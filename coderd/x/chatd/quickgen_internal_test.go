@@ -41,6 +41,46 @@ import (
 	"github.com/coder/quartz"
 )
 
+func visibleUserMsg(t *testing.T, parts ...codersdk.ChatMessagePart) database.ChatMessage {
+	t.Helper()
+	return mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth, parts...)
+}
+
+func visibleAssistantMsg(t *testing.T, parts ...codersdk.ChatMessagePart) database.ChatMessage {
+	t.Helper()
+	return mustChatMessage(t, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth, parts...)
+}
+
+func pasteFilePart(id uuid.UUID) codersdk.ChatMessagePart {
+	return codersdk.ChatMessageFile(id, "text/plain", "pasted-text-2026-01-02-03-04-05.txt")
+}
+
+func staticObjectModel(obj map[string]any, err error) *chattest.FakeModel {
+	return &chattest.FakeModel{
+		GenerateObjectFn: func(context.Context, fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
+			if err != nil {
+				return nil, err
+			}
+			return &fantasy.ObjectResponse{Object: obj}, nil
+		},
+	}
+}
+
+func tempRejectingModel(t *testing.T, obj map[string]any) (fantasy.LanguageModel, *[]bool) {
+	t.Helper()
+	var sawTemperature []bool
+	model := newQuickgenParamTestModel(&Server{clock: quartz.NewMock(t)}, uuid.New(), &chattest.FakeModel{
+		GenerateObjectFn: func(_ context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
+			sawTemperature = append(sawTemperature, call.Temperature != nil)
+			if call.Temperature != nil {
+				return nil, newTemperatureRejectedError()
+			}
+			return &fantasy.ObjectResponse{Object: obj}, nil
+		},
+	})
+	return model, &sawTemperature
+}
+
 func Test_extractManualTitleTurns(t *testing.T) {
 	t.Parallel()
 
@@ -53,42 +93,22 @@ func Test_extractManualTitleTurns(t *testing.T) {
 		want      []manualTitleTurn
 	}{
 		{
-			name: "paste only user message resolves via paste text",
-			messages: []database.ChatMessage{
-				mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessageFile(pasteFileID, "text/plain", "pasted-text-2026-01-02-03-04-05.txt"),
-				),
-			},
+			name:      "paste only user message resolves via paste text",
+			messages:  []database.ChatMessage{visibleUserMsg(t, pasteFilePart(pasteFileID))},
 			pasteText: map[uuid.UUID]string{pasteFileID: "pasted panic output"},
 			want:      []manualTitleTurn{{role: "user", text: "pasted panic output"}},
 		},
 		{
 			name: "filters to visible user and assistant text turns",
 			messages: []database.ChatMessage{
-				mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeText, Text: "  review quickgen helpers  "},
-				),
-				mustChatMessage(t, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeText, Text: "  drafted a plan  "},
-				),
-				mustChatMessage(t, database.ChatMessageRoleSystem, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeText, Text: "system prompt"},
-				),
-				mustChatMessage(t, database.ChatMessageRoleTool, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeText, Text: "tool output"},
-				),
-				mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeText, Text: "hidden model note"},
-				),
-				mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeText, Text: "   "},
-				),
-				mustChatMessage(t, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeReasoning, Text: "reasoning only"},
-				),
-				mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeFile, MediaType: "text/plain"},
-				),
+				visibleUserMsg(t, codersdk.ChatMessageText("  review quickgen helpers  ")),
+				visibleAssistantMsg(t, codersdk.ChatMessageText("  drafted a plan  ")),
+				mustChatMessage(t, database.ChatMessageRoleSystem, database.ChatMessageVisibilityBoth, codersdk.ChatMessageText("system prompt")),
+				mustChatMessage(t, database.ChatMessageRoleTool, database.ChatMessageVisibilityBoth, codersdk.ChatMessageText("tool output")),
+				mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel, codersdk.ChatMessageText("hidden model note")),
+				visibleUserMsg(t, codersdk.ChatMessageText("   ")),
+				visibleAssistantMsg(t, codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeReasoning, Text: "reasoning only"}),
+				visibleUserMsg(t, codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeFile, MediaType: "text/plain"}),
 			},
 			want: []manualTitleTurn{
 				{role: "user", text: "review quickgen helpers"},
@@ -98,10 +118,10 @@ func Test_extractManualTitleTurns(t *testing.T) {
 		{
 			name: "reuses text extraction for multi-part content",
 			messages: []database.ChatMessage{
-				mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeText, Text: "first chunk"},
+				visibleUserMsg(t,
+					codersdk.ChatMessageText("first chunk"),
 					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeReasoning, Text: "skip me"},
-					codersdk.ChatMessagePart{Type: codersdk.ChatMessagePartTypeText, Text: " second chunk "},
+					codersdk.ChatMessageText(" second chunk "),
 				),
 			},
 			want: []manualTitleTurn{{role: "user", text: "first chunk second chunk"}},
@@ -111,9 +131,7 @@ func Test_extractManualTitleTurns(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
-			got := extractManualTitleTurns(tt.messages, tt.pasteText)
-			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.want, extractManualTitleTurns(tt.messages, tt.pasteText))
 		})
 	}
 }
@@ -127,11 +145,9 @@ func Test_selectManualTitleTurnIndexes(t *testing.T) {
 		want  []int
 	}{
 		{
-			name: "single user turn",
-			turns: []manualTitleTurn{
-				{role: "user", text: "one"},
-			},
-			want: []int{0},
+			name:  "single user turn",
+			turns: []manualTitleTurn{{role: "user", text: "one"}},
+			want:  []int{0},
 		},
 		{
 			name: "first user plus trailing window",
@@ -195,9 +211,7 @@ func Test_selectManualTitleTurnIndexes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
-			got := selectManualTitleTurnIndexes(tt.turns)
-			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.want, selectManualTitleTurnIndexes(tt.turns))
 		})
 	}
 }
@@ -218,7 +232,6 @@ func Test_buildManualTitleContext(t *testing.T) {
 		wantConversationRunes  int
 		wantLatestUser         string
 		wantLatestUserRunes    int
-		wantLatestUserContains string
 		wantLatestUserNotEmpty bool
 	}{
 		{
@@ -241,10 +254,9 @@ func Test_buildManualTitleContext(t *testing.T) {
 				{role: "assistant", text: "checked CI"},
 				{role: "user", text: "update chat title"},
 			},
-			selected:               []int{0, 1, 2},
-			wantConversation:       "[user]: open pull request\n[assistant]: checked CI\n[user]: update chat title",
-			wantConversationHasGap: false,
-			wantLatestUser:         "update chat title",
+			selected:         []int{0, 1, 2},
+			wantConversation: "[user]: open pull request\n[assistant]: checked CI\n[user]: update chat title",
+			wantLatestUser:   "update chat title",
 		},
 		{
 			name:                  "single useful user turn returns empty conversation block",
@@ -273,7 +285,7 @@ func Test_buildManualTitleContext(t *testing.T) {
 			},
 			selected:               []int{0, 1, 2},
 			wantLatestUserRunes:    1000,
-			wantLatestUserContains: strings.Repeat("z", 1000),
+			wantLatestUser:         strings.Repeat("z", 1000),
 			wantLatestUserNotEmpty: true,
 		},
 	}
@@ -304,9 +316,6 @@ func Test_buildManualTitleContext(t *testing.T) {
 			if tt.wantLatestUserRunes > 0 {
 				require.Len(t, []rune(latestUserMsg), tt.wantLatestUserRunes)
 			}
-			if tt.wantLatestUserContains != "" {
-				require.Equal(t, tt.wantLatestUserContains, latestUserMsg)
-			}
 			if tt.wantLatestUserNotEmpty {
 				require.NotEmpty(t, latestUserMsg)
 			}
@@ -336,28 +345,19 @@ func Test_renderManualTitlePrompt(t *testing.T) {
 			wantLatestSection:      true,
 		},
 		{
-			name:                   "omits optional sections when not needed",
-			conversationBlock:      "",
-			firstUserText:          "inspect logs",
-			latestUserMsg:          "inspect logs",
-			wantConversationSample: false,
-			wantLatestSection:      false,
+			name:          "omits optional sections when not needed",
+			firstUserText: "inspect logs",
+			latestUserMsg: "inspect logs",
 		},
 		{
-			name:                   "latest section compares trimmed text",
-			conversationBlock:      "",
-			firstUserText:          "inspect logs",
-			latestUserMsg:          " inspect logs ",
-			wantConversationSample: false,
-			wantLatestSection:      false,
+			name:          "latest section compares trimmed text",
+			firstUserText: "inspect logs",
+			latestUserMsg: " inspect logs ",
 		},
 		{
-			name:                   "omits latest section when same message truncated",
-			conversationBlock:      "",
-			firstUserText:          longFirstUserText,
-			latestUserMsg:          truncateRunes(longFirstUserText, 1000),
-			wantConversationSample: false,
-			wantLatestSection:      false,
+			name:          "omits latest section when same message truncated",
+			firstUserText: longFirstUserText,
+			latestUserMsg: truncateRunes(longFirstUserText, 1000),
 		},
 	}
 
@@ -398,12 +398,8 @@ func Test_titleInput(t *testing.T) {
 
 	pasteFileID := uuid.New()
 	pasteContent := "pasted stack trace with details"
-	pasteMessage := mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-		codersdk.ChatMessageFile(pasteFileID, "text/plain", "pasted-text-2026-01-02-03-04-05.txt"),
-	)
-	textMessage := mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-		codersdk.ChatMessageText("summarize build logs"),
-	)
+	pasteMessage := visibleUserMsg(t, pasteFilePart(pasteFileID))
+	textMessage := visibleUserMsg(t, codersdk.ChatMessageText("summarize build logs"))
 
 	tests := []struct {
 		name      string
@@ -439,39 +435,32 @@ func Test_titleInput(t *testing.T) {
 			name:     "paste only message without resolved paste text is skipped",
 			chat:     database.Chat{Title: chatprompt.DefaultChatTitle, TitleSource: database.ChatTitleSourceFallback},
 			messages: []database.ChatMessage{pasteMessage},
-			wantOK:   false,
 		},
 		{
 			name:      "user title identical to fallback text is skipped",
 			chat:      database.Chat{Title: chatprompt.FallbackTitle(pasteContent), TitleSource: database.ChatTitleSourceUser},
 			messages:  []database.ChatMessage{pasteMessage},
 			pasteText: map[uuid.UUID]string{pasteFileID: pasteContent},
-			wantOK:    false,
 		},
 		{
 			name:     "already generated title is skipped",
 			chat:     database.Chat{Title: "Build log summary", TitleSource: database.ChatTitleSourceGenerated},
 			messages: []database.ChatMessage{textMessage},
-			wantOK:   false,
 		},
 		{
 			name: "assistant reply disables generation",
 			chat: database.Chat{Title: chatprompt.FallbackTitle(pasteContent), TitleSource: database.ChatTitleSourceFallback},
 			messages: []database.ChatMessage{
 				pasteMessage,
-				mustChatMessage(t, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth,
-					codersdk.ChatMessageText("done"),
-				),
+				visibleAssistantMsg(t, codersdk.ChatMessageText("done")),
 			},
 			pasteText: map[uuid.UUID]string{pasteFileID: pasteContent},
-			wantOK:    false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
 			input, ok := titleInput(tt.chat, tt.messages, tt.pasteText)
 			require.Equal(t, tt.wantOK, ok)
 			require.Equal(t, tt.wantInput, input)
@@ -483,70 +472,68 @@ func Test_titlePasteText(t *testing.T) {
 	t.Parallel()
 
 	pasteFileID := uuid.New()
-	pasteMessage := mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-		codersdk.ChatMessageFile(pasteFileID, "text/plain", "pasted-text-2026-01-02-03-04-05.txt"),
-	)
+	pasteMessage := visibleUserMsg(t, pasteFilePart(pasteFileID))
 
-	t.Run("skips fetch when user messages have text", func(t *testing.T) {
-		t.Parallel()
+	tests := []struct {
+		name     string
+		messages []database.ChatMessage
+		expect   func(db *dbmock.MockStore)
+		want     map[uuid.UUID]string
+		wantErr  error
+	}{
+		{
+			// No GetChatFileDataPrefixesByIDs expectation: a fetch would fail the test.
+			name: "skips fetch when user messages have text",
+			messages: []database.ChatMessage{
+				visibleUserMsg(t, codersdk.ChatMessageText("typed text"), pasteFilePart(pasteFileID)),
+			},
+		},
+		{
+			name:     "resolves paste content for paste only user messages",
+			messages: []database.ChatMessage{pasteMessage},
+			expect: func(db *dbmock.MockStore) {
+				db.EXPECT().GetChatFileDataPrefixesByIDs(gomock.Any(), database.GetChatFileDataPrefixesByIDsParams{
+					IDs:         []uuid.UUID{pasteFileID},
+					PrefixBytes: chatprompt.TitlePasteBytePrefix,
+				}).Return([]database.GetChatFileDataPrefixesByIDsRow{
+					{ID: pasteFileID, DataPrefix: []byte("pasted content")},
+				}, nil)
+			},
+			want: map[uuid.UUID]string{pasteFileID: "pasted content"},
+		},
+		{
+			name:     "propagates fetch errors",
+			messages: []database.ChatMessage{pasteMessage},
+			expect: func(db *dbmock.MockStore) {
+				db.EXPECT().GetChatFileDataPrefixesByIDs(gomock.Any(), gomock.Any()).Return(nil, sql.ErrConnDone)
+			},
+			wantErr: sql.ErrConnDone,
+		},
+		{
+			name: "ignores non synthetic file only messages",
+			messages: []database.ChatMessage{
+				visibleUserMsg(t, codersdk.ChatMessageFile(uuid.New(), "image/png", "photo.png")),
+			},
+		},
+	}
 
-		ctrl := gomock.NewController(t)
-		// No GetChatFileDataPrefixesByIDs expectation: a fetch would
-		// fail the test.
-		db := dbmock.NewMockStore(ctrl)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		pasteText, err := titlePasteText(context.Background(), db, []database.ChatMessage{
-			mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-				codersdk.ChatMessageText("typed text"),
-				codersdk.ChatMessageFile(pasteFileID, "text/plain", "pasted-text-2026-01-02-03-04-05.txt"),
-			),
+			db := dbmock.NewMockStore(gomock.NewController(t))
+			if tt.expect != nil {
+				tt.expect(db)
+			}
+			pasteText, err := titlePasteText(context.Background(), db, tt.messages)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, pasteText)
 		})
-		require.NoError(t, err)
-		require.Nil(t, pasteText)
-	})
-
-	t.Run("resolves paste content for paste only user messages", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		db.EXPECT().GetChatFileDataPrefixesByIDs(gomock.Any(), database.GetChatFileDataPrefixesByIDsParams{
-			IDs:         []uuid.UUID{pasteFileID},
-			PrefixBytes: chatprompt.TitlePasteBytePrefix,
-		}).Return([]database.GetChatFileDataPrefixesByIDsRow{
-			{ID: pasteFileID, DataPrefix: []byte("pasted content")},
-		}, nil)
-
-		pasteText, err := titlePasteText(context.Background(), db, []database.ChatMessage{pasteMessage})
-		require.NoError(t, err)
-		require.Equal(t, map[uuid.UUID]string{pasteFileID: "pasted content"}, pasteText)
-	})
-
-	t.Run("propagates fetch errors", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		db.EXPECT().GetChatFileDataPrefixesByIDs(gomock.Any(), gomock.Any()).Return(nil, sql.ErrConnDone)
-
-		_, err := titlePasteText(context.Background(), db, []database.ChatMessage{pasteMessage})
-		require.ErrorIs(t, err, sql.ErrConnDone)
-	})
-
-	t.Run("ignores non synthetic file only messages", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-
-		pasteText, err := titlePasteText(context.Background(), db, []database.ChatMessage{
-			mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-				codersdk.ChatMessageFile(uuid.New(), "image/png", "photo.png"),
-			),
-		})
-		require.NoError(t, err)
-		require.Nil(t, pasteText)
-	})
+	}
 }
 
 func TestMaybeGenerateChatTitle(t *testing.T) {
@@ -572,9 +559,14 @@ func TestMaybeGenerateChatTitle(t *testing.T) {
 
 	run := func(t *testing.T, db database.Store, ps dbpubsub.Pubsub, chat database.Chat, model *chattest.FakeModel) {
 		t.Helper()
-		message := mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth, codersdk.ChatMessageText(userPrompt))
+		message := visibleUserMsg(t, codersdk.ChatMessageText(userPrompt))
 		message.ID = 1
-		server := &Server{db: db, pubsub: ps, logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), chatLimits: Limits{}.withDefaults()}
+		server := &Server{
+			db:         db,
+			pubsub:     ps,
+			logger:     slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+			chatLimits: Limits{}.withDefaults(),
+		}
 		server.maybeGenerateChatTitle(
 			testutil.Context(t, testutil.WaitMedium),
 			chat,
@@ -738,22 +730,17 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 	t.Run("Title", func(t *testing.T) {
 		t.Parallel()
 
-		db, ps := dbtestutil.NewDB(t)
-		owner := dbgen.User(t, db, database.User{})
-		org := dbgen.Organization(t, db, database.Organization{})
-		dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: owner.ID, OrganizationID: org.ID})
-		modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{Model: "test-model"})
+		env := newInternalTestEnv(t, withInternalTestServerLimits(limits))
 		userPrompt := "summarize failed workspace build logs"
-		chat := dbgen.Chat(t, db, database.Chat{
-			OrganizationID:    org.ID,
-			OwnerID:           owner.ID,
-			LastModelConfigID: modelConfig.ID,
+		chat := dbgen.Chat(t, env.db, database.Chat{
+			OrganizationID:    env.org.ID,
+			OwnerID:           env.user.ID,
+			LastModelConfigID: env.model.ID,
 			Title:             chatprompt.FallbackTitle(userPrompt),
 			Status:            database.ChatStatusWaiting,
 			ClientType:        database.ChatClientTypeUi,
 		})
-		message := mustChatMessage(t, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth,
-			codersdk.ChatMessageText(userPrompt))
+		message := visibleUserMsg(t, codersdk.ChatMessageText(userPrompt))
 		message.ID = 1
 
 		var calls atomic.Int32
@@ -764,12 +751,9 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 			},
 		}
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-		server := newInternalTestServer(t, db, ps,
-			withInternalTestServerLimits(limits))
 
-		ctx := testutil.Context(t, testutil.WaitMedium)
-		server.maybeGenerateChatTitle(
-			ctx,
+		env.server.maybeGenerateChatTitle(
+			env.ctx,
 			chat,
 			[]database.ChatMessage{message},
 			nil,
@@ -787,21 +771,6 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 	t.Run("Summary", func(t *testing.T) {
 		t.Parallel()
 
-		db, ps := dbtestutil.NewDB(t)
-		user := dbgen.User(t, db, database.User{})
-		org := dbgen.Organization(t, db, database.Organization{})
-		dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-		provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{
-			Type: database.AIProviderTypeOpenai,
-		}, "test-key")
-		modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-			Model:          "gpt-4o-mini",
-			AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-			OrganizationID: org.ID,
-		}, func(p *database.InsertChatModelConfigParams) {
-			p.Enabled = true
-		})
-
 		var requests atomic.Int32
 		factory := &aibridgeTestFactory{rt: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			requests.Add(1)
@@ -811,35 +780,38 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 				Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"rate limited","type":"rate_limit_error"}}`)),
 			}, nil
 		})}
-		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-		server := newInternalTestServer(t, db, ps,
+		env := newInternalTestEnv(t,
 			withInternalTestServerTransportFactory(factory),
 			withInternalTestServerLimits(limits),
 		)
+		provider := dbgen.AIProviderWithOptionalKey(t, env.db, database.AIProvider{
+			Type: database.AIProviderTypeOpenai,
+		}, "test-key")
+		modelConfig := dbgen.ChatModelConfig(t, env.db, database.ChatModelConfig{
+			Model:          "gpt-4o-mini",
+			AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
+			OrganizationID: env.org.ID,
+		}, func(p *database.InsertChatModelConfigParams) {
+			p.Enabled = true
+		})
 
-		ctx := chatdTestContext(t)
-		created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-			OrganizationID:    org.ID,
-			OwnerID:           user.ID,
+		created, err := chatstate.CreateChat(env.ctx, env.db, env.ps, chatstate.CreateChatInput{
+			OrganizationID:    env.org.ID,
+			OwnerID:           env.user.ID,
 			LastModelConfigID: modelConfig.ID,
 			Title:             "summary retries",
 			ClientType:        database.ChatClientTypeApi,
-			InitialMessages: []chatstate.Message{{
-				Role:           database.ChatMessageRoleUser,
-				Content:        mustMarshalText(t, strings.Repeat("Investigate the failing workspace build. ", 10)),
-				Visibility:     database.ChatMessageVisibilityBoth,
-				ModelConfigID:  uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
-				CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-				ContentVersion: chatprompt.CurrentContentVersion,
-			}},
+			InitialMessages: []chatstate.Message{
+				userTextMessage(t, strings.Repeat("Investigate the failing workspace build. ", 10), env.user.ID, modelConfig.ID),
+			},
 		})
 		require.NoError(t, err)
 
-		server.generateAndStoreChatSummary(ctx, logger, created.Chat)
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+		env.server.generateAndStoreChatSummary(env.ctx, logger, created.Chat)
 
 		require.EqualValues(t, 2, requests.Load(), "one configured retry allows exactly two provider requests")
-		fetched, err := db.GetChatByID(ctx, created.Chat.ID)
-		require.NoError(t, err)
+		fetched := env.getChat(created.Chat.ID)
 		require.False(t, fetched.Summary.Valid)
 	})
 }
@@ -849,12 +821,10 @@ func TestMaybeGenerateChatTitleAppliesModelConfigReasoningEffort(t *testing.T) {
 
 	ctx := testutil.Context(t, testutil.WaitShort)
 	chat, messages := titleOverrideTestChatAndMessages(t)
-	reasoningEffort := "high"
-	maxReasoningEffort := "max"
 	modelConfigRaw, err := json.Marshal(codersdk.ChatModelCallConfig{
 		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-			Default: &reasoningEffort,
-			Max:     &maxReasoningEffort,
+			Default: new("high"),
+			Max:     new("max"),
 		},
 	})
 	require.NoError(t, err)
@@ -869,9 +839,7 @@ func TestMaybeGenerateChatTitleAppliesModelConfigReasoningEffort(t *testing.T) {
 			require.True(t, ok, "%T", call.ProviderOptions[fantasyopenai.Name])
 			require.NotNil(t, providerOptions.ReasoningEffort)
 			require.Equal(t, fantasyopenai.ReasoningEffortHigh, *providerOptions.ReasoningEffort)
-			return &fantasy.ObjectResponse{
-				Object: map[string]any{"title": "Reasoning title"},
-			}, nil
+			return &fantasy.ObjectResponse{Object: map[string]any{"title": "Reasoning title"}}, nil
 		},
 	}
 
@@ -914,160 +882,158 @@ func Test_titleGenerationPrompt_UsesSlimRules(t *testing.T) {
 	require.NotContains(t, titleGenerationPrompt, "I am a title generator")
 }
 
-func Test_generateManualTitle_UsesTimeout(t *testing.T) {
-	t.Parallel()
-
-	messages := []database.ChatMessage{
-		mustChatMessage(
-			t,
-			database.ChatMessageRoleUser,
-			database.ChatMessageVisibilityBoth,
-			codersdk.ChatMessageText("refresh chat title"),
-		),
-	}
-
-	model := &chattest.FakeModel{
-		GenerateObjectFn: func(ctx context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
-			deadline, ok := ctx.Deadline()
-			require.True(t, ok, "manual title generation should set a deadline")
-			require.WithinDuration(
-				t,
-				time.Now().Add(30*time.Second),
-				deadline,
-				2*time.Second,
-			)
-			require.Len(t, call.Prompt, 2)
-			require.Equal(t, "propose_title", call.SchemaName)
-			return &fantasy.ObjectResponse{Object: map[string]any{"title": "Refresh title"}}, nil
-		},
-	}
-
-	title, err := generateManualTitle(
-		context.Background(),
-		messages,
-		nil,
-		model,
-		titleObjectCall(resolvedModelCall{}),
-		codersdk.DefaultChatMaxGenerationRetries,
-	)
-	require.NoError(t, err)
-	require.Equal(t, "Refresh title", title)
-}
-
-func Test_generateManualTitle_TruncatesFirstUserInput(t *testing.T) {
+func Test_generateManualTitle(t *testing.T) {
 	t.Parallel()
 
 	longFirstUserText := strings.Repeat("a", 1500)
-	messages := []database.ChatMessage{
-		mustChatMessage(
-			t,
-			database.ChatMessageRoleUser,
-			database.ChatMessageVisibilityBoth,
-			codersdk.ChatMessageText(longFirstUserText),
-		),
-	}
 
-	model := &chattest.FakeModel{
-		GenerateObjectFn: func(_ context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
-			require.Len(t, call.Prompt, 2)
-			systemText, ok := call.Prompt[0].Content[0].(fantasy.TextPart)
-			require.True(t, ok)
-			require.Contains(t, systemText.Text, truncateRunes(longFirstUserText, 1000))
-
-			userText, ok := call.Prompt[1].Content[0].(fantasy.TextPart)
-			require.True(t, ok)
-			require.Equal(t, truncateRunes(longFirstUserText, 1000), userText.Text)
-			return &fantasy.ObjectResponse{Object: map[string]any{"title": "Refresh title"}}, nil
+	tests := []struct {
+		name      string
+		userText  string
+		checkCall func(t *testing.T, ctx context.Context, call fantasy.ObjectCall)
+		resp      *fantasy.ObjectResponse
+		wantTitle string
+		wantErr   string
+	}{
+		{
+			name:     "UsesTimeout",
+			userText: "refresh chat title",
+			checkCall: func(t *testing.T, ctx context.Context, call fantasy.ObjectCall) {
+				deadline, ok := ctx.Deadline()
+				require.True(t, ok, "manual title generation should set a deadline")
+				require.WithinDuration(t, time.Now().Add(30*time.Second), deadline, 2*time.Second)
+				require.Len(t, call.Prompt, 2)
+				require.Equal(t, "propose_title", call.SchemaName)
+			},
+			resp:      &fantasy.ObjectResponse{Object: map[string]any{"title": "Refresh title"}},
+			wantTitle: "Refresh title",
 		},
-	}
+		{
+			name:     "TruncatesFirstUserInput",
+			userText: longFirstUserText,
+			checkCall: func(t *testing.T, _ context.Context, call fantasy.ObjectCall) {
+				require.Len(t, call.Prompt, 2)
+				systemText, ok := call.Prompt[0].Content[0].(fantasy.TextPart)
+				require.True(t, ok)
+				require.Contains(t, systemText.Text, truncateRunes(longFirstUserText, 1000))
 
-	_, err := generateManualTitle(
-		context.Background(),
-		messages,
-		nil,
-		model,
-		titleObjectCall(resolvedModelCall{}),
-		codersdk.DefaultChatMaxGenerationRetries,
-	)
-	require.NoError(t, err)
-}
-
-func Test_generateManualTitle_ErrorsOnEmptyNormalizedTitle(t *testing.T) {
-	t.Parallel()
-
-	messages := []database.ChatMessage{
-		mustChatMessage(
-			t,
-			database.ChatMessageRoleUser,
-			database.ChatMessageVisibilityBoth,
-			codersdk.ChatMessageText("refresh chat title"),
-		),
-	}
-
-	model := &chattest.FakeModel{
-		GenerateObjectFn: func(_ context.Context, _ fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
-			return &fantasy.ObjectResponse{
-				Object: map[string]any{"title": "\"\""},
+				userText, ok := call.Prompt[1].Content[0].(fantasy.TextPart)
+				require.True(t, ok)
+				require.Equal(t, truncateRunes(longFirstUserText, 1000), userText.Text)
+			},
+			resp:      &fantasy.ObjectResponse{Object: map[string]any{"title": "Refresh title"}},
+			wantTitle: "Refresh title",
+		},
+		{
+			name:     "ErrorsOnEmptyNormalizedTitle",
+			userText: "refresh chat title",
+			resp: &fantasy.ObjectResponse{
+				Object: map[string]any{"title": `""`},
 				Usage: fantasy.Usage{
 					InputTokens:  11,
 					OutputTokens: 7,
 					TotalTokens:  18,
 				},
-			}, nil
+			},
+			wantErr: "generated title was empty",
 		},
 	}
 
-	_, err := generateManualTitle(
-		context.Background(),
-		messages,
-		nil,
-		model,
-		titleObjectCall(resolvedModelCall{}),
-		codersdk.DefaultChatMaxGenerationRetries,
-	)
-	require.ErrorContains(t, err, "generated title was empty")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			messages := []database.ChatMessage{visibleUserMsg(t, codersdk.ChatMessageText(tt.userText))}
+			model := &chattest.FakeModel{
+				GenerateObjectFn: func(ctx context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
+					if tt.checkCall != nil {
+						tt.checkCall(t, ctx, call)
+					}
+					return tt.resp, nil
+				},
+			}
+
+			title, err := generateManualTitle(
+				context.Background(),
+				messages,
+				nil,
+				model,
+				titleObjectCall(resolvedModelCall{}),
+				codersdk.DefaultChatMaxGenerationRetries,
+			)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.wantTitle, title)
+		})
+	}
 }
 
 func Test_selectPreferredConfiguredShortTextModelConfig(t *testing.T) {
 	t.Parallel()
 
-	t.Run("chooses the highest-priority configured lightweight model", func(t *testing.T) {
-		t.Parallel()
-
-		configs := []database.GetEnabledChatModelConfigsByOrganizationRow{
-			{ChatModelConfig: database.ChatModelConfig{Model: preferredTitleModels[2].model}, Provider: preferredTitleModels[2].provider},
-			{ChatModelConfig: database.ChatModelConfig{Model: preferredTitleModels[1].model}, Provider: preferredTitleModels[1].provider},
-			{ChatModelConfig: database.ChatModelConfig{Model: "gpt-4.1"}, Provider: "openai"},
+	row := func(provider, model string) database.GetEnabledChatModelConfigsByOrganizationRow {
+		return database.GetEnabledChatModelConfigsByOrganizationRow{
+			ChatModelConfig: database.ChatModelConfig{Model: model},
+			Provider:        provider,
 		}
+	}
 
-		got, ok := selectPreferredConfiguredShortTextModelConfig(configs)
-		require.True(t, ok)
-		require.Equal(t, preferredTitleModels[1].model, got.Model)
-	})
+	tests := []struct {
+		name      string
+		configs   []database.GetEnabledChatModelConfigsByOrganizationRow
+		wantModel string
+		wantOK    bool
+	}{
+		{
+			name: "chooses the highest-priority configured lightweight model",
+			configs: []database.GetEnabledChatModelConfigsByOrganizationRow{
+				row(preferredTitleModels[2].provider, preferredTitleModels[2].model),
+				row(preferredTitleModels[1].provider, preferredTitleModels[1].model),
+				row("openai", "gpt-4.1"),
+			},
+			wantModel: preferredTitleModels[1].model,
+			wantOK:    true,
+		},
+		{
+			name: "matches dated snapshot YYYYMMDD",
+			configs: []database.GetEnabledChatModelConfigsByOrganizationRow{
+				row("anthropic", "claude-haiku-4-5-preview"),
+				row("anthropic", "claude-haiku-4-5-20251001"),
+			},
+			wantModel: "claude-haiku-4-5-20251001",
+			wantOK:    true,
+		},
+		{
+			name: "matches dated snapshot case-insensitive dashed",
+			configs: []database.GetEnabledChatModelConfigsByOrganizationRow{
+				row("anthropic", "claude-haiku-4-5-preview"),
+				row("anthropic", "Claude-Haiku-4-5-2025-10-01"),
+			},
+			wantModel: "Claude-Haiku-4-5-2025-10-01",
+			wantOK:    true,
+		},
+		{
+			name:    "returns false when no preferred lightweight model is configured",
+			configs: []database.GetEnabledChatModelConfigsByOrganizationRow{row("openai", "gpt-4.1")},
+		},
+	}
 
-	t.Run("matches dated snapshots of a preferred model", func(t *testing.T) {
-		t.Parallel()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		for _, model := range []string{"claude-haiku-4-5-20251001", "Claude-Haiku-4-5-2025-10-01"} {
-			got, ok := selectPreferredConfiguredShortTextModelConfig([]database.GetEnabledChatModelConfigsByOrganizationRow{
-				{ChatModelConfig: database.ChatModelConfig{Model: "claude-haiku-4-5-preview"}, Provider: "anthropic"},
-				{ChatModelConfig: database.ChatModelConfig{Model: model}, Provider: "anthropic"},
-			})
-			require.True(t, ok, model)
-			require.Equal(t, model, got.Model)
-		}
-	})
-
-	t.Run("returns false when no preferred lightweight model is configured", func(t *testing.T) {
-		t.Parallel()
-
-		got, ok := selectPreferredConfiguredShortTextModelConfig([]database.GetEnabledChatModelConfigsByOrganizationRow{{
-			ChatModelConfig: database.ChatModelConfig{Model: "gpt-4.1"},
-			Provider:        "openai",
-		}})
-		require.False(t, ok)
-		require.Equal(t, database.ChatModelConfig{}, got)
-	})
+			got, ok := selectPreferredConfiguredShortTextModelConfig(tt.configs)
+			require.Equal(t, tt.wantOK, ok)
+			if tt.wantOK {
+				require.Equal(t, tt.wantModel, got.Model)
+			} else {
+				require.Equal(t, database.ChatModelConfig{}, got)
+			}
+		})
+	}
 }
 
 func TestNormalizeTurnStatusLabel(t *testing.T) {
@@ -1116,7 +1082,7 @@ func Test_normalizeTitleOutput(t *testing.T) {
 		input string
 		want  string
 	}{
-		{name: "empty after normalization", input: " \"\" ", want: ""},
+		{name: "empty after normalization", input: ` "" `, want: ""},
 		{name: "collapses whitespace and strips quotes", input: "\"Fix   pq  duplicate\tkey\"", want: "Fix pq duplicate key"},
 		{name: "keeps titles within the word budget", input: "Review risky changes in acme/webapp PR #123", want: "Review risky changes in acme/webapp PR #123"},
 		{
@@ -1156,29 +1122,6 @@ func TestFallbackTurnStatusLabel(t *testing.T) {
 	}
 }
 
-func TestGenerateStructuredTitleWithUsage_OpenAICompatibleRequiredToolChoice(t *testing.T) {
-	t.Parallel()
-
-	server, requests := newOpenAICompatStructuredOutputServer(t, "propose_title", `{"title":"Failed workspace logs"}`)
-	model := openAICompatTestModel(t, server.URL)
-
-	title, _, err := generateStructuredTitleWithUsage(
-		t.Context(),
-		model.LanguageModel(),
-		titleObjectCall(resolvedModelCall{}),
-		codersdk.DefaultChatMaxGenerationRetries,
-		titleGenerationPrompt,
-		"summarize failed workspace build logs",
-	)
-	require.NoError(t, err)
-	require.Equal(t, "Failed workspace logs", title)
-
-	body := testutil.TryReceive(t.Context(), t, requests)
-	require.Equal(t, "required", body["tool_choice"])
-	require.Equal(t, quickgenTemperature, body["temperature"],
-		"title generation should pin temperature for repeatable output")
-}
-
 // newTemperatureRejectedError mirrors the bad-request error returned
 // through AI Bridge by models that do not accept the temperature
 // parameter.
@@ -1192,36 +1135,6 @@ func newTemperatureRejectedError() *fantasy.ProviderError {
 	}
 }
 
-func TestGenerateStructuredTitleWithUsage_DropsRejectedTemperature(t *testing.T) {
-	t.Parallel()
-
-	var sawTemperature []bool
-	model := newQuickgenParamTestModel(&Server{clock: quartz.NewMock(t)}, uuid.New(), &chattest.FakeModel{
-		GenerateObjectFn: func(_ context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
-			sawTemperature = append(sawTemperature, call.Temperature != nil)
-			if call.Temperature != nil {
-				return nil, newTemperatureRejectedError()
-			}
-			return &fantasy.ObjectResponse{
-				Object: map[string]any{"title": "Failed workspace logs"},
-			}, nil
-		},
-	})
-
-	title, _, err := generateStructuredTitleWithUsage(
-		t.Context(),
-		model,
-		titleObjectCall(resolvedModelCall{}),
-		codersdk.DefaultChatMaxGenerationRetries,
-		titleGenerationPrompt,
-		"summarize failed workspace build logs",
-	)
-	require.NoError(t, err)
-	require.Equal(t, "Failed workspace logs", title)
-	require.Equal(t, []bool{true, false}, sawTemperature,
-		"generation should retry without temperature after the model rejects it")
-}
-
 // newQuickgenParamTestModel wraps lm the way resolveModelCall does, so
 // models wrapped through the same server share learned rejections.
 func newQuickgenParamTestModel(server *Server, providerID uuid.UUID, lm *chattest.FakeModel) fantasy.LanguageModel {
@@ -1230,65 +1143,112 @@ func newQuickgenParamTestModel(server *Server, providerID uuid.UUID, lm *chattes
 	return server.withQuickgenParamFallback(chatprovider.NewModel(lm, nil), providerID).LanguageModel()
 }
 
-// Mirrors Claude Opus 5.5, which rejects both the forced tool_choice of
-// tool-mode object generation and the temperature parameter.
-func TestGenerateStructuredTitleWithUsage_RemembersRejectedParams(t *testing.T) {
+func TestGenerateStructuredTitleWithUsage(t *testing.T) {
 	t.Parallel()
 
-	type request struct {
-		toolMode    bool
-		temperature bool
-	}
-	var requests []request
-	lm := &chattest.FakeModel{
-		GenerateObjectFn: func(_ context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
-			requests = append(requests, request{toolMode: true, temperature: call.Temperature != nil})
-			return nil, &fantasy.ProviderError{
-				Title:      "bad request",
-				Message:    `tool_choice: type "tool" and "any" are not supported for this model.`,
-				StatusCode: http.StatusBadRequest,
-			}
-		},
-		GenerateFn: func(_ context.Context, call fantasy.Call) (*fantasy.Response, error) {
-			requests = append(requests, request{temperature: call.Temperature != nil})
-			if call.Temperature != nil {
-				return nil, newTemperatureRejectedError()
-			}
-			return &fantasy.Response{
-				Content: fantasy.ResponseContent{fantasy.TextContent{Text: `{"title":"Failed workspace logs"}`}},
-			}, nil
-		},
-	}
-	clock := quartz.NewMock(t)
-	server := &Server{clock: clock}
-	providerID := uuid.New()
-	// Each job resolves its own model, as title generation does per turn.
-	runJob := func(providerID uuid.UUID) []request {
-		requests = nil
+	genTitle := func(t *testing.T, model fantasy.LanguageModel, input string) (string, error) {
+		t.Helper()
 		title, _, err := generateStructuredTitleWithUsage(
 			t.Context(),
-			newQuickgenParamTestModel(server, providerID, lm),
+			model,
 			titleObjectCall(resolvedModelCall{}),
 			codersdk.DefaultChatMaxGenerationRetries,
 			titleGenerationPrompt,
-			"summarize failed workspace build logs",
+			input,
 		)
-		require.NoError(t, err)
-		require.Equal(t, "Failed workspace logs", title)
-		return requests
+		return title, err
 	}
 
-	learning := []request{{toolMode: true, temperature: true}, {temperature: true}, {}}
-	require.Equal(t, learning, runJob(providerID),
-		"the first job should learn each rejected parameter once")
-	require.Equal(t, []request{{}}, runJob(providerID),
-		"later jobs should skip parameters the model already rejected")
-	require.Equal(t, learning, runJob(uuid.New()),
-		"rejections should not apply to a different provider")
+	t.Run("OpenAICompatibleRequiredToolChoice", func(t *testing.T) {
+		t.Parallel()
 
-	clock.Advance(quickgenParamRejectionTTL).MustWait(t.Context())
-	require.Equal(t, learning, runJob(providerID),
-		"expired rejections should be learned again")
+		server, requests := newOpenAICompatStructuredOutputServer(t, "propose_title", `{"title":"Failed workspace logs"}`)
+		title, err := genTitle(t, openAICompatTestModel(t, server.URL).LanguageModel(), "summarize failed workspace build logs")
+		require.NoError(t, err)
+		require.Equal(t, "Failed workspace logs", title)
+
+		body := testutil.TryReceive(t.Context(), t, requests)
+		require.Equal(t, "required", body["tool_choice"])
+		require.Equal(t, quickgenTemperature, body["temperature"],
+			"title generation should pin temperature for repeatable output")
+	})
+
+	t.Run("DropsRejectedTemperature", func(t *testing.T) {
+		t.Parallel()
+
+		model, sawTemperature := tempRejectingModel(t, map[string]any{"title": "Failed workspace logs"})
+		title, err := genTitle(t, model, "summarize failed workspace build logs")
+		require.NoError(t, err)
+		require.Equal(t, "Failed workspace logs", title)
+		require.Equal(t, []bool{true, false}, *sawTemperature,
+			"generation should retry without temperature after the model rejects it")
+	})
+
+	// Mirrors Claude Opus 5.5, which rejects both the forced tool_choice of
+	// tool-mode object generation and the temperature parameter.
+	t.Run("RemembersRejectedParams", func(t *testing.T) {
+		t.Parallel()
+
+		type request struct {
+			toolMode    bool
+			temperature bool
+		}
+		var requests []request
+		lm := &chattest.FakeModel{
+			GenerateObjectFn: func(_ context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
+				requests = append(requests, request{toolMode: true, temperature: call.Temperature != nil})
+				return nil, &fantasy.ProviderError{
+					Title:      "bad request",
+					Message:    `tool_choice: type "tool" and "any" are not supported for this model.`,
+					StatusCode: http.StatusBadRequest,
+				}
+			},
+			GenerateFn: func(_ context.Context, call fantasy.Call) (*fantasy.Response, error) {
+				requests = append(requests, request{temperature: call.Temperature != nil})
+				if call.Temperature != nil {
+					return nil, newTemperatureRejectedError()
+				}
+				return &fantasy.Response{
+					Content: fantasy.ResponseContent{fantasy.TextContent{Text: `{"title":"Failed workspace logs"}`}},
+				}, nil
+			},
+		}
+		clock := quartz.NewMock(t)
+		server := &Server{clock: clock}
+		providerID := uuid.New()
+		// Each job resolves its own model, as title generation does per turn.
+		runJob := func(providerID uuid.UUID) []request {
+			requests = nil
+			title, err := genTitle(t, newQuickgenParamTestModel(server, providerID, lm), "summarize failed workspace build logs")
+			require.NoError(t, err)
+			require.Equal(t, "Failed workspace logs", title)
+			return requests
+		}
+
+		learning := []request{{toolMode: true, temperature: true}, {temperature: true}, {}}
+		require.Equal(t, learning, runJob(providerID),
+			"the first job should learn each rejected parameter once")
+		require.Equal(t, []request{{}}, runJob(providerID),
+			"later jobs should skip parameters the model already rejected")
+		require.Equal(t, learning, runJob(uuid.New()),
+			"rejections should not apply to a different provider")
+
+		clock.Advance(quickgenParamRejectionTTL).MustWait(t.Context())
+		require.Equal(t, learning, runJob(providerID),
+			"expired rejections should be learned again")
+	})
+
+	t.Run("TruncatesOverlongTitle", func(t *testing.T) {
+		t.Parallel()
+
+		model := staticObjectModel(map[string]any{
+			"title": "Re-capture Tasks-enabled evidence for the Coder pull request feature flag",
+		}, nil)
+		title, err := genTitle(t, model, "re-capture UI evidence for a Coder pull request")
+		require.NoError(t, err)
+		require.Equal(t, "Re-capture Tasks-enabled evidence for the Coder pull request", title,
+			"an overlong generated title should be truncated to the word budget, not rejected")
+	})
 }
 
 // Budget thinking would reject the forced tool_choice of tool-mode generation,
@@ -1346,32 +1306,6 @@ func TestQuickgenCallsKeepBudgetThinkingOff(t *testing.T) {
 			})
 		}
 	}
-}
-
-func TestGenerateStructuredTitleWithUsage_TruncatesOverlongTitle(t *testing.T) {
-	t.Parallel()
-
-	model := &chattest.FakeModel{
-		GenerateObjectFn: func(_ context.Context, _ fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
-			return &fantasy.ObjectResponse{
-				Object: map[string]any{
-					"title": "Re-capture Tasks-enabled evidence for the Coder pull request feature flag",
-				},
-			}, nil
-		},
-	}
-
-	title, _, err := generateStructuredTitleWithUsage(
-		t.Context(),
-		model,
-		titleObjectCall(resolvedModelCall{}),
-		codersdk.DefaultChatMaxGenerationRetries,
-		titleGenerationPrompt,
-		"re-capture UI evidence for a Coder pull request",
-	)
-	require.NoError(t, err)
-	require.Equal(t, "Re-capture Tasks-enabled evidence for the Coder pull request", title,
-		"an overlong generated title should be truncated to the word budget, not rejected")
 }
 
 func newOpenAICompatStructuredOutputServer(
@@ -1453,6 +1387,18 @@ func openAICompatTestModel(t *testing.T, baseURL string) chatprovider.Model {
 func TestGenerateStructuredTurnStatusLabel(t *testing.T) {
 	t.Parallel()
 
+	genLabel := func(t *testing.T, model fantasy.LanguageModel, input string) (string, error) {
+		t.Helper()
+		return generateStructuredTurnStatusLabel(
+			t.Context(),
+			model,
+			turnStatusLabelObjectCall(resolvedModelCall{}),
+			codersdk.DefaultChatMaxGenerationRetries,
+			turnStatusLabelPrompt,
+			input,
+		)
+	}
+
 	t.Run("returns compact label", func(t *testing.T) {
 		t.Parallel()
 
@@ -1463,13 +1409,11 @@ func TestGenerateStructuredTurnStatusLabel(t *testing.T) {
 				require.Equal(t, turnStatusLabelMaxOutputTokens, *call.MaxOutputTokens)
 				require.NotNil(t, call.Temperature)
 				require.Equal(t, quickgenTemperature, *call.Temperature)
-				return &fantasy.ObjectResponse{
-					Object: map[string]any{"label": "Submitted PR"},
-				}, nil
+				return &fantasy.ObjectResponse{Object: map[string]any{"label": "Submitted PR"}}, nil
 			},
 		}
 
-		label, err := generateStructuredTurnStatusLabel(t.Context(), model, turnStatusLabelObjectCall(resolvedModelCall{}), codersdk.DefaultChatMaxGenerationRetries, turnStatusLabelPrompt, "done")
+		label, err := genLabel(t, model, "done")
 		require.NoError(t, err)
 		require.Equal(t, "Submitted PR", label)
 	})
@@ -1478,9 +1422,7 @@ func TestGenerateStructuredTurnStatusLabel(t *testing.T) {
 		t.Parallel()
 
 		server, requests := newOpenAICompatStructuredOutputServer(t, "propose_turn_status_label", `{"label":"Submitted PR"}`)
-		model := openAICompatTestModel(t, server.URL)
-
-		label, err := generateStructuredTurnStatusLabel(t.Context(), model.LanguageModel(), turnStatusLabelObjectCall(resolvedModelCall{}), codersdk.DefaultChatMaxGenerationRetries, turnStatusLabelPrompt, "done")
+		label, err := genLabel(t, openAICompatTestModel(t, server.URL).LanguageModel(), "done")
 		require.NoError(t, err)
 		require.Equal(t, "Submitted PR", label)
 		require.Len(t, requests, 1)
@@ -1494,23 +1436,11 @@ func TestGenerateStructuredTurnStatusLabel(t *testing.T) {
 	t.Run("drops temperature when model rejects it", func(t *testing.T) {
 		t.Parallel()
 
-		var sawTemperature []bool
-		model := newQuickgenParamTestModel(&Server{clock: quartz.NewMock(t)}, uuid.New(), &chattest.FakeModel{
-			GenerateObjectFn: func(_ context.Context, call fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
-				sawTemperature = append(sawTemperature, call.Temperature != nil)
-				if call.Temperature != nil {
-					return nil, newTemperatureRejectedError()
-				}
-				return &fantasy.ObjectResponse{
-					Object: map[string]any{"label": "Submitted PR"},
-				}, nil
-			},
-		})
-
-		label, err := generateStructuredTurnStatusLabel(t.Context(), model, turnStatusLabelObjectCall(resolvedModelCall{}), codersdk.DefaultChatMaxGenerationRetries, turnStatusLabelPrompt, "done")
+		model, sawTemperature := tempRejectingModel(t, map[string]any{"label": "Submitted PR"})
+		label, err := genLabel(t, model, "done")
 		require.NoError(t, err)
 		require.Equal(t, "Submitted PR", label)
-		require.Equal(t, []bool{true, false}, sawTemperature,
+		require.Equal(t, []bool{true, false}, *sawTemperature,
 			"generation should retry without temperature after the model rejects it")
 	})
 
@@ -1529,7 +1459,7 @@ func TestGenerateStructuredTurnStatusLabel(t *testing.T) {
 			},
 		}
 
-		_, err := generateStructuredTurnStatusLabel(t.Context(), model, turnStatusLabelObjectCall(resolvedModelCall{}), codersdk.DefaultChatMaxGenerationRetries, turnStatusLabelPrompt, "done")
+		_, err := genLabel(t, model, "done")
 		require.ErrorContains(t, err, "JSON schema is invalid")
 		require.Equal(t, 1, calls,
 			"bad requests unrelated to temperature should not trigger a second attempt")
@@ -1538,23 +1468,14 @@ func TestGenerateStructuredTurnStatusLabel(t *testing.T) {
 	t.Run("rejects narrative label", func(t *testing.T) {
 		t.Parallel()
 
-		model := &chattest.FakeModel{
-			GenerateObjectFn: func(_ context.Context, _ fantasy.ObjectCall) (*fantasy.ObjectResponse, error) {
-				return &fantasy.ObjectResponse{
-					Object: map[string]any{"label": "Agent identified failing tests"},
-				}, nil
-			},
-		}
-
-		_, err := generateStructuredTurnStatusLabel(t.Context(), model, turnStatusLabelObjectCall(resolvedModelCall{}), codersdk.DefaultChatMaxGenerationRetries, turnStatusLabelPrompt, "done")
+		_, err := genLabel(t, staticObjectModel(map[string]any{"label": "Agent identified failing tests"}, nil), "done")
 		require.ErrorContains(t, err, "generated turn status label was invalid")
 	})
 
 	t.Run("rejects empty input", func(t *testing.T) {
 		t.Parallel()
 
-		model := &chattest.FakeModel{}
-		_, err := generateStructuredTurnStatusLabel(t.Context(), model, turnStatusLabelObjectCall(resolvedModelCall{}), codersdk.DefaultChatMaxGenerationRetries, turnStatusLabelPrompt, "  ")
+		_, err := genLabel(t, &chattest.FakeModel{}, "  ")
 		require.ErrorContains(t, err, "turn status label input was empty")
 	})
 }

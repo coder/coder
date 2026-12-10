@@ -67,60 +67,159 @@ func textMessage(t *testing.T, id int64, role database.ChatMessageRole, parts ..
 	}
 }
 
+type turnEnvHarness struct {
+	*internalTestEnv
+}
+
+func newTurnEnvHarness(t *testing.T, opts ...internalTestServerOpt) *turnEnvHarness {
+	t.Helper()
+	allOpts := append([]internalTestServerOpt{
+		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
+	}, opts...)
+	return &turnEnvHarness{internalTestEnv: newInternalTestEnv(t, allOpts...)}
+}
+
+func (h *turnEnvHarness) addAIProviderModel(
+	providerType database.AIProviderType,
+	settings codersdk.AIProviderSettings,
+	model string,
+	options json.RawMessage,
+) database.ChatModelConfig {
+	h.t.Helper()
+	var settingsJSON sql.NullString
+	if !settings.IsZero() {
+		raw, err := json.Marshal(settings)
+		require.NoError(h.t, err)
+		settingsJSON = sql.NullString{String: string(raw), Valid: true}
+	}
+	provider := dbgen.AIProviderWithOptionalKey(h.t, h.db, database.AIProvider{
+		Type:     providerType,
+		Settings: settingsJSON,
+	}, "test-key")
+	return dbgen.ChatModelConfig(h.t, h.db, database.ChatModelConfig{
+		Model:          model,
+		Options:        options,
+		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
+		OrganizationID: h.org.ID,
+	}, func(p *database.InsertChatModelConfigParams) {
+		p.Enabled = true
+	})
+}
+
+func (h *turnEnvHarness) stateMsg(role database.ChatMessageRole, modelID uuid.UUID, content pqtype.NullRawMessage) chatstate.Message {
+	return chatstate.Message{
+		Role:           role,
+		Content:        content,
+		Visibility:     database.ChatMessageVisibilityBoth,
+		ModelConfigID:  uuid.NullUUID{UUID: modelID, Valid: true},
+		CreatedBy:      uuid.NullUUID{UUID: h.user.ID, Valid: true},
+		ContentVersion: chatprompt.CurrentContentVersion,
+	}
+}
+
+func (h *turnEnvHarness) createStateChat(input chatstate.CreateChatInput) chatstate.CreateChatResult {
+	h.t.Helper()
+	if input.OrganizationID == uuid.Nil {
+		input.OrganizationID = h.org.ID
+	}
+	if input.OwnerID == uuid.Nil {
+		input.OwnerID = h.user.ID
+	}
+	if input.ClientType == "" {
+		input.ClientType = database.ChatClientTypeApi
+	}
+	if len(input.InitialMessages) == 0 {
+		input.InitialMessages = []chatstate.Message{
+			h.stateMsg(database.ChatMessageRoleUser, input.LastModelConfigID, mustMarshalText(h.t, "hello")),
+		}
+	}
+	created, err := chatstate.CreateChat(h.ctx, h.db, h.ps, input)
+	require.NoError(h.t, err)
+	return created
+}
+
+func (h *turnEnvHarness) buildTurn(created chatstate.CreateChatResult) turnEnvironment {
+	h.t.Helper()
+	prepared, err := h.server.buildTurnEnvironment(h.ctx, generationPrepareInput{
+		Chat:     created.Chat,
+		Messages: created.InitialMessages,
+	})
+	require.NoError(h.t, err)
+	h.t.Cleanup(prepared.Close)
+	return prepared
+}
+
+func collectSystemPromptText(prompt []fantasy.Message, sep string) string {
+	var sb strings.Builder
+	for _, msg := range prompt {
+		if msg.Role != fantasy.MessageRoleSystem {
+			continue
+		}
+		for _, part := range msg.Content {
+			if text, ok := part.(fantasy.TextPart); ok {
+				sb.WriteString(text.Text)
+				sb.WriteString(sep)
+			}
+		}
+	}
+	return sb.String()
+}
+
 func TestLatestAssistantText(t *testing.T) {
 	t.Parallel()
 
-	t.Run("ReturnsMostRecentAssistantMessage", func(t *testing.T) {
-		t.Parallel()
-		messages := []database.ChatMessage{
-			textMessage(t, 1, database.ChatMessageRoleUser, "hi"),
-			textMessage(t, 2, database.ChatMessageRoleAssistant, "first answer"),
-			textMessage(t, 3, database.ChatMessageRoleTool, "tool result"),
-			textMessage(t, 4, database.ChatMessageRoleAssistant, "  final answer  "),
-		}
-		require.Equal(t, "final answer", latestAssistantText(messages))
-	})
+	tests := []struct {
+		name     string
+		messages []database.ChatMessage
+		want     string
+	}{
+		{
+			name: "ReturnsMostRecentAssistantMessage",
+			messages: []database.ChatMessage{
+				textMessage(t, 1, database.ChatMessageRoleUser, "hi"),
+				textMessage(t, 2, database.ChatMessageRoleAssistant, "first answer"),
+				textMessage(t, 3, database.ChatMessageRoleTool, "tool result"),
+				textMessage(t, 4, database.ChatMessageRoleAssistant, "  final answer  "),
+			},
+			want: "final answer",
+		},
+		{
+			name: "ConcatenatesTextParts",
+			messages: []database.ChatMessage{
+				textMessage(t, 1, database.ChatMessageRoleAssistant, "foo", "bar"),
+			},
+			want: "foobar",
+		},
+		{
+			name: "NoAssistantMessage",
+			messages: []database.ChatMessage{
+				textMessage(t, 1, database.ChatMessageRoleUser, "hi"),
+				textMessage(t, 2, database.ChatMessageRoleTool, "tool result"),
+			},
+		},
+		{
+			name: "EmptyAssistantText",
+			messages: []database.ChatMessage{
+				textMessage(t, 1, database.ChatMessageRoleAssistant, "   "),
+			},
+		},
+		{
+			name: "EmptyHistory",
+		},
+	}
 
-	t.Run("ConcatenatesTextParts", func(t *testing.T) {
-		t.Parallel()
-		messages := []database.ChatMessage{
-			textMessage(t, 1, database.ChatMessageRoleAssistant, "foo", "bar"),
-		}
-		require.Equal(t, "foobar", latestAssistantText(messages))
-	})
-
-	t.Run("NoAssistantMessage", func(t *testing.T) {
-		t.Parallel()
-		messages := []database.ChatMessage{
-			textMessage(t, 1, database.ChatMessageRoleUser, "hi"),
-			textMessage(t, 2, database.ChatMessageRoleTool, "tool result"),
-		}
-		require.Empty(t, latestAssistantText(messages))
-	})
-
-	t.Run("EmptyAssistantText", func(t *testing.T) {
-		t.Parallel()
-		messages := []database.ChatMessage{
-			textMessage(t, 1, database.ChatMessageRoleAssistant, "   "),
-		}
-		require.Empty(t, latestAssistantText(messages))
-	})
-
-	t.Run("EmptyHistory", func(t *testing.T) {
-		t.Parallel()
-		require.Empty(t, latestAssistantText(nil))
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tt.want, latestAssistantText(tt.messages))
+		})
+	}
 }
 
 func TestBuildTurnEnvironmentSplitsPendingUserRowsFromCompactionPrompt(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-	user := dbgen.User(t, db, database.User{})
-	org := dbgen.Organization(t, db, database.Organization{})
-	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-	provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai}, "test-key")
+	h := newTurnEnvHarness(t)
 	modelConfigRaw, err := json.Marshal(codersdk.ChatModelCallConfig{
 		ProviderOptions: &codersdk.ChatModelProviderOptions{
 			OpenAI: &codersdk.ChatModelOpenAIProviderOptions{User: new("turn-options-sentinel")},
@@ -131,49 +230,21 @@ func TestBuildTurnEnvironmentSplitsPendingUserRowsFromCompactionPrompt(t *testin
 		},
 	})
 	require.NoError(t, err)
-	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		Model:          "gpt-4o-mini",
-		Options:        modelConfigRaw,
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		OrganizationID: org.ID,
-	}, func(p *database.InsertChatModelConfigParams) {
-		p.Enabled = true
-	})
-	message := func(role database.ChatMessageRole, text string) chatstate.Message {
-		return chatstate.Message{
-			Role:           role,
-			Content:        mustMarshalText(t, text),
-			Visibility:     database.ChatMessageVisibilityBoth,
-			ModelConfigID:  uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
-			CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-			ContentVersion: chatprompt.CurrentContentVersion,
-		}
-	}
-	unanswered := message(database.ChatMessageRoleUser, "unanswered")
+	modelConfig := h.addAIProviderModel(database.AIProviderTypeOpenai, codersdk.AIProviderSettings{}, "gpt-4o-mini", modelConfigRaw)
+
+	unanswered := h.stateMsg(database.ChatMessageRoleUser, modelConfig.ID, mustMarshalText(t, "unanswered"))
 	unanswered.ReasoningEffort = database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true}
-	created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-		OrganizationID:    org.ID,
-		OwnerID:           user.ID,
+	created := h.createStateChat(chatstate.CreateChatInput{
 		LastModelConfigID: modelConfig.ID,
 		Title:             "pending user rows",
-		ClientType:        database.ChatClientTypeApi,
 		InitialMessages: []chatstate.Message{
-			message(database.ChatMessageRoleUser, "first"),
-			message(database.ChatMessageRoleAssistant, "answered"),
+			h.stateMsg(database.ChatMessageRoleUser, modelConfig.ID, mustMarshalText(t, "first")),
+			h.stateMsg(database.ChatMessageRoleAssistant, modelConfig.ID, mustMarshalText(t, "answered")),
 			unanswered,
 		},
 	})
-	require.NoError(t, err)
 
-	server := newInternalTestServer(t, db, ps,
-		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
-	)
-	env, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-		Chat:     created.Chat,
-		Messages: created.InitialMessages,
-	})
-	require.NoError(t, err)
-	t.Cleanup(env.Close)
+	env := h.buildTurn(created)
 
 	require.Len(t, env.Compaction.PendingUserRows, 1)
 	require.Equal(t, created.InitialMessages[2].ID, env.Compaction.PendingUserRows[0].ID)
@@ -212,24 +283,8 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			ctx := chatdTestContext(t)
-			user := dbgen.User(t, db, database.User{})
-			org := dbgen.Organization(t, db, database.Organization{})
-			dbgen.OrganizationMember(t, db, database.OrganizationMember{
-				UserID:         user.ID,
-				OrganizationID: org.ID,
-			})
-			provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{
-				Type: tc.provider,
-			}, "test-key")
-			modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-				Model:          tc.model,
-				AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-				OrganizationID: org.ID,
-			}, func(p *database.InsertChatModelConfigParams) {
-				p.Enabled = true
-			})
+			h := newTurnEnvHarness(t)
+			modelConfig := h.addAIProviderModel(tc.provider, codersdk.AIProviderSettings{}, tc.model, nil)
 
 			const toolCallID = "call-media-1"
 			mediaResult, err := json.Marshal(map[string]string{
@@ -246,9 +301,9 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 				codersdk.ChatMessageToolResult(toolCallID, "media__render", mediaResult, false, true),
 			})
 			require.NoError(t, err)
-			file, err := db.InsertChatFile(ctx, database.InsertChatFileParams{
-				OwnerID:        user.ID,
-				OrganizationID: org.ID,
+			file, err := h.db.InsertChatFile(h.ctx, database.InsertChatFileParams{
+				OwnerID:        h.user.ID,
+				OrganizationID: h.org.ID,
 				Name:           "attachment",
 				Mimetype:       tc.mediaType,
 				Data:           []byte("data"),
@@ -260,43 +315,18 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 				codersdk.ChatMessageFile(file.ID, tc.mediaType, file.Name),
 			})
 			require.NoError(t, err)
-			message := func(role database.ChatMessageRole, content pqtype.NullRawMessage) chatstate.Message {
-				return chatstate.Message{
-					Role:           role,
-					Content:        content,
-					Visibility:     database.ChatMessageVisibilityBoth,
-					ModelConfigID:  uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
-					CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-					ContentVersion: chatprompt.CurrentContentVersion,
-				}
-			}
-			created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-				OrganizationID:    org.ID,
-				OwnerID:           user.ID,
+			created := h.createStateChat(chatstate.CreateChatInput{
 				LastModelConfigID: modelConfig.ID,
 				Title:             "tool media after provider switch",
-				ClientType:        database.ChatClientTypeApi,
 				InitialMessages: []chatstate.Message{
-					message(database.ChatMessageRoleUser, mustMarshalText(t, "render media")),
-					message(database.ChatMessageRoleAssistant, assistantContent),
-					message(database.ChatMessageRoleTool, toolContent),
-					message(database.ChatMessageRoleUser, pendingContent),
+					h.stateMsg(database.ChatMessageRoleUser, modelConfig.ID, mustMarshalText(t, "render media")),
+					h.stateMsg(database.ChatMessageRoleAssistant, modelConfig.ID, assistantContent),
+					h.stateMsg(database.ChatMessageRoleTool, modelConfig.ID, toolContent),
+					h.stateMsg(database.ChatMessageRoleUser, modelConfig.ID, pendingContent),
 				},
 			})
-			require.NoError(t, err)
 
-			server := newInternalTestServer(
-				t,
-				db,
-				ps,
-				withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
-			)
-			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-				Chat:     created.Chat,
-				Messages: created.InitialMessages,
-			})
-			require.NoError(t, err)
-			t.Cleanup(prepared.Close)
+			prepared := h.buildTurn(created)
 
 			var sawToolResult, sawAttachmentNote bool
 			for _, msg := range prepared.Prompt {
@@ -330,6 +360,8 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 // follows the model on every platform.
 func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 	t.Parallel()
+
+	bedrockSettings := codersdk.AIProviderSettings{Bedrock: &codersdk.AIProviderBedrockSettings{Region: "us-east-1"}}
 
 	tests := []struct {
 		name            string
@@ -378,7 +410,7 @@ func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 		{
 			name:            "AnthropicBedrock",
 			providerType:    database.AIProviderTypeAnthropic,
-			settings:        codersdk.AIProviderSettings{Bedrock: &codersdk.AIProviderBedrockSettings{Region: "us-east-1"}},
+			settings:        bedrockSettings,
 			model:           "us.anthropic.claude-opus-5-5",
 			wantProvider:    codersdk.ChatComputerUseProviderAnthropic,
 			wantToolVersion: fantasyanthropic.ComputerUseToolset20260801,
@@ -386,7 +418,7 @@ func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 		{
 			name:            "BedrockClaude",
 			providerType:    database.AIProviderTypeBedrock,
-			settings:        codersdk.AIProviderSettings{Bedrock: &codersdk.AIProviderBedrockSettings{Region: "us-east-1"}},
+			settings:        bedrockSettings,
 			model:           "us.anthropic.claude-opus-5-5",
 			wantProvider:    codersdk.ChatComputerUseProviderAnthropic,
 			wantToolVersion: fantasyanthropic.ComputerUseToolset20260801,
@@ -394,7 +426,7 @@ func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 		{
 			name:            "BedrockClaudeComputer20250124",
 			providerType:    database.AIProviderTypeBedrock,
-			settings:        codersdk.AIProviderSettings{Bedrock: &codersdk.AIProviderBedrockSettings{Region: "us-east-1"}},
+			settings:        bedrockSettings,
 			model:           "anthropic.claude-haiku-4-5-20251001-v1:0",
 			wantProvider:    codersdk.ChatComputerUseProviderAnthropic,
 			wantToolVersion: fantasyanthropic.ComputerUse20250124,
@@ -402,7 +434,7 @@ func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 		{
 			name:         "BedrockNonClaude",
 			providerType: database.AIProviderTypeBedrock,
-			settings:     codersdk.AIProviderSettings{Bedrock: &codersdk.AIProviderBedrockSettings{Region: "us-east-1"}},
+			settings:     bedrockSettings,
 			model:        "openai.gpt-5.4",
 			wantErr:      "computer use requires " + chatprovider.ComputerUseModelRequirement,
 		},
@@ -441,43 +473,19 @@ func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			user := dbgen.User(t, db, database.User{})
-			org := dbgen.Organization(t, db, database.Organization{})
-			dbgen.OrganizationMember(t, db, database.OrganizationMember{
-				UserID:         user.ID,
-				OrganizationID: org.ID,
-			})
-			var settings sql.NullString
-			if !tt.settings.IsZero() {
-				raw, err := json.Marshal(tt.settings)
-				require.NoError(t, err)
-				settings = sql.NullString{String: string(raw), Valid: true}
-			}
-			provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{
-				Type:     tt.providerType,
-				Settings: settings,
-			}, "test-key")
+			h := newTurnEnvHarness(t)
 			var callConfig codersdk.ChatModelCallConfig
 			if tt.useResponsesAPI != nil {
 				callConfig.OpenAIConfig = &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: tt.useResponsesAPI}
 			}
 			modelConfigRaw, err := json.Marshal(callConfig)
 			require.NoError(t, err)
-			modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-				Model:          tt.model,
-				Options:        modelConfigRaw,
-				AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-				OrganizationID: org.ID,
-			}, func(p *database.InsertChatModelConfigParams) {
-				p.Enabled = true
-			})
+			modelConfig := h.addAIProviderModel(tt.providerType, tt.settings, tt.model, modelConfigRaw)
 
 			const attachmentText = "text attachment body"
-			ctx := chatdTestContext(t)
-			file, err := db.InsertChatFile(ctx, database.InsertChatFileParams{
-				OwnerID:        user.ID,
-				OrganizationID: org.ID,
+			file, err := h.db.InsertChatFile(h.ctx, database.InsertChatFileParams{
+				OwnerID:        h.user.ID,
+				OrganizationID: h.org.ID,
 				Name:           "notes.txt",
 				Mimetype:       "text/plain",
 				Data:           []byte(attachmentText),
@@ -489,33 +497,16 @@ func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-				OrganizationID:    org.ID,
-				OwnerID:           user.ID,
+			created := h.createStateChat(chatstate.CreateChatInput{
 				LastModelConfigID: modelConfig.ID,
 				Title:             "computer use model",
-				ClientType:        database.ChatClientTypeApi,
 				Mode:              database.NullChatMode{ChatMode: database.ChatModeComputerUse, Valid: true},
 				InitialMessages: []chatstate.Message{
-					{
-						Role:           database.ChatMessageRoleUser,
-						Content:        content,
-						Visibility:     database.ChatMessageVisibilityBoth,
-						ModelConfigID:  uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
-						CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-						ContentVersion: chatprompt.CurrentContentVersion,
-					},
+					h.stateMsg(database.ChatMessageRoleUser, modelConfig.ID, content),
 				},
 			})
-			require.NoError(t, err)
 
-			server := newInternalTestServer(
-				t,
-				db,
-				ps,
-				withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
-			)
-			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
+			prepared, err := h.server.buildTurnEnvironment(h.ctx, generationPrepareInput{
 				Chat:     created.Chat,
 				Messages: created.InitialMessages,
 			})
@@ -579,55 +570,57 @@ func TestBuildTurnEnvironmentMemory(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			ctx := chatdTestContext(t)
-			user := dbgen.User(t, db, database.User{})
-			org := dbgen.Organization(t, db, database.Organization{})
-			dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-			provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai}, "test-key")
-			modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{Model: "gpt-4o-mini", AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true}, OrganizationID: org.ID}, func(p *database.InsertChatModelConfigParams) { p.Enabled = true })
+			h := newTurnEnvHarness(t)
+			modelConfig := h.addAIProviderModel(database.AIProviderTypeOpenai, codersdk.AIProviderSettings{}, "gpt-4o-mini", nil)
 
-			projectID := uuid.NullUUID{}
+			var projectID uuid.NullUUID
 			if tt.project {
-				project := dbgen.ChatProject(t, db, database.ChatProject{OrganizationID: org.ID, OwnerID: user.ID, Name: "platform"})
+				project := dbgen.ChatProject(t, h.db, database.ChatProject{
+					OrganizationID: h.org.ID,
+					OwnerID:        h.user.ID,
+					Name:           "platform",
+				})
 				projectID = uuid.NullUUID{UUID: project.ID, Valid: true}
-				dbgen.ChatProjectMemory(t, db, database.ChatProjectMemory{ProjectID: project.ID, OrganizationID: org.ID, CreatedBy: user.ID, Name: "release_notes", Description: "Durable release process", Body: "Run the release checklist."})
-				_, err := db.UpsertChatProjectInstructions(ctx, database.UpsertChatProjectInstructionsParams{ProjectID: project.ID, UpdatedBy: user.ID, Instructions: "Ship on Tuesdays."})
+				dbgen.ChatProjectMemory(t, h.db, database.ChatProjectMemory{
+					ProjectID:      project.ID,
+					OrganizationID: h.org.ID,
+					CreatedBy:      h.user.ID,
+					Name:           "release_notes",
+					Description:    "Durable release process",
+					Body:           "Run the release checklist.",
+				})
+				_, err := h.db.UpsertChatProjectInstructions(h.ctx, database.UpsertChatProjectInstructionsParams{
+					ProjectID:    project.ID,
+					UpdatedBy:    h.user.ID,
+					Instructions: "Ship on Tuesdays.",
+				})
 				require.NoError(t, err)
 			}
 
-			parentChatID, rootChatID := uuid.NullUUID{}, uuid.NullUUID{}
+			var parentChatID, rootChatID uuid.NullUUID
 			if tt.subagent {
-				parent := dbgen.Chat(t, db, database.Chat{OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: modelConfig.ID})
+				parent := dbgen.Chat(t, h.db, database.Chat{
+					OrganizationID:    h.org.ID,
+					OwnerID:           h.user.ID,
+					LastModelConfigID: modelConfig.ID,
+				})
 				parentChatID = uuid.NullUUID{UUID: parent.ID, Valid: true}
 				rootChatID = parentChatID
 			}
-			created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-				OrganizationID: org.ID, OwnerID: user.ID, ProjectID: projectID, ParentChatID: parentChatID, RootChatID: rootChatID,
-				LastModelConfigID: modelConfig.ID, Title: "memory preparation", ClientType: database.ChatClientTypeApi,
-				InitialMessages: []chatstate.Message{{Role: database.ChatMessageRoleUser, Content: mustMarshalText(t, "inspect the release process"), Visibility: database.ChatMessageVisibilityBoth, ModelConfigID: uuid.NullUUID{UUID: modelConfig.ID, Valid: true}, CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}, ContentVersion: chatprompt.CurrentContentVersion}},
+			created := h.createStateChat(chatstate.CreateChatInput{
+				ProjectID:         projectID,
+				ParentChatID:      parentChatID,
+				RootChatID:        rootChatID,
+				LastModelConfigID: modelConfig.ID,
+				Title:             "memory preparation",
+				InitialMessages: []chatstate.Message{
+					h.stateMsg(database.ChatMessageRoleUser, modelConfig.ID, mustMarshalText(t, "inspect the release process")),
+				},
 			})
-			require.NoError(t, err)
 
-			serverOpts := []internalTestServerOpt{withInternalTestServerTransportFactory(&aibridgeTestFactory{})}
-			server := newInternalTestServer(t, db, ps, serverOpts...)
-			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat, Messages: created.InitialMessages})
-			require.NoError(t, err)
-			t.Cleanup(prepared.Close)
+			prepared := h.buildTurn(created)
 
-			var systemPrompt strings.Builder
-			for _, message := range prepared.Prompt {
-				if message.Role != fantasy.MessageRoleSystem {
-					continue
-				}
-				for _, part := range message.Content {
-					if text, ok := part.(fantasy.TextPart); ok {
-						systemPrompt.WriteString(text.Text)
-						systemPrompt.WriteString("\n")
-					}
-				}
-			}
-			gotSystemPrompt := systemPrompt.String()
+			gotSystemPrompt := collectSystemPromptText(prepared.Prompt, "\n")
 			require.Equal(t, tt.wantMemoryBlock, strings.Contains(gotSystemPrompt, "<memory>"))
 			require.Equal(t, tt.project, strings.Contains(gotSystemPrompt, "Ship on Tuesdays."))
 			// The index travels as conversation messages, never in the
@@ -680,27 +673,21 @@ func TestBuildTurnEnvironmentWorkspaceAgentLookup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			ctx := chatdTestContext(t)
-			user := dbgen.User(t, db, database.User{})
-			org := dbgen.Organization(t, db, database.Organization{})
-			dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-			provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai}, "test-key")
-			modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{Model: "gpt-4o-mini", AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true}, OrganizationID: org.ID}, func(p *database.InsertChatModelConfigParams) { p.Enabled = true })
-			tv := dbgen.TemplateVersion(t, db, database.TemplateVersion{OrganizationID: org.ID, CreatedBy: user.ID})
-			tmpl := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, ActiveVersionID: tv.ID, CreatedBy: user.ID})
-			ws := dbgen.Workspace(t, db, database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID, TemplateID: tmpl.ID})
+			h := newTurnEnvHarness(t)
+			modelConfig := h.addAIProviderModel(database.AIProviderTypeOpenai, codersdk.AIProviderSettings{}, "gpt-4o-mini", nil)
+			tv := dbgen.TemplateVersion(t, h.db, database.TemplateVersion{OrganizationID: h.org.ID, CreatedBy: h.user.ID})
+			tmpl := dbgen.Template(t, h.db, database.Template{OrganizationID: h.org.ID, ActiveVersionID: tv.ID, CreatedBy: h.user.ID})
+			ws := dbgen.Workspace(t, h.db, database.WorkspaceTable{OwnerID: h.user.ID, OrganizationID: h.org.ID, TemplateID: tmpl.ID})
 
-			created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-				OrganizationID: org.ID, OwnerID: user.ID, WorkspaceID: uuid.NullUUID{UUID: ws.ID, Valid: true},
-				LastModelConfigID: modelConfig.ID, Title: "workspace agent lookup", ClientType: database.ChatClientTypeApi,
-				InitialMessages: []chatstate.Message{{Role: database.ChatMessageRoleUser, Content: mustMarshalText(t, "hello"), Visibility: database.ChatMessageVisibilityBoth, ModelConfigID: uuid.NullUUID{UUID: modelConfig.ID, Valid: true}, CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}, ContentVersion: chatprompt.CurrentContentVersion}},
+			created := h.createStateChat(chatstate.CreateChatInput{
+				WorkspaceID:       uuid.NullUUID{UUID: ws.ID, Valid: true},
+				LastModelConfigID: modelConfig.ID,
+				Title:             "workspace agent lookup",
 			})
-			require.NoError(t, err)
 
-			store := &workspaceLookupErrorStore{Store: db, workspaceID: ws.ID, err: tt.lookupErr}
-			server := newInternalTestServer(t, store, ps, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
-			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat, Messages: created.InitialMessages})
+			store := &workspaceLookupErrorStore{Store: h.db, workspaceID: ws.ID, err: tt.lookupErr}
+			server := newInternalTestServer(t, store, h.ps, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
+			prepared, err := server.buildTurnEnvironment(h.ctx, generationPrepareInput{Chat: created.Chat, Messages: created.InitialMessages})
 			if tt.wantErr {
 				require.ErrorIs(t, err, tt.lookupErr)
 				require.ErrorContains(t, err, "get workspace agent")
@@ -715,66 +702,28 @@ func TestBuildTurnEnvironmentWorkspaceAgentLookup(t *testing.T) {
 func TestBuildTurnEnvironmentSubagentUsesOwnerSyntheticAPIKey(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-	user := dbgen.User(t, db, database.User{})
-	org := dbgen.Organization(t, db, database.Organization{})
-	dbgen.OrganizationMember(t, db, database.OrganizationMember{
-		UserID:         user.ID,
-		OrganizationID: org.ID,
-	})
-	provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{
-		Type: database.AIProviderTypeOpenai,
-	}, "test-key")
-	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		Model:          "gpt-4o-mini",
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		OrganizationID: org.ID,
-	}, func(p *database.InsertChatModelConfigParams) {
-		p.Enabled = true
-	})
-	parent := dbgen.Chat(t, db, database.Chat{
-		OrganizationID:    org.ID,
-		OwnerID:           user.ID,
+	h := newTurnEnvHarness(t)
+	modelConfig := h.addAIProviderModel(database.AIProviderTypeOpenai, codersdk.AIProviderSettings{}, "gpt-4o-mini", nil)
+	parent := dbgen.Chat(t, h.db, database.Chat{
+		OrganizationID:    h.org.ID,
+		OwnerID:           h.user.ID,
 		LastModelConfigID: modelConfig.ID,
 	})
-	created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-		OrganizationID:    org.ID,
-		OwnerID:           user.ID,
+	created := h.createStateChat(chatstate.CreateChatInput{
 		ParentChatID:      uuid.NullUUID{UUID: parent.ID, Valid: true},
 		RootChatID:        uuid.NullUUID{UUID: parent.ID, Valid: true},
 		LastModelConfigID: modelConfig.ID,
 		Title:             "subagent attribution",
-		ClientType:        database.ChatClientTypeApi,
 		InitialMessages: []chatstate.Message{
-			{
-				Role:           database.ChatMessageRoleUser,
-				Content:        mustMarshalText(t, "inspect the workspace"),
-				Visibility:     database.ChatMessageVisibilityBoth,
-				ModelConfigID:  uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
-				CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-				ContentVersion: chatprompt.CurrentContentVersion,
-			},
+			h.stateMsg(database.ChatMessageRoleUser, modelConfig.ID, mustMarshalText(t, "inspect the workspace")),
 		},
 	})
-	require.NoError(t, err)
 
-	server := newInternalTestServer(
-		t,
-		db,
-		ps,
-		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
-	)
-	prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-		Chat:     created.Chat,
-		Messages: created.InitialMessages,
-	})
-	require.NoError(t, err)
-	t.Cleanup(prepared.Close)
+	prepared := h.buildTurn(created)
 
-	gatewayKey, err := db.GetChatGatewayAPIKey(ctx, database.GetChatGatewayAPIKeyParams{
-		UserID:    user.ID,
-		TokenName: GatewayTokenName(user.ID),
+	gatewayKey, err := h.db.GetChatGatewayAPIKey(h.ctx, database.GetChatGatewayAPIKeyParams{
+		UserID:    h.user.ID,
+		TokenName: GatewayTokenName(h.user.ID),
 	})
 	require.NoError(t, err)
 	require.Equal(t, gatewayKey.ID, prepared.ModelBuildOptions.ActiveAPIKeyID)
@@ -803,30 +752,22 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 	echoURL := newMCPServerURL("echo", "echo")
 	filteredURL := newMCPServerURL("filtered", "visible", "hidden")
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-	user := dbgen.User(t, db, database.User{Username: "owner"})
-	org := dbgen.Organization(t, db, database.Organization{})
-	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-	provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai}, "test-key")
+	h := newTurnEnvHarness(t)
+	// Short owner and workspace names keep the preview address within a DNS label.
+	h.user = dbgen.User(t, h.db, database.User{Username: "owner"})
+	dbgen.OrganizationMember(t, h.db, database.OrganizationMember{UserID: h.user.ID, OrganizationID: h.org.ID})
 	modelOptions, err := json.Marshal(codersdk.ChatModelCallConfig{
 		ProviderOptions: &codersdk.ChatModelProviderOptions{
 			OpenAI: &codersdk.ChatModelOpenAIProviderOptions{WebSearchEnabled: new(true)},
 		},
 	})
 	require.NoError(t, err)
-	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		Model:          "gpt-4o-mini",
-		Options:        modelOptions,
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		OrganizationID: org.ID,
-	}, func(p *database.InsertChatModelConfigParams) {
-		p.Enabled = true
-	})
+	modelConfig := h.addAIProviderModel(database.AIProviderTypeOpenai, codersdk.AIProviderSettings{}, "gpt-4o-mini", modelOptions)
+
 	mcpConfig := func(seed database.MCPServerConfig) uuid.UUID {
-		seed.OrganizationID = org.ID
-		seed.CreatedBy = uuid.NullUUID{UUID: user.ID, Valid: true}
-		return dbgen.MCPServerConfig(t, db, seed).ID
+		seed.OrganizationID = h.org.ID
+		seed.CreatedBy = uuid.NullUUID{UUID: h.user.ID, Valid: true}
+		return dbgen.MCPServerConfig(t, h.db, seed).ID
 	}
 	selectedMCP := []uuid.UUID{
 		mcpConfig(database.MCPServerConfig{Slug: "approved", Url: echoURL, AllowInPlanMode: true}),
@@ -836,31 +777,34 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 	mcpConfig(database.MCPServerConfig{Slug: "forced", Url: echoURL, Availability: "force_on"})
 	unselectedMCP := mcpConfig(database.MCPServerConfig{Slug: "unselected", Url: echoURL})
 
-	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
-	// Short owner and workspace names keep the preview address within a DNS label.
-	_, err = db.UpdateWorkspace(ctx, database.UpdateWorkspaceParams{ID: workspace.ID, Name: "ws"})
+	workspace, _, agent := seedWorkspaceBinding(t, h.db, h.user.ID)
+	_, err = h.db.UpdateWorkspace(h.ctx, database.UpdateWorkspaceParams{ID: workspace.ID, Name: "ws"})
 	require.NoError(t, err)
 	workspaceMCPBody, err := protojson.Marshal(&agentproto.MCPServerBody{
 		ServerName: "workspace",
 		Tools:      []*agentproto.MCPTool{{Name: "echo"}},
 	})
 	require.NoError(t, err)
-	seedAgentContext(ctx, t, db, agent.ID, "workspace", []byte("workspace"),
+	seedAgentContext(h.ctx, t, h.db, agent.ID, "workspace", []byte("workspace"),
 		database.WorkspaceAgentContextBodyKindMcpServer, workspaceMCPBody)
 	acpBody, err := protojson.Marshal(&agentproto.ACPHarnessBody{Slug: "test", DisplayName: "Test"})
 	require.NoError(t, err)
-	seedAgentContext(ctx, t, db, agent.ID, "test", []byte("acp"),
+	seedAgentContext(h.ctx, t, h.db, agent.ID, "test", []byte("acp"),
 		database.WorkspaceAgentContextBodyKindAcpHarness, acpBody)
-	parent := dbgen.Chat(t, db, database.Chat{OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: modelConfig.ID})
+	parent := dbgen.Chat(t, h.db, database.Chat{
+		OrganizationID:    h.org.ID,
+		OwnerID:           h.user.ID,
+		LastModelConfigID: modelConfig.ID,
+	})
 	// Children load inline MCP servers from the root chat; this one does not allow sub-agents.
-	dbgen.ChatMCPServer(t, db, database.ChatMCPServer{ChatID: parent.ID, Slug: "inline", Url: echoURL})
+	dbgen.ChatMCPServer(t, h.db, database.ChatMCPServer{ChatID: parent.ID, Slug: "inline", Url: echoURL})
 	// A stored enabled=false must not remove the advisor from root chats.
 	advisorConfig, err := json.Marshal(codersdk.AdvisorConfig{Enabled: false, MaxUsesPerRun: 3, MaxOutputTokens: 1024})
 	require.NoError(t, err)
-	require.NoError(t, db.UpsertChatAdvisorConfig(ctx, string(advisorConfig)))
+	require.NoError(t, h.db.UpsertChatAdvisorConfig(h.ctx, string(advisorConfig)))
 
 	newServer := func(experiments ...codersdk.Experiment) *Server {
-		server := newInternalTestServer(t, db, ps,
+		server := newInternalTestServer(t, h.db, h.ps,
 			withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 			withInternalTestServerExperiments(append(codersdk.Experiments{codersdk.ExperimentChatInlineMCPServers, codersdk.ExperimentChatACPSubagents}, experiments...)),
 		)
@@ -927,8 +871,20 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 			want:     []string{"create_workspace", chatadvisor.ToolName},
 			dontWant: []string{"open_preview"},
 		},
-		{name: "RootPreview", server: previewServer, preview: `"preview_slug":"preview--0123abcd"`, prompt: []string{advisorGuidance, acpSubagentPromptBlock}, want: []string{chatadvisor.ToolName}},
-		{name: "RootWithoutPreviews", server: unavailableServer, preview: "previews need a wildcard app hostname", prompt: []string{advisorGuidance, acpSubagentPromptBlock}, want: []string{chatadvisor.ToolName}},
+		{
+			name:    "RootPreview",
+			server:  previewServer,
+			preview: `"preview_slug":"preview--0123abcd"`,
+			prompt:  []string{advisorGuidance, acpSubagentPromptBlock},
+			want:    []string{chatadvisor.ToolName},
+		},
+		{
+			name:    "RootWithoutPreviews",
+			server:  unavailableServer,
+			preview: "previews need a wildcard app hostname",
+			prompt:  []string{advisorGuidance, acpSubagentPromptBlock},
+			want:    []string{chatadvisor.ToolName},
+		},
 		{
 			name:     "GeneralChild",
 			child:    true,
@@ -999,8 +955,8 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 
 			ctx := chatdTestContext(t)
 			input := chatstate.CreateChatInput{
-				OrganizationID:    org.ID,
-				OwnerID:           user.ID,
+				OrganizationID:    h.org.ID,
+				OwnerID:           h.user.ID,
 				WorkspaceID:       uuid.NullUUID{UUID: workspace.ID, Valid: true},
 				AgentID:           uuid.NullUUID{UUID: agent.ID, Valid: true},
 				LastModelConfigID: modelConfig.ID,
@@ -1009,14 +965,9 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 				PlanMode:          tt.planMode,
 				MCPServerIDs:      selectedMCP,
 				ClientType:        database.ChatClientTypeApi,
-				InitialMessages: []chatstate.Message{{
-					Role:           database.ChatMessageRoleUser,
-					Content:        mustMarshalText(t, "list your tools"),
-					Visibility:     database.ChatMessageVisibilityBoth,
-					ModelConfigID:  uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
-					CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-					ContentVersion: chatprompt.CurrentContentVersion,
-				}},
+				InitialMessages: []chatstate.Message{
+					h.stateMsg(database.ChatMessageRoleUser, modelConfig.ID, mustMarshalText(t, "list your tools")),
+				},
 			}
 			if tt.child {
 				input.ParentChatID = uuid.NullUUID{UUID: parent.ID, Valid: true}
@@ -1027,10 +978,10 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 				// history instead of queueing it.
 				input.InitialStatus = database.ChatStatusWaiting
 			}
-			created, err := chatstate.CreateChat(ctx, db, ps, input)
+			created, err := chatstate.CreateChat(ctx, h.db, h.ps, input)
 			require.NoError(t, err)
 			if !tt.child {
-				dbgen.ChatMCPServer(t, db, database.ChatMCPServer{ChatID: created.Chat.ID, Slug: "inline", Url: echoURL})
+				dbgen.ChatMCPServer(t, h.db, database.ChatMCPServer{ChatID: created.Chat.ID, Slug: "inline", Url: echoURL})
 			}
 
 			chat, messages := created.Chat, created.InitialMessages
@@ -1041,22 +992,22 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 					BusyBehavior: SendMessageBusyBehaviorQueue,
 				})
 				require.NoError(t, err)
-				chat, err = db.GetChatByID(ctx, chat.ID)
+				chat, err = h.db.GetChatByID(ctx, chat.ID)
 				require.NoError(t, err)
 				require.Equal(t, tt.planMode, chat.PlanMode)
 			}
 			if tt.replaceMCP {
 				_, err = server.SendMessage(ctx, SendMessageOptions{
 					ChatID:       chat.ID,
-					CreatedBy:    user.ID,
+					CreatedBy:    h.user.ID,
 					Content:      []codersdk.ChatMessagePart{codersdk.ChatMessageText("use the other server")},
 					MCPServerIDs: &[]uuid.UUID{unselectedMCP},
 				})
 				require.NoError(t, err)
-				chat, err = db.GetChatByID(ctx, chat.ID)
+				chat, err = h.db.GetChatByID(ctx, chat.ID)
 				require.NoError(t, err)
 				require.ElementsMatch(t, selectedMCP, chat.MCPServerIDs)
-				messages, err = db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
+				messages, err = h.db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
 				require.NoError(t, err)
 				require.Len(t, messages, len(created.InitialMessages)+1)
 			}
@@ -1119,16 +1070,9 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 				require.Empty(t, env.ExclusiveToolNames)
 			}
 
-			var system strings.Builder
-			for _, message := range env.Prompt {
-				for _, part := range message.Content {
-					if text, ok := part.(fantasy.TextPart); ok && message.Role == fantasy.MessageRoleSystem {
-						system.WriteString(text.Text)
-					}
-				}
-			}
+			systemText := collectSystemPromptText(env.Prompt, "")
 			for _, instruction := range []string{exploreOverlay, planRootOverlay, planChildOverlay, proposePlan, advisorGuidance, acpSubagentPromptBlock} {
-				require.Equal(t, slices.Contains(tt.prompt, instruction), strings.Contains(system.String(), instruction), instruction)
+				require.Equal(t, slices.Contains(tt.prompt, instruction), strings.Contains(systemText, instruction), instruction)
 			}
 
 			if tt.preview != "" {
@@ -1148,7 +1092,7 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 				})
 				require.NoError(t, err)
 				childID := requireSpawnAgentChildChatID(t, response)
-				child, err := db.GetChatByID(ctx, childID)
+				child, err := h.db.GetChatByID(ctx, childID)
 				require.NoError(t, err)
 				require.Equal(t, chat.PlanMode, child.PlanMode)
 			}
@@ -1159,28 +1103,17 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 func TestCreateExploreChatPreservesMCPSelection(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	config := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
-		OrganizationID: org.ID,
-		CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
+	env := newInternalTestEnv(t)
+	config := dbgen.MCPServerConfig(t, env.db, database.MCPServerConfig{
+		OrganizationID: env.org.ID,
+		CreatedBy:      uuid.NullUUID{UUID: env.user.ID, Valid: true},
 	})
-	server := newInternalTestServer(t, db, ps)
 
-	chat, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "root-explore",
-		ModelConfigID:      model.ID,
-		ChatMode:           database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true},
-		MCPServerIDs:       []uuid.UUID{config.ID},
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("inspect the codebase")},
+	storedChat := env.createChat("root-explore", func(o *CreateOptions) {
+		o.ChatMode = database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true}
+		o.MCPServerIDs = []uuid.UUID{config.ID}
+		o.InitialUserContent = []codersdk.ChatMessagePart{codersdk.ChatMessageText("inspect the codebase")}
 	})
-	require.NoError(t, err)
-
-	storedChat, err := db.GetChatByID(ctx, chat.ID)
-	require.NoError(t, err)
 	require.ElementsMatch(t, []uuid.UUID{config.ID}, storedChat.MCPServerIDs)
 }
 
@@ -1196,30 +1129,26 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 	// setup seeds an OpenAI provider with one enabled config per model. The
 	// first model is the chat's default model; the rest are extra enabled
 	// configs, returned by model name.
-	setup := func(t *testing.T, chatModel string, extraModels ...string) (*Server, database.Chat, map[string]database.ChatModelConfig) {
+	setup := func(t *testing.T, chatModel string, extraModels ...string) (*turnEnvHarness, database.Chat, map[string]database.ChatModelConfig) {
 		t.Helper()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := chatdTestContext(t)
-
-		user := dbgen.User(t, db, database.User{})
-		org := dbgen.Organization(t, db, database.Organization{})
-		dbgen.OrganizationMember(t, db, database.OrganizationMember{
-			UserID:         user.ID,
-			OrganizationID: org.ID,
-		})
-		dbgen.ChatProvider(t, db, database.ChatProvider{
+		h := newTurnEnvHarness(t)
+		// Remove the seeded default model so this test's chatModel is the
+		// only default config in the organization.
+		_, err := h.db.DeleteChatModelConfigByID(h.ctx, h.model.ID)
+		require.NoError(t, err)
+		dbgen.ChatProvider(t, h.db, database.ChatProvider{
 			Provider:    "openai",
 			DisplayName: "OpenAI",
 			APIKey:      "test-key",
 			Enabled:     true,
-			CreatedBy:   uuid.NullUUID{UUID: user.ID, Valid: true},
+			CreatedBy:   uuid.NullUUID{UUID: h.user.ID, Valid: true},
 		})
 		insertModel := func(model string, isDefault bool) database.ChatModelConfig {
-			return dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+			return dbgen.ChatModelConfig(t, h.db, database.ChatModelConfig{
 				Model:          model,
 				DisplayName:    model,
 				Options:        json.RawMessage(`{"openai_config":{"use_responses_api":false}}`),
-				OrganizationID: org.ID,
+				OrganizationID: h.org.ID,
 			}, func(p *database.InsertChatModelConfigParams) {
 				p.Enabled = true
 				p.IsDefault = isDefault
@@ -1231,48 +1160,24 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 			extra[model] = insertModel(model, false)
 		}
 
-		created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-			OrganizationID:    org.ID,
-			OwnerID:           user.ID,
+		created := h.createStateChat(chatstate.CreateChatInput{
 			LastModelConfigID: modelCfg.ID,
 			Title:             "derive-chat",
 			ClientType:        database.ChatClientTypeUi,
 			InitialStatus:     database.ChatStatusRunning,
 			InitialMessages: []chatstate.Message{
-				{
-					Role:           database.ChatMessageRoleUser,
-					Content:        mustMarshalText(t, "what is the answer?"),
-					Visibility:     database.ChatMessageVisibilityBoth,
-					ContentVersion: chatprompt.CurrentContentVersion,
-					CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-					ModelConfigID:  uuid.NullUUID{UUID: modelCfg.ID, Valid: true},
-				},
+				h.stateMsg(database.ChatMessageRoleUser, modelCfg.ID, mustMarshalText(t, "what is the answer?")),
 			},
 		})
-		require.NoError(t, err)
-
-		server := newInternalTestServer(
-			t, db, ps,
-			withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
-		)
-		return server, created.Chat, extra
+		return h, created.Chat, extra
 	}
 
-	commitAssistant := func(t *testing.T, server *Server, chat database.Chat, text string) {
+	commitAssistant := func(t *testing.T, h *turnEnvHarness, chat database.Chat, text string) {
 		t.Helper()
-		ctx := chatdTestContext(t)
-		machine := chatstate.NewChatMachine(server.db, server.pubsub, chat.ID)
-		_, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
+		machine := chatstate.NewChatMachine(h.db, h.ps, chat.ID)
+		_, err := machine.Update(h.ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 			_, err := tx.CommitStep(chatstate.CommitStepInput{
-				Messages: []chatstate.Message{
-					{
-						Role:           database.ChatMessageRoleAssistant,
-						Content:        mustMarshalText(t, text),
-						Visibility:     database.ChatMessageVisibilityBoth,
-						ContentVersion: chatprompt.CurrentContentVersion,
-						ModelConfigID:  uuid.NullUUID{UUID: chat.LastModelConfigID, Valid: true},
-					},
-				},
+				Messages: []chatstate.Message{assistantTextMessage(t, text, chat.LastModelConfigID)},
 			})
 			return err
 		})
@@ -1281,11 +1186,10 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 
 	t.Run("WaitingDerivesFromHistory", func(t *testing.T) {
 		t.Parallel()
-		server, chat, _ := setup(t, "gpt-4o-mini")
-		ctx := chatdTestContext(t)
-		commitAssistant(t, server, chat, "the answer is 42")
+		h, chat, _ := setup(t, "gpt-4o-mini")
+		commitAssistant(t, h, chat, "the answer is 42")
 
-		rows, err := server.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
+		rows, err := h.db.GetChatMessagesForPromptByChatID(h.ctx, chat.ID)
 		require.NoError(t, err)
 		require.NotEmpty(t, rows)
 		var lastUserID int64
@@ -1297,7 +1201,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		tipID := rows[len(rows)-1].ID
 
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := h.server.deriveFinalTurnRunResult(h.ctx, chat, logger)
 
 		require.Equal(t, "the answer is 42", result.FinalAssistantText)
 		require.Equal(t, lastUserID, result.TriggerMessageID)
@@ -1313,12 +1217,11 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 	// status label call as a waiting one.
 	t.Run("PausedDerivesFromHistory", func(t *testing.T) {
 		t.Parallel()
-		server, chat, _ := setup(t, "gpt-4o-mini")
-		ctx := chatdTestContext(t)
-		commitAssistant(t, server, chat, "the answer is 42")
+		h, chat, _ := setup(t, "gpt-4o-mini")
+		commitAssistant(t, h, chat, "the answer is 42")
 
 		chat.Status = database.ChatStatusPaused
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := h.server.deriveFinalTurnRunResult(h.ctx, chat, logger)
 
 		require.Equal(t, "the answer is 42", result.FinalAssistantText)
 		require.NotNil(t, result.StatusLabelCall)
@@ -1329,12 +1232,11 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 	// title generation model over a chat model that may reject forced tools.
 	t.Run("WaitingPrefersSmallModelOverChatModel", func(t *testing.T) {
 		t.Parallel()
-		server, chat, extra := setup(t, "gpt-4.1", "gpt-4o-mini")
-		ctx := chatdTestContext(t)
-		commitAssistant(t, server, chat, "the answer is 42")
+		h, chat, extra := setup(t, "gpt-4.1", "gpt-4o-mini")
+		commitAssistant(t, h, chat, "the answer is 42")
 
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := h.server.deriveFinalTurnRunResult(h.ctx, chat, logger)
 
 		require.NotNil(t, result.StatusLabelCall)
 		require.Equal(t, extra["gpt-4o-mini"].ID, result.StatusLabelCall.dbConfig.ID)
@@ -1343,90 +1245,68 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 
 	t.Run("WaitingPrefersTitleGenerationOverride", func(t *testing.T) {
 		t.Parallel()
-		server, chat, extra := setup(t, "gpt-4.1", "gpt-4o-mini", "gpt-4.1-nano")
-		ctx := chatdTestContext(t)
-		commitAssistant(t, server, chat, "the answer is 42")
+		h, chat, extra := setup(t, "gpt-4.1", "gpt-4o-mini", "gpt-4.1-nano")
+		commitAssistant(t, h, chat, "the answer is 42")
 		upsertInternalChatOrganizationModelOverride(
-			t, server.db, chat.OrganizationID,
+			t, h.db, chat.OrganizationID,
 			codersdk.ChatModelOverrideContextTitleGeneration,
 			extra["gpt-4.1-nano"].ID.String(),
 		)
 
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := h.server.deriveFinalTurnRunResult(h.ctx, chat, logger)
 
 		require.NotNil(t, result.StatusLabelCall)
 		require.Equal(t, extra["gpt-4.1-nano"].ID, result.StatusLabelCall.dbConfig.ID)
 		require.Equal(t, "gpt-4.1-nano", result.StatusLabelCall.resolvedModel)
 	})
 
-	t.Run("NonWaitingReturnsEmpty", func(t *testing.T) {
-		t.Parallel()
-		server, chat, _ := setup(t, "gpt-4o-mini")
-		ctx := chatdTestContext(t)
-		commitAssistant(t, server, chat, "the answer is 42")
-
-		chat.Status = database.ChatStatusError
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
-		require.Equal(t, runChatResult{}, result)
-	})
-
-	t.Run("WaitingWithoutAssistantReturnsEmpty", func(t *testing.T) {
-		t.Parallel()
-		server, chat, _ := setup(t, "gpt-4o-mini")
-		ctx := chatdTestContext(t)
-
+	emptyCases := []struct {
+		name            string
+		commitAssistant bool
+		status          database.ChatStatus
+	}{
+		{name: "NonWaitingReturnsEmpty", commitAssistant: true, status: database.ChatStatusError},
 		// No assistant message was committed, so there is nothing to label.
-		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
-		require.Equal(t, runChatResult{}, result)
-	})
+		{name: "WaitingWithoutAssistantReturnsEmpty", status: database.ChatStatusWaiting},
+	}
+	for _, tc := range emptyCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, chat, _ := setup(t, "gpt-4o-mini")
+			if tc.commitAssistant {
+				commitAssistant(t, h, chat, "the answer is 42")
+			}
+			chat.Status = tc.status
+			require.Equal(t, runChatResult{}, h.server.deriveFinalTurnRunResult(h.ctx, chat, logger))
+		})
+	}
 
 	t.Run("ModelResolveErrorKeepsTextAndIDs", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := chatdTestContext(t)
-
-		user := dbgen.User(t, db, database.User{})
-		org := dbgen.Organization(t, db, database.Organization{})
-		dbgen.OrganizationMember(t, db, database.OrganizationMember{
-			UserID:         user.ID,
-			OrganizationID: org.ID,
-		})
-		provider := insertInternalAIProvider(t, db, database.AIProviderTypeOpenai, "provider-api-key", false)
-		modelCfg := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		h := &turnEnvHarness{internalTestEnv: newInternalTestEnv(t)}
+		provider := insertInternalAIProvider(t, h.db, database.AIProviderTypeOpenai, "provider-api-key", false)
+		modelCfg := dbgen.ChatModelConfig(t, h.db, database.ChatModelConfig{
 			Model:          "gpt-4o-mini",
 			DisplayName:    "gpt-4o-mini",
 			AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-			OrganizationID: org.ID,
+			OrganizationID: h.org.ID,
 		})
 
-		created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-			OrganizationID:    org.ID,
-			OwnerID:           user.ID,
+		created := h.createStateChat(chatstate.CreateChatInput{
 			LastModelConfigID: modelCfg.ID,
 			Title:             "derive-chat-error",
 			ClientType:        database.ChatClientTypeUi,
 			InitialStatus:     database.ChatStatusRunning,
 			InitialMessages: []chatstate.Message{
-				{
-					Role:           database.ChatMessageRoleUser,
-					Content:        mustMarshalText(t, "what is the answer?"),
-					Visibility:     database.ChatMessageVisibilityBoth,
-					ContentVersion: chatprompt.CurrentContentVersion,
-					CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-					ModelConfigID:  uuid.NullUUID{UUID: modelCfg.ID, Valid: true},
-				},
+				h.stateMsg(database.ChatMessageRoleUser, modelCfg.ID, mustMarshalText(t, "what is the answer?")),
 			},
 		})
-		require.NoError(t, err)
 		chat := created.Chat
-
-		server := newInternalTestServer(t, db, ps)
-		commitAssistant(t, server, chat, "the answer is 42")
+		commitAssistant(t, h, chat, "the answer is 42")
 
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := h.server.deriveFinalTurnRunResult(h.ctx, chat, logger)
 
 		require.Equal(t, "the answer is 42", result.FinalAssistantText)
 		require.NotZero(t, result.TriggerMessageID)
@@ -1444,37 +1324,51 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 func TestLatestPromptUsage(t *testing.T) {
 	t.Parallel()
 
-	t.Run("returns last assistant step not a sum", func(t *testing.T) {
-		t.Parallel()
-		// Three-step agentic turn: each step re-sends the whole
-		// conversation, so InputTokens are 5000, 5200, 5400.
-		// A sum would be 15600; the correct answer is 5400.
-		messages := []database.ChatMessage{
-			dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("hi")),
-			withUsage(dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("step1")), 5000, 0),
-			dbMessage(t, 3, database.ChatMessageRoleTool, false, codersdk.ChatMessageText("result")),
-			withUsage(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("step2")), 5200, 0),
-			dbMessage(t, 5, database.ChatMessageRoleTool, false, codersdk.ChatMessageText("result")),
-			withUsage(dbMessage(t, 6, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("step3")), 5400, 0),
-		}
-		usage := latestPromptUsage(messages)
-		assert.Equal(t, int64(5400), usage.InputTokens,
-			"must return the last step's usage, not the sum across steps")
-	})
+	tests := []struct {
+		name     string
+		messages []database.ChatMessage
+		want     fantasy.Usage
+		msg      string
+	}{
+		{
+			// Three-step agentic turn: each step re-sends the whole
+			// conversation, so InputTokens are 5000, 5200, 5400.
+			// A sum would be 15600; the correct answer is 5400.
+			name: "returns last assistant step not a sum",
+			messages: []database.ChatMessage{
+				dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("hi")),
+				withUsage(dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("step1")), 5000, 0),
+				dbMessage(t, 3, database.ChatMessageRoleTool, false, codersdk.ChatMessageText("result")),
+				withUsage(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("step2")), 5200, 0),
+				dbMessage(t, 5, database.ChatMessageRoleTool, false, codersdk.ChatMessageText("result")),
+				withUsage(dbMessage(t, 6, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("step3")), 5400, 0),
+			},
+			want: fantasy.Usage{InputTokens: 5400},
+			msg:  "must return the last step's usage, not the sum across steps",
+		},
+		{
+			name: "returns zero when no messages have usage",
+			messages: []database.ChatMessage{
+				dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("hi")),
+				dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("hi")),
+			},
+		},
+		{
+			name: "returns zero for empty message list",
+		},
+	}
 
-	t.Run("returns zero when no messages have usage", func(t *testing.T) {
-		t.Parallel()
-		messages := []database.ChatMessage{
-			dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("hi")),
-			dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("hi")),
-		}
-		assert.Equal(t, fantasy.Usage{}, latestPromptUsage(messages))
-	})
-
-	t.Run("returns zero for empty message list", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, fantasy.Usage{}, latestPromptUsage(nil))
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			usage := latestPromptUsage(tt.messages)
+			if tt.msg != "" {
+				assert.Equal(t, tt.want.InputTokens, usage.InputTokens, tt.msg)
+				return
+			}
+			assert.Equal(t, tt.want, usage)
+		})
+	}
 }
 
 // TestShouldCompactPromptUsage verifies the compaction threshold decision
@@ -1485,51 +1379,70 @@ func TestShouldCompactPromptUsage(t *testing.T) {
 
 	const contextLimit = int64(262144) // 256K, as in the poolside report
 
-	t.Run("inflated cumulative usage triggers compaction", func(t *testing.T) {
-		t.Parallel()
-		// 417,012 tokens: what the aibridge cross-chunk sum bug
-		// produced for a ~6,000-token conversation.
-		assert.True(t, shouldCompactPromptUsage(
-			fantasy.Usage{InputTokens: 417012, TotalTokens: 418846},
-			contextLimit, 80))
-	})
+	tests := []struct {
+		name      string
+		usage     fantasy.Usage
+		limit     int64
+		threshold int32
+		want      bool
+	}{
+		{
+			// 417,012 tokens: what the aibridge cross-chunk sum bug
+			// produced for a ~6,000-token conversation.
+			name:      "inflated cumulative usage triggers compaction",
+			usage:     fantasy.Usage{InputTokens: 417012, TotalTokens: 418846},
+			limit:     contextLimit,
+			threshold: 80,
+			want:      true,
+		},
+		{
+			name:      "correct per-step usage does not trigger",
+			usage:     fantasy.Usage{InputTokens: 6000, TotalTokens: 6030},
+			limit:     contextLimit,
+			threshold: 80,
+			want:      false,
+		},
+		{
+			name:      "threshold 100 disables compaction",
+			usage:     fantasy.Usage{InputTokens: 500000},
+			limit:     contextLimit,
+			threshold: 100,
+			want:      false,
+		},
+		{
+			name:      "zero context limit disables compaction",
+			usage:     fantasy.Usage{InputTokens: 6000},
+			limit:     0,
+			threshold: 80,
+			want:      false,
+		},
+		{
+			// 211,000 / 262,144 = ~80.5%
+			name: "counts cache read and creation tokens",
+			usage: fantasy.Usage{
+				InputTokens:         6000,
+				CacheReadTokens:     200000,
+				CacheCreationTokens: 5000,
+			},
+			limit:     contextLimit,
+			threshold: 80,
+			want:      true,
+		},
+		{
+			name:      "falls back to TotalTokens when granular fields are missing",
+			usage:     fantasy.Usage{TotalTokens: 211000},
+			limit:     contextLimit,
+			threshold: 80,
+			want:      true,
+		},
+	}
 
-	t.Run("correct per-step usage does not trigger", func(t *testing.T) {
-		t.Parallel()
-		assert.False(t, shouldCompactPromptUsage(
-			fantasy.Usage{InputTokens: 6000, TotalTokens: 6030},
-			contextLimit, 80))
-	})
-
-	t.Run("threshold 100 disables compaction", func(t *testing.T) {
-		t.Parallel()
-		assert.False(t, shouldCompactPromptUsage(
-			fantasy.Usage{InputTokens: 500000}, contextLimit, 100))
-	})
-
-	t.Run("zero context limit disables compaction", func(t *testing.T) {
-		t.Parallel()
-		assert.False(t, shouldCompactPromptUsage(
-			fantasy.Usage{InputTokens: 6000}, 0, 80))
-	})
-
-	t.Run("counts cache read and creation tokens", func(t *testing.T) {
-		t.Parallel()
-		usage := fantasy.Usage{
-			InputTokens:         6000,
-			CacheReadTokens:     200000,
-			CacheCreationTokens: 5000,
-		}
-		// 211,000 / 262,144 = ~80.5%
-		assert.True(t, shouldCompactPromptUsage(usage, contextLimit, 80))
-	})
-
-	t.Run("falls back to TotalTokens when granular fields are missing", func(t *testing.T) {
-		t.Parallel()
-		assert.True(t, shouldCompactPromptUsage(
-			fantasy.Usage{TotalTokens: 211000},
-			contextLimit, 80))
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, shouldCompactPromptUsage(tt.usage, tt.limit, tt.threshold))
+		})
+	}
 }
 
 func TestBindingCompactionTriggerSource(t *testing.T) {
@@ -1611,7 +1524,13 @@ func TestBindingCompactionTriggerSource(t *testing.T) {
 func TestEnabledMCPServerConfigsForChatOrg(t *testing.T) {
 	t.Parallel()
 
-	newOrgWithConfig := func(t *testing.T, db database.Store) (database.Organization, database.MCPServerConfig) {
+	db, _ := dbtestutil.NewDB(t)
+	setupCtx := testutil.Context(t, testutil.WaitShort)
+	defaultOrg, err := db.GetDefaultOrganization(setupCtx)
+	require.NoError(t, err)
+	user := dbgen.User(t, db, database.User{})
+
+	newOrgWithConfig := func(t *testing.T) (database.Organization, database.MCPServerConfig) {
 		t.Helper()
 		org := dbgen.Organization(t, db, database.Organization{})
 		cfg := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
@@ -1623,14 +1542,10 @@ func TestEnabledMCPServerConfigsForChatOrg(t *testing.T) {
 
 	t.Run("DefaultOrgConfigExcluded", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+
 		ctx := testutil.Context(t, testutil.WaitShort)
-
-		defaultOrg, err := db.GetDefaultOrganization(ctx)
-		require.NoError(t, err)
-
 		// Configs resolve only within the chat's organization.
-		chatOrg, chatOrgCfg := newOrgWithConfig(t, db)
+		chatOrg, chatOrgCfg := newOrgWithConfig(t)
 		defaultOrgCfg := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
 			OrganizationID: defaultOrg.ID,
 			Enabled:        true,
@@ -1644,11 +1559,10 @@ func TestEnabledMCPServerConfigsForChatOrg(t *testing.T) {
 
 	t.Run("ThirdOrgConfigExcluded", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitShort)
 
-		chatOrg, chatOrgCfg := newOrgWithConfig(t, db)
-		_, foreignCfg := newOrgWithConfig(t, db)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		chatOrg, chatOrgCfg := newOrgWithConfig(t)
+		_, foreignCfg := newOrgWithConfig(t)
 
 		configs, err := enabledMCPServerConfigsForChatOrg(ctx, db, chatOrg.ID, []uuid.UUID{chatOrgCfg.ID, foreignCfg.ID})
 		require.NoError(t, err)
@@ -1658,13 +1572,11 @@ func TestEnabledMCPServerConfigsForChatOrg(t *testing.T) {
 
 	t.Run("DisabledConfigExcluded", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitShort)
 
+		ctx := testutil.Context(t, testutil.WaitShort)
 		// dbgen.MCPServerConfig defaults Enabled to true, so insert the
 		// disabled config directly.
 		chatOrg := dbgen.Organization(t, db, database.Organization{})
-		user := dbgen.User(t, db, database.User{})
 		disabledCfg, err := db.InsertMCPServerConfig(ctx, database.InsertMCPServerConfigParams{
 			ID:                       uuid.New(),
 			OrganizationID:           chatOrg.ID,
@@ -1690,12 +1602,11 @@ func TestEnabledMCPServerConfigsForChatOrg(t *testing.T) {
 
 	t.Run("DuplicateIDsYieldOneConfigPerUniqueID", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitShort)
 
+		ctx := testutil.Context(t, testutil.WaitShort)
 		// The ID array may contain duplicates, but the query returns one row
 		// per unique ID ordered by display_name.
-		chatOrg, cfgA := newOrgWithConfig(t, db)
+		chatOrg, cfgA := newOrgWithConfig(t)
 		cfgB := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
 			OrganizationID: chatOrg.ID,
 			Enabled:        true,
@@ -1718,12 +1629,8 @@ func TestEnabledMCPServerConfigsForChatOrg(t *testing.T) {
 
 	t.Run("ChatOrgWithNoConfigs", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+
 		ctx := testutil.Context(t, testutil.WaitShort)
-
-		defaultOrg, err := db.GetDefaultOrganization(ctx)
-		require.NoError(t, err)
-
 		chatOrg := dbgen.Organization(t, db, database.Organization{})
 		defaultOrgCfg := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
 			OrganizationID: defaultOrg.ID,

@@ -37,94 +37,119 @@ import (
 	"github.com/coder/quartz"
 )
 
-func TestRetryWrapper_ExpectedExitsDoNotRetry(t *testing.T) {
+func TestRetryWrapper_DoesNotRetry(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	sink := testutil.NewFakeSink(t)
-	calls := 0
-	err := runTaskWithRetry(ctx, retryWrapperOptions{
-		clock:        quartz.NewMock(t),
-		logger:       sink.Logger(),
-		initialDelay: time.Second,
-		maxDelay:     time.Second,
-	}, taskKindInterrupt, retryWrapperTaskInfo{}, func(context.Context) error {
-		calls++
-		return errTaskExpectedExit
-	})
-	require.NoError(t, err)
-	require.Equal(t, 1, calls)
-	require.Empty(t, entriesWithMessage(sink, "chatworker task retrying"))
+	tests := []struct {
+		name      string
+		cancelCtx bool
+		kind      taskKind
+		runErr    error
+	}{
+		{
+			name:   "ExpectedExits",
+			kind:   taskKindInterrupt,
+			runErr: errTaskExpectedExit,
+		},
+		{
+			name:      "ContextCancellation",
+			cancelCtx: true,
+			kind:      taskKindGeneration,
+			runErr:    xerrors.New("database unavailable"),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			if tc.cancelCtx {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+			sink := testutil.NewFakeSink(t)
+			calls := 0
+			err := runTaskWithRetry(ctx, retryWrapperOptions{
+				clock:        quartz.NewMock(t),
+				logger:       sink.Logger(),
+				initialDelay: time.Second,
+				maxDelay:     time.Second,
+			}, tc.kind, retryWrapperTaskInfo{}, func(context.Context) error {
+				calls++
+				return tc.runErr
+			})
+			require.NoError(t, err)
+			require.Equal(t, 1, calls)
+			require.Empty(t, entriesWithMessage(sink, "chatworker task retrying"))
+		})
+	}
 }
 
-func TestRetryWrapper_UnexpectedErrorsRetry(t *testing.T) {
+func TestRetryWrapper_RetriesUnexpectedErrorsAndPanics(t *testing.T) {
 	t.Parallel()
 
-	clock := quartz.NewMock(t)
-	trap := clock.Trap().NewTimer("chatworker", "task-retry-requires_action_timeout")
-	defer trap.Close()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	sink := testutil.NewFakeSink(t)
-	calls := 0
-	done := make(chan error, 1)
-	go func() {
-		done <- runTaskWithRetry(ctx, retryWrapperOptions{
-			clock:        clock,
-			logger:       sink.Logger(),
-			initialDelay: time.Minute,
-			maxDelay:     time.Minute,
-		}, taskKindRequiresActionTimeout, retryWrapperTaskInfo{}, func(context.Context) error {
-			calls++
-			if calls == 1 {
-				return xerrors.New("database unavailable")
-			}
-			return nil
+	tests := []struct {
+		name            string
+		kind            taskKind
+		timerName       string
+		firstAttempt    func() error
+		wantErrContains string
+	}{
+		{
+			name:            "UnexpectedErrors",
+			kind:            taskKindRequiresActionTimeout,
+			timerName:       "task-retry-requires_action_timeout",
+			firstAttempt:    func() error { return xerrors.New("database unavailable") },
+			wantErrContains: "database unavailable",
+		},
+		{
+			name:            "Panics",
+			kind:            taskKindGeneration,
+			timerName:       "task-retry-generation",
+			firstAttempt:    func() error { panic("database unavailable") },
+			wantErrContains: "chatworker task panic: database unavailable",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			clock := quartz.NewMock(t)
+			trap := clock.Trap().NewTimer("chatworker", tc.timerName)
+			defer trap.Close()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			sink := testutil.NewFakeSink(t)
+			calls := 0
+			done := make(chan error, 1)
+			go func() {
+				done <- runTaskWithRetry(ctx, retryWrapperOptions{
+					clock:        clock,
+					logger:       sink.Logger(),
+					initialDelay: time.Minute,
+					maxDelay:     time.Minute,
+				}, tc.kind, retryWrapperTaskInfo{}, func(context.Context) error {
+					calls++
+					if calls == 1 {
+						return tc.firstAttempt()
+					}
+					return nil
+				})
+			}()
+
+			trap.MustWait(ctx).MustRelease(ctx)
+			clock.Advance(time.Minute).MustWait(ctx)
+			require.NoError(t, <-done)
+			require.Equal(t, 2, calls)
+			entries := entriesWithMessage(sink, "chatworker task retrying")
+			require.Len(t, entries, 1)
+			require.Equal(t, string(tc.kind), sinkFieldValue(t, entries[0].Fields, "task_kind"))
+			require.Equal(t, time.Minute.String(), sinkFieldValue(t, entries[0].Fields, "delay"))
+			require.Contains(t, sinkFieldValue(t, entries[0].Fields, "error"), tc.wantErrContains)
 		})
-	}()
-
-	trap.MustWait(ctx).MustRelease(ctx)
-	clock.Advance(time.Minute).MustWait(ctx)
-	require.NoError(t, <-done)
-	require.Equal(t, 2, calls)
-	entries := entriesWithMessage(sink, "chatworker task retrying")
-	require.Len(t, entries, 1)
-	require.Equal(t, string(taskKindRequiresActionTimeout), sinkFieldValue(t, entries[0].Fields, "task_kind"))
-	require.Equal(t, time.Minute.String(), sinkFieldValue(t, entries[0].Fields, "delay"))
-	require.Contains(t, sinkFieldValue(t, entries[0].Fields, "error"), "database unavailable")
-}
-
-func TestRetryWrapper_PanicsRetry(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t)
-	trap := clock.Trap().NewTimer("chatworker", "task-retry-generation")
-	defer trap.Close()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	sink := testutil.NewFakeSink(t)
-	calls := 0
-	done := make(chan error, 1)
-	go func() {
-		done <- runTaskWithRetry(ctx, retryWrapperOptions{
-			clock:        clock,
-			logger:       sink.Logger(),
-			initialDelay: time.Minute,
-			maxDelay:     time.Minute,
-		}, taskKindGeneration, retryWrapperTaskInfo{}, func(context.Context) error {
-			calls++
-			if calls == 1 {
-				panic("database unavailable")
-			}
-			return nil
-		})
-	}()
-
-	trap.MustWait(ctx).MustRelease(ctx)
-	clock.Advance(time.Minute).MustWait(ctx)
-	require.NoError(t, <-done)
-	require.Equal(t, 2, calls)
-	entries := entriesWithMessage(sink, "chatworker task retrying")
-	require.Len(t, entries, 1)
-	require.Contains(t, sinkFieldValue(t, entries[0].Fields, "error"), "chatworker task panic: database unavailable")
+	}
 }
 
 // database/sql returns ctx.Err() from ctxDriverQuery, not
@@ -183,42 +208,18 @@ func TestRetryWrapper_TaskTimeoutDBQueryCancellationRetries(t *testing.T) {
 	require.Contains(t, sinkFieldValue(t, entries[0].Fields, "error"), context.Canceled.Error())
 }
 
-func TestRetryWrapper_ContextCancellationDoesNotRetryOrLog(t *testing.T) {
-	t.Parallel()
-
-	ctx, cancel := context.WithCancel(testutil.Context(t, testutil.WaitLong))
-	cancel()
-	sink := testutil.NewFakeSink(t)
-	calls := 0
-	original := xerrors.New("database unavailable")
-	err := runTaskWithRetry(ctx, retryWrapperOptions{
-		clock:        quartz.NewMock(t),
-		logger:       sink.Logger(),
-		initialDelay: time.Second,
-		maxDelay:     time.Second,
-	}, taskKindGeneration, retryWrapperTaskInfo{}, func(context.Context) error {
-		calls++
-		return original
-	})
-	require.NoError(t, err)
-	require.Equal(t, 1, calls)
-	require.Empty(t, entriesWithMessage(sink, "chatworker task retrying"))
-}
-
 func TestNormalizeTaskErrors_ContextCancellationIsExpectedExit(t *testing.T) {
 	t.Parallel()
 
-	err := normalizeTaskInfrastructureError(context.Canceled, "lock chat")
-	require.ErrorIs(t, err, errTaskExpectedExit)
-	require.ErrorIs(t, err, context.Canceled)
-	require.NotErrorIs(t, err, errTaskRetryable)
-	require.NotErrorIs(t, err, errTaskTimeout)
-
-	err = normalizeTaskTransitionError(context.Canceled, "commit chat")
-	require.ErrorIs(t, err, errTaskExpectedExit)
-	require.ErrorIs(t, err, context.Canceled)
-	require.NotErrorIs(t, err, errTaskRetryable)
-	require.NotErrorIs(t, err, errTaskTimeout)
+	for _, err := range []error{
+		normalizeTaskInfrastructureError(context.Canceled, "lock chat"),
+		normalizeTaskTransitionError(context.Canceled, "commit chat"),
+	} {
+		require.ErrorIs(t, err, errTaskExpectedExit)
+		require.ErrorIs(t, err, context.Canceled)
+		require.NotErrorIs(t, err, errTaskRetryable)
+		require.NotErrorIs(t, err, errTaskTimeout)
+	}
 }
 
 func entriesWithMessage(sink *testutil.FakeSink, message string) []slog.SinkEntry {
@@ -236,47 +237,96 @@ func sinkFieldValue(t *testing.T, fields slog.Map, name string) string {
 	return ""
 }
 
-func TestInterruptTask_FinishInterruptionOnly(t *testing.T) {
-	t.Parallel()
+type taskHarness struct {
+	f        *workerTestFixture
+	chat     database.Chat
+	workerID uuid.UUID
+	runnerID uuid.UUID
+	recorder *taskSideEffectRecorder
+	starter  *taskStarter
+	clock    *quartz.Mock
+}
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
+func newTaskHarness(t *testing.T, chat database.Chat, f *workerTestFixture, clock *quartz.Mock, serverOpts ...internalTestServerOpt) *taskHarness {
+	t.Helper()
 	workerID := uuid.New()
 	runnerID := uuid.New()
 	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
 	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-	buffer := starter.opts.MessagePartBuffer
-	key := messagepartbuffer.Key{
-		ChatID:            chat.ID,
-		HistoryVersion:    acquired.HistoryVersion,
-		GenerationAttempt: acquired.GenerationAttempt,
+	var starter *taskStarter
+	if clock != nil {
+		starter = newTestTaskStarterWithClock(t, f, recorder, clock, serverOpts...)
+	} else {
+		starter = newTestTaskStarter(t, f, recorder, serverOpts...)
 	}
+	return &taskHarness{
+		f:        f,
+		chat:     acquired,
+		workerID: workerID,
+		runnerID: runnerID,
+		recorder: recorder,
+		starter:  starter,
+		clock:    clock,
+	}
+}
+
+func (h *taskHarness) episodeKey() messagepartbuffer.Key {
+	return messagepartbuffer.Key{
+		ChatID:            h.chat.ID,
+		HistoryVersion:    h.chat.HistoryVersion,
+		GenerationAttempt: h.chat.GenerationAttempt,
+	}
+}
+
+func (h *taskHarness) taskInput(chat database.Chat, status database.ChatStatus) chatWorkerTaskStartInput {
+	return chatWorkerTaskStartInput{
+		ChatID:                   h.chat.ID,
+		WorkerID:                 h.workerID,
+		RunnerID:                 h.runnerID,
+		HistoryVersion:           chat.HistoryVersion,
+		GenerationAttempt:        chat.GenerationAttempt,
+		Status:                   status,
+		RequiresActionDeadlineAt: chat.RequiresActionDeadlineAt,
+	}
+}
+
+func (h *taskHarness) getChat(t *testing.T) database.Chat {
+	t.Helper()
+	latest, err := h.f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), h.chat.ID)
+	require.NoError(t, err)
+	return latest
+}
+
+func (h *taskHarness) getMessages(t *testing.T) []database.ChatMessage {
+	t.Helper()
+	messages, err := h.f.db.GetChatMessagesByChatID(testutil.Context(t, testutil.WaitShort), database.GetChatMessagesByChatIDParams{ChatID: h.chat.ID})
+	require.NoError(t, err)
+	return messages
+}
+
+func TestInterruptTask_FinishInterruptionOnly(t *testing.T) {
+	t.Parallel()
+
+	f := newWorkerTestFixture(t)
+	h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+	buffer := h.starter.opts.MessagePartBuffer
+	key := h.episodeKey()
 	require.NoError(t, buffer.CreateEpisode(key))
 	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("partial answer")))
-	interrupting := interruptChat(t, f, chat.ID)
+	interrupting := interruptChat(t, f, h.chat.ID)
 	require.Equal(t, database.ChatStatusInterrupting, interrupting.Status)
 
-	err := starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-	})
+	err := h.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), h.taskInput(interrupting, database.ChatStatusInterrupting))
 	require.NoError(t, err)
 
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
+	latest := h.getChat(t)
 	require.Equal(t, database.ChatStatusRunning, latest.Status)
-	recorder.requireStateHint(t, chat.ID, latest.SnapshotVersion, database.ChatStatusRunning)
-	recorder.requireInterruptionOutcome(t, chat.ID, database.ChatStatusRunning)
-	recorder.requireCleanupCount(t, 0)
-	f.requireWatchEvent(t, chat.ID, codersdk.ChatWatchEventKindStatusChange)
+	h.recorder.requireStateHint(t, h.chat.ID, latest.SnapshotVersion, database.ChatStatusRunning)
+	h.recorder.requireInterruptionOutcome(t, h.chat.ID, database.ChatStatusRunning)
+	h.recorder.requireCleanupCount(t, 0)
+	f.requireWatchEvent(t, h.chat.ID, codersdk.ChatWatchEventKindStatusChange)
 
-	messages, err := f.db.GetChatMessagesByChatID(testutil.Context(t, testutil.WaitShort), database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
-	require.NoError(t, err)
+	messages := h.getMessages(t)
 	require.GreaterOrEqual(t, len(messages), 3)
 	parts, err := chatprompt.ParseContent(messages[len(messages)-2])
 	require.NoError(t, err)
@@ -288,80 +338,83 @@ func TestInterruptTask_StaleFenceExits(t *testing.T) {
 	t.Parallel()
 
 	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquireChat(t, f, chat.ID, workerID, runnerID)
-	interrupting := interruptChat(t, f, chat.ID)
+	h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+	interrupting := interruptChat(t, f, h.chat.ID)
 	otherWorkerID := uuid.New()
 	otherRunnerID := uuid.New()
-	acquireChat(t, f, chat.ID, otherWorkerID, otherRunnerID)
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
+	acquireChat(t, f, h.chat.ID, otherWorkerID, otherRunnerID)
 
-	err := starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-	})
+	err := h.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), h.taskInput(interrupting, database.ChatStatusInterrupting))
 	require.ErrorIs(t, err, errTaskExpectedExit)
 
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
+	latest := h.getChat(t)
 	require.Equal(t, database.ChatStatusInterrupting, latest.Status)
 	require.Equal(t, otherWorkerID, latest.WorkerID.UUID)
 	require.Equal(t, otherRunnerID, latest.RunnerID.UUID)
-	recorder.requireStateHintCount(t, 0)
+	h.recorder.requireStateHintCount(t, 0)
 	f.requireNoWatchEvents(t)
 }
 
-func TestInterruptTask_MissingEpisodePersistsNilPartials(t *testing.T) {
+func TestInterruptTask_MissingEpisodeAndPublishFailure(t *testing.T) {
 	t.Parallel()
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquireChat(t, f, chat.ID, workerID, runnerID)
-	interrupting := forceExecutionState(t, f, chat.ID, database.ChatStatusInterrupting, false)
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
+	tests := []struct {
+		name              string
+		failFirstPublish  bool
+		checkMsgLen       bool
+		checkInterruption bool
+	}{
+		{
+			name:              "MissingEpisodePersistsNilPartials",
+			checkMsgLen:       true,
+			checkInterruption: true,
+		},
+		{
+			// A publish failure after the commit must not turn a committed transition
+			// into a task failure.
+			name:             "PublishFailureAfterCommitSucceeds",
+			failFirstPublish: true,
+		},
+	}
 
-	err := starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-	})
-	require.NoError(t, err)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, database.ChatStatusWaiting, latest.Status)
-	recorder.requireInterruptionOutcome(t, chat.ID, database.ChatStatusWaiting)
-	messages, err := f.db.GetChatMessagesByChatID(testutil.Context(t, testutil.WaitShort), database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
-	require.NoError(t, err)
-	require.Len(t, messages, 1)
-	recorder.requireStateHint(t, chat.ID, latest.SnapshotVersion, database.ChatStatusWaiting)
+			f := newWorkerTestFixture(t)
+			h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+			interrupting := forceExecutionState(t, f, h.chat.ID, database.ChatStatusInterrupting, false)
+			var publisher *failingChatStatePubsub
+			if tc.failFirstPublish {
+				publisher = failFirstChatStatePublish(h.starter, h.chat.ID)
+			}
+
+			err := h.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), h.taskInput(interrupting, database.ChatStatusInterrupting))
+			if publisher != nil {
+				require.True(t, publisher.failed.Load(), "the chat state publish must have failed")
+			}
+			require.NoError(t, err)
+
+			latest := h.getChat(t)
+			require.Equal(t, database.ChatStatusWaiting, latest.Status)
+			h.recorder.requireStateHint(t, h.chat.ID, latest.SnapshotVersion, database.ChatStatusWaiting)
+			if tc.checkInterruption {
+				h.recorder.requireInterruptionOutcome(t, h.chat.ID, database.ChatStatusWaiting)
+			}
+			if tc.checkMsgLen {
+				require.Len(t, h.getMessages(t), 1)
+			}
+		})
+	}
 }
 
 func TestInterruptTask_BufferedPartsBecomePartialMessages(t *testing.T) {
 	t.Parallel()
 
 	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-	buffer := starter.opts.MessagePartBuffer
-	key := messagepartbuffer.Key{ChatID: chat.ID, HistoryVersion: acquired.HistoryVersion, GenerationAttempt: acquired.GenerationAttempt}
+	h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+	buffer := h.starter.opts.MessagePartBuffer
+	key := h.episodeKey()
 	require.NoError(t, buffer.CreateEpisode(key))
 	callID := "call_" + uuid.NewString()
 	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessagePart{
@@ -370,20 +423,12 @@ func TestInterruptTask_BufferedPartsBecomePartialMessages(t *testing.T) {
 		ToolName:   "local_tool",
 		Args:       json.RawMessage(`{"value":1}`),
 	}))
-	interrupting := interruptChat(t, f, chat.ID)
+	interrupting := interruptChat(t, f, h.chat.ID)
 
-	err := starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-	})
+	err := h.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), h.taskInput(interrupting, database.ChatStatusInterrupting))
 	require.NoError(t, err)
 
-	messages, err := f.db.GetChatMessagesByChatID(testutil.Context(t, testutil.WaitShort), database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
-	require.NoError(t, err)
+	messages := h.getMessages(t)
 	require.GreaterOrEqual(t, len(messages), 4)
 	assistant := messages[len(messages)-3]
 	tool := messages[len(messages)-2]
@@ -397,97 +442,60 @@ func TestInterruptTask_BufferedPartsBecomePartialMessages(t *testing.T) {
 	require.True(t, toolParts[0].IsError)
 }
 
-func TestInterruptTask_PartialAssistantKeepsAttemptRuntime(t *testing.T) {
+func TestInterruptTask_PartialAssistantRuntime(t *testing.T) {
 	t.Parallel()
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	recorder := newTaskSideEffectRecorder()
-	clock := quartz.NewMock(t)
-	starter := newTestTaskStarterWithClock(t, f, recorder, clock)
-	buffer := starter.opts.MessagePartBuffer
-	key := messagepartbuffer.Key{
-		ChatID:            chat.ID,
-		HistoryVersion:    acquired.HistoryVersion,
-		GenerationAttempt: acquired.GenerationAttempt,
+	tests := []struct {
+		name                 string
+		startModelInvocation bool
+		wantRuntime          sql.NullInt64
+	}{
+		{
+			// Prompt preparation and attempt bookkeeping run before the
+			// provider stream opens and must not be billed.
+			name:                 "KeepsAttemptRuntime",
+			startModelInvocation: true,
+			wantRuntime:          sql.NullInt64{Int64: 1500, Valid: true},
+		},
+		{
+			name:                 "WithoutModelInvocationHasNoRuntime",
+			startModelInvocation: false,
+		},
 	}
-	require.NoError(t, buffer.CreateEpisode(key))
-	// Prompt preparation and attempt bookkeeping run before the
-	// provider stream opens and must not be billed.
-	clock.Advance(3 * time.Second)
-	require.NoError(t, buffer.StartModelInvocation(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("partial answer")))
-	clock.Advance(1500 * time.Millisecond)
-	interrupting := interruptChat(t, f, chat.ID)
 
-	err := starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-	})
-	require.NoError(t, err)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	messages, err := f.db.GetChatMessagesByChatID(testutil.Context(t, testutil.WaitShort), database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
-	require.NoError(t, err)
-	require.GreaterOrEqual(t, len(messages), 3)
-	assistant := messages[len(messages)-2]
-	require.Equal(t, database.ChatMessageRoleAssistant, assistant.Role)
-	require.Equal(t, sql.NullInt64{Int64: 1500, Valid: true}, assistant.RuntimeMs)
-}
+			f := newWorkerTestFixture(t)
+			clock := quartz.NewMock(t)
+			h := newTaskHarness(t, f.createRunningChat(t), f, clock)
+			buffer := h.starter.opts.MessagePartBuffer
+			key := h.episodeKey()
+			require.NoError(t, buffer.CreateEpisode(key))
+			if tc.startModelInvocation {
+				clock.Advance(3 * time.Second)
+				require.NoError(t, buffer.StartModelInvocation(key))
+			}
+			require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("partial answer")))
+			clock.Advance(1500 * time.Millisecond)
+			interrupting := interruptChat(t, f, h.chat.ID)
 
-func TestInterruptTask_PartialAssistantWithoutModelInvocationHasNoRuntime(t *testing.T) {
-	t.Parallel()
+			err := h.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), h.taskInput(interrupting, database.ChatStatusInterrupting))
+			require.NoError(t, err)
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	recorder := newTaskSideEffectRecorder()
-	clock := quartz.NewMock(t)
-	starter := newTestTaskStarterWithClock(t, f, recorder, clock)
-	buffer := starter.opts.MessagePartBuffer
-	key := messagepartbuffer.Key{
-		ChatID:            chat.ID,
-		HistoryVersion:    acquired.HistoryVersion,
-		GenerationAttempt: acquired.GenerationAttempt,
+			messages := h.getMessages(t)
+			require.GreaterOrEqual(t, len(messages), 3)
+			assistant := messages[len(messages)-2]
+			require.Equal(t, database.ChatMessageRoleAssistant, assistant.Role)
+			require.Equal(t, tc.wantRuntime, assistant.RuntimeMs)
+		})
 	}
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("partial answer")))
-	clock.Advance(1500 * time.Millisecond)
-	interrupting := interruptChat(t, f, chat.ID)
-
-	err := starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-	})
-	require.NoError(t, err)
-
-	messages, err := f.db.GetChatMessagesByChatID(testutil.Context(t, testutil.WaitShort), database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
-	require.NoError(t, err)
-	require.GreaterOrEqual(t, len(messages), 3)
-	assistant := messages[len(messages)-2]
-	require.Equal(t, database.ChatMessageRoleAssistant, assistant.Role)
-	require.False(t, assistant.RuntimeMs.Valid)
 }
 
 type interruptedBatch struct {
-	chat     database.Chat
-	starter  *taskStarter
-	clock    *quartz.Mock
-	key      messagepartbuffer.Key
-	workerID uuid.UUID
-	runnerID uuid.UUID
+	*taskHarness
+	key messagepartbuffer.Key
 }
 
 func interruptedBatchFixture(
@@ -511,43 +519,18 @@ func interruptedBatchFixture(
 		return err
 	})
 	require.NoError(t, err)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	recorder := newTaskSideEffectRecorder()
-	clock := quartz.NewMock(t)
-	starter := newTestTaskStarterWithClock(t, f, recorder, clock)
-	key := messagepartbuffer.Key{
-		ChatID:            chat.ID,
-		HistoryVersion:    acquired.HistoryVersion,
-		GenerationAttempt: acquired.GenerationAttempt,
-	}
-	require.NoError(t, starter.opts.MessagePartBuffer.CreateEpisode(key))
-	return interruptedBatch{
-		chat:     chat,
-		starter:  starter,
-		clock:    clock,
-		key:      key,
-		workerID: workerID,
-		runnerID: runnerID,
-	}
+	h := newTaskHarness(t, chat, f, quartz.NewMock(t))
+	key := h.episodeKey()
+	require.NoError(t, h.starter.opts.MessagePartBuffer.CreateEpisode(key))
+	return interruptedBatch{taskHarness: h, key: key}
 }
 
 func (b interruptedBatch) interrupt(t *testing.T, f *workerTestFixture) []database.ChatMessage {
 	t.Helper()
 	interrupting := interruptChat(t, f, b.chat.ID)
-	err := b.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            b.chat.ID,
-		WorkerID:          b.workerID,
-		RunnerID:          b.runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-	})
+	err := b.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), b.taskInput(interrupting, database.ChatStatusInterrupting))
 	require.NoError(t, err)
-	messages, err := f.db.GetChatMessagesByChatID(testutil.Context(t, testutil.WaitShort), database.GetChatMessagesByChatIDParams{ChatID: b.chat.ID})
-	require.NoError(t, err)
-	return messages
+	return b.getMessages(t)
 }
 
 func findToolResultMessage(t *testing.T, messages []database.ChatMessage, toolCallID string) database.ChatMessage {
@@ -600,255 +583,193 @@ func requireSingleBatchUsageRecord(t *testing.T, f *workerTestFixture, chatID uu
 	)
 }
 
-func TestInterruptTask_ToolBatchBillsPartialWindowOnUsageRecord(t *testing.T) {
+func TestInterruptTask_ToolBatchBilling(t *testing.T) {
 	t.Parallel()
 
-	f := newWorkerTestFixture(t)
-	execCallID := "call_" + uuid.NewString()
-	waitCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: execCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: waitCallID, ToolName: "wait_agent", Args: json.RawMessage(`{}`)},
-	})
-	buffer := batch.starter.opts.MessagePartBuffer
-
-	// Keep advances below the buffer's 15-second cleanup tick.
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, buffer.RecordToolStart(batch.key, 0, batch.clock.Now()))
-	require.NoError(t, buffer.RecordToolStart(batch.key, 1, batch.clock.Now()))
-	// Record a live completion without publishing a tool result.
-	batch.clock.Advance(3 * time.Second)
-	require.NoError(t, buffer.RecordToolCompletion(batch.key, 0, batch.clock.Now()))
-	batch.clock.Advance(5 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	execRow := findToolResultMessage(t, messages, execCallID)
-	require.False(t, execRow.RuntimeMs.Valid)
-	waitRow := findToolResultMessage(t, messages, waitCallID)
-	require.False(t, waitRow.RuntimeMs.Valid)
-	requireSingleBatchUsageRecord(t, f, batch.chat.ID, 3_000, 1)
-}
-
-func TestInterruptTask_RunningBilledToolBillsUpToInterrupt(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	execCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: execCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-	})
-
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, batch.starter.opts.MessagePartBuffer.RecordToolStart(batch.key, 0, batch.clock.Now()))
-	batch.clock.Advance(7 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	execRow := findToolResultMessage(t, messages, execCallID)
-	require.False(t, execRow.RuntimeMs.Valid)
-	requireSingleBatchUsageRecord(t, f, batch.chat.ID, 7_000, 1)
-}
-
-func TestInterruptTask_UnbilledOnlyBatchBillsNothingOnInterrupt(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	waitCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: waitCallID, ToolName: "wait_agent", Args: json.RawMessage(`{}`)},
-	})
-
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, batch.starter.opts.MessagePartBuffer.RecordToolStart(batch.key, 0, batch.clock.Now()))
-	batch.clock.Advance(10 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	waitRow := findToolResultMessage(t, messages, waitCallID)
-	require.False(t, waitRow.RuntimeMs.Valid)
-	require.Empty(t, batchUsageRecords(t, f, batch.chat.ID))
-}
-
-func TestInterruptTask_UnstartedSerialCallBillsNothingOnInterrupt(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	waitCallID := "call_" + uuid.NewString()
-	serialCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: waitCallID, ToolName: "wait_agent", Args: json.RawMessage(`{}`)},
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: serialCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-	})
-	buffer := batch.starter.opts.MessagePartBuffer
-
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, buffer.RecordToolStart(batch.key, 0, batch.clock.Now()))
-	batch.clock.Advance(10 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	for _, msg := range messages {
-		if msg.Role == database.ChatMessageRoleTool {
-			require.False(t, msg.RuntimeMs.Valid,
-				"no cancellation row may bill: the billed call never began executing")
-		}
+	type toolStep struct {
+		advance  time.Duration
+		start    []int
+		complete []int
 	}
-	require.Empty(t, batchUsageRecords(t, f, batch.chat.ID),
-		"no usage record may bill: the billed call never began executing")
-}
-
-func TestInterruptTask_StartedSerialCallBillsFromItsOwnStart(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	execCallID := "call_" + uuid.NewString()
-	waitCallID := "call_" + uuid.NewString()
-	serialCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: execCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: waitCallID, ToolName: "wait_agent", Args: json.RawMessage(`{}`)},
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: serialCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-	})
-	buffer := batch.starter.opts.MessagePartBuffer
-
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, buffer.RecordToolStart(batch.key, 0, batch.clock.Now()))
-	require.NoError(t, buffer.RecordToolStart(batch.key, 1, batch.clock.Now()))
-	batch.clock.Advance(3 * time.Second)
-	require.NoError(t, buffer.RecordToolCompletion(batch.key, 0, batch.clock.Now()))
-	batch.clock.Advance(3 * time.Second)
-	require.NoError(t, buffer.RecordToolCompletion(batch.key, 1, batch.clock.Now()))
-	require.NoError(t, buffer.RecordToolStart(batch.key, 2, batch.clock.Now()))
-	batch.clock.Advance(2 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	serialRow := findToolResultMessage(t, messages, serialCallID)
-	require.False(t, serialRow.RuntimeMs.Valid)
-	execRow := findToolResultMessage(t, messages, execCallID)
-	require.False(t, execRow.RuntimeMs.Valid)
-	waitRow := findToolResultMessage(t, messages, waitCallID)
-	require.False(t, waitRow.RuntimeMs.Valid)
-	// Completed execute [2s,5s] plus the serial call's own window
-	// [8s,10s]: the gap and the unbilled wait_agent do not count.
-	requireSingleBatchUsageRecord(t, f, batch.chat.ID, 5_000, 2)
-}
-
-func TestInterruptTask_DuplicateCallIDsKeepOccurrenceStates(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	dupCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: dupCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: dupCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-	})
-	buffer := batch.starter.opts.MessagePartBuffer
-
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, buffer.RecordToolStart(batch.key, 0, batch.clock.Now()))
-	require.NoError(t, buffer.RecordToolStart(batch.key, 1, batch.clock.Now()))
-	batch.clock.Advance(3 * time.Second)
-	require.NoError(t, buffer.RecordToolCompletion(batch.key, 0, batch.clock.Now()))
-	batch.clock.Advance(3 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	for _, msg := range messages {
-		if msg.Role == database.ChatMessageRoleTool {
-			require.False(t, msg.RuntimeMs.Valid)
-		}
+	tests := []struct {
+		name            string
+		tools           []string
+		duplicateCallID bool
+		steps           []toolStep
+		wantBilledMs    int64
+		wantBilledCalls int
+	}{
+		{
+			// Keep advances below the buffer's 15-second cleanup tick.
+			// Record a live completion without publishing a tool result.
+			name:  "BillsPartialWindowOnUsageRecord",
+			tools: []string{"execute", "wait_agent"},
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{0, 1}},
+				{advance: 3 * time.Second, complete: []int{0}},
+				{advance: 5 * time.Second},
+			},
+			wantBilledMs:    3_000,
+			wantBilledCalls: 1,
+		},
+		{
+			name:  "RunningBilledToolBillsUpToInterrupt",
+			tools: []string{"execute"},
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{0}},
+				{advance: 7 * time.Second},
+			},
+			wantBilledMs:    7_000,
+			wantBilledCalls: 1,
+		},
+		{
+			name:  "UnbilledOnlyBatchBillsNothing",
+			tools: []string{"wait_agent"},
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{0}},
+				{advance: 10 * time.Second},
+			},
+		},
+		{
+			name:  "UnstartedSerialCallBillsNothing",
+			tools: []string{"wait_agent", "execute"},
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{0}},
+				{advance: 10 * time.Second},
+			},
+		},
+		{
+			// Completed execute [2s,5s] plus the serial call's own window
+			// [8s,10s]: the gap and the unbilled wait_agent do not count.
+			name:  "StartedSerialCallBillsFromItsOwnStart",
+			tools: []string{"execute", "wait_agent", "execute"},
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{0, 1}},
+				{advance: 3 * time.Second, complete: []int{0}},
+				{advance: 3 * time.Second, complete: []int{1}, start: []int{2}},
+				{advance: 2 * time.Second},
+			},
+			wantBilledMs:    5_000,
+			wantBilledCalls: 2,
+		},
+		{
+			// The still-running occurrence bills the full window exactly once.
+			name:            "DuplicateCallIDsKeepOccurrenceStates",
+			tools:           []string{"execute", "execute"},
+			duplicateCallID: true,
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{0, 1}},
+				{advance: 3 * time.Second, complete: []int{0}},
+				{advance: 3 * time.Second},
+			},
+			wantBilledMs:    6_000,
+			wantBilledCalls: 2,
+		},
+		{
+			// The running execute occurrence bills to the interrupt; wait_agent's
+			// early completion must not end it at 3s.
+			name:            "DuplicateCallIDCompletionStampsOwnOccurrence",
+			tools:           []string{"execute", "wait_agent"},
+			duplicateCallID: true,
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{0, 1}},
+				{advance: 3 * time.Second, complete: []int{1}},
+				{advance: 3 * time.Second},
+			},
+			wantBilledMs:    6_000,
+			wantBilledCalls: 1,
+		},
+		{
+			name:            "RejectedDuplicateIDDoesNotStealDispatchedOccurrence",
+			tools:           []string{"execute", "wait_agent"},
+			duplicateCallID: true,
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{1}},
+				{advance: 10 * time.Second},
+			},
+		},
+		{
+			name:  "RejectedCallBillsNothing",
+			tools: []string{"execute", "wait_agent"},
+			steps: []toolStep{
+				{advance: 2 * time.Second, start: []int{1}},
+				{advance: 10 * time.Second},
+			},
+		},
+		{
+			name:  "ToolCancellationWithoutLiveBatchHasNoRuntime",
+			tools: []string{"execute"},
+			steps: []toolStep{
+				{advance: 10 * time.Second},
+			},
+		},
 	}
-	// The still-running occurrence bills the full window exactly once.
-	requireSingleBatchUsageRecord(t, f, batch.chat.ID, 6_000, 2)
-}
 
-func TestInterruptTask_DuplicateCallIDCompletionStampsOwnOccurrence(t *testing.T) {
-	t.Parallel()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	f := newWorkerTestFixture(t)
-	dupCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: dupCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: dupCallID, ToolName: "wait_agent", Args: json.RawMessage(`{}`)},
-	})
-	buffer := batch.starter.opts.MessagePartBuffer
+			f := newWorkerTestFixture(t)
+			sharedID := "call_" + uuid.NewString()
+			calls := make([]codersdk.ChatMessagePart, len(tc.tools))
+			for i, tool := range tc.tools {
+				callID := "call_" + uuid.NewString()
+				if tc.duplicateCallID {
+					callID = sharedID
+				}
+				calls[i] = codersdk.ChatMessagePart{
+					Type:       codersdk.ChatMessagePartTypeToolCall,
+					ToolCallID: callID,
+					ToolName:   tool,
+					Args:       json.RawMessage(`{}`),
+				}
+			}
+			batch := interruptedBatchFixture(t, f, calls)
+			buffer := batch.starter.opts.MessagePartBuffer
 
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, buffer.RecordToolStart(batch.key, 0, batch.clock.Now()))
-	require.NoError(t, buffer.RecordToolStart(batch.key, 1, batch.clock.Now()))
-	batch.clock.Advance(3 * time.Second)
-	require.NoError(t, buffer.RecordToolCompletion(batch.key, 1, batch.clock.Now()))
-	batch.clock.Advance(3 * time.Second)
+			for _, step := range tc.steps {
+				if step.advance > 0 {
+					batch.clock.Advance(step.advance)
+				}
+				for _, idx := range step.complete {
+					require.NoError(t, buffer.RecordToolCompletion(batch.key, idx, batch.clock.Now()))
+				}
+				for _, idx := range step.start {
+					require.NoError(t, buffer.RecordToolStart(batch.key, idx, batch.clock.Now()))
+				}
+			}
 
-	messages := batch.interrupt(t, f)
-	for _, msg := range messages {
-		if msg.Role == database.ChatMessageRoleTool {
-			require.False(t, msg.RuntimeMs.Valid)
-		}
+			messages := batch.interrupt(t, f)
+			if !tc.duplicateCallID {
+				for _, call := range calls {
+					row := findToolResultMessage(t, messages, call.ToolCallID)
+					require.False(t, row.RuntimeMs.Valid)
+				}
+			}
+			for _, msg := range messages {
+				if msg.Role == database.ChatMessageRoleTool {
+					require.False(t, msg.RuntimeMs.Valid)
+				}
+			}
+			if tc.wantBilledCalls > 0 {
+				requireSingleBatchUsageRecord(t, f, batch.chat.ID, tc.wantBilledMs, tc.wantBilledCalls)
+			} else {
+				require.Empty(t, batchUsageRecords(t, f, batch.chat.ID))
+			}
+		})
 	}
-	// The running execute occurrence bills to the interrupt; wait_agent's
-	// early completion must not end it at 3s.
-	requireSingleBatchUsageRecord(t, f, batch.chat.ID, 6_000, 1)
 }
 
-func TestInterruptTask_RejectedDuplicateIDDoesNotStealDispatchedOccurrence(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	dupCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: dupCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: dupCallID, ToolName: "wait_agent", Args: json.RawMessage(`{}`)},
+func bindWorkspaceAgent(t *testing.T, ctx context.Context, f *workerTestFixture, chatID uuid.UUID) {
+	t.Helper()
+	workspace := dbfake.WorkspaceBuild(t, f.db, database.WorkspaceTable{OrganizationID: f.org.ID, OwnerID: f.user.ID}).WithAgent().Do()
+	_, err := f.db.UpdateChatWorkspaceBinding(ctx, database.UpdateChatWorkspaceBindingParams{
+		ID:          chatID,
+		WorkspaceID: uuid.NullUUID{UUID: workspace.Workspace.ID, Valid: true},
+		BuildID:     uuid.NullUUID{UUID: workspace.Build.ID, Valid: true},
+		AgentID:     uuid.NullUUID{UUID: workspace.Agents[0].ID, Valid: true},
 	})
-
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, batch.starter.opts.MessagePartBuffer.RecordToolStart(batch.key, 1, batch.clock.Now()))
-	batch.clock.Advance(10 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	for _, msg := range messages {
-		if msg.Role == database.ChatMessageRoleTool {
-			require.False(t, msg.RuntimeMs.Valid)
-		}
-	}
-	require.Empty(t, batchUsageRecords(t, f, batch.chat.ID),
-		"no usage record may bill: only the unbilled wait_agent occurrence ran")
-}
-
-func TestInterruptTask_RejectedCallBillsNothingOnInterrupt(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	execCallID := "call_" + uuid.NewString()
-	waitCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: execCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: waitCallID, ToolName: "wait_agent", Args: json.RawMessage(`{}`)},
-	})
-
-	batch.clock.Advance(2 * time.Second)
-	require.NoError(t, batch.starter.opts.MessagePartBuffer.RecordToolStart(batch.key, 1, batch.clock.Now()))
-	batch.clock.Advance(10 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	execRow := findToolResultMessage(t, messages, execCallID)
-	require.False(t, execRow.RuntimeMs.Valid)
-	waitRow := findToolResultMessage(t, messages, waitCallID)
-	require.False(t, waitRow.RuntimeMs.Valid)
-	require.Empty(t, batchUsageRecords(t, f, batch.chat.ID))
-}
-
-func TestInterruptTask_ToolCancellationWithoutLiveBatchHasNoRuntime(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	execCallID := "call_" + uuid.NewString()
-	batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
-		{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: execCallID, ToolName: "execute", Args: json.RawMessage(`{}`)},
-	})
-
-	batch.clock.Advance(10 * time.Second)
-
-	messages := batch.interrupt(t, f)
-	execRow := findToolResultMessage(t, messages, execCallID)
-	require.False(t, execRow.RuntimeMs.Valid)
-	require.Empty(t, batchUsageRecords(t, f, batch.chat.ID))
+	require.NoError(t, err)
 }
 
 func TestInterruptTask_CancelsUnresolvedToolCallsOnAgent(t *testing.T) {
@@ -893,16 +814,8 @@ func TestInterruptTask_CancelsUnresolvedToolCallsOnAgent(t *testing.T) {
 	}
 	batch := interruptedBatchFixture(t, f, calls)
 	ctx := testutil.Context(t, testutil.WaitLong)
-	workspace := dbfake.WorkspaceBuild(t, f.db, database.WorkspaceTable{OrganizationID: f.org.ID, OwnerID: f.user.ID}).WithAgent().Do()
-	_, err := f.db.UpdateChatWorkspaceBinding(ctx, database.UpdateChatWorkspaceBindingParams{
-		ID:          batch.chat.ID,
-		WorkspaceID: uuid.NullUUID{UUID: workspace.Workspace.ID, Valid: true},
-		BuildID:     uuid.NullUUID{UUID: workspace.Build.ID, Valid: true},
-		AgentID:     uuid.NullUUID{UUID: workspace.Agents[0].ID, Valid: true},
-	})
-	require.NoError(t, err)
-	messages, err := f.db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: batch.chat.ID})
-	require.NoError(t, err)
+	bindWorkspaceAgent(t, ctx, f, batch.chat.ID)
+	messages := batch.getMessages(t)
 	assistantID := messages[len(messages)-1].ID
 
 	// Each cancel waits until all cancels arrive, so sequential cancels
@@ -1048,17 +961,8 @@ func TestStartGeneration_CancelsDeletedToolCallsOnAgent(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitLong)
 			chat := f.createRunningChat(t)
-			workspace := dbfake.WorkspaceBuild(t, f.db, database.WorkspaceTable{OrganizationID: f.org.ID, OwnerID: f.user.ID}).WithAgent().Do()
-			_, err := f.db.UpdateChatWorkspaceBinding(ctx, database.UpdateChatWorkspaceBindingParams{
-				ID:          chat.ID,
-				WorkspaceID: uuid.NullUUID{UUID: workspace.Workspace.ID, Valid: true},
-				BuildID:     uuid.NullUUID{UUID: workspace.Build.ID, Valid: true},
-				AgentID:     uuid.NullUUID{UUID: workspace.Agents[0].ID, Valid: true},
-			})
-			require.NoError(t, err)
-			workerID := uuid.New()
-			runnerID := uuid.New()
-			acquireChat(t, f, chat.ID, workerID, runnerID)
+			bindWorkspaceAgent(t, ctx, f, chat.ID)
+			th := newTaskHarness(t, chat, f, nil)
 			h := &deletedToolCallsHistory{f: f, machine: chatstate.NewChatMachine(f.db, f.pubsub, chat.ID), chatID: chat.ID}
 			tc.build(t, h)
 
@@ -1084,40 +988,29 @@ func TestStartGeneration_CancelsDeletedToolCallsOnAgent(t *testing.T) {
 			}
 			var dials atomic.Int64
 			sink := testutil.NewFakeSink(t)
-			starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
-			starter.opts.Logger = sink.Logger(slog.LevelWarn)
-			starter.server.agentConnFn = func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			th.starter.opts.Logger = sink.Logger(slog.LevelWarn)
+			th.starter.server.agentConnFn = func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 				dials.Add(1)
 				return conn, func() {}, nil
 			}
-			debugTurn := newRunnerDebugTurn(starter.opts.Logger)
+			debugTurn := newRunnerDebugTurn(th.starter.opts.Logger)
 			defer debugTurn.Finalize(ctx)
-			current, err := f.db.GetChatByID(ctx, chat.ID)
-			require.NoError(t, err)
-			err = starter.StartGeneration(ctx, chatWorkerTaskStartInput{
-				ChatID:            chat.ID,
-				WorkerID:          workerID,
-				RunnerID:          runnerID,
-				HistoryVersion:    current.HistoryVersion,
-				GenerationAttempt: current.GenerationAttempt,
-				Status:            database.ChatStatusRunning,
-				DebugTurn:         debugTurn,
-			})
+			input := th.taskInput(th.getChat(t), database.ChatStatusRunning)
+			input.DebugTurn = debugTurn
+			err := th.starter.StartGeneration(ctx, input)
 			require.NoError(t, err)
 
 			if len(tc.want) == 0 {
 				require.Zero(t, dials.Load(), "the agent must not be dialed without calls to cancel")
 			}
-			cancelWarnings := sink.Entries(func(e slog.SinkEntry) bool { return e.Message == "cancel tool call on agent" })
+			cancelWarnings := entriesWithMessage(sink, "cancel tool call on agent")
 			if tc.cancelErr != nil {
 				require.Len(t, cancelWarnings, len(tc.want))
 			} else {
 				require.Empty(t, cancelWarnings)
 			}
 			// The generation went on to the model step.
-			final, err := f.db.GetChatByID(ctx, chat.ID)
-			require.NoError(t, err)
-			require.Contains(t, string(final.LastError.RawMessage), "create model")
+			require.Contains(t, string(th.getChat(t).LastError.RawMessage), "create model")
 		})
 	}
 }
@@ -1176,64 +1069,6 @@ func (h *deletedToolCallsHistory) editPrompt(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestRequiresActionTimeout_ExpiredCancelsOnly(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRequiresActionChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	expired := f.setRequiresActionDeadline(t, chat.ID, sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true})
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-
-	err := starter.StartRequiresActionTimeout(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:                   chat.ID,
-		WorkerID:                 workerID,
-		RunnerID:                 runnerID,
-		HistoryVersion:           acquired.HistoryVersion,
-		Status:                   database.ChatStatusRequiresAction,
-		RequiresActionDeadlineAt: expired.RequiresActionDeadlineAt,
-	})
-	require.NoError(t, err)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, database.ChatStatusRunning, latest.Status)
-	require.False(t, latest.RequiresActionDeadlineAt.Valid)
-	recorder.requireStateHint(t, chat.ID, latest.SnapshotVersion, database.ChatStatusRunning)
-	f.requireWatchEvent(t, chat.ID, codersdk.ChatWatchEventKindStatusChange)
-}
-
-func TestRequiresActionTimeout_NullDeadlineCancelsImmediately(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRequiresActionChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	nullDeadline := f.setRequiresActionDeadline(t, chat.ID, sql.NullTime{})
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-
-	err := starter.StartRequiresActionTimeout(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:                   chat.ID,
-		WorkerID:                 workerID,
-		RunnerID:                 runnerID,
-		HistoryVersion:           acquired.HistoryVersion,
-		Status:                   database.ChatStatusRequiresAction,
-		RequiresActionDeadlineAt: nullDeadline.RequiresActionDeadlineAt,
-	})
-	require.NoError(t, err)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, database.ChatStatusRunning, latest.Status)
-	recorder.requireStateHint(t, chat.ID, latest.SnapshotVersion, database.ChatStatusRunning)
-}
-
 // failingChatStatePubsub fails the first chat:update publish for one chat,
 // which ChatMachine.Update reports only after the transaction commits.
 type failingChatStatePubsub struct {
@@ -1258,521 +1093,368 @@ func failFirstChatStatePublish(starter *taskStarter, chatID uuid.UUID) *failingC
 	return p
 }
 
-// A publish failure after the commit must not turn a committed transition
-// into a task failure.
-func TestInterruptTask_PublishFailureAfterCommitSucceeds(t *testing.T) {
+func TestRequiresActionTimeout(t *testing.T) {
 	t.Parallel()
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquireChat(t, f, chat.ID, workerID, runnerID)
-	interrupting := forceExecutionState(t, f, chat.ID, database.ChatStatusInterrupting, false)
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-	publisher := failFirstChatStatePublish(starter, chat.ID)
-
-	err := starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-	})
-	require.True(t, publisher.failed.Load(), "the chat state publish must have failed")
-	require.NoError(t, err)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, database.ChatStatusWaiting, latest.Status)
-	recorder.requireStateHint(t, chat.ID, latest.SnapshotVersion, database.ChatStatusWaiting)
-}
-
-func TestRequiresActionTimeout_PublishFailureAfterCommitSucceeds(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRequiresActionChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	nullDeadline := f.setRequiresActionDeadline(t, chat.ID, sql.NullTime{})
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-	publisher := failFirstChatStatePublish(starter, chat.ID)
-
-	err := starter.StartRequiresActionTimeout(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:                   chat.ID,
-		WorkerID:                 workerID,
-		RunnerID:                 runnerID,
-		HistoryVersion:           acquired.HistoryVersion,
-		Status:                   database.ChatStatusRequiresAction,
-		RequiresActionDeadlineAt: nullDeadline.RequiresActionDeadlineAt,
-	})
-	require.True(t, publisher.failed.Load(), "the chat state publish must have failed")
-	require.NoError(t, err)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, database.ChatStatusRunning, latest.Status)
-	recorder.requireStateHint(t, chat.ID, latest.SnapshotVersion, database.ChatStatusRunning)
-}
-
-func TestRequiresActionTimeout_StaleFenceExitsAfterToolResult(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRequiresActionChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	expired := f.setRequiresActionDeadline(t, chat.ID, sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true})
-	forceExecutionStateWithDeadline(t, f, chat.ID, database.ChatStatusRunning, false, &sql.NullTime{})
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-
-	err := starter.StartRequiresActionTimeout(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:                   chat.ID,
-		WorkerID:                 workerID,
-		RunnerID:                 runnerID,
-		HistoryVersion:           acquired.HistoryVersion,
-		Status:                   database.ChatStatusRequiresAction,
-		RequiresActionDeadlineAt: expired.RequiresActionDeadlineAt,
-	})
-	require.ErrorIs(t, err, errTaskExpectedExit)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, database.ChatStatusRunning, latest.Status)
-	recorder.requireStateHintCount(t, 0)
-	f.requireNoWatchEvents(t)
-}
-
-func TestAbandonTask_AbandonOnly(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-
-	err := starter.StartAbandon(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:         chat.ID,
-		WorkerID:       workerID,
-		RunnerID:       runnerID,
-		HistoryVersion: acquired.HistoryVersion,
-		Status:         database.ChatStatusRunning,
-	})
-	require.NoError(t, err)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.False(t, latest.WorkerID.Valid)
-	require.False(t, latest.RunnerID.Valid)
-	recorder.requireCleanup(t, chat.ID, runnerID)
-	recorder.requireStateHintCount(t, 0)
-	f.requireNoWatchEvents(t)
-}
-
-func TestAbandonTask_OwnershipMismatchRequestsCleanup(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquireChat(t, f, chat.ID, workerID, runnerID)
-	otherWorkerID := uuid.New()
-	otherRunnerID := uuid.New()
-	latestOwner := acquireChat(t, f, chat.ID, otherWorkerID, otherRunnerID)
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-
-	err := starter.StartAbandon(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:         chat.ID,
-		WorkerID:       workerID,
-		RunnerID:       runnerID,
-		HistoryVersion: latestOwner.HistoryVersion,
-		Status:         database.ChatStatusRunning,
-	})
-	require.NoError(t, err)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, otherWorkerID, latest.WorkerID.UUID)
-	require.Equal(t, otherRunnerID, latest.RunnerID.UUID)
-	recorder.requireCleanup(t, chat.ID, runnerID)
-}
-
-func TestAbandonTask_StaleStatusFenceExits(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	forceExecutionState(t, f, chat.ID, database.ChatStatusInterrupting, false)
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-
-	err := starter.StartAbandon(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:         chat.ID,
-		WorkerID:       workerID,
-		RunnerID:       runnerID,
-		HistoryVersion: acquired.HistoryVersion,
-		Status:         database.ChatStatusWaiting,
-	})
-	require.ErrorIs(t, err, errTaskExpectedExit)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.True(t, latest.WorkerID.Valid)
-	require.True(t, latest.RunnerID.Valid)
-	require.Equal(t, database.ChatStatusInterrupting, latest.Status)
-	recorder.requireCleanupCount(t, 0)
-}
-
-func TestGenerationTask_RecordRetryState(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	recorder := newTaskSideEffectRecorder()
-	starter := newTestTaskStarter(t, f, recorder)
-
-	attempt, err := starter.beginGenerationAttempt(
-		testutil.Context(t, testutil.WaitLong),
-		chatstate.NewChatMachine(f.db, f.pubsub, chat.ID),
-		chatWorkerTaskStartInput{
-			ChatID:         chat.ID,
-			WorkerID:       workerID,
-			RunnerID:       runnerID,
-			HistoryVersion: acquired.HistoryVersion,
-			Status:         database.ChatStatusRunning,
-		},
-	)
-	require.NoError(t, err)
-	attempt.closeEpisode()
-	require.Equal(t, int64(1), attempt.number)
-	before, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.False(t, before.RetryState.Valid)
-
-	decision, err := starter.recordGenerationRetry(
-		testutil.Context(t, testutil.WaitLong),
-		chatstate.NewChatMachine(f.db, f.pubsub, chat.ID),
-		chatWorkerTaskStartInput{
-			ChatID:         chat.ID,
-			WorkerID:       workerID,
-			RunnerID:       runnerID,
-			HistoryVersion: acquired.HistoryVersion,
-			Status:         database.ChatStatusRunning,
-		},
-		chaterror.ClassifiedError{
-			Message:    "OpenAI is rate limiting requests.",
-			Kind:       codersdk.ChatErrorKindRateLimit,
-			Provider:   "openai",
-			Retryable:  true,
-			StatusCode: 429,
-		},
-	)
-	require.NoError(t, err)
-	require.True(t, decision.retry)
-	require.Equal(t, int64(1), decision.generationAttempt)
-	require.Equal(t, chatretry.Delay(0), decision.delay)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.True(t, latest.RetryState.Valid)
-	require.Equal(t, latest.SnapshotVersion, latest.RetryStateVersion)
-	require.Greater(t, latest.RetryStateVersion, before.RetryStateVersion)
-	require.Equal(t, before.GenerationAttempt, latest.GenerationAttempt)
-	recorder.requireStateHintCount(t, 0)
-
-	var retryPayload codersdk.ChatStreamRetry
-	require.NoError(t, json.Unmarshal(latest.RetryState.RawMessage, &retryPayload))
-	require.Equal(t, 1, retryPayload.Attempt)
-	require.Equal(t, chatretry.Delay(0).Milliseconds(), retryPayload.DelayMs)
-	require.Equal(t, "OpenAI is rate limiting requests.", retryPayload.Error)
-	require.Equal(t, codersdk.ChatErrorKindRateLimit, retryPayload.Kind)
-	require.Equal(t, "openai", retryPayload.Provider)
-	require.Equal(t, 429, retryPayload.StatusCode)
-	require.False(t, retryPayload.RetryingAt.IsZero())
-}
-
-func TestGenerationTask_RecordRetryStateUsesDurableGenerationAttempt(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
-	machine := chatstate.NewChatMachine(f.db, f.pubsub, chat.ID)
-
-	for range 3 {
-		attempt, err := starter.beginGenerationAttempt(
-			testutil.Context(t, testutil.WaitLong),
-			machine,
-			chatWorkerTaskStartInput{
-				ChatID:         chat.ID,
-				WorkerID:       workerID,
-				RunnerID:       runnerID,
-				HistoryVersion: acquired.HistoryVersion,
-				Status:         database.ChatStatusRunning,
-			},
-		)
-		require.NoError(t, err)
-		attempt.closeEpisode()
-		require.Positive(t, attempt.number)
-	}
-
-	decision, err := starter.recordGenerationRetry(
-		testutil.Context(t, testutil.WaitLong),
-		machine,
-		chatWorkerTaskStartInput{
-			ChatID:         chat.ID,
-			WorkerID:       workerID,
-			RunnerID:       runnerID,
-			HistoryVersion: acquired.HistoryVersion,
-			Status:         database.ChatStatusRunning,
-		},
-		chaterror.ClassifiedError{
-			Message:   "OpenAI is temporarily unavailable.",
-			Kind:      codersdk.ChatErrorKindTimeout,
-			Provider:  "openai",
-			Retryable: true,
-		},
-	)
-	require.NoError(t, err)
-	require.True(t, decision.retry)
-	require.Equal(t, int64(3), decision.generationAttempt)
-	require.Equal(t, chatretry.Delay(2), decision.delay)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	var retryPayload codersdk.ChatStreamRetry
-	require.NoError(t, json.Unmarshal(latest.RetryState.RawMessage, &retryPayload))
-	require.Equal(t, 3, retryPayload.Attempt)
-	require.Equal(t, chatretry.Delay(2).Milliseconds(), retryPayload.DelayMs)
-}
-
-func TestGenerationTask_RecordRetryStateHonorsConfiguredRetries(t *testing.T) {
-	t.Parallel()
+	pastDeadline := sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true}
 
 	tests := []struct {
-		name       string
-		limits     Limits
-		maxRetries int
+		name               string
+		deadline           sql.NullTime
+		forceRunningBefore bool
+		failFirstPublish   bool
+		wantErr            error
+		wantWatchEvent     bool
+		wantNoWatchEvents  bool
 	}{
-		{name: "Default", maxRetries: codersdk.DefaultChatMaxGenerationRetries},
-		{name: "ConfiguredOne", limits: Limits{MaxGenerationRetries: 1}, maxRetries: 1},
-		{name: "ConfiguredThree", limits: Limits{MaxGenerationRetries: 3}, maxRetries: 3},
+		{
+			name:           "ExpiredCancelsOnly",
+			deadline:       pastDeadline,
+			wantWatchEvent: true,
+		},
+		{
+			name:     "NullDeadlineCancelsImmediately",
+			deadline: sql.NullTime{},
+		},
+		{
+			name:             "PublishFailureAfterCommitSucceeds",
+			deadline:         sql.NullTime{},
+			failFirstPublish: true,
+		},
+		{
+			name:               "StaleFenceExitsAfterToolResult",
+			deadline:           pastDeadline,
+			forceRunningBefore: true,
+			wantErr:            errTaskExpectedExit,
+			wantNoWatchEvents:  true,
+		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			f := newWorkerTestFixture(t)
-			chat := f.createRunningChat(t)
-			workerID := uuid.New()
-			runnerID := uuid.New()
-			acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-			starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder(), withInternalTestServerLimits(tt.limits))
-			machine := chatstate.NewChatMachine(f.db, f.pubsub, chat.ID)
-			input := chatWorkerTaskStartInput{
-				ChatID:         chat.ID,
-				WorkerID:       workerID,
-				RunnerID:       runnerID,
-				HistoryVersion: acquired.HistoryVersion,
-				Status:         database.ChatStatusRunning,
+			h := newTaskHarness(t, f.createRequiresActionChat(t), f, nil)
+			withDeadline := f.setRequiresActionDeadline(t, h.chat.ID, tc.deadline)
+			if tc.forceRunningBefore {
+				forceExecutionStateWithDeadline(t, f, h.chat.ID, database.ChatStatusRunning, false, &sql.NullTime{})
 			}
-			classified := chaterror.ClassifiedError{
-				Message:   "OpenAI is temporarily unavailable.",
-				Kind:      codersdk.ChatErrorKindTimeout,
-				Provider:  "openai",
-				Retryable: true,
+			var publisher *failingChatStatePubsub
+			if tc.failFirstPublish {
+				publisher = failFirstChatStatePublish(h.starter, h.chat.ID)
 			}
 
-			// The configured value is a retry count, so every failure up to
-			// it is retried and the next failure is not.
-			ctx := testutil.Context(t, testutil.WaitLong)
-			for failure := 1; failure <= tt.maxRetries+1; failure++ {
-				attempt, err := starter.beginGenerationAttempt(ctx, machine, input)
+			input := h.taskInput(h.chat, database.ChatStatusRequiresAction)
+			input.RequiresActionDeadlineAt = withDeadline.RequiresActionDeadlineAt
+			err := h.starter.StartRequiresActionTimeout(testutil.Context(t, testutil.WaitLong), input)
+			if publisher != nil {
+				require.True(t, publisher.failed.Load(), "the chat state publish must have failed")
+			}
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+			} else {
 				require.NoError(t, err)
-				attempt.closeEpisode()
-				decision, err := starter.recordGenerationRetry(ctx, machine, input, classified)
-				require.NoError(t, err)
-				require.Equal(t, failure <= tt.maxRetries, decision.retry, "failure %d", failure)
-				require.EqualValues(t, failure, decision.generationAttempt)
+			}
+
+			latest := h.getChat(t)
+			require.Equal(t, database.ChatStatusRunning, latest.Status)
+			require.False(t, latest.RequiresActionDeadlineAt.Valid)
+			if tc.wantErr != nil {
+				h.recorder.requireStateHintCount(t, 0)
+			} else {
+				h.recorder.requireStateHint(t, h.chat.ID, latest.SnapshotVersion, database.ChatStatusRunning)
+			}
+			if tc.wantWatchEvent {
+				f.requireWatchEvent(t, h.chat.ID, codersdk.ChatWatchEventKindStatusChange)
+			}
+			if tc.wantNoWatchEvents {
+				f.requireNoWatchEvents(t)
 			}
 		})
 	}
 }
 
-func TestGenerationTask_RecordRetryStateClearedByNextAttempt(t *testing.T) {
+func TestAbandonTask(t *testing.T) {
 	t.Parallel()
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
-	machine := chatstate.NewChatMachine(f.db, f.pubsub, chat.ID)
-	input := chatWorkerTaskStartInput{
-		ChatID:         chat.ID,
-		WorkerID:       workerID,
-		RunnerID:       runnerID,
-		HistoryVersion: acquired.HistoryVersion,
-		Status:         database.ChatStatusRunning,
+	t.Run("AbandonOnly", func(t *testing.T) {
+		t.Parallel()
+
+		f := newWorkerTestFixture(t)
+		h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+
+		err := h.starter.StartAbandon(testutil.Context(t, testutil.WaitLong), h.taskInput(h.chat, database.ChatStatusRunning))
+		require.NoError(t, err)
+
+		latest := h.getChat(t)
+		require.False(t, latest.WorkerID.Valid)
+		require.False(t, latest.RunnerID.Valid)
+		h.recorder.requireCleanup(t, h.chat.ID, h.runnerID)
+		h.recorder.requireStateHintCount(t, 0)
+		f.requireNoWatchEvents(t)
+	})
+
+	t.Run("OwnershipMismatchRequestsCleanup", func(t *testing.T) {
+		t.Parallel()
+
+		f := newWorkerTestFixture(t)
+		h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+		otherWorkerID := uuid.New()
+		otherRunnerID := uuid.New()
+		latestOwner := acquireChat(t, f, h.chat.ID, otherWorkerID, otherRunnerID)
+
+		err := h.starter.StartAbandon(testutil.Context(t, testutil.WaitLong), h.taskInput(latestOwner, database.ChatStatusRunning))
+		require.NoError(t, err)
+
+		latest := h.getChat(t)
+		require.Equal(t, otherWorkerID, latest.WorkerID.UUID)
+		require.Equal(t, otherRunnerID, latest.RunnerID.UUID)
+		h.recorder.requireCleanup(t, h.chat.ID, h.runnerID)
+	})
+
+	t.Run("StaleStatusFenceExits", func(t *testing.T) {
+		t.Parallel()
+
+		f := newWorkerTestFixture(t)
+		h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+		forceExecutionState(t, f, h.chat.ID, database.ChatStatusInterrupting, false)
+
+		err := h.starter.StartAbandon(testutil.Context(t, testutil.WaitLong), h.taskInput(h.chat, database.ChatStatusWaiting))
+		require.ErrorIs(t, err, errTaskExpectedExit)
+
+		latest := h.getChat(t)
+		require.True(t, latest.WorkerID.Valid)
+		require.True(t, latest.RunnerID.Valid)
+		require.Equal(t, database.ChatStatusInterrupting, latest.Status)
+		h.recorder.requireCleanupCount(t, 0)
+	})
+}
+
+func TestGenerationTask_RecordRetryState(t *testing.T) {
+	t.Parallel()
+
+	timeoutErr := chaterror.ClassifiedError{
+		Message:   "OpenAI is temporarily unavailable.",
+		Kind:      codersdk.ChatErrorKindTimeout,
+		Provider:  "openai",
+		Retryable: true,
 	}
 
-	attempt, err := starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), machine, input)
-	require.NoError(t, err)
-	attempt.closeEpisode()
-	require.Equal(t, int64(1), attempt.number)
-	_, err = starter.recordGenerationRetry(
-		testutil.Context(t, testutil.WaitLong),
-		machine,
-		input,
-		chaterror.ClassifiedError{
-			Message:   "OpenAI is temporarily unavailable.",
-			Kind:      codersdk.ChatErrorKindTimeout,
-			Provider:  "openai",
-			Retryable: true,
-		},
-	)
-	require.NoError(t, err)
-	withRetry, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.True(t, withRetry.RetryState.Valid)
+	beginAttempt := func(t *testing.T, h *taskHarness, machine *chatstate.ChatMachine, input chatWorkerTaskStartInput) int64 {
+		t.Helper()
+		attempt, err := h.starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), machine, input)
+		require.NoError(t, err)
+		attempt.closeEpisode()
+		return attempt.number
+	}
 
-	attempt, err = starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), machine, input)
-	require.NoError(t, err)
-	attempt.closeEpisode()
-	require.Equal(t, int64(2), attempt.number)
-	after, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.False(t, after.RetryState.Valid)
-	require.Equal(t, after.SnapshotVersion, after.RetryStateVersion)
-	require.Greater(t, after.RetryStateVersion, withRetry.RetryStateVersion)
+	t.Run("RecordsPayloadAndUsesDurableAttempt", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name        string
+			attempts    int
+			classified  chaterror.ClassifiedError
+			wantDelay   time.Duration
+			checkDetail bool
+		}{
+			{
+				name:     "FirstAttempt",
+				attempts: 1,
+				classified: chaterror.ClassifiedError{
+					Message:    "OpenAI is rate limiting requests.",
+					Kind:       codersdk.ChatErrorKindRateLimit,
+					Provider:   "openai",
+					Retryable:  true,
+					StatusCode: 429,
+				},
+				wantDelay:   chatretry.Delay(0),
+				checkDetail: true,
+			},
+			{
+				name:       "ThirdDurableAttempt",
+				attempts:   3,
+				classified: timeoutErr,
+				wantDelay:  chatretry.Delay(2),
+			},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				f := newWorkerTestFixture(t)
+				h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+				machine := chatstate.NewChatMachine(f.db, f.pubsub, h.chat.ID)
+				input := h.taskInput(h.chat, database.ChatStatusRunning)
+
+				for i := 1; i <= tc.attempts; i++ {
+					require.EqualValues(t, i, beginAttempt(t, h, machine, input))
+				}
+				before := h.getChat(t)
+				require.False(t, before.RetryState.Valid)
+
+				decision, err := h.starter.recordGenerationRetry(testutil.Context(t, testutil.WaitLong), machine, input, tc.classified)
+				require.NoError(t, err)
+				require.True(t, decision.retry)
+				require.EqualValues(t, tc.attempts, decision.generationAttempt)
+				require.Equal(t, tc.wantDelay, decision.delay)
+
+				latest := h.getChat(t)
+				require.True(t, latest.RetryState.Valid)
+				var retryPayload codersdk.ChatStreamRetry
+				require.NoError(t, json.Unmarshal(latest.RetryState.RawMessage, &retryPayload))
+				require.Equal(t, tc.attempts, retryPayload.Attempt)
+				require.Equal(t, tc.wantDelay.Milliseconds(), retryPayload.DelayMs)
+
+				if tc.checkDetail {
+					require.Equal(t, latest.SnapshotVersion, latest.RetryStateVersion)
+					require.Greater(t, latest.RetryStateVersion, before.RetryStateVersion)
+					require.Equal(t, before.GenerationAttempt, latest.GenerationAttempt)
+					h.recorder.requireStateHintCount(t, 0)
+					require.Equal(t, tc.classified.Message, retryPayload.Error)
+					require.Equal(t, tc.classified.Kind, retryPayload.Kind)
+					require.Equal(t, tc.classified.Provider, retryPayload.Provider)
+					require.Equal(t, tc.classified.StatusCode, retryPayload.StatusCode)
+					require.False(t, retryPayload.RetryingAt.IsZero())
+				}
+			})
+		}
+	})
+
+	t.Run("HonorsConfiguredRetries", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name       string
+			limits     Limits
+			maxRetries int
+		}{
+			{name: "Default", maxRetries: codersdk.DefaultChatMaxGenerationRetries},
+			{name: "ConfiguredOne", limits: Limits{MaxGenerationRetries: 1}, maxRetries: 1},
+			{name: "ConfiguredThree", limits: Limits{MaxGenerationRetries: 3}, maxRetries: 3},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				f := newWorkerTestFixture(t)
+				h := newTaskHarness(t, f.createRunningChat(t), f, nil, withInternalTestServerLimits(tt.limits))
+				machine := chatstate.NewChatMachine(f.db, f.pubsub, h.chat.ID)
+				input := h.taskInput(h.chat, database.ChatStatusRunning)
+
+				// The configured value is a retry count, so every failure up to
+				// it is retried and the next failure is not.
+				ctx := testutil.Context(t, testutil.WaitLong)
+				for failure := 1; failure <= tt.maxRetries+1; failure++ {
+					beginAttempt(t, h, machine, input)
+					decision, err := h.starter.recordGenerationRetry(ctx, machine, input, timeoutErr)
+					require.NoError(t, err)
+					require.Equal(t, failure <= tt.maxRetries, decision.retry, "failure %d", failure)
+					require.EqualValues(t, failure, decision.generationAttempt)
+				}
+			})
+		}
+	})
+
+	t.Run("ClearedByNextAttempt", func(t *testing.T) {
+		t.Parallel()
+
+		f := newWorkerTestFixture(t)
+		h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+		machine := chatstate.NewChatMachine(f.db, f.pubsub, h.chat.ID)
+		input := h.taskInput(h.chat, database.ChatStatusRunning)
+
+		require.Equal(t, int64(1), beginAttempt(t, h, machine, input))
+		_, err := h.starter.recordGenerationRetry(testutil.Context(t, testutil.WaitLong), machine, input, timeoutErr)
+		require.NoError(t, err)
+		withRetry := h.getChat(t)
+		require.True(t, withRetry.RetryState.Valid)
+
+		require.Equal(t, int64(2), beginAttempt(t, h, machine, input))
+		after := h.getChat(t)
+		require.False(t, after.RetryState.Valid)
+		require.Equal(t, after.SnapshotVersion, after.RetryStateVersion)
+		require.Greater(t, after.RetryStateVersion, withRetry.RetryStateVersion)
+	})
+
+	t.Run("StaleFenceExits", func(t *testing.T) {
+		t.Parallel()
+
+		f := newWorkerTestFixture(t)
+		h := newTaskHarness(t, f.createRunningChat(t), f, nil)
+		machine := chatstate.NewChatMachine(f.db, f.pubsub, h.chat.ID)
+		input := h.taskInput(h.chat, database.ChatStatusRunning)
+
+		require.Equal(t, int64(1), beginAttempt(t, h, machine, input))
+		otherWorkerID := uuid.New()
+		otherRunnerID := uuid.New()
+		acquireChat(t, f, h.chat.ID, otherWorkerID, otherRunnerID)
+		_, err := h.starter.recordGenerationRetry(testutil.Context(t, testutil.WaitLong), machine, input, timeoutErr)
+		require.ErrorIs(t, err, errTaskExpectedExit)
+		latest := h.getChat(t)
+		require.False(t, latest.RetryState.Valid)
+		require.Equal(t, otherWorkerID, latest.WorkerID.UUID)
+		require.Equal(t, otherRunnerID, latest.RunnerID.UUID)
+	})
 }
 
-func TestGenerationTask_RecordRetryStateStaleFenceExits(t *testing.T) {
+func TestRunner_StartsRealTasks(t *testing.T) {
 	t.Parallel()
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID := uuid.New()
-	runnerID := uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
-	machine := chatstate.NewChatMachine(f.db, f.pubsub, chat.ID)
-	attempt, err := starter.beginGenerationAttempt(
-		testutil.Context(t, testutil.WaitLong),
-		machine,
-		chatWorkerTaskStartInput{
-			ChatID:         chat.ID,
-			WorkerID:       workerID,
-			RunnerID:       runnerID,
-			HistoryVersion: acquired.HistoryVersion,
-			Status:         database.ChatStatusRunning,
-		},
-	)
-	require.NoError(t, err)
-	attempt.closeEpisode()
-	require.Equal(t, int64(1), attempt.number)
+	t.Run("InterruptTask", func(t *testing.T) {
+		t.Parallel()
 
-	otherWorkerID := uuid.New()
-	otherRunnerID := uuid.New()
-	acquireChat(t, f, chat.ID, otherWorkerID, otherRunnerID)
-	_, err = starter.recordGenerationRetry(
-		testutil.Context(t, testutil.WaitLong),
-		machine,
-		chatWorkerTaskStartInput{
-			ChatID:         chat.ID,
-			WorkerID:       workerID,
-			RunnerID:       runnerID,
-			HistoryVersion: acquired.HistoryVersion,
-			Status:         database.ChatStatusRunning,
-		},
-		chaterror.ClassifiedError{
-			Message:   "OpenAI is temporarily unavailable.",
-			Kind:      codersdk.ChatErrorKindTimeout,
-			Provider:  "openai",
-			Retryable: true,
-		},
-	)
-	require.ErrorIs(t, err, errTaskExpectedExit)
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.False(t, latest.RetryState.Valid)
-	require.Equal(t, otherWorkerID, latest.WorkerID.UUID)
-	require.Equal(t, otherRunnerID, latest.RunnerID.UUID)
-}
+		f := newWorkerTestFixture(t)
+		chat := f.createRunningChat(t)
+		worker := startRealTaskWorker(t, f)
+		waitOwnedChat(t, f, chat.ID, worker.opts.WorkerID)
 
-func TestRunner_StartsRealInterruptTask(t *testing.T) {
-	t.Parallel()
+		interruptChat(t, f, chat.ID)
+		testutil.Eventually(testutil.Context(t, testutil.WaitLong), t, func(ctx context.Context) bool {
+			latest, err := f.db.GetChatByID(ctx, chat.ID)
+			return err == nil && latest.Status == database.ChatStatusRunning
+		}, testutil.IntervalFast)
+		latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, worker.opts.WorkerID, latest.WorkerID.UUID)
+		f.requireWatchEvent(t, chat.ID, codersdk.ChatWatchEventKindStatusChange)
+	})
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	worker := startRealTaskWorker(t, f)
-	waitOwnedChat(t, f, chat.ID, worker.opts.WorkerID)
+	t.Run("RequiresActionTimeoutTask", func(t *testing.T) {
+		t.Parallel()
 
-	interruptChat(t, f, chat.ID)
-	testutil.Eventually(testutil.Context(t, testutil.WaitLong), t, func(ctx context.Context) bool {
-		latest, err := f.db.GetChatByID(ctx, chat.ID)
-		return err == nil && latest.Status == database.ChatStatusRunning
-	}, testutil.IntervalFast)
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, worker.opts.WorkerID, latest.WorkerID.UUID)
-	f.requireWatchEvent(t, chat.ID, codersdk.ChatWatchEventKindStatusChange)
-}
+		f := newWorkerTestFixture(t)
+		chat := f.createRequiresActionChat(t)
+		f.setRequiresActionDeadline(t, chat.ID, sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true})
+		worker := startRealTaskWorker(t, f)
 
-func TestRunner_StartsRealRequiresActionTimeoutTask(t *testing.T) {
-	t.Parallel()
+		testutil.Eventually(testutil.Context(t, testutil.WaitLong), t, func(ctx context.Context) bool {
+			latest, err := f.db.GetChatByID(ctx, chat.ID)
+			return err == nil && latest.Status == database.ChatStatusRunning && latest.WorkerID.Valid && latest.WorkerID.UUID == worker.opts.WorkerID
+		}, testutil.IntervalFast)
+		latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
+		require.NoError(t, err)
+		require.True(t, latest.RunnerID.Valid)
+		f.requireWatchEvent(t, chat.ID, codersdk.ChatWatchEventKindStatusChange)
+	})
 
-	f := newWorkerTestFixture(t)
-	chat := f.createRequiresActionChat(t)
-	f.setRequiresActionDeadline(t, chat.ID, sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true})
-	worker := startRealTaskWorker(t, f)
+	t.Run("AbandonTask", func(t *testing.T) {
+		t.Parallel()
 
-	testutil.Eventually(testutil.Context(t, testutil.WaitLong), t, func(ctx context.Context) bool {
-		latest, err := f.db.GetChatByID(ctx, chat.ID)
-		return err == nil && latest.Status == database.ChatStatusRunning && latest.WorkerID.Valid && latest.WorkerID.UUID == worker.opts.WorkerID
-	}, testutil.IntervalFast)
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.True(t, latest.RunnerID.Valid)
-	f.requireWatchEvent(t, chat.ID, codersdk.ChatWatchEventKindStatusChange)
-}
+		f := newWorkerTestFixture(t)
+		chat := f.createRunningChat(t)
+		worker := startRealTaskWorker(t, f)
+		waitOwnedChat(t, f, chat.ID, worker.opts.WorkerID)
 
-func TestRunner_StartsRealAbandonTask(t *testing.T) {
-	t.Parallel()
-
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	worker := startRealTaskWorker(t, f)
-	waitOwnedChat(t, f, chat.ID, worker.opts.WorkerID)
-
-	updated := forceExecutionState(t, f, chat.ID, database.ChatStatusError, false)
-	publishChatUpdate(t, f, updated)
-	testutil.Eventually(testutil.Context(t, testutil.WaitLong), t, func(ctx context.Context) bool {
-		latest, err := f.db.GetChatByID(ctx, chat.ID)
-		return err == nil && !latest.WorkerID.Valid && !latest.RunnerID.Valid
-	}, testutil.IntervalFast)
+		updated := forceExecutionState(t, f, chat.ID, database.ChatStatusError, false)
+		publishChatUpdate(t, f, updated)
+		testutil.Eventually(testutil.Context(t, testutil.WaitLong), t, func(ctx context.Context) bool {
+			latest, err := f.db.GetChatByID(ctx, chat.ID)
+			return err == nil && !latest.WorkerID.Valid && !latest.RunnerID.Valid
+		}, testutil.IntervalFast)
+	})
 }
 
 func (f *workerTestFixture) setRequiresActionDeadline(t *testing.T, chatID uuid.UUID, deadline sql.NullTime) database.Chat {

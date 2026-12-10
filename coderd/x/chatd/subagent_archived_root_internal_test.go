@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 )
 
@@ -20,40 +19,37 @@ import (
 func TestSubagentSpawnUnderArchivedRoot(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
+	env := newInternalTestEnv(t)
 
 	// The root runs a turn; its spawn_agent call reads the parent now.
-	root := createInternalParentChat(ctx, t, server, db, org.ID, user.ID, model.ID, "root")
+	root := env.createChat("root")
 	require.Equal(t, database.ChatStatusRunning, root.Status)
 	inFlightSnapshot := root
 
 	// The turn ends (another owner finished it) and the user archives
 	// the family.
-	_, err := chatstate.NewChatMachine(db, ps, root.ID).Update(ctx,
+	_, err := chatstate.NewChatMachine(env.db, env.ps, root.ID).Update(env.ctx,
 		func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 			_, err := tx.FinishTurn(chatstate.FinishTurnInput{})
 			return err
 		})
 	require.NoError(t, err)
-	require.NoError(t, server.ArchiveChat(ctx, root))
+	require.NoError(t, env.server.ArchiveChat(env.ctx, root))
 
 	// The in-flight spawn_agent call continues. Reloading the parent
 	// already refuses the spawn before any prompt hook runs.
-	_, err = server.loadSubagentSpawnParentChat(ctx, func() database.Chat { return inFlightSnapshot })
+	_, err = env.server.loadSubagentSpawnParentChat(env.ctx, func() database.Chat { return inFlightSnapshot })
 	require.ErrorIs(t, err, chatstate.ErrChatFamilyArchived)
 	require.ErrorContains(t, err, "cannot create a child agent because the parent chat is archived")
 
 	// A spawn that reloaded the parent before the archive committed
 	// reaches child creation, where the locked root check refuses it.
-	_, err = server.createChildSubagentChatWithOptions(ctx, inFlightSnapshot, "late child", "", childSubagentChatOptions{})
+	_, err = env.server.createChildSubagentChatWithOptions(env.ctx, inFlightSnapshot, "late child", "", childSubagentChatOptions{})
 	require.ErrorIs(t, err, chatstate.ErrChatFamilyArchived)
 	// spawn_agent returns this text to the model as the tool error.
 	require.ErrorContains(t, err, "cannot create a child agent because the parent chat is archived")
 
-	familyIDs, err := db.GetChatFamilyIDsByRootID(ctx, root.ID)
+	familyIDs, err := env.db.GetChatFamilyIDsByRootID(env.ctx, root.ID)
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{root.ID}, familyIDs, "no child may join the archived family")
 }
