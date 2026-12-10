@@ -344,7 +344,7 @@ func connectWithOptions(
 
 	var (
 		mu        sync.Mutex
-		sessions  []*mcp.ClientSession
+		sessions  []*managedSession
 		tools     []fantasy.AgentTool
 		summaries []ConnectSummary
 	)
@@ -362,7 +362,7 @@ func connectWithOptions(
 		sessions = nil
 		mu.Unlock()
 		for _, s := range toClose {
-			go func() { _ = s.Close() }()
+			s.close()
 		}
 	}
 
@@ -505,33 +505,41 @@ func connectOne(
 	coderHeaders map[string]string,
 	opts connectOptions,
 	redactor secretRedactor,
-) ([]fantasy.AgentTool, *mcp.ClientSession, error) {
+) ([]fantasy.AgentTool, *managedSession, error) {
 	limits, capped := opts.kind.toolLimits()
-	var (
-		tr  mcp.Transport
-		err error
-	)
-	if opts.kind == connectionKindInProcess {
-		tr, err = inMemoryTransport(opts.inProcessServers[srv.ID])
-	} else {
-		headers := buildAuthHeaders(ctx, logger, srv, tokensByConfigID, userID, oidcSrc, coderHeaders)
-
-		maxEventSize := 0
-		if opts.kind == connectionKindInline {
-			maxEventSize = maxInlineHTTPResponseBytes
-		}
-		tr, err = createTransport(srv, headers, opts.httpClient, maxEventSize)
-	}
-	if err != nil {
-		return nil, nil, xerrors.Errorf(
-			"create transport: %w", err,
+	// dialSession connects one MCP session under dialCtx's deadline. It is
+	// used both for the initial handshake and to transparently re-establish
+	// a server-expired stateful session during a tool call.
+	dialSession := func(dialCtx context.Context) (*mcp.ClientSession, error) {
+		var (
+			tr  mcp.Transport
+			err error
 		)
-	}
+		if opts.kind == connectionKindInProcess {
+			tr, err = inMemoryTransport(opts.inProcessServers[srv.ID])
+		} else {
+			headers := buildAuthHeaders(dialCtx, logger, srv, tokensByConfigID, userID, oidcSrc, coderHeaders)
 
-	mcpClient := mcp.NewClient(&mcp.Implementation{
-		Name:    "coder",
-		Version: buildinfo.Version(),
-	}, nil)
+			maxEventSize := 0
+			if opts.kind == connectionKindInline {
+				maxEventSize = maxInlineHTTPResponseBytes
+			}
+			tr, err = createTransport(srv, headers, opts.httpClient, maxEventSize)
+		}
+		if err != nil {
+			return nil, xerrors.Errorf("create transport: %w", err)
+		}
+
+		mcpClient := mcp.NewClient(&mcp.Implementation{
+			Name:    "coder",
+			Version: buildinfo.Version(),
+		}, nil)
+		session, err := mcpClient.Connect(dialCtx, tr, nil)
+		if err != nil {
+			return nil, xerrors.Errorf("connect: %w", err)
+		}
+		return session, nil
+	}
 
 	// The timeout covers the entire connect+list sequence, not
 	// each phase individually. The SDK negotiates the protocol
@@ -540,9 +548,9 @@ func connectOne(
 	defer cancel()
 
 	res := awaitConnect(connectCtx, func() connectResult {
-		session, err := mcpClient.Connect(connectCtx, tr, nil)
+		session, err := dialSession(connectCtx)
 		if err != nil {
-			return connectResult{err: xerrors.Errorf("connect: %w", err)}
+			return connectResult{err: err}
 		}
 		toolsResult, err := session.ListTools(connectCtx, nil)
 		if err != nil {
@@ -558,10 +566,30 @@ func connectOne(
 	}
 	session, toolsResult := res.session, res.tools
 
+	var redial func(context.Context) (*mcp.ClientSession, error)
+	if opts.kind != connectionKindInProcess {
+		redial = func(dialCtx context.Context) (*mcp.ClientSession, error) {
+			redialCtx, cancel := context.WithTimeout(dialCtx, opts.timeout)
+			defer cancel()
+			res := awaitConnect(redialCtx, func() connectResult {
+				s, err := dialSession(redialCtx)
+				return connectResult{session: s, err: err}
+			})
+			return res.session, res.err
+		}
+	}
+	managed := newManagedSession(
+		session,
+		redial,
+		opts.kind,
+		redactor,
+		logger.With(slog.F("server_slug", redactor.redactString(srv.Slug))),
+	)
+
 	var tools []fantasy.AgentTool
 	for _, mcpTool := range toolsResult.Tools {
 		if mcpTool == nil {
-			go func() { _ = session.Close() }()
+			managed.close()
 			return nil, nil, xerrors.New("MCP server returned a null tool definition")
 		}
 		if !isToolAllowed(
@@ -577,13 +605,13 @@ func connectOne(
 		}
 
 		tools = append(
-			tools, newMCPTool(srv.ID, srv.Slug, mcpTool, session, srv.ModelIntent, redactor, limits.resultBytes, limits.resultTextOnly),
+			tools, newMCPTool(srv.ID, srv.Slug, mcpTool, managed, srv.ModelIntent, redactor, limits.resultBytes, limits.resultTextOnly),
 		)
 	}
 
 	if capped {
 		if err := validateToolDefinitions(tools, limits); err != nil {
-			go func() { _ = session.Close() }()
+			managed.close()
 			return nil, nil, err
 		}
 	}
@@ -591,11 +619,11 @@ func connectOne(
 	if len(tools) == 0 {
 		// Close asynchronously because HTTP session cleanup can block
 		// on a DELETE request after the connection budget expires.
-		go func() { _ = session.Close() }()
+		managed.close()
 		return nil, nil, nil
 	}
 
-	return tools, session, nil
+	return tools, managed, nil
 }
 
 type connectResult struct {
@@ -1176,6 +1204,209 @@ func (r secretRedactor) redactResponse(response fantasy.ToolResponse) fantasy.To
 	return response
 }
 
+// redialAttempt represents one single-flight reconnect for a specific expired
+// session. Concurrent callers that fail on the same session wait on done while
+// respecting their own context cancellation.
+type redialAttempt struct {
+	failed  *mcp.ClientSession
+	done    chan struct{}
+	session *mcp.ClientSession
+	err     error
+}
+
+// managedSession holds one MCP client session and reconnects it when a tool
+// call fails because the server expired the stateful session (HTTP 404 on a
+// session-bearing POST). Concurrent callers that fail on the same expired
+// session share one single-flight redial; close cancels any in-flight redial
+// and closes any newly dialed session immediately.
+type managedSession struct {
+	mu          sync.Mutex
+	session     *mcp.ClientSession
+	expired     *mcp.ClientSession
+	closed      bool
+	redial      func(context.Context) (*mcp.ClientSession, error)
+	redialing   *redialAttempt
+	closeCtx    context.Context
+	closeCancel context.CancelFunc
+	kind        connectionKind
+	redactor    secretRedactor
+	logger      slog.Logger
+}
+
+func newManagedSession(
+	session *mcp.ClientSession,
+	redial func(context.Context) (*mcp.ClientSession, error),
+	kind connectionKind,
+	redactor secretRedactor,
+	logger slog.Logger,
+) *managedSession {
+	closeCtx, closeCancel := context.WithCancel(context.Background())
+	return &managedSession{
+		session:     session,
+		redial:      redial,
+		closeCtx:    closeCtx,
+		closeCancel: closeCancel,
+		kind:        kind,
+		redactor:    redactor,
+		logger:      logger,
+	}
+}
+
+func (m *managedSession) current() (*mcp.ClientSession, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil, false
+	}
+	return m.session, true
+}
+
+func (m *managedSession) markSessionExpired(session *mcp.ClientSession) {
+	m.mu.Lock()
+	if !m.closed && m.session == session {
+		m.expired = session
+	}
+	m.mu.Unlock()
+}
+
+func (m *managedSession) isExpiredOrReplaced(session *mcp.ClientSession) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.closed && (m.session != session || m.expired == session)
+}
+
+func (m *managedSession) reconnect(ctx context.Context, failed *mcp.ClientSession) (*mcp.ClientSession, error) {
+	if m.redial == nil {
+		return nil, mcp.ErrConnectionClosed
+	}
+
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, mcp.ErrConnectionClosed
+	}
+	if m.session != failed {
+		session := m.session
+		m.mu.Unlock()
+		return session, nil
+	}
+	attempt := m.redialing
+	if attempt == nil || attempt.failed != failed {
+		attempt = &redialAttempt{
+			failed: failed,
+			done:   make(chan struct{}),
+		}
+		m.redialing = attempt
+		go m.runRedial(attempt)
+	}
+	m.mu.Unlock()
+
+	select {
+	case <-attempt.done:
+		return attempt.session, attempt.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (m *managedSession) runRedial(attempt *redialAttempt) {
+	defer close(attempt.done)
+
+	fresh, err := m.redial(m.closeCtx)
+
+	m.mu.Lock()
+	if m.redialing == attempt {
+		m.redialing = nil
+	}
+	if err != nil {
+		m.mu.Unlock()
+		redacted := summaryError(m.kind, m.redactor, err)
+		attempt.err = xerrors.New(redacted)
+		m.logger.Warn(m.closeCtx, "failed to reconnect expired MCP session", slog.F("error", redacted))
+		return
+	}
+	if m.closed {
+		m.mu.Unlock()
+		go func() { _ = fresh.Close() }()
+		attempt.err = mcp.ErrConnectionClosed
+		return
+	}
+	old := m.session
+	m.session = fresh
+	m.expired = nil
+	m.mu.Unlock()
+
+	if old != nil {
+		go func() { _ = old.Close() }()
+	}
+	attempt.session = fresh
+	m.logger.Debug(m.closeCtx, "reconnected expired MCP session")
+}
+
+func (m *managedSession) callTool(ctx context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	session, ok := m.current()
+	if !ok {
+		return nil, mcp.ErrConnectionClosed
+	}
+	trackedCtx, postState := withPostAttemptState(ctx)
+	result, err := session.CallTool(trackedCtx, params)
+	if err == nil || ctx.Err() != nil {
+		return result, err
+	}
+	// Retry only when HTTP-layer provenance proves this specific call never
+	// executed on the server:
+	//  1. This call's own session-bearing POST received HTTP 404 (covering both
+	//     go-sdk's ErrSessionMissing and servers such as Python FastMCP that
+	//     return a JSON-RPC error body with HTTP 404).
+	//  2. go-sdk rejected this call client-side before issuing any HTTP POST
+	//     because the session had already expired or been replaced.
+	shouldReconnect := false
+	switch {
+	case postState.saw404.Load():
+		m.markSessionExpired(session)
+		shouldReconnect = true
+	case !postState.issued.Load() &&
+		(errors.Is(err, mcp.ErrSessionMissing) || errors.Is(err, mcp.ErrConnectionClosed)) &&
+		m.isExpiredOrReplaced(session):
+		shouldReconnect = true
+	}
+	if !shouldReconnect {
+		if postState.issued.Load() && errors.Is(err, mcp.ErrSessionMissing) {
+			return nil, xerrors.Errorf(
+				"MCP session expired while tool call was in flight; the server may have already executed it: %w",
+				err,
+			)
+		}
+		return result, err
+	}
+	fresh, redialErr := m.reconnect(ctx, session)
+	if redialErr != nil {
+		return nil, xerrors.Errorf("reconnect expired MCP session: %s", summaryError(m.kind, m.redactor, redialErr))
+	}
+	retryCtx, retryState := withPostAttemptState(ctx)
+	result, err = fresh.CallTool(retryCtx, params)
+	if err != nil && retryState.saw404.Load() {
+		// Keep the single-retry cap for this call, but mark fresh expired so
+		// the next tool call can recover instead of getting stuck on a dead
+		// session with ErrConnectionClosed.
+		m.markSessionExpired(fresh)
+	}
+	return result, err
+}
+
+func (m *managedSession) close() {
+	m.mu.Lock()
+	m.closed = true
+	session := m.session
+	m.session = nil
+	m.expired = nil
+	m.mu.Unlock()
+	m.closeCancel()
+	if session != nil {
+		go func() { _ = session.Close() }()
+	}
+}
+
 // mcpToolWrapper adapts a single MCP tool into a
 // fantasy.AgentTool. It stores the prefixed name for Info() but
 // strips the prefix when forwarding calls to the remote server.
@@ -1187,7 +1418,7 @@ type mcpToolWrapper struct {
 	parameters   map[string]any
 	required     []string
 	modelIntent  bool
-	session      *mcp.ClientSession
+	session      *managedSession
 	redactor     secretRedactor
 	// maxResultBytes caps the serialized tool result; 0 means no cap.
 	maxResultBytes int
@@ -1208,7 +1439,7 @@ func newMCPTool(
 	configID uuid.UUID,
 	serverSlug string,
 	tool *mcp.Tool,
-	session *mcp.ClientSession,
+	session *managedSession,
 	modelIntent bool,
 	redactor secretRedactor,
 	maxResultBytes int,
@@ -1326,7 +1557,7 @@ func (t *mcpToolWrapper) Run(
 	if params.ID != "" {
 		callParams.Meta = mcp.Meta{toolCallIDMetaKey: params.ID}
 	}
-	result, err := t.session.CallTool(callCtx, callParams)
+	result, err := t.session.callTool(callCtx, callParams)
 	var resp fantasy.ToolResponse
 	if err != nil {
 		resp = fantasy.NewTextErrorResponse(t.redactor.redactString(err.Error()))
