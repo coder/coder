@@ -56,6 +56,10 @@ func uploadChatWorkspaceFile(
 func TestCreateChatWorkspaceFilePartValidation(t *testing.T) {
 	t.Parallel()
 
+	client := newChatClient(t)
+	firstUser := coderdtest.CreateFirstUser(t, client.Client)
+	_ = createChatModel(t, client)
+
 	tests := []struct {
 		name   string
 		part   codersdk.ChatInputPart
@@ -106,9 +110,6 @@ func TestCreateChatWorkspaceFilePartValidation(t *testing.T) {
 			t.Parallel()
 
 			ctx := testutil.Context(t, testutil.WaitLong)
-			client := newChatClient(t)
-			firstUser := coderdtest.CreateFirstUser(t, client.Client)
-			_ = createChatModel(t, client)
 
 			_, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
 				OrganizationID: firstUser.OrganizationID,
@@ -156,6 +157,10 @@ func TestCreateChatMessageWorkspaceFilePartRejectsInvalidPath(t *testing.T) {
 func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 	t.Parallel()
 
+	client, db := newChatClientWithDatabase(t)
+	firstUser := coderdtest.CreateFirstUser(t, client.Client)
+	_ = createChatModel(t, client)
+
 	validPart := func(chatID uuid.UUID) codersdk.ChatInputPart {
 		return codersdk.ChatInputPart{
 			Type:                   codersdk.ChatInputPartTypeWorkspaceFileReference,
@@ -170,9 +175,6 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 
 		chat, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
 			OrganizationID: firstUser.OrganizationID,
@@ -194,9 +196,6 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 
 		workspaceBuild := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
 			OrganizationID: firstUser.OrganizationID,
@@ -228,9 +227,6 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 
 		chat, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
 			OrganizationID: firstUser.OrganizationID,
@@ -250,11 +246,8 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 		require.Equal(t, "content[0].workspace_file_workspace_id must match the chat's bound workspace. Re-upload the file to the current workspace.", sdkErr.Detail)
 	})
 
-	newBoundChat := func(ctx context.Context, t *testing.T) (*codersdk.ExperimentalClient, codersdk.Chat) {
+	newBoundChat := func(ctx context.Context, t *testing.T) codersdk.Chat {
 		t.Helper()
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		workspaceBuild := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
 			OrganizationID: firstUser.OrganizationID,
 			OwnerID:        firstUser.UserID,
@@ -267,14 +260,14 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 			},
 		})
 		require.NoError(t, err)
-		return client, chat
+		return chat
 	}
 
 	t.Run("UnsanitizedName", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, chat := newBoundChat(ctx, t)
+		chat := newBoundChat(ctx, t)
 
 		for _, name := range []string{" data.csv", "da\u202eta.csv", "da|ta.csv", "a$(b);c'd.txt"} {
 			part := validPart(chat.ID)
@@ -293,7 +286,7 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, chat := newBoundChat(ctx, t)
+		chat := newBoundChat(ctx, t)
 
 		for _, mediaType := range []string{
 			"garbage",
@@ -316,7 +309,7 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, chat := newBoundChat(ctx, t)
+		chat := newBoundChat(ctx, t)
 
 		part := validPart(chat.ID)
 		part.WorkspaceFileWorkspaceID = *chat.WorkspaceID
@@ -347,7 +340,7 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, chat := newBoundChat(ctx, t)
+		chat := newBoundChat(ctx, t)
 
 		messages, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)

@@ -2043,6 +2043,10 @@ func TestActOnChatAsUser(t *testing.T) {
 func TestPostChats_OwnerID(t *testing.T) {
 	t.Parallel()
 
+	client, db := newChatClientWithDatabase(t)
+	firstUser := coderdtest.CreateFirstUser(t, client.Client)
+	_ = createChatModel(t, client)
+
 	helloRequest := func(ownerID, organizationID uuid.UUID) codersdk.CreateChatRequest {
 		return codersdk.CreateChatRequest{
 			OrganizationID: organizationID,
@@ -2058,9 +2062,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		memberClientRaw, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		memberClient := codersdk.NewExperimentalClient(memberClientRaw)
 
@@ -2083,9 +2084,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		_, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 
 		// Service accounts are a licensed feature, so seed one directly. It
@@ -2114,9 +2112,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 
 		_, err := client.CreateChat(ctx, helloRequest(uuid.Nil, firstUser.OrganizationID))
 		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
@@ -2127,9 +2122,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		memberClientRaw, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		memberClient := codersdk.NewExperimentalClient(memberClientRaw)
 
@@ -2142,9 +2134,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		_, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		workspaceBuild := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
 			OrganizationID: firstUser.OrganizationID,
@@ -2163,9 +2152,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		_, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		workspaceBuild := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
 			OrganizationID: firstUser.OrganizationID,
@@ -2208,9 +2194,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		orgAdminClientRaw, _ := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID, rbac.ScopedRoleOrgAdmin(firstUser.OrganizationID))
 		orgAdminClient := codersdk.NewExperimentalClient(orgAdminClientRaw)
 		_, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
@@ -2226,9 +2209,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		memberClientRaw, _ := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		memberClient := codersdk.NewExperimentalClient(memberClientRaw)
 		_, other := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
@@ -2241,9 +2221,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		otherOrg := dbgen.Organization(t, db, database.Organization{})
 		_, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 
@@ -2256,9 +2233,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 
 		_, err := client.CreateChat(ctx, helloRequest(uuid.New(), firstUser.OrganizationID))
 		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
@@ -2269,9 +2243,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		_, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		_, err := client.UpdateUserStatus(ctx, member.ID.String(), codersdk.UserStatusSuspended)
 		require.NoError(t, err)
@@ -2285,9 +2256,6 @@ func TestPostChats_OwnerID(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 		// Organization service accounts deliberately hold no chat permissions.
 		serviceAccount := dbgen.User(t, db, database.User{IsServiceAccount: true})
 		dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -8654,12 +8622,16 @@ func TestWatchChatsStatusChangeCarriesUpdatedLastModelConfigID(t *testing.T) {
 func TestChatMessageWithFileReferences(t *testing.T) {
 	t.Parallel()
 
-	// createChat is a helper that creates a chat so we can post messages to it.
-	createChatForTest := func(t *testing.T, client *codersdk.ExperimentalClient, orgID uuid.UUID) codersdk.Chat {
+	client := newChatClient(t)
+	firstUser := coderdtest.CreateFirstUser(t, client.Client)
+	_ = createChatModel(t, client)
+
+	// Each case posts messages to its own chat.
+	createChatForTest := func(t *testing.T) codersdk.Chat {
 		t.Helper()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		chat, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
-			OrganizationID: orgID,
+			OrganizationID: firstUser.OrganizationID,
 			Content: []codersdk.ChatInputPart{{
 				Type: codersdk.ChatInputPartTypeText,
 				Text: "initial message",
@@ -8673,10 +8645,7 @@ func TestChatMessageWithFileReferences(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
-		chat := createChatForTest(t, client, firstUser.OrganizationID)
+		chat := createChatForTest(t)
 
 		created, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -8735,10 +8704,7 @@ func TestChatMessageWithFileReferences(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
-		chat := createChatForTest(t, client, firstUser.OrganizationID)
+		chat := createChatForTest(t)
 
 		created, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -8788,10 +8754,7 @@ func TestChatMessageWithFileReferences(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
-		chat := createChatForTest(t, client, firstUser.OrganizationID)
+		chat := createChatForTest(t)
 
 		created, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -8841,10 +8804,7 @@ func TestChatMessageWithFileReferences(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
-		chat := createChatForTest(t, client, firstUser.OrganizationID)
+		chat := createChatForTest(t)
 
 		created, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -8894,10 +8854,7 @@ func TestChatMessageWithFileReferences(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
-		chat := createChatForTest(t, client, firstUser.OrganizationID)
+		chat := createChatForTest(t)
 
 		created, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{
 			Content: []codersdk.ChatInputPart{
@@ -9007,10 +8964,7 @@ func TestChatMessageWithFileReferences(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
-		chat := createChatForTest(t, client, firstUser.OrganizationID)
+		chat := createChatForTest(t)
 
 		_, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -9029,9 +8983,6 @@ func TestChatMessageWithFileReferences(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		client := newChatClient(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		_ = createChatModel(t, client)
 
 		// File references should also work in the initial CreateChat call.
 		chat, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
@@ -14291,12 +14242,13 @@ func seedChatGatewayRequest(t *testing.T, db database.Store, initiatorID, sessio
 func TestGetChatCost(t *testing.T) {
 	t.Parallel()
 
+	client, db := newChatClientWithDatabase(t)
+	firstUser := coderdtest.CreateFirstUser(t, client.Client)
+	modelConfig := createChatModel(t, client)
+
 	t.Run("RollsUpChatTree", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		modelConfig := createChatModel(t, client)
 		everyoneGroup := uuid.NullUUID{UUID: firstUser.OrganizationID, Valid: true}
 
 		rootChat := dbgen.Chat(t, db, database.Chat{
@@ -14352,9 +14304,6 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("UnpricedRequests", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		modelConfig := createChatModel(t, client)
 		everyoneGroup := uuid.NullUUID{UUID: firstUser.OrganizationID, Valid: true}
 
 		chat := dbgen.Chat(t, db, database.Chat{
@@ -14383,9 +14332,6 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("PartiallyPricedRequest", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		modelConfig := createChatModel(t, client)
 		everyoneGroup := uuid.NullUUID{UUID: firstUser.OrganizationID, Valid: true}
 
 		chat := dbgen.Chat(t, db, database.Chat{
@@ -14419,9 +14365,6 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("ZeroCostRequests", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		modelConfig := createChatModel(t, client)
 		everyoneGroup := uuid.NullUUID{UUID: firstUser.OrganizationID, Valid: true}
 
 		chat := dbgen.Chat(t, db, database.Chat{
@@ -14448,9 +14391,6 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("RequestWithoutUsage", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		modelConfig := createChatModel(t, client)
 		everyoneGroup := uuid.NullUUID{UUID: firstUser.OrganizationID, Valid: true}
 
 		chat := dbgen.Chat(t, db, database.Chat{
@@ -14479,9 +14419,6 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("IsolatesSiblingChatTrees", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		modelConfig := createChatModel(t, client)
 		everyoneGroup := uuid.NullUUID{UUID: firstUser.OrganizationID, Valid: true}
 
 		firstRoot := dbgen.Chat(t, db, database.Chat{
@@ -14536,10 +14473,6 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("ExcludesUnattributedUsageFromCost", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		modelConfig := createChatModel(t, client)
-
 		chat := dbgen.Chat(t, db, database.Chat{
 			OrganizationID:    firstUser.OrganizationID,
 			OwnerID:           firstUser.UserID,
@@ -14565,10 +14498,7 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("ExcludesForeignAndUnfinishedRequests", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
 		_, otherUser := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
-		modelConfig := createChatModel(t, client)
 		everyoneGroup := uuid.NullUUID{UUID: firstUser.OrganizationID, Valid: true}
 
 		chat := dbgen.Chat(t, db, database.Chat{
@@ -14619,11 +14549,8 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("MemberCanReadOwnChat", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
 		memberClientRaw, member := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		memberClient := codersdk.NewExperimentalClient(memberClientRaw)
-		modelConfig := createChatModel(t, client)
 		everyoneGroup := uuid.NullUUID{UUID: firstUser.OrganizationID, Valid: true}
 
 		chat := dbgen.Chat(t, db, database.Chat{
@@ -14649,11 +14576,8 @@ func TestGetChatCost(t *testing.T) {
 	t.Run("MemberCannotReadOtherUsersChat", func(t *testing.T) {
 		t.Parallel()
 
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
 		memberClientRaw, _ := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
 		memberClient := codersdk.NewExperimentalClient(memberClientRaw)
-		modelConfig := createChatModel(t, client)
 
 		chat := dbgen.Chat(t, db, database.Chat{
 			OrganizationID:    firstUser.OrganizationID,
@@ -14673,10 +14597,6 @@ func TestGetChatCost(t *testing.T) {
 
 	t.Run("ZeroRequests", func(t *testing.T) {
 		t.Parallel()
-
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		modelConfig := createChatModel(t, client)
 
 		// An ungrouped aggregate always returns a row, so a chat with no
 		// gateway requests reports zeros instead of failing.
