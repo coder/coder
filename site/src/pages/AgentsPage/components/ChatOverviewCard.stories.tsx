@@ -8,7 +8,11 @@ import {
 	MockChatDiffStatus,
 	MockChatMessage,
 } from "#/testHelpers/chatEntities";
-import { mockApiError } from "#/testHelpers/entities";
+import {
+	MockWorkspace,
+	MockWorkspaceAgent,
+	mockApiError,
+} from "#/testHelpers/entities";
 import { withDashboardProvider } from "#/testHelpers/storybook";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { ChatOverviewCard } from "./ChatOverviewCard";
@@ -44,6 +48,13 @@ const meta: Meta<typeof ChatOverviewCard> = {
 	},
 	args: {
 		chat: { ...MockChat, diff_statuses: [MockChatDiffStatus] },
+		// Without a deadline, the status does not depend on the current time.
+		workspace: {
+			...MockWorkspace,
+			latest_build: { ...MockWorkspace.latest_build, deadline: undefined },
+		},
+		workspaceAgent: MockWorkspaceAgent,
+		isWorkspaceUnavailable: false,
 		repositories: new Map([
 			[
 				"/home/coder/coder",
