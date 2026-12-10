@@ -13,8 +13,8 @@ type UserDefaultWorkspaceSchedule struct {
 	// AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.
 	// Empty means autostart is off.
 	AutostartSchedule string `json:"autostart_schedule"`
-	// TTLMillis is how long a workspace runs after it starts. Nil means the
-	// workspace uses the template's default TTL.
+	// TTLMillis is how long a workspace runs after it starts. Zero or nil
+	// means the workspace uses the template's default TTL.
 	TTLMillis *int64 `json:"ttl_ms,omitempty"`
 }
 

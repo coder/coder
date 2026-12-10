@@ -12940,8 +12940,8 @@ export interface UserDefaultWorkspaceSchedule {
 	 */
 	readonly autostart_schedule: string;
 	/**
-	 * TTLMillis is how long a workspace runs after it starts. Nil means the
-	 * workspace uses the template's default TTL.
+	 * TTLMillis is how long a workspace runs after it starts. Zero or nil
+	 * means the workspace uses the template's default TTL.
 	 */
 	readonly ttl_ms?: number;
 }

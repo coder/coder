@@ -36454,7 +36454,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ttl_ms": {
-                    "description": "TTLMillis is how long a workspace runs after it starts. Nil means the\nworkspace uses the template's default TTL.",
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
                     "type": "integer"
                 }
             }
