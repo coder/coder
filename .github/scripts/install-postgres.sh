@@ -5,7 +5,6 @@ set -euo pipefail
 requested=${1:?expected a PostgreSQL version}
 directory=${2:?expected an installation directory}
 
-# Use the same Linux distribution as embedded-postgres.
 case "$(uname -m)" in
 x86_64) arch=amd64 ;;
 aarch64) arch=arm64v8 ;;
@@ -14,6 +13,21 @@ aarch64) arch=arm64v8 ;;
 	exit 1
 	;;
 esac
+mkdir -p "$directory"
+# Use PGDG's optimized server build on the uncached PG17 job's Ubuntu runner.
+if [[ "$requested/$arch" == 17/amd64 && "${PG17_TEST_COUNT:-}" == 1 ]] && grep -qx 'VERSION_CODENAME=jammy' /etc/os-release; then
+	file=postgresql-17_17.12-1.pgdg22.04+1_amd64.deb
+	curl -fsSL --retry 3 "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/postgresql-17/$file" -o "$directory/$file"
+	echo "7a0711320e9df05e59ae4b5ba125a93feea231194cfd1faab559eefb557b7ef3  $directory/$file" | sha256sum --check
+	dpkg-deb -x "$directory/$file" "$directory"
+	mkdir -p "$directory/bin"
+	for tool in initdb pg_ctl postgres; do
+		ln -sf "../usr/lib/postgresql/17/bin/$tool" "$directory/bin/$tool"
+	done
+	exit 0
+fi
+
+# Use the same Linux distribution as embedded-postgres on other runners.
 case "$requested/$arch" in
 # Match the PostgreSQL release in the disconnect test's container fixture.
 13.21/amd64)
@@ -46,7 +60,6 @@ case "$requested/$arch" in
 	;;
 esac
 
-mkdir -p "$directory"
 artifact="embedded-postgres-binaries-linux-$arch"
 jar="$directory/postgres.jar"
 curl --fail --silent --show-error --location --retry 3 \
