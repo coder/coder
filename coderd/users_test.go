@@ -2944,6 +2944,80 @@ func TestAgentChatSendShortcutPreference(t *testing.T) {
 	})
 }
 
+func TestChatOverviewSectionOrderPreference(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The default is an empty list, not null.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
+
+	order := []string{"subagents", "pull_requests", "attachments"}
+	updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ChatOverviewSectionOrder: order,
+	})
+	require.NoError(t, err)
+	require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+	// Updating another field keeps the stored order.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+	})
+	require.NoError(t, err)
+	require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+	tooMany := make([]string, codersdk.ChatOverviewSectionOrderMaxEntries+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("section_%d", i)
+	}
+	for _, tt := range []struct {
+		name  string
+		order []string
+	}{
+		{name: "too many entries", order: tooMany},
+		{name: "invalid characters", order: []string{"Pull-Requests"}},
+		{name: "empty ID", order: []string{""}},
+		{name: "overlong ID", order: []string{strings.Repeat("a", codersdk.ChatOverviewSectionIDMaxLength+1)}},
+		{name: "duplicate", order: []string{"subagents", "attachments", "subagents"}},
+	} {
+		_, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ChatOverviewSectionOrder: tt.order,
+		})
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr, tt.name)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode(), tt.name)
+		require.Len(t, sdkErr.Validations, 1, tt.name)
+		require.Equal(t, "chat_overview_section_order", sdkErr.Validations[0].Field, tt.name)
+	}
+
+	// Rejected updates leave the stored order in place.
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, order, settings.ChatOverviewSectionOrder)
+
+	// An empty list resets the order.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ChatOverviewSectionOrder: []string{},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{}, updated.ChatOverviewSectionOrder)
+
+	// A stored value that no longer validates reads as the default.
+	//nolint:gocritic // The test writes a value the API would reject.
+	_, err = db.UpdateUserChatOverviewSectionOrder(dbauthz.AsSystemRestricted(ctx), database.UpdateUserChatOverviewSectionOrderParams{
+		UserID:                   owner.UserID,
+		ChatOverviewSectionOrder: `["subagents","Not Valid"]`,
+	})
+	require.NoError(t, err)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
+}
+
 func TestAgentDisplayModePreferences(t *testing.T) {
 	t.Parallel()
 

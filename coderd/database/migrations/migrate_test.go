@@ -410,6 +410,7 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000625TemplateVersionScriptOrderUsage", 625, testMigration000625TemplateVersionScriptOrderUsage},
 		{"Migration000635ChatModelOverrideComputerUse", 635, testMigration000635ChatModelOverrideComputerUse},
 		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
+		{"Migration000656AIModelConfigCustomRoles", 656, testMigration000656AIModelConfigCustomRoles},
 	}
 	for _, step := range steps {
 		stepTo(step.version - 1)
@@ -4800,4 +4801,60 @@ func testMigration000637DeleteMCPToolSearchExperimentRule(t *testing.T, sqlDB *s
 		WHERE key IN ('experiment_rule:mcp-tool-search', 'experiment_rule:example')`).Scan(&keys)
 	require.NoError(t, err)
 	require.Equal(t, []string{"experiment_rule:example"}, []string(keys))
+}
+
+type migrationTestPermission struct {
+	Negate       bool   `json:"negate"`
+	ResourceType string `json:"resource_type"`
+	Action       string `json:"action"`
+}
+
+func testMigration000656AIModelConfigCustomRoles(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 656
+
+	price := func(negate bool, action string) migrationTestPermission {
+		return migrationTestPermission{Negate: negate, ResourceType: "ai_model_price", Action: action}
+	}
+	config := func(negate bool, action string) migrationTestPermission {
+		return migrationTestPermission{Negate: negate, ResourceType: "ai_model_config", Action: action}
+	}
+	templateRead := migrationTestPermission{ResourceType: "template", Action: "read"}
+
+	roles := []struct {
+		name   string
+		before []migrationTestPermission
+		want   []migrationTestPermission
+	}{
+		{"read", []migrationTestPermission{price(false, "read")}, []migrationTestPermission{price(false, "read"), config(false, "read")}},
+		{"update", []migrationTestPermission{price(false, "update")}, []migrationTestPermission{price(false, "update"), config(false, "create"), config(false, "update"), config(false, "delete")}},
+		{"wildcard", []migrationTestPermission{price(false, "*")}, []migrationTestPermission{price(false, "*"), config(false, "*")}},
+		{"negated", []migrationTestPermission{price(true, "read"), templateRead}, []migrationTestPermission{price(true, "read"), templateRead, config(true, "read")}},
+		{"unrelated", []migrationTestPermission{templateRead}, []migrationTestPermission{templateRead}},
+	}
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	orgID := insertMigrationTestOrganization(ctx, t, sqlDB, []string{})
+	for _, role := range roles {
+		before, err := json.Marshal(role.before)
+		require.NoError(t, err)
+		_, err = sqlDB.ExecContext(ctx,
+			`INSERT INTO custom_roles (name, display_name, organization_id, org_permissions) VALUES ($1, $1, $2, $3)`,
+			role.name, orgID, before)
+		require.NoError(t, err)
+	}
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	for _, role := range roles {
+		var raw []byte
+		err := sqlDB.QueryRowContext(ctx,
+			`SELECT org_permissions FROM custom_roles WHERE organization_id = $1 AND name = $2`,
+			orgID, role.name).Scan(&raw)
+		require.NoError(t, err)
+		var got []migrationTestPermission
+		require.NoError(t, json.Unmarshal(raw, &got))
+		require.ElementsMatch(t, role.want, got, role.name)
+	}
 }

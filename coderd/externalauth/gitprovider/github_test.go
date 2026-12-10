@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -595,12 +596,23 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
 
+	// Proves that a reset header near the upper bound of time.Duration does not
+	// wrap into the past when RateLimitPadding is added. The two extra seconds
+	// keep the delay safely above the overflow threshold after truncating to
+	// whole seconds for the Unix-timestamp reset header.
+	overflowDelay := (math.MaxInt64 - gitprovider.RateLimitPadding + 2*time.Second).Truncate(time.Second)
+
 	for _, tc := range []struct {
 		name       string
 		primary    bool
 		retryDelay time.Duration
 	}{
 		{name: "RetryAfter", retryDelay: 2 * time.Minute},
+		{
+			name:       "ResetHeaderPaddingOverflow",
+			primary:    true,
+			retryDelay: overflowDelay,
+		},
 		{name: "ResetHeader", primary: true, retryDelay: 30 * time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
