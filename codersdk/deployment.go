@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -848,17 +849,13 @@ func isSingleHostPatternToken(s string) bool {
 	})
 }
 
-// validateHostnameCharacters allows only characters that are literal both in
-// SSH config patterns and in the shell that runs ProxyCommand.
+// hostnameCharacters matches values that are literal both in SSH config
+// patterns and in the shell that runs ProxyCommand.
+var hostnameCharacters = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]*$`)
+
 func validateHostnameCharacters(kind, s string) error {
-	if strings.HasPrefix(s, "-") {
-		return xerrors.Errorf("workspace hostname %s %q must not start with a hyphen", kind, s)
-	}
-	if strings.ContainsFunc(s, func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') &&
-			r != '.' && r != '-' && r != '_'
-	}) {
-		return xerrors.Errorf("workspace hostname %s %q must contain only ASCII letters, digits, '.', '-' and '_'", kind, s)
+	if s != "" && !hostnameCharacters.MatchString(s) {
+		return xerrors.Errorf("workspace hostname %s %q must contain only ASCII letters, digits, '.', '-' and '_', and must not start with '-'", kind, s)
 	}
 	return nil
 }

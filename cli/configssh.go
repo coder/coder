@@ -261,14 +261,16 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	return nil
 }
 
-// confirmDeploymentHostname reports whether to write a hostname prefix or
-// suffix from the deployment. It asks only for a non-default value that an
-// earlier run has not already written.
-func confirmDeploymentHostname(inv *serpent.Invocation, section []byte, flag, value, defaultValue, pattern string) bool {
-	if value == "" || value == defaultValue ||
+// confirmDeploymentHostname returns a prefix or suffix from the deployment,
+// or "" if the user declines it. It asks only about a non-default value that
+// an earlier run has not written. patternFormat is the Host pattern, with %s
+// for the value.
+func confirmDeploymentHostname(inv *serpent.Invocation, section []byte, flag, value, defaultValue, patternFormat string) string {
+	pattern := fmt.Sprintf(patternFormat, value)
+	if value == defaultValue ||
 		bytes.Contains(section, []byte("Host "+pattern+"\n")) ||
 		bytes.Contains(section, []byte(" --"+flag+" "+value+" ")) {
-		return true
+		return value
 	}
 	_, err := cliui.Prompt(inv, cliui.PromptOptions{
 		Text:      fmt.Sprintf("The deployment asks to route SSH hosts matching %q through Coder, with host key checking disabled. Allow?", pattern),
@@ -277,9 +279,9 @@ func confirmDeploymentHostname(inv *serpent.Invocation, section []byte, flag, va
 	})
 	if err != nil {
 		cliui.Warnf(inv.Stderr, "Not writing hosts matching %q. To write them, pass --%s %s.", pattern, flag, value)
-		return false
+		return ""
 	}
-	return true
+	return value
 }
 
 // slicesSortedEqual compares two slices without side-effects or regard to order.
@@ -549,16 +551,15 @@ func (r *RootCmd) configSSH() *serpent.Command {
 				configOptions.hostNames = noWildcardHostNames(workspaces, workspaceResources)
 			}
 
-			// config-ssh adds a wildcard to the deployment's prefix and suffix,
-			// so a value like "com" would cover unrelated hosts.
+			// config-ssh adds a wildcard to the prefix and suffix, so a deployment
+			// value like "com" would cover unrelated hosts. A value that differs
+			// from the user's came from the deployment.
 			if !dryRun {
-				if sshConfigOpts.userHostPrefix == "" && !sshConfigOpts.userHostPrefixExplicit &&
-					!confirmDeploymentHostname(inv, section, "ssh-host-prefix", configOptions.userHostPrefix, "coder.", configOptions.userHostPrefix+"*") {
-					configOptions.userHostPrefix = ""
+				if configOptions.userHostPrefix != sshConfigOpts.userHostPrefix {
+					configOptions.userHostPrefix = confirmDeploymentHostname(inv, section, "ssh-host-prefix", configOptions.userHostPrefix, "coder.", "%s*")
 				}
-				if sshConfigOpts.hostnameSuffix == "" && !sshConfigOpts.hostnameSuffixExplicit &&
-					!confirmDeploymentHostname(inv, section, "hostname-suffix", configOptions.hostnameSuffix, "coder", "*."+configOptions.hostnameSuffix) {
-					configOptions.hostnameSuffix = ""
+				if configOptions.hostnameSuffix != sshConfigOpts.hostnameSuffix {
+					configOptions.hostnameSuffix = confirmDeploymentHostname(inv, section, "hostname-suffix", configOptions.hostnameSuffix, "coder", "*.%s")
 				}
 			}
 
