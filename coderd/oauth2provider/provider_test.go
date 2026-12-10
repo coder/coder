@@ -849,6 +849,14 @@ func generateApps(ctx context.Context, t *testing.T, client *codersdk.Client, su
 func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Parallel()
 
+	// Each case manages its own app. Cases that change the server configuration
+	// or wrap its store create a separate server.
+	db, pubsub := dbtestutil.NewDB(t)
+	client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
+	_ = coderdtest.CreateFirstUser(t, client)
+	defaultClient := coderdtest.New(t, nil)
+	_ = coderdtest.CreateFirstUser(t, defaultClient)
+
 	const (
 		first  = "https://a.example.com/callback"
 		second = "https://b.example.com/callback"
@@ -917,9 +925,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("ColumnIsIgnoredOnRead", func(t *testing.T) {
 		t.Parallel()
 
-		db, pubsub := dbtestutil.NewDB(t)
-		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		app := dbgen.OAuth2ProviderApp(t, db, database.OAuth2ProviderApp{
@@ -938,9 +943,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("CreateStoresCallbackAsList", func(t *testing.T) {
 		t.Parallel()
 
-		db, pubsub := dbtestutil.NewDB(t)
-		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
@@ -961,15 +963,13 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("OversizedCallback", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		prefix := "https://example.com/"
 		long := prefix + strings.Repeat("a", codersdk.OAuth2RedirectURIMaxBytes-len(prefix)+1)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:        "too-long",
 			CallbackURL: long,
 		})
@@ -977,13 +977,13 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 		require.ErrorContains(t, err, "callback URL must be at most 2048 bytes")
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		app, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		app, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:        "too-long",
 			CallbackURL: first,
 		})
 		require.NoError(t, err)
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
+		_, err = defaultClient.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
 			Name:        "too-long",
 			CallbackURL: long,
 		})
@@ -995,12 +995,10 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("CallbackWithFragment", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:        "fragment",
 			CallbackURL: first + "#fragment",
 		})
@@ -1014,9 +1012,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("StoredListOverCount", func(t *testing.T) {
 		t.Parallel()
 
-		db, pubsub := dbtestutil.NewDB(t)
-		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		uris := make([]string, 0, codersdk.OAuth2RedirectURIsMaxCount+1)
@@ -1032,7 +1027,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
 		_, err := client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
-			Name:        "renamed",
+			Name:        "updated-over-count",
 			CallbackURL: first,
 		})
 		requireRedirectURIsValidationError(t, err, "at most 32 redirect URIs are allowed")
@@ -1049,9 +1044,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("StoredAlternateOversized", func(t *testing.T) {
 		t.Parallel()
 
-		db, pubsub := dbtestutil.NewDB(t)
-		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		prefix := "https://example.com/"
@@ -1064,7 +1056,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
 		_, err := client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
-			Name:        "renamed",
+			Name:        "updated-long-alternate",
 			CallbackURL: first,
 		})
 		requireRedirectURIsValidationError(t, err, "redirect URI 2 must be at most 2048 bytes")
@@ -1162,9 +1154,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("ExplicitListOnCreateAndUpdate", func(t *testing.T) {
 		t.Parallel()
 
-		db, pubsub := dbtestutil.NewDB(t)
-		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
@@ -1194,9 +1183,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("NeitherFieldKeepsStoredList", func(t *testing.T) {
 		t.Parallel()
 
-		db, pubsub := dbtestutil.NewDB(t)
-		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
@@ -1208,7 +1194,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
 		updated, err := client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
-			Name: "renamed",
+			Name: "updated-keep-list",
 		})
 		require.NoError(t, err)
 		require.Equal(t, []string{first, second}, updated.RedirectURIs)
@@ -1223,9 +1209,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("BothFieldsMustAgree", func(t *testing.T) {
 		t.Parallel()
 
-		db, pubsub := dbtestutil.NewDB(t)
-		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
@@ -1324,8 +1307,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("ListCap", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		// Entries are distinct because duplicates are dropped before the count.
@@ -1335,7 +1316,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 		}
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		app, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		app, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:         "at-cap",
 			RedirectURIs: uris[:codersdk.OAuth2RedirectURIsMaxCount],
 		})
@@ -1344,7 +1325,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		var sdkErr *codersdk.Error
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err = defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:         "over-cap",
 			RedirectURIs: uris,
 		})
@@ -1355,7 +1336,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 		require.Equal(t, "at most 32 redirect URIs are allowed", sdkErr.Validations[0].Detail)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
+		_, err = defaultClient.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
 			Name:         "at-cap",
 			RedirectURIs: uris,
 		})
@@ -1371,13 +1352,11 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("CleartextHTTPIsRefused", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		var sdkErr *codersdk.Error
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:         "cleartext-create",
 			RedirectURIs: []string{"http://plaintext.example.com/callback"},
 		})
@@ -1389,7 +1368,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		// The row number names the offending entry rather than the first one.
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err = defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:         "cleartext-create-second",
 			RedirectURIs: []string{first, "http://plaintext.example.com/callback"},
 		})
@@ -1400,7 +1379,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		// The deprecated field is reported against its own name.
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err = defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:        "cleartext-create-callback",
 			CallbackURL: "http://plaintext.example.com/callback",
 		})
@@ -1413,7 +1392,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 		// Loopback and localhost subdomains stay usable for local development,
 		// and https to any host is unaffected.
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		app, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		app, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name: "cleartext-allowed-forms",
 			RedirectURIs: []string{
 				"http://localhost:3000/callback",
@@ -1427,7 +1406,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		// An update is checked the same way.
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
+		_, err = defaultClient.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
 			Name:         "cleartext-allowed-forms",
 			RedirectURIs: []string{"http://plaintext.example.com/callback"},
 		})
@@ -1441,9 +1420,6 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("LegacyCleartextHTTPCallback", func(t *testing.T) {
 		t.Parallel()
 
-		db, pubsub := dbtestutil.NewDB(t)
-		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		const legacy = "http://intranet.example.com/callback"
@@ -1461,7 +1437,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
 		_, err := client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
-			Name: "renamed",
+			Name: "updated-cleartext",
 		})
 		requireRedirectURIsValidationError(t, err, "redirect URI 1 must use https scheme for non-localhost URLs")
 
@@ -1473,11 +1449,11 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
 		updated, err := client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
-			Name:         "renamed",
+			Name:         "updated-cleartext",
 			RedirectURIs: []string{first, second},
 		})
 		require.NoError(t, err)
-		require.Equal(t, "renamed", updated.Name)
+		require.Equal(t, "updated-cleartext", updated.Name)
 		require.Equal(t, first, updated.CallbackURL)
 		require.Equal(t, []string{first, second}, updated.RedirectURIs)
 
@@ -1492,19 +1468,17 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("EmptyListIsRefused", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		app, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		app, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:         "empty-list-update",
 			RedirectURIs: []string{first},
 		})
 		require.NoError(t, err)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
+		_, err = defaultClient.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
 			Name:         "empty-list-update",
 			RedirectURIs: []string{},
 		})
@@ -1518,7 +1492,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 		// With callback_url in the same request, the message says the empty
 		// list is what discarded it.
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
+		_, err = defaultClient.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
 			Name:         "empty-list-update",
 			CallbackURL:  second,
 			RedirectURIs: []string{},
@@ -1537,12 +1511,10 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("FragmentNamesVisibleRow", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		app, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		app, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:         "fragment-row",
 			RedirectURIs: []string{first},
 		})
@@ -1550,7 +1522,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 		require.Equal(t, codersdk.OAuth2ClientTypeConfidential, app.ClientType)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
+		_, err = defaultClient.PutOAuth2ProviderApp(ctx, app.ID, codersdk.PutOAuth2ProviderAppRequest{
 			Name:         app.Name,
 			RedirectURIs: []string{first, "https://example.com/callback#state"},
 		})
@@ -1561,13 +1533,11 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("OmittedFieldsOnCreateRefused", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		var sdkErr *codersdk.Error
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name: "omitted-fields-create",
 		})
 		require.ErrorAs(t, err, &sdkErr)
@@ -1582,12 +1552,10 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 	t.Run("AttributionByOriginField", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err := defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:         "bad-list-entry",
 			RedirectURIs: []string{first, "javascript:alert(1)"},
 		})
@@ -1598,7 +1566,7 @@ func TestOAuth2ProviderAppRedirectURIs(t *testing.T) {
 		require.Equal(t, "redirect URI 2 uses the dangerous scheme javascript", sdkErr.Validations[0].Detail)
 
 		//nolint:gocritic // OAuth2 app management requires owner permission.
-		_, err = client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		_, err = defaultClient.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 			Name:        "bad-callback",
 			CallbackURL: "javascript:alert(1)",
 		})
