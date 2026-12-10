@@ -1,8 +1,14 @@
 import { isAxiosError } from "axios";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { Navigate, useNavigate, useParams } from "react-router";
+import {
+	Navigate,
+	useNavigate,
+	useParams,
+	useSearchParams,
+} from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
+import { aiModels } from "#/api/queries/aiProviders";
 import {
 	chatModel,
 	chatModels,
@@ -15,6 +21,7 @@ import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { pageTitle } from "#/utils/page";
 import {
 	organizationAddModelPath,
+	organizationAIModelPath,
 	splitModelQueryErrors,
 	useOrganizationModels,
 	useOrganizationModelsPath,
@@ -30,6 +37,14 @@ const UpdateModelPage: React.FC = () => {
 
 	const modelQuery = useQuery(chatModel(organization.id, modelId ?? ""));
 	const organizationModelsQuery = useQuery(chatModels(organization.id));
+	// Users who can read the organization's AI Governance models edit this
+	// configuration on its model's page. Everyone else, such as members it's
+	// shared with, keeps this page.
+	const [searchParams] = useSearchParams();
+	const aiModelsQuery = useQuery({
+		...aiModels(organization.id, "active"),
+		enabled: Boolean(permissions?.viewAIModelConfigs) && organization.id !== "",
+	});
 	const updateMutation = useMutation(updateChatModel(queryClient));
 	const deleteMutation = useMutation(deleteChatModel(queryClient));
 	const models = organizationModelsQuery.data?.models ?? [];
@@ -58,7 +73,11 @@ const UpdateModelPage: React.FC = () => {
 		return <Navigate to={modelsPath} replace />;
 	}
 
-	if (modelQuery.isLoading || organizationModelsQuery.isLoading) {
+	if (
+		modelQuery.isLoading ||
+		organizationModelsQuery.isLoading ||
+		aiModelsQuery.isLoading
+	) {
 		return (
 			<>
 				<title>{pageTitle("Loading...", "AI settings")}</title>
@@ -82,6 +101,26 @@ const UpdateModelPage: React.FC = () => {
 
 	if (!model) {
 		return <UpdateModelPageView state="notFound" />;
+	}
+
+	// ChatModel has no AI Governance model ID, so match on provider and model.
+	// If the list fails or has no match, this page still works.
+	const governanceModel = aiModelsQuery.data?.find(
+		(candidate) =>
+			candidate.provider.id === model.ai_provider_id &&
+			candidate.model === model.model,
+	);
+	if (governanceModel) {
+		return (
+			<Navigate
+				to={organizationAIModelPath(
+					organization,
+					governanceModel.id,
+					searchParams,
+				)}
+				replace
+			/>
+		);
 	}
 
 	return (
