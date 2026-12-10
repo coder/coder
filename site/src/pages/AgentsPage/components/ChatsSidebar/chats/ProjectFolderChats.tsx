@@ -62,6 +62,7 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 		{
 			getId: (chat) => chat.id,
 			frozen: isOrderFrozen,
+			showsWhileFrozen: (chat) => chat.id === chatTreeContext.activeChatId,
 			resetKey: JSON.stringify(chatListInput),
 		},
 	);

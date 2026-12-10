@@ -2,14 +2,17 @@
  * Orders `items` like `frozenItems`, keeping the rows of `frozenItems` that
  * are still in `items` where they were. A row that is new to the list goes
  * after the nearest row that precedes it in `items`, or first if none does,
- * so no kept row changes its order relative to another. `keep` builds each
- * kept row from its frozen copy and its current value.
+ * so no kept row changes its order relative to another. A new row that would
+ * push a kept row down is held back until the order unfreezes, unless
+ * `showsWhileFrozen` accepts it. `keep` builds each kept row from its frozen
+ * copy and its current value.
  */
 export const reconcileStableOrder = <T>(
 	frozenItems: readonly T[],
 	items: readonly T[],
 	getId: (item: T) => string,
 	keep: (frozenItem: T, item: T) => T,
+	showsWhileFrozen: (item: T) => boolean,
 ): T[] => {
 	const itemById = new Map(items.map((item) => [getId(item), item]));
 	const result: T[] = [];
@@ -30,6 +33,9 @@ export const reconcileStableOrder = <T>(
 		const id = getId(item);
 		if (resultIds.has(id)) {
 			insertAt = result.findIndex((kept) => getId(kept) === id) + 1;
+			continue;
+		}
+		if (insertAt < result.length && !showsWhileFrozen(item)) {
 			continue;
 		}
 		result.splice(insertAt, 0, item);

@@ -12,6 +12,11 @@ type UseStableOrderOptions<T> = {
 	 */
 	readonly keep?: (frozenItem: T, item: T) => T;
 	/**
+	 * Shows a row that is new to the list even while frozen, as for the chat
+	 * the user just opened or created, at the cost of moving the rows below.
+	 */
+	readonly showsWhileFrozen: (item: T) => boolean;
+	/**
 	 * Restarts the frozen order from the current items when it changes, as
 	 * after the user picks new filters while the list is frozen.
 	 */
@@ -35,12 +40,19 @@ type FrozenOrder<T> = {
  * Keeps a list's rows from moving while `frozen` is true, as while the
  * pointer is over the list, so a row does not slide away from the cursor.
  * Rows still update their contents, rows that leave the list disappear,
- * and new rows are placed as {@link reconcileStableOrder} describes. Once
- * `frozen` turns false, the list takes the order of `items` again.
+ * and new rows are held back or placed as {@link reconcileStableOrder}
+ * describes. Once `frozen` turns false, the list takes the order of `items`
+ * again.
  */
 export const useStableOrder = <T>(
 	items: readonly T[],
-	{ getId, frozen, keep = keepCurrent, resetKey }: UseStableOrderOptions<T>,
+	{
+		getId,
+		frozen,
+		keep = keepCurrent,
+		showsWhileFrozen,
+		resetKey,
+	}: UseStableOrderOptions<T>,
 ): readonly T[] => {
 	const [frozenOrder, setFrozenOrder] = useState<FrozenOrder<T> | null>(null);
 	if (!frozen) {
@@ -53,8 +65,14 @@ export const useStableOrder = <T>(
 		setFrozenOrder({ items, resetKey });
 		return items;
 	}
-	const ordered = reconcileStableOrder(frozenOrder.items, items, getId, keep);
-	// Remembering the new order keeps an added row where it first appeared.
+	const ordered = reconcileStableOrder(
+		frozenOrder.items,
+		items,
+		getId,
+		keep,
+		showsWhileFrozen,
+	);
+	// Remembering the new order keeps a shown row where it first appeared.
 	if (!haveSameIds(ordered, frozenOrder.items, getId)) {
 		setFrozenOrder({ items: ordered, resetKey });
 	}

@@ -468,6 +468,8 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 				...entry,
 				sectionKey: frozenEntry.sectionKey,
 			}),
+			// A chat the user just created or opened shows right away.
+			showsWhileFrozen: (entry) => entry.id === activeChatId,
 			// New filters fetch a new list, which shows in its own order.
 			resetKey: JSON.stringify(sidebarFilters),
 		},
@@ -776,11 +778,11 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 												</div>
 											) : (
 												<>
-													{sharedWithYouChats.length > 0 && (
+													{stableSharedWithYouChats.length > 0 && (
 														<div className="not-first:mt-3">
 															<ChatSectionHeader
 																label={SHARED_WITH_YOU_SECTION_KEY}
-																count={sharedWithYouChats.length}
+																count={stableSharedWithYouChats.length}
 																expanded={
 																	!collapsedSections[
 																		SHARED_WITH_YOU_SECTION_KEY

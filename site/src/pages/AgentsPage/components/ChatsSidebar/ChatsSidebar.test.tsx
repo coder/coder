@@ -1245,6 +1245,67 @@ describe("ChatsSidebar sections", () => {
 				.getByTestId("agents-tree-node-older-chat")
 				.compareDocumentPosition(recentNode) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
+
+		// A chat that appears above the hovered row waits for the pointer to
+		// leave, so the row under the pointer stays where it is.
+		await user.hover(recentNode);
+		const mockNewChat = buildChat({
+			id: "new-chat",
+			title: "New chat",
+			updated_at: new Date(now + 1000).toISOString(),
+		});
+		rerender(renderChats([mockNewChat, mockUpdatedOlderChat, mockRecentChat]));
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+
+		await user.unhover(recentNode);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (3)",
+		);
+		expect(
+			screen
+				.getByTestId("agents-tree-node-new-chat")
+				.compareDocumentPosition(
+					screen.getByTestId("agents-tree-node-older-chat"),
+				) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it("shows the active chat while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const mockListedChat = buildChat({ id: "listed-chat", title: "Listed" });
+		const mockCreatedChat = buildChat({
+			id: "created-chat",
+			title: "Created",
+			updated_at: new Date(Date.now() + 1000).toISOString(),
+		});
+		const renderChats = (chats: readonly Chat[]) => (
+			// The user just created the chat, so the route already names it.
+			<Wrapper queryClient={queryClient} initialEntry="/agents/created-chat">
+				<Routes>
+					<Route
+						path="/agents/:agentId"
+						element={<ChatsSidebar {...defaultProps} chats={chats} />}
+					/>
+				</Routes>
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockListedChat]));
+
+		await user.hover(screen.getByTestId("agents-tree-node-listed-chat"));
+		rerender(renderChats([mockCreatedChat, mockListedChat]));
+
+		expect(
+			screen
+				.getByTestId("agents-tree-node-created-chat")
+				.compareDocumentPosition(
+					screen.getByTestId("agents-tree-node-listed-chat"),
+				) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
 	});
 
 	it("shows a new filter's list in its own order while the pointer is over the list", async () => {
