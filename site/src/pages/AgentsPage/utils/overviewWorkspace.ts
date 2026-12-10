@@ -82,8 +82,8 @@ export const getOverviewWorkspaceStatus = (
 	if (startup) {
 		return { kind: "in_progress", label: startup.text };
 	}
-	// The chat may not know its agent yet, as after a restart gives the
-	// workspace new agents.
+	// The chat may not know its agent yet: a restart gives the workspace new
+	// agents, and the chat finds its own a moment later.
 	if (isAwaitingAgents) {
 		return { kind: "in_progress", label: "Preparing" };
 	}
