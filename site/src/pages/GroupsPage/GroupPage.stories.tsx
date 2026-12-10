@@ -15,6 +15,7 @@ import {
 	groupPermissionsKey,
 } from "#/api/queries/groups";
 import { organizationMembersKey } from "#/api/queries/organizations";
+import { rolesQueryKey } from "#/api/queries/roles";
 import {
 	getUserAIBudgetOverrideQueryKey,
 	meAISpendKey,
@@ -28,15 +29,18 @@ import type {
 	UserAISpendStatus,
 } from "#/api/typesGenerated";
 import {
+	MockAuditorRole,
 	MockDefaultOrganization,
 	MockGroup,
 	MockGroup2,
 	MockGroupWithoutMembers,
 	MockOrganizationMember,
 	MockOrganizationMember2,
+	MockOwnerRole,
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
+import { pixelWithTablet } from "#/testHelpers/pixel";
 import {
 	withAuthProvider,
 	withDashboardProvider,
@@ -1039,6 +1043,43 @@ export const MemberFiltersOpen: Story = {
 		await userEvent.click(
 			await within(canvasElement).findByRole("button", { name: "Filters" }),
 		);
+	},
+};
+
+export const MemberRolesFilterOpen: Story = {
+	parameters: {
+		pixel: { matrix: pixelWithTablet },
+		queries: [
+			{
+				key: getGroupQueryKey(
+					MockDefaultOrganization.name,
+					MockGroupWithoutMembers.name,
+					{ exclude_members: true },
+				),
+				data: MockGroupWithoutMembers,
+			},
+			{
+				key: getGroupMembersQueryKey(
+					MockDefaultOrganization.name,
+					MockGroupWithoutMembers.name,
+					{ limit: 25, offset: 0, q: "" },
+				),
+				data: { users: MockGroup.members, count: MockGroup.members.length },
+			},
+			{
+				key: groupPermissionsKey(MockGroupWithoutMembers.id),
+				data: { canUpdateGroup: true },
+			},
+			{ key: rolesQueryKey, data: [MockOwnerRole, MockAuditorRole] },
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "Filters" }),
+		);
+		await userEvent.click(await canvas.findByRole("option", { name: "Roles" }));
+		await canvas.findByRole("group", { name: "Site-wide" });
 	},
 };
 

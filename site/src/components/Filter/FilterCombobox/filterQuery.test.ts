@@ -286,7 +286,11 @@ describe("filterQuery", () => {
 describe("chipDisplay", () => {
 	const categories = [
 		{ key: "owner" },
-		{ key: "attribute", chipKeys: ["outdated", "dormant", "shared"] },
+		{
+			key: "attribute",
+			chipKeys: ["outdated", "dormant", "shared"],
+			chipLabelOnly: true,
+		},
 	];
 
 	it("displays widened user tokens using the Owner category", () => {
@@ -324,6 +328,14 @@ describe("chipDisplay", () => {
 			key: "attribute",
 			value: "dormant",
 		});
+	});
+
+	it("preserves the key and value of multi-key categories without label-only chips", () => {
+		expect(
+			chipDisplay("org_role:organization-admin", [
+				{ key: "role", chipKeys: ["role", "org_role"] },
+			]),
+		).toEqual({ key: "org_role", value: "organization-admin" });
 	});
 
 	it("passes through tokens without a separator", () => {

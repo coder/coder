@@ -1,8 +1,14 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { useSearchParams } from "react-router";
 import { useFilter } from "#/components/Filter/Filter";
+import {
+	MockAuditorRole,
+	MockRoleWithOrgPermissions,
+} from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import { server } from "#/testHelpers/server";
 import { MembersFilter } from "./MembersFilter";
 
 const Harness = ({
@@ -40,36 +46,90 @@ describe("MembersFilter", () => {
 	it.each([
 		{
 			organizationName: undefined,
-			category: "Site role",
+			group: "Site-wide",
+			initialRole: "role:user-admin",
 			label: "Auditor",
 			token: "role:auditor",
 		},
 		{
 			organizationName: "friends",
-			category: "Organization role",
+			group: "Organization",
+			initialRole: "role:auditor",
 			label: "Organization Admin",
 			token: "org_role:organization-admin",
 		},
+		{
+			organizationName: "friends",
+			group: "Site-wide",
+			initialRole: "org_role:organization-admin",
+			label: "Auditor",
+			token: "role:auditor",
+		},
 	])(
-		"adds a $category while preserving status",
-		async ({ organizationName, category, label, token }) => {
-			const user = userEvent.setup();
+		"searches $group roles and replaces $initialRole while preserving other filters",
+		async ({ organizationName, group, initialRole, label, token }) => {
+			const user = userEvent.setup({ skipHover: true });
 			const onChange = vi.fn();
 			renderWithAuth(
 				<Harness onChange={onChange} organizationName={organizationName} />,
 				{
-					route: "/?filter=status:active",
+					route: `/?${new URLSearchParams({
+						filter: `status:active service_account:true ${initialRole} name:alice`,
+					})}`,
 				},
 			);
 			await user.click(await screen.findByRole("button", { name: "Filters" }));
-			await screen.findByRole("option", { name: category });
+			await user.click(await screen.findByRole("option", { name: "Roles" }));
 			await user.type(
-				screen.getByRole("combobox"),
-				token.slice(0, token.indexOf(":") + 1),
+				await screen.findByRole("textbox", { name: "Search Roles" }),
+				label,
 			);
-			await user.click(await screen.findByRole("option", { name: label }));
+			await user.click(
+				await within(
+					await screen.findByRole("group", { name: group }),
+				).findByRole("button", { name: label }),
+			);
 			await waitFor(() =>
-				expect(onChange).toHaveBeenLastCalledWith(`status:active ${token}`),
+				expect(onChange).toHaveBeenLastCalledWith(
+					`status:active service_account:true ${token} name:alice`,
+				),
+			);
+		},
+	);
+
+	it.each(["role:", "auditor"])(
+		"selects a custom organization role with the same name as a site role using the keyboard after typing %s",
+		async (search) => {
+			server.use(
+				http.get("/api/v2/organizations/friends/members/roles", () =>
+					HttpResponse.json([
+						{
+							...MockRoleWithOrgPermissions,
+							name: MockAuditorRole.name,
+							display_name: MockAuditorRole.display_name,
+						},
+					]),
+				),
+			);
+			const user = userEvent.setup();
+			const onChange = vi.fn();
+			renderWithAuth(
+				<Harness onChange={onChange} organizationName="friends" />,
+				{
+					route: "/?filter=status:active%20role:auditor",
+				},
+			);
+
+			await user.type(await screen.findByRole("combobox"), search);
+			await within(
+				await screen.findByRole("group", { name: "Organization" }),
+			).findByRole("option", { name: "Auditor" });
+			await user.keyboard("{End}{Enter}");
+
+			await waitFor(() =>
+				expect(onChange).toHaveBeenLastCalledWith(
+					"status:active org_role:auditor",
+				),
 			);
 		},
 	);

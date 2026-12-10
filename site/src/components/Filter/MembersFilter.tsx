@@ -1,9 +1,4 @@
-import {
-	CircleDotIcon,
-	ShieldIcon,
-	TagIcon,
-	UserRoundShieldIcon,
-} from "lucide-react";
+import { CircleDotIcon, IdCardIcon, TagIcon } from "lucide-react";
 import { useMemo } from "react";
 import { useQueryClient } from "react-query";
 import {
@@ -15,7 +10,7 @@ import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
 import type { FilterCategory } from "#/components/Filter/FilterCombobox/types";
 import {
-	getRoleFilterOptions,
+	getMemberRoleFilterOptions,
 	getStatusFilterOptions,
 	getUserTypeFilterOptions,
 	USER_TYPE_CHIP_KEYS,
@@ -34,8 +29,9 @@ export const MembersFilter: React.FC<MembersFilterProps> = ({
 	organizationName,
 }) => {
 	const queryClient = useQueryClient();
-	const categories = useMemo(() => {
-		const categories: FilterCategory[] = [
+	// Stable categories preserve the combobox's memoized chip keys.
+	const categories = useMemo(
+		(): FilterCategory[] => [
 			{
 				key: "status",
 				optionsKey: "members.status",
@@ -58,24 +54,20 @@ export const MembersFilter: React.FC<MembersFilterProps> = ({
 			},
 			{
 				key: "role",
-				optionsKey: "members.role",
-				label: "Site role",
-				icon: <ShieldIcon />,
-				getOptions: (query) => getRoleFilterOptions(query, queryClient),
-			},
-		];
-		if (organizationName) {
-			categories.push({
-				key: "org_role",
-				optionsKey: `members.org_role.${organizationName}`,
-				label: "Organization role",
-				icon: <UserRoundShieldIcon />,
+				optionsKey: organizationName
+					? `members.role.${organizationName}`
+					: "members.role",
+				label: "Roles",
+				icon: <IdCardIcon />,
+				chipKeys: organizationName ? ["role", "org_role"] : undefined,
+				singleSelect: true,
+				alwaysSearchable: true,
 				getOptions: (query) =>
-					getRoleFilterOptions(query, queryClient, organizationName),
-			});
-		}
-		return categories;
-	}, [organizationName, queryClient]);
+					getMemberRoleFilterOptions(query, queryClient, organizationName),
+			},
+		],
+		[organizationName, queryClient],
+	);
 
 	return (
 		<FilterCombobox

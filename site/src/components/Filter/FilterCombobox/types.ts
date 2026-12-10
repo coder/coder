@@ -7,6 +7,8 @@ export type FilterOption = {
 	query?: string;
 	startIcon?: React.ReactNode;
 	subtitle?: string;
+	/** Section heading within the category and its search suggestions. */
+	group?: string;
 	/**
 	 * Explicit chip token committed when this option is selected, overriding the
 	 * default `${categoryKey}:${value}`. Used by categories that group several
@@ -23,6 +25,8 @@ export type FilterCategory = {
 	label: string;
 	/** Picking a value replaces other values in this category. */
 	singleSelect?: boolean;
+	/** Keep the submenu search field visible even for short option lists. */
+	alwaysSearchable?: boolean;
 	getOptions: (query: string) => Promise<readonly FilterOption[]>;
 	icon?: React.ReactNode;
 	/** Extra names for this category, matched as typed text or a `name:` prefix. */

@@ -17,7 +17,7 @@ For example:
 - Users within the `devops` group can access the `AWS-VM` template
 - Users within the `data-science` group can access the `Jupyter-Kubernetes` template
 
-On a group's members list, open **Filters** and select a **Site role** to find group members with that role.
+On a group's members list, open **Filters** > **Roles** and select a site-wide role to find group members with that role.
 
 ## Roles
 
@@ -56,8 +56,11 @@ Organization roles apply inside a single [organization](./organizations.md) rath
 A user who belongs to more than one organization can hold different organization roles in each one.
 Assign organization roles from **Admin settings** > **Organizations** > **Members**, or sync them from your identity provider with [IdP sync](./idp-sync.md).
 
-To find organization members by role, open **Filters** on the **Members** page and select a **Site role** or **Organization role**.
-The organization role filter includes custom roles and roles members receive by default.
+On the organization's **Members** page, open **Filters** > **Roles** to find members by role.
+Search the role options or select a role from **Site-wide** or **Organization**.
+The **Organization** section includes custom roles and roles members receive by default.
+You can select one role at a time across both sections.
+Selecting another role replaces the previous role filter.
 
 Coder ships the following organization roles:
 
