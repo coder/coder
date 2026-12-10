@@ -14,9 +14,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -82,48 +83,37 @@ func TestAgentScript(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitShort)
 		script := serveScript(t, unexpectedEcho)
 
+		// Signal when the exit trap reaches the real sleep, so the test can
+		// finish as soon as the failed bootstrap is waiting for inspection.
+		sleep, err := exec.LookPath("sleep")
+		require.NoError(t, err)
+		bin := t.TempDir()
+		const reportSleep = `#!/bin/sh
+echo "bootstrap sleep $1"
+exec "$BOOTSTRAP_TEST_SLEEP" "$@"
+`
+		require.NoError(t, os.WriteFile(filepath.Join(bin, "sleep"), []byte(reportSleep), 0o700))
+
 		output := testutil.NewWaitBuffer()
-		// This is intentionally ran in single quotes to mimic how a customer may
-		// embed our script. Our scripts should not include any single quotes.
-		// nolint:gosec
+		// Keep the same single-quoted embedding as the valid case.
+		//nolint:gosec
 		cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
+		cmd.Env = append(cmd.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "BOOTSTRAP_TEST_SLEEP="+sleep)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		cmd.WaitDelay = time.Second
 		cmd.Stdout = output
 		cmd.Stderr = output
 		require.NoError(t, cmd.Start())
-
-		done := make(chan error, 1)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			// The bootstrap scripts trap exit codes to allow operators to view the script logs and debug the process
-			// while it is still running. We do not expect Wait() to complete.
-			err := cmd.Wait()
-			done <- err
+		t.Cleanup(func() {
+			_ = cmd.Cancel()
+			var exitErr *exec.ExitError
+			require.ErrorAs(t, cmd.Wait(), &exitErr)
+			require.Equal(t, -1, exitErr.ExitCode(), "bootstrap should still be waiting when killed")
 		})
 
-		select {
-		case <-ctx.Done():
-			// Timeout.
-			break
-		case err := <-done:
-			// If done signals before context times out, script behaved in an unexpected way.
-			if err != nil {
-				t.Fatalf("unexpected err: %s", err)
-			}
-		}
-
-		// Kill the command, wait for the command to yield.
-		err := cmd.Cancel()
-		if errors.Is(err, os.ErrProcessDone) {
-			t.Log("script has already finished execution")
-		} else if err != nil {
-			t.Fatalf("unable to cancel the command: %v, see logs:\n%s", err, output.String())
-		}
-		wg.Wait()
-
-		t.Log(output.String())
-
 		output.RequireWaitFor(ctx, t, "ERROR: Downloaded agent binary returned unexpected version output")
+		output.RequireWaitFor(ctx, t, "bootstrap sleep 86400")
 	})
 }
 
