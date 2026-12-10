@@ -122,9 +122,9 @@ func ResponseErrorFromAPIError(err error) *ResponseError {
 	// Google's OpenAI-compatible endpoint wraps its error in a JSON array,
 	// which the SDK does not parse, so read the message from the body.
 	if respErr.ErrorObject.Message == "" && apiErr.Response != nil && apiErr.Response.Body != nil {
-		body, _ := io.ReadAll(apiErr.Response.Body)
+		body, readErr := io.ReadAll(apiErr.Response.Body)
 		apiErr.Response.Body = io.NopCloser(bytes.NewReader(body))
-		if msg := gjson.GetBytes(body, "0.error.message").Str; msg != "" {
+		if msg := gjson.GetBytes(body, "0.error.message").Str; readErr == nil && msg != "" {
 			respErr.ErrorObject.Message = msg
 			respErr.ErrorObject.Code = gjson.GetBytes(body, "0.error.status").Str
 		}
