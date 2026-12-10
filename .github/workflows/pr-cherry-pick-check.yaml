@@ -102,12 +102,9 @@ jobs:
   # release managers merge a deliberate exception by bypassing the ruleset.
   # Never skip this job by event type, because a skipped job reports success.
   migration-guard:
-    # One run at a time per PR, so concurrent runs don't post duplicate comments.
-    concurrency:
-      group: migration-guard-${{ github.event.pull_request.number }}
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - name: Harden Runner
@@ -147,31 +144,14 @@ jobs:
           fi
 
           # Check the old path too, so moving a migration out of the directory counts.
-          # shellcheck disable=SC2016 # backticks are literal Markdown code-span delimiters.
           changed="$(gh api "repos/${GH_REPO}/pulls/${PR}/files" --paginate --jq '
             .[]
             | select([.filename, .previous_filename // ""] | any(test("^coderd/database/migrations/[^/]+\\.sql$")))
-            | "- \(.status) `\(.filename)`" + (if .previous_filename then " (was `\(.previous_filename)`)" else "" end)')"
+            | "\(.status) \(.filename)" + (if .previous_filename then " (was \(.previous_filename))" else "" end)')"
           if [[ -z "${changed}" ]]; then
             echo "No database migration changes."
             exit 0
           fi
           echo "${changed}"
-
-          marker="<!-- migration-guard -->"
-          comments="$(gh api "repos/${GH_REPO}/issues/${PR}/comments" --paginate --jq '.[].body')"
-          if ! grep -qF -- "${marker}" <<<"${comments}"; then
-            body="$(printf '%s\n' \
-              "${marker}" \
-              "This PR changes database migrations on \`${BASE}\`, which has already shipped ${tag}." \
-              "" \
-              "${changed}" \
-              "" \
-              "Patch releases must not change migrations, because customers upgrade between patches of the same minor with a rolling update. @coder/release-managers, decide whether to drop this change or merge it by bypassing the \"Release migration guard\" ruleset." \
-              "" \
-              "If you merge a change that adds or removes a migration, the next patch's release notes must tell customers to scale coderd to 0 before upgrading. An edit to an existing migration doesn't re-run on databases that already applied it.")"
-            gh pr comment "${PR}" --body "${body}"
-          fi
-
-          echo "::error::This PR changes database migrations on ${BASE}. Only a release manager can merge it, by bypassing the Release migration guard ruleset."
+          echo "::error::This PR changes database migrations on ${BASE}, which already shipped ${tag}. Patch releases must not change migrations, because customers upgrade between patches with a rolling update. Drop the change, or a release manager can merge it by bypassing the Release migration guard ruleset."
           exit 1
