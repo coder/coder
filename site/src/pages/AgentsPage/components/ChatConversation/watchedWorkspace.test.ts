@@ -39,6 +39,27 @@ describe("isWatchedWorkspaceViewUnchanged", () => {
 		).toBe(true);
 	});
 
+	it.each(["deadline", "max_deadline"] as const)(
+		"is false when only %s moves",
+		(field) => {
+			const next: Workspace = {
+				...MockWorkspace,
+				latest_build: {
+					...MockWorkspace.latest_build,
+					[field]: "2022-05-18T01:39:00.00Z",
+				},
+			};
+
+			expect(
+				isWatchedWorkspaceViewUnchanged(
+					MockWorkspace,
+					next,
+					MockWorkspaceAgent.id,
+				),
+			).toBe(false);
+		},
+	);
+
 	it("is false when a bound-agent app changes health", () => {
 		const next = cloneWithApps([{ ...MockWorkspaceApp, health: "healthy" }]);
 
@@ -105,6 +126,42 @@ describe("isWatchedWorkspaceViewUnchanged", () => {
 				MockWorkspace,
 				mockWorkspace,
 				MockWorkspaceAgent.id,
+			),
+		).toBe(false);
+	});
+
+	it("is false when an agent the chat does not know gives up connecting", () => {
+		const mockConnectingAgentWorkspace: Workspace = {
+			...MockWorkspace,
+			health: { healthy: false, failing_agents: [MockWorkspaceAgent.id] },
+			latest_build: {
+				...MockWorkspace.latest_build,
+				resources: [
+					{
+						...MockWorkspace.latest_build.resources[0],
+						agents: [{ ...MockWorkspaceAgent, status: "connecting" }],
+					},
+				],
+			},
+		};
+		const mockTimedOutAgentWorkspace: Workspace = {
+			...mockConnectingAgentWorkspace,
+			latest_build: {
+				...mockConnectingAgentWorkspace.latest_build,
+				resources: [
+					{
+						...MockWorkspace.latest_build.resources[0],
+						agents: [{ ...MockWorkspaceAgent, status: "timeout" }],
+					},
+				],
+			},
+		};
+
+		expect(
+			isWatchedWorkspaceViewUnchanged(
+				mockConnectingAgentWorkspace,
+				mockTimedOutAgentWorkspace,
+				undefined,
 			),
 		).toBe(false);
 	});

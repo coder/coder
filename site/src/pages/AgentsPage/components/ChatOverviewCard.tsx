@@ -4,11 +4,15 @@ import { chatCost } from "#/api/queries/chats";
 import type {
 	Chat,
 	ChatCost,
+	Workspace,
+	WorkspaceAgent,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
+import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
 import {
@@ -29,6 +33,10 @@ type ChatOverviewCardProps = {
 	id: string;
 	chat: Chat;
 	store: ChatStore;
+	workspace: Workspace | undefined;
+	workspaceAgent: WorkspaceAgent | undefined;
+	/** The chat has a workspace, but it could not be loaded. */
+	isWorkspaceUnavailable: boolean;
 	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
 	hasMoreMessages: boolean;
 	onOpenTarget: (target: OverviewTarget) => void;
@@ -43,6 +51,9 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	id,
 	chat,
 	store,
+	workspace,
+	workspaceAgent,
+	isWorkspaceUnavailable,
 	repositories,
 	hasMoreMessages,
 	onOpenTarget,
@@ -51,6 +62,11 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const costQuery = useQuery({
 		...chatCost(getChatCostTreeID(chat) ?? chat.id),
 		enabled: showCost,
+	});
+	// The countdown to the workspace's stop needs the minute to move.
+	const now = useTime(() => Date.now(), {
+		interval: 30_000,
+		disabled: !workspace?.latest_build.deadline,
 	});
 	const statusOverrides = useChatSelector(store, selectSubagentStatusOverrides);
 	const { activeChatChildren } =
@@ -62,9 +78,18 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 		enabled: true,
 	});
 
+	const isWorkspaceLoading =
+		Boolean(chat.workspace_id) && !workspace && !isWorkspaceUnavailable;
+
 	const overview: ChatOverview = {
 		cost: getOverviewCost(showCost, costQuery),
 		isSubagent: Boolean(chat.parent_chat_id),
+		workspace: getOverviewWorkspace(
+			workspace,
+			workspaceAgent,
+			isWorkspaceUnavailable,
+			now,
+		),
 		repos: [...repositories]
 			.map(([root, repo]) => ({
 				root,
@@ -92,7 +117,9 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			id={id}
 			overview={overview}
 			isLoading={
-				(showCost && costQuery.isPending) || earlierAttachmentsRequest.isLoading
+				(showCost && costQuery.isPending) ||
+				isWorkspaceLoading ||
+				earlierAttachmentsRequest.isLoading
 			}
 			earlierAttachmentsRequest={earlierAttachmentsRequest}
 			onOpenTarget={onOpenTarget}
@@ -119,4 +146,20 @@ export const getOverviewCost = (
 	// The endpoint always returns a row, so a chat without requests reports
 	// zero rather than nothing.
 	return data.request_count === 0 ? undefined : data;
+};
+
+const getOverviewWorkspace = (
+	workspace: Workspace | undefined,
+	workspaceAgent: WorkspaceAgent | undefined,
+	isWorkspaceUnavailable: boolean,
+	now: number,
+): ChatOverview["workspace"] => {
+	if (!workspace) {
+		return isWorkspaceUnavailable ? "unavailable" : undefined;
+	}
+	return {
+		name: workspace.name,
+		href: `/@${workspace.owner_name}/${workspace.name}`,
+		status: getOverviewWorkspaceStatus(workspace, workspaceAgent, now),
+	};
 };

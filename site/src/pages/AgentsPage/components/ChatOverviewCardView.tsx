@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import {
-	CoinsIcon,
 	FileIcon,
 	FolderGit2Icon,
 	GitBranchIcon,
@@ -8,18 +7,13 @@ import {
 } from "lucide-react";
 import { useId, useState } from "react";
 import { Link } from "react-router";
-import type {
-	Chat,
-	ChatCost,
-	ChatDiffStatus,
-	ChatStatus,
-} from "#/api/typesGenerated";
+import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
+import { Button } from "#/components/Button/Button";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
-import { formatCostMicros } from "#/utils/currency";
 import type { EarlierAttachmentsRequest } from "../hooks/useChatAttachments";
 import { buildAgentChatPath } from "../utils/navigation";
 import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
@@ -29,6 +23,11 @@ import {
 	ChatOverviewCardLoadingRows,
 	ChatOverviewCardShell,
 } from "./ChatOverviewCardShell";
+import {
+	ChatOverviewCardSummary,
+	type OverviewCost,
+	type OverviewWorkspace,
+} from "./ChatOverviewCardSummary";
 import {
 	getChatStatusDisplay,
 	getPRIconConfig,
@@ -56,17 +55,17 @@ type OverviewRepo = DiffStats & {
 	branch: string;
 };
 
-/** Card data. Empty lists and an absent cost hide their sections. */
+/**
+ * Card data. Empty lists hide their sections, and an absent cost or
+ * workspace hides its cell.
+ */
 export type ChatOverview = {
-	/**
-	 * Chat tree cost. Absent without AI Gateway or before the first request;
-	 * "unavailable" when the cost request failed.
-	 */
-	cost?:
-		| Pick<ChatCost, "total_cost_micros" | "unpriced_request_count">
-		| "unavailable";
+	/** Absent without AI Gateway or before the first request. */
+	cost?: OverviewCost;
 	/** The cost covers the parent chat and its other subagents too. */
 	isSubagent: boolean;
+	/** Absent while the chat has no workspace, or it is still loading. */
+	workspace?: OverviewWorkspace;
 	repos: OverviewRepo[];
 	pullRequests: Array<{ number: string; status: ChatDiffStatus }>;
 	/** Child chats, with their live status. The card lists the non-idle ones. */
@@ -102,9 +101,9 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	onOpenTarget,
 	className,
 }) => {
-	const { cost } = overview;
 	const isEmpty =
-		cost === undefined &&
+		overview.cost === undefined &&
+		overview.workspace === undefined &&
 		overview.repos.length === 0 &&
 		overview.pullRequests.length === 0 &&
 		overview.subagents.length === 0 &&
@@ -121,23 +120,11 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			{isEmpty &&
 				(isLoading ? <ChatOverviewCardLoadingRows /> : <EmptyChangesSection />)}
 
-			{cost && (
-				<div className="flex flex-col py-2">
-					<OverviewRow
-						icon={CoinsIcon}
-						label="Cost"
-						subtitle={getCostSubtitle(overview)}
-						detail={
-							cost === "unavailable" ? (
-								<span className="text-content-secondary">Unavailable</span>
-							) : (
-								formatCostMicros(cost.total_cost_micros)
-							)
-						}
-						onClick={() => onOpenTarget({ tabId: "summary" })}
-					/>
-				</div>
-			)}
+			<ChatOverviewCardSummary
+				cost={overview.cost}
+				isSubagent={overview.isSubagent}
+				workspace={overview.workspace}
+			/>
 
 			<OverviewListSection
 				title="Repositories"
@@ -250,24 +237,6 @@ const isIdle = (status: ChatStatus): boolean => status === "waiting";
 const needsUser = (status: ChatStatus): boolean =>
 	status === "error" || status === "requires_action";
 
-const getCostSubtitle = (overview: ChatOverview): string | undefined => {
-	const { cost } = overview;
-	if (!cost || cost === "unavailable") {
-		return undefined;
-	}
-	const parts: string[] = [];
-	if (overview.isSubagent) {
-		parts.push("Covers the whole chat");
-	}
-	const unpriced = cost.unpriced_request_count;
-	if (unpriced > 0) {
-		parts.push(
-			`Excludes unpriced usage from ${unpriced} request${unpriced === 1 ? "" : "s"}`,
-		);
-	}
-	return parts.length > 0 ? parts.join(" · ") : undefined;
-};
-
 const hasChanges = ({ additions, deletions }: DiffStats) =>
 	additions > 0 || deletions > 0;
 
@@ -276,7 +245,7 @@ const EmptyChangesSection: React.FC = () => {
 	return (
 		<section
 			aria-labelledby={headingId}
-			className="flex items-center justify-between gap-2 px-1.5 py-2"
+			className="flex items-center justify-between gap-2 px-3 py-2"
 		>
 			<h3
 				id={headingId}
@@ -307,7 +276,7 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({
 }) => {
 	const headingId = useId();
 	return (
-		<section aria-labelledby={headingId} className="flex flex-col py-2">
+		<section aria-labelledby={headingId} className="flex flex-col px-1.5 py-2">
 			<h3
 				id={headingId}
 				className="m-0 px-1.5 pb-1 text-xs font-normal text-content-secondary"
@@ -326,11 +295,9 @@ type OverviewListSectionProps<T> = React.PropsWithChildren<{
 }>;
 
 /**
- * A titled list, or nothing when the list and `children` are empty. It
- * shows the first rows and a toggle for the rest, then `children`. The toggle
- * stays rendered in both states, so keyboard focus stays on it. Its label
- * names the section, so a screen reader's list of buttons tells the toggles
- * apart.
+ * A titled list, or nothing when the list and `children` are empty: the
+ * first rows, a toggle for the rest, then `children`. The toggle stays
+ * rendered so it keeps focus, and hidden text adds the section to its name.
  */
 const OverviewListSection = <T,>({
 	title,
@@ -347,15 +314,16 @@ const OverviewListSection = <T,>({
 		<OverviewSection title={title}>
 			{(expanded ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
 			{hiddenCount > 0 && (
-				<button
-					type="button"
+				<Button
+					variant="outline"
+					size="sm"
+					aria-expanded={expanded}
 					onClick={() => setExpanded(!expanded)}
-					className="rounded-md py-1 pl-7.5 pr-1.5 text-left text-xs text-content-secondary hover:bg-surface-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+					className="mx-1.5 mt-1 border-border-secondary"
 				>
-					{expanded
-						? `Show fewer ${title.toLowerCase()}`
-						: `Show all ${items.length} ${title.toLowerCase()}`}
-				</button>
+					{expanded ? "Show fewer" : `Show ${hiddenCount} more`}
+					<span className="sr-only"> {title.toLowerCase()}</span>
+				</Button>
 			)}
 			{children}
 		</OverviewSection>
