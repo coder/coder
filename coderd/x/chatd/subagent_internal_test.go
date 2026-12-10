@@ -56,6 +56,7 @@ type internalTestServerConfig struct {
 	limits           Limits
 	registry         prometheus.Registerer
 	tracerProvider   trace.TracerProvider
+	storeWrap        func(database.Store) database.Store
 }
 
 type internalTestServerOpt func(*internalTestServerConfig)

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
@@ -22,6 +23,84 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
+
+// internalTestEnv bundles the common DB, pubsub, user/org/model, and internal
+// Server setup shared across package-chatd tests.
+type internalTestEnv struct {
+	t      *testing.T
+	ctx    context.Context
+	db     database.Store
+	ps     dbpubsub.Pubsub
+	user   database.User
+	org    database.Organization
+	model  database.ChatModelConfig
+	server *Server
+}
+
+func withInternalTestServerStoreWrap(wrap func(database.Store) database.Store) internalTestServerOpt {
+	return func(cfg *internalTestServerConfig) {
+		cfg.storeWrap = wrap
+	}
+}
+
+func newInternalTestEnv(t *testing.T, opts ...internalTestServerOpt) *internalTestEnv {
+	t.Helper()
+	var cfg internalTestServerConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	db, ps := dbtestutil.NewDB(t)
+	user, org, model := seedInternalChatDeps(t, db)
+	serverDB := db
+	if cfg.storeWrap != nil {
+		serverDB = cfg.storeWrap(db)
+	}
+	server := newInternalTestServer(t, serverDB, ps, opts...)
+	return &internalTestEnv{
+		t:      t,
+		ctx:    dbauthz.AsChatd(testutil.Context(t, testutil.WaitLong)),
+		db:     db,
+		ps:     ps,
+		user:   user,
+		org:    org,
+		model:  model,
+		server: server,
+	}
+}
+
+func (e *internalTestEnv) createChat(title string, opts ...func(*CreateOptions)) database.Chat {
+	e.t.Helper()
+	createOpts := CreateOptions{
+		OrganizationID:     e.org.ID,
+		OwnerID:            e.user.ID,
+		Title:              title,
+		ModelConfigID:      e.model.ID,
+		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
+	}
+	for _, opt := range opts {
+		opt(&createOpts)
+	}
+	created, err := e.server.CreateChat(e.ctx, createOpts)
+	require.NoError(e.t, err)
+	return e.getChat(created.ID)
+}
+
+func (e *internalTestEnv) getChat(chatID uuid.UUID) database.Chat {
+	e.t.Helper()
+	chat, err := e.db.GetChatByID(e.ctx, chatID)
+	require.NoError(e.t, err)
+	return chat
+}
+
+func (e *internalTestEnv) addModel(modelName string, enabled bool) database.ChatModelConfig {
+	e.t.Helper()
+	return insertInternalChatModelConfig(e.t, e.db, e.org.ID, modelName, enabled)
+}
+
+func (e *internalTestEnv) addProviderModel(provider, modelName string, enabled bool) database.ChatModelConfig {
+	e.t.Helper()
+	return insertInternalChatModelConfigForProvider(e.t, e.db, e.org.ID, provider, modelName, enabled)
+}
 
 type workerTestFixture struct {
 	db database.Store
