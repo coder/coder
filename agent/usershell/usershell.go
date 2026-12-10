@@ -50,7 +50,13 @@ func ExpandEnv(ei EnvInfoer, s string) string {
 	if ei == nil {
 		ei = SystemEnvInfo{}
 	}
-	environ := ei.Environ()
+	return ExpandEnvSlice(ei.Environ(), s)
+}
+
+// ExpandEnvSlice replaces ${var} or $var in s using key=value entries from
+// environ. When a key appears more than once, the last entry wins. On Windows
+// key comparison is case-insensitive.
+func ExpandEnvSlice(environ []string, s string) string {
 	return os.Expand(s, func(key string) string {
 		for i := len(environ) - 1; i >= 0; i-- {
 			k, v, ok := strings.Cut(environ[i], "=")

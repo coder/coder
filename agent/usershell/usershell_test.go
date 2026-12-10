@@ -158,4 +158,8 @@ func TestExpandEnv(t *testing.T) {
 	}
 	// Host env vars not in ei.Environ() must not leak.
 	require.Equal(t, "", usershell.ExpandEnv(ei, "$PATH"))
+
+	// ExpandEnvSlice matches ExpandEnv when given the slice directly.
+	require.Equal(t, "bar=baz/second/", usershell.ExpandEnvSlice(ei.Env, "$FOO/${DUP}/$MISSING"))
+	require.Equal(t, "", usershell.ExpandEnvSlice(ei.Env, "$PATH"))
 }
