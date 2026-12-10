@@ -105,6 +105,10 @@ export function savePersistedDefaultTerminalHidden(
 const defaultTerminalReconnectionTokenStorageKeyPrefix =
 	"agents.default-terminal-reconnection-token.";
 
+/**
+ * Returns the reconnection token stored for the chat's built-in Terminal, or
+ * `null` when none is stored and the terminal still uses the chat ID.
+ */
 export function getPersistedDefaultTerminalReconnectionToken(
 	chatID: string,
 ): string | null {
@@ -113,6 +117,10 @@ export function getPersistedDefaultTerminalReconnectionToken(
 	);
 }
 
+/**
+ * Stores the reconnection token that the chat's built-in Terminal uses in
+ * place of the chat ID.
+ */
 export function savePersistedDefaultTerminalReconnectionToken(
 	chatID: string,
 	reconnectionToken: string,
