@@ -337,6 +337,21 @@ func (mr *MockStoreMockRecorder) CalculateAIBridgeInterceptionsTelemetrySummary(
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CalculateAIBridgeInterceptionsTelemetrySummary", reflect.TypeOf((*MockStore)(nil).CalculateAIBridgeInterceptionsTelemetrySummary), ctx, arg)
 }
 
+// ChargeWorkspaceBuildQuota mocks base method.
+func (m *MockStore) ChargeWorkspaceBuildQuota(ctx context.Context, arg database.ChargeWorkspaceBuildQuotaParams) (database.ChargeWorkspaceBuildQuotaRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ChargeWorkspaceBuildQuota", ctx, arg)
+	ret0, _ := ret[0].(database.ChargeWorkspaceBuildQuotaRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ChargeWorkspaceBuildQuota indicates an expected call of ChargeWorkspaceBuildQuota.
+func (mr *MockStoreMockRecorder) ChargeWorkspaceBuildQuota(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChargeWorkspaceBuildQuota", reflect.TypeOf((*MockStore)(nil).ChargeWorkspaceBuildQuota), ctx, arg)
+}
+
 // ClaimMCPServerUserTokenRefresh mocks base method.
 func (m *MockStore) ClaimMCPServerUserTokenRefresh(ctx context.Context, arg database.ClaimMCPServerUserTokenRefreshParams) (time.Time, error) {
 	m.ctrl.T.Helper()
@@ -10237,6 +10252,20 @@ func (mr *MockStoreMockRecorder) LockProvisionerKeyByIDForShare(ctx, id any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockProvisionerKeyByIDForShare", reflect.TypeOf((*MockStore)(nil).LockProvisionerKeyByIDForShare), ctx, id)
 }
 
+// LockWorkspaceQuotaFence mocks base method.
+func (m *MockStore) LockWorkspaceQuotaFence(ctx context.Context, arg database.LockWorkspaceQuotaFenceParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockWorkspaceQuotaFence", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// LockWorkspaceQuotaFence indicates an expected call of LockWorkspaceQuotaFence.
+func (mr *MockStoreMockRecorder) LockWorkspaceQuotaFence(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockWorkspaceQuotaFence", reflect.TypeOf((*MockStore)(nil).LockWorkspaceQuotaFence), ctx, arg)
+}
+
 // MarkAllInboxNotificationsAsRead mocks base method.
 func (m *MockStore) MarkAllInboxNotificationsAsRead(ctx context.Context, arg database.MarkAllInboxNotificationsAsReadParams) error {
 	m.ctrl.T.Helper()
@@ -10556,6 +10585,21 @@ func (m *MockStore) SetChatContextSnapshot(ctx context.Context, arg database.Set
 func (mr *MockStoreMockRecorder) SetChatContextSnapshot(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetChatContextSnapshot", reflect.TypeOf((*MockStore)(nil).SetChatContextSnapshot), ctx, arg)
+}
+
+// SetQuotaCommitTimeouts mocks base method.
+func (m *MockStore) SetQuotaCommitTimeouts(ctx context.Context, arg database.SetQuotaCommitTimeoutsParams) (database.SetQuotaCommitTimeoutsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetQuotaCommitTimeouts", ctx, arg)
+	ret0, _ := ret[0].(database.SetQuotaCommitTimeoutsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetQuotaCommitTimeouts indicates an expected call of SetQuotaCommitTimeouts.
+func (mr *MockStoreMockRecorder) SetQuotaCommitTimeouts(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetQuotaCommitTimeouts", reflect.TypeOf((*MockStore)(nil).SetQuotaCommitTimeouts), ctx, arg)
 }
 
 // SetTransactionIdleTimeout mocks base method.
