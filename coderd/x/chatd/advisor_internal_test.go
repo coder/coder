@@ -122,7 +122,7 @@ func resolveAdvisorModelOverrideForTest(
 		store.advisorModelConfigID = modelConfigID
 		store.advisorReasoningEffort = reasoningEffort
 	}
-	return p.resolveAdvisorModelOverride(ctx, chat, maxOutputTokens, modelOpts, logger)
+	return p.resolveAdvisorModelOverride(ctx, chat, maxOutputTokens, modelOpts, nil, nil, logger)
 }
 
 // advisorChatModelFixture wires a chat whose LastModelConfigID resolves
@@ -397,6 +397,8 @@ func TestNewAdvisorRuntime(t *testing.T) {
 			advisorCfg,
 			0,
 			modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
+			preloadedModelOverride{},
+			false,
 			logger,
 		)
 		require.NoError(t, err)
@@ -507,6 +509,8 @@ func TestNewAdvisorRuntime(t *testing.T) {
 			},
 			0,
 			modelBuildOptions{},
+			preloadedModelOverride{},
+			false,
 			logger,
 		)
 		require.NoError(t, err)

@@ -39,7 +39,10 @@ type modelCallSpec struct {
 	// requireOpenAIResponses forces the Responses API when the route uses an
 	// OpenAI client, and fails if the config explicitly disables it.
 	requireOpenAIResponses bool
-	buildOptions           modelBuildOptions
+	// preloadedDebugEnabled, when non-nil, supplies the debug logging decision
+	// from a batched policy read so resolveModelCall skips the database check.
+	preloadedDebugEnabled *bool
+	buildOptions          modelBuildOptions
 }
 
 func chatRequestedEffort(chat database.Chat) *string {
@@ -139,7 +142,11 @@ func (p *Server) resolveModelCallSource(ctx context.Context, spec modelCallSpec)
 	}
 
 	debugSvc := p.debugService()
-	source.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
+	if spec.preloadedDebugEnabled != nil {
+		source.debugEnabled = debugSvc != nil && *spec.preloadedDebugEnabled
+	} else {
+		source.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
+	}
 	return source, nil
 }
 

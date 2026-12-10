@@ -3252,3 +3252,38 @@ SELECT (
 FROM chats c
 CROSS JOIN active
 WHERE c.id = @chat_id::uuid;
+
+-- GetChatTurnPolicyScalars loads the scalar runtime policy settings needed
+-- per chat turn step in a single round trip: deployment and user debug
+-- logging flags, the user's compaction threshold override for a model config,
+-- and the organization's advisor and compaction model overrides.
+-- name: GetChatTurnPolicyScalars :one
+SELECT
+    COALESCE((
+        SELECT value = 'true'
+        FROM site_configs
+        WHERE key = 'agents_chat_debug_logging_allow_users'
+    ), false)::boolean AS debug_logging_allow_users,
+    COALESCE((
+        SELECT value = 'true'
+        FROM user_configs
+        WHERE user_id = @user_id::uuid
+          AND key = 'chat_debug_logging_enabled'
+    ), false)::boolean AS user_debug_logging_enabled,
+    COALESCE((
+        SELECT value
+        FROM user_configs
+        WHERE user_id = @user_id::uuid
+          AND key = @compaction_threshold_key::text
+    ), '')::text AS user_compaction_threshold,
+    advisor_override.model_config_id AS advisor_override_model_config_id,
+    advisor_override.reasoning_effort AS advisor_override_reasoning_effort,
+    compaction_override.model_config_id AS compaction_override_model_config_id,
+    compaction_override.reasoning_effort AS compaction_override_reasoning_effort
+FROM (SELECT 1) AS single_row
+LEFT JOIN chat_organization_model_overrides AS advisor_override
+    ON advisor_override.organization_id = @organization_id::uuid
+   AND advisor_override.context = 'advisor'
+LEFT JOIN chat_organization_model_overrides AS compaction_override
+    ON compaction_override.organization_id = @organization_id::uuid
+   AND compaction_override.context = 'compaction';

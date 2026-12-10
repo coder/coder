@@ -35,6 +35,15 @@ type modelOverrideSpec struct {
 	// failIfNoProviderKey returns an error, instead of no override, when
 	// the owner has no usable key for the override's provider.
 	failIfNoProviderKey bool
+	// preloaded, when non-nil, supplies the organization model override row
+	// from a batched policy read so resolveModelOverride skips the database
+	// lookup.
+	preloaded *preloadedModelOverride
+}
+
+type preloadedModelOverride struct {
+	modelConfigID   uuid.NullUUID
+	reasoningEffort sql.NullString
 }
 
 type resolvedModelOverride struct {
@@ -50,19 +59,33 @@ type resolvedModelOverride struct {
 
 func (p *Server) resolveModelOverride(ctx context.Context, spec modelOverrideSpec) (resolvedModelOverride, error) {
 	label := modelOverrideErrorLabel(spec.context)
-	//nolint:gocritic // Chatd reads organization-scoped runtime configuration.
-	override, err := p.db.GetChatOrganizationModelOverride(
-		dbauthz.AsChatd(ctx),
-		database.GetChatOrganizationModelOverrideParams{
-			OrganizationID: spec.organizationID,
-			Context:        spec.context,
-		},
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return resolvedModelOverride{}, nil
-	}
-	if err != nil {
-		return resolvedModelOverride{}, xerrors.Errorf("get %s model override: %w", label, err)
+	var override database.ChatOrganizationModelOverride
+	if spec.preloaded != nil {
+		if !spec.preloaded.modelConfigID.Valid {
+			return resolvedModelOverride{}, nil
+		}
+		override = database.ChatOrganizationModelOverride{
+			OrganizationID:  spec.organizationID,
+			Context:         spec.context,
+			ModelConfigID:   spec.preloaded.modelConfigID.UUID,
+			ReasoningEffort: spec.preloaded.reasoningEffort,
+		}
+	} else {
+		var err error
+		//nolint:gocritic // Chatd reads organization-scoped runtime configuration.
+		override, err = p.db.GetChatOrganizationModelOverride(
+			dbauthz.AsChatd(ctx),
+			database.GetChatOrganizationModelOverrideParams{
+				OrganizationID: spec.organizationID,
+				Context:        spec.context,
+			},
+		)
+		if errors.Is(err, sql.ErrNoRows) {
+			return resolvedModelOverride{}, nil
+		}
+		if err != nil {
+			return resolvedModelOverride{}, xerrors.Errorf("get %s model override: %w", label, err)
+		}
 	}
 
 	resolved := resolvedModelOverride{

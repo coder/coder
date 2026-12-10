@@ -124,6 +124,40 @@ func chatdContext(ctx context.Context) context.Context {
 	return dbauthz.AsChatd(ctx)
 }
 
+// EnablementFlags carries pre-loaded runtime admin and user opt-in settings
+// for chat debug logging.
+type EnablementFlags struct {
+	AllowUsers  bool
+	UserEnabled bool
+}
+
+// hasOwnerForDebugLogging checks that the chat has an owner before evaluating
+// per-user debug opt-in.
+func (s *Service) hasOwnerForDebugLogging(ctx context.Context, chatID, ownerID uuid.UUID) bool {
+	if ownerID == uuid.Nil {
+		s.log.Warn(ctx, "missing chat owner for debug logging enablement check",
+			slog.F("chat_id", chatID),
+		)
+		return false
+	}
+	return true
+}
+
+// IsEnabledWithFlags returns whether debug logging is enabled when the runtime
+// admin and user opt-in flags are already loaded: true when alwaysEnable is
+// set, or when allow-users is on, ownerID is non-nil, and the user opted in.
+func (s *Service) IsEnabledWithFlags(
+	ctx context.Context,
+	chatID uuid.UUID,
+	ownerID uuid.UUID,
+	flags EnablementFlags,
+) bool {
+	if s == nil {
+		return false
+	}
+	return s.alwaysEnable || (flags.AllowUsers && s.hasOwnerForDebugLogging(ctx, chatID, ownerID) && flags.UserEnabled)
+}
+
 // IsEnabled returns whether debug logging is enabled for the given chat.
 func (s *Service) IsEnabled(
 	ctx context.Context,
@@ -144,39 +178,29 @@ func (s *Service) IsEnabled(
 
 	allowUsers, err := s.db.GetChatDebugLoggingAllowUsers(authCtx)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false
+		if !errors.Is(err, sql.ErrNoRows) {
+			s.log.Warn(ctx, "failed to load runtime admin chat debug logging setting",
+				slog.Error(err),
+			)
 		}
-		s.log.Warn(ctx, "failed to load runtime admin chat debug logging setting",
-			slog.Error(err),
-		)
 		return false
 	}
-	if !allowUsers {
-		return false
-	}
-
-	if ownerID == uuid.Nil {
-		s.log.Warn(ctx, "missing chat owner for debug logging enablement check",
-			slog.F("chat_id", chatID),
-		)
+	if !allowUsers || !s.hasOwnerForDebugLogging(ctx, chatID, ownerID) {
 		return false
 	}
 
 	enabled, err := s.db.GetUserChatDebugLoggingEnabled(authCtx, ownerID)
-	if err == nil {
-		return enabled
-	}
-	if errors.Is(err, sql.ErrNoRows) {
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			s.log.Warn(ctx, "failed to load user chat debug logging setting",
+				slog.Error(err),
+				slog.F("chat_id", chatID),
+				slog.F("owner_id", ownerID),
+			)
+		}
 		return false
 	}
-
-	s.log.Warn(ctx, "failed to load user chat debug logging setting",
-		slog.Error(err),
-		slog.F("chat_id", chatID),
-		slog.F("owner_id", ownerID),
-	)
-	return false
+	return enabled
 }
 
 // CreateRun inserts a new debug run and emits a run update event.

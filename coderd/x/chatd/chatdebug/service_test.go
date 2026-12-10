@@ -64,6 +64,12 @@ func TestService_IsEnabled(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, svc.IsEnabled(ctx, chat.ID, owner.ID))
 
+	// Disabling admin allow-users must block even an opted-in user.
+	require.NoError(t, db.UpsertChatDebugLoggingAllowUsers(ctx, false))
+	require.False(t, svc.IsEnabled(ctx, chat.ID, owner.ID))
+	require.False(t, svc.IsEnabledWithFlags(ctx, chat.ID, owner.ID, chatdebug.EnablementFlags{AllowUsers: false, UserEnabled: true}))
+	require.NoError(t, db.UpsertChatDebugLoggingAllowUsers(ctx, true))
+
 	err = db.UpsertUserChatDebugLoggingEnabled(ctx,
 		database.UpsertUserChatDebugLoggingEnabledParams{
 			UserID:              owner.ID,
