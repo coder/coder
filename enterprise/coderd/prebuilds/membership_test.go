@@ -25,6 +25,7 @@ func TestReconcileAll(t *testing.T) {
 	t.Parallel()
 
 	clock := quartz.NewMock(t)
+	sharedDB := dbtestutil.NewStore(t)
 
 	tests := []struct {
 		name                       string
@@ -69,7 +70,7 @@ func TestReconcileAll(t *testing.T) {
 
 						// nolint:gocritic // Reconciliation happens as prebuilds system user, not a human user.
 						ctx := dbauthz.AsPrebuildsOrchestrator(testutil.Context(t, testutil.WaitLong))
-						db, _ := dbtestutil.NewDB(t)
+						db := dbtestutil.StartRolledBackTx(t, sharedDB)
 						owner := dbgen.User(t, db, database.User{})
 
 						defaultOrg, err := db.GetDefaultOrganization(ctx)
