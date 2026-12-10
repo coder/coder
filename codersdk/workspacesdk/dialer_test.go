@@ -310,6 +310,57 @@ func TestWebsocketDialer_UnauthorizedFailFast(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestWebsocketDialer_PermanentRedialFailure(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+	logger := slogtest.Make(t, &slogtest.Options{
+		IgnoreErrors: true,
+	}).Leveled(slog.LevelDebug)
+
+	fCoord := tailnettest.NewFakeCoordinator()
+	var coord tailnet.Coordinator = fCoord
+	coordPtr := atomic.Pointer[tailnet.Coordinator]{}
+	coordPtr.Store(&coord)
+
+	svc, err := tailnet.NewClientService(tailnet.ClientServiceOptions{
+		Logger:                 logger,
+		CoordPtr:               &coordPtr,
+		DERPMapUpdateFrequency: time.Hour,
+		DERPMapFn:              func() *tailcfg.DERPMap { return &tailcfg.DERPMap{} },
+	})
+	require.NoError(t, err)
+
+	// A workspace rebuild between the two dials soft-deletes the agent the URL
+	// names, so the redial gets the 404 coderd returns for an unknown agent.
+	var dials atomic.Int64
+	svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if dials.Add(1) > 1 {
+			httpapi.Write(ctx, w, http.StatusNotFound, codersdk.Response{
+				Message: "Agent doesn't exist.",
+			})
+			return
+		}
+		sws, err := websocket.Accept(w, r, nil)
+		if !assert.NoError(t, err) {
+			return
+		}
+		wsCtx, nc := codersdk.WebsocketNetConn(ctx, sws, websocket.MessageBinary)
+		_ = svc.ServeConnV2(wsCtx, nc, tailnet.StreamID{})
+	}))
+	defer svr.Close()
+	svrURL, err := url.Parse(svr.URL)
+	require.NoError(t, err)
+
+	uut := workspacesdk.NewWebsocketDialer(logger, svrURL, &websocket.DialOptions{})
+
+	clients, err := uut.Dial(ctx, nil)
+	require.NoError(t, err)
+	clients.Closer.Close()
+
+	_, err = uut.Dial(ctx, nil)
+	require.ErrorIs(t, err, tailnet.ErrPermanentDialFailure)
+}
+
 func TestWebsocketDialer_UplevelVersion(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
