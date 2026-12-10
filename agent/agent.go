@@ -1584,18 +1584,17 @@ func (a *agent) updateCommandEnv(current []string) (updated []string, err error)
 	}
 
 	// Load environment variables passed via the agent manifest.
-	// These override all variables we manually specify.
+	// These override all variables we manually specify. Expand against
+	// current (the session environment) rather than the agent process env
+	// so customers can prepend/append to the session's $PATH or $HOME.
 	for k, v := range manifest.EnvironmentVariables {
-		// Expanding environment variables allows for customization
-		// of the $PATH, among other variables. Customers can prepend
-		// or append to the $PATH, so allowing expand is required!
-		envs[k] = os.ExpandEnv(v)
+		envs[k] = usershell.ExpandEnvSlice(current, v)
 	}
 
 	// User secrets override manifest env vars so that secrets
 	// take precedence over template-defined values, but are
 	// still overridden by agent-level bootstrap vars below.
-	// Values are assigned raw without os.ExpandEnv because
+	// Values are assigned raw without variable expansion because
 	// secret values may contain dollar signs (e.g. passwords)
 	// that must not be interpreted as variable references.
 	if secretsPtr := a.secrets.Load(); secretsPtr != nil {

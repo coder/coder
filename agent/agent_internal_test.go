@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/coder/coder/v2/agent/agentcontext"
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
+	"github.com/coder/coder/v2/agent/agentscripts"
 	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	agentsdk "github.com/coder/coder/v2/codersdk/agentsdk"
@@ -207,4 +210,86 @@ func TestInitialContextSourcesUsesEnvInfo(t *testing.T) {
 		nil,
 	)
 	require.Contains(t, sources, agentcontext.Source{Path: filepath.Join(home, ".coder")})
+}
+
+type stubTokenClient struct {
+	Client
+	token string
+}
+
+func (c stubTokenClient) GetSessionToken() string {
+	return c.token
+}
+
+func envSliceToMap(t *testing.T, env []string) map[string]string {
+	t.Helper()
+	m := make(map[string]string, len(env))
+	for _, entry := range env {
+		k, v, ok := strings.Cut(entry, "=")
+		require.True(t, ok, "malformed env entry %q", entry)
+		m[k] = v
+	}
+	return m
+}
+
+func TestUpdateCommandEnv(t *testing.T) {
+	t.Parallel()
+
+	scriptDataDir := t.TempDir()
+	sessionHome := platformAbsPath("session", "home")
+	sessionPath := platformAbsPath("session", "bin")
+	extraBin := platformAbsPath("extra", "bin")
+
+	a := &agent{
+		client: stubTokenClient{token: "test-token"},
+		scriptRunner: agentscripts.New(agentscripts.Options{
+			DataDirBase: scriptDataDir,
+		}),
+	}
+	a.manifest.Store(&agentsdk.Manifest{
+		EnvironmentVariables: map[string]string{
+			"PATH":            fmt.Sprintf("%s%c$PATH", extraBin, filepath.ListSeparator),
+			"EXPANDED_HOME":   "$HOME/sub",
+			"EXPANDED_CUSTOM": "${CUSTOM}-value",
+			"HOST_OVERRIDE":   "$USER/$LOGNAME/$SHELL",
+		},
+	})
+	secrets := []agentsdk.WorkspaceSecret{
+		{EnvName: "RAW_SECRET", Value: []byte("p@ss$CUSTOM${HOME}")},
+	}
+	a.secrets.Store(&secrets)
+
+	current := []string{
+		"HOME=" + sessionHome,
+		"PATH=" + sessionPath,
+		"CUSTOM=from-session",
+		"USER=session-user",
+		// Intentionally omit LOGNAME and SHELL so host process values do not
+		// leak into expansion.
+	}
+
+	updated, err := a.updateCommandEnv(current)
+	require.NoError(t, err)
+
+	got := envSliceToMap(t, updated)
+	wantPath := fmt.Sprintf("%s%c%s%c%s",
+		a.scriptRunner.ScriptBinDir(), filepath.ListSeparator,
+		extraBin, filepath.ListSeparator,
+		sessionPath,
+	)
+	require.Equal(t, wantPath, got["PATH"])
+	require.Equal(t, sessionHome+"/sub", got["EXPANDED_HOME"])
+	require.Equal(t, "from-session-value", got["EXPANDED_CUSTOM"])
+	require.Equal(t, "session-user//", got["HOST_OVERRIDE"])
+	require.Equal(t, "p@ss$CUSTOM${HOME}", got["RAW_SECRET"])
+
+	// When current omits PATH, expanding $PATH in a manifest var must not pull
+	// the host process's PATH into the expansion.
+	updatedNoPath, err := a.updateCommandEnv([]string{"HOME=" + sessionHome})
+	require.NoError(t, err)
+	gotNoPath := envSliceToMap(t, updatedNoPath)
+	require.Equal(t,
+		fmt.Sprintf("%s%c%s%c", a.scriptRunner.ScriptBinDir(), filepath.ListSeparator, extraBin, filepath.ListSeparator),
+		gotNoPath["PATH"],
+	)
 }
