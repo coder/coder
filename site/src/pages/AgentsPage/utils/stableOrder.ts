@@ -3,10 +3,12 @@
  * are still in `items` where they were. A row that is new to the list goes
  * after every kept row that precedes it in `items`, or first if none does,
  * so no kept row changes its order relative to another. A new row is held
- * back until the order unfreezes, unless `showsWhileFrozen` accepts it, it
- * lands after every row, or it lands after every row of a section that
- * already lists rows, so a page loaded while frozen still appears. `keep`
- * builds each kept row from its frozen copy and its current value.
+ * back until the order unfreezes, unless `showsWhileFrozen` accepts it or it
+ * shows after every row of its own section, so a page loaded while frozen
+ * still appears. A row that would start a section shows only when no listed
+ * section comes after it. `keep` builds each kept row from its frozen copy
+ * and its current value, and `sectionIndexOf` gives the position of the
+ * section a row is listed under, as the sections show in display order.
  */
 export const reconcileStableOrder = <T>(
 	frozenItems: readonly T[],
@@ -14,7 +16,7 @@ export const reconcileStableOrder = <T>(
 	getId: (item: T) => string,
 	keep: (frozenItem: T, item: T) => T,
 	showsWhileFrozen: (item: T) => boolean,
-	sectionOf: (item: T) => string,
+	sectionIndexOf: (item: T) => number,
 ): T[] => {
 	const itemById = new Map(items.map((item) => [getId(item), item]));
 	const result: T[] = [];
@@ -42,16 +44,13 @@ export const reconcileStableOrder = <T>(
 			);
 			continue;
 		}
-		const section = sectionOf(item);
-		const isInSection = (row: T) => sectionOf(row) === section;
-		const endsListedSection =
-			result.slice(0, insertAt).some(isInSection) &&
-			!result.slice(insertAt).some(isInSection);
-		if (
-			insertAt < result.length &&
-			!endsListedSection &&
-			!showsWhileFrozen(item)
-		) {
+		const section = sectionIndexOf(item);
+		const isInSection = (row: T) => sectionIndexOf(row) === section;
+		const showsLastInSection =
+			!result.slice(insertAt).some(isInSection) &&
+			(result.some(isInSection) ||
+				result.every((row) => sectionIndexOf(row) < section));
+		if (!showsLastInSection && !showsWhileFrozen(item)) {
 			continue;
 		}
 		result.splice(insertAt, 0, item);

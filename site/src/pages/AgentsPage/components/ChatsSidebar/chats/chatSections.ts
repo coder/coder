@@ -33,9 +33,7 @@ const sectionKeysOf = (groupBy: AgentSidebarGroupBy): readonly string[] =>
  * Pairs each chat's ID with its section: Shared with you for the shared
  * chats, then the user's own chats by date or status, in display order.
  * Each section lists its most recently active chat first, because a watch
- * event updates a cached row without moving it. A chat that appears while
- * the order is frozen goes after its predecessor in this list, so the order
- * keeps it in its own section.
+ * event updates a cached row without moving it.
  */
 export const toSectionedChatIds = (
 	ownChats: readonly Chat[],
@@ -61,6 +59,13 @@ export const toSectionedChatIds = (
 		),
 	];
 };
+
+/** Gives the position of a section in the sidebar, Shared with you first. */
+export const chatSectionIndex = (
+	sectionKey: string,
+	groupBy: AgentSidebarGroupBy,
+): number =>
+	[SHARED_WITH_YOU_SECTION_KEY, ...sectionKeysOf(groupBy)].indexOf(sectionKey);
 
 /** Lists the current chats of one section, in order. */
 export const chatsInSection = (

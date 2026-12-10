@@ -75,6 +75,7 @@ import {
 	PINNED_SECTION_KEY,
 } from "./ChatSectionHeader";
 import {
+	chatSectionIndex,
 	chatsInSection,
 	SHARED_WITH_YOU_SECTION_KEY,
 	toChatSections,
@@ -470,7 +471,8 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			}),
 			// A chat the user just created or opened shows right away.
 			showsWhileFrozen: (entry) => entry.id === activeChatId,
-			sectionOf: (entry) => entry.sectionKey,
+			sectionIndexOf: (entry) =>
+				chatSectionIndex(entry.sectionKey, sidebarFilters.groupBy),
 			// New filters fetch a new list, which shows in its own order.
 			resetKey: JSON.stringify(sidebarFilters),
 		},

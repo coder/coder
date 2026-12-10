@@ -4,14 +4,18 @@ import { reconcileStableOrder } from "./stableOrder";
 type Row = {
 	readonly id: string;
 	readonly label: string;
-	readonly section: string;
+	readonly section: number;
 };
 
-const row = (id: string, label = id, section = ""): Row => ({
-	id,
-	label,
-	section,
-});
+const row = (id: string, label = id): Row => ({ id, label, section: 0 });
+
+// Sections in display order, as in the sidebar grouped by status.
+const sectionRow =
+	(section: number) =>
+	(id: string): Row => ({ id, label: id, section });
+const working = sectionRow(0);
+const idle = sectionRow(1);
+const paused = sectionRow(2);
 
 const getId = (r: Row) => r.id;
 
@@ -19,7 +23,7 @@ const keepCurrent = (_frozen: Row, current: Row) => current;
 
 const showsNone = () => false;
 
-const sectionOf = (r: Row) => r.section;
+const sectionIndexOf = (r: Row) => r.section;
 
 const ids = (rows: readonly Row[]) => rows.map(getId);
 
@@ -32,7 +36,7 @@ describe("reconcileStableOrder", () => {
 				getId,
 				keepCurrent,
 				showsNone,
-				sectionOf,
+				sectionIndexOf,
 			),
 		).toEqual([row("a"), row("b"), row("c", "c updated")]);
 	});
@@ -48,7 +52,7 @@ describe("reconcileStableOrder", () => {
 					getId,
 					keepCurrent,
 					showsNone,
-					sectionOf,
+					sectionIndexOf,
 				),
 			),
 		).toEqual(["a", "c", "e"]);
@@ -63,7 +67,7 @@ describe("reconcileStableOrder", () => {
 					getId,
 					keepCurrent,
 					(r) => r.id === "d",
-					sectionOf,
+					sectionIndexOf,
 				),
 			),
 		).toEqual(["d", "a", "c", "e"]);
@@ -79,35 +83,56 @@ describe("reconcileStableOrder", () => {
 					getId,
 					keepCurrent,
 					showsNone,
-					sectionOf,
+					sectionIndexOf,
 				),
 			),
 		).toEqual(["a", "b", "c", "d"]);
 	});
 
-	it("shows a new row after the last kept row of its own section", () => {
+	it("shows a new row after the last row of its own section", () => {
 		// d ends the idle section, so it shows above the paused row p. e would
-		// push the idle row b down, and w starts a section above every kept
-		// row, so both are held back.
-		const idle = (id: string) => row(id, id, "idle");
+		// push the idle row b down, and w would start a section above every
+		// kept row, so both are held back.
 		expect(
 			ids(
 				reconcileStableOrder(
-					[idle("a"), idle("b"), row("p", "p", "paused")],
+					[idle("a"), idle("b"), paused("p")],
 					[
-						row("w", "w", "working"),
+						working("w"),
 						idle("a"),
 						idle("e"),
 						idle("b"),
 						idle("d"),
-						row("p", "p", "paused"),
+						paused("p"),
 					],
 					getId,
 					keepCurrent,
 					showsNone,
-					sectionOf,
+					sectionIndexOf,
 				),
 			),
 		).toEqual(["a", "b", "d", "p"]);
+	});
+
+	it("holds back a new section above a kept row that moved up", () => {
+		// b, kept in its frozen paused section, started a turn and moved up,
+		// so i comes after every kept row in `items`, but its idle section
+		// would show above b.
+		const keepSection = (frozen: Row, current: Row) => ({
+			...current,
+			section: frozen.section,
+		});
+		expect(
+			ids(
+				reconcileStableOrder(
+					[working("a"), paused("b")],
+					[working("b"), working("a"), idle("i")],
+					getId,
+					keepSection,
+					showsNone,
+					sectionIndexOf,
+				),
+			),
+		).toEqual(["a", "b"]);
 	});
 });
