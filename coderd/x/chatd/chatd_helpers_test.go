@@ -5,23 +5,29 @@ package chatd_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"charm.land/fantasy"
 	fantasyanthropic "charm.land/fantasy/providers/anthropic"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/webpush"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
@@ -40,9 +46,12 @@ type envBuilder struct {
 	anthropicHand   chattest.AnthropicHandler
 	rawProvider     bool
 	passive         bool
+	unstarted       bool
+	debugLogs       bool
 	useWorkspace    bool
 	workspaceSetup  func(*agentconnmock.MockAgentConn)
 	hookConsumer    *hookConsumer
+	storeWrap       func(database.Store) database.Store
 	configOverrides []func(*chatd.Config)
 }
 
@@ -104,6 +113,48 @@ func withPassiveServer() envOpt {
 	return func(b *envBuilder) {
 		b.passive = true
 	}
+}
+
+func withUnstartedServer() envOpt {
+	return func(b *envBuilder) {
+		b.unstarted = true
+	}
+}
+
+func withDebugLogs() envOpt {
+	return func(b *envBuilder) {
+		b.debugLogs = true
+	}
+}
+
+func withStoreWrapper(wrap func(database.Store) database.Store) envOpt {
+	return func(b *envBuilder) {
+		b.storeWrap = wrap
+	}
+}
+
+func withWebpush(dispatcher webpush.Dispatcher) envOpt {
+	return withServerConfig(func(cfg *chatd.Config) {
+		cfg.WebpushDispatcher = dispatcher
+	})
+}
+
+func withPrometheusRegistry(reg *prometheus.Registry) envOpt {
+	return withServerConfig(func(cfg *chatd.Config) {
+		cfg.PrometheusRegistry = reg
+	})
+}
+
+func withPlanWorkspace(planContent string) envOpt {
+	return withWorkspace(func(conn *agentconnmock.MockAgentConn) {
+		conn.EXPECT().ReadFile(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, path string, _, _ int64) (io.ReadCloser, string, error) {
+				if strings.HasPrefix(path, "/home/coder/.coder/plans/PLAN-") || path == "/home/coder/PLAN.md" {
+					return io.NopCloser(strings.NewReader(planContent)), "", nil
+				}
+				return io.NopCloser(strings.NewReader("")), "", nil
+			}).AnyTimes()
+	})
 }
 
 // chatTestEnv bundles the common DB, user/org/model, provider mock, optional
@@ -176,10 +227,10 @@ func newChatEnv(t *testing.T, opts ...envOpt) *chatTestEnv {
 	if b.useWorkspace {
 		e.ws, e.agent = seedWorkspaceWithAgent(t, db, e.user.ID)
 		e.conn = agentconnmock.NewMockAgentConn(gomock.NewController(t))
-		setupToolExecutionAgentConn(t, e.conn)
 		if b.workspaceSetup != nil {
 			b.workspaceSetup(e.conn)
 		}
+		setupToolExecutionAgentConn(t, e.conn)
 		overrides = append(overrides, func(cfg *chatd.Config) {
 			cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
 				require.Equal(t, e.agent.ID, agentID)
@@ -193,11 +244,23 @@ func newChatEnv(t *testing.T, opts ...envOpt) *chatTestEnv {
 			cfg.HookDispatcher = newHookDispatcher(t, db, c)
 		})
 	}
+	if b.debugLogs {
+		overrides = append(overrides, func(cfg *chatd.Config) {
+			cfg.AlwaysEnableDebugLogs = true
+		})
+	}
 	overrides = append(overrides, b.configOverrides...)
-	if b.passive {
-		e.server = newTestServer(t, db, ps, uuid.New(), overrides...)
-	} else {
-		e.server = newActiveTestServer(t, db, ps, overrides...)
+	serverDB := db
+	if b.storeWrap != nil {
+		serverDB = b.storeWrap(db)
+	}
+	switch {
+	case b.passive:
+		e.server = newTestServer(t, serverDB, ps, uuid.New(), overrides...)
+	case b.unstarted:
+		e.server = newUnstartedActiveTestServer(t, serverDB, ps, overrides...)
+	default:
+		e.server = newActiveTestServer(t, serverDB, ps, overrides...)
 	}
 	return e
 }
@@ -243,9 +306,82 @@ func (e *chatTestEnv) sendMessage(chatID uuid.UUID, text string, opts ...func(*c
 	return res
 }
 
+func (e *chatTestEnv) waitWaiting(chatID uuid.UUID) database.Chat {
+	e.t.Helper()
+	return waitForChatStatus(e.ctx, e.t, e.db, chatID, database.ChatStatusWaiting)
+}
+
 func (e *chatTestEnv) waitStatus(chatID uuid.UUID, status database.ChatStatus) database.Chat {
 	e.t.Helper()
 	return waitForChatStatus(e.ctx, e.t, e.db, chatID, status)
+}
+
+func (e *chatTestEnv) waitTerminal(chatID uuid.UUID) database.Chat {
+	e.t.Helper()
+	return waitForTerminalChat(e.ctx, e.t, e.db, chatID)
+}
+
+func (e *chatTestEnv) waitRequiresAction(chatID uuid.UUID) database.Chat {
+	e.t.Helper()
+	var chatResult database.Chat
+	require.Eventually(e.t, func() bool {
+		got, err := e.db.GetChatByID(e.ctx, chatID)
+		if err != nil {
+			return false
+		}
+		chatResult = got
+		return got.Status == database.ChatStatusRequiresAction || got.Status == database.ChatStatusError
+	}, testutil.WaitLong, testutil.IntervalFast)
+	require.Equal(e.t, database.ChatStatusRequiresAction, chatResult.Status,
+		"expected requires_action, got %s (last_error=%q)",
+		chatResult.Status, chatLastErrorMessage(chatResult.LastError))
+	return chatResult
+}
+
+func (e *chatTestEnv) startEchoMCP(slug string, opts ...func(*database.MCPServerConfig)) database.MCPServerConfig {
+	e.t.Helper()
+	mcpSrv := newTestMCPServer(slug)
+	addTestMCPTextTool(mcpSrv, "echo", "Echoes the input", "echo: ")
+	mcpTS := httptest.NewServer(testMCPHTTPHandler(mcpSrv))
+	e.t.Cleanup(mcpTS.Close)
+	return e.insertMCPServer(slug, mcpTS.URL, opts...)
+}
+
+func (e *chatTestEnv) waitChatTurnDebugRun(chatID uuid.UUID, minSteps int) (database.ChatDebugRun, []database.ChatDebugStep) {
+	e.t.Helper()
+	require.NoError(e.t, e.server.Close())
+	debugCtx := testutil.Context(e.t, testutil.WaitLong)
+	run := waitForDebugRun(debugCtx, e.t, e.db, chatID, string(codersdk.ChatDebugRunKindChatTurn), minSteps)
+	steps, err := e.db.GetChatDebugStepsByRunID(debugCtx, run.ID)
+	require.NoError(e.t, err)
+	return run, steps
+}
+
+func newUnstartedActiveTestServer(
+	t *testing.T,
+	db database.Store,
+	ps dbpubsub.Pubsub,
+	overrides ...func(*chatd.Config),
+) *chatd.Server {
+	t.Helper()
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	cfg := chatd.Config{
+		Logger:                     logger,
+		Database:                   db,
+		ReplicaID:                  uuid.New(),
+		PendingChatAcquireInterval: 10 * time.Millisecond,
+		InFlightChatStaleAfter:     testutil.WaitSuperLong,
+		Experiments:                codersdk.ExperimentsKnown,
+		MCPHTTPClient:              testMCPHTTPClient(),
+	}
+	for _, o := range overrides {
+		o(&cfg)
+	}
+	server := newChatdServer(t, ps, cfg)
+	t.Cleanup(func() {
+		require.NoError(t, server.Close())
+	})
+	return server
 }
 
 func (e *chatTestEnv) messages(chatID uuid.UUID) []database.ChatMessage {
