@@ -1352,14 +1352,6 @@ func (m queryMetricsStore) GetAIProviderByID(ctx context.Context, id uuid.UUID) 
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetAIProviderByIDForReferenceLock(ctx, id)
-	m.queryLatencies.WithLabelValues("GetAIProviderByIDForReferenceLock").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderByIDForReferenceLock").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) GetAIProviderByName(ctx context.Context, name string) (database.AIProvider, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIProviderByName(ctx, name)
@@ -1413,6 +1405,14 @@ func (m queryMetricsStore) GetAIProviderSummaryByID(ctx context.Context, id uuid
 	r0, r1 := m.s.GetAIProviderSummaryByID(ctx, id)
 	m.queryLatencies.WithLabelValues("GetAIProviderSummaryByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderSummaryByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIProviderSummaryByIDForReferenceLock(ctx, id)
+	m.queryLatencies.WithLabelValues("GetAIProviderSummaryByIDForReferenceLock").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderSummaryByIDForReferenceLock").Inc()
 	return r0, r1
 }
 

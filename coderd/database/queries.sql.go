@@ -564,40 +564,6 @@ func (q *sqlQuerier) GetAIProviderByID(ctx context.Context, id uuid.UUID) (AIPro
 	return i, err
 }
 
-const getAIProviderByIDForReferenceLock = `-- name: GetAIProviderByIDForReferenceLock :one
-SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
-FROM
-    ai_providers
-WHERE
-    id = $1::uuid AND deleted = FALSE
-FOR SHARE
-`
-
-// Lock the provider row until the model-config write completes. The
-// transaction alone does not stop a concurrent soft-delete or disable
-// between validation and writing the model config reference.
-func (q *sqlQuerier) GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (AIProvider, error) {
-	row := q.db.QueryRowContext(ctx, getAIProviderByIDForReferenceLock, id)
-	var i AIProvider
-	err := row.Scan(
-		&i.ID,
-		&i.Type,
-		&i.Name,
-		&i.DisplayName,
-		&i.Enabled,
-		&i.Deleted,
-		&i.BaseUrl,
-		&i.Settings,
-		&i.SettingsKeyID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Icon,
-		&i.SupportsKeylessAuth,
-	)
-	return i, err
-}
-
 const getAIProviderByName = `-- name: GetAIProviderByName :one
 SELECT
     id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
@@ -687,6 +653,38 @@ WHERE
 
 func (q *sqlQuerier) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (AIProviderSummary, error) {
 	row := q.db.QueryRowContext(ctx, getAIProviderSummaryByID, id)
+	var i AIProviderSummary
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Name,
+		&i.DisplayName,
+		&i.Icon,
+		&i.Enabled,
+		&i.Deleted,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasKey,
+		&i.KeylessAuth,
+	)
+	return i, err
+}
+
+const getAIProviderSummaryByIDForReferenceLock = `-- name: GetAIProviderSummaryByIDForReferenceLock :one
+SELECT
+    id, type, name, display_name, icon, enabled, deleted, created_at, updated_at, has_key, keyless_auth
+FROM
+    ai_provider_summaries
+WHERE
+    id = $1::uuid AND deleted = FALSE
+FOR SHARE
+`
+
+// Lock the provider row until the model-config write completes. The
+// transaction alone does not stop a concurrent soft-delete or disable
+// between validation and writing the model config reference.
+func (q *sqlQuerier) GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (AIProviderSummary, error) {
+	row := q.db.QueryRowContext(ctx, getAIProviderSummaryByIDForReferenceLock, id)
 	var i AIProviderSummary
 	err := row.Scan(
 		&i.ID,
