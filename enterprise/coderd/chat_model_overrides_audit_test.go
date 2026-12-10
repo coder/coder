@@ -274,6 +274,45 @@ func TestChatAuditConcurrentReversal(t *testing.T) {
 	}
 }
 
+func TestChatOrganizationModelOverrideConcurrentClear(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	barrier := &chatAuditReadBarrier{read: make(chan struct{}), resume: make(chan struct{}, 1)}
+	f := newChatAuditFixtureWithDB(t, pausedChatAuditRead{Store: db, barrier: barrier}, ps)
+	defer close(barrier.resume)
+	const resourceType = database.ResourceTypeChatOrganizationModelOverride
+	endpoint := newChatAuditEndpoint(t, f, db, resourceType)
+
+	// Clear the old row after the set has read it, but before it writes.
+	barrier.active.Store(true)
+	result := make(chan error, 1)
+	go func() { result <- endpoint.writeChanged(f.client.Client) }()
+	testutil.TryReceive(f.ctx, t, barrier.read)
+	_, err := f.client.UpdateOrganizationChatModelOverride(f.ctx, endpoint.orgID,
+		codersdk.ChatModelOverrideContextAdvisor, codersdk.UpdateChatModelOverrideRequest{})
+	require.NoError(t, err)
+	testutil.TryReceive(f.ctx, t, f.completed)
+	barrier.resume <- struct{}{}
+	require.NoError(t, testutil.TryReceive(f.ctx, t, result))
+	testutil.TryReceive(f.ctx, t, f.completed)
+
+	saved := endpoint.state(t).(database.ChatOrganizationModelOverride)
+	require.NotEqual(t, endpoint.rowID, saved.ID)
+	type event struct {
+		action database.AuditAction
+		id     uuid.UUID
+	}
+	var events []event
+	for _, log := range f.auditLogs(t, resourceType) {
+		events = append(events, event{log.AuditLog.Action, log.AuditLog.ResourceID})
+	}
+	require.ElementsMatch(t, []event{
+		{database.AuditActionDelete, endpoint.rowID},
+		{database.AuditActionCreate, saved.ID},
+	}, events)
+}
+
 //nolint:tparallel,paralleltest // Subtests share a completion channel.
 func TestChatModelOverrideAudit(t *testing.T) {
 	t.Parallel()

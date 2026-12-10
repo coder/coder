@@ -5830,11 +5830,19 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 			})
 			return
 		}
-		deleted, err := api.Database.DeleteChatOrganizationModelOverride(ctx, database.DeleteChatOrganizationModelOverrideParams{
-			OrganizationID: organization.ID,
-			Context:        string(overrideContext),
-		})
-		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+		var deleted database.ChatOrganizationModelOverride
+		err := api.Database.InTx(func(tx database.Store) error {
+			var err error
+			deleted, err = tx.DeleteChatOrganizationModelOverride(ctx, database.DeleteChatOrganizationModelOverrideParams{
+				OrganizationID: organization.ID,
+				Context:        string(overrideContext),
+			})
+			if xerrors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
+		if err != nil {
 			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 				Message: fmt.Sprintf("Internal error clearing %s model override.", overrideContext),
 				Detail:  err.Error(),
@@ -5842,7 +5850,7 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 			return
 		}
 		httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatModelOverrideResponse{Context: overrideContext})
-		if err == nil {
+		if deleted.ID != uuid.Nil {
 			aReq, commit := audit.InitRequest[database.ChatOrganizationModelOverride](rw, &audit.RequestParams{
 				Audit: *api.Auditor.Load(), Log: api.Logger, Request: r,
 				OrganizationID: organization.ID, Action: database.AuditActionDelete,
