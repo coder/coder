@@ -78,7 +78,7 @@ const getCostNotes = (cost: OverviewCost, isSubagent: boolean): string[] => {
 	}
 	const notes: string[] = [];
 	if (isSubagent) {
-		notes.push("Covers the whole chat");
+		notes.push("Whole chat total");
 	}
 	const unpriced = cost.unpriced_request_count;
 	if (unpriced > 0) {
