@@ -2933,6 +2933,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ```json
 {
+  "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
   "file": {
     "data": "string",
     "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
@@ -2948,12 +2949,13 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name         | Type                                                       | Required | Restrictions | Description                                                                    |
-|--------------|------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------|
-| `file`       | [codersdk.ChatAttachmentFile](#codersdkchatattachmentfile) | false    |              |                                                                                |
-| `message_id` | integer                                                    | false    |              |                                                                                |
-| `part_index` | integer                                                    | false    |              | The file part's position in the message content the messages endpoint returns. |
-| `role`       | [codersdk.ChatAttachmentRole](#codersdkchatattachmentrole) | false    |              |                                                                                |
+| Name         | Type                                                       | Required | Restrictions | Description                                                                                          |
+|--------------|------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------|
+| `created_by` | string                                                     | false    |              | The user who posted the message. Absent when the message has no author, such as one the agent wrote. |
+| `file`       | [codersdk.ChatAttachmentFile](#codersdkchatattachmentfile) | false    |              |                                                                                                      |
+| `message_id` | integer                                                    | false    |              |                                                                                                      |
+| `part_index` | integer                                                    | false    |              | The file part's position in the message content the messages endpoint returns.                       |
+| `role`       | [codersdk.ChatAttachmentRole](#codersdkchatattachmentrole) | false    |              |                                                                                                      |
 
 ## codersdk.ChatAttachmentFile
 
@@ -3011,6 +3013,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 {
   "attachments": [
     {
+      "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "file": {
         "data": "string",
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",

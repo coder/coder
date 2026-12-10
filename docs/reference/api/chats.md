@@ -2290,6 +2290,7 @@ Returns every file part in the user-visible user and assistant messages of a cha
 {
   "attachments": [
     {
+      "created_by": "ee824cad-d7a6-4f48-87dc-e8461a9201c4",
       "file": {
         "data": "string",
         "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",

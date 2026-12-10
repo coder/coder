@@ -2445,6 +2445,11 @@ export interface ChatAttachment {
 	 */
 	readonly part_index: number;
 	readonly role: ChatAttachmentRole;
+	/**
+	 * The user who posted the message. Absent when the message has no
+	 * author, such as one the agent wrote.
+	 */
+	readonly created_by?: string;
 	readonly file: ChatAttachmentFile;
 }
 
