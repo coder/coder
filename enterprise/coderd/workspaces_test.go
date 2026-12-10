@@ -2011,6 +2011,40 @@ func TestTemplateDoesNotAllowUserAutostop(t *testing.T) {
 	})
 }
 
+func TestCreateWorkspaceDefaultScheduleOutsideAllowedDays(t *testing.T) {
+	t.Parallel()
+
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
+	client, user := coderdenttest.New(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{
+			IncludeProvisionerDaemon: true,
+			TemplateScheduleStore:    schedule.NewEnterpriseTemplateScheduleStore(agplUserQuietHoursScheduleStore(), notifications.NewNoopEnqueuer(), logger, nil),
+		},
+		LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{codersdk.FeatureAdvancedTemplateScheduling: 1},
+		},
+	})
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
+		ctr.AutostartRequirement = &codersdk.TemplateAutostartRequirement{DaysOfWeek: []string{"saturday", "sunday"}}
+	})
+	ctx := testutil.Context(t, testutil.WaitShort)
+	member, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+	const weekdays = "CRON_TZ=UTC 0 9 * * 1-5"
+	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		AutostartSchedule: weekdays,
+	})
+	require.NoError(t, err)
+
+	// The default keeps its schedule but never starts, like an explicit one.
+	workspace := coderdtest.CreateWorkspace(t, member, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+		cwr.AutostartSchedule, cwr.TTLMillis = nil, nil
+	})
+	require.Equal(t, weekdays, *workspace.AutostartSchedule)
+	require.Nil(t, workspace.NextStartAt)
+}
+
 func TestPrebuildsAutobuild(t *testing.T) {
 	t.Parallel()
 
