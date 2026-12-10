@@ -4598,12 +4598,20 @@ func (q *querier) GetGroups(ctx context.Context, arg database.GetGroupsParams) (
 }
 
 func (q *querier) GetGroupsByOrganizationIDPaginated(ctx context.Context, arg database.GetGroupsByOrganizationIDPaginatedParams) ([]database.GetGroupsByOrganizationIDPaginatedRow, error) {
-	// Required to have permission to read all groups in the organization. This
-	// mirrors PaginatedOrganizationMembers: a single org-wide read check with no
-	// per-row post-filter, so that SQL LIMIT/OFFSET and COUNT(*) OVER() stay
-	// consistent across pages.
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceGroup.InOrg(arg.OrganizationID)); err != nil {
-		return nil, err
+		// Only unpaged results can be filtered by group ACL without changing
+		// page boundaries or exposing the count of unreadable groups.
+		if !IsNotAuthorizedError(err) || arg.LimitOpt != 0 || arg.OffsetOpt != 0 || arg.AfterID != uuid.Nil {
+			return nil, err
+		}
+		groups, err := fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetGroupsByOrganizationIDPaginated)(ctx, arg)
+		if err != nil {
+			return nil, err
+		}
+		for i := range groups {
+			groups[i].Count = int64(len(groups))
+		}
+		return groups, nil
 	}
 	return q.db.GetGroupsByOrganizationIDPaginated(ctx, arg)
 }

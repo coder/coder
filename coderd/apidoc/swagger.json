@@ -9969,7 +9969,7 @@
 		},
 		"/api/v2/organizations/{organization}/paginated-groups": {
 			"get": {
-				"description": "Returns the groups in an organization, ordered by name and paged with `limit`, with each group's `total_member_count` instead of its members.\nTo list a group's members, use `GET /api/v2/groups/{group}/members`.\nQuote a `q` value that contains a colon, as in `search:\"team: frontend\"`.\nRequires permission to read every group in the organization, and returns `500` instead of a partial list without it.\nRequires a Premium license.",
+				"description": "Returns the groups in an organization, ordered by name and paged with `limit`, with each group's `total_member_count` instead of its members.\nTo list a group's members, use `GET /api/v2/groups/{group}/members`.\nQuote a `q` value that contains a colon, as in `search:\"team: frontend\"`.\nAn unpaged request returns all groups you can read, and `count` is the number of those groups.\nA positive `limit`, a positive `offset`, or an `after_id` cursor requires permission to read every group in the organization.\nRequires a Premium license.",
 				"produces": ["application/json"],
 				"tags": ["Enterprise"],
 				"summary": "Get groups by organization (paginated)",
