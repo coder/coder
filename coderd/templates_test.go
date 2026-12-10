@@ -1008,6 +1008,11 @@ func TestTemplateByOrganizationAndName(t *testing.T) {
 func TestPatchTemplateMeta(t *testing.T) {
 	t.Parallel()
 
+	// Each case updates its own template. Cases with custom server options
+	// or audit assertions create a separate deployment.
+	client := coderdtest.New(t, nil)
+	user := coderdtest.CreateFirstUser(t, client)
+
 	t.Run("Modified", func(t *testing.T) {
 		t.Parallel()
 
@@ -1092,8 +1097,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("AGPL_Deprecated", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: false})
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		// It is unfortunate we need to sleep, but the test can fail if the
@@ -1157,8 +1160,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("AGPL_MaxPortShareLevel", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: false})
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		require.Equal(t, codersdk.WorkspaceAgentPortShareLevelPublic, template.MaxPortShareLevel)
@@ -1186,8 +1187,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("NoDefaultTTL", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.DefaultTTLMillis = new(24 * time.Hour.Milliseconds())
@@ -1220,8 +1219,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("DefaultTTLTooLow", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.DefaultTTLMillis = new(24 * time.Hour.Milliseconds())
@@ -1310,8 +1307,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 		t.Run("IgnoredUnlicensed", func(t *testing.T) {
 			t.Parallel()
 
-			client := coderdtest.New(t, nil)
-			user := coderdtest.CreateFirstUser(t, client)
 			version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 			template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 				ctr.FailureTTLMillis = new(0 * time.Hour.Milliseconds())
@@ -1404,8 +1399,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 		t.Run("IgnoredUnlicensed", func(t *testing.T) {
 			t.Parallel()
 
-			client := coderdtest.New(t, nil)
-			user := coderdtest.CreateFirstUser(t, client)
 			version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 			template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 				ctr.DefaultTTLMillis = new(24 * time.Hour.Milliseconds())
@@ -1434,8 +1427,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("NotModified", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.Description = "original description"
@@ -1471,8 +1462,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("TimeTilAutostopNotifyPreservedWhenOmitted", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.TimeTilAutostopNotifyMillis = new((5 * time.Minute).Milliseconds())
@@ -1497,8 +1486,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("Invalid", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.Description = "original description"
@@ -1529,8 +1516,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("TimeTilAutostopNotifyInvalid", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 
@@ -1563,8 +1548,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("TimeTilAutostopNotifyDisableAfterEnable", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.TimeTilAutostopNotifyMillis = new((5 * time.Minute).Milliseconds())
@@ -1585,8 +1568,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("RemoveIcon", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.Icon = "/icon/code.png"
@@ -1753,8 +1734,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 		t.Run("EnterpriseOnly", func(t *testing.T) {
 			t.Parallel()
 
-			client := coderdtest.New(t, nil)
-			user := coderdtest.CreateFirstUser(t, client)
 			version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 			template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 			require.Empty(t, template.AutostopRequirement.DaysOfWeek)
@@ -1792,8 +1771,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("ClassicParameterFlow", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		require.False(t, template.UseClassicParameterFlow, "default is false")
@@ -1829,8 +1806,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("DisableModuleCache", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		require.False(t, template.DisableModuleCache, "default is false")
@@ -1893,8 +1868,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("AllowWorkspaceRenames", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		require.False(t, template.AllowWorkspaceRenames, "default is false")
@@ -1925,8 +1898,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("BrowserOnlyNotEntitled", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		require.False(t, template.BrowserOnly, "default is false")
@@ -1954,8 +1925,6 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("SupportEmptyOrDefaultFields", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 
 		displayName := "Test Display Name"
@@ -2063,10 +2032,8 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("EmptyBodyPreservesAllFields", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		owner := coderdtest.CreateFirstUser(t, client)
-		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
-		template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
+		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.DisplayName = "Original Display"
 			ctr.Description = "Original description"
 			ctr.Icon = "/icon/original.png"
@@ -2100,10 +2067,8 @@ func TestPatchTemplateMeta(t *testing.T) {
 	t.Run("PartialUpdatePreservesOtherFields", func(t *testing.T) {
 		t.Parallel()
 
-		client := coderdtest.New(t, nil)
-		owner := coderdtest.CreateFirstUser(t, client)
-		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
-		template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
+		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.AllowUserCancelWorkspaceJobs = new(true)
 			ctr.AgentsAllowed = new(false)
 			ctr.DefaultTTLMillis = new((24 * time.Hour).Milliseconds())
