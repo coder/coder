@@ -153,6 +153,36 @@ func TestSingleNodeUpdate(t *testing.T) {
 	require.EqualValues(t, 1, up.Node.Id)
 }
 
+func TestDERPMapFromProtoNilHomeParams(t *testing.T) {
+	t.Parallel()
+
+	// DERPMapToProto always populates HomeParams, but protos produced by older
+	// clients or external tooling may omit it. Conversion must not panic.
+	derpMap := tailnet.DERPMapFromProto(&proto.DERPMap{})
+	require.NotNil(t, derpMap)
+	require.NotNil(t, derpMap.HomeParams)
+	require.Empty(t, derpMap.HomeParams.RegionScore)
+	require.Empty(t, derpMap.Regions)
+
+	// An explicitly empty HomeParams is equivalent to an omitted one.
+	derpMap = tailnet.DERPMapFromProto(&proto.DERPMap{
+		HomeParams: &proto.DERPMap_HomeParams{},
+	})
+	require.NotNil(t, derpMap)
+	require.NotNil(t, derpMap.HomeParams)
+	require.Empty(t, derpMap.HomeParams.RegionScore)
+
+	// Regions still convert when HomeParams is omitted.
+	derpMap = tailnet.DERPMapFromProto(&proto.DERPMap{
+		Regions: map[int64]*proto.DERPMap_Region{
+			1: {RegionId: 1, RegionCode: "aaa", RegionName: "A Region"},
+		},
+	})
+	require.NotNil(t, derpMap)
+	require.Len(t, derpMap.Regions, 1)
+	require.Equal(t, "aaa", derpMap.Regions[1].RegionCode)
+}
+
 func TestDERPMap(t *testing.T) {
 	t.Parallel()
 
