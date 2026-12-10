@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
@@ -33,27 +35,33 @@ import (
 )
 
 // countingHistoryStore wraps a database.Store (and every InTx store) to count
-// history reads and optionally roll back a CommitStep transaction after its
-// callback has already claimed SnapshotVersion.
+// history reads / lock transitions, run optional post-commit hooks, and
+// optionally roll back a CommitStep transaction after its callback has already
+// claimed SnapshotVersion.
 type countingHistoryStore struct {
 	database.Store
 	userReads        *atomic.Int32
 	promptReads      *atomic.Int32
+	lockCount        *atomic.Int32
+	afterInsertTx    func(context.Context, database.InsertChatMessagesParams)
 	rollbackOnInsert func(database.InsertChatMessagesParams) bool
 	afterRollback    func(rolledBackSnapshot int64)
 
 	txSnapshotVersion int64
 	txShouldRollback  bool
+	txInsertedParams  *database.InsertChatMessagesParams
 }
 
 func (s *countingHistoryStore) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
 	var rolledBackVersion int64
 	var didRollback bool
+	var committedInsert *database.InsertChatMessagesParams
 	err := s.Store.InTx(func(tx database.Store) error {
 		inner := &countingHistoryStore{
 			Store:            tx,
 			userReads:        s.userReads,
 			promptReads:      s.promptReads,
+			lockCount:        s.lockCount,
 			rollbackOnInsert: s.rollbackOnInsert,
 		}
 		if err := fn(inner); err != nil {
@@ -64,15 +72,22 @@ func (s *countingHistoryStore) InTx(fn func(database.Store) error, opts *databas
 			didRollback = true
 			return xerrors.New("injected rollback after CommitStep callback")
 		}
+		committedInsert = inner.txInsertedParams
 		return nil
 	}, opts)
 	if didRollback && s.afterRollback != nil {
 		s.afterRollback(rolledBackVersion)
 	}
+	if err == nil && committedInsert != nil && s.afterInsertTx != nil {
+		s.afterInsertTx(context.Background(), *committedInsert)
+	}
 	return err
 }
 
 func (s *countingHistoryStore) LockChatAndBumpSnapshotVersion(ctx context.Context, id uuid.UUID) (database.Chat, error) {
+	if s.lockCount != nil {
+		s.lockCount.Add(1)
+	}
 	chat, err := s.Store.LockChatAndBumpSnapshotVersion(ctx, id)
 	if err == nil {
 		s.txSnapshotVersion = chat.SnapshotVersion
@@ -96,8 +111,12 @@ func (s *countingHistoryStore) GetChatMessagesForPromptByChatID(ctx context.Cont
 
 func (s *countingHistoryStore) InsertChatMessages(ctx context.Context, arg database.InsertChatMessagesParams) ([]database.InsertChatMessagesRow, error) {
 	rows, err := s.Store.InsertChatMessages(ctx, arg)
-	if err == nil && s.rollbackOnInsert != nil && s.rollbackOnInsert(arg) {
-		s.txShouldRollback = true
+	if err == nil {
+		copied := arg
+		s.txInsertedParams = &copied
+		if s.rollbackOnInsert != nil && s.rollbackOnInsert(arg) {
+			s.txShouldRollback = true
+		}
 	}
 	return rows, err
 }
@@ -121,14 +140,15 @@ func (s *countingTaskStarter) StartGeneration(ctx context.Context, input chatWor
 }
 
 type ownedLoopHarness struct {
-	db      database.Store
-	ps      *recordingPubsub
-	server  *Server
-	starter *countingTaskStarter
-	user    database.User
-	org     database.Organization
-	model   database.ChatModelConfig
-	mcpCfg  database.MCPServerConfig
+	db        database.Store
+	ps        *recordingPubsub
+	server    *Server
+	starter   *countingTaskStarter
+	openAIURL string
+	user      database.User
+	org       database.Organization
+	model     database.ChatModelConfig
+	mcpCfg    database.MCPServerConfig
 }
 
 func newOwnedLoopHarness(
@@ -184,7 +204,7 @@ func newOwnedLoopHarness(
 	var factory aibridge.TransportFactory = chattest.NewMockAIBridgeTransport(t, openAIURL)
 	var factoryPtr atomic.Pointer[aibridge.TransportFactory]
 	factoryPtr.Store(&factory)
-	server, err := New(ps.Pubsub, Config{
+	server, err := New(ps, Config{
 		Logger:                     slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		Database:                   serverDB,
 		ReplicaID:                  uuid.New(),
@@ -223,7 +243,7 @@ func newOwnedLoopHarness(
 	server.Start()
 	t.Cleanup(func() { require.NoError(t, server.Close()) })
 
-	return &ownedLoopHarness{db: db, ps: ps, server: server, starter: starter, user: user, org: org, model: model, mcpCfg: mcpCfg}
+	return &ownedLoopHarness{db: db, ps: ps, server: server, starter: starter, openAIURL: openAIURL, user: user, org: org, model: model, mcpCfg: mcpCfg}
 }
 
 func (h *ownedLoopHarness) createChat(ctx context.Context, t *testing.T, title, prompt string) database.Chat {
@@ -529,4 +549,446 @@ func messageIDs(msgs []database.ChatMessage) []int64 {
 		ids[i] = m.ID
 	}
 	return ids
+}
+
+// TestOwnedTurnLoop_FusedStepCommit verifies fused CommitStep +
+// RecordGenerationAttempt behavior across lock/pubsub update volume, steer
+// delivery before model calls, pre-side-effect fence enforcement without
+// pubsub, live stream subscription, interrupt on a prefused attempt, and crash
+// recovery after a fused commit.
+func TestOwnedTurnLoop_FusedStepCommit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("SingleUpdateAndChatUpdatePerStep", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		const toolRounds = 5
+		var streamCalls, lockCount atomic.Int32
+		h := newOwnedLoopHarness(t,
+			func(db database.Store) database.Store {
+				return &countingHistoryStore{Store: db, lockCount: &lockCount}
+			},
+			func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				if n := int(streamCalls.Add(1)); n <= toolRounds {
+					return chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk("loop-mcp__echo", fmt.Sprintf(`{"input":"r-%d"}`, n)))
+				}
+				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("all done")...)
+			},
+			nil,
+		)
+
+		chat := h.createChat(ctx, t, "fused-pubsub-count", "run 5 tools")
+		h.waitWaiting(ctx, t, chat.ID)
+		require.NoError(t, h.server.Close())
+
+		got, err := h.db.GetChatByID(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, database.ChatStatusWaiting, got.Status)
+
+		// 5 tool rounds: Acquire(1) + step1 begin(1) + 5*(assistant commit(1) +
+		// tool commit(1)) + final assistant commit(1) + FinishTurn(1) + Abandon(1) = 15.
+		// Without fusion each intermediate round would take 4 locks (25 total).
+		require.Equal(t, int32(15), lockCount.Load())
+
+		// Collect chat:update events for this chat from the recording pubsub.
+		// CreateChat publishes 1 initial chat:update (SnapshotVersion=1), and
+		// each of the 15 ChatMachine.Update transactions publishes exactly 1
+		// chat:update notification, for 16 total.
+		var updates []coderdpubsub.ChatStateUpdateMessage
+		channel := coderdpubsub.ChatStateUpdateChannel(chat.ID)
+		for _, ev := range h.ps.published() {
+			if ev.channel != channel {
+				continue
+			}
+			var msg coderdpubsub.ChatStateUpdateMessage
+			if json.Unmarshal(ev.payload, &msg) == nil {
+				updates = append(updates, msg)
+			}
+		}
+		require.Len(t, updates, 16)
+
+		var fusedTransitions int
+		for i := 1; i < len(updates); i++ {
+			if updates[i].HistoryVersion > updates[i-1].HistoryVersion && updates[i].GenerationAttempt == 1 {
+				fusedTransitions++
+			}
+		}
+		// 5 assistant commits (fusing execute_local_tools attempt 1) +
+		// 5 tool-result commits (fusing generate_assistant attempt 1) = 10 fused commits.
+		require.Equal(t, 10, fusedTransitions)
+	})
+
+	t.Run("SteerQueuedBeforeModelCallDeliveredBeforeLLM", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		toolStarted := make(chan struct{})
+		releaseTool := make(chan struct{})
+		var startOnce, releaseOnce sync.Once
+		unblock := func() { releaseOnce.Do(func() { close(releaseTool) }) }
+		t.Cleanup(unblock)
+
+		var reqMu sync.Mutex
+		var secondReqMessages []chattest.OpenAIMessage
+		var streamCalls atomic.Int32
+		h := newOwnedLoopHarness(t, nil,
+			func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				if streamCalls.Add(1) == 1 {
+					return chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk("loop-mcp__echo", `{"input":"wait"}`))
+				}
+				reqMu.Lock()
+				secondReqMessages = append([]chattest.OpenAIMessage(nil), req.Messages...)
+				reqMu.Unlock()
+				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("saw steer")...)
+			},
+			func(toolCtx context.Context, in string) (string, error) {
+				startOnce.Do(func() { close(toolStarted) })
+				select {
+				case <-releaseTool:
+					return "echo:" + in, nil
+				case <-toolCtx.Done():
+					return "", toolCtx.Err()
+				}
+			},
+		)
+
+		chat := h.createChat(ctx, t, "fused-steer", "call echo")
+		testutil.TryReceive(ctx, t, toolStarted)
+		sent, err := h.server.SendMessage(ctx, SendMessageOptions{
+			ChatID:    chat.ID,
+			CreatedBy: h.user.ID,
+			Content:   []codersdk.ChatMessagePart{codersdk.ChatMessageText("pivot now")},
+		})
+		require.NoError(t, err)
+		require.True(t, sent.Queued)
+		unblock()
+
+		h.waitWaiting(ctx, t, chat.ID)
+		require.NoError(t, h.server.Close())
+
+		reqMu.Lock()
+		gotSecond := append([]chattest.OpenAIMessage(nil), secondReqMessages...)
+		reqMu.Unlock()
+		require.GreaterOrEqual(t, len(gotSecond), 2)
+		require.Equal(t, "tool", gotSecond[len(gotSecond)-2].Role)
+		require.Equal(t, chattest.OpenAIMessage{Role: "user", Content: "pivot now"}, gotSecond[len(gotSecond)-1])
+	})
+
+	t.Run("InterruptDuringPrepareBlocksToolExecutionWithoutPubsub", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		var toolCalls atomic.Int32
+		var injectedInterrupt atomic.Bool
+		var rawDB database.Store
+		h := newOwnedLoopHarness(t,
+			func(db database.Store) database.Store {
+				rawDB = db
+				return &countingHistoryStore{
+					Store: db,
+					afterInsertTx: func(hookCtx context.Context, arg database.InsertChatMessagesParams) {
+						// Immediately after the assistant tool-call CommitStep commits
+						// with prefused attempt=1, flip status to interrupting directly
+						// in Postgres without publishing any pubsub notification. The
+						// lock-free verifyPrefusedAttempt fence check before tool
+						// execution must catch it and prevent tool execution.
+						if !slices.Contains(arg.Role, database.ChatMessageRoleAssistant) || !injectedInterrupt.CompareAndSwap(false, true) {
+							return
+						}
+						current, getErr := rawDB.GetChatByID(hookCtx, arg.ChatID)
+						if getErr != nil {
+							return
+						}
+						_, _ = rawDB.UpdateChatExecutionState(hookCtx, database.UpdateChatExecutionStateParams{
+							ID:       current.ID,
+							Status:   database.ChatStatusInterrupting,
+							WorkerID: current.WorkerID,
+							RunnerID: current.RunnerID,
+						})
+					},
+				}
+			},
+			func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				return chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk("loop-mcp__echo", `{"input":"must-not-run"}`))
+			},
+			func(_ context.Context, in string) (string, error) {
+				toolCalls.Add(1)
+				return "echo:" + in, nil
+			},
+		)
+
+		chat := h.createChat(ctx, t, "fused-interrupt-before-tool", "call echo")
+		select {
+		case <-h.starter.genDone:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for generation task to exit on fence mismatch")
+		}
+		require.True(t, injectedInterrupt.Load(), "test must have injected interrupting state before tool execution")
+		require.Equal(t, int32(0), toolCalls.Load(), "tool must not execute once chat is interrupting even without pubsub")
+		latest, err := h.db.GetChatByID(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, database.ChatStatusInterrupting, latest.Status)
+	})
+
+	t.Run("StreamSubscriberReceivesFusedStepsCleanly", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		firstToolGate := make(chan struct{})
+		var gateOnce sync.Once
+		releaseGate := func() { gateOnce.Do(func() { close(firstToolGate) }) }
+		t.Cleanup(releaseGate)
+
+		var streamCalls atomic.Int32
+		h := newOwnedLoopHarness(t, nil,
+			func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				if streamCalls.Add(1) == 1 {
+					return chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk("loop-mcp__echo", `{"input":"hi"}`))
+				}
+				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("streamed reply")...)
+			},
+			func(toolCtx context.Context, in string) (string, error) {
+				select {
+				case <-firstToolGate:
+					return "echo:" + in, nil
+				case <-toolCtx.Done():
+					return "", toolCtx.Err()
+				}
+			},
+		)
+
+		chat := h.createChat(ctx, t, "fused-stream-subscriber", "hello stream")
+		_, events, cancel, ok := h.server.Subscribe(ctx, chat.ID, nil, 0, 0)
+		require.True(t, ok)
+
+		var collectedMu sync.Mutex
+		var collected []codersdk.ChatStreamEvent
+		collectorDone := make(chan struct{})
+		go func() {
+			defer close(collectorDone)
+			for ev := range events {
+				collectedMu.Lock()
+				collected = append(collected, ev)
+				collectedMu.Unlock()
+			}
+		}()
+
+		releaseGate()
+		h.waitWaiting(ctx, t, chat.ID)
+		require.Eventually(t, func() bool {
+			collectedMu.Lock()
+			defer collectedMu.Unlock()
+			for _, ev := range collected {
+				if ev.Type == codersdk.ChatStreamEventTypeStatus && ev.Status != nil && ev.Status.Status == codersdk.ChatStatusWaiting {
+					return true
+				}
+			}
+			return false
+		}, testutil.WaitShort, testutil.IntervalFast)
+		cancel()
+		<-collectorDone
+		require.NoError(t, h.server.Close())
+
+		collectedMu.Lock()
+		evs := append([]codersdk.ChatStreamEvent(nil), collected...)
+		collectedMu.Unlock()
+
+		seenMsgIDs := make(map[int64]int)
+		var sawToolCall, sawToolResult, sawFinalAssistant bool
+		var streamedText strings.Builder
+		for _, ev := range evs {
+			if ev.Type == codersdk.ChatStreamEventTypeMessage && ev.Message != nil {
+				seenMsgIDs[ev.Message.ID]++
+				for _, part := range ev.Message.Content {
+					switch part.Type {
+					case codersdk.ChatMessagePartTypeToolCall:
+						if part.ToolName == "loop-mcp__echo" {
+							sawToolCall = true
+						}
+					case codersdk.ChatMessagePartTypeToolResult:
+						if part.ToolName == "loop-mcp__echo" {
+							sawToolResult = true
+						}
+					case codersdk.ChatMessagePartTypeText:
+						if ev.Message.Role == codersdk.ChatMessageRoleAssistant && strings.Contains(part.Text, "streamed reply") {
+							sawFinalAssistant = true
+						}
+					}
+				}
+			}
+			if ev.Type == codersdk.ChatStreamEventTypeMessagePart && ev.MessagePart != nil &&
+				ev.MessagePart.Role == codersdk.ChatMessageRoleAssistant &&
+				ev.MessagePart.Part.Type == codersdk.ChatMessagePartTypeText {
+				streamedText.WriteString(ev.MessagePart.Part.Text)
+			}
+		}
+		require.True(t, sawToolCall, "stream subscriber must receive tool call message")
+		require.True(t, sawToolResult, "stream subscriber must receive tool result message")
+		require.True(t, sawFinalAssistant, "stream subscriber must receive final assistant message")
+		for id, count := range seenMsgIDs {
+			require.Equal(t, 1, count, "message %d must not be duplicated on stream", id)
+		}
+		require.Contains(t, streamedText.String(), "streamed reply", "stream subscriber must receive live text parts from fused attempt")
+	})
+
+	t.Run("InterruptDuringFusedAttemptPreservesPartialText", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		secondStreamChunked := make(chan struct{})
+		var streamCalls atomic.Int32
+		h := newOwnedLoopHarness(t, nil,
+			func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				if streamCalls.Add(1) == 1 {
+					return chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk("loop-mcp__echo", `{"input":"go"}`))
+				}
+				chunks := make(chan chattest.OpenAIChunk, 4)
+				go func() {
+					defer close(chunks)
+					for _, c := range chattest.OpenAITextChunks("partial fused answer") {
+						chunks <- c
+					}
+					close(secondStreamChunked)
+					<-req.Context().Done()
+				}()
+				return chattest.OpenAIResponse{StreamingChunks: chunks}
+			},
+			nil,
+		)
+
+		chat := h.createChat(ctx, t, "fused-interrupt-partial", "tool then interrupt")
+		testutil.TryReceive(ctx, t, secondStreamChunked)
+
+		latest, err := h.db.GetChatByID(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), latest.GenerationAttempt)
+
+		// Wait until the stream consumer has buffered the partial text before interrupting.
+		_, events, cancel, ok := h.server.Subscribe(ctx, chat.ID, nil, 0, 0)
+		require.True(t, ok)
+		var bufferedText strings.Builder
+		bufferedDone := make(chan struct{})
+		go func() {
+			defer close(bufferedDone)
+			for ev := range events {
+				if ev.Type == codersdk.ChatStreamEventTypeMessagePart && ev.MessagePart != nil &&
+					ev.MessagePart.Role == codersdk.ChatMessageRoleAssistant &&
+					ev.MessagePart.Part.Type == codersdk.ChatMessagePartTypeText {
+					bufferedText.WriteString(ev.MessagePart.Part.Text)
+					if strings.Contains(bufferedText.String(), "partial fused answer") {
+						return
+					}
+				}
+			}
+		}()
+		testutil.TryReceive(ctx, t, bufferedDone)
+		cancel()
+
+		updated, interrupted, err := h.server.InterruptChat(ctx, latest)
+		require.NoError(t, err)
+		require.True(t, interrupted)
+		require.Equal(t, database.ChatStatusInterrupting, updated.Status)
+
+		h.waitWaiting(ctx, t, chat.ID)
+		msgs, err := h.db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
+		require.NoError(t, err)
+		require.True(t, slices.ContainsFunc(msgs, func(m database.ChatMessage) bool {
+			return m.Role == database.ChatMessageRoleAssistant && strings.Contains(string(m.Content.RawMessage), "partial fused answer")
+		}), "interrupt during fused attempt must persist partial text from episode (H', 1)")
+	})
+
+	t.Run("CrashRecoveryAfterFusedCommitAdvancesToAttemptTwo", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		secondStreamStarted := make(chan struct{})
+		var streamCalls atomic.Int32
+		h := newOwnedLoopHarness(t, nil,
+			func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				switch streamCalls.Add(1) {
+				case 1:
+					return chattest.OpenAIStreamingResponse(chattest.OpenAIToolCallChunk("loop-mcp__echo", `{"input":"crash"}`))
+				case 2:
+					close(secondStreamStarted)
+					<-req.Context().Done()
+					return chattest.OpenAIStreamingResponse()
+				default:
+					return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("recovered answer")...)
+				}
+			},
+			nil,
+		)
+
+		chat := h.createChat(ctx, t, "fused-crash-recovery", "crash after fused commit")
+		testutil.TryReceive(ctx, t, secondStreamStarted)
+
+		beforeCrash, err := h.db.GetChatByID(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), beforeCrash.GenerationAttempt)
+		require.NoError(t, h.server.Close())
+
+		// Clear stale ownership so server2 acquires immediately, simulating
+		// takeover after worker 1 crashed with generation_attempt == 1 in DB.
+		_, err = h.db.UpdateChatExecutionState(ctx, database.UpdateChatExecutionStateParams{
+			ID:     chat.ID,
+			Status: database.ChatStatusRunning,
+		})
+		require.NoError(t, err)
+
+		var observedAttemptTwo atomic.Bool
+		unsub, err := h.ps.SubscribeWithErr(coderdpubsub.ChatStateUpdateChannel(chat.ID),
+			coderdpubsub.HandleChatStateUpdate(func(_ context.Context, msg coderdpubsub.ChatStateUpdateMessage, err error) {
+				if err == nil && msg.HistoryVersion == beforeCrash.HistoryVersion && msg.GenerationAttempt == 2 {
+					observedAttemptTwo.Store(true)
+				}
+			}))
+		require.NoError(t, err)
+		defer unsub()
+
+		var factory aibridge.TransportFactory = chattest.NewMockAIBridgeTransport(t, h.openAIURL)
+		var factoryPtr atomic.Pointer[aibridge.TransportFactory]
+		factoryPtr.Store(&factory)
+		server2, err := New(h.ps.Pubsub, Config{
+			Logger:                     slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+			Database:                   h.db,
+			ReplicaID:                  uuid.New(),
+			PendingChatAcquireInterval: 10 * time.Millisecond,
+			InFlightChatStaleAfter:     testutil.WaitSuperLong,
+			Experiments:                codersdk.ExperimentsKnown,
+			AIBridgeTransportFactory:   &factoryPtr,
+			MCPHTTPClient: safedial.NewHTTPClient(nil, safedial.WithAllowedPrefixes(
+				netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"),
+			)),
+		})
+		require.NoError(t, err)
+		server2.Start()
+		t.Cleanup(func() { require.NoError(t, server2.Close()) })
+
+		h.waitWaiting(ctx, t, chat.ID)
+		require.Eventually(t, observedAttemptTwo.Load, testutil.WaitShort, testutil.IntervalFast,
+			"recovered worker must increment fused attempt 1 to attempt 2")
+		msgs, err := h.db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
+		require.NoError(t, err)
+		require.True(t, slices.ContainsFunc(msgs, func(m database.ChatMessage) bool {
+			return m.Role == database.ChatMessageRoleAssistant && strings.Contains(string(m.Content.RawMessage), "recovered answer")
+		}))
+	})
 }
