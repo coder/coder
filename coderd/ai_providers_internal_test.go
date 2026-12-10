@@ -133,38 +133,3 @@ func TestMergeAIProviderSettingsClaudePlatform(t *testing.T) {
 		require.True(t, mergeAIProviderSettings(existing, codersdk.AIProviderSettings{}).IsZero())
 	})
 }
-
-// TestAIProviderSupportsAmbientCredentials pins which settings variants
-// support ambient credentials, which drives has_effective_api_key and the
-// chat model picker.
-func TestAIProviderSupportsAmbientCredentials(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name     string
-		settings codersdk.AIProviderSettings
-		want     bool
-	}{
-		{
-			name: "NoSettings",
-			want: false,
-		},
-		{
-			name:     "Bedrock",
-			settings: codersdk.AIProviderSettings{Bedrock: &codersdk.AIProviderBedrockSettings{Region: "us-east-1"}},
-			want:     true,
-		},
-		{
-			name:     "ClaudePlatform",
-			settings: codersdk.AIProviderSettings{ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{}},
-			want:     true,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, aiProviderSupportsAmbientCredentials(tc.settings))
-		})
-	}
-}

@@ -22,4 +22,4 @@
 #
 # After a rebase finishes, run fix_migration_numbers.sh once and commit
 # the result.
-000654_chat_automation_webhooks
+000655_ai_provider_summaries
