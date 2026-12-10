@@ -1002,9 +1002,8 @@
 			"aliases": [],
 			"contextLimit": 131072,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.03,
-			"outputCost": 0.187,
-			"cacheReadCost": 0.03
+			"inputCost": 0.09,
+			"outputCost": 0.36
 		},
 		{
 			"provider": "openrouter",
@@ -1014,7 +1013,7 @@
 			"contextLimit": 1048576,
 			"maxOutputTokens": 1048576,
 			"inputCost": 0.192,
-			"outputCost": 16,
+			"outputCost": 15.9,
 			"cacheReadCost": 0.182
 		},
 		{
@@ -1046,9 +1045,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.15,
-			"outputCost": 0.5,
-			"cacheReadCost": 0.03
+			"inputCost": 0.105,
+			"outputCost": 0.34,
+			"cacheReadCost": 0.02
 		},
 		{
 			"provider": "openrouter",
@@ -1271,10 +1270,10 @@
 			"displayName": "DeepSeek V4.1 Flash",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 384000,
-			"inputCost": 0.051,
+			"maxOutputTokens": 393216,
+			"inputCost": 0.12,
 			"outputCost": 0.48,
-			"cacheReadCost": 0.018
+			"cacheReadCost": 0.0024
 		},
 		{
 			"provider": "openrouter",
@@ -1282,10 +1281,10 @@
 			"displayName": "DeepSeek V4 Flash",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 384000,
-			"inputCost": 0.12,
-			"outputCost": 0.17,
-			"cacheReadCost": 0.024
+			"maxOutputTokens": 393216,
+			"inputCost": 0.09,
+			"outputCost": 0.18,
+			"cacheReadCost": 0.018
 		},
 		{
 			"provider": "openrouter",
@@ -1294,9 +1293,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 393216,
-			"inputCost": 0.7336,
-			"outputCost": 1.5181,
-			"cacheReadCost": 0.21
+			"inputCost": 0.43278,
+			"outputCost": 1.5356,
+			"cacheReadCost": 0.23
 		},
 		{
 			"provider": "openrouter",
@@ -1316,9 +1315,10 @@
 			"aliases": [],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.15,
-			"outputCost": 0.47,
-			"cacheReadCost": 0.016
+			"inputCost": 0.113,
+			"outputCost": 0.382,
+			"cacheReadCost": 0.014,
+			"cacheWriteCost": 0.177
 		},
 		{
 			"provider": "openrouter",
@@ -1359,10 +1359,10 @@
 			"displayName": "MiniMax-M3",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 262144,
-			"inputCost": 0.23,
-			"outputCost": 0.96,
-			"cacheReadCost": 0.05
+			"maxOutputTokens": 512000,
+			"inputCost": 0.3,
+			"outputCost": 1.2,
+			"cacheReadCost": 0.06
 		}
 	],
 	"vercel": [
@@ -1844,7 +1844,7 @@
 			"displayName": "MiniMax M3",
 			"aliases": [],
 			"contextLimit": 1000000,
-			"maxOutputTokens": 512000,
+			"maxOutputTokens": 524288,
 			"inputCost": 0.3,
 			"outputCost": 1.2,
 			"cacheReadCost": 0.06
