@@ -396,6 +396,29 @@ WHERE user_configs.user_id = @user_id
 	AND user_configs.key = 'preference_agent_chat_send_shortcut'
 RETURNING value AS agent_chat_send_shortcut;
 
+-- name: GetUserChatOverviewSectionOrder :one
+SELECT
+	value AS chat_overview_section_order
+FROM
+	user_configs
+WHERE
+	user_id = @user_id
+	AND key = 'preference_chat_overview_section_order';
+
+-- name: UpdateUserChatOverviewSectionOrder :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	(@user_id, 'preference_chat_overview_section_order', @chat_overview_section_order::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = @chat_overview_section_order
+WHERE user_configs.user_id = @user_id
+	AND user_configs.key = 'preference_chat_overview_section_order'
+RETURNING value AS chat_overview_section_order;
+
 -- name: GetUserCollapseAssistantSteps :one
 SELECT
 	value::boolean as collapse_assistant_steps

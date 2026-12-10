@@ -4,6 +4,7 @@ import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { mockApiError } from "#/testHelpers/entities";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
+import type { OverviewWorkspace } from "./ChatOverviewCardSummary";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
@@ -34,9 +35,16 @@ const mockRepo = (
 
 const mockDetachedRepo = mockRepo("provisioner", "", 1, 1);
 
+const mockOverviewWorkspace = {
+	name: "fix-pr-32175",
+	href: "/@admin/fix-pr-32175",
+	status: { kind: "running", label: "Running" },
+} satisfies OverviewWorkspace;
+
 const mockChatOverview: ChatOverview = {
 	cost: { total_cost_micros: 23_960_000, unpriced_request_count: 0 },
 	isSubagent: false,
+	workspace: mockOverviewWorkspace,
 	repos: [mockRepo("coder", "ci/queue-only-jobs", 82, 33)],
 	pullRequests: [
 		{
@@ -64,6 +72,7 @@ const mockChatOverview: ChatOverview = {
 const mockEmptyChatOverview: ChatOverview = {
 	cost: undefined,
 	isSubagent: false,
+	workspace: undefined,
 	repos: [],
 	pullRequests: [],
 	subagents: [],
@@ -127,6 +136,62 @@ export const CostUnavailable: Story = {
 	},
 };
 
+/** Without a cost, the workspace takes the top area's full width. */
+export const WorkspaceOnly: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			cost: undefined,
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "a-workspace-name-too-long-for-one-line",
+			},
+		},
+	},
+};
+
+/** Without a workspace, the cost takes the top area's full width. */
+export const CostOnly: Story = {
+	args: { overview: { ...mockChatOverview, workspace: undefined } },
+};
+
+const mockWorkspaceStatuses: OverviewWorkspace[] = [
+	{
+		...mockOverviewWorkspace,
+		status: { kind: "issue", label: "Startup failed" },
+	},
+	{
+		...mockOverviewWorkspace,
+		status: { kind: "stopping_soon", label: "Stops in 58m" },
+	},
+	{
+		...mockOverviewWorkspace,
+		status: { kind: "in_progress", label: "Starting" },
+	},
+	mockOverviewWorkspace,
+	{ ...mockOverviewWorkspace, status: { kind: "stopped", label: "Stopped" } },
+	"unavailable",
+];
+
+/** One card per workspace status group, then a workspace that failed to load. */
+export const WorkspaceStatuses: Story = {
+	render: (args) => (
+		<div className="flex flex-col gap-4">
+			{mockWorkspaceStatuses.map((workspace) => (
+				<ChatOverviewCardView
+					key={workspace === "unavailable" ? workspace : workspace.status.kind}
+					{...args}
+					overview={{
+						...mockEmptyChatOverview,
+						cost: args.overview.cost,
+						workspace,
+					}}
+				/>
+			))}
+		</div>
+	),
+};
+
 export const EarlierAttachmentsError: Story = {
 	args: {
 		earlierAttachmentsRequest: {
@@ -159,10 +224,8 @@ export const TruncatedRowTooltip: Story = {
 
 export const TruncatedRowKeyboardFocus: Story = {
 	args: { overview: mockLongChatOverview },
-	play: async () => {
-		// The Cost row comes first, then the row with the truncated branch.
-		await userEvent.tab();
-		await userEvent.tab();
+	play: async ({ canvasElement }) => {
+		within(canvasElement).getByRole("button", { name: /^api/ }).focus();
 	},
 };
 
@@ -178,7 +241,7 @@ export const ManyRowsExpanded: Story = {
 		});
 		await userEvent.click(
 			within(repositories).getByRole("button", {
-				name: "Show all 5 repositories",
+				name: "Show 2 more repositories",
 			}),
 		);
 	},
