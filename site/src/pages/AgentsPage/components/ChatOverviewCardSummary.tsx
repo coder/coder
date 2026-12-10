@@ -29,7 +29,6 @@ type ChatOverviewCardSummaryProps = {
 	/** The cost covers the parent chat and its other subagents too. */
 	isSubagent: boolean;
 	workspace: OverviewWorkspace | undefined;
-	onOpenCost: () => void;
 };
 
 /**
@@ -38,19 +37,16 @@ type ChatOverviewCardSummaryProps = {
  */
 export const ChatOverviewCardSummary: React.FC<
 	ChatOverviewCardSummaryProps
-> = ({ cost, isSubagent, workspace, onOpenCost }) => {
+> = ({ cost, isSubagent, workspace }) => {
 	if (!cost && !workspace) {
 		return null;
 	}
 	return (
 		<div className="flex divide-x divide-solid divide-border-secondary">
 			{cost && (
-				<button
-					type="button"
-					onClick={onOpenCost}
+				<div
 					className={cn(
-						"flex min-w-0 flex-col items-start px-3 py-2 text-left text-content-primary",
-						"cursor-pointer hover:bg-surface-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+						"flex min-w-0 flex-col items-start px-3 py-2 text-content-primary",
 						workspace ? "shrink-0 basis-2/5" : "flex-1",
 					)}
 				>
@@ -69,7 +65,7 @@ export const ChatOverviewCardSummary: React.FC<
 							{note}
 						</span>
 					))}
-				</button>
+				</div>
 			)}
 			{workspace && <WorkspaceCell workspace={workspace} />}
 		</div>

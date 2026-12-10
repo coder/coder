@@ -83,7 +83,7 @@ export type ChatOverview = {
 	workspace?: OverviewWorkspace;
 	repos: OverviewRepo[];
 	pullRequests: Array<{ number: string; status: ChatDiffStatus }>;
-	/** Child chats, with their live status. The card lists the non-idle ones. */
+	/** Child chats, with their live status. */
 	subagents: OverviewSubagent[];
 	/** Files in the chat's messages, newest first. */
 	attachments: MessageAttachment[];
@@ -241,7 +241,6 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				cost={overview.cost}
 				isSubagent={overview.isSubagent}
 				workspace={overview.workspace}
-				onOpenCost={() => onOpenTarget({ tabId: "summary" })}
 			/>
 
 			<DragDropProvider
@@ -281,25 +280,24 @@ type SubagentsSectionProps = Omit<
 > & { subagents: readonly OverviewSubagent[] };
 
 /**
- * Up to five non-idle subagents, with the ones that need the user first so
- * the cap hides them last. The heading counts every subagent, so a chat
- * whose subagents are all idle still shows the count.
+ * Up to five subagents: the ones that need the user first, then the others
+ * that are not idle, then the idle ones, so the cap hides idle ones first.
+ * The heading counts every subagent.
  */
 const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	subagents,
 	...sectionProps
 }) => {
-	const nonIdle = subagents
-		.filter(({ status }) => !isIdle(status))
-		.toSorted(
-			(a, b) => Number(needsUser(b.status)) - Number(needsUser(a.status)),
-		);
+	const nonIdleCount = subagents.filter(({ status }) => !isIdle(status)).length;
+	const mostUrgentFirst = subagents.toSorted(
+		(a, b) => getSubagentRank(a.status) - getSubagentRank(b.status),
+	);
 	return (
 		<ChatOverviewCardSection
 			{...sectionProps}
-			detail={`${nonIdle.length} of ${subagents.length} not idle`}
+			detail={`${nonIdleCount} of ${subagents.length} not idle`}
 		>
-			{nonIdle.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
+			{mostUrgentFirst.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
 				return (
 					<OverviewRow
@@ -320,6 +318,13 @@ const isIdle = (status: ChatStatus): boolean => status === "waiting";
 
 const needsUser = (status: ChatStatus): boolean =>
 	status === "error" || status === "requires_action";
+
+const getSubagentRank = (status: ChatStatus): number => {
+	if (needsUser(status)) {
+		return 0;
+	}
+	return isIdle(status) ? 2 : 1;
+};
 
 const hasChanges = ({ additions, deletions }: DiffStats) =>
 	additions > 0 || deletions > 0;

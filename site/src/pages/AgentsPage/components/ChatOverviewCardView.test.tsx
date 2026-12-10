@@ -159,7 +159,6 @@ describe("ChatOverviewCardView live section order", () => {
 
 describe("ChatOverviewCardView", () => {
 	it.each<{ name: RegExp; tab: OverviewTarget["tabId"] }>([
-		{ name: /Cost/, tab: "summary" },
 		{ name: /^coder/, tab: "git" },
 		{ name: /#123 Queue jobs/, tab: "git" },
 		{ name: /plan\.html/, tab: "summary" },
@@ -231,7 +230,7 @@ describe("ChatOverviewCardView", () => {
 		expect(onOpenTarget).not.toHaveBeenCalled();
 	});
 
-	it("lists at most 5 non-idle subagents, the ones that need the user first", () => {
+	it("lists at most 5 subagents, the ones that need the user first", () => {
 		renderCard(
 			withSubagentStatuses([
 				"running",
@@ -254,12 +253,18 @@ describe("ChatOverviewCardView", () => {
 		);
 	});
 
-	it("counts idle subagents instead of showing the empty state", () => {
-		renderCard(withSubagentStatuses(["waiting", "waiting", "waiting"]));
+	it("lists idle subagents after the ones that are not idle", () => {
+		renderCard(withSubagentStatuses(["waiting", "running", "waiting"]));
 
-		expect(
-			screen.getByRole("region", { name: "Subagents · 0 of 3 not idle" }),
-		).toHaveAccessibleName();
+		const section = screen.getByRole("region", {
+			name: "Subagents · 1 of 3 not idle",
+		});
+		const links = within(section).getAllByRole("link");
+		expect(links.map((link) => link.textContent)).toEqual([
+			"Subagent 1",
+			"Subagent 0",
+			"Subagent 2",
+		]);
 	});
 
 	it("shows a truncated row's full label in a tooltip on hover", async () => {
