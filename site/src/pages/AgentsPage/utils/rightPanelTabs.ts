@@ -166,9 +166,8 @@ export function validateUserRightPanelTabs(
 			return false;
 		}
 
-		const hasAgents = getWorkspaceAgents(workspace).length > 0;
-
 		if (tab.kind === "preview") {
+			const hasAgents = getWorkspaceAgents(workspace).length > 0;
 			return (
 				openPreviewEnabled &&
 				tab.workspaceId === workspace.id &&
@@ -185,10 +184,6 @@ export function validateUserRightPanelTabs(
 				app.slug !== AGENT_BROWSER_APP_SLUG &&
 				isWorkspaceAppEmbeddable(app)
 			);
-		}
-
-		if (!hasAgents) {
-			return wildcardHostname.trim() !== "";
 		}
 
 		// Mirror the add-menu gate so a persisted port tab disappears when

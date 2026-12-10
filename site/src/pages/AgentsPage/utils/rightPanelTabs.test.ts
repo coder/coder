@@ -189,7 +189,7 @@ describe("right-panel tab validation", () => {
 		expect(validated).toEqual([]);
 	});
 
-	it("keeps preview and port tabs when the latest build has no agents yet", () => {
+	it("keeps preview tabs when the latest build has no agents yet", () => {
 		const stoppedWorkspace: Workspace = {
 			...MockWorkspace,
 			latest_build: {
@@ -206,9 +206,7 @@ describe("right-panel tab validation", () => {
 			openPreviewEnabled: true,
 		});
 
-		expect(validated).toEqual(
-			tabs.filter((tab) => tab.kind === "port" || tab.kind === "preview"),
-		);
+		expect(validated).toEqual(tabs.filter((tab) => tab.kind === "preview"));
 	});
 
 	it("drops agent-browser app tabs in favor of the built-in Browser tab", () => {

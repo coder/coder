@@ -59,11 +59,11 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 			return <AppPanel workspace={workspace} app={app} />;
 		}
 		case "port": {
-			if (!workspace) {
+			const agent = workspace && findWorkspaceAgent(workspace, tab.agentId);
+
+			if (!workspace || !agent) {
 				return null;
 			}
-
-			const agent = findWorkspaceAgent(workspace, tab.agentId);
 
 			return (
 				<PortPreviewPanel

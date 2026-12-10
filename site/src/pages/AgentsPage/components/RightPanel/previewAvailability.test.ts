@@ -87,7 +87,7 @@ describe("getPreviewUnavailableMessage", () => {
 				agentStatus: "disconnected",
 				subject: "Port preview",
 			}),
-		).toBe("Port preview will be available once the workspace is started.");
+		).toBe("Port preview is unavailable while the workspace is stopped.");
 		expect(
 			getPreviewUnavailableMessage({
 				workspaceStatus: "running",

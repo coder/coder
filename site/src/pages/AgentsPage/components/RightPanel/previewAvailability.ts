@@ -18,9 +18,9 @@ export function getPreviewUnavailableMessage({
 }): string | undefined {
 	switch (workspaceStatus) {
 		case "stopped":
-			return `${subject} will be available once the workspace is started.`;
+			return `${subject} is unavailable while the workspace is stopped.`;
 		case "starting":
-			return `${subject} will be available once the workspace finishes starting.`;
+			return `${subject} is unavailable while the workspace is starting.`;
 		case "pending":
 			return `${subject} is unavailable while the workspace build is queued.`;
 		case "stopping":

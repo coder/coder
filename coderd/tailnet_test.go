@@ -393,6 +393,9 @@ func TestServerTailnet_ReverseProxy_PreviewTCPDialFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("PortPreview", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
 		rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
 			AppSlugOrPort: fmt.Sprintf("preview--%d", port),
 		}, "")
@@ -412,6 +415,9 @@ func TestServerTailnet_ReverseProxy_PreviewTCPDialFailure(t *testing.T) {
 	})
 
 	t.Run("FilePreview", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
 		rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
 			AppSlugOrPort: "preview--0123abcd",
 		}, "")
