@@ -468,14 +468,23 @@ func isPromptCompactionBoundary(msg database.ChatMessage) bool {
 	return msg.Compressed && !msg.Deleted && msg.Visibility == database.ChatMessageVisibilityModel
 }
 
+// fusedAttempt holds an attempt already recorded atomically inside the
+// previous step's CommitStep transaction. The next step consumes it instead of
+// running a second ChatMachine.Update to increment generation_attempt.
+type fusedAttempt struct {
+	historyVersion int64
+	attempt        int64
+}
+
 // turnLoop holds the owned state of one StartGeneration invocation across all
 // steps of a turn.
 type turnLoop struct {
-	machine   *chatstate.ChatMachine
-	input     chatWorkerTaskStartInput
-	chat      database.Chat
-	history   turnHistory
-	resources *turnResources
+	machine         *chatstate.ChatMachine
+	input           chatWorkerTaskStartInput
+	chat            database.Chat
+	history         turnHistory
+	resources       *turnResources
+	prefusedAttempt *fusedAttempt
 }
 
 // advance updates the owned loop state after a committed in-turn mutation
@@ -488,6 +497,18 @@ func (l *turnLoop) advance(committed database.Chat, inserted []database.ChatMess
 	l.input.GenerationAttempt = committed.GenerationAttempt
 	l.history.appendMessages(inserted)
 	l.input.recordCommittedChat(committed)
+	l.prefusedAttempt = nil
+}
+
+// takePrefusedAttempt consumes and returns a matching prefused attempt number
+// if one was recorded for the loop's current history version, or 0 otherwise.
+func (l *turnLoop) takePrefusedAttempt() int64 {
+	pf := l.prefusedAttempt
+	l.prefusedAttempt = nil
+	if pf == nil || pf.historyVersion != l.chat.HistoryVersion || pf.attempt != l.chat.GenerationAttempt || pf.attempt <= 0 {
+		return 0
+	}
+	return pf.attempt
 }
 
 type sessionStartResult struct {
@@ -716,6 +737,9 @@ func (s *taskStarter) runGenerationStep(
 		loop.advance(synced.Chat, synced.Inserted)
 		return true, nil
 	}
+	// Consume any prefused attempt once at step entry so its lifetime is
+	// scoped to this single step (errors, retries, or finish paths never leak it).
+	prefusedAttempt := loop.takePrefusedAttempt()
 	if !loop.input.StopNudges.isPending(stopNudgeKey(loop.history.userMsgs)) {
 		finish, err := decideEarlyFinishTurn(
 			loop.chat,
@@ -803,11 +827,11 @@ func (s *taskStarter) runGenerationStep(
 		cleanup()
 		return s.finishGenerationTurn(ctx, loop, generationAttemptNotRequired)
 	case generationActionGenerateAssistant:
-		actionAgain, actionErr = s.generateAssistant(ctx, loop, prepared)
+		actionAgain, actionErr = s.generateAssistant(ctx, loop, prepared, prefusedAttempt)
 	case generationActionExecuteLocalTools:
-		actionAgain, actionErr = s.executeLocalTools(ctx, loop, prepared, decision)
+		actionAgain, actionErr = s.executeLocalTools(ctx, loop, prepared, decision, prefusedAttempt)
 	case generationActionCompact:
-		actionAgain, actionErr = s.generateCompaction(ctx, loop, prepared, compactionSourceForDecision(decision))
+		actionAgain, actionErr = s.generateCompaction(ctx, loop, prepared, compactionSourceForDecision(decision), prefusedAttempt)
 	default:
 		cleanup()
 		return false, s.finishGenerationError(ctx, loop, xerrors.Errorf("unknown generation action %q", decision.kind), generationAttemptNotRequired)
@@ -1039,8 +1063,9 @@ func (s *taskStarter) generateAssistant(
 	ctx context.Context,
 	loop *turnLoop,
 	prepared turnEnvironment,
+	prefusedAttempt int64,
 ) (bool, error) {
-	attempt, delivered, err := s.beginAssistantGenerationAttempt(ctx, loop)
+	attempt, delivered, err := s.beginAssistantGenerationAttempt(ctx, loop, prefusedAttempt)
 	if err != nil {
 		return false, xerrors.Errorf("begin assistant generation attempt: %w", err)
 	}
@@ -1095,7 +1120,11 @@ func (s *taskStarter) generateAssistant(
 	if err != nil {
 		return false, s.finishGenerationError(ctx, loop, err, requireGenerationAttempt(attempt.number))
 	}
-	return s.commitGenerationStep(ctx, loop, attempt.number, generationActionGenerateAssistant, messages, generationCommitHooks{})
+	pending := chathooks.PendingToolCalls(outcome.Step.Content)
+	unresolved := withoutResolvedToolCalls(outcome.Step.Content, pending)
+	return s.commitGenerationStep(ctx, loop, attempt.number, generationActionGenerateAssistant, messages, generationCommitHooks{
+		FuseNextAttempt: len(unresolved) > 0,
+	})
 }
 
 // recordThinkingStages pairs reasoning start and completion timestamps
@@ -1226,6 +1255,7 @@ func (s *taskStarter) executeLocalTools(
 	loop *turnLoop,
 	prepared turnEnvironment,
 	decision generationDecision,
+	prefusedAttempt int64,
 ) (bool, error) {
 	exclusiveRejected := exclusiveBatchRejected(decision.localToolCalls, prepared.ExclusiveToolNames)
 	allowed := decision.localToolCalls
@@ -1245,7 +1275,7 @@ func (s *taskStarter) executeLocalTools(
 			}
 		}
 	}
-	attempt, err := s.beginGenerationAttempt(ctx, loop)
+	attempt, err := s.acquireGenerationAttempt(ctx, loop, prefusedAttempt)
 	if err != nil {
 		return false, xerrors.Errorf("beginGenerationAttempt: %w", err)
 	}
@@ -1345,6 +1375,7 @@ func (s *taskStarter) executeLocalTools(
 	}
 	return s.commitGenerationStep(ctx, loop, attempt.number, generationActionExecuteLocalTools, messages, generationCommitHooks{
 		PostCommitError: postCommitErr,
+		FuseNextAttempt: true,
 	})
 }
 
@@ -1363,8 +1394,9 @@ func (s *taskStarter) generateCompaction(
 	loop *turnLoop,
 	prepared turnEnvironment,
 	source chatloop.CompactionSource,
+	prefusedAttempt int64,
 ) (bool, error) {
-	attempt, err := s.beginGenerationAttempt(ctx, loop)
+	attempt, err := s.acquireGenerationAttempt(ctx, loop, prefusedAttempt)
 	if err != nil {
 		return false, xerrors.Errorf("beginGenerationAttempt: %w", err)
 	}
@@ -1487,6 +1519,7 @@ func (s *taskStarter) generateCompaction(
 	}
 	again, err := s.commitGenerationStep(ctx, loop, attempt.number, generationActionCompact, commitMessages, generationCommitHooks{
 		PostCommitError: postCommitErr,
+		FuseNextAttempt: true,
 	})
 	s.server.metrics.RecordCompaction(metricProvider, metricModel, err == nil, err)
 	if err != nil {
@@ -1568,12 +1601,96 @@ func (s *taskStarter) beginGenerationAttempt(
 	return s.openGenerationAttempt(ctx, loop.input, committed, attempt)
 }
 
+// verifyPrefusedAttempt checks the current DB state without taking a row lock
+// or bumping snapshot_version. It enforces the same pre-side-effect fence as
+// beginGenerationAttempt (catching Stop, Edit, or Archive even if pubsub was
+// delayed) and refreshes loop.chat with any out-of-band PATCH metadata.
+func verifyPrefusedAttempt(
+	ctx context.Context,
+	loop *turnLoop,
+	prefusedAttempt int64,
+) (database.Chat, error) {
+	var chat database.Chat
+	err := loop.machine.ReadSnapshot(func(store database.Store) error {
+		loaded, loadErr := loadChatForGeneration(ctx, store, loop.input, requireGenerationAttempt(prefusedAttempt))
+		if loadErr != nil {
+			return loadErr
+		}
+		chat = loaded
+		return nil
+	})
+	if err != nil {
+		return database.Chat{}, normalizeTaskInfrastructureError(err, "verify prefused generation attempt")
+	}
+	loop.chat = chat
+	loop.input.GenerationAttempt = chat.GenerationAttempt
+	return chat, nil
+}
+
+// verifyPrefusedAssistantAttempt runs the same lock-free pre-side-effect fence
+// check as verifyPrefusedAttempt and also inspects the queue head so assistant
+// generation can fall back to DeliverSteerMessages whenever a steer message is
+// queued.
+func verifyPrefusedAssistantAttempt(
+	ctx context.Context,
+	loop *turnLoop,
+	prefusedAttempt int64,
+) (chat database.Chat, hasSteer bool, err error) {
+	err = loop.machine.ReadSnapshot(func(store database.Store) error {
+		loaded, loadErr := loadChatForGeneration(ctx, store, loop.input, requireGenerationAttempt(prefusedAttempt))
+		if loadErr != nil {
+			return loadErr
+		}
+		queue, queueErr := chatstate.LoadQueueState(ctx, store, loop.input.ChatID)
+		if queueErr != nil {
+			return xerrors.Errorf("load queue state: %w", queueErr)
+		}
+		chat = loaded
+		hasSteer = queue.HasRows && queue.HeadSteer
+		return nil
+	})
+	if err != nil {
+		return database.Chat{}, false, normalizeTaskInfrastructureError(err, "verify prefused assistant attempt")
+	}
+	loop.chat = chat
+	loop.input.GenerationAttempt = chat.GenerationAttempt
+	return chat, hasSteer, nil
+}
+
+func (s *taskStarter) acquireGenerationAttempt(
+	ctx context.Context,
+	loop *turnLoop,
+	prefusedAttempt int64,
+) (generationAttempt, error) {
+	if prefusedAttempt > 0 {
+		committed, err := verifyPrefusedAttempt(ctx, loop, prefusedAttempt)
+		if err != nil {
+			return generationAttempt{}, err
+		}
+		return s.openGenerationAttempt(ctx, loop.input, committed, prefusedAttempt)
+	}
+	return s.beginGenerationAttempt(ctx, loop)
+}
+
 // If delivered is true, steer messages were appended to loop and the caller
 // must continue the turn loop without generating from the stale prompt.
 func (s *taskStarter) beginAssistantGenerationAttempt(
 	ctx context.Context,
 	loop *turnLoop,
+	prefusedAttempt int64,
 ) (attempt generationAttempt, delivered bool, err error) {
+	if prefusedAttempt > 0 {
+		committed, hasSteer, verifyErr := verifyPrefusedAssistantAttempt(ctx, loop, prefusedAttempt)
+		if verifyErr != nil {
+			return generationAttempt{}, false, verifyErr
+		}
+		if !hasSteer {
+			attempt, err = s.openGenerationAttempt(ctx, loop.input, committed, prefusedAttempt)
+			return attempt, false, err
+		}
+		// A steer message is queued: fall through to the locked Update path so
+		// DeliverSteerMessages promotes it before calling the model.
+	}
 	var (
 		number           int64
 		promotedQueuedAt time.Time
@@ -1653,6 +1770,12 @@ func (s *taskStarter) openGenerationAttempt(
 
 type generationCommitHooks struct {
 	PostCommitError error
+	// FuseNextAttempt fuses RecordGenerationAttempt into the same
+	// ChatMachine.Update as CommitStep when the next step is expected to run an
+	// attempt (execute_local_tools, generate_assistant, or compact). An unused
+	// prefused attempt is harmless: FinishTurn ignores it and the DB trigger
+	// resets generation_attempt on any subsequent history change.
+	FuseNextAttempt bool
 }
 
 func (s *taskStarter) commitGenerationStep(
@@ -1691,6 +1814,7 @@ func (s *taskStarter) commitGenerationStep(
 		attribute.Int64(chatloop.AttrGenerationAttempt, attempt),
 	)
 	var inserted []database.ChatMessage
+	var nextAttempt int64
 	committed, err := loop.machine.Update(commitCtx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
 		if _, err := verifyLockedGenerationFence(snapshot, loop.input, requireGenerationAttempt(attempt)); err != nil {
 			return xerrors.Errorf("verify generation fence: %w", err)
@@ -1712,6 +1836,13 @@ func (s *taskStarter) commitGenerationStep(
 				return xerrors.Errorf("tx.FinishError: %w", err)
 			}
 			return nil
+		}
+		if commitHooks.FuseNextAttempt {
+			attemptRes, err := tx.RecordGenerationAttempt(chatstate.RecordGenerationAttemptInput{})
+			if err != nil {
+				return xerrors.Errorf("tx.RecordGenerationAttempt: %w", err)
+			}
+			nextAttempt = attemptRes.GenerationAttempt
 		}
 		loop.input.claimHistoryVersion(snapshot.Chat.SnapshotVersion)
 		return nil
@@ -1736,6 +1867,12 @@ func (s *taskStarter) commitGenerationStep(
 		})
 	}
 	loop.advance(committed, inserted)
+	if nextAttempt > 0 {
+		loop.prefusedAttempt = &fusedAttempt{
+			historyVersion: committed.HistoryVersion,
+			attempt:        nextAttempt,
+		}
+	}
 	if err := s.afterGenerationOutcome(ctx, generationOutcome{
 		Chat: committed,
 		Kind: runnerActionKind(kind),
