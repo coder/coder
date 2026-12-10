@@ -44,6 +44,8 @@ func TestInboxNotification_Watch(t *testing.T) {
 	}
 
 	t.Run("Failure Modes", func(t *testing.T) {
+		owner := coderdtest.New(t, nil)
+		firstUser := coderdtest.CreateFirstUser(t, owner)
 		tests := []struct {
 			name               string
 			expectedError      string
@@ -61,9 +63,7 @@ func TestInboxNotification_Watch(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				client, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-				firstUser := coderdtest.CreateFirstUser(t, client)
-				client, _ = coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+				client, _ := coderdtest.CreateAnotherUser(t, owner, firstUser.OrganizationID)
 
 				ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 				defer cancel()
@@ -111,19 +111,20 @@ func TestInboxNotification_Watch(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, resp.StatusCode)
 	})
 
+	db, ps := dbtestutil.NewDB(t)
+
+	firstClient, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		Pubsub:   ps,
+		Database: db,
+	})
+	firstUser := coderdtest.CreateFirstUser(t, firstClient)
+
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
 		logger := testutil.Logger(t)
 
-		db, ps := dbtestutil.NewDB(t)
-
-		firstClient, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{
-			Pubsub:   ps,
-			Database: db,
-		})
-		firstUser := coderdtest.CreateFirstUser(t, firstClient)
 		member, memberClient := coderdtest.CreateAnotherUser(t, firstClient, firstUser.OrganizationID, rbac.RoleTemplateAdmin())
 
 		token, err := member.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
@@ -178,13 +179,6 @@ func TestInboxNotification_Watch(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		logger := testutil.Logger(t)
 
-		db, ps := dbtestutil.NewDB(t)
-
-		firstClient, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{
-			Pubsub:   ps,
-			Database: db,
-		})
-		firstUser := coderdtest.CreateFirstUser(t, firstClient)
 		member, memberClient := coderdtest.CreateAnotherUser(t, firstClient, firstUser.OrganizationID, rbac.RoleTemplateAdmin())
 
 		u, err := member.URL.Parse("/api/v2/notifications/inbox/watch?format=plaintext")
@@ -234,13 +228,6 @@ func TestInboxNotification_Watch(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		logger := testutil.Logger(t)
 
-		db, ps := dbtestutil.NewDB(t)
-
-		firstClient, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{
-			Pubsub:   ps,
-			Database: db,
-		})
-		firstUser := coderdtest.CreateFirstUser(t, firstClient)
 		member, memberClient := coderdtest.CreateAnotherUser(t, firstClient, firstUser.OrganizationID, rbac.RoleTemplateAdmin())
 
 		u, err := member.URL.Parse(fmt.Sprintf("/api/v2/notifications/inbox/watch?templates=%v", notifications.TemplateWorkspaceOutOfMemory))
@@ -316,13 +303,6 @@ func TestInboxNotification_Watch(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		logger := testutil.Logger(t)
 
-		db, ps := dbtestutil.NewDB(t)
-
-		firstClient, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{
-			Pubsub:   ps,
-			Database: db,
-		})
-		firstUser := coderdtest.CreateFirstUser(t, firstClient)
 		member, memberClient := coderdtest.CreateAnotherUser(t, firstClient, firstUser.OrganizationID, rbac.RoleTemplateAdmin())
 
 		correctTarget := uuid.New()
@@ -409,6 +389,9 @@ func TestInboxNotifications_List(t *testing.T) {
 		t.Skip("our runners are randomly taking too long to insert entries")
 	}
 
+	ownerClient, _, api := coderdtest.NewWithAPI(t, nil)
+	firstUser := coderdtest.CreateFirstUser(t, ownerClient)
+
 	t.Run("Failure Modes", func(t *testing.T) {
 		tests := []struct {
 			name               string
@@ -428,9 +411,7 @@ func TestInboxNotifications_List(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-				firstUser := coderdtest.CreateFirstUser(t, client)
-				client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+				client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 				ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 				defer cancel()
@@ -470,9 +451,7 @@ func TestInboxNotifications_List(t *testing.T) {
 	t.Run("OK empty", func(t *testing.T) {
 		t.Parallel()
 
-		client, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, _ = coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, _ := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -488,9 +467,7 @@ func TestInboxNotifications_List(t *testing.T) {
 	t.Run("OK with pagination", func(t *testing.T) {
 		t.Parallel()
 
-		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -536,9 +513,7 @@ func TestInboxNotifications_List(t *testing.T) {
 	t.Run("OK check icons", func(t *testing.T) {
 		t.Parallel()
 
-		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -598,9 +573,7 @@ func TestInboxNotifications_List(t *testing.T) {
 	t.Run("OK with template filter", func(t *testing.T) {
 		t.Parallel()
 
-		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -644,9 +617,7 @@ func TestInboxNotifications_List(t *testing.T) {
 	t.Run("OK with target filter", func(t *testing.T) {
 		t.Parallel()
 
-		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -692,9 +663,7 @@ func TestInboxNotifications_List(t *testing.T) {
 	t.Run("OK with multiple filters", func(t *testing.T) {
 		t.Parallel()
 
-		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -756,11 +725,12 @@ func TestInboxNotifications_ReadStatus(t *testing.T) {
 		t.Skip("our runners are randomly taking too long to insert entries")
 	}
 
+	ownerClient, _, api := coderdtest.NewWithAPI(t, nil)
+	firstUser := coderdtest.CreateFirstUser(t, ownerClient)
+
 	t.Run("ok", func(t *testing.T) {
 		t.Parallel()
-		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -808,9 +778,7 @@ func TestInboxNotifications_ReadStatus(t *testing.T) {
 
 	t.Run("NOK - wrong id", func(t *testing.T) {
 		t.Parallel()
-		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -848,9 +816,7 @@ func TestInboxNotifications_ReadStatus(t *testing.T) {
 	})
 	t.Run("NOK - unknown id", func(t *testing.T) {
 		t.Parallel()
-		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, client)
-		client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -891,8 +857,6 @@ func TestInboxNotifications_ReadStatus(t *testing.T) {
 
 	t.Run("NOK - other user's notification", func(t *testing.T) {
 		t.Parallel()
-		ownerClient, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-		firstUser := coderdtest.CreateFirstUser(t, ownerClient)
 		memberClient, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -1047,13 +1011,14 @@ func TestInboxNotifications_Scopes(t *testing.T) {
 		{name: "NOK - mark all - missing update", scopes: []codersdk.APIKeyScope{read}, call: markAllRead, missing: update},
 	}
 
+	ownerClient, _, api := coderdtest.NewWithAPI(t, nil)
+	firstUser := coderdtest.CreateFirstUser(t, ownerClient)
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			client, _, api := coderdtest.NewWithAPI(t, nil)
-			firstUser := coderdtest.CreateFirstUser(t, client)
-			client, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+			client, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
 			ctx := testutil.Context(t, testutil.WaitLong)
 
 			notif := dbgen.NotificationInbox(t, api.Database, database.InsertInboxNotificationParams{
