@@ -5548,22 +5548,21 @@ func connectionOnlyIDs[T database.ConnectionLog | database.GetConnectionLogsOffs
 func TestBatchUpsertConnectionLogs(t *testing.T) {
 	t.Parallel()
 
-	createWorkspace := func(t *testing.T, db database.Store) database.WorkspaceTable {
-		t.Helper()
-		u := dbgen.User(t, db, database.User{})
-		o := dbgen.Organization(t, db, database.Organization{})
-		tpl := dbgen.Template(t, db, database.Template{
-			OrganizationID: o.ID,
-			CreatedBy:      u.ID,
-		})
-		return dbgen.Workspace(t, db, database.WorkspaceTable{
-			ID:               uuid.New(),
-			OwnerID:          u.ID,
-			OrganizationID:   o.ID,
-			AutomaticUpdates: database.AutomaticUpdatesNever,
-			TemplateID:       tpl.ID,
-		})
-	}
+	store := dbtestutil.NewStore(t)
+
+	u := dbgen.User(t, store, database.User{})
+	o := dbgen.Organization(t, store, database.Organization{})
+	tpl := dbgen.Template(t, store, database.Template{
+		OrganizationID: o.ID,
+		CreatedBy:      u.ID,
+	})
+	ws := dbgen.Workspace(t, store, database.WorkspaceTable{
+		ID:               uuid.New(),
+		OwnerID:          u.ID,
+		OrganizationID:   o.ID,
+		AutomaticUpdates: database.AutomaticUpdatesNever,
+		TemplateID:       tpl.ID,
+	})
 
 	// zeroTime is the sentinel value that the SQL treats as "no
 	// connect/disconnect time provided".
@@ -5579,9 +5578,9 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("SingleConnect", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
+
 		connID := uuid.New()
 		connectTime := dbtime.Now()
 
@@ -5621,9 +5620,9 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("ConnectThenDisconnect", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
+
 		connID := uuid.New()
 		connectTime := dbtime.Now()
 
@@ -5697,9 +5696,9 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("DuplicateConnectIsNoOp", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
+
 		connID := uuid.New()
 		connectTime := dbtime.Now()
 
@@ -5760,9 +5759,9 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("OrderIndependentConnectTime", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
+
 		connID := uuid.New()
 		disconnectTime := dbtime.Now()
 		connectTime := disconnectTime.Add(-5 * time.Second)
@@ -5830,9 +5829,9 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("DisconnectFieldsAreWriteOnce", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
+
 		connID := uuid.New()
 		disconnectTime := dbtime.Now()
 
@@ -5888,8 +5887,8 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 	// change how the connection was established or who opened it.
 	t.Run("ConnectionOriginIsWriteOnce", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
-		ws := createWorkspace(t, db)
+		db := dbtestutil.StartRolledBackTx(t, store)
+
 		connID := uuid.New()
 		report := func(seed database.UpsertConnectionLogParams) database.ConnectionLog {
 			seed.OrganizationID = ws.OrganizationID
@@ -5926,9 +5925,9 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 	})
 	t.Run("NullConnectionIDEvents", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
+
 		now := dbtime.Now()
 
 		// Insert two web events with NULL connection_id (uuid.Nil →
@@ -5969,9 +5968,8 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("InvalidClientSessionID", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
 
 		err := db.BatchUpsertConnectionLogs(ctx, database.BatchUpsertConnectionLogsParams{
 			ID:               []uuid.UUID{uuid.New()},
@@ -6052,8 +6050,8 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				db := dbtestutil.NewStore(t)
-				ws := createWorkspace(t, db)
+				db := dbtestutil.StartRolledBackTx(t, store)
+
 				connID := uuid.New()
 				// Base seed has non-null and > 0 values for every field.
 				seed := database.UpsertConnectionLogParams{
@@ -6093,9 +6091,9 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("NullConnectionIDEvents", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
+
 		now := dbtime.Now()
 
 		// Insert two web events with NULL connection_id (uuid.Nil →
@@ -6136,9 +6134,9 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("MultipleIndependentConnections", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := context.Background()
-		ws := createWorkspace(t, db)
+
 		now := dbtime.Now()
 
 		n := 5
@@ -6463,6 +6461,8 @@ func TestExpectOne(t *testing.T) {
 func TestGetProvisionerJobsByIDsWithQueuePosition(t *testing.T) {
 	t.Parallel()
 
+	store := dbtestutil.NewStore(t)
+
 	testCases := []struct {
 		name           string
 		jobTags        []database.StringMap
@@ -6713,7 +6713,7 @@ func TestGetProvisionerJobsByIDsWithQueuePosition(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			db := dbtestutil.NewStore(t)
+			db := dbtestutil.StartRolledBackTx(t, store)
 			now := dbtime.Now()
 			ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -8592,9 +8592,11 @@ func TestClaimPrebuiltWorkspaceEligibilityMatchesView(t *testing.T) {
 func TestGetPresetsBackoff(t *testing.T) {
 	t.Parallel()
 
+	store := dbtestutil.NewStore(t)
+
 	now := dbtime.Now()
-	orgID := uuid.New()
-	userID := uuid.New()
+	orgID := dbgen.Organization(t, store, database.Organization{}).ID
+	userID := dbgen.User(t, store, database.User{}).ID
 
 	findBackoffByTmplVersionID := func(backoffs []database.GetPresetsBackoffRow, tmplVersionID uuid.UUID) *database.GetPresetsBackoffRow {
 		for _, backoff := range backoffs {
@@ -8609,14 +8611,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Single Workspace Build", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl := createTemplate(t, db, orgID, userID)
 		tmplV1 := createTmplVersionAndPreset(t, db, tmpl, tmpl.ActiveVersionID, now, nil)
@@ -8637,14 +8633,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Multiple Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl := createTemplate(t, db, orgID, userID)
 		tmplV1 := createTmplVersionAndPreset(t, db, tmpl, tmpl.ActiveVersionID, now, nil)
@@ -8671,14 +8661,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Ignore Inactive Version", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl := createTemplate(t, db, orgID, userID)
 		tmplV1 := createTmplVersionAndPreset(t, db, tmpl, uuid.New(), now, nil)
@@ -8708,14 +8692,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Multiple Templates", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, nil)
@@ -8750,14 +8728,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Multiple Templates, Versions and Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, nil)
@@ -8818,14 +8790,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("No Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, nil)
@@ -8838,14 +8804,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("No Failed Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, nil)
@@ -8862,14 +8822,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Last job is successful - no backoff", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, &tmplVersionOpts{
@@ -8894,14 +8848,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Last 3 jobs are successful - no backoff", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, &tmplVersionOpts{
@@ -8932,14 +8880,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("1 job failed out of 3 - backoff", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, &tmplVersionOpts{
@@ -8973,14 +8915,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("3 job failed out of 5 - backoff", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 		lookbackPeriod := time.Hour
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
@@ -9023,14 +8959,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("check LastBuildAt timestamp", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 		lookbackPeriod := time.Hour
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
@@ -9079,14 +9009,8 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("failed job outside lookback period", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 		lookbackPeriod := time.Hour
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
@@ -9108,10 +9032,12 @@ func TestGetPresetsBackoff(t *testing.T) {
 func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Parallel()
 
+	store := dbtestutil.NewStore(t)
+
 	now := dbtime.Now()
 	hourBefore := now.Add(-time.Hour)
-	orgID := uuid.New()
-	userID := uuid.New()
+	orgID := dbgen.Organization(t, store, database.Organization{}).ID
+	userID := dbgen.User(t, store, database.User{}).ID
 
 	findPresetByTmplVersionID := func(hardLimitedPresets []database.GetPresetsAtFailureLimitRow, tmplVersionID uuid.UUID) *database.GetPresetsAtFailureLimitRow {
 		for _, preset := range hardLimitedPresets {
@@ -9202,14 +9128,8 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			db := dbtestutil.NewStore(t)
+			db := dbtestutil.StartRolledBackTx(t, store)
 			ctx := testutil.Context(t, testutil.WaitShort)
-			dbgen.Organization(t, db, database.Organization{
-				ID: orgID,
-			})
-			dbgen.User(t, db, database.User{
-				ID: userID,
-			})
 
 			tmpl := createTemplate(t, db, orgID, userID)
 			tmplV1 := createTmplVersionAndPreset(t, db, tmpl, tmpl.ActiveVersionID, now, nil)
@@ -9244,14 +9164,8 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("Ignore Inactive Version", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl := createTemplate(t, db, orgID, userID)
 		tmplV1 := createTmplVersionAndPreset(t, db, tmpl, uuid.New(), now, nil)
@@ -9280,14 +9194,8 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("Multiple Templates", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, nil)
@@ -9321,14 +9229,8 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("Multiple Templates, Versions and Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, nil)
@@ -9387,14 +9289,8 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("No Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, nil)
@@ -9407,14 +9303,8 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("No Failed Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db := dbtestutil.NewStore(t)
+		db := dbtestutil.StartRolledBackTx(t, store)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		dbgen.Organization(t, db, database.Organization{
-			ID: orgID,
-		})
-		dbgen.User(t, db, database.User{
-			ID: userID,
-		})
 
 		tmpl1 := createTemplate(t, db, orgID, userID)
 		tmpl1V1 := createTmplVersionAndPreset(t, db, tmpl1, tmpl1.ActiveVersionID, now, nil)

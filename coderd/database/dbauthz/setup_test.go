@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/brianvoe/gofakeit/v7"
@@ -64,12 +65,15 @@ type MethodTestSuite struct {
 	suite.Suite
 	// methodAccounting counts all methods called by a 'RunMethodTest'
 	methodAccounting map[string]int
+	store            func() database.Store
 }
 
 // SetupSuite sets up the suite by creating a map of all methods on querier
 // and setting their count to 0.
 func (s *MethodTestSuite) SetupSuite() {
-	ctrl := gomock.NewController(s.T())
+	t := s.T()
+	s.store = sync.OnceValue(func() database.Store { return dbtestutil.NewStore(t) })
+	ctrl := gomock.NewController(t)
 	mockStore := dbmock.NewMockStore(ctrl)
 	// We intentionally set no expectations apart from this.
 	mockStore.EXPECT().Wrappers().Return([]string{}).AnyTimes()
@@ -175,12 +179,13 @@ func (s *MethodTestSuite) Mocked(testCaseF func(dmb *dbmock.MockStore, faker *go
 	})
 }
 
-// Subtest starts up a real postgres database for each test case.
+// Subtest runs a method against PostgreSQL in its own rolled-back transaction.
 // Deprecated: Use 'Mocked' instead for much faster tests.
 func (s *MethodTestSuite) Subtest(testCaseF func(db database.Store, check *expects)) func() {
-	t := s.T()
-	db := dbtestutil.NewStore(t)
-	return s.SubtestWithDB(db, testCaseF)
+	return func() {
+		db := dbtestutil.StartRolledBackTx(s.T(), s.store())
+		s.SubtestWithDB(db, testCaseF)()
+	}
 }
 
 // SubtestWithDB is a helper function that returns a function that can be passed to

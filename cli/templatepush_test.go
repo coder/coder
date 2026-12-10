@@ -33,12 +33,13 @@ import (
 func TestTemplatePush(t *testing.T) {
 	t.Parallel()
 
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+	templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
+
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -84,9 +85,6 @@ func TestTemplatePush(t *testing.T) {
 	t.Run("CreateWithFrontMatter", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 		source := clitest.CreateTemplateVersionSource(t, &echo.Responses{
 			Parse:          echo.ParseComplete,
@@ -127,9 +125,6 @@ icon: /tmp/icon.png
 	t.Run("UpdateWithFrontMatter", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -173,9 +168,6 @@ icon: /tmp/updated.png
 	t.Run("FlagOverridesFrontMatter", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 		source := clitest.CreateTemplateVersionSource(t, &echo.Responses{
 			Parse:          echo.ParseComplete,
@@ -217,9 +209,6 @@ icon: /tmp/frontmatter.png
 	t.Run("NoReadme", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 		source := clitest.CreateTemplateVersionSource(t, &echo.Responses{
 			Parse:          echo.ParseComplete,
@@ -254,9 +243,6 @@ icon: /tmp/frontmatter.png
 	t.Run("MalformedFrontMatter", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 		source := clitest.CreateTemplateVersionSource(t, &echo.Responses{
 			Parse:          echo.ParseComplete,
@@ -294,9 +280,6 @@ display_name: [broken
 
 	t.Run("StdinSkipsFrontMatter", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 		source, err := echo.Tar(&echo.Responses{
 			Parse:          echo.ParseComplete,
@@ -330,9 +313,6 @@ display_name: [broken
 
 	t.Run("Message less than or equal to 72 chars", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -369,9 +349,6 @@ display_name: [broken
 
 	t.Run("Message too long, warn but continue", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -420,9 +397,6 @@ display_name: [broken
 	t.Run("NoLockfile", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -469,9 +443,6 @@ display_name: [broken
 	t.Run("NoLockfileIgnored", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -512,9 +483,6 @@ display_name: [broken
 	t.Run("PushInactiveTemplateVersion", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -569,9 +537,6 @@ display_name: [broken
 		}
 
 		logger := testutil.Logger(t)
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -626,9 +591,6 @@ display_name: [broken
 
 	t.Run("Stdin", func(t *testing.T) {
 		t.Parallel()
-		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		owner := coderdtest.CreateFirstUser(t, client)
-		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -1034,9 +996,6 @@ display_name: [broken
 		t.Run("VariableIsRequired", func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 			templateVersion := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, createEchoResponsesWithTemplateVariables(initialTemplateVariables))
 			_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, templateVersion.ID)
@@ -1103,9 +1062,6 @@ display_name: [broken
 		t.Run("VariableIsOptionalButNotProvided", func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 			templateVersion := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, createEchoResponsesWithTemplateVariables(initialTemplateVariables))
 			_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, templateVersion.ID)
@@ -1169,9 +1125,6 @@ display_name: [broken
 		t.Run("WithVariableOption", func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 			templateVersion := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, createEchoResponsesWithTemplateVariables(initialTemplateVariables))
 			_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, templateVersion.ID)
@@ -1235,9 +1188,6 @@ display_name: [broken
 		t.Run("CreateTemplate", func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 			source := clitest.CreateTemplateVersionSource(t, completeWithAgent())
 
 			const templateName = "my-template"
@@ -1283,9 +1233,6 @@ display_name: [broken
 
 		t.Run("NoStdinWithCurrentDirectory", func(t *testing.T) {
 			t.Parallel()
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 			version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 			_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 
@@ -1321,9 +1268,6 @@ display_name: [broken
 		t.Run("PromptForDifferentRequiredTypes", func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 			templateVariables := []*proto.TemplateVariable{
 				{
@@ -1354,7 +1298,7 @@ display_name: [broken
 			}
 
 			source := clitest.CreateTemplateVersionSource(t, createEchoResponsesWithTemplateVariables(templateVariables))
-			inv, root := clitest.New(t, "templates", "push", "test-template", "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho))
+			inv, root := clitest.New(t, "templates", "push", "required-types", "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho))
 			clitest.SetupConfig(t, templateAdmin, root)
 			stdout := expecter.NewAttachedToInvocation(t, inv)
 			stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
@@ -1389,9 +1333,6 @@ display_name: [broken
 		t.Run("ValidateNumberInput", func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 			templateVariables := []*proto.TemplateVariable{
 				{
@@ -1403,7 +1344,7 @@ display_name: [broken
 			}
 
 			source := clitest.CreateTemplateVersionSource(t, createEchoResponsesWithTemplateVariables(templateVariables))
-			inv, root := clitest.New(t, "templates", "push", "test-template", "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho))
+			inv, root := clitest.New(t, "templates", "push", "number-input", "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho))
 			clitest.SetupConfig(t, templateAdmin, root)
 			stdout := expecter.NewAttachedToInvocation(t, inv)
 			stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
@@ -1429,9 +1370,6 @@ display_name: [broken
 		t.Run("DontPromptForDefaultValues", func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 			templateVariables := []*proto.TemplateVariable{
 				{
@@ -1448,7 +1386,7 @@ display_name: [broken
 			}
 
 			source := clitest.CreateTemplateVersionSource(t, createEchoResponsesWithTemplateVariables(templateVariables))
-			inv, root := clitest.New(t, "templates", "push", "test-template", "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho))
+			inv, root := clitest.New(t, "templates", "push", "default-values", "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho))
 			clitest.SetupConfig(t, templateAdmin, root)
 			stdout := expecter.NewAttachedToInvocation(t, inv)
 			stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
@@ -1470,9 +1408,6 @@ display_name: [broken
 		t.Run("VariableSourcesPriority", func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
-			client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			owner := coderdtest.CreateFirstUser(t, client)
-			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 
 			templateVariables := []*proto.TemplateVariable{
 				{
@@ -1513,7 +1448,7 @@ cli_overrides_file_var: from-file`)
 			require.NoError(t, err)
 			require.NoError(t, variablesFile.Close())
 
-			inv, root := clitest.New(t, "templates", "push", "test-template",
+			inv, root := clitest.New(t, "templates", "push", "variable-sources",
 				"--directory", source,
 				"--test.provisioner", string(database.ProvisionerTypeEcho),
 				"--variables-file", variablesFile.Name(),
@@ -1539,7 +1474,7 @@ cli_overrides_file_var: from-file`)
 
 			w.RequireSuccess()
 
-			template, err := client.TemplateByName(context.Background(), owner.OrganizationID, "test-template")
+			template, err := client.TemplateByName(context.Background(), owner.OrganizationID, "variable-sources")
 			require.NoError(t, err)
 
 			templateVersionVars, err := client.TemplateVersionVariables(context.Background(), template.ActiveVersionID)
