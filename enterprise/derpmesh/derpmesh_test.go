@@ -94,7 +94,8 @@ func TestDERPMesh(t *testing.T) {
 		t.Parallel()
 		server, serverURL := startDERP(t, tlsConfig)
 		mesh := derpmesh.New(testutil.Logger(t).Named("first"), server, tlsConfig)
-		mesh.SetAddresses([]string{"http://fake.com"}, false)
+		// Port zero gives the mesh an unreachable peer without a DNS lookup.
+		mesh.SetAddresses([]string{"http://127.0.0.1:0"}, false)
 		// This should trigger a removal...
 		mesh.SetAddresses([]string{}, false)
 		defer mesh.Close()
