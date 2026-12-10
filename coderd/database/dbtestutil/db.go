@@ -113,6 +113,13 @@ func NowInDefaultTimezone() time.Time {
 	return time.Now().In(loc).Round(time.Microsecond)
 }
 
+// NewStore opens a PostgreSQL test store without starting a pubsub listener.
+func NewStore(t testing.TB, opts ...Option) database.Store {
+	t.Helper()
+	db, _ := NewDB(t, append(opts, WithLazyPubsub())...)
+	return db
+}
+
 func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 	t.Helper()
 

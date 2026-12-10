@@ -33,7 +33,7 @@ import (
 func TestCreateWorkspace_DormantDeletedWorkspace(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	user := dbgen.User(t, db, database.User{})
 	modelCfg := seedModelConfig(t, db)

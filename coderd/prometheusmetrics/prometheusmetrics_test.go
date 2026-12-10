@@ -54,14 +54,14 @@ func TestActiveUsers(t *testing.T) {
 	}{{
 		Name: "None",
 		Database: func(t *testing.T) database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			return db
 		},
 		Count: 0,
 	}, {
 		Name: "One",
 		Database: func(t *testing.T) database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			dbtestutil.DisableForeignKeysAndTriggers(t, db)
 			dbgen.APIKey(t, db, database.APIKey{
 				LastUsed: dbtime.Now(),
@@ -72,7 +72,7 @@ func TestActiveUsers(t *testing.T) {
 	}, {
 		Name: "OneWithExpired",
 		Database: func(t *testing.T) database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			dbtestutil.DisableForeignKeysAndTriggers(t, db)
 
 			dbgen.APIKey(t, db, database.APIKey{
@@ -90,7 +90,7 @@ func TestActiveUsers(t *testing.T) {
 	}, {
 		Name: "Multiple",
 		Database: func(t *testing.T) database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			dbtestutil.DisableForeignKeysAndTriggers(t, db)
 			dbgen.APIKey(t, db, database.APIKey{
 				LastUsed: dbtime.Now(),
@@ -129,14 +129,14 @@ func TestUsers(t *testing.T) {
 	}{{
 		Name: "None",
 		Database: func(t *testing.T) database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			return db
 		},
 		Count: map[database.UserStatus]int{},
 	}, {
 		Name: "One",
 		Database: func(t *testing.T) database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			dbgen.User(t, db, database.User{Status: database.UserStatusActive})
 			return db
 		},
@@ -144,7 +144,7 @@ func TestUsers(t *testing.T) {
 	}, {
 		Name: "MultipleStatuses",
 		Database: func(t *testing.T) database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 
 			dbgen.User(t, db, database.User{Status: database.UserStatusActive})
 			dbgen.User(t, db, database.User{Status: database.UserStatusDormant})
@@ -155,7 +155,7 @@ func TestUsers(t *testing.T) {
 	}, {
 		Name: "MultipleActive",
 		Database: func(t *testing.T) database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			dbgen.User(t, db, database.User{Status: database.UserStatusActive})
 			dbgen.User(t, db, database.User{Status: database.UserStatusActive})
 			dbgen.User(t, db, database.User{Status: database.UserStatusActive})
@@ -224,14 +224,14 @@ func TestWorkspaceLatestBuildTotals(t *testing.T) {
 	}{{
 		Name: "None",
 		Database: func() database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			return db
 		},
 		Total: 0,
 	}, {
 		Name: "Multiple",
 		Database: func() database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			u := dbgen.User(t, db, database.User{})
 			org := dbgen.Organization(t, db, database.Organization{})
 			insertCanceled(t, db, u, org)
@@ -253,7 +253,7 @@ func TestWorkspaceLatestBuildTotals(t *testing.T) {
 	}, {
 		Name: "MultipleWithDeleted",
 		Database: func() database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			u := dbgen.User(t, db, database.User{})
 			org := dbgen.Organization(t, db, database.Organization{})
 			insertCanceled(t, db, u, org)
@@ -325,14 +325,14 @@ func TestWorkspaceLatestBuildStatuses(t *testing.T) {
 	}{{
 		Name: "None",
 		Database: func() database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			return db
 		},
 		ExpectedWorkspaces: 0,
 	}, {
 		Name: "Multiple",
 		Database: func() database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			u := dbgen.User(t, db, database.User{})
 			org := dbgen.Organization(t, db, database.Organization{})
 			insertTemplates(t, db, u, org)
@@ -355,7 +355,7 @@ func TestWorkspaceLatestBuildStatuses(t *testing.T) {
 	}, {
 		Name: "MultipleWithDeleted",
 		Database: func() database.Store {
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			u := dbgen.User(t, db, database.User{})
 			org := dbgen.Organization(t, db, database.Organization{})
 			insertTemplates(t, db, u, org)
@@ -438,7 +438,7 @@ func TestWorkspaceCreationTotal(t *testing.T) {
 		{
 			Name: "None",
 			Database: func() database.Store {
-				db, _ := dbtestutil.NewDB(t)
+				db := dbtestutil.NewStore(t)
 				return db
 			},
 			ExpectedWorkspaces: 0,
@@ -447,7 +447,7 @@ func TestWorkspaceCreationTotal(t *testing.T) {
 			// Should count only the successfully created workspaces
 			Name: "Multiple",
 			Database: func() database.Store {
-				db, _ := dbtestutil.NewDB(t)
+				db := dbtestutil.NewStore(t)
 				u := dbgen.User(t, db, database.User{})
 				org := dbgen.Organization(t, db, database.Organization{})
 				insertTemplates(t, db, u, org)
@@ -467,7 +467,7 @@ func TestWorkspaceCreationTotal(t *testing.T) {
 			Name: "MultipleWithPrebuild",
 			Database: func() database.Store {
 				ctx := context.Background()
-				db, _ := dbtestutil.NewDB(t)
+				db := dbtestutil.NewStore(t)
 				u := dbgen.User(t, db, database.User{})
 				prebuildUser, err := db.GetUserByID(ctx, database.PrebuildsSystemUserID)
 				require.NoError(t, err)
@@ -486,7 +486,7 @@ func TestWorkspaceCreationTotal(t *testing.T) {
 			// Should include deleted workspaces
 			Name: "MultipleWithDeleted",
 			Database: func() database.Store {
-				db, _ := dbtestutil.NewDB(t)
+				db := dbtestutil.NewStore(t)
 				u := dbgen.User(t, db, database.User{})
 				org := dbgen.Organization(t, db, database.Organization{})
 				insertTemplates(t, db, u, org)
@@ -532,7 +532,7 @@ func TestWorkspaceStats(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	user := dbgen.User(t, db, database.User{})
 	prebuildsUser, err := db.GetUserByID(ctx, database.PrebuildsSystemUserID)

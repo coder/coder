@@ -32,7 +32,7 @@ func TestStopWorkspace(t *testing.T) {
 	t.Run("NoWorkspace", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		user := dbgen.User(t, db, database.User{})
 		modelCfg := seedModelConfig(t, db)
@@ -64,7 +64,7 @@ func TestStopWorkspace(t *testing.T) {
 	t.Run("DeletedWorkspace", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		user := dbgen.User(t, db, database.User{})
 		modelCfg := seedModelConfig(t, db)
@@ -111,7 +111,7 @@ func TestStopWorkspace(t *testing.T) {
 	t.Run("DormantDeletedWorkspace", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		user := dbgen.User(t, db, database.User{})
 		modelCfg := seedModelConfig(t, db)
@@ -165,7 +165,7 @@ func TestStopWorkspace(t *testing.T) {
 	t.Run("AlreadyStopped", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		user := dbgen.User(t, db, database.User{})
 		modelCfg := seedModelConfig(t, db)
@@ -217,7 +217,7 @@ func TestStopWorkspace(t *testing.T) {
 	t.Run("RunningWorkspaceStops", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		user := dbgen.User(t, db, database.User{})
 		modelCfg := seedModelConfig(t, db)
@@ -291,7 +291,7 @@ func TestStopWorkspace(t *testing.T) {
 	t.Run("InProgressBuildWaitsThenStops", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		user := dbgen.User(t, db, database.User{})
 		modelCfg := seedModelConfig(t, db)
@@ -373,7 +373,7 @@ func TestStopWorkspace(t *testing.T) {
 	t.Run("FailedLatestStopBuildStillStops", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		user := dbgen.User(t, db, database.User{})
 		modelCfg := seedModelConfig(t, db)
@@ -432,7 +432,7 @@ func TestStopWorkspace(t *testing.T) {
 	t.Run("StopTriggeredBuildFailure", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		user := dbgen.User(t, db, database.User{})
 		modelCfg := seedModelConfig(t, db)

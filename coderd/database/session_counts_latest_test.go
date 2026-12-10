@@ -39,7 +39,7 @@ func sessionCountsByApp(t *testing.T, data json.RawMessage) map[string]int64 {
 func TestGetWorkspaceAgentStatsLatestRowSessions(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := context.Background()
 	now := dbtime.Now()
 
@@ -118,7 +118,7 @@ func TestGetWorkspaceAgentStatsLatestRowSessions(t *testing.T) {
 func TestGetWorkspaceAgentStatsAndLabelsLatestRowSessions(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := context.Background()
 	now := dbtime.Now()
 

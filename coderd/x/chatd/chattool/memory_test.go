@@ -282,7 +282,7 @@ func TestConsolidateMemory(t *testing.T) {
 func TestProjectMemoryStoreConsolidateIsAtomic(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	user := dbgen.User(t, db, database.User{})
 	project := dbgen.ChatProject(t, db, database.ChatProject{OrganizationID: org.ID, OwnerID: user.ID})

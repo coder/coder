@@ -220,7 +220,7 @@ func TestSessionUsageHistoryCapsAndNamespaces(t *testing.T) {
 
 func TestSessionUsageEmptyHistory(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	start := dbtime.Now().Truncate(30 * time.Minute)
 	row, err := db.GetTemplateInsights(context.Background(), templateInsightsParams(start, start.Add(time.Hour)))
 	require.NoError(t, err)

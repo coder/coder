@@ -203,7 +203,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 	t.Run("Aggregates", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
 		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
 		ctx := context.Background()
@@ -271,7 +271,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 	t.Run("ExcludesStatsBeforeCutoffInSameMinute", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
 		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
 		ctx := context.Background()
@@ -301,7 +301,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 	t.Run("NoUsage", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
 		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
 		ctx := context.Background()
@@ -335,7 +335,7 @@ func TestGetEligibleProvisionerDaemonsByProvisionerJobIDs(t *testing.T) {
 
 	t.Run("NoJobsReturnsEmpty", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		daemons, err := db.GetEligibleProvisionerDaemonsByProvisionerJobIDs(context.Background(), []uuid.UUID{})
 		require.NoError(t, err)
 		require.Empty(t, daemons)
@@ -343,7 +343,7 @@ func TestGetEligibleProvisionerDaemonsByProvisionerJobIDs(t *testing.T) {
 
 	t.Run("MatchesProvisionerType", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
@@ -381,7 +381,7 @@ func TestGetEligibleProvisionerDaemonsByProvisionerJobIDs(t *testing.T) {
 
 	t.Run("MatchesOrganizationScope", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
@@ -421,7 +421,7 @@ func TestGetEligibleProvisionerDaemonsByProvisionerJobIDs(t *testing.T) {
 
 	t.Run("MatchesMultipleProvisioners", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
@@ -474,7 +474,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 
 	t.Run("NoDaemonsInOrgReturnsEmpty", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 		otherOrg := dbgen.Organization(t, db, database.Organization{})
 		dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
@@ -490,7 +490,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 
 	t.Run("MatchesProvisionerIDs", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		matchingDaemon0 := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
@@ -522,7 +522,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 
 	t.Run("MatchesTags", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		fooDaemon := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
@@ -552,7 +552,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 
 	t.Run("UsesStaleInterval", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		daemon1 := dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
@@ -593,7 +593,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 
 	t.Run("ExcludeOffline", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
@@ -628,7 +628,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 
 	t.Run("IncludeOffline", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
@@ -676,7 +676,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 
 	t.Run("MatchesStatuses", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
@@ -750,7 +750,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 
 	t.Run("FilterByMaxAge", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		dbgen.ProvisionerDaemon(t, db, database.ProvisionerDaemon{
@@ -819,7 +819,7 @@ func TestGetProvisionerDaemonsWithStatusByOrganization(t *testing.T) {
 func TestGetTemplateInsightsByTemplate(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := context.Background()
 	startTime := dbtime.Now().Add(-10 * time.Minute).Truncate(time.Minute)
 	endTime := startTime.Add(2 * time.Minute)
@@ -888,7 +888,7 @@ func templateInsightsByTemplateParams(t *testing.T, startTime, endTime time.Time
 func TestGetTemplateParameterInsights(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 	startTime := dbtime.Now().Add(-time.Hour).Truncate(time.Minute)
 	endTime := startTime.Add(30 * time.Minute)
@@ -1009,7 +1009,7 @@ func TestGetWorkspaceAgentUsageStats(t *testing.T) {
 	t.Run("Aggregates", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
 		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
 		ctx := context.Background()
@@ -1145,7 +1145,7 @@ func TestGetWorkspaceAgentUsageStats(t *testing.T) {
 	t.Run("NoUsage", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
 		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
 		ctx := context.Background()
@@ -1180,7 +1180,7 @@ func TestGetWorkspaceAgentUsageStats(t *testing.T) {
 func TestGetTemplatesWithUseClassicParameterFlowFilter(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	org := dbgen.Organization(t, db, database.Organization{})
 	user := dbgen.User(t, db, database.User{})
@@ -1237,7 +1237,7 @@ func TestGetTemplatesWithUseClassicParameterFlowFilter(t *testing.T) {
 func TestGetTemplatesWithAgentsAllowedFilter(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	org := dbgen.Organization(t, db, database.Organization{})
 	user := dbgen.User(t, db, database.User{})
@@ -1327,7 +1327,7 @@ func TestGetWorkspaceAgentUsageStatsAndLabels(t *testing.T) {
 	t.Run("Aggregates", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		insertTime := dbtime.Now()
 
@@ -1483,7 +1483,7 @@ func TestGetWorkspaceAgentUsageStatsAndLabels(t *testing.T) {
 	t.Run("NoUsage", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		insertTime := dbtime.Now()
 		// Insert user, agent, template, workspace
@@ -1544,7 +1544,7 @@ func TestGetWorkspacesOrderIgnoresDeletedUserWithRequesterUsername(t *testing.T)
 		t.SkipNow()
 	}
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -1832,7 +1832,7 @@ func TestChatContextResourcesCopyPluginName(t *testing.T) {
 		t.SkipNow()
 	}
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -2308,7 +2308,7 @@ func TestChatProjectUserACLDroppedOnOrgMemberDelete(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	otherOrg := dbgen.Organization(t, db, database.Organization{})
 	owner := dbgen.User(t, db, database.User{})
@@ -2366,7 +2366,7 @@ func TestUpdateChatProjectByIDKeepsOmittedTemplateSettings(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	org := dbgen.Organization(t, db, database.Organization{})
 	owner := dbgen.User(t, db, database.User{})
@@ -2404,7 +2404,7 @@ func TestGetChatProjectTemplatesByProjectIDsSkipsUnusableTemplates(t *testing.T)
 	}
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	org := dbgen.Organization(t, db, database.Organization{})
 	owner := dbgen.User(t, db, database.User{})
@@ -2438,7 +2438,7 @@ func TestInsertChatProjectTemplatesSkipsOtherOrganizations(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	org := dbgen.Organization(t, db, database.Organization{})
 	otherOrg := dbgen.Organization(t, db, database.Organization{})
@@ -2466,7 +2466,7 @@ func TestDeleteChatProjectTemplateClearsDefaultsOnlyWhenDetached(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	org := dbgen.Organization(t, db, database.Organization{})
 	owner := dbgen.User(t, db, database.User{})
@@ -2499,7 +2499,7 @@ func TestGetChatProjectsOwnedOrSharedWithUserID(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	org := dbgen.Organization(t, db, database.Organization{})
 	otherOrg := dbgen.Organization(t, db, database.Organization{})
@@ -2902,7 +2902,7 @@ func TestChatTitleSource(t *testing.T) {
 	t.Run("TitleUpdatedAtStrictlyIncreasesPerWrite", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		chat := newChat(t, db, database.Chat{Title: "before"})
 		require.Equal(t, database.ChatTitleSourceFallback, chat.TitleSource, "insert without a source must default to fallback")
 
@@ -2940,7 +2940,7 @@ func TestChatTitleSource(t *testing.T) {
 				t.Run(string(current)+"_then_"+string(incoming), func(t *testing.T) {
 					t.Parallel()
 					ctx := testutil.Context(t, testutil.WaitMedium)
-					db, _ := dbtestutil.NewDB(t)
+					db := dbtestutil.NewStore(t)
 					chat := newChat(t, db, database.Chat{Title: "before", TitleSource: current})
 
 					updated, err := db.UpdateChatTitleByID(ctx, database.UpdateChatTitleByIDParams{
@@ -3739,7 +3739,7 @@ func TestGetUsers_IncludeSystem(t *testing.T) {
 
 			// Given: a system user
 			// postgres: introduced by migration coderd/database/migrations/00030*_system_user.up.sql
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			other := dbgen.User(t, db, database.User{})
 			users, err := db.GetUsers(ctx, database.GetUsersParams{
 				IncludeSystem: tt.includeSystem,
@@ -3778,7 +3778,7 @@ func TestUpdateSystemUser(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	// Given: a system user introduced by migration coderd/database/migrations/00030*_system_user.up.sql
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	users, err := db.GetUsers(ctx, database.GetUsersParams{
 		IncludeSystem: true,
 	})
@@ -3822,7 +3822,7 @@ func TestUpdateSystemUser(t *testing.T) {
 func TestInsertUserServiceAccountConstraints(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	// Happy path: should succeed.
 	t.Run("ServiceAccountWithEmptyEmailAndLoginNone", func(t *testing.T) {
@@ -3903,7 +3903,7 @@ func TestGetActiveUserCount(t *testing.T) {
 		t.SkipNow()
 	}
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	// Seed users: 2 active humans, 1 active service account,
@@ -4055,7 +4055,7 @@ func TestWorkspaceQuotas(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		// Create an extra org as a distraction
 		distract := dbgen.Organization(t, db, database.Organization{})
 		_, err := db.InsertAllUsersGroup(ctx, distract.ID)
@@ -4361,7 +4361,7 @@ func TestReadCustomRoles(t *testing.T) {
 func TestDeleteCustomRoleDoesNotDeleteSystemRole(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 
 	ctx := testutil.Context(t, testutil.WaitShort)
@@ -4437,7 +4437,7 @@ func TestDeleteCustomRoleDoesNotDeleteSystemRole(t *testing.T) {
 func TestGetAuthorizationUserRolesImpliedOrgRole(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 
 	regularUser := dbgen.User(t, db, database.User{})
@@ -4479,7 +4479,7 @@ func TestGetAuthorizationUserRolesImpliedOrgRole(t *testing.T) {
 func TestGetAuthorizationUserRolesUnionsDefaultOrgMemberRoles(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	user := dbgen.User(t, db, database.User{})
 	saUser := dbgen.User(t, db, database.User{IsServiceAccount: true})
@@ -4532,7 +4532,7 @@ func TestGetAuthorizationUserRolesUnionsDefaultOrgMemberRoles(t *testing.T) {
 func TestGetAuthorizationUserRolesServiceAccountAgentsAccess(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	require.Contains(t, org.DefaultOrgMemberRoles, rbac.RoleAgentsAccess())
 	user := dbgen.User(t, db, database.User{})
@@ -4567,7 +4567,7 @@ func TestGetAuthorizationUserRolesServiceAccountAgentsAccess(t *testing.T) {
 func TestUpdateOrganizationWorkspaceSharingSettings(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 
 	ctx := testutil.Context(t, testutil.WaitShort)
@@ -4591,7 +4591,7 @@ func TestDeleteWorkspaceACLsByOrganization(t *testing.T) {
 	t.Run("DeletesAll", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org1 := dbgen.Organization(t, db, database.Organization{})
 		org2 := dbgen.Organization(t, db, database.Organization{})
 
@@ -4661,7 +4661,7 @@ func TestDeleteWorkspaceACLsByOrganization(t *testing.T) {
 	t.Run("ExcludesServiceAccounts", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		regularUser := dbgen.User(t, db, database.User{})
@@ -4729,7 +4729,7 @@ func TestAuthorizedAuditLogs(t *testing.T) {
 	t.Parallel()
 
 	var allLogs []database.AuditLog
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	authz := rbac.NewAuthorizer(prometheus.NewRegistry())
 	db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
 
@@ -4919,7 +4919,7 @@ func TestGetAuthorizedConnectionLogsOffset(t *testing.T) {
 	t.Parallel()
 
 	var allLogs []database.ConnectionLog
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	authz := rbac.NewAuthorizer(prometheus.NewRegistry())
 	authDB := dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
 
@@ -5101,7 +5101,7 @@ func TestCountConnectionLogs(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	orgA := dbfake.Organization(t, db).Do()
 	userA := dbgen.User(t, db, database.User{})
@@ -5158,7 +5158,7 @@ func TestCountConnectionLogs(t *testing.T) {
 func TestConnectionLogsOffsetFilters(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	orgA := dbfake.Organization(t, db).Do()
 	orgB := dbfake.Organization(t, db).Do()
@@ -5579,7 +5579,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("SingleConnect", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 		connID := uuid.New()
@@ -5621,7 +5621,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("ConnectThenDisconnect", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 		connID := uuid.New()
@@ -5697,7 +5697,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("DuplicateConnectIsNoOp", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 		connID := uuid.New()
@@ -5760,7 +5760,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("OrderIndependentConnectTime", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 		connID := uuid.New()
@@ -5830,7 +5830,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("DisconnectFieldsAreWriteOnce", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 		connID := uuid.New()
@@ -5888,7 +5888,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 	// change how the connection was established or who opened it.
 	t.Run("ConnectionOriginIsWriteOnce", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ws := createWorkspace(t, db)
 		connID := uuid.New()
 		report := func(seed database.UpsertConnectionLogParams) database.ConnectionLog {
@@ -5926,7 +5926,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 	})
 	t.Run("NullConnectionIDEvents", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 		now := dbtime.Now()
@@ -5969,7 +5969,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("InvalidClientSessionID", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 
@@ -6052,7 +6052,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				db, _ := dbtestutil.NewDB(t)
+				db := dbtestutil.NewStore(t)
 				ws := createWorkspace(t, db)
 				connID := uuid.New()
 				// Base seed has non-null and > 0 values for every field.
@@ -6093,7 +6093,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("NullConnectionIDEvents", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 		now := dbtime.Now()
@@ -6136,7 +6136,7 @@ func TestBatchUpsertConnectionLogs(t *testing.T) {
 
 	t.Run("MultipleIndependentConnections", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 		ws := createWorkspace(t, db)
 		now := dbtime.Now()
@@ -6713,7 +6713,7 @@ func TestGetProvisionerJobsByIDsWithQueuePosition(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			now := dbtime.Now()
 			ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -6796,7 +6796,7 @@ func TestGetProvisionerJobsByIDsWithQueuePosition(t *testing.T) {
 func TestGetProvisionerJobsByIDsWithQueuePosition_MixedStatuses(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	now := dbtime.Now()
 	ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -6937,7 +6937,7 @@ func TestGetProvisionerJobsByIDsWithQueuePosition_MixedStatuses(t *testing.T) {
 func TestGetProvisionerJobsByIDsWithQueuePosition_OrderValidation(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	now := dbtime.Now()
 	ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -7035,7 +7035,7 @@ func TestGetProvisionerJobsByIDsWithQueuePosition_OrderValidation(t *testing.T) 
 
 func TestGetProvisionerJobsByIDsWithQueuePosition_DuplicateDaemons(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	now := dbtime.Now()
 	ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -7081,7 +7081,7 @@ func TestGetProvisionerJobsByIDsWithQueuePosition_DuplicateDaemons(t *testing.T)
 func TestGroupRemovalTrigger(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	orgA := dbgen.Organization(t, db, database.Organization{})
 	_, err := db.InsertAllUsersGroup(context.Background(), orgA.ID)
@@ -7180,7 +7180,7 @@ func TestGetUserStatusCounts(t *testing.T) {
 
 	// Every leaf subtest runs in its own rolled-back transaction, so one
 	// database serves the whole timezone x date matrix.
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 
 	type testCase struct {
 		timezone    string
@@ -7787,7 +7787,7 @@ func TestGetUserStatusCounts(t *testing.T) {
 
 func TestGetChatOrganizationModelOverridesByContext(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	availableOrg := dbgen.Organization(t, db, database.Organization{})
@@ -7869,7 +7869,7 @@ func TestOrganizationDeleteTrigger(t *testing.T) {
 
 	t.Run("WorkspaceExists", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		orgA := dbfake.Organization(t, db).Do()
 
@@ -7894,7 +7894,7 @@ func TestOrganizationDeleteTrigger(t *testing.T) {
 
 	t.Run("TemplateExists", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		orgA := dbfake.Organization(t, db).Do()
 
@@ -7918,7 +7918,7 @@ func TestOrganizationDeleteTrigger(t *testing.T) {
 
 	t.Run("ProvisionerKeyExists", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		orgA := dbfake.Organization(t, db).Do()
 
@@ -7939,7 +7939,7 @@ func TestOrganizationDeleteTrigger(t *testing.T) {
 
 	t.Run("GroupExists", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		orgA := dbfake.Organization(t, db).Do()
 
@@ -7960,7 +7960,7 @@ func TestOrganizationDeleteTrigger(t *testing.T) {
 
 	t.Run("MemberExists", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		orgA := dbfake.Organization(t, db).Do()
 
@@ -7990,7 +7990,7 @@ func TestOrganizationDeleteTrigger(t *testing.T) {
 
 	t.Run("UserDeletedButNotRemovedFromOrg", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		orgA := dbfake.Organization(t, db).Do()
 
@@ -8609,7 +8609,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Single Workspace Build", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8637,7 +8637,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Multiple Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8671,7 +8671,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Ignore Inactive Version", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8708,7 +8708,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Multiple Templates", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8750,7 +8750,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Multiple Templates, Versions and Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8818,7 +8818,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("No Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8838,7 +8838,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("No Failed Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8862,7 +8862,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Last job is successful - no backoff", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8894,7 +8894,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("Last 3 jobs are successful - no backoff", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8932,7 +8932,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("1 job failed out of 3 - backoff", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -8973,7 +8973,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("3 job failed out of 5 - backoff", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -9023,7 +9023,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("check LastBuildAt timestamp", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -9079,7 +9079,7 @@ func TestGetPresetsBackoff(t *testing.T) {
 	t.Run("failed job outside lookback period", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -9202,7 +9202,7 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 			dbgen.Organization(t, db, database.Organization{
 				ID: orgID,
@@ -9244,7 +9244,7 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("Ignore Inactive Version", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -9280,7 +9280,7 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("Multiple Templates", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -9321,7 +9321,7 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("Multiple Templates, Versions and Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -9387,7 +9387,7 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("No Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -9407,7 +9407,7 @@ func TestGetPresetsAtFailureLimit(t *testing.T) {
 	t.Run("No Failed Workspace Builds", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dbgen.Organization(t, db, database.Organization{
 			ID: orgID,
@@ -9474,7 +9474,7 @@ func TestWorkspaceAgentNameUniqueTrigger(t *testing.T) {
 	t.Run("DuplicateNamesInSameWorkspaceResource", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 		ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -9505,7 +9505,7 @@ func TestWorkspaceAgentNameUniqueTrigger(t *testing.T) {
 	t.Run("DuplicateNamesInSameProvisionerJob", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 		ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -9536,7 +9536,7 @@ func TestWorkspaceAgentNameUniqueTrigger(t *testing.T) {
 	t.Run("DuplicateChildNamesOverMultipleResources", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 		ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -9583,7 +9583,7 @@ func TestWorkspaceAgentNameUniqueTrigger(t *testing.T) {
 
 		agentName := "same-name-different-workspace"
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 
 		// Given: A workspace with an agent
@@ -9602,7 +9602,7 @@ func TestWorkspaceAgentNameUniqueTrigger(t *testing.T) {
 	t.Run("NullWorkspaceID", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 		ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -9660,7 +9660,7 @@ func TestWorkspaceAgentNameUniqueTrigger(t *testing.T) {
 func TestUpsertWorkspaceAppCannotRebindAcrossWorkspaces(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -9836,7 +9836,7 @@ func TestGetWorkspaceAgentsByParentID(t *testing.T) {
 		t.Parallel()
 
 		// Given: A workspace agent
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
 			Type:           database.ProvisionerJobTypeTemplateVersionImport,
@@ -9989,7 +9989,7 @@ func TestGetWorkspaceAgentsByInstanceID(t *testing.T) {
 	t.Run("ReturnsAllMatchingRootAgents", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		resources := setupWorkspaceAgentQueryResources(t, db, 2)
 		authInstanceID := fmt.Sprintf("instance-%s-%d", t.Name(), time.Now().UnixNano())
 		olderCreatedAt := dbtime.Now().Add(-time.Hour)
@@ -10067,7 +10067,7 @@ func TestGetWorkspaceAgentsByInstanceID(t *testing.T) {
 	t.Run("OrdersNewestFirst", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		resources := setupWorkspaceAgentQueryResources(t, db, 2)
 		authInstanceID := fmt.Sprintf("instance-%s-%d", t.Name(), time.Now().UnixNano())
 		olderCreatedAt := dbtime.Now().Add(-time.Hour)
@@ -10106,7 +10106,7 @@ func TestGetWorkspaceBuildAgentsByInstanceID(t *testing.T) {
 	t.Run("ReturnsWorkspaceBuildRootAgentsNewestFirst", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		authInstanceID := fmt.Sprintf("instance-%s-%d", t.Name(), time.Now().UnixNano())
 		olderCreatedAt := dbtime.Now().Add(-time.Hour)
 		newerCreatedAt := dbtime.Now()
@@ -10167,7 +10167,7 @@ func TestGetWorkspaceBuildAgentsByInstanceID(t *testing.T) {
 	t.Run("ExcludesDeletedWorkspaces", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		authInstanceID := fmt.Sprintf("instance-%s-%d", t.Name(), time.Now().UnixNano())
 		baseCreatedAt := dbtime.Now()
 		active := setupWorkspaceBuildAgentQueryFixture(t, db, authInstanceID, "active", baseCreatedAt, database.WorkspaceTable{})
@@ -10195,7 +10195,7 @@ func TestGetRunningPrebuiltWorkspaces(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	now := dbtime.Now()
 
 	// Given: a prebuilt workspace with a successful start build and a stop build.
@@ -10288,7 +10288,7 @@ func TestUserSecretsCRUDOperations(t *testing.T) {
 	t.Parallel()
 
 	// Use raw database without dbauthz wrapper for this test
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	t.Run("FullCRUDWorkflow", func(t *testing.T) {
 		t.Parallel()
@@ -10451,7 +10451,7 @@ func TestUserSecretsCRUDOperations(t *testing.T) {
 func TestUserSecretsEnabledRequiresTargetConstraint(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	user := dbgen.User(t, db, database.User{})
 
@@ -10524,7 +10524,7 @@ func TestUserSecretsEnabledRequiresTargetConstraint(t *testing.T) {
 func TestUserSecretsSoftDeleteTrigger(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	// userA will be soft-deleted.
@@ -10602,7 +10602,7 @@ func TestOrgMembersSoftDeleteTrigger(t *testing.T) {
 	t.Run("SingleOrg", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -10671,7 +10671,7 @@ func TestOrgMembersSoftDeleteTrigger(t *testing.T) {
 	t.Run("MultipleOrgs", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
 		org1 := dbgen.Organization(t, db, database.Organization{})
@@ -10766,7 +10766,7 @@ func TestUserSecretsAuthorization(t *testing.T) {
 	t.Parallel()
 
 	// Use raw database and wrap with dbauthz for authorization testing
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
 	authDB := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
 
@@ -10872,7 +10872,7 @@ func TestUserSecretsAuthorization(t *testing.T) {
 func TestUpdateWorkspaceBuildOrchestrationRetryByIDMaxAttempts(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -11102,7 +11102,7 @@ func TestUpdateWorkspaceBuildOrchestrationRetryByIDPendingGateUnderContention(t 
 func TestGetNextPendingWorkspaceBuildOrchestrationForUpdateRetryDelay(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -11225,7 +11225,7 @@ func TestGetNextPendingWorkspaceBuildOrchestrationForUpdateRetryDelay(t *testing
 func TestUpdateWorkspaceBuildOrchestrationCompletedByIDWorkspaceMismatch(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -11309,7 +11309,7 @@ func TestUpdateWorkspaceBuildOrchestrationCompletedByIDWorkspaceMismatch(t *test
 func TestInsertWorkspaceBuildOrchestrationPresetRequiresVersion(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -11374,7 +11374,7 @@ func TestInsertWorkspaceBuildOrchestrationPresetRequiresVersion(t *testing.T) {
 func TestInsertWorkspaceBuildOrchestrationPresetVersionMismatch(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -11454,7 +11454,7 @@ func TestWorkspaceBuildDeadlineConstraint(t *testing.T) {
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	user := dbgen.User(t, db, database.User{})
 	template := dbgen.Template(t, db, database.Template{
@@ -11551,7 +11551,7 @@ func TestWorkspaceBuildDeadlineConstraint(t *testing.T) {
 func TestWorkspaceACLObjectConstraint(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	user := dbgen.User(t, db, database.User{})
 	template := dbgen.Template(t, db, database.Template{
@@ -11614,7 +11614,7 @@ func TestWorkspaceACLObjectConstraint(t *testing.T) {
 func TestGetLatestWorkspaceBuildsByWorkspaceIDs(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	org := dbgen.Organization(t, db, database.Organization{})
 	admin := dbgen.User(t, db, database.User{})
@@ -11972,7 +11972,7 @@ func TestGetUsageEventsStats(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	now := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 	insert := func(id string, createdAt time.Time) {
@@ -12016,7 +12016,7 @@ func TestGetTotalUsageHBAgentRuntimeV1(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	// hb_agent_runtime_v1 events are one row per hourly bucket, created_at
 	// set to the bucket start.
@@ -12170,7 +12170,7 @@ func TestListUsageEventCreatedAtsByTypeSince(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	since := time.Date(2025, 3, 10, 0, 0, 0, 0, time.UTC)
 
@@ -12208,7 +12208,7 @@ func TestListUsageEventCreatedAtsByTypeSince(t *testing.T) {
 
 func TestUpdateAIBridgeInterceptionEnded(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	t.Run("NonExistingInterception", func(t *testing.T) {
 		t.Parallel()
@@ -12383,7 +12383,7 @@ func TestListAIBridgeClients(t *testing.T) {
 
 	t.Run("ExactMatchFirst", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitLong)
 		user := dbgen.User(t, db, database.User{})
 		endedAt := dbtime.Now()
@@ -12435,7 +12435,7 @@ func TestListAIBridgeClients(t *testing.T) {
 
 func TestAIBridgeInterceptionAgentFirewallColumns(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	afwSessionID := uuid.New()
 
@@ -12605,7 +12605,7 @@ func TestAIBridgeInterceptionOrganizationColumns(t *testing.T) {
 
 func TestDeleteExpiredAPIKeys(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	// Constant time for testing
 	now := time.Date(2025, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -13197,7 +13197,7 @@ func TestInsertWorkspaceAgentDevcontainers(t *testing.T) {
 func TestDeleteChatModelConfigByID(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	config := dbgen.ChatModelConfig(t, store, database.ChatModelConfig{})
 
@@ -13212,7 +13212,7 @@ func TestDeleteChatModelConfigByID(t *testing.T) {
 func TestUpdateChatModelConfigACLByID(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 
 	tests := []struct {
 		name     string
@@ -13289,7 +13289,7 @@ func TestUpdateChatModelConfigACLByID(t *testing.T) {
 func TestGetEnabledChatModelConfigsUsesAIProviders(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	enabledProvider := dbgen.AIProvider(t, store, database.AIProvider{
@@ -13352,7 +13352,7 @@ func TestGetEnabledChatModelConfigsUsesAIProviders(t *testing.T) {
 func TestGetEnabledChatModelConfigsByOrganization(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	defaultOrg, err := store.GetDefaultOrganization(ctx)
 	require.NoError(t, err)
@@ -13488,7 +13488,7 @@ func TestInsertChatMessages(t *testing.T) {
 	setupChat := func(t *testing.T) (database.Store, context.Context, database.User, database.Chat, string, database.ChatModelConfig) {
 		t.Helper()
 
-		store, _ := dbtestutil.NewDB(t)
+		store := dbtestutil.NewStore(t)
 		ctx := context.Background()
 
 		org := dbgen.Organization(t, store, database.Organization{})
@@ -14027,7 +14027,7 @@ func TestGetWorkspaceBuildMetricsByResourceID(t *testing.T) {
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14080,7 +14080,7 @@ func TestGetWorkspaceBuildMetricsByResourceID(t *testing.T) {
 	t.Run("SubAgentExcluded", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := context.Background()
 
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14203,7 +14203,7 @@ func TestIncrementUserAIDailySpend(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 			user := dbgen.User(t, db, database.User{})
 			org := dbgen.Organization(t, db, database.Organization{})
@@ -14239,7 +14239,7 @@ func TestIncrementUserAIDailySpend(t *testing.T) {
 	// Given two users in the same group on the same day, when each upserts, then each gets its own row.
 	t.Run("SeparateRowPerUser", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		userA := dbgen.User(t, db, database.User{})
 		userB := dbgen.User(t, db, database.User{})
@@ -14263,7 +14263,7 @@ func TestIncrementUserAIDailySpend(t *testing.T) {
 	// Given one user across two groups on the same day, when each upserts, then each gets its own row.
 	t.Run("SeparateRowPerEffectiveGroup", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14287,7 +14287,7 @@ func TestIncrementUserAIDailySpend(t *testing.T) {
 	// Given existing spend on day, when the same user upserts on the next day, then a new row is created.
 	t.Run("SeparateRowPerDay", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14313,7 +14313,7 @@ func TestIncrementUserAIDailySpend(t *testing.T) {
 	// Given a non-midnight UTC time, when upserted, then it lands on the same row as the truncated day.
 	t.Run("TruncatesDayToUTCMidnight", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14338,7 +14338,7 @@ func TestIncrementUserAIDailySpend(t *testing.T) {
 	// Given a non-UTC time that crosses the UTC date boundary, when upserted, then it lands on the UTC calendar day.
 	t.Run("NormalizesNonUTCTimezones", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14357,7 +14357,7 @@ func TestIncrementUserAIDailySpend(t *testing.T) {
 	// Given a zero-cost upsert, when applied, then it is idempotent (creates a zero-spend row or leaves an existing one unchanged).
 	t.Run("ZeroCostIsIdempotent", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14417,7 +14417,7 @@ func TestGetUserAISpendSince(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 			user := dbgen.User(t, db, database.User{})
 			org := dbgen.Organization(t, db, database.Organization{})
@@ -14450,7 +14450,7 @@ func TestGetUserAISpendSince(t *testing.T) {
 	// Given two users with spend in the same group on the same day, when querying one user, then the other's spend is excluded.
 	t.Run("SumExcludesOtherUsers", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		userA := dbgen.User(t, db, database.User{})
 		userB := dbgen.User(t, db, database.User{})
@@ -14479,7 +14479,7 @@ func TestGetUserAISpendSince(t *testing.T) {
 	// Given one user with spend in two groups on the same day, when querying one group, then the other's spend is excluded.
 	t.Run("SumExcludesOtherEffectiveGroups", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14508,7 +14508,7 @@ func TestGetUserAISpendSince(t *testing.T) {
 	// Given a non-UTC period_start that lands on the previous UTC day, when queried, then it normalizes and excludes the prior day's row.
 	t.Run("NormalizesNonUTCPeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -14548,7 +14548,7 @@ func TestGetUserAISpendByEffectiveGroupsSince(t *testing.T) {
 	today := monthStart.AddDate(0, 0, 14)
 	prevMonthLastDay := monthStart.AddDate(0, 0, -1)
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 	user := dbgen.User(t, db, database.User{})
 	otherUser := dbgen.User(t, db, database.User{})
@@ -14765,7 +14765,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 
 			// Given: the groups, members, overrides and spend the case declares.
@@ -14859,7 +14859,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("MultipleGroupsInSameOrg", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: two groups in the same org with different budget and spend.
@@ -14911,7 +14911,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("ExcludesGroupsInOtherOrgs", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group in a different org with its own budget and spend.
@@ -14949,7 +14949,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("ExcludesGroupIDsNotInList", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: two groups in the same org.
@@ -14972,7 +14972,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("ExcludesSpendBeforePeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: spend both in the prior period and in the current period.
@@ -15003,7 +15003,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("AggregatesSpendAcrossUsers", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: spend from two users attributed to the same group.
@@ -15035,7 +15035,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("NormalizesNonUTCPeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: spend both in the prior UTC day and the first day of the current UTC month.
@@ -15069,7 +15069,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("EveryoneGroupCountsOrgMembers", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: an org with two members and the prebuilds system user whose
@@ -15114,7 +15114,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("EveryoneGroupWithoutBudgetIsUnlimited", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: an org with two members and no budget anywhere, which is where
@@ -15210,7 +15210,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 
 			// Given: a member of the queried group, optionally with a group
@@ -15267,7 +15267,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("MultipleMembers", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: two group members with different spend attributed to the group.
@@ -15311,7 +15311,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("AggregatesSpendAcrossDays", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend on multiple days in the period.
@@ -15344,7 +15344,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("OverrideWins", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group who is also in two other
@@ -15394,7 +15394,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("EqualBudgetTieBreak", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group who is in two same-org groups
@@ -15445,7 +15445,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("EveryoneGroupCounts", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group whose only budgeted group is
@@ -15485,7 +15485,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("FallbackToEveryoneGroup", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: an unbudgeted member of the queried group whose org has an
@@ -15525,7 +15525,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("CrossOrgFallbackMasked", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: an unbudgeted member of the queried group who joined another
@@ -15569,7 +15569,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("SpendWithDifferentEffectiveGroup", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend attributed to the queried group,
@@ -15610,7 +15610,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("ExcludesOtherGroupSpend", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend attributed to a different group in the same org.
@@ -15641,7 +15641,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("ExcludesNonMembers", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group and a non-member in the same org.
@@ -15670,7 +15670,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("HidesFormerMember", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a user who has historical spend attributed to the queried
@@ -15698,7 +15698,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("CrossOrgEffectiveGroupMasked", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group whose highest-limit budget
@@ -15743,7 +15743,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("ExcludesSpendBeforePeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend both in the prior period and in the current period.
@@ -15777,7 +15777,7 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("NormalizesNonUTCPeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend on the prior UTC day and on the first day of the current UTC month.
@@ -15987,7 +15987,7 @@ func TestGetHighestGroupAIBudgetByUser(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 
 			userID, want := tt.setup(t, ctx, db)
@@ -16207,7 +16207,7 @@ func TestGetOverBudgetUsersPerGroup(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 
 			want := tt.setup(t, ctx, db)
@@ -16343,7 +16343,7 @@ func TestGetUserEveryoneFallbackGroup(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 
 			userID, wantGroupID := tt.setup(t, ctx, db)
@@ -16438,7 +16438,7 @@ func TestGetUserAIBudgetOverrideWithOrganization(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 
 			want := setupOverride(t, ctx, db, overrideOrg, tt.deleted)
@@ -16466,7 +16466,7 @@ func TestChatPinOrderQueries(t *testing.T) {
 	setup := func(t *testing.T) (context.Context, database.Store, uuid.UUID, uuid.UUID, uuid.UUID) {
 		t.Helper()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 		owner := dbgen.User(t, db, database.User{})
 		dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: owner.ID, OrganizationID: org.ID})
@@ -16647,7 +16647,7 @@ func TestChatPinOrderConstraints(t *testing.T) {
 		t.SkipNow()
 	}
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	owner := dbgen.User(t, db, database.User{})
 	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: owner.ID, OrganizationID: org.ID})
@@ -17375,7 +17375,7 @@ func TestUpdateChatWorkspaceBindingNoOp(t *testing.T) {
 func TestDeleteChatDebugDataAfterMessageIDIncludesTriggeredRuns(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -17566,7 +17566,7 @@ func TestDeleteChatDebugDataAfterMessageIDIncludesTriggeredRuns(t *testing.T) {
 func TestDeleteChatDebugDataAfterMessageIDStepLevelFieldBoundariesAndNulls(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -17822,7 +17822,7 @@ func TestDeleteChatDebugDataAfterMessageIDStepLevelFieldBoundariesAndNulls(t *te
 func TestChatDebugSQLGuards(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -17954,7 +17954,7 @@ func TestChatDebugSQLGuards(t *testing.T) {
 func TestChatDebugRunCOALESCEPreservation(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -18067,7 +18067,7 @@ func TestChatDebugRunCOALESCEPreservation(t *testing.T) {
 func TestChatDebugStepCOALESCEPreservation(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -18190,7 +18190,7 @@ func TestChatDebugStepCOALESCEPreservation(t *testing.T) {
 func TestDeleteChatDebugDataAfterMessageIDNullMessagesSurvive(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -18286,7 +18286,7 @@ func TestDeleteChatDebugDataAfterMessageIDNullMessagesSurvive(t *testing.T) {
 func TestDeleteChatDebugDataAfterMessageIDStartedBeforeFiltersNewerRuns(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -18396,7 +18396,7 @@ func TestDeleteChatDebugDataAfterMessageIDStartedBeforeFiltersNewerRuns(t *testi
 func TestDeleteChatDebugDataByChatIDStartedBeforeFiltersNewerRuns(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -18486,7 +18486,7 @@ func TestAcquireStaleChatDiffStatusesRootChatsOnly(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	user := dbgen.User(t, store, database.User{})
 	org := dbgen.Organization(t, store, database.Organization{})
 	model := dbgen.ChatModelConfig(t, store, database.ChatModelConfig{OrganizationID: org.ID})
@@ -18561,7 +18561,7 @@ func TestAcquireStaleChatDiffStatusesRootChatsOnly(t *testing.T) {
 func TestGetChatsFilter(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := context.Background()
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -19178,7 +19178,7 @@ func TestGetChatsSearch(t *testing.T) {
 func TestChatHasUnread(t *testing.T) {
 	t.Parallel()
 
-	store, _ := dbtestutil.NewDB(t)
+	store := dbtestutil.NewStore(t)
 	ctx := context.Background()
 
 	org := dbgen.Organization(t, store, database.Organization{})
@@ -19531,7 +19531,7 @@ func TestSoftDeleteWorkspaceAgentsByWorkspaceID(t *testing.T) {
 func TestSoftDeleteWorkspaceAgentsPurgesContext(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	user := dbgen.User(t, db, database.User{})
@@ -19658,7 +19658,7 @@ func TestSoftDeleteWorkspaceAgentsPurgesContext(t *testing.T) {
 func TestAIGatewayKeysTableConstraints(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	preExisting := database.InsertAIGatewayKeyParams{
@@ -19759,7 +19759,7 @@ func TestAIGatewayKeysTableConstraints(t *testing.T) {
 func TestAIGatewayKeysQueries(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	first := aiGatewayKeyParams("first-key", "key_first__")
@@ -19808,7 +19808,7 @@ func TestAIGatewayKeysQueries(t *testing.T) {
 func TestGetAIGatewayKeyByHashedSecret(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	first := aiGatewayKeyParams("lookup-first", "key_lookup1")
@@ -19929,7 +19929,7 @@ func requireAIGatewayKeysViolation(
 func TestGetActiveUsersAuthorizationRolesParity(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	orgA := dbgen.Organization(t, db, database.Organization{})
@@ -20020,7 +20020,7 @@ func TestOAuth2ProviderScopeNotEmpty(t *testing.T) {
 	// forward is rejected instead of silently issuing full access.
 	t.Run("Code", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		user := dbgen.User(t, db, database.User{})
@@ -20047,7 +20047,7 @@ func TestOAuth2ProviderScopeNotEmpty(t *testing.T) {
 
 	t.Run("Token", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		user := dbgen.User(t, db, database.User{})
@@ -20083,7 +20083,7 @@ func TestSingleUseDelete(t *testing.T) {
 	// removed nothing must report sql.ErrNoRows rather than succeed.
 	t.Run("OAuth2ProviderAppCode", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		user := dbgen.User(t, db, database.User{})
@@ -20103,7 +20103,7 @@ func TestSingleUseDelete(t *testing.T) {
 
 	t.Run("APIKey", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		user := dbgen.User(t, db, database.User{})
@@ -20225,7 +20225,7 @@ func TestGetUnpricedAIModels(t *testing.T) {
 	}
 
 	newFixture := func(t *testing.T) fixture {
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		orgA := dbgen.Organization(t, db, database.Organization{})
 		orgB := dbgen.Organization(t, db, database.Organization{})
 		return fixture{
@@ -20780,7 +20780,7 @@ func TestGetAIModelPrices(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitShort)
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			require.NoError(t, db.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{Seed: []byte(seed), Source: database.AIModelPriceSourceDefault}))
 			if tt.customSeed != "" {
 				require.NoError(t, db.UpsertAIModelPrices(ctx, database.UpsertAIModelPricesParams{Seed: []byte(tt.customSeed), Source: database.AIModelPriceSourceCustom}))
@@ -20885,7 +20885,7 @@ func TestGetAIModelPriceForProvider(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitShort)
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			org := dbgen.Organization(t, db, database.Organization{})
 			otherOrg := dbgen.Organization(t, db, database.Organization{})
 			provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
@@ -20948,7 +20948,7 @@ func TestGetAIModelPriceForProviderProviderModel(t *testing.T) {
 	)
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 	providerType := string(provider.Type)
@@ -20989,7 +20989,7 @@ func TestGetAIModelPriceForProviderOrganizationConfig(t *testing.T) {
 	setup := func(t *testing.T) (context.Context, database.Store, database.GetAIModelPriceForProviderParams) {
 		t.Helper()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		org := dbgen.Organization(t, db, database.Organization{})
 		provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
@@ -21051,7 +21051,7 @@ func TestOrganizationAIModelPricesOpenAICompat(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	gateway := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeOpenaiCompat})
 	const model = "bedrock/claude-sonnet-4-5"
@@ -21080,7 +21080,7 @@ func TestGetOrganizationAIProviderModelConfig(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	otherOrg := dbgen.Organization(t, db, database.Organization{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
@@ -21110,7 +21110,7 @@ func TestGetOrganizationAIProviderModelConfig(t *testing.T) {
 func TestUpsertOrganizationAIProviderModelConfig(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
@@ -21233,7 +21233,7 @@ func TestGetAIModelPriceForProviderAfterDelete(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
@@ -21269,7 +21269,7 @@ func TestGetChatSiteConfigValue(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	require.NoError(t, db.UpsertRuntimeConfig(ctx, database.UpsertRuntimeConfigParams{
 		Key:   "agents_chat_retention_days",
@@ -21485,7 +21485,7 @@ func TestUpdateUserEmail(t *testing.T) {
 
 func TestOrganizationAISpendOverviewQueries(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(0, 0, 3)
@@ -21669,7 +21669,7 @@ func TestOrganizationAISpendOverviewQueries(t *testing.T) {
 
 func TestListOrganizationAISpendUsers(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	periodStart := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	periodEnd := periodStart.Add(24 * time.Hour)
@@ -22053,7 +22053,7 @@ func TestListOrganizationAISpendUsers(t *testing.T) {
 func TestExportOrganizationAISpend(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	otherOrg := dbgen.Organization(t, db, database.Organization{})
 	groupA := dbgen.Group(t, db, database.Group{OrganizationID: org.ID})
@@ -22196,7 +22196,7 @@ func TestExportOrganizationAISpend(t *testing.T) {
 func TestClearWorkspaceSecretsBeforeBuild(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -22271,7 +22271,7 @@ func TestClearWorkspaceSecretsBeforeBuild(t *testing.T) {
 func TestInsertWorkspaceSecretBuildMismatch(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -22311,7 +22311,7 @@ func TestWorkspaceSecretLimits(t *testing.T) {
 	)
 
 	setup := func(t *testing.T) (database.Store, context.Context, dbfake.WorkspaceResponse) {
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		first := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
 			OrganizationID: dbgen.Organization(t, db, database.Organization{}).ID,
@@ -22393,7 +22393,7 @@ func TestWorkspaceSecretLimits(t *testing.T) {
 func TestClearWorkspaceSecretsByWorkspaceID(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -22430,7 +22430,7 @@ func TestClearWorkspaceSecretsByWorkspaceID(t *testing.T) {
 func TestGetWorkspaceSecretsPaginates(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
 	first := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
@@ -22487,7 +22487,7 @@ func TestGetWorkspaceSecretsPaginates(t *testing.T) {
 func TestGetWorkspaceBuildParametersByBuildIDsAndNames(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 	org := dbgen.Organization(t, db, database.Organization{})
 	user := dbgen.User(t, db, database.User{})

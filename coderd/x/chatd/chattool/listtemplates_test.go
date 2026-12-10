@@ -29,7 +29,7 @@ import (
 func TestListTemplates_OrganizationFilter(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 
 	orgA := dbgen.Organization(t, db, database.Organization{})
@@ -138,7 +138,7 @@ func TestListTemplates_OrganizationFilter(t *testing.T) {
 func TestListTemplates_QueryMatchesDisplayNameAndDescription(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -204,7 +204,7 @@ func TestListTemplates_QueryMatchesDisplayNameAndDescription(t *testing.T) {
 func TestListTemplates_QueryScoreTiers(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -276,7 +276,7 @@ func TestListTemplates_QueryScoreTiers(t *testing.T) {
 func TestListTemplates_RanksAllCandidatesBeforePagination(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -328,7 +328,7 @@ func TestListTemplates_RanksAllCandidatesBeforePagination(t *testing.T) {
 func TestListTemplates_QueryRelevanceOutranksPersonalUsage(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -372,7 +372,7 @@ func TestListTemplates_QueryRelevanceOutranksPersonalUsage(t *testing.T) {
 func TestListTemplates_PersonalUsageBreaksEqualQueryScoreTie(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -414,7 +414,7 @@ func TestListTemplates_PersonalUsageBreaksEqualQueryScoreTie(t *testing.T) {
 func TestListTemplates_OrgPopularityFallback(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -464,7 +464,7 @@ func TestListTemplates_OrgPopularityFallback(t *testing.T) {
 func TestListTemplates_WeakOrgPopularityDoesNotRecommend(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -511,7 +511,7 @@ func TestListTemplates_StalePersonalUsageDoesNotRecommend(t *testing.T) {
 	clock := quartz.NewMock(t)
 	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
 	clock.Set(now).MustWait(ctx)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -561,7 +561,7 @@ func TestListTemplates_StaleFrequentPersonalUsageDoesNotRecommend(t *testing.T) 
 	clock := quartz.NewMock(t)
 	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
 	clock.Set(now).MustWait(ctx)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -613,7 +613,7 @@ func TestListTemplates_RecentPersonalUsageRecommends(t *testing.T) {
 	clock := quartz.NewMock(t)
 	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
 	clock.Set(now).MustWait(ctx)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -663,7 +663,7 @@ func TestListTemplates_DeletedRecentPersonalUsageShowsEvidence(t *testing.T) {
 	clock := quartz.NewMock(t)
 	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
 	clock.Set(now).MustWait(ctx)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -711,7 +711,7 @@ func TestListTemplates_DeletedRecentPersonalUsageShowsEvidence(t *testing.T) {
 func TestListTemplates_AmbiguousTopMatches(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -747,7 +747,7 @@ func TestListTemplates_AmbiguousTopMatches(t *testing.T) {
 func TestTemplateAgentsAllowedEnforcement(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -880,7 +880,7 @@ func TestTemplateAgentsAllowedEnforcement(t *testing.T) {
 func TestListTemplates_ReadmeExcerpt(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -993,7 +993,7 @@ func TestListTemplates_ReadmeExcerpt(t *testing.T) {
 func TestGetTemplateRankingSignalsByOwnerID(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	now := time.Now()
 	lookbackCutoff := now.Add(-60 * 24 * time.Hour)

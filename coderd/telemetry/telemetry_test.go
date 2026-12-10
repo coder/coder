@@ -65,7 +65,7 @@ func TestTelemetry(t *testing.T) {
 
 		var err error
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
 		now := dbtime.Now()
@@ -377,7 +377,7 @@ func TestTelemetry(t *testing.T) {
 	t.Run("HashedEmail", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		_ = dbgen.User(t, db, database.User{
 			Email: "kyle@coder.com",
 		})
@@ -387,7 +387,7 @@ func TestTelemetry(t *testing.T) {
 	})
 	t.Run("HashedModule", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitMedium)
 		pj := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		_ = dbgen.WorkspaceModule(t, db, database.WorkspaceModule{
@@ -493,7 +493,7 @@ func TestTelemetry(t *testing.T) {
 	t.Run("IDPOrgSync", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		// 1. No org sync settings
 		deployment, _ := collectSnapshot(ctx, t, db, nil)
@@ -528,7 +528,7 @@ func TestTelemetry(t *testing.T) {
 	t.Run("SCIM", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		// 1. Default Options: both flags false (and reported as such).
 		deployment, _ := collectSnapshot(ctx, t, db, nil)
@@ -571,7 +571,7 @@ func TestTelemetry(t *testing.T) {
 func TestTelemetryInstallSource(t *testing.T) {
 	t.Setenv("CODER_TELEMETRY_INSTALL_SOURCE", "aws_marketplace")
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	deployment, _ := collectSnapshot(ctx, t, db, nil)
 	require.Equal(t, "aws_marketplace", deployment.InstallSource)
 }
@@ -580,7 +580,7 @@ func TestTelemetryInstallSource(t *testing.T) {
 // text, which only the rules API may return, leaking into telemetry.
 func TestTelemetryExcludesExperimentRuleConditions(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	sentinel := "telemetry-sentinel-" + uuid.NewString()
 	value, err := json.Marshal(map[string]any{"mode": "condition", "condition": fmt.Sprintf("user.email == %q", sentinel), "revision": 1})
@@ -601,7 +601,7 @@ func TestTelemetryExcludesExperimentRuleConditions(t *testing.T) {
 func TestTelemetryItem(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	key := testutil.GetRandomName(t)
 	value := time.Now().Format(time.RFC3339)
 
@@ -641,7 +641,7 @@ func TestTelemetryItem(t *testing.T) {
 
 func TestPrebuiltWorkspacesTelemetry(t *testing.T) {
 	t.Parallel()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	cases := []struct {
 		name                    string
@@ -770,7 +770,7 @@ func TestRecordTelemetryStatus(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitMedium)
 			logger := testutil.Logger(t)
 			if testCase.recordedTelemetryEnabled != "nil" {
@@ -872,7 +872,7 @@ func TestTelemetry_BoundaryUsageSummary(t *testing.T) {
 	t.Run("IncludedInSnapshot", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
 		tracker := boundaryusage.NewTracker()
@@ -909,7 +909,7 @@ func TestTelemetry_BoundaryUsageSummary(t *testing.T) {
 	t.Run("ResetAfterCollection", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
 		tracker := boundaryusage.NewTracker()
@@ -947,7 +947,7 @@ func TestTelemetry_BoundaryUsageSummary(t *testing.T) {
 	t.Run("OnlyOneReplicaCollects", func(t *testing.T) {
 		t.Parallel()
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
 		// Set up boundary usage stats from two replicas.
@@ -990,7 +990,7 @@ func TestChatsTelemetry(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	user := dbgen.User(t, db, database.User{})
 
@@ -1324,7 +1324,7 @@ func TestChatDiffStatusSummaryTelemetry(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	// Verify zero counts when no chat_diff_statuses exist.
 	_, emptySnapshot := collectSnapshot(ctx, t, db, nil)
@@ -1436,7 +1436,7 @@ func TestUserSecretsTelemetry(t *testing.T) {
 	t.Run("Empty", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		// Empty deployment should report a non-nil summary with zeros.
 		_, snap := collectSnapshot(ctx, t, db, nil)
@@ -1446,7 +1446,7 @@ func TestUserSecretsTelemetry(t *testing.T) {
 	t.Run("ConfigurationBreakdown", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		userA := dbgen.User(t, db, database.User{})
 		userB := dbgen.User(t, db, database.User{})
@@ -1509,7 +1509,7 @@ func TestUserSecretsTelemetry(t *testing.T) {
 	t.Run("PercentileDistribution", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		// Five users have secret counts 1, 2, 4, 8, 16 and five other
 		// users have zero secrets. Including the zero-secret users in
@@ -1564,7 +1564,7 @@ func TestUserSecretsTelemetry(t *testing.T) {
 	t.Run("FilterSkipsInactiveUsers", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		// Active user with two secrets contributes the only entries
 		// to UsersWithSecrets, TotalSecrets, and the percentile
@@ -1634,7 +1634,7 @@ func TestUserSecretsTelemetry(t *testing.T) {
 	t.Run("OnlyOneReplicaCollects", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.NewStore(t)
 
 		// Seed one user with one secret so the summary would normally
 		// be populated. The user_secrets_summary aggregate has no
@@ -1688,7 +1688,7 @@ func TestUserSecretsTelemetry(t *testing.T) {
 func TestTelemetryScriptOrderSummary(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	org, err := db.GetDefaultOrganization(ctx)
 	require.NoError(t, err)
@@ -1828,7 +1828,7 @@ func TestTelemetryScriptOrderSummary(t *testing.T) {
 func TestTelemetryScriptOrderSummaryError(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 
 	// Boundary counters are reset during collection, so their snapshot
@@ -1857,7 +1857,7 @@ func (*scriptOrderSummaryErrorStore) GetScriptOrderTelemetrySummary(context.Cont
 func TestTelemetryScriptOrderSummaryEmpty(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	_, snapshot := collectSnapshot(ctx, t, db, nil)
 
@@ -1876,7 +1876,7 @@ func TestTelemetryScriptOrderSummaryEmpty(t *testing.T) {
 func TestTelemetryScriptOrderSummaryOneReplicaPerPeriod(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	ctx := testutil.Context(t, testutil.WaitMedium)
 	const snapshotFrequency = 5 * time.Minute
 	clock := quartz.NewMock(t)

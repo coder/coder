@@ -315,7 +315,7 @@ func TestOrganizationSkillQueries(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	authzDB := dbauthz.New(db, rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -399,7 +399,7 @@ func TestProjectSkillQueries(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	authzDB := dbauthz.New(db, rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
 
 	org := dbgen.Organization(t, db, database.Organization{})
@@ -560,7 +560,7 @@ func TestOrganizationSkillMemberPreferences(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 
 	org := dbgen.Organization(t, db, database.Organization{})
 	otherOrg := dbgen.Organization(t, db, database.Organization{})

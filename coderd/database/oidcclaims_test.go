@@ -29,7 +29,7 @@ func TestOIDCClaims(t *testing.T) {
 		return b
 	}
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	g := userGenerator{t: t, db: db}
 
 	const claimField = "claim-list"

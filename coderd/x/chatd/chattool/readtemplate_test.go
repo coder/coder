@@ -27,7 +27,7 @@ import (
 func TestReadTemplate_IncludesPresets(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -153,7 +153,7 @@ func TestReadTemplate_IncludesPresets(t *testing.T) {
 func TestReadTemplate_NoPresets(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -198,7 +198,7 @@ func TestReadTemplate_Readme(t *testing.T) {
 
 	// Seed the database, user, and organization once and reuse them across
 	// subtests; each subtest only adds its own template (and version).
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -303,7 +303,7 @@ func TestReadTemplate_Readme(t *testing.T) {
 func TestReadTemplate_OwnerEvaluatedParameters(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	_ = dbgen.OrganizationMember(t, db, database.OrganizationMember{

@@ -50,8 +50,26 @@ INITIALS = {
 # See https://github.com/coder/coder/pull/33129 for the tuning rationale.
 SHARD_PARALLELISM = 3
 
+# Keep the CLI server, SSH, Terraform and coordinator tests from queuing
+# behind each other. The filters are disjoint within each package. The
+# cached job keeps its original Go test filters and cache keys.
+UNCACHED_PREFIXES = {
+    "cli": ("Server$", "SSH", "S[actu]", "ExpRpty", "[_BCINW]", "[ULV]", "[TRDFH]"),
+    "enterprise/coderd": (
+        "WorkspaceTagsTerraform$", "WorkspaceTemplateParamsChange$", "WorkspaceAuto",
+        "Conn_", "U", "[TRVM]", "P", "G", "A", "[EDLS]",
+    ),
+}
 
-def selections(package):
+
+def selections(package, uncached=False):
+    if uncached and package in UNCACHED_PREFIXES:
+        groups = UNCACHED_PREFIXES[package]
+        return [
+            *[f"-run=^Test{group}" for group in groups],
+            f"-skip=^Test({'|'.join(groups)})",
+        ]
+
     if package == "enterprise/wsproxy":
         # This test and its BlockDirect counterpart each exercise a full proxy.
         match = "^TestWorkspaceProxyWorkspaceApps$"
@@ -109,7 +127,7 @@ def main():
     split_packages = []
     whole_packages = []
     for package in packages:
-        filters = selections(package)
+        filters = selections(package, uncached=direct)
         if filters:
             split_packages.append((f"./{package}", filters))
         else:
@@ -152,13 +170,17 @@ def main():
                 env = dict(os.environ, PWD=str(cwd), PATH=f"{goroot}/bin{os.pathsep}{os.environ['PATH']}")
 
                 def shard(selection):
+                    parallelism = SHARD_PARALLELISM
+                    if package == "./cli" and selection == "-run=^TestServer$":
+                        # These isolated subtests spend most of their time waiting on server I/O.
+                        parallelism = 8
                     return emit([
                         converter, "-t", "-p", imports[directory],
                         # test2json ignores these signals before starting its child.
                         "env", "--default-signal=INT,QUIT", str(binary),
                         "-test.v=test2json", "-test.paniconexit0",
                         f"-test.timeout={options.timeout}", f"-test.count={options.count}",
-                        f"-test.parallel={SHARD_PARALLELISM}", "-test." + selection.lstrip("-"),
+                        f"-test.parallel={parallelism}", "-test." + selection.lstrip("-"),
                     ], cwd=cwd, env=env)
 
                 with ThreadPoolExecutor(max_workers=len(filters)) as pool:
