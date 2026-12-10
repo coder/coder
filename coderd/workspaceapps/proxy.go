@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -741,6 +742,7 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 	}
 
 	proxy := s.AgentProvider.ReverseProxy(appURL, s.DashboardURL, appToken.AgentID, app, s.Hostname)
+	wrapConnectionRefusedErrorHandler(proxy, port, isPreview, s.DashboardURL)
 
 	proxy.ModifyResponse = func(r *http.Response) error {
 		// If passthru behavior is set, disable our CORS header stripping.
@@ -810,6 +812,51 @@ func removeCoderdAgentHeaders(h http.Header) {
 	h.Del(workspacesdk.CoderChatIDHeader)
 	h.Del(workspacesdk.CoderToolCallIDHeader)
 	h.Del(workspacesdk.CoderAncestorChatIDsHeader)
+}
+
+// wrapConnectionRefusedErrorHandler replaces proxy's ErrorHandler for TCP
+// connection-refused errors with a clearer message that nothing is listening on
+// the target port, leaving all other errors to proxy's existing ErrorHandler.
+func wrapConnectionRefusedErrorHandler(proxy *httputil.ReverseProxy, port string, isPreview bool, dashboardURL *url.URL) {
+	prev := proxy.ErrorHandler
+	proxy.ErrorHandler = func(rw http.ResponseWriter, r *http.Request, err error) {
+		if isConnectionRefused(err) {
+			desc := "Nothing is listening on the application port in the workspace. Make sure the server is running and try again."
+			if port != "" {
+				desc = fmt.Sprintf("Nothing is listening on port %s in the workspace. Make sure the server is running and try again.", port)
+			}
+			actions := []site.Action{{Text: "Retry"}}
+			if !isPreview {
+				actions = append(actions, site.Action{
+					URL:  dashboardURL.String(),
+					Text: "Back to site",
+				})
+			}
+			site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
+				Status:      http.StatusBadGateway,
+				Title:       "Bad Gateway",
+				Description: desc,
+				Actions:     actions,
+			})
+			return
+		}
+		if prev != nil {
+			prev(rw, r, err)
+			return
+		}
+		rw.WriteHeader(http.StatusBadGateway)
+	}
+}
+
+// isConnectionRefused reports whether err indicates the target port rejected
+// the TCP connection because nothing is listening on it. gVisor netstack
+// reports "connection was refused" rather than syscall.ECONNREFUSED.
+func isConnectionRefused(err error) bool {
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "connection refused") || strings.Contains(msg, "connection was refused")
 }
 
 // workspaceAgentPTY spawns a PTY and pipes it over a WebSocket.

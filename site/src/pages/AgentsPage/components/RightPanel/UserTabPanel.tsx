@@ -85,6 +85,7 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 
 			return (
 				<PreviewPanel
+					workspace={workspace}
 					agent={agent}
 					tab={tab}
 					reloadCount={previewReloadCount}
