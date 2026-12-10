@@ -1,12 +1,12 @@
 package testutil
 
 import (
+	"context"
 	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/crypto/ssh"
-	"gvisor.dev/gvisor/pkg/context"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/serpent"

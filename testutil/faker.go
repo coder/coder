@@ -4,9 +4,12 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/brianvoe/gofakeit/v7"
 	"github.com/stretchr/testify/require"
 )
+
+type structFaker interface {
+	Struct(any) error
+}
 
 // Fake will populate any zero fields in the provided struct with fake data.
 // Non-zero fields will remain unchanged.
@@ -15,7 +18,7 @@ import (
 //	key := Fake(t, faker, database.APIKey{
 //	  TokenName: "keep-my-name",
 //	})
-func Fake[T any](t *testing.T, faker *gofakeit.Faker, seed T) T {
+func Fake[T any](t *testing.T, faker structFaker, seed T) T {
 	t.Helper()
 
 	var tmp T
