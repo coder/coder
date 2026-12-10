@@ -34,6 +34,7 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/websocket"
 )
 
 // Run runs the entire workspace app test suite against deployments minted
@@ -99,6 +100,43 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			unauthedAppClient := codersdk.New(appDetails.AppClient(t).URL)
 			testReconnectingPTY(ctx, t, unauthedAppClient, appDetails.Agent.ID, issueRes.SignedToken)
 			assertWorkspaceLastUsedAtUpdated(t, appDetails, testutil.WaitLong)
+		})
+
+		t.Run("Exited", func(t *testing.T) {
+			t.Parallel()
+			appDetails := setupProxyTest(t, nil)
+			ctx := testutil.Context(t, testutil.WaitLong)
+
+			client := appDetails.AppClient(t)
+			u, err := client.URL.Parse(fmt.Sprintf("/api/v2/workspaceagents/%s/pty", appDetails.Agent.ID))
+			require.NoError(t, err)
+			q := u.Query()
+			q.Set("reconnect", uuid.NewString())
+			q.Set("command", "exit 3")
+			// Only the buffered backend reports exit codes.
+			q.Set("backend_type", "buffered")
+			u.RawQuery = q.Encode()
+
+			//nolint:bodyclose // The websocket owns the response body.
+			conn, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+				HTTPClient: client.HTTPClient,
+				HTTPHeader: http.Header{
+					codersdk.SessionTokenHeader: []string{client.SessionToken()},
+				},
+			})
+			require.NoError(t, err)
+
+			// Reads fail, and close the connection, once coderd closes it.
+			for {
+				_, _, err = conn.Read(ctx)
+				if err != nil {
+					break
+				}
+			}
+			var closeErr websocket.CloseError
+			require.ErrorAs(t, err, &closeErr)
+			require.Equal(t, workspacesdk.ReconnectingPTYExitedCloseCode, closeErr.Code)
+			require.Equal(t, "3", closeErr.Reason)
 		})
 	})
 

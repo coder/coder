@@ -1,14 +1,6 @@
 ---
 title: Define ImagePullSecrets for Coder workspaces
----
-
-<div>
-  <a href="https://github.com/ericpaulsen" style="text-decoration: none; color: inherit;">
-    <span style="vertical-align:middle;">Eric Paulsen</span>
-  </a>
-</div>
-January 12, 2024
-
+description: Create Kubernetes ImagePullSecrets so Coder workspaces can pull images from private registries.
 ---
 
 Coder workspaces are commonly run as Kubernetes pods.

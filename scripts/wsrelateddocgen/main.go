@@ -25,9 +25,9 @@ import (
 	"github.com/coder/flog"
 )
 
-// routeTitles is the sidebar breadcrumb to this page's route. The page
-// mirrors that route's metadata into its front matter, so the sidebar sources
-// stay the single source of the title and description.
+// routeTitles is the sidebar breadcrumb to this page's route. The sidebar
+// sources supply the title, and the overlays file supplies the description and
+// icon.
 var routeTitles = []string{"Reference", "Workspace related data"}
 
 // notReturned labels a field that the include_related endpoints never
@@ -55,15 +55,16 @@ type row struct {
 func main() {
 	docsDir := flag.String("docs", "docs", "docs directory whose sidebar.yml files supply the page metadata")
 	out := flag.String("out", filepath.Join("docs", "reference", "workspace-related-data.md"), "path to write the generated reference page")
+	overlaysFile := flag.String("overlays", filepath.Join("scripts", "wsrelateddocgen", "overlays.yml"), "path to the overlays file with the page metadata")
 	flag.Parse()
 
-	if err := run(*docsDir, *out); err != nil {
+	if err := run(*docsDir, *overlaysFile, *out); err != nil {
 		flog.Fatalf("%v", err)
 	}
 	flog.Successf("wrote %s", *out)
 }
 
-func run(docsDir, out string) error {
+func run(docsDir, overlaysFile, out string) error {
 	manifest, err := docgenenv.LoadManifestSources(docsDir)
 	if err != nil {
 		return err
@@ -72,8 +73,12 @@ func run(docsDir, out string) error {
 	if route == nil {
 		return xerrors.Errorf("sidebar sources under %q have no route %q", docsDir, strings.Join(routeTitles, " > "))
 	}
+	overlays, err := docgenenv.LoadOverlays(overlaysFile)
+	if err != nil {
+		return err
+	}
 
-	content, err := render(*route)
+	content, err := render(overlays.Index.Route(route.Title))
 	if err != nil {
 		return xerrors.Errorf("render workspace related data reference: %w", err)
 	}
