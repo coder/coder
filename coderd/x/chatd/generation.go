@@ -1168,6 +1168,7 @@ func (s *taskStarter) executeLocalTools(
 				decision.toolCallMessageID,
 				toolCallIDs,
 				prepared.ToolNameToConfigID,
+				s.server.streamSilenceTimeout,
 				s.server.agentConnFn,
 			)
 		}

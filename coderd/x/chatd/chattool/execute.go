@@ -98,6 +98,9 @@ func executeTool(
 	if args.WorkDir != nil {
 		req.WorkDir = *args.WorkDir
 	}
+	if budget, ok := ToolCallBudgetFromContext(ctx); ok {
+		req.DispatchedAt = budget.DispatchedAt
+	}
 	result, err := workspacetools.Execute(ctx, conn, req)
 	if err != nil {
 		return fantasy.NewTextErrorResponse(err.Error())
@@ -148,10 +151,14 @@ func ProcessOutput(options ProcessToolOptions) fantasy.AgentTool {
 			if err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
-			result, err := workspacetools.ProcessOutput(ctx, conn, workspacetools.ProcessOutputRequest{
+			req := workspacetools.ProcessOutputRequest{
 				ProcessID:   args.ProcessID,
 				WaitTimeout: args.WaitTimeout,
-			})
+			}
+			if budget, ok := ToolCallBudgetFromContext(ctx); ok && budget.HasWaitBudget {
+				req.RemainingWait = new(budget.RemainingWait)
+			}
+			result, err := workspacetools.ProcessOutput(ctx, conn, req)
 			if err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}

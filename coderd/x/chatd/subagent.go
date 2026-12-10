@@ -19,6 +19,7 @@ import (
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -69,6 +70,13 @@ Guidelines:
 type waitAgentArgs struct {
 	ChatID         string `json:"chat_id"`
 	TimeoutSeconds *int   `json:"timeout_seconds,omitempty" description:"Defaults to 5 minutes."`
+}
+
+func (args waitAgentArgs) timeout() time.Duration {
+	if args.TimeoutSeconds != nil && *args.TimeoutSeconds > 0 {
+		return clampSecondsToDuration(*args.TimeoutSeconds)
+	}
+	return defaultSubagentWaitTimeout
 }
 
 type messageAgentArgs struct {
@@ -489,9 +497,9 @@ func (p *Server) subagentTools(
 				if err != nil {
 					return fantasy.NewTextErrorResponse(err.Error()), nil
 				}
-				timeout := defaultSubagentWaitTimeout
-				if args.TimeoutSeconds != nil {
-					timeout = time.Duration(*args.TimeoutSeconds) * time.Second
+				timeout := args.timeout()
+				if budget, ok := chattool.ToolCallBudgetFromContext(ctx); ok {
+					timeout = budget.ClampWait(timeout)
 				}
 				targetChatInfo := p.subagentTargetChatInfo(ctx, targetChatID, "wait")
 				outcome, err := p.awaitSubagent(ctx, currentChat(), targetChatID, timeout)

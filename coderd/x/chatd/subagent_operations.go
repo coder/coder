@@ -34,6 +34,9 @@ type subagentAwaitOutcome struct {
 	timedOut bool
 }
 
+// awaitSubagent waits up to timeout for targetChatID to finish. A non-positive
+// timeout performs a single non-blocking completion check without starting a
+// new desktop recording.
 func (p *Server) awaitSubagent(
 	ctx context.Context,
 	parent database.Chat,
@@ -42,7 +45,7 @@ func (p *Server) awaitSubagent(
 ) (subagentAwaitOutcome, error) {
 	isDescendant, err := isSubagentDescendant(ctx, p.db, parent.ID, targetChatID)
 	if err != nil {
-		return subagentAwaitOutcome{}, xerrors.Errorf("failed to verify subagent relationship: %v", err)
+		return subagentAwaitOutcome{}, xerrors.Errorf("failed to verify subagent relationship: %w", err)
 	}
 	if !isDescendant {
 		return subagentAwaitOutcome{}, ErrSubagentNotDescendant
@@ -57,9 +60,11 @@ func (p *Server) awaitSubagent(
 			agentConn = conn
 			defer closeFn()
 			recordingID = targetChatID.String()
-			if startErr := conn.StartDesktopRecording(ctx, workspacesdk.StartDesktopRecordingRequest{RecordingID: recordingID}); startErr != nil {
-				p.logger.Warn(ctx, "failed to start desktop recording", slog.Error(startErr))
-				recordingID = ""
+			if timeout > 0 {
+				if startErr := conn.StartDesktopRecording(ctx, workspacesdk.StartDesktopRecordingRequest{RecordingID: recordingID}); startErr != nil {
+					p.logger.Warn(ctx, "failed to start desktop recording", slog.Error(startErr))
+					recordingID = ""
+				}
 			}
 		} else {
 			p.logger.Warn(ctx, "failed to get agent conn for recording", slog.Error(connErr))
@@ -68,11 +73,17 @@ func (p *Server) awaitSubagent(
 
 	// On timeout or error, leave the recording running on the agent so
 	// the next wait continues it. Only success stops and stores it.
-	targetChat, report, err := p.awaitSubagentCompletion(ctx, parent.ID, targetChatID, timeout)
+	var targetChat database.Chat
+	var report string
+	if timeout <= 0 {
+		err = ErrSubagentWaitTimeout
+	} else {
+		targetChat, report, err = p.awaitSubagentCompletion(ctx, parent.ID, targetChatID, timeout)
+	}
 	if xerrors.Is(err, ErrSubagentWaitTimeout) {
 		// The agent may have completed between the last poll and the
-		// timer firing, so re-check with a fresh read before reporting
-		// a timeout.
+		// timer firing (or this is a zero-wait check), so read the current
+		// state once before reporting a timeout.
 		checkedChat, checkedReport, done, checkErr := p.checkSubagentCompletion(ctx, targetChatID)
 		if checkErr != nil {
 			return subagentAwaitOutcome{}, checkErr
