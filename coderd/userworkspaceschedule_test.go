@@ -90,6 +90,7 @@ func TestCreateWorkspaceUsesDefaultSchedule(t *testing.T) {
 	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
 	owner := coderdtest.CreateFirstUser(t, client)
 	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	orgAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.ScopedRoleOrgAdmin(owner.OrganizationID))
 	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
 	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -104,8 +105,8 @@ func TestCreateWorkspaceUsesDefaultSchedule(t *testing.T) {
 	require.NoError(t, err)
 
 	// No schedule in the request: the workspace gets the default, also when
-	// an admin creates it for the member.
-	for _, c := range []*codersdk.Client{member, client} {
+	// an org admin, who cannot read the member's default, creates it for them.
+	for _, c := range []*codersdk.Client{member, orgAdmin} {
 		ws, err := c.CreateWorkspace(ctx, owner.OrganizationID, memberUser.ID.String(), codersdk.CreateWorkspaceRequest{
 			TemplateID: template.ID,
 			Name:       testutil.GetRandomNameHyphenated(t),
