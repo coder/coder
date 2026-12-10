@@ -179,7 +179,7 @@ func (s *MethodTestSuite) Mocked(testCaseF func(dmb *dbmock.MockStore, faker *go
 // Deprecated: Use 'Mocked' instead for much faster tests.
 func (s *MethodTestSuite) Subtest(testCaseF func(db database.Store, check *expects)) func() {
 	t := s.T()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	return s.SubtestWithDB(db, testCaseF)
 }
 
@@ -219,23 +219,12 @@ func (s *MethodTestSuite) SubtestWithDB(db database.Store, testCaseF func(db dat
 		s.Require().False(testCase.assertions == nil, "rbac assertions not set, use the 'check' parameter")
 
 		// Find the method with the name of the test.
-		var callMethod func(ctx context.Context) ([]reflect.Value, error)
-		azt := reflect.TypeOf(az)
-	MethodLoop:
-		for i := 0; i < azt.NumMethod(); i++ {
-			method := azt.Method(i)
-			if method.Name == methodName {
-				methodF := reflect.ValueOf(az).Method(i)
-
-				callMethod = func(ctx context.Context) ([]reflect.Value, error) {
-					resp := methodF.Call(append([]reflect.Value{reflect.ValueOf(ctx)}, testCase.inputs...))
-					return splitResp(t, resp)
-				}
-				break MethodLoop
-			}
+		method := reflect.ValueOf(az).MethodByName(methodName)
+		require.Truef(t, method.IsValid(), "method %q does not exist", methodName)
+		callMethod := func(ctx context.Context) ([]reflect.Value, error) {
+			resp := method.Call(append([]reflect.Value{reflect.ValueOf(ctx)}, testCase.inputs...))
+			return splitResp(t, resp)
 		}
-
-		require.NotNil(t, callMethod, "method %q does not exist", methodName)
 
 		if len(testCase.assertions) > 0 {
 			// Only run these tests if we know the underlying call makes
