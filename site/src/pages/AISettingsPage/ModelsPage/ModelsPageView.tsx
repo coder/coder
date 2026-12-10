@@ -41,6 +41,7 @@ import { ModelsFilter } from "./components/ModelsFilter";
 import { filterAIModels, filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,
+	organizationAIModelPath,
 	organizationModelPath,
 	useOrganizationModels,
 } from "./organizationModels";
@@ -282,16 +283,15 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 							<TableHead className="w-1/4">Organization</TableHead>
 						)}
 						<TableHead className="w-1/4">Provider</TableHead>
-						{isAdminView ? (
+						{isAdminView && (
 							<>
 								<TableHead className="w-36">AI Gateway</TableHead>
 								<TableHead className="w-32">Coder Agents</TableHead>
 							</>
-						) : (
-							<TableHead className="w-12">
-								<span className="sr-only">Open model</span>
-							</TableHead>
 						)}
+						<TableHead className="w-12">
+							<span className="sr-only">Open model</span>
+						</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody size="lg">
@@ -329,18 +329,28 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 							}
 						/>
 					) : isAdminView ? (
-						aiModelsPage.pagedItems.map((model) => (
-							<AIModelRow
-								key={model.id}
-								model={model}
-								organization={
-									showOrganizations
-										? (organizationByID.get(model.organization_id) ??
-											organization)
-										: undefined
-								}
-							/>
-						))
+						aiModelsPage.pagedItems.map((model) => {
+							const modelOrganization =
+								organizationByID.get(model.organization_id) ?? organization;
+							return (
+								<AIModelRow
+									key={model.id}
+									model={model}
+									organization={
+										showOrganizations ? modelOrganization : undefined
+									}
+									onClick={() =>
+										void navigate(
+											organizationAIModelPath(
+												modelOrganization,
+												model.id,
+												searchParams,
+											),
+										)
+									}
+								/>
+							);
+						})
 					) : (
 						modelsPage.pagedItems.map((model) => {
 							const modelOrganization =

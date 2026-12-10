@@ -173,6 +173,21 @@ export const organizationModelPath = (
 		searchParams,
 	);
 
+/**
+ * Path to an AI Governance model's page. The fixed segment keeps it apart from
+ * organizationModelPath, whose ID is a Coder Agents configuration.
+ */
+export const organizationAIModelPath = (
+	organization: Organization,
+	aiModelId: string,
+	searchParams?: URLSearchParams,
+): string =>
+	organizationModelSettingsPath(
+		organization,
+		`/governance/${encodeURIComponent(aiModelId)}`,
+		searchParams,
+	);
+
 export const useOrganizationModelsPath = (): string => {
 	const { organization } = useOrganizationModels();
 	const [searchParams] = useSearchParams();

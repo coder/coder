@@ -97,6 +97,7 @@ const renderModelsPageView = (
 			[
 				{ path: "/ai/settings/models", element },
 				{ path: "/ai/settings/models/:modelId", element },
+				{ path: "/ai/settings/models/governance/:aiModelId", element },
 			],
 			{ initialEntries: [initialEntry] },
 		),
@@ -163,6 +164,34 @@ describe("ModelsPageView", () => {
 		const params = new URLSearchParams(router.state.location.search);
 		expect(params.get("org")).toBe(MockOrganization2.name);
 		expect(params.get("filter")).toBe("provider:anthropic");
+	});
+
+	it("opens an AI Governance model in its own organization and keeps the filter", async () => {
+		const secondOrganizationModel = {
+			...mockAIModelGPT5,
+			id: "ai-model-org-2",
+			organization_id: MockOrganization2.id,
+		};
+		const user = userEvent.setup();
+		const { router } = renderModelsPageView(
+			`/ai/settings/models?filter=${encodeURIComponent("provider:openai")}`,
+			{ isAdminView: true, models: [], aiModels: [secondOrganizationModel] },
+		);
+
+		await user.click(
+			screen.getByRole("button", {
+				name: new RegExp(mockAIModelGPT5.display_name),
+			}),
+		);
+
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				`/ai/settings/models/governance/${secondOrganizationModel.id}`,
+			),
+		);
+		const params = new URLSearchParams(router.state.location.search);
+		expect(params.get("org")).toBe(MockOrganization2.name);
+		expect(params.get("filter")).toBe("provider:openai");
 	});
 
 	it("applies the filter to AI Governance models in admin view", () => {
