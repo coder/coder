@@ -510,9 +510,8 @@ var invalidBusyBehaviors = []chatstate.BusyBehavior{
 	chatstate.BusyBehavior("not-a-real-mode"),
 }
 
-func runSetArchivedWrongDirectionCase(t *testing.T, tc setArchivedWrongDirectionCase) {
+func runSetArchivedWrongDirectionCase(t *testing.T, f *testFixture, tc setArchivedWrongDirectionCase) {
 	t.Helper()
-	f := newTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 	seeded := seedState(t, f, tc.from)
 	require.Equal(t, tc.from, f.classify(ctx, t, seeded.chatID))
@@ -538,9 +537,8 @@ func runSetArchivedWrongDirectionCase(t *testing.T, tc setArchivedWrongDirection
 	assertNoMutationOrPublish(ctx, t, f, seeded.chatID, base)
 }
 
-func runInvalidBusyBehaviorCase(t *testing.T, from chatstate.ExecutionState, bb chatstate.BusyBehavior) {
+func runInvalidBusyBehaviorCase(t *testing.T, f *testFixture, from chatstate.ExecutionState, bb chatstate.BusyBehavior) {
 	t.Helper()
-	f := newTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 	seeded := seedState(t, f, from)
 	require.Equal(t, from, f.classify(ctx, t, seeded.chatID),
@@ -636,9 +634,8 @@ func recordRetryStateRejectCases() []recordRetryStateRejectCase {
 	}
 }
 
-func runCompleteRequiresActionRejectCase(t *testing.T, tc completeRequiresActionRejectCase) {
+func runCompleteRequiresActionRejectCase(t *testing.T, f *testFixture, tc completeRequiresActionRejectCase) {
 	t.Helper()
-	f := newTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 	seeded := seedAOrA1(t, f, 0, "reject_complete_requires_action")
 	require.Equal(t, chatstate.StateA0, f.classify(ctx, t, seeded.chatID))
@@ -662,9 +659,8 @@ func runCompleteRequiresActionRejectCase(t *testing.T, tc completeRequiresAction
 	assertNoMutationOrPublish(ctx, t, f, seeded.chatID, base)
 }
 
-func runRecordRetryStateRejectCase(t *testing.T, tc recordRetryStateRejectCase) {
+func runRecordRetryStateRejectCase(t *testing.T, f *testFixture, tc recordRetryStateRejectCase) {
 	t.Helper()
-	f := newTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
 	seeded := seedState(t, f, chatstate.StateR0)
 	require.Equal(t, chatstate.StateR0, f.classify(ctx, t, seeded.chatID))
@@ -694,13 +690,14 @@ func runRecordRetryStateRejectCase(t *testing.T, tc recordRetryStateRejectCase) 
 // matrix entry point stays focused.
 func TestTransitionInputValidation(t *testing.T) {
 	t.Parallel()
+	fixture := newTestFixture(t)
 
 	t.Run("SetArchived_wrong_direction", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range setArchivedWrongDirectionCases() {
 			t.Run(tc.label, func(t *testing.T) {
 				t.Parallel()
-				runSetArchivedWrongDirectionCase(t, tc)
+				runSetArchivedWrongDirectionCase(t, fixture.withNewPublisher(), tc)
 			})
 		}
 	})
@@ -715,7 +712,7 @@ func TestTransitionInputValidation(t *testing.T) {
 				}
 				t.Run(label, func(t *testing.T) {
 					t.Parallel()
-					runInvalidBusyBehaviorCase(t, from, bb)
+					runInvalidBusyBehaviorCase(t, fixture.withNewPublisher(), from, bb)
 				})
 			}
 		}
@@ -726,7 +723,7 @@ func TestTransitionInputValidation(t *testing.T) {
 		for _, tc := range completeRequiresActionRejectCases() {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				runCompleteRequiresActionRejectCase(t, tc)
+				runCompleteRequiresActionRejectCase(t, fixture.withNewPublisher(), tc)
 			})
 		}
 	})
@@ -736,7 +733,7 @@ func TestTransitionInputValidation(t *testing.T) {
 		for _, tc := range recordRetryStateRejectCases() {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				runRecordRetryStateRejectCase(t, tc)
+				runRecordRetryStateRejectCase(t, fixture.withNewPublisher(), tc)
 			})
 		}
 	})

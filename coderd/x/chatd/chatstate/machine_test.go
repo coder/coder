@@ -62,6 +62,12 @@ func newTestFixture(t *testing.T) *testFixture {
 	}
 }
 
+// withNewPublisher shares the database fixtures while recording publications only for this case.
+func (f testFixture) withNewPublisher() *testFixture {
+	f.Pub = newRecordingPubsub()
+	return &f
+}
+
 // readChat re-reads the chat from the database. Tests use this to
 // verify post-transition state because transition results no longer
 // carry the chat snapshot.

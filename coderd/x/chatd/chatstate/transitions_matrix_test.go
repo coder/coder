@@ -849,9 +849,7 @@ func TestTransitionMatrix_AllCombinations(t *testing.T) {
 					actualPositive[tc.key()] = struct{}{}
 					mu.Unlock()
 				}
-				f := *fixture
-				f.Pub = newRecordingPubsub()
-				runPositiveCase(t, &f, tc)
+				runPositiveCase(t, fixture.withNewPublisher(), tc)
 			})
 		}
 	})
@@ -883,9 +881,7 @@ func TestTransitionMatrix_AllCombinations(t *testing.T) {
 						mu.Lock()
 						actualDisallowed[disallowedCaseKey{transition: tr, from: from}] = struct{}{}
 						mu.Unlock()
-						f := *fixture
-						f.Pub = newRecordingPubsub()
-						runDisallowedCase(t, &f, tr, from)
+						runDisallowedCase(t, fixture.withNewPublisher(), tr, from)
 					})
 				}
 			})
