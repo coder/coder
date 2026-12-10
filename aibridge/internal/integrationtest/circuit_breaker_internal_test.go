@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +41,25 @@ func anthropicSuccessResponse(model string) string {
 
 func openAISuccessResponse(model string) string {
 	return fmt.Sprintf(`{"id":"chatcmpl-123","object":"chat.completion","created":1677652288,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"Hello!"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":12,"total_tokens":21}}`, model)
+}
+
+// Each upstream SDK uses http.DefaultClient. Route these requests through
+// private transports so httptest servers in other tests cannot close a
+// connection or cancel a dial owned by this synctest bubble.
+var registerCircuitTestTransport = sync.OnceFunc(func() {
+	http.DefaultTransport.(*http.Transport).RegisterProtocol("circuit-test", codertestutil.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		r := req.Clone(req.Context())
+		r.URL.Scheme = "http"
+		return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r)
+	}))
+})
+
+func runWithCircuitBreakerClock(t *testing.T, upstreamURL string, run func(*testing.T, string)) {
+	t.Helper()
+	registerCircuitTestTransport()
+	synctest.Test(t, func(t *testing.T) {
+		run(t, strings.Replace(upstreamURL, "http:", "circuit-test:", 1))
+	})
 }
 
 // TestCircuitBreaker_FullRecoveryCycle tests the complete circuit breaker lifecycle:
@@ -126,87 +146,90 @@ func TestCircuitBreaker_FullRecoveryCycle(t *testing.T) {
 			}))
 			defer mockUpstream.Close()
 
-			m := metrics.NewMetrics(prometheus.NewRegistry())
+			runWithCircuitBreakerClock(t, mockUpstream.URL, func(t *testing.T, upstreamURL string) {
+				m := metrics.NewMetrics(prometheus.NewRegistry())
 
-			// Create provider with circuit breaker config
-			cbConfig := &config.CircuitBreaker{
-				FailureThreshold: 2,
-				Interval:         time.Minute,
-				Timeout:          codertestutil.IntervalMedium,
-				MaxRequests:      1,
-			}
+				// Create provider with circuit breaker config
+				cbConfig := &config.CircuitBreaker{
+					FailureThreshold: 2,
+					Interval:         time.Minute,
+					Timeout:          codertestutil.IntervalMedium,
+					MaxRequests:      1,
+				}
 
-			ctx := t.Context()
-			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
-				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
-				withMetrics(m),
-				withActor(circuitBreakerActorID, ""),
-			)
+				ctx := t.Context()
+				bridgeServer := newBridgeTestServer(ctx, t, upstreamURL,
+					withCustomProvider(tc.createProvider(upstreamURL, cbConfig)),
+					withMetrics(m),
+					withInMemoryListener,
+					withActor(circuitBreakerActorID, ""),
+				)
 
-			doRequest := func() int {
-				resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, []byte(tc.requestBody), tc.headers)
-				require.NoError(t, err)
-				_, err = io.ReadAll(resp.Body)
-				require.NoError(t, err)
-				require.NoError(t, resp.Body.Close())
-				return resp.StatusCode
-			}
+				doRequest := func() int {
+					resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, []byte(tc.requestBody), tc.headers)
+					require.NoError(t, err)
+					_, err = io.ReadAll(resp.Body)
+					require.NoError(t, err)
+					require.NoError(t, resp.Body.Close())
+					return resp.StatusCode
+				}
 
-			// Phase 1: Trip the circuit breaker
-			// First FailureThreshold requests hit upstream, get 503
-			for i := uint32(0); i < cbConfig.FailureThreshold; i++ {
+				// Phase 1: Trip the circuit breaker
+				// First FailureThreshold requests hit upstream, get 503
+				for i := uint32(0); i < cbConfig.FailureThreshold; i++ {
+					status := doRequest()
+					assert.Equal(t, http.StatusServiceUnavailable, status)
+				}
+				//nolint:gosec // G115: test constant, no overflow risk
+				assert.Equal(t, int32(cbConfig.FailureThreshold), upstreamCalls.Load())
+
+				// Phase 2: Verify circuit is open
+				// Request should be blocked by circuit breaker (no upstream call)
 				status := doRequest()
 				assert.Equal(t, http.StatusServiceUnavailable, status)
-			}
-			//nolint:gosec // G115: test constant, no overflow risk
-			assert.Equal(t, int32(cbConfig.FailureThreshold), upstreamCalls.Load())
+				//nolint:gosec // G115: test constant, no overflow risk
+				assert.Equal(t, int32(cbConfig.FailureThreshold), upstreamCalls.Load(), "No new upstream call when circuit is open")
 
-			// Phase 2: Verify circuit is open
-			// Request should be blocked by circuit breaker (no upstream call)
-			status := doRequest()
-			assert.Equal(t, http.StatusServiceUnavailable, status)
-			//nolint:gosec // G115: test constant, no overflow risk
-			assert.Equal(t, int32(cbConfig.FailureThreshold), upstreamCalls.Load(), "No new upstream call when circuit is open")
+				// Verify metrics show circuit is open
+				trips := promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, 1.0, trips, "CircuitBreakerTrips should be 1")
 
-			// Verify metrics show circuit is open
-			trips := promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, 1.0, trips, "CircuitBreakerTrips should be 1")
+				state := promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, 1.0, state, "CircuitBreakerState should be 1 (open)")
 
-			state := promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, 1.0, state, "CircuitBreakerState should be 1 (open)")
+				rejects := promtest.ToFloat64(m.CircuitBreakerRejects.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, 1.0, rejects, "CircuitBreakerRejects should be 1")
 
-			rejects := promtest.ToFloat64(m.CircuitBreakerRejects.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, 1.0, rejects, "CircuitBreakerRejects should be 1")
+				// Phase 3: Wait for timeout to transition to half-open
+				time.Sleep(cbConfig.Timeout + time.Nanosecond)
 
-			// Phase 3: Wait for timeout to transition to half-open
-			time.Sleep(cbConfig.Timeout + 10*time.Millisecond)
+				// Switch upstream to return success
+				shouldFail.Store(false)
 
-			// Switch upstream to return success
-			shouldFail.Store(false)
-
-			// Phase 4: Recovery - request in half-open state should succeed and close circuit
-			upstreamCallsBefore := upstreamCalls.Load()
-			status = doRequest()
-			assert.Equal(t, http.StatusOK, status, "Request should succeed in half-open state")
-			assert.Equal(t, upstreamCallsBefore+1, upstreamCalls.Load(), "Request should reach upstream in half-open state")
-
-			// Verify circuit is now closed
-			state = promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, 0.0, state, "CircuitBreakerState should be 0 (closed) after recovery")
-
-			// Phase 5: Verify circuit is fully functional again
-			// Multiple requests should all succeed and reach upstream
-			for i := 0; i < 3; i++ {
+				// Phase 4: Recovery - request in half-open state should succeed and close circuit
+				upstreamCallsBefore := upstreamCalls.Load()
 				status = doRequest()
-				assert.Equal(t, http.StatusOK, status, "Request should succeed after circuit closes")
-			}
+				assert.Equal(t, http.StatusOK, status, "Request should succeed in half-open state")
+				assert.Equal(t, upstreamCallsBefore+1, upstreamCalls.Load(), "Request should reach upstream in half-open state")
 
-			// All requests should have reached upstream
-			assert.Equal(t, upstreamCallsBefore+4, upstreamCalls.Load(), "All requests should reach upstream after circuit closes")
+				// Verify circuit is now closed
+				state = promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, 0.0, state, "CircuitBreakerState should be 0 (closed) after recovery")
 
-			// Rejects count should not have increased
-			rejects = promtest.ToFloat64(m.CircuitBreakerRejects.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, 1.0, rejects, "CircuitBreakerRejects should still be 1 (no new rejects)")
+				// Phase 5: Verify circuit is fully functional again
+				// Multiple requests should all succeed and reach upstream
+				for i := 0; i < 3; i++ {
+					status = doRequest()
+					assert.Equal(t, http.StatusOK, status, "Request should succeed after circuit closes")
+				}
+
+				// All requests should have reached upstream
+				assert.Equal(t, upstreamCallsBefore+4, upstreamCalls.Load(), "All requests should reach upstream after circuit closes")
+
+				// Rejects count should not have increased
+				rejects = promtest.ToFloat64(m.CircuitBreakerRejects.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, 1.0, rejects, "CircuitBreakerRejects should still be 1 (no new rejects)")
+			})
 		})
 	}
 }
@@ -284,64 +307,67 @@ func TestCircuitBreaker_HalfOpenFailure(t *testing.T) {
 			}))
 			defer mockUpstream.Close()
 
-			m := metrics.NewMetrics(prometheus.NewRegistry())
+			runWithCircuitBreakerClock(t, mockUpstream.URL, func(t *testing.T, upstreamURL string) {
+				m := metrics.NewMetrics(prometheus.NewRegistry())
 
-			cbConfig := &config.CircuitBreaker{
-				FailureThreshold: 2,
-				Interval:         time.Minute,
-				Timeout:          codertestutil.IntervalMedium,
-				MaxRequests:      1,
-			}
+				cbConfig := &config.CircuitBreaker{
+					FailureThreshold: 2,
+					Interval:         time.Minute,
+					Timeout:          codertestutil.IntervalMedium,
+					MaxRequests:      1,
+				}
 
-			ctx := t.Context()
-			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
-				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
-				withMetrics(m),
-				withActor(circuitBreakerActorID, ""),
-			)
+				ctx := t.Context()
+				bridgeServer := newBridgeTestServer(ctx, t, upstreamURL,
+					withCustomProvider(tc.createProvider(upstreamURL, cbConfig)),
+					withMetrics(m),
+					withInMemoryListener,
+					withActor(circuitBreakerActorID, ""),
+				)
 
-			doRequest := func() int {
-				resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, []byte(tc.requestBody), tc.headers)
-				require.NoError(t, err)
-				_, err = io.ReadAll(resp.Body)
-				require.NoError(t, err)
-				require.NoError(t, resp.Body.Close())
-				return resp.StatusCode
-			}
+				doRequest := func() int {
+					resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, []byte(tc.requestBody), tc.headers)
+					require.NoError(t, err)
+					_, err = io.ReadAll(resp.Body)
+					require.NoError(t, err)
+					require.NoError(t, resp.Body.Close())
+					return resp.StatusCode
+				}
 
-			// Phase 1: Trip the circuit
-			for i := uint32(0); i < cbConfig.FailureThreshold; i++ {
+				// Phase 1: Trip the circuit
+				for i := uint32(0); i < cbConfig.FailureThreshold; i++ {
+					status := doRequest()
+					assert.Equal(t, http.StatusServiceUnavailable, status)
+				}
+
+				// Verify circuit is open
 				status := doRequest()
 				assert.Equal(t, http.StatusServiceUnavailable, status)
-			}
 
-			// Verify circuit is open
-			status := doRequest()
-			assert.Equal(t, http.StatusServiceUnavailable, status)
+				trips := promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, 1.0, trips, "CircuitBreakerTrips should be 1")
 
-			trips := promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, 1.0, trips, "CircuitBreakerTrips should be 1")
+				// Phase 2: Wait for half-open state
+				time.Sleep(cbConfig.Timeout + time.Nanosecond)
 
-			// Phase 2: Wait for half-open state
-			time.Sleep(cbConfig.Timeout + 10*time.Millisecond)
+				// Phase 3: Request in half-open state fails, circuit should re-open
+				upstreamCallsBefore := upstreamCalls.Load()
+				status = doRequest()
+				assert.Equal(t, http.StatusServiceUnavailable, status, "Request should fail in half-open state")
+				assert.Equal(t, upstreamCallsBefore+1, upstreamCalls.Load(), "Request should reach upstream in half-open state")
 
-			// Phase 3: Request in half-open state fails, circuit should re-open
-			upstreamCallsBefore := upstreamCalls.Load()
-			status = doRequest()
-			assert.Equal(t, http.StatusServiceUnavailable, status, "Request should fail in half-open state")
-			assert.Equal(t, upstreamCallsBefore+1, upstreamCalls.Load(), "Request should reach upstream in half-open state")
+				// Circuit should be open again - next request should be rejected immediately
+				status = doRequest()
+				assert.Equal(t, http.StatusServiceUnavailable, status, "Circuit should be open again after half-open failure")
+				assert.Equal(t, upstreamCallsBefore+1, upstreamCalls.Load(), "Request should NOT reach upstream when circuit re-opens")
 
-			// Circuit should be open again - next request should be rejected immediately
-			status = doRequest()
-			assert.Equal(t, http.StatusServiceUnavailable, status, "Circuit should be open again after half-open failure")
-			assert.Equal(t, upstreamCallsBefore+1, upstreamCalls.Load(), "Request should NOT reach upstream when circuit re-opens")
+				// Verify metrics: trips should be 2 now (tripped twice)
+				trips = promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, 2.0, trips, "CircuitBreakerTrips should be 2 after half-open failure")
 
-			// Verify metrics: trips should be 2 now (tripped twice)
-			trips = promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, 2.0, trips, "CircuitBreakerTrips should be 2 after half-open failure")
-
-			state := promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, 1.0, state, "CircuitBreakerState should be 1 (open) after half-open failure")
+				state := promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, 1.0, state, "CircuitBreakerState should be 1 (open) after half-open failure")
+			})
 		})
 	}
 }
@@ -438,77 +464,80 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 			}))
 			defer mockUpstream.Close()
 
-			m := metrics.NewMetrics(prometheus.NewRegistry())
+			runWithCircuitBreakerClock(t, mockUpstream.URL, func(t *testing.T, upstreamURL string) {
+				m := metrics.NewMetrics(prometheus.NewRegistry())
 
-			cbConfig := &config.CircuitBreaker{
-				FailureThreshold: 2,
-				Interval:         time.Minute,
-				Timeout:          codertestutil.IntervalMedium,
-				MaxRequests:      maxRequests, // Allow only 2 concurrent requests in half-open
-			}
+				cbConfig := &config.CircuitBreaker{
+					FailureThreshold: 2,
+					Interval:         time.Minute,
+					Timeout:          codertestutil.IntervalMedium,
+					MaxRequests:      maxRequests, // Allow only 2 concurrent requests in half-open
+				}
 
-			ctx := t.Context()
-			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
-				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
-				withMetrics(m),
-				withActor(circuitBreakerActorID, ""),
-			)
+				ctx := t.Context()
+				bridgeServer := newBridgeTestServer(ctx, t, upstreamURL,
+					withCustomProvider(tc.createProvider(upstreamURL, cbConfig)),
+					withMetrics(m),
+					withInMemoryListener,
+					withActor(circuitBreakerActorID, ""),
+				)
 
-			doRequest := func() int {
-				resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, []byte(tc.requestBody), tc.headers)
-				require.NoError(t, err)
-				_, err = io.ReadAll(resp.Body)
-				require.NoError(t, err)
-				require.NoError(t, resp.Body.Close())
-				return resp.StatusCode
-			}
+				doRequest := func() int {
+					resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, []byte(tc.requestBody), tc.headers)
+					require.NoError(t, err)
+					_, err = io.ReadAll(resp.Body)
+					require.NoError(t, err)
+					require.NoError(t, resp.Body.Close())
+					return resp.StatusCode
+				}
 
-			// Phase 1: Trip the circuit
-			for i := uint32(0); i < cbConfig.FailureThreshold; i++ {
+				// Phase 1: Trip the circuit
+				for i := uint32(0); i < cbConfig.FailureThreshold; i++ {
+					status := doRequest()
+					assert.Equal(t, http.StatusServiceUnavailable, status)
+				}
+
+				// Verify circuit is open
 				status := doRequest()
 				assert.Equal(t, http.StatusServiceUnavailable, status)
-			}
 
-			// Verify circuit is open
-			status := doRequest()
-			assert.Equal(t, http.StatusServiceUnavailable, status)
+				// Phase 2: Wait for half-open state and switch upstream to success
+				time.Sleep(cbConfig.Timeout + time.Nanosecond)
+				shouldFail.Store(false)
+				upstreamCalls.Store(0)
 
-			// Phase 2: Wait for half-open state and switch upstream to success
-			time.Sleep(cbConfig.Timeout + 10*time.Millisecond)
-			shouldFail.Store(false)
-			upstreamCalls.Store(0)
-
-			// Phase 3: Send concurrent requests (more than MaxRequests)
-			var wg sync.WaitGroup
-			var successCount, rejectedCount atomic.Int32
-			for range totalRequests {
-				wg.Go(func() {
-					switch doRequest() {
-					case http.StatusOK:
-						successCount.Add(1)
-					case http.StatusServiceUnavailable:
-						if rejectedCount.Add(1) == totalRequests-maxRequests {
-							close(rejected)
+				// Phase 3: Send concurrent requests (more than MaxRequests)
+				var wg sync.WaitGroup
+				var successCount, rejectedCount atomic.Int32
+				for range totalRequests {
+					wg.Go(func() {
+						switch doRequest() {
+						case http.StatusOK:
+							successCount.Add(1)
+						case http.StatusServiceUnavailable:
+							if rejectedCount.Add(1) == totalRequests-maxRequests {
+								close(rejected)
+							}
 						}
-					}
-				})
-			}
-			wg.Wait()
+					})
+				}
+				wg.Wait()
 
-			// Verify only MaxRequests reached upstream
-			assert.Equal(t, int32(maxRequests), upstreamCalls.Load(),
-				"Only MaxRequests (%d) should reach upstream in half-open state", maxRequests)
+				// Verify only MaxRequests reached upstream
+				assert.Equal(t, int32(maxRequests), upstreamCalls.Load(),
+					"Only MaxRequests (%d) should reach upstream in half-open state", maxRequests)
 
-			// Verify request counts
-			assert.Equal(t, int32(maxRequests), successCount.Load(),
-				"Only %d requests should succeed (MaxRequests)", maxRequests)
-			assert.Equal(t, int32(totalRequests-maxRequests), rejectedCount.Load(),
-				"%d requests should be rejected (ErrTooManyRequests)", totalRequests-maxRequests)
+				// Verify request counts
+				assert.Equal(t, int32(maxRequests), successCount.Load(),
+					"Only %d requests should succeed (MaxRequests)", maxRequests)
+				assert.Equal(t, int32(totalRequests-maxRequests), rejectedCount.Load(),
+					"%d requests should be rejected (ErrTooManyRequests)", totalRequests-maxRequests)
 
-			// Verify rejects metric increased
-			rejects := promtest.ToFloat64(m.CircuitBreakerRejects.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
-			assert.Equal(t, float64(1+totalRequests-maxRequests), rejects,
-				"CircuitBreakerRejects should include half-open rejections")
+				// Verify rejects metric increased
+				rejects := promtest.ToFloat64(m.CircuitBreakerRejects.WithLabelValues(tc.expectProvider, tc.expectEndpoint, tc.expectModel))
+				assert.Equal(t, float64(1+totalRequests-maxRequests), rejects,
+					"CircuitBreakerRejects should include half-open rejections")
+			})
 		})
 	}
 }
@@ -545,86 +574,89 @@ func TestCircuitBreaker_PerModelIsolation(t *testing.T) {
 	}))
 	defer mockUpstream.Close()
 
-	m := metrics.NewMetrics(prometheus.NewRegistry())
+	runWithCircuitBreakerClock(t, mockUpstream.URL, func(t *testing.T, upstreamURL string) {
+		m := metrics.NewMetrics(prometheus.NewRegistry())
 
-	cbConfig := &config.CircuitBreaker{
-		FailureThreshold: 2,
-		Interval:         time.Minute,
-		Timeout:          500 * time.Millisecond,
-		MaxRequests:      1,
-	}
-	ctx := t.Context()
-	bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
-		withCustomProvider(aibridgetest.NewAnthropicProvider(t, config.Anthropic{
-			BaseURL:        mockUpstream.URL,
-			KeyPool:        testutil.SingleKeyPool(config.ProviderAnthropic, "test-key"),
-			CircuitBreaker: cbConfig,
-		}, nil)),
-		withMetrics(m),
-		withActor(circuitBreakerActorID, ""),
-	)
+		cbConfig := &config.CircuitBreaker{
+			FailureThreshold: 2,
+			Interval:         time.Minute,
+			Timeout:          500 * time.Millisecond,
+			MaxRequests:      1,
+		}
+		ctx := t.Context()
+		bridgeServer := newBridgeTestServer(ctx, t, upstreamURL,
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, config.Anthropic{
+				BaseURL:        upstreamURL,
+				KeyPool:        testutil.SingleKeyPool(config.ProviderAnthropic, "test-key"),
+				CircuitBreaker: cbConfig,
+			}, nil)),
+			withMetrics(m),
+			withInMemoryListener,
+			withActor(circuitBreakerActorID, ""),
+		)
 
-	doRequest := func(model string) int {
-		body := fmt.Sprintf(`{"model":%q,"max_tokens":1024,"messages":[{"role":"user","content":"hi"}]}`, model)
-		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, []byte(body), http.Header{
-			"x-api-key":         {"test"},
-			"anthropic-version": {"2023-06-01"},
-		})
-		require.NoError(t, err)
-		_, err = io.ReadAll(resp.Body)
-		require.NoError(t, err)
-		require.NoError(t, resp.Body.Close())
-		return resp.StatusCode
-	}
+		doRequest := func(model string) int {
+			body := fmt.Sprintf(`{"model":%q,"max_tokens":1024,"messages":[{"role":"user","content":"hi"}]}`, model)
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, []byte(body), http.Header{
+				"x-api-key":         {"test"},
+				"anthropic-version": {"2023-06-01"},
+			})
+			require.NoError(t, err)
+			_, err = io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			return resp.StatusCode
+		}
 
-	// Phase 1: Trip the circuit for sonnet model
-	for i := uint32(0); i < cbConfig.FailureThreshold; i++ {
+		// Phase 1: Trip the circuit for sonnet model
+		for i := uint32(0); i < cbConfig.FailureThreshold; i++ {
+			status := doRequest("claude-sonnet-4-20250514")
+			assert.Equal(t, http.StatusServiceUnavailable, status)
+		}
+		//nolint:gosec // G115: test constant, no overflow risk
+		assert.Equal(t, int32(cbConfig.FailureThreshold), sonnetCalls.Load())
+
+		// Verify sonnet circuit is open
 		status := doRequest("claude-sonnet-4-20250514")
-		assert.Equal(t, http.StatusServiceUnavailable, status)
-	}
-	//nolint:gosec // G115: test constant, no overflow risk
-	assert.Equal(t, int32(cbConfig.FailureThreshold), sonnetCalls.Load())
+		assert.Equal(t, http.StatusServiceUnavailable, status, "Sonnet circuit should be open")
+		//nolint:gosec // G115: test constant, no overflow risk
+		assert.Equal(t, int32(cbConfig.FailureThreshold), sonnetCalls.Load(), "No new sonnet calls when circuit is open")
 
-	// Verify sonnet circuit is open
-	status := doRequest("claude-sonnet-4-20250514")
-	assert.Equal(t, http.StatusServiceUnavailable, status, "Sonnet circuit should be open")
-	//nolint:gosec // G115: test constant, no overflow risk
-	assert.Equal(t, int32(cbConfig.FailureThreshold), sonnetCalls.Load(), "No new sonnet calls when circuit is open")
+		// Verify sonnet metrics show circuit is open
+		sonnetTrips := promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-sonnet-4-20250514"))
+		assert.Equal(t, 1.0, sonnetTrips, "Sonnet CircuitBreakerTrips should be 1")
 
-	// Verify sonnet metrics show circuit is open
-	sonnetTrips := promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-sonnet-4-20250514"))
-	assert.Equal(t, 1.0, sonnetTrips, "Sonnet CircuitBreakerTrips should be 1")
+		sonnetState := promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-sonnet-4-20250514"))
+		assert.Equal(t, 1.0, sonnetState, "Sonnet CircuitBreakerState should be 1 (open)")
 
-	sonnetState := promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-sonnet-4-20250514"))
-	assert.Equal(t, 1.0, sonnetState, "Sonnet CircuitBreakerState should be 1 (open)")
-
-	// Phase 2: Haiku model should still work (independent circuit)
-	status = doRequest("claude-3-5-haiku-20241022")
-	assert.Equal(t, http.StatusOK, status, "Haiku should succeed while sonnet circuit is open")
-	assert.Equal(t, int32(1), haikuCalls.Load(), "Haiku call should reach upstream")
-
-	// Make multiple haiku requests - all should succeed
-	for i := 0; i < 3; i++ {
+		// Phase 2: Haiku model should still work (independent circuit)
 		status = doRequest("claude-3-5-haiku-20241022")
-		assert.Equal(t, http.StatusOK, status, "Haiku should continue to succeed")
-	}
-	assert.Equal(t, int32(4), haikuCalls.Load(), "All haiku calls should reach upstream")
+		assert.Equal(t, http.StatusOK, status, "Haiku should succeed while sonnet circuit is open")
+		assert.Equal(t, int32(1), haikuCalls.Load(), "Haiku call should reach upstream")
 
-	// Verify haiku circuit is still closed (no trips)
-	haikuTrips := promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-3-5-haiku-20241022"))
-	assert.Equal(t, 0.0, haikuTrips, "Haiku CircuitBreakerTrips should be 0")
+		// Make multiple haiku requests - all should succeed
+		for i := 0; i < 3; i++ {
+			status = doRequest("claude-3-5-haiku-20241022")
+			assert.Equal(t, http.StatusOK, status, "Haiku should continue to succeed")
+		}
+		assert.Equal(t, int32(4), haikuCalls.Load(), "All haiku calls should reach upstream")
 
-	haikuState := promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-3-5-haiku-20241022"))
-	assert.Equal(t, 0.0, haikuState, "Haiku CircuitBreakerState should be 0 (closed)")
+		// Verify haiku circuit is still closed (no trips)
+		haikuTrips := promtest.ToFloat64(m.CircuitBreakerTrips.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-3-5-haiku-20241022"))
+		assert.Equal(t, 0.0, haikuTrips, "Haiku CircuitBreakerTrips should be 0")
 
-	// Phase 3: Sonnet recovers after timeout
-	time.Sleep(cbConfig.Timeout + 10*time.Millisecond)
-	sonnetShouldFail.Store(false)
+		haikuState := promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-3-5-haiku-20241022"))
+		assert.Equal(t, 0.0, haikuState, "Haiku CircuitBreakerState should be 0 (closed)")
 
-	status = doRequest("claude-sonnet-4-20250514")
-	assert.Equal(t, http.StatusOK, status, "Sonnet should recover after timeout")
+		// Phase 3: Sonnet recovers after timeout
+		time.Sleep(cbConfig.Timeout + time.Nanosecond)
+		sonnetShouldFail.Store(false)
 
-	// Verify sonnet circuit is now closed
-	sonnetState = promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-sonnet-4-20250514"))
-	assert.Equal(t, 0.0, sonnetState, "Sonnet CircuitBreakerState should be 0 (closed) after recovery")
+		status = doRequest("claude-sonnet-4-20250514")
+		assert.Equal(t, http.StatusOK, status, "Sonnet should recover after timeout")
+
+		// Verify sonnet circuit is now closed
+		sonnetState = promtest.ToFloat64(m.CircuitBreakerState.WithLabelValues(config.ProviderAnthropic, "/v1/messages", "claude-sonnet-4-20250514"))
+		assert.Equal(t, 0.0, sonnetState, "Sonnet CircuitBreakerState should be 0 (closed) after recovery")
+	})
 }

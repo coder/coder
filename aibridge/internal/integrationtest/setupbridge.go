@@ -14,6 +14,7 @@ import (
 	"github.com/tidwall/sjson"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
+	"tailscale.com/net/memnet"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge"
@@ -54,6 +55,7 @@ var (
 )
 
 type bridgeConfig struct {
+	listener *memnet.Listener
 	// proxyMode serves [proxy.NewRouter], which executes requests through
 	// ReverseProxy.
 	// Default remains interception mode that uses [aibridge.NewRequestBridge],
@@ -119,10 +121,16 @@ func (s *bridgeTestServer) makeRequest(t *testing.T, method string, path string,
 			}
 		}
 	}
-	return http.DefaultClient.Do(req)
+	return s.Client().Do(req)
 }
 
 type bridgeOption func(*bridgeConfig)
+
+// withInMemoryListener allows synctest to advance time while the HTTP server
+// waits for a connection.
+func withInMemoryListener(cfg *bridgeConfig) {
+	cfg.listener = memnet.Listen("bridge.test:80")
+}
 
 // withProvider adds a default-configured provider of the given type.
 // When any provider option is used, the default "all providers" set is not created.
@@ -250,10 +258,17 @@ func newBridgeTestServer(
 		Username: cfg.actorUsername,
 	}
 	srv := httptest.NewUnstartedServer(handler)
+	if cfg.listener != nil {
+		require.NoError(t, srv.Listener.Close())
+		srv.Listener = cfg.listener
+	}
 	srv.Config.BaseContext = func(_ net.Listener) context.Context {
 		return aibcontext.AsActor(ctx, actor)
 	}
 	srv.Start()
+	if cfg.listener != nil {
+		srv.Client().Transport = &http.Transport{DialContext: cfg.listener.Dial}
+	}
 	t.Cleanup(srv.Close)
 
 	return &bridgeTestServer{
