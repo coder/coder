@@ -172,10 +172,14 @@ func withDefaultSchedule(now time.Time, sched codersdk.UserDefaultWorkspaceSched
 		ws.AutostartSchedule, ws.NextStartAt = dbSched, sql.NullTime{}
 		if dbSched.Valid {
 			next, err := schedule.NextAllowedAutostart(now, dbSched.String, templateSchedule)
-			if err != nil {
+			// Like an explicit schedule on create, a default with none of the
+			// template's allowed days is kept, with no next start.
+			if err != nil && !errors.Is(err, schedule.ErrNoAllowedAutostart) {
 				return xerrors.Errorf("calculate next autostart: %w", err)
 			}
-			ws.NextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
+			if err == nil {
+				ws.NextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
+			}
 		}
 	}
 	if templateSchedule.UserAutostopEnabled {
