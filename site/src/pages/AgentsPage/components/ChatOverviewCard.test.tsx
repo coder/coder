@@ -8,7 +8,7 @@ import {
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import {
 	getPersistedCollapsedSections,
-	savePersistedCollapsedSections,
+	setPersistedSectionCollapsed,
 } from "../utils/overviewCardStorage";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { ChatOverviewCard, getOverviewCost } from "./ChatOverviewCard";
@@ -112,12 +112,33 @@ describe("ChatOverviewCard collapsed sections", () => {
 		const heading = await screen.findByRole("button", {
 			name: "Repositories",
 		});
-		savePersistedCollapsedSections(MockChat.id, ["repositories"]);
+		setPersistedSectionCollapsed(MockChat.id, "repositories", true);
+		setPersistedSectionCollapsed(MockChat.id, "attachments", true);
 
 		await user.click(heading);
 
 		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
 			"repositories",
+			"attachments",
 		]);
+	});
+
+	it("still toggles the heading when storage is full", async () => {
+		const user = userEvent.setup();
+		renderOverviewCard();
+		const heading = await screen.findByRole("button", { name: "Repositories" });
+		const write = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementation(() => {
+				throw new DOMException("Storage full", "QuotaExceededError");
+			});
+		try {
+			await user.click(heading);
+			expect(heading).toHaveAttribute("aria-expanded", "false");
+			await user.click(heading);
+			expect(heading).toHaveAttribute("aria-expanded", "true");
+		} finally {
+			write.mockRestore();
+		}
 	});
 });

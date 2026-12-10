@@ -50,19 +50,31 @@ export function getPersistedCollapsedSections(
 	return overviewSectionIds.filter((section) => stored?.includes(section));
 }
 
-/** Stores the sections one chat shows collapsed. */
-export function savePersistedCollapsedSections(
+/** Updates one section without replacing preferences saved by another tab. */
+export function setPersistedSectionCollapsed(
 	chatId: string,
-	sections: readonly OverviewSectionId[],
+	section: OverviewSectionId,
+	collapsed: boolean,
 ): void {
-	const chats = readCollapsedSections().filter(([id]) => id !== chatId);
-	if (sections.length > 0) {
+	const stored = readCollapsedSections();
+	const sections = new Set(stored.find(([id]) => id === chatId)?.[1]);
+	if (collapsed) {
+		sections.add(section);
+	} else {
+		sections.delete(section);
+	}
+	const chats = stored.filter(([id]) => id !== chatId);
+	if (sections.size > 0) {
 		chats.push([chatId, [...sections]]);
 	}
-	localStorage.setItem(
-		collapsedSectionsStorageKey,
-		JSON.stringify(
-			Object.fromEntries(chats.slice(-MAX_COLLAPSED_SECTIONS_CHATS)),
-		),
-	);
+	try {
+		localStorage.setItem(
+			collapsedSectionsStorageKey,
+			JSON.stringify(
+				Object.fromEntries(chats.slice(-MAX_COLLAPSED_SECTIONS_CHATS)),
+			),
+		);
+	} catch {
+		// The card still works in memory when browser storage is unavailable.
+	}
 }
