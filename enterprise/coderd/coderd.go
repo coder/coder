@@ -960,11 +960,9 @@ type API struct {
 	aibridgeproxydHandler http.Handler
 	aiSeatTracker         *aiseats.SeatTracker
 
-	// quotaLocks serializes this replica's quota commits per owner and
-	// organization. It lives here rather than on the committer because the
-	// committer is rebuilt when entitlements change.
-	quotaLocks *quotaLocks
-	// quotaMetrics records quota lock waits and timeouts for every committer.
+	// quotaLocks and quotaMetrics are shared by every quota committer, which
+	// is rebuilt when entitlements change.
+	quotaLocks   *quotaLocks
 	quotaMetrics *quotaCommitMetrics
 }
 
