@@ -5782,6 +5782,8 @@ func (m queryMetricsStore) ResetChatAutomationMCPSubscriptions(ctx context.Conte
 	m.queryLatencies.WithLabelValues("ResetChatAutomationMCPSubscriptions").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ResetChatAutomationMCPSubscriptions").Inc()
 	return r0
+}
+
 func (m queryMetricsStore) RetireAIModel(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
 	start := time.Now()
 	r0, r1 := m.s.RetireAIModel(ctx, id)

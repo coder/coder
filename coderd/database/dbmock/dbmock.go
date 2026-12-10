@@ -11003,6 +11003,8 @@ func (m *MockStore) ResetChatAutomationMCPSubscriptions(ctx context.Context, mcp
 func (mr *MockStoreMockRecorder) ResetChatAutomationMCPSubscriptions(ctx, mcpServerConfigID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResetChatAutomationMCPSubscriptions", reflect.TypeOf((*MockStore)(nil).ResetChatAutomationMCPSubscriptions), ctx, mcpServerConfigID)
+}
+
 // RetireAIModel mocks base method.
 func (m *MockStore) RetireAIModel(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
 	m.ctrl.T.Helper()

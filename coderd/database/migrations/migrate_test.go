@@ -412,7 +412,7 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000635ChatModelOverrideComputerUse", 635, testMigration000635ChatModelOverrideComputerUse},
 		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
 		{"Migration000656AIModelConfigCustomRoles", 656, testMigration000656AIModelConfigCustomRoles},
-		{"Migration000650AIGovernanceModels", 650, testMigration000650AIGovernanceModels},
+		{"Migration000657AIGovernanceModels", 657, testMigration000657AIGovernanceModels},
 	}
 	for _, step := range steps {
 		stepTo(step.version - 1)
@@ -4862,11 +4862,11 @@ func testMigration000656AIModelConfigCustomRoles(t *testing.T, sqlDB *sql.DB, ne
 	}
 }
 
-// Migration 000650 turns ai_model_configs into ai_models with a lifecycle
+// Migration 000657 turns ai_model_configs into ai_models with a lifecycle
 // state, moves organization prices into ai_model_org_prices, and gives every
 // live Coder Agents configuration an AI Governance model.
-func testMigration000650AIGovernanceModels(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
-	const migrationVersion = 650
+func testMigration000657AIGovernanceModels(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 657
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	orgID := insertMigrationTestOrganization(ctx, t, sqlDB, []string{})
@@ -5011,7 +5011,7 @@ func testMigration000650AIGovernanceModels(t *testing.T, sqlDB *sql.DB, next mig
 	_, err = sqlDB.ExecContext(ctx, `DELETE FROM ai_providers WHERE id = $1`, restrictedProviderID)
 	require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID), "got %v", err)
 
-	downSQL, err := os.ReadFile("000650_ai_governance_models.down.sql")
+	downSQL, err := os.ReadFile("000657_ai_governance_models.down.sql")
 	require.NoError(t, err)
 	_, err = sqlDB.ExecContext(ctx, string(downSQL))
 	require.NoError(t, err)
@@ -5051,7 +5051,7 @@ func testMigration000650AIGovernanceModels(t *testing.T, sqlDB *sql.DB, next mig
 	require.False(t, hasAIModelID)
 
 	// Leave the chain at this version.
-	upSQL, err := os.ReadFile("000650_ai_governance_models.up.sql")
+	upSQL, err := os.ReadFile("000657_ai_governance_models.up.sql")
 	require.NoError(t, err)
 	_, err = sqlDB.ExecContext(ctx, string(upSQL))
 	require.NoError(t, err)
