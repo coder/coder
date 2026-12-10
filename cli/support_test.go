@@ -25,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agentfiles"
 	"github.com/coder/coder/v2/agent/agenttest"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
@@ -364,6 +365,7 @@ func TestSupportBundle(t *testing.T) {
 }
 
 func TestSupportBundleCollectsWorkspaceFiles(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("for some reason, windows fails to remove tempdirs sometimes")
 	}
@@ -390,13 +392,11 @@ func TestSupportBundleCollectsWorkspaceFiles(t *testing.T) {
 		return agents
 	})
 
-	// The agent resolves requested paths against $HOME (USERPROFILE on
-	// Windows). The agent log dir is separate so collection does not race
-	// live agent logs. The resolved dir matches the agent's canonicalized
-	// manifest paths (the macOS temp dir is a symlink).
+	// The agent resolves requested paths against its EnvInfo home. The agent
+	// log dir is separate so collection does not race live agent logs. The
+	// resolved dir matches the agent's canonicalized manifest paths (the macOS
+	// temp dir is a symlink).
 	home := testutil.TempDirResolved(t)
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
 	require.NoError(t, os.MkdirAll(filepath.Join(home, "testlogs", "nested"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(home, "testlogs", "server.log"), []byte("server log"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(home, "testlogs", "nested", "nested.log"), []byte("nested log"), 0o600))
@@ -405,6 +405,7 @@ func TestSupportBundleCollectsWorkspaceFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(logDir, "coder-agent.log"), []byte("hello from the agent"), 0o600))
 	agt := agenttest.New(t, client.URL, workspaceWithAgent.AgentToken, func(o *agent.Options) {
 		o.LogDir = logDir
+		o.EnvInfo = usershelltest.HomeEnvInfo(home)
 	})
 	defer agt.Close()
 	coderdtest.NewWorkspaceAgentWaiter(t, client, workspaceWithAgent.Workspace.ID).Wait()

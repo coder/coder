@@ -34,6 +34,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentcontainers/acmock"
 	"github.com/coder/coder/v2/agent/agentcontainers/watcher"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/pty"
@@ -5293,21 +5294,12 @@ func TestDevcontainerPrebuildSupport(t *testing.T) {
 	require.Equal(t, userAppURL, secondApp.URL)
 }
 
-type fakeEnvInfo struct {
-	usershell.SystemEnvInfo
-	environ []string
-}
-
-func (e fakeEnvInfo) Environ() []string {
-	return e.environ
-}
-
 func TestExpandAllDevcontainerPathsUsesEnvInfo(t *testing.T) {
 	t.Parallel()
 
 	logger := testutil.Logger(t)
 	workspaceDir := filepath.Join(t.TempDir(), "workspace")
-	envInfo := fakeEnvInfo{environ: []string{"DC_CONFIG_DIR=custom-cfg"}}
+	envInfo := &usershelltest.EnvInfo{Env: []string{"DC_CONFIG_DIR=custom-cfg"}}
 
 	expanded := agentcontainers.ExpandAllDevcontainerPaths(
 		logger,

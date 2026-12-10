@@ -10,17 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 )
-
-type testX11EnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e testX11EnvInfo) HomeDir() (string, error) {
-	return e.home, nil
-}
 
 func Test_addXauthEntry(t *testing.T) {
 	t.Parallel()
@@ -240,7 +231,7 @@ func Test_addXauthEntry(t *testing.T) {
 
 			fs := afero.NewMemMapFs()
 			homedir := t.TempDir()
-			envInfo := testX11EnvInfo{home: homedir}
+			envInfo := usershelltest.HomeEnvInfo(homedir)
 			if tt.authFile != nil {
 				err := afero.WriteFile(fs, filepath.Join(homedir, ".Xauthority"), tt.authFile, 0o600)
 				require.NoError(t, err)
@@ -267,7 +258,7 @@ func Test_addXauthEntry_EnvInfo(t *testing.T) {
 	fs := afero.NewMemMapFs()
 	injectedHome := t.TempDir()
 
-	err := addXauthEntry(context.Background(), fs, testX11EnvInfo{home: injectedHome}, "w", "0", "MIT-MAGIC-COOKIE-1", "00")
+	err := addXauthEntry(context.Background(), fs, usershelltest.HomeEnvInfo(injectedHome), "w", "0", "MIT-MAGIC-COOKIE-1", "00")
 	require.NoError(t, err)
 
 	gotAuthFile, err := afero.ReadFile(fs, filepath.Join(injectedHome, ".Xauthority"))
