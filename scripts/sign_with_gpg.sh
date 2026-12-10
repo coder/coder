@@ -7,9 +7,8 @@
 # Usage: ./sign_with_gpg.sh path/to/binary
 #
 # On success, the detached signature is written next to the input file as
-# <file>.asc and <file>.v2.asc. Both files hold the same signature; .v2.asc is
-# kept for clients that fetch that name. For slim binaries, the Makefile copies
-# both to /site/out/bin/.
+# <file>.v2.asc, and its path is printed. For slim binaries, the Makefile
+# copies it to /site/out/bin/.
 #
 # Depends on the GPG utility. Requires the following environment variables to be set:
 #  - $CODER_GPG_KMS_KEY: The Cloud KMS CryptoKeyVersion resource name.
@@ -37,6 +36,7 @@ if [[ ! -f "$FILE_TO_SIGN" ]]; then
 fi
 
 # Never leave a signature from an earlier build next to a newly built file.
+# That includes <file>.asc, which is no longer written.
 rm -f "${FILE_TO_SIGN}.asc" "${FILE_TO_SIGN}.v2.asc"
 
 gnupg_home_temp="$(mktemp -d)"
@@ -84,13 +84,10 @@ signature="$gnupg_home_temp/signature.asc"
 gpgkms sign -key "$CODER_GPG_KMS_KEY" -out "$signature" "$FILE_TO_SIGN" 1>&2
 assert_signer "$signature"
 
-cp "$signature" "${FILE_TO_SIGN}.asc"
 cp "$signature" "${FILE_TO_SIGN}.v2.asc"
-for installed in "${FILE_TO_SIGN}.asc" "${FILE_TO_SIGN}.v2.asc"; do
-	if ! (assert_signer "$installed"); then
-		rm -f "${FILE_TO_SIGN}.asc" "${FILE_TO_SIGN}.v2.asc"
-		error "Signature verification failed!"
-	fi
-done
+if ! (assert_signer "${FILE_TO_SIGN}.v2.asc"); then
+	rm -f "${FILE_TO_SIGN}.v2.asc"
+	error "Signature verification failed!"
+fi
 
-echo "${FILE_TO_SIGN}.asc"
+echo "${FILE_TO_SIGN}.v2.asc"

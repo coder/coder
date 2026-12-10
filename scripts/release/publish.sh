@@ -139,16 +139,16 @@ if [[ "$dry_run" == 0 ]]; then
 	log
 
 	execrelative ../sign_with_gpg.sh "${temp_dir}/${checksum_file}"
-	for signed_checksum_path in "${temp_dir}/${checksum_file}.asc" "${temp_dir}/${checksum_file}.v2.asc"; do
-		if [[ ! -e "$signed_checksum_path" ]]; then
-			log "Signed checksum file not found: ${signed_checksum_path}"
-			log
-			log "Files in ${temp_dir}:"
-			ls -l "$temp_dir"
-			log
-			error "Failed to sign checksums file. See above for more details."
-		fi
-	done
+	signed_checksum_path="${temp_dir}/${checksum_file}.v2.asc"
+
+	if [[ ! -e "$signed_checksum_path" ]]; then
+		log "Signed checksum file not found: ${signed_checksum_path}"
+		log
+		log "Files in ${temp_dir}:"
+		ls -l "$temp_dir"
+		log
+		error "Failed to sign checksums file. See above for more details."
+	fi
 
 	log
 	log

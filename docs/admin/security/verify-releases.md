@@ -77,20 +77,14 @@ Commands on this page that show no Windows variant run unchanged in PowerShell.
 
 The Coder release key signs the checksum file and the standalone CLI binaries.
 Coder holds the key in Google Cloud Key Management Service (KMS).
-The `release.key` file also holds the previous release key, which Coder managed manually before the move to Cloud KMS.
+Its signatures are the files that end in `.v2.asc`.
 
-| Key          | Fingerprint                                          | Signature files it verifies                                                                 |
-|--------------|------------------------------------------------------|---------------------------------------------------------------------------------------------|
-| Current key  | `0F68 5EFE 0AE5 A818 2A47  3DD8 6E3A 8E56 1370 7520` | Every `.v2.asc` file, and each `.asc` file made after its release branch moved to Cloud KMS |
-| Previous key | `21C9 6B1C B950 7188 74F6  4DBD 6A5A 671B 5E40 A3B9` | Each `.asc` file made before that move                                                      |
+Earlier releases also have signature files that end in `.asc` without `.v2`.
+An earlier release key made those signatures, and `release.key` doesn't hold that key, so GPG can't check them with it.
+Releases no longer include `.asc` files.
 
-The procedures on this page verify `.v2.asc` files, so they rely on the current key.
-The `Primary key fingerprint` line in the `gpg --verify` output shows which key made a signature.
-
-If you imported `release.key` before the move to Cloud KMS, your keyring holds only the previous key.
-For a signature made with the current key, `gpg --verify` then prints `Can't check signature: No public key`.
-Repeat the following steps to import the current key.
-For the previous key, the import output shows `not changed` instead of `imported`.
+If you imported `release.key` before it held the Cloud KMS key, repeat the following steps.
+Without the Cloud KMS key in your keyring, `gpg --verify` prints `Can't check signature: No public key` for a `.v2.asc` file.
 
 1. Download the Coder release key:
 
@@ -110,43 +104,39 @@ For the previous key, the import output shows `not changed` instead of `imported
 
    </div>
 
-2. Display the keys and their fingerprints:
+2. Display the key and its fingerprint:
 
    ```sh
    gpg --show-keys --with-fingerprint release.key
    ```
 
-   The output lists two keys, each with the user ID `Coder Release Signing Key <security@coder.com>`.
-   GPG also prints `WARNING: No valid encryption subkey left over.`
-   The warning is about the previous key's encryption subkey, which signature checks don't use.
+   The user ID is `Coder Release Signing Key <security@coder.com>`.
 
-3. Confirm that the two fingerprints match the published fingerprints:
+3. Confirm that the primary key fingerprint matches the published fingerprint:
 
    ```txt
    0F68 5EFE 0AE5 A818 2A47  3DD8 6E3A 8E56 1370 7520
-   21C9 6B1C B950 7188 74F6  4DBD 6A5A 671B 5E40 A3B9
    ```
 
-4. Import the keys:
+4. Import the key:
 
    ```sh
    gpg --import release.key
    ```
 
-   The output confirms the import of both keys:
+   The output confirms the import:
 
    ```txt
    gpg: key 6E3A8E5613707520: public key "Coder Release Signing Key <security@coder.com>" imported
-   gpg: key 6A5A671B5E40A3B9: public key "Coder Release Signing Key <security@coder.com>" imported
    ```
 
 ## Verify a release file with GPG
 
 The `coder_<version>_checksums.txt` file lists the SHA-256 hash of every other file that the release pipeline uploads to the GitHub release.
-The `coder_<version>_checksums.txt.v2.asc` file is its detached GPG signature, made with the current release key.
+The `coder_<version>_checksums.txt.v2.asc` file is its detached GPG signature.
 
-If the GitHub release has no `coder_<version>_checksums.txt.v2.asc` file, verify `coder_<version>_checksums.txt.asc` in the same way.
-The previous release key made that signature.
+If the GitHub release has no `coder_<version>_checksums.txt.v2.asc` file, the Coder release key can't verify its checksum file.
+For that release, [verify build provenance](#verify-build-provenance-with-the-github-cli) instead.
 
 1. Import the Coder release key, as [Import the Coder release key](#import-the-coder-release-key) describes.
 2. Download the checksum file, its signature, and the artifact you want to verify.
@@ -163,7 +153,7 @@ The previous release key made that signature.
    gpg --verify "coder_${VERSION}_checksums.txt.v2.asc" "coder_${VERSION}_checksums.txt"
    ```
 
-   The output includes a good signature and the fingerprint of the current key:
+   The output includes a good signature and the fingerprint of the Coder release key:
 
    ```txt
    gpg: Good signature from "Coder Release Signing Key <security@coder.com>" [unknown]
@@ -213,7 +203,7 @@ If the signature check or the hash check fails, do not install the artifact.
 
 ## Verify a standalone CLI binary with GPG
 
-Coder publishes standalone CLI binaries for each release at `https://releases.coder.com/coder-cli/<version>/`, each with a detached `.v2.asc` signature made with the current release key.
+Coder publishes standalone CLI binaries for each release at `https://releases.coder.com/coder-cli/<version>/`, each with a detached `.v2.asc` signature.
 The binaries are named `coder-<os>-<arch>`:
 
 - `coder-darwin-amd64` and `coder-darwin-arm64`
@@ -249,7 +239,7 @@ The binaries are named `coder-<os>-<arch>`:
    gpg --verify "${BINARY}.v2.asc" "${BINARY}"
    ```
 
-   The output includes `Good signature from "Coder Release Signing Key <security@coder.com>"` and the fingerprint of the current key.
+   The output includes `Good signature from "Coder Release Signing Key <security@coder.com>"` and the fingerprint of the Coder release key.
 
 ## Verify build provenance with the GitHub CLI
 
