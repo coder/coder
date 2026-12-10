@@ -246,8 +246,8 @@ Each log line includes a `record_type` field that indicates the kind of event ca
 ## Requests in progress at shutdown
 
 When `coderd` receives `SIGTERM` or `SIGHUP`, it stops accepting new connections.
-It then waits up to 5&nbsp;minutes for AI Gateway requests that are in progress to complete.
-If requests remain after 5&nbsp;minutes, `coderd` cancels them and continues to shut down.
+It then waits up to 30&nbsp;seconds for AI Gateway requests that are in progress to complete.
+If requests remain after 30&nbsp;seconds, `coderd` cancels them and continues to shut down.
 You can't change the wait time.
 The wait doesn't cover requests from Coder Agents.
 `coderd` prints `Waiting for AI Gateway requests to complete...` when the wait starts.
@@ -257,10 +257,9 @@ When `coderd` receives `SIGINT` (for example, when you press <kbd>Ctrl</kbd>+<kb
 The signal depends on how you run `coderd`:
 
 - **Kubernetes:** Kubernetes stops a pod with `SIGTERM`, so `coderd` waits.
-  During a rollout, a pod that has requests in progress takes up to 5&nbsp;minutes longer to terminate.
-  The `coder` Helm chart sets `coder.terminationGracePeriodSeconds` to `360` by default.
-  If you set a lower value, Kubernetes might force the pod to stop before the requests complete.
+  During a rollout, a pod that has requests in progress takes up to 30&nbsp;seconds longer to terminate.
+  The wait fits in the 60&nbsp;seconds that the `coder` Helm chart gives a pod to terminate.
 - **Docker:** `docker stop` stops the container with `SIGTERM`, so `coderd` waits.
   By default, Docker forces the container to stop after a [timeout](https://docs.docker.com/reference/cli/docker/container/stop/#timeout) of 10&nbsp;seconds.
-  To give the requests more time, set a longer timeout, such as `docker stop --timeout 360` or `stop_grace_period: 6m` in a Compose file.
+  To give the requests more time, set a longer timeout, such as `docker stop --timeout 60` or `stop_grace_period: 1m` in a Compose file.
 - **systemd:** The `coder.service` unit in the Coder Linux packages stops `coderd` with `SIGINT`, so `coderd` doesn't wait when you run `systemctl stop` or `systemctl restart`.

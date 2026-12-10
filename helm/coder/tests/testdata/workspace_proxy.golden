@@ -208,5 +208,5 @@ spec:
         volumeMounts: []
       restartPolicy: Always
       serviceAccountName: coder
-      terminationGracePeriodSeconds: 360
+      terminationGracePeriodSeconds: 60
       volumes: []
