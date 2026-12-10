@@ -216,6 +216,7 @@ type FakeIDP struct {
 	// to test something like PKI auth vs a client_secret.
 	hookAuthenticateClient func(t testing.TB, req *http.Request) (url.Values, error)
 	serve                  bool
+	serverTransport        http.RoundTripper
 	// optional middlewares
 	middlewares              chi.Middlewares
 	defaultExpire            time.Duration
@@ -489,6 +490,12 @@ func NewFakeIDP(t testing.TB, opts ...FakeIDPOpt) *FakeIDP {
 	idp.updateIssuerURL(t, idp.locked.Issuer())
 	if idp.serve {
 		idp.realServer(t)
+		// Closing a sibling httptest.Server drains the default connection pool.
+		if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+			pool := transport.Clone()
+			t.Cleanup(pool.CloseIdleConnections)
+			idp.serverTransport = pool
+		}
 	}
 
 	// Log the url to indicate which port the IDP is running on if it is
@@ -1461,16 +1468,17 @@ func (f *FakeIDP) httpHandler(t testing.TB) http.Handler {
 	return mux
 }
 
-// HTTPClient does nothing if IsServing is used.
+// HTTPClient uses the test server's connection pool when WithServing is set
+// and no client is supplied.
 //
-// If IsServing is not used, then it will return a client that will make requests
+// If WithServing is not used, then it will return a client that will make requests
 // to the IDP all in memory. If a request is not to the IDP, then the passed in
 // client will be used. If no client is passed in, then any regular network
 // requests will fail.
 func (f *FakeIDP) HTTPClient(rest *http.Client) *http.Client {
 	if f.serve {
 		if rest == nil {
-			return &http.Client{}
+			return &http.Client{Transport: f.serverTransport}
 		}
 		return rest
 	}
