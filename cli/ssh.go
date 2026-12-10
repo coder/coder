@@ -355,6 +355,20 @@ func (r *RootCmd) ssh() *serpent.Command {
 				HostnameSuffix: hostnameSuffix,
 			}
 
+			var (
+				connInfo     workspacesdk.AgentConnectionInfo
+				connInfoErr  error
+				connInfoDone = make(chan struct{})
+			)
+			wg.Go(func() {
+				defer close(connInfoDone)
+				connInfoErr = retryWithInterval(ctx, logger, sshRetryInterval, sshMaxAttempts, func() error {
+					var err error
+					connInfo, err = wsClient.AgentConnectionInfoGeneric(ctx)
+					return err
+				})
+			})
+
 			// Populated by the closure below.
 			var workspace codersdk.Workspace
 			var workspaceAgent codersdk.WorkspaceAgent
@@ -412,13 +426,9 @@ func (r *RootCmd) ssh() *serpent.Command {
 				return err
 			}
 
-			var connInfo workspacesdk.AgentConnectionInfo
-			if err := retryWithInterval(ctx, logger, sshRetryInterval, sshMaxAttempts, func() error {
-				var err error
-				connInfo, err = wsClient.AgentConnectionInfo(ctx, workspaceAgent.ID)
-				return err
-			}); err != nil {
-				return xerrors.Errorf("get agent connection info: %w", err)
+			<-connInfoDone
+			if connInfoErr != nil {
+				return xerrors.Errorf("get agent connection info: %w", connInfoErr)
 			}
 
 			// If we're in stdio mode, check to see if we can use Coder Connect.
