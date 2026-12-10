@@ -36,7 +36,7 @@ type testFixture struct {
 
 func newTestFixture(t *testing.T) *testFixture {
 	t.Helper()
-	db, _ := dbtestutil.NewDB(t)
+	db := dbtestutil.NewStore(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	dbgen.OrganizationMember(t, db, database.OrganizationMember{

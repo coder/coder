@@ -20,10 +20,9 @@ import (
 	"github.com/coder/quartz"
 )
 
-func resourceMonitorAPI(t *testing.T) (*agentapi.ResourcesMonitoringAPI, database.User, *quartz.Mock, *notificationstest.FakeEnqueuer) {
+func resourceMonitorAPI(t *testing.T, db database.Store) (*agentapi.ResourcesMonitoringAPI, database.User, *quartz.Mock, *notificationstest.FakeEnqueuer) {
 	t.Helper()
 
-	db, _ := dbtestutil.NewDB(t)
 	user := dbgen.User(t, db, database.User{})
 	org := dbgen.Organization(t, db, database.Organization{})
 	template := dbgen.Template(t, db, database.Template{
@@ -91,7 +90,7 @@ func TestMemoryResourceMonitorDebounce(t *testing.T) {
 	// 4. NOK -> OK  |> does nothing
 	// 5. OK -> NOK  |> sends a notification as debounce period exceeded
 
-	api, user, clock, notifyEnq := resourceMonitorAPI(t)
+	api, user, clock, notifyEnq := resourceMonitorAPI(t, dbtestutil.NewStore(t))
 	api.Config.Alert.ConsecutiveNOKsPercent = 100
 
 	// Given: A monitor in an OK state
@@ -207,6 +206,7 @@ func TestMemoryResourceMonitorDebounce(t *testing.T) {
 
 func TestMemoryResourceMonitor(t *testing.T) {
 	t.Parallel()
+	db := dbtestutil.NewStore(t)
 
 	tests := []struct {
 		name          string
@@ -286,7 +286,7 @@ func TestMemoryResourceMonitor(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			api, user, clock, notifyEnq := resourceMonitorAPI(t)
+			api, user, clock, notifyEnq := resourceMonitorAPI(t, db)
 
 			datapoints := make([]*agentproto.PushResourcesMonitoringUsageRequest_Datapoint, 0, len(tt.memoryUsage))
 			collectedAt := clock.Now()
@@ -329,11 +329,12 @@ func TestMemoryResourceMonitor(t *testing.T) {
 
 func TestMemoryResourceMonitorMissingData(t *testing.T) {
 	t.Parallel()
+	db := dbtestutil.NewStore(t)
 
 	t.Run("UnknownPreventsMovingIntoAlertState", func(t *testing.T) {
 		t.Parallel()
 
-		api, _, clock, notifyEnq := resourceMonitorAPI(t)
+		api, _, clock, notifyEnq := resourceMonitorAPI(t, db)
 		api.Config.Alert.ConsecutiveNOKsPercent = 50
 		api.Config.Alert.MinimumNOKsPercent = 100
 
@@ -384,7 +385,7 @@ func TestMemoryResourceMonitorMissingData(t *testing.T) {
 	t.Run("UnknownPreventsMovingOutOfAlertState", func(t *testing.T) {
 		t.Parallel()
 
-		api, _, clock, _ := resourceMonitorAPI(t)
+		api, _, clock, _ := resourceMonitorAPI(t, db)
 		api.Config.Alert.ConsecutiveNOKsPercent = 50
 		api.Config.Alert.MinimumNOKsPercent = 100
 
@@ -459,7 +460,7 @@ func TestVolumeResourceMonitorDebounce(t *testing.T) {
 	firstVolumePath := "/home/coder"
 	secondVolumePath := "/dev/coder"
 
-	api, _, clock, notifyEnq := resourceMonitorAPI(t)
+	api, _, clock, notifyEnq := resourceMonitorAPI(t, dbtestutil.NewStore(t))
 
 	// Given:
 	//  - First monitor in an OK state
@@ -631,6 +632,7 @@ func TestVolumeResourceMonitorDebounce(t *testing.T) {
 
 func TestVolumeResourceMonitor(t *testing.T) {
 	t.Parallel()
+	db := dbtestutil.NewStore(t)
 
 	tests := []struct {
 		name             string
@@ -728,7 +730,7 @@ func TestVolumeResourceMonitor(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			api, user, clock, notifyEnq := resourceMonitorAPI(t)
+			api, user, clock, notifyEnq := resourceMonitorAPI(t, db)
 
 			datapoints := make([]*agentproto.PushResourcesMonitoringUsageRequest_Datapoint, 0, len(tt.volumeUsage))
 			collectedAt := clock.Now()
@@ -779,7 +781,7 @@ func TestVolumeResourceMonitor(t *testing.T) {
 func TestVolumeResourceMonitorMultiple(t *testing.T) {
 	t.Parallel()
 
-	api, _, clock, notifyEnq := resourceMonitorAPI(t)
+	api, _, clock, notifyEnq := resourceMonitorAPI(t, dbtestutil.NewStore(t))
 	api.Config.Alert.ConsecutiveNOKsPercent = 100
 
 	// Given: two different volume resource monitors
@@ -834,13 +836,14 @@ func TestVolumeResourceMonitorMultiple(t *testing.T) {
 
 func TestVolumeResourceMonitorMissingData(t *testing.T) {
 	t.Parallel()
+	db := dbtestutil.NewStore(t)
 
 	t.Run("UnknownPreventsMovingIntoAlertState", func(t *testing.T) {
 		t.Parallel()
 
 		volumePath := "/home/coder"
 
-		api, _, clock, notifyEnq := resourceMonitorAPI(t)
+		api, _, clock, notifyEnq := resourceMonitorAPI(t, db)
 		api.Config.Alert.ConsecutiveNOKsPercent = 50
 		api.Config.Alert.MinimumNOKsPercent = 100
 
@@ -902,7 +905,7 @@ func TestVolumeResourceMonitorMissingData(t *testing.T) {
 
 		volumePath := "/home/coder"
 
-		api, _, clock, _ := resourceMonitorAPI(t)
+		api, _, clock, _ := resourceMonitorAPI(t, db)
 		api.Config.Alert.ConsecutiveNOKsPercent = 50
 		api.Config.Alert.MinimumNOKsPercent = 100
 
