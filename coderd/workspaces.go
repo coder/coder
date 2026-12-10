@@ -678,7 +678,7 @@ func createWorkspace(
 
 	// A workspace created without a schedule gets the owner's default.
 	if req.AutostartSchedule == nil && req.TTLMillis == nil {
-		// The default belongs to the owner, and an admin creating the
+		// The default belongs to the owner, and an org admin creating the
 		// workspace for them cannot read it.
 		//nolint:gocritic // Reads only the owner's schedule setting.
 		sched, err := getDefaultWorkspaceSchedule(dbauthz.AsSystemRestricted(ctx), api.Database, owner.ID)
