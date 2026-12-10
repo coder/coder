@@ -3845,6 +3845,7 @@ func TestInsertWorkspacePresetsAndParameters(t *testing.T) {
 
 func TestInsertWorkspaceResource(t *testing.T) {
 	t.Parallel()
+	sharedDB, _ := dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
 	ctx := context.Background()
 	insert := func(db database.Store, jobID uuid.UUID, resource *sdkproto.Resource) error {
 		return provisionerdserver.InsertWorkspaceResource(ctx, db, jobID, database.WorkspaceTransitionStart, resource, &telemetry.Snapshot{})
@@ -3854,7 +3855,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 	}
 	t.Run("NoAgents", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -3867,7 +3868,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 	})
 	t.Run("InvalidAgentToken", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -3883,7 +3884,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 	})
 	t.Run("DuplicateApps", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -3899,7 +3900,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 		})
 		require.ErrorContains(t, err, `duplicate app slug, must be unique per template: "a"`)
 
-		db, _ = dbtestutil.NewDB(t)
+		db = dbtestutil.StartRolledBackTx(t, sharedDB)
 		job = dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err = insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -3920,7 +3921,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 	})
 	t.Run("AppSlugInvalid", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -3958,7 +3959,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 	})
 	t.Run("ExternalAppURLInvalid", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -3976,7 +3977,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 	})
 	t.Run("DuplicateAgentNames", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		// case-insensitive-unique
 		err := insert(db, job.ID, &sdkproto.Resource{
@@ -4002,7 +4003,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 	})
 	t.Run("AgentNameInvalid", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -4031,7 +4032,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 	})
 	t.Run("Success", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name:      "something",
@@ -4133,7 +4134,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 
 	t.Run("RejectsBadDependency", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -4158,7 +4159,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 
 	t.Run("AllDisplayApps", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -4187,7 +4188,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 
 	t.Run("DisableDefaultApps", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -4212,7 +4213,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 
 	t.Run("ResourcesMonitoring", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 		err := insert(db, job.ID, &sdkproto.Resource{
 			Name: "something",
@@ -4752,7 +4753,7 @@ func TestInsertWorkspaceResource(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					t.Parallel()
 
-					db, _ := dbtestutil.NewDB(t)
+					db := dbtestutil.StartRolledBackTx(t, sharedDB)
 					job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{})
 
 					var err error

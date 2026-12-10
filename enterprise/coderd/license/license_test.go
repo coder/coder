@@ -22,6 +22,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/sloghuman"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -75,6 +76,7 @@ func premiumRuntimeHoursFixture(t *testing.T) (*dbmock.MockStore, *coderdenttest
 
 func TestEntitlements(t *testing.T) {
 	t.Parallel()
+	sharedDB, _ := dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
 	all := make(map[codersdk.FeatureName]bool)
 	for _, n := range codersdk.FeatureNames {
 		all[n] = true
@@ -84,7 +86,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("Defaults", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		entitlements, err := license.Entitlements(context.Background(), testutil.Logger(t), db, 1, 1, coderdenttest.Keys, all, testAuthorizer, nil)
 		require.NoError(t, err)
 		require.False(t, entitlements.HasLicense)
@@ -96,7 +98,7 @@ func TestEntitlements(t *testing.T) {
 	})
 	t.Run("Always return the current user count", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		entitlements, err := license.Entitlements(context.Background(), testutil.Logger(t), db, 1, 1, coderdenttest.Keys, all, testAuthorizer, nil)
 		require.NoError(t, err)
 		require.False(t, entitlements.HasLicense)
@@ -105,7 +107,7 @@ func TestEntitlements(t *testing.T) {
 	})
 	t.Run("SingleLicenseNothing", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{}),
 			Exp: dbtime.Now().Add(time.Hour),
@@ -121,7 +123,7 @@ func TestEntitlements(t *testing.T) {
 	})
 	t.Run("SingleLicenseAll", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				Features: func() license.Features {
@@ -152,7 +154,7 @@ func TestEntitlements(t *testing.T) {
 	})
 	t.Run("SingleLicenseGrace", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				Features: license.Features{
@@ -179,7 +181,7 @@ func TestEntitlements(t *testing.T) {
 	})
 	t.Run("Expiration warning", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				Features: license.Features{
@@ -208,7 +210,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("Expiration warning for license expiring in 1 day", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				Features: license.Features{
@@ -237,7 +239,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("Expiration warning suppressed if new license covers gap", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 
 		// Insert the expiring license
 		graceDate := dbtime.Now().AddDate(0, 0, 1)
@@ -296,7 +298,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("Expiration warning not suppressed if new license has gap", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 
 		// Insert the expiring license
 		graceDate := dbtime.Now().AddDate(0, 0, 1)
@@ -356,7 +358,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("Expiration warning for trials", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				Features: license.Features{
@@ -386,7 +388,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("Expiration warning for non trials", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				Features: license.Features{
@@ -415,7 +417,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("SingleLicenseNotEntitled", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{}),
 			Exp: time.Now().Add(time.Hour),
@@ -452,7 +454,7 @@ func TestEntitlements(t *testing.T) {
 	})
 	t.Run("TooManyUsers", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		activeUser1, err := db.InsertUser(context.Background(), database.InsertUserParams{
 			ID:        uuid.New(),
 			Username:  "test1",
@@ -504,9 +506,9 @@ func TestEntitlements(t *testing.T) {
 	})
 	t.Run("MaximizeUserLimit", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
-		db.InsertUser(context.Background(), database.InsertUserParams{})
-		db.InsertUser(context.Background(), database.InsertUserParams{})
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
+		dbgen.User(t, db, database.User{Status: database.UserStatusActive})
+		dbgen.User(t, db, database.User{Status: database.UserStatusActive})
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				Features: license.Features{
@@ -532,7 +534,7 @@ func TestEntitlements(t *testing.T) {
 	})
 	t.Run("MultipleLicenseEnabled", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		// One trial
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			Exp: time.Now().Add(time.Hour),
@@ -556,7 +558,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("Enterprise", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		_, err := db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			Exp: time.Now().Add(time.Hour),
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
@@ -597,7 +599,7 @@ func TestEntitlements(t *testing.T) {
 		const userLimit = 1
 		const expectedAgentLimit = 1000
 
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		licenseOptions := coderdenttest.LicenseOptions{
 			NotBefore:  dbtime.Now().Add(-time.Hour * 2),
 			GraceAt:    dbtime.Now().Add(time.Hour * 24),
@@ -673,7 +675,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("SetNone", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		_, err := db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			Exp: time.Now().Add(time.Hour),
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
@@ -695,7 +697,7 @@ func TestEntitlements(t *testing.T) {
 	// AllFeatures uses the deprecated 'AllFeatures' boolean.
 	t.Run("AllFeatures", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			Exp: time.Now().Add(time.Hour),
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
@@ -728,7 +730,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("AllFeaturesAlwaysEnable", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			Exp: dbtime.Now().Add(time.Hour),
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
@@ -759,7 +761,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("AllFeaturesGrace", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			Exp: dbtime.Now().Add(time.Hour),
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
@@ -794,7 +796,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("MultipleReplicasNoLicense", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		entitlements, err := license.Entitlements(context.Background(), testutil.Logger(t), db, 2, 1, coderdenttest.Keys, all, testAuthorizer, nil)
 		require.NoError(t, err)
 		require.False(t, entitlements.HasLicense)
@@ -804,7 +806,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("MultipleReplicasNotEntitled", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			Exp: time.Now().Add(time.Hour),
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
@@ -824,7 +826,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("MultipleReplicasGrace", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				Features: license.Features{
@@ -847,7 +849,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("MultipleGitAuthNoLicense", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		entitlements, err := license.Entitlements(context.Background(), testutil.Logger(t), db, 1, 2, coderdenttest.Keys, all, testAuthorizer, nil)
 		require.NoError(t, err)
 		require.False(t, entitlements.HasLicense)
@@ -857,7 +859,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("MultipleGitAuthNotEntitled", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			Exp: time.Now().Add(time.Hour),
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
@@ -877,7 +879,7 @@ func TestEntitlements(t *testing.T) {
 
 	t.Run("MultipleGitAuthGrace", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				NotBefore: dbtime.Now().Add(-time.Hour * 2),
@@ -3592,12 +3594,13 @@ func TestAgentRuntimeHoursClaimTolerance(t *testing.T) {
 
 func TestAIGovernanceAddon(t *testing.T) {
 	t.Parallel()
+	sharedDB, _ := dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
 
 	empty := map[codersdk.FeatureName]bool{}
 
 	t.Run("AIGovernanceAddon enables AI Governance features when enablements are set", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				FeatureSet: codersdk.FeatureSetPremium,
@@ -3631,7 +3634,7 @@ func TestAIGovernanceAddon(t *testing.T) {
 
 	t.Run("AIGovernanceAddon not present disables AI Governance features", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				FeatureSet: codersdk.FeatureSetPremium,
@@ -3661,7 +3664,7 @@ func TestAIGovernanceAddon(t *testing.T) {
 
 	t.Run("AIGovernanceAddon respects grace period entitlement", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				FeatureSet: codersdk.FeatureSetPremium,
@@ -3699,7 +3702,7 @@ func TestAIGovernanceAddon(t *testing.T) {
 
 	t.Run("AIGovernanceAddon requires enablements to enable features", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
 			JWT: coderdenttest.GenerateLicense(t, coderdenttest.LicenseOptions{
 				FeatureSet: codersdk.FeatureSetPremium,
@@ -3729,7 +3732,7 @@ func TestAIGovernanceAddon(t *testing.T) {
 
 	t.Run("AIGovernanceAddon missing dependencies", func(t *testing.T) {
 		t.Parallel()
-		db, _ := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		// Use Enterprise so ManagedAgentLimit doesn't get default value, and
 		// don't set either dependency.
 		db.InsertLicense(context.Background(), database.InsertLicenseParams{
