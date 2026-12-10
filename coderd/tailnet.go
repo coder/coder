@@ -62,6 +62,7 @@ func NewServerTailnet(
 	derpForceWebSockets bool,
 	blockEndpoints bool,
 	traceProvider trace.TracerProvider,
+	experiments codersdk.Experiments,
 ) (*ServerTailnet, error) {
 	logger = logger.Named("servertailnet")
 	conn, err := tailnet.NewConn(&tailnet.Options{
@@ -110,6 +111,7 @@ func NewServerTailnet(
 		coordCtrl:           coordCtrl,
 		transport:           tailnetTransport.Clone(),
 		clock:               quartz.NewReal(),
+		experiments:         experiments,
 		readPeerDiagnostics: conn.GetPeerDiagnostics,
 		peerDiagnosticsSlot: make(chan struct{}, 1),
 		connsPerAgent: prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -200,8 +202,9 @@ type ServerTailnet struct {
 	controller *tailnet.Controller
 	coordCtrl  *MultiAgentController
 
-	transport *http.Transport
-	clock     quartz.Clock
+	transport   *http.Transport
+	clock       quartz.Clock
+	experiments codersdk.Experiments
 
 	connsPerAgent    *prometheus.GaugeVec
 	totalConns       *prometheus.CounterVec
@@ -233,7 +236,13 @@ func (s *ServerTailnet) ReverseProxy(targetURL, dashboardURL *url.URL, agentID u
 			actions        = []site.Action{}
 		)
 
-		preview, isPreview := appurl.ParsePreviewSlug(app.AppSlugOrPort)
+		var (
+			preview   appurl.PreviewTarget
+			isPreview bool
+		)
+		if s.experiments.Enabled(codersdk.ExperimentOpenPreview) {
+			preview, isPreview = appurl.ParsePreviewSlug(app.AppSlugOrPort)
+		}
 		if isPreview && preview.Port != 0 {
 			// gVisor netstack returns an untyped "connection was refused" error.
 			msg := strings.ToLower(theErr.Error())
