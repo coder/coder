@@ -1,5 +1,7 @@
+import { ChevronRightIcon } from "lucide-react";
 import type { AIModel, Organization } from "#/api/typesGenerated";
 import { TableCell, TableRow } from "#/components/Table/Table";
+import { useClickableTableRow } from "#/hooks/useClickableTableRow";
 import { aiModelDisplayName } from "../modelsList";
 import {
 	ModelCellPlaceholder,
@@ -13,6 +15,7 @@ type AIModelRowProps = {
 	model: AIModel;
 	/** Renders the Organization column when set. */
 	organization?: Organization;
+	onClick: () => void;
 };
 
 /**
@@ -22,7 +25,9 @@ type AIModelRowProps = {
 export const AIModelRow: React.FC<AIModelRowProps> = ({
 	model,
 	organization,
+	onClick,
 }) => {
+	const clickableProps = useClickableTableRow({ onClick });
 	const providerLabel = model.provider.display_name || model.provider.name;
 	const configurations = model.coder_agents_configurations;
 	// As in the member view: Default when one of the model's Coder Agents
@@ -38,7 +43,7 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 	const hasOrganizationPrice = model.price_source === "organization";
 
 	return (
-		<TableRow>
+		<TableRow {...clickableProps}>
 			<ModelNameCell
 				displayName={aiModelDisplayName(model)}
 				providerType={model.provider.type}
@@ -72,6 +77,14 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 				<ModelCellText muted={disabled} className="tabular-nums">
 					{model.coder_agents_configurations.length}
 				</ModelCellText>
+			</TableCell>
+			<TableCell className="w-10 text-center">
+				<div className="flex justify-end items-center gap-8 pr-4">
+					<ChevronRightIcon
+						aria-hidden
+						className="size-icon-sm text-content-secondary shrink-0"
+					/>
+				</div>
 			</TableCell>
 		</TableRow>
 	);

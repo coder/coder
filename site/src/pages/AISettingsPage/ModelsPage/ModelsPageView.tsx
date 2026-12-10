@@ -37,6 +37,7 @@ import { ModelRow } from "./components/ModelRow";
 import { filterAIModels, filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,
+	organizationAIModelPath,
 	organizationModelPath,
 	useOrganizationModels,
 } from "./organizationModels";
@@ -76,7 +77,7 @@ const organizationOf = (
 
 type ModelsTableHeaderProps = {
 	showOrganizations: boolean;
-	/** Shows the AI Governance columns instead of the open-model column. */
+	/** Shows the AI Governance columns. */
 	isAdminView: boolean;
 };
 
@@ -91,16 +92,15 @@ const ModelsTableHeader: React.FC<ModelsTableHeaderProps> = ({
 				<TableHead className="w-1/4">Organization</TableHead>
 			)}
 			<TableHead className="w-1/4">Provider</TableHead>
-			{isAdminView ? (
+			{isAdminView && (
 				<>
 					<TableHead className="w-36">AI Gateway</TableHead>
 					<TableHead className="w-32">Coder Agents</TableHead>
 				</>
-			) : (
-				<TableHead className="w-12">
-					<span className="sr-only">Open model</span>
-				</TableHead>
 			)}
+			<TableHead className="w-12">
+				<span className="sr-only">Open model</span>
+			</TableHead>
 		</TableRow>
 	</TableHeader>
 );
@@ -115,20 +115,23 @@ const listAIModelRows = (
 	page: number,
 	organizationFor: (organizationID: string) => Organization,
 	showOrganizations: boolean,
+	onOpen: (model: AIModel, organization: Organization) => void,
 ) =>
 	listModelRows(
 		filterAIModels(aiModels, filter),
 		aiModels.length,
 		page,
-		(model) => (
-			<AIModelRow
-				key={model.id}
-				model={model}
-				organization={
-					showOrganizations ? organizationFor(model.organization_id) : undefined
-				}
-			/>
-		),
+		(model) => {
+			const modelOrganization = organizationFor(model.organization_id);
+			return (
+				<AIModelRow
+					key={model.id}
+					model={model}
+					organization={showOrganizations ? modelOrganization : undefined}
+					onClick={() => onOpen(model, modelOrganization)}
+				/>
+			);
+		},
 	);
 
 type AddModelDropdownProps = {
@@ -366,6 +369,10 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 				page,
 				(id) => organizationOf(organizationByID, organization, id),
 				showOrganizations,
+				(model, modelOrganization) =>
+					void navigate(
+						organizationAIModelPath(modelOrganization, model.id, searchParams),
+					),
 			)
 		: listModelRows(
 				filterModels(models, filters, providerNameByID, providerByID),

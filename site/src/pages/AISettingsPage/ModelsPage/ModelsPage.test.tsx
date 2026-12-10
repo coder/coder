@@ -162,7 +162,7 @@ describe("ModelsPage", () => {
 		);
 	});
 
-	it("lists AI Governance models for organization admins", async () => {
+	it("lists AI Governance models for organization admins and opens their page", async () => {
 		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
 			async (organizationId) => mockChatModelsByOrganization[organizationId],
 		);
@@ -174,7 +174,8 @@ describe("ModelsPage", () => {
 			mockAIModelNoDisplayName,
 			mockAIModelConfigurationName,
 		]);
-		renderModelsPage(
+		const user = userEvent.setup();
+		const { router } = renderModelsPage(
 			"/ai/settings/models",
 			{
 				[MockDefaultOrganization.id]: MockOrganizationPermissions,
@@ -188,16 +189,21 @@ describe("ModelsPage", () => {
 				MockDefaultOrganization.id,
 			),
 		);
+		// Clickable rows take the button role.
 		const cellTexts = async (name: RegExp) =>
-			within(await screen.findByRole("row", { name }))
+			within(await screen.findByRole("button", { name }))
 				.getAllByRole("cell")
 				.map((cell) => cell.textContent);
 		expect(
 			screen.getAllByRole("columnheader").map((header) => header.textContent),
 		).toEqual(expect.arrayContaining(["AI Gateway", "Coder Agents"]));
-		// AI Gateway, then the Coder Agents configuration count.
-		expect((await cellTexts(/GPT-5/)).slice(-2)).toEqual(["Configured", "1"]);
-		expect((await cellTexts(/GPT-4o \(no gateway\)/)).slice(-2)).toEqual([
+		// AI Gateway, then the Coder Agents configuration count, before the
+		// open-model column.
+		expect((await cellTexts(/GPT-5/)).slice(-3, -1)).toEqual([
+			"Configured",
+			"1",
+		]);
+		expect((await cellTexts(/GPT-4o \(no gateway\)/)).slice(-3, -1)).toEqual([
 			"Not configured",
 			"1",
 		]);
@@ -206,12 +212,20 @@ describe("ModelsPage", () => {
 		expect((await cellTexts(/GPT-5/))[0]).toContain("Default");
 		expect((await cellTexts(/GPT-4o mini/))[0]).toContain("Disabled");
 		// A deleted provider's recorded price no longer applies.
-		expect((await cellTexts(/GPT-4\.1/)).at(-2)).toBe("Not configured");
+		expect((await cellTexts(/GPT-4\.1/)).at(-3)).toBe("Not configured");
 		// A model without a display name is listed by its model ID.
 		expect((await cellTexts(/o4-mini/))[0]).toContain("o4-mini");
 		// Without one, a model shows its Coder Agents configuration's name.
 		expect((await cellTexts(/Nano \(configuration name\)/))[0]).toContain(
 			"Nano (configuration name)",
+		);
+		await user.click(
+			await screen.findByText(
+				mockAIModelGPT5.display_name || mockAIModelGPT5.model,
+			),
+		);
+		expect(router.state.location.pathname).toBe(
+			`/ai/settings/models/governance/${mockAIModelGPT5.id}`,
 		);
 	});
 
@@ -292,7 +306,7 @@ describe("ModelsPage", () => {
 			await screen.findByText("AI models request failed"),
 		).toBeInTheDocument();
 		expect(
-			await screen.findByRole("row", { name: /GPT-5/ }),
+			await screen.findByRole("button", { name: /GPT-5/ }),
 		).toBeInTheDocument();
 	});
 

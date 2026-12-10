@@ -3,6 +3,7 @@ import { API } from "#/api/api";
 import { invalidateChatProviderDependentQueries } from "#/api/queries/chats";
 import type {
 	AIModel,
+	AIModelTokenPrices,
 	AIProvider,
 	ChatProviderConfig,
 	CreateAIProviderRequest,
@@ -28,6 +29,57 @@ export const aiModels = (organizationId: string) =>
 		queryFn: (): Promise<readonly AIModel[]> =>
 			API.experimental.getAIModels(organizationId),
 	});
+
+const aiModelKey = (organizationId: string, aiModelId: string) =>
+	[...aiModelsKeyPrefix, organizationId, "model", aiModelId] as const;
+
+export const aiModel = (organizationId: string, aiModelId: string) =>
+	queryOptions({
+		queryKey: aiModelKey(organizationId, aiModelId),
+		queryFn: (): Promise<AIModel> =>
+			API.experimental.getAIModel(organizationId, aiModelId),
+		enabled: !!organizationId && !!aiModelId,
+	});
+
+/**
+ * Refreshes every AI Governance model list and single model. Call it after
+ * changes made through other APIs too, such as a Coder Agents configuration.
+ */
+export const invalidateAIModels = (queryClient: QueryClient) =>
+	queryClient.invalidateQueries({ queryKey: aiModelsKeyPrefix });
+
+type AIModelOrgPriceMutationArgs = {
+	organizationId: string;
+	aiModelId: string;
+};
+
+// The response is the updated model. Seed it so the page shows the saved price
+// even if the refetch that follows fails, then refresh the lists.
+const onAIModelOrgPriceChanged =
+	(queryClient: QueryClient) =>
+	async (
+		model: AIModel,
+		{ organizationId, aiModelId }: AIModelOrgPriceMutationArgs,
+	) => {
+		queryClient.setQueryData(aiModelKey(organizationId, aiModelId), model);
+		await invalidateAIModels(queryClient);
+	};
+
+export const setAIModelOrgPrice = (queryClient: QueryClient) => ({
+	mutationFn: ({
+		organizationId,
+		aiModelId,
+		price,
+	}: AIModelOrgPriceMutationArgs & { price: AIModelTokenPrices }) =>
+		API.experimental.setAIModelOrgPrice(organizationId, aiModelId, price),
+	onSuccess: onAIModelOrgPriceChanged(queryClient),
+});
+
+export const deleteAIModelOrgPrice = (queryClient: QueryClient) => ({
+	mutationFn: ({ organizationId, aiModelId }: AIModelOrgPriceMutationArgs) =>
+		API.experimental.deleteAIModelOrgPrice(organizationId, aiModelId),
+	onSuccess: onAIModelOrgPriceChanged(queryClient),
+});
 
 export const aiProviderKeyFor = (idOrName: string) =>
 	[...aiProvidersListKey, idOrName] as const;

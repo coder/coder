@@ -3850,6 +3850,40 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	/** Gets one AI Governance model, with the organization's price. */
+	getAIModel = async (
+		organizationId: string,
+		modelId: string,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.get<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}`,
+		);
+		return response.data;
+	};
+
+	setAIModelOrgPrice = async (
+		organizationId: string,
+		modelId: string,
+		price: TypesGen.AIModelTokenPrices,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.put<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}/price`,
+			price,
+		);
+		return response.data;
+	};
+
+	/** Removes the organization's price, so the site-wide price applies. */
+	deleteAIModelOrgPrice = async (
+		organizationId: string,
+		modelId: string,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.delete<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}/price`,
+		);
+		return response.data;
+	};
+
 	getAIGatewayRetention = async (): Promise<TypesGen.AIGatewayRetention> => {
 		const response = await this.axios.get<TypesGen.AIGatewayRetention>(
 			"/api/experimental/ai-gateway/retention",
