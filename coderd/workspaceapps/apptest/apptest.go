@@ -143,6 +143,12 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 	t.Run("WorkspaceAppsProxyPath", func(t *testing.T) {
 		t.Parallel()
 
+		// These requests must leave the workspace unused. Run them sequentially
+		// so each case observes the result of its own stats flush.
+		unusedWorkspace := setupProxyTest(t, nil)
+		// Path redirects and denied requests may currently record usage.
+		redirectWorkspace := setupProxyTest(t, nil)
+
 		t.Run("Disabled", func(t *testing.T) {
 			t.Parallel()
 
@@ -166,13 +172,11 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 
 		t.Run("LoginWithoutAuthOnPrimary", func(t *testing.T) {
-			t.Parallel()
-
 			if !appHostIsPrimary {
 				t.Skip("This test only applies when testing apps on the primary.")
 			}
 
-			appDetails := setupProxyTest(t, nil)
+			appDetails := unusedWorkspace
 			unauthedClient := appDetails.AppClient(t)
 			unauthedClient.SetSessionToken("")
 
@@ -193,13 +197,11 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 
 		t.Run("LoginWithoutAuthOnProxy", func(t *testing.T) {
-			t.Parallel()
-
 			if appHostIsPrimary {
 				t.Skip("This test only applies when testing apps on workspace proxies.")
 			}
 
-			appDetails := setupProxyTest(t, nil)
+			appDetails := unusedWorkspace
 			unauthedClient := appDetails.AppClient(t)
 			unauthedClient.SetSessionToken("")
 
@@ -234,7 +236,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		t.Run("NoAccessShould404", func(t *testing.T) {
 			t.Parallel()
 
-			appDetails := setupProxyTest(t, nil)
+			appDetails := redirectWorkspace
 			userClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
 			userAppClient := appDetails.AppClient(t)
 			userAppClient.SetSessionToken(userClient.SessionToken())
@@ -253,7 +255,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		t.Run("RedirectsWithSlash", func(t *testing.T) {
 			t.Parallel()
 
-			appDetails := setupProxyTest(t, nil)
+			appDetails := redirectWorkspace
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 			defer cancel()
 
@@ -270,7 +272,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		t.Run("RedirectsWithQuery", func(t *testing.T) {
 			t.Parallel()
 
-			appDetails := setupProxyTest(t, nil)
+			appDetails := redirectWorkspace
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 			defer cancel()
 
@@ -363,9 +365,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 
 		t.Run("BlocksMe", func(t *testing.T) {
-			t.Parallel()
-
-			appDetails := setupProxyTest(t, nil)
+			appDetails := unusedWorkspace
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 			defer cancel()
 
@@ -430,9 +430,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 
 		t.Run("NoProxyPort", func(t *testing.T) {
-			t.Parallel()
-
-			appDetails := setupProxyTest(t, nil)
+			appDetails := unusedWorkspace
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 			defer cancel()
 
@@ -1287,10 +1285,12 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 	t.Run("WorkspaceAppsProxySubdomain", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("NoAccessShould401", func(t *testing.T) {
-			t.Parallel()
+		// These requests must leave the workspace unused. Run them sequentially
+		// so each case observes the result of its own stats flush.
+		unusedWorkspace := setupProxyTest(t, nil)
 
-			appDetails := setupProxyTest(t, nil)
+		t.Run("NoAccessShould401", func(t *testing.T) {
+			appDetails := unusedWorkspace
 			userClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
 			userAppClient := appDetails.AppClient(t)
 			userAppClient.SetSessionToken(userClient.SessionToken())
@@ -1308,9 +1308,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		// Security (PLAT-260): must 404 when the URL username segment
 		// names a different owner than the resolved workspace.
 		t.Run("WorkspaceUUIDOwnerMismatchShould404", func(t *testing.T) {
-			t.Parallel()
-
-			appDetails := setupProxyTest(t, nil)
+			appDetails := unusedWorkspace
 			otherUserClient, otherUser := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
 			appClient := appDetails.AppClient(t)
 			appClient.SetSessionToken(otherUserClient.SessionToken())
@@ -1334,9 +1332,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 
 		t.Run("RedirectsWithSlash", func(t *testing.T) {
-			t.Parallel()
-
-			appDetails := setupProxyTest(t, nil)
+			appDetails := unusedWorkspace
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 			defer cancel()
 
@@ -1355,9 +1351,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 
 		t.Run("RedirectsWithQuery", func(t *testing.T) {
-			t.Parallel()
-
-			appDetails := setupProxyTest(t, nil)
+			appDetails := unusedWorkspace
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 			defer cancel()
 
@@ -1500,9 +1494,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 
 		t.Run("ProxyPortMinimumError", func(t *testing.T) {
-			t.Parallel()
-
-			appDetails := setupProxyTest(t, nil)
+			appDetails := unusedWorkspace
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 			defer cancel()
 
