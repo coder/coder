@@ -55,4 +55,42 @@ describe("reconcileStableOrder", () => {
 			),
 		).toEqual(["d", "a", "c", "e"]);
 	});
+
+	it("shows new rows after every kept row when the last kept row moved up", () => {
+		// c started a turn and moved to the top, then the next page added d.
+		expect(
+			ids(
+				reconcileStableOrder(
+					[row("a"), row("b"), row("c")],
+					[row("c"), row("a"), row("b"), row("d")],
+					getId,
+					keepCurrent,
+					showsNone,
+				),
+			),
+		).toEqual(["a", "b", "c", "d"]);
+	});
+
+	it("shows a new row after the last kept row of its own section", () => {
+		// Labels name sections: a new idle row d shows before the paused row
+		// p, while e, which would push the idle row b down, is held back.
+		expect(
+			ids(
+				reconcileStableOrder(
+					[row("a", "idle"), row("b", "idle"), row("p", "paused")],
+					[
+						row("a", "idle"),
+						row("e", "idle"),
+						row("b", "idle"),
+						row("d", "idle"),
+						row("p", "paused"),
+					],
+					getId,
+					keepCurrent,
+					showsNone,
+					(r) => r.label,
+				),
+			),
+		).toEqual(["a", "b", "d", "p"]);
+	});
 });

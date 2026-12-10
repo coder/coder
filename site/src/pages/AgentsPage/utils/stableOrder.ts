@@ -1,11 +1,15 @@
+const sameSection = () => "";
+
 /**
  * Orders `items` like `frozenItems`, keeping the rows of `frozenItems` that
  * are still in `items` where they were. A row that is new to the list goes
- * after the nearest row that precedes it in `items`, or first if none does,
+ * after the last kept row that precedes it in `items`, or first if none does,
  * so no kept row changes its order relative to another. A new row that would
- * push a kept row down is held back until the order unfreezes, unless
- * `showsWhileFrozen` accepts it. `keep` builds each kept row from its frozen
- * copy and its current value.
+ * push a kept row of its own section down is held back until the order
+ * unfreezes, unless `showsWhileFrozen` accepts it. A row that lands after
+ * every kept row of its section still shows, so a page loaded while frozen
+ * appears. `keep` builds each kept row from its frozen copy and its current
+ * value, and `sectionOf` names the section a row is listed under.
  */
 export const reconcileStableOrder = <T>(
 	frozenItems: readonly T[],
@@ -13,6 +17,7 @@ export const reconcileStableOrder = <T>(
 	getId: (item: T) => string,
 	keep: (frozenItem: T, item: T) => T,
 	showsWhileFrozen: (item: T) => boolean,
+	sectionOf: (item: T) => string = sameSection,
 ): T[] => {
 	const itemById = new Map(items.map((item) => [getId(item), item]));
 	const result: T[] = [];
@@ -32,10 +37,19 @@ export const reconcileStableOrder = <T>(
 	for (const item of items) {
 		const id = getId(item);
 		if (resultIds.has(id)) {
-			insertAt = result.findIndex((kept) => getId(kept) === id) + 1;
+			// A kept row that moved up in `items` must not pull later new rows
+			// above the kept rows they follow.
+			insertAt = Math.max(
+				insertAt,
+				result.findIndex((kept) => getId(kept) === id) + 1,
+			);
 			continue;
 		}
-		if (insertAt < result.length && !showsWhileFrozen(item)) {
+		const section = sectionOf(item);
+		const pushesKeptRowDown = result
+			.slice(insertAt)
+			.some((kept) => sectionOf(kept) === section);
+		if (pushesKeptRowDown && !showsWhileFrozen(item)) {
 			continue;
 		}
 		result.splice(insertAt, 0, item);

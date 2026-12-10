@@ -470,6 +470,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			}),
 			// A chat the user just created or opened shows right away.
 			showsWhileFrozen: (entry) => entry.id === activeChatId,
+			sectionOf: (entry) => entry.sectionKey,
 			// New filters fetch a new list, which shows in its own order.
 			resetKey: JSON.stringify(sidebarFilters),
 		},
