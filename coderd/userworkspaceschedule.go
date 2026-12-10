@@ -108,12 +108,17 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 	}
 
 	value, err := json.Marshal(sched)
-	if err == nil {
-		_, err = api.Database.UpdateUserDefaultWorkspaceSchedule(ctx, database.UpdateUserDefaultWorkspaceScheduleParams{
-			UserID:                   user.ID,
-			DefaultWorkspaceSchedule: string(value),
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error encoding default workspace schedule.",
+			Detail:  err.Error(),
 		})
+		return
 	}
+	_, err = api.Database.UpdateUserDefaultWorkspaceSchedule(ctx, database.UpdateUserDefaultWorkspaceScheduleParams{
+		UserID:                   user.ID,
+		DefaultWorkspaceSchedule: string(value),
+	})
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating default workspace schedule.",
