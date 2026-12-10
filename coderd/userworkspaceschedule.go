@@ -173,7 +173,7 @@ func (api *API) applyDefaultScheduleToWorkspaces(ctx context.Context, tx databas
 			return nil, xerrors.Errorf("get template schedule: %w", err)
 		}
 		change := workspaceScheduleChange{old: workspace.WorkspaceTable(), new: workspace.WorkspaceTable()}
-		if err := withDefaultSchedule(dbtime.Now(), sched, templateSchedule, &change.new); err != nil {
+		if err := withDefaultSchedule(api.Clock.Now(), sched, templateSchedule, &change.new); err != nil {
 			return nil, err
 		}
 		if err := tx.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
@@ -224,18 +224,13 @@ func withDefaultSchedule(now time.Time, sched codersdk.UserDefaultWorkspaceSched
 		if err != nil {
 			return xerrors.Errorf("parse default autostart schedule: %w", err)
 		}
-		ws.AutostartSchedule, ws.NextStartAt = dbSched, sql.NullTime{}
-		if dbSched.Valid {
-			next, err := schedule.NextAllowedAutostart(now, dbSched.String, templateSchedule)
-			// Like an explicit schedule on create, a default with none of the
-			// template's allowed days is kept, with no next start.
-			if err != nil && !errors.Is(err, schedule.ErrNoAllowedAutostart) {
-				return xerrors.Errorf("calculate next autostart: %w", err)
-			}
-			if err == nil {
-				ws.NextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
-			}
+		nextStartAt, err := nextWorkspaceStartAt(now, dbSched, templateSchedule)
+		// Like an explicit schedule on create, a default with none of the
+		// template's allowed days is kept, with no next start.
+		if err != nil && !errors.Is(err, schedule.ErrNoAllowedAutostart) {
+			return err
 		}
+		ws.AutostartSchedule, ws.NextStartAt = dbSched, nextStartAt
 	}
 	if templateSchedule.UserAutostopEnabled {
 		ttl, err := validWorkspaceTTLMillis(sched.TTLMillis, templateSchedule.DefaultTTL)
@@ -245,4 +240,18 @@ func withDefaultSchedule(now time.Time, sched codersdk.UserDefaultWorkspaceSched
 		ws.Ttl = ttl
 	}
 	return nil
+}
+
+// nextWorkspaceStartAt returns when a workspace on the autostart schedule
+// starts next, within the days the template allows. It is unset when
+// autostart is off.
+func nextWorkspaceStartAt(now time.Time, autostart sql.NullString, templateSchedule schedule.TemplateScheduleOptions) (sql.NullTime, error) {
+	if !autostart.Valid {
+		return sql.NullTime{}, nil
+	}
+	next, err := schedule.NextAllowedAutostart(now, autostart.String, templateSchedule)
+	if err != nil {
+		return sql.NullTime{}, xerrors.Errorf("calculate next autostart: %w", err)
+	}
+	return sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}, nil
 }
