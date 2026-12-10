@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -492,7 +493,7 @@ func TestWorker_RefresherError_BacksOffRow(t *testing.T) {
 
 // TestWorker_RateLimitAndRejectedBackoff proves that both a directly
 // rate-limited row and a row skipped in the same batch wait for the provider's
-// RetryAfter (capped at one hour) with distinct per-row jitter, while a
+// RetryAfter (clamped to [0, one hour]) with distinct per-row jitter, while a
 // RejectedError keeps the shorter DiffStatusTTL without jitter.
 func TestWorker_RateLimitAndRejectedBackoff(t *testing.T) {
 	t.Parallel()
@@ -504,7 +505,10 @@ func TestWorker_RateLimitAndRejectedBackoff(t *testing.T) {
 		rejected   bool
 	}{
 		{name: "RetryAfter", retryDelay: 30 * time.Minute, minBackoff: 30 * time.Minute},
+		{name: "AtOneHourCap", retryDelay: time.Hour, minBackoff: time.Hour},
 		{name: "CappedAtOneHour", retryDelay: 24 * time.Hour, minBackoff: time.Hour},
+		{name: "MaxDurationCapped", retryDelay: math.MaxInt64, minBackoff: time.Hour},
+		{name: "PastRetryAfter", retryDelay: -5 * time.Minute, minBackoff: 0},
 		{name: "Rejected", rejected: true, minBackoff: gitsync.DiffStatusTTL},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -515,9 +519,11 @@ func TestWorker_RateLimitAndRejectedBackoff(t *testing.T) {
 
 			// Same owner and origin with concurrency 1 guarantees the second
 			// row takes the in-batch skip path so both error paths are verified.
+			// Distinct branches ensure the skip cannot be explained by
+			// branch-level deduplication.
 			rows := []database.AcquireStaleChatDiffStatusesRow{
-				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature"),
-				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature"),
+				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature-a"),
+				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature-b"),
 			}
 
 			store := dbmock.NewMockStore(gomock.NewController(t))

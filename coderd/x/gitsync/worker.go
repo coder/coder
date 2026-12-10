@@ -247,9 +247,10 @@ func (w *Worker) tick(ctx context.Context) {
 			case errors.Is(res.Error, ErrNoTokenAvailable):
 				backoff = NoTokenBackoff
 			case isRateLimited:
-				// Cap before adding jitter so rows clamped to
-				// maxRateLimitRetryDelay still spread across ticks.
-				backoff = min(rateLimit.RetryAfter.Sub(now), maxRateLimitRetryDelay)
+				// Clamp to [0, maxRateLimitRetryDelay] before adding jitter so
+				// past retry times do not leave stale_at in the past and capped
+				// rows still spread across ticks.
+				backoff = min(max(rateLimit.RetryAfter.Sub(now), 0), maxRateLimitRetryDelay)
 				//nolint:gosec // Jitter does not need cryptographic randomness.
 				backoff += rand.N(maxRateLimitJitter)
 			default:
