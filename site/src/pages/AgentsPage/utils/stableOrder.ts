@@ -46,11 +46,12 @@ export const reconcileStableOrder = <T>(
 		}
 		const section = sectionIndexOf(item);
 		const isInSection = (row: T) => sectionIndexOf(row) === section;
-		const showsLastInSection =
-			!result.slice(insertAt).some(isInSection) &&
-			(result.some(isInSection) ||
-				result.every((row) => sectionIndexOf(row) < section));
-		if (!showsLastInSection && !showsWhileFrozen(item)) {
+		const endsListedSection =
+			result.some(isInSection) && !result.slice(insertAt).some(isInSection);
+		const startsLastSection = result.every(
+			(row) => sectionIndexOf(row) < section,
+		);
+		if (!endsListedSection && !startsLastSection && !showsWhileFrozen(item)) {
 			continue;
 		}
 		result.splice(insertAt, 0, item);
