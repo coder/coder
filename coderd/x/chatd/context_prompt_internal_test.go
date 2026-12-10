@@ -2,7 +2,6 @@ package chatd
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"testing"
 
@@ -20,11 +19,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
-	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
-	"github.com/coder/coder/v2/testutil"
 )
 
 func mustMarshalContextBody(t *testing.T, msg proto.Message) json.RawMessage {
@@ -75,34 +71,46 @@ func mustStruct(t *testing.T, m map[string]any) *structpb.Struct {
 	return s
 }
 
+func newPinServer(t *testing.T, db database.Store) *Server {
+	t.Helper()
+	return &Server{
+		db:     db,
+		logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug),
+	}
+}
+
+func newMockPinServer(t *testing.T, chatID uuid.UUID, resources []database.ChatContextResource, listErr error) *Server {
+	t.Helper()
+	db := dbmock.NewMockStore(gomock.NewController(t))
+	db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).Return(resources, listErr)
+	return newPinServer(t, db)
+}
+
 func TestContextResourcesToPrompt(t *testing.T) {
 	t.Parallel()
+	const okStatus = database.WorkspaceAgentContextResourceStatusOk
 
 	t.Run("InstructionFilesBuildWorkspaceContext", func(t *testing.T) {
 		t.Parallel()
-
-		resources := []database.ChatContextResource{
-			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-		}
-		instruction, skills, _ := contextResourcesToPrompt(resources, "linux", "/home/coder")
-
+		instruction, skills, _ := contextResourcesToPrompt([]database.ChatContextResource{
+			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", okStatus),
+		}, "linux", "/home/coder")
 		require.Empty(t, skills)
-		require.Contains(t, instruction, "<workspace-context>")
-		require.Contains(t, instruction, "Operating System: linux")
-		require.Contains(t, instruction, "Working Directory: /home/coder")
-		require.Contains(t, instruction, "Source: /home/coder/AGENTS.md")
-		require.Contains(t, instruction, "be helpful")
-		require.Contains(t, instruction, "</workspace-context>")
+		requireContainsAll(t, instruction,
+			"<workspace-context>",
+			"Operating System: linux",
+			"Working Directory: /home/coder",
+			"Source: /home/coder/AGENTS.md",
+			"be helpful",
+			"</workspace-context>",
+		)
 	})
 
 	t.Run("SkillsBuildMeta", func(t *testing.T) {
 		t.Parallel()
-
-		resources := []database.ChatContextResource{
-			skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", database.WorkspaceAgentContextResourceStatusOk),
-		}
-		instruction, skills, _ := contextResourcesToPrompt(resources, "linux", "/home/coder")
-
+		instruction, skills, _ := contextResourcesToPrompt([]database.ChatContextResource{
+			skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", okStatus),
+		}, "linux", "/home/coder")
 		// Skill-only pins emit no instruction header.
 		require.Empty(t, instruction)
 		require.Len(t, skills, 1)
@@ -114,220 +122,100 @@ func TestContextResourcesToPrompt(t *testing.T) {
 		require.Equal(t, []byte("# deploy"), skills[0].Meta)
 	})
 
-	t.Run("SkipsNonOKStatus", func(t *testing.T) {
-		t.Parallel()
-
-		resources := []database.ChatContextResource{
-			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusInvalid),
-			skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", database.WorkspaceAgentContextResourceStatusOversize),
-		}
-		instruction, skills, _ := contextResourcesToPrompt(resources, "linux", "/home/coder")
-
-		require.Empty(t, instruction)
-		require.Empty(t, skills)
-	})
-
-	t.Run("SkipsUnknownBodyKinds", func(t *testing.T) {
-		t.Parallel()
-
-		resources := []database.ChatContextResource{
-			{
-				Source:   ".mcp.json",
-				BodyKind: database.WorkspaceAgentContextBodyKindMcpConfig,
-				Body:     mustMarshalContextBody(t, &agentproto.MCPConfigBody{}),
-				Status:   database.WorkspaceAgentContextResourceStatusOk,
+	// Empty-output edge cases: non-OK statuses, non-prompt body kinds, empty
+	// skill name (defensive boundary on agent marshaling), whitespace-only
+	// instruction content (sanitizes to empty), and empty input all contribute
+	// nothing and are not counted as malformed.
+	emptyCases := []struct {
+		name      string
+		resources []database.ChatContextResource
+	}{
+		{
+			name: "SkipsNonOKStatus",
+			resources: []database.ChatContextResource{
+				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusInvalid),
+				skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", database.WorkspaceAgentContextResourceStatusOversize),
 			},
-			{
-				Source:   "playwright",
-				BodyKind: database.WorkspaceAgentContextBodyKindMcpServer,
-				Body:     mustMarshalContextBody(t, &agentproto.MCPServerBody{ServerName: "playwright"}),
-				Status:   database.WorkspaceAgentContextResourceStatusOk,
+		},
+		{
+			name: "SkipsUnknownBodyKinds",
+			resources: []database.ChatContextResource{
+				{
+					Source:   ".mcp.json",
+					BodyKind: database.WorkspaceAgentContextBodyKindMcpConfig,
+					Body:     mustMarshalContextBody(t, &agentproto.MCPConfigBody{}),
+					Status:   okStatus,
+				},
+				mcpServerResource(t, "playwright", &agentproto.MCPServerBody{ServerName: "playwright"}, okStatus),
 			},
-		}
-		instruction, skills, _ := contextResourcesToPrompt(resources, "linux", "/home/coder")
-
-		require.Empty(t, instruction)
-		require.Empty(t, skills)
-	})
+		},
+		{
+			name: "SkipsEmptyNameSkill",
+			resources: []database.ChatContextResource{
+				skillResource(t, "/home/coder/.coder/skills/nameless", "", "no name", okStatus),
+			},
+		},
+		{
+			name: "SkipsEmptyInstructionContent",
+			resources: []database.ChatContextResource{
+				instructionResource(t, "/home/coder/AGENTS.md", "  \n\t  ", okStatus),
+			},
+		},
+		{
+			name: "EmptyInput",
+		},
+	}
+	for _, tc := range emptyCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			instruction, skills, malformed := contextResourcesToPrompt(tc.resources, "linux", "/home/coder")
+			require.Empty(t, instruction)
+			require.Empty(t, skills)
+			require.Zero(t, malformed)
+		})
+	}
 
 	t.Run("SkipsMalformedBody", func(t *testing.T) {
 		t.Parallel()
-
-		resources := []database.ChatContextResource{
+		instruction, skills, malformed := contextResourcesToPrompt([]database.ChatContextResource{
 			{
 				Source:   "/home/coder/AGENTS.md",
 				BodyKind: database.WorkspaceAgentContextBodyKindInstructionFile,
 				Body:     json.RawMessage(`{not valid json`),
-				Status:   database.WorkspaceAgentContextResourceStatusOk,
+				Status:   okStatus,
 			},
-			instructionResource(t, "/home/coder/CLAUDE.md", "good content", database.WorkspaceAgentContextResourceStatusOk),
-		}
-		instruction, skills, malformed := contextResourcesToPrompt(resources, "linux", "/home/coder")
-
+			instructionResource(t, "/home/coder/CLAUDE.md", "good content", okStatus),
+		}, "linux", "/home/coder")
 		require.Empty(t, skills)
 		require.Equal(t, 1, malformed)
 		require.NotContains(t, instruction, "/home/coder/AGENTS.md")
-		require.Contains(t, instruction, "Source: /home/coder/CLAUDE.md")
-		require.Contains(t, instruction, "good content")
+		requireContainsAll(t, instruction, "Source: /home/coder/CLAUDE.md", "good content")
 	})
 
 	t.Run("SkipsMalformedSkillBody", func(t *testing.T) {
 		t.Parallel()
-
-		resources := []database.ChatContextResource{
+		instruction, skills, malformed := contextResourcesToPrompt([]database.ChatContextResource{
 			{
 				Source:   "/home/coder/.coder/skills/broken",
 				BodyKind: database.WorkspaceAgentContextBodyKindSkill,
 				Body:     json.RawMessage(`{not valid json`),
-				Status:   database.WorkspaceAgentContextResourceStatusOk,
+				Status:   okStatus,
 			},
-			skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", database.WorkspaceAgentContextResourceStatusOk),
-		}
-		instruction, skills, malformed := contextResourcesToPrompt(resources, "linux", "/home/coder")
-
+			skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", okStatus),
+		}, "linux", "/home/coder")
 		require.Empty(t, instruction)
 		require.Equal(t, 1, malformed)
 		require.Len(t, skills, 1)
 		require.Equal(t, "deploy", skills[0].Name)
 	})
 
-	t.Run("SkipsEmptyNameSkill", func(t *testing.T) {
-		t.Parallel()
-
-		// Defensive boundary on the agent's own marshaling: an OK skill with an
-		// empty name contributes nothing and is not counted as malformed.
-		resources := []database.ChatContextResource{
-			skillResource(t, "/home/coder/.coder/skills/nameless", "", "no name", database.WorkspaceAgentContextResourceStatusOk),
-		}
-		instruction, skills, malformed := contextResourcesToPrompt(resources, "linux", "/home/coder")
-
-		require.Empty(t, instruction)
-		require.Empty(t, skills)
-		require.Zero(t, malformed)
-	})
-
-	t.Run("SkipsEmptyInstructionContent", func(t *testing.T) {
-		t.Parallel()
-
-		// Whitespace-only content sanitizes to empty, so the instruction file
-		// contributes no context-file part, emits no header, and is not counted
-		// as malformed.
-		resources := []database.ChatContextResource{
-			instructionResource(t, "/home/coder/AGENTS.md", "  \n\t  ", database.WorkspaceAgentContextResourceStatusOk),
-		}
-		instruction, skills, malformed := contextResourcesToPrompt(resources, "linux", "/home/coder")
-
-		require.Empty(t, instruction)
-		require.Empty(t, skills)
-		require.Zero(t, malformed)
-	})
-
-	t.Run("EmptyInput", func(t *testing.T) {
-		t.Parallel()
-
-		instruction, skills, _ := contextResourcesToPrompt(nil, "linux", "/home/coder")
-		require.Empty(t, instruction)
-		require.Empty(t, skills)
-	})
-
 	t.Run("OmitsOSDirWhenAgentUnresolved", func(t *testing.T) {
 		t.Parallel()
-
-		resources := []database.ChatContextResource{
-			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-		}
-		instruction, _, _ := contextResourcesToPrompt(resources, "", "")
-
-		require.Contains(t, instruction, "<workspace-context>")
-		require.Contains(t, instruction, "Source: /home/coder/AGENTS.md")
-		require.Contains(t, instruction, "be helpful")
-		require.NotContains(t, instruction, "Operating System:")
-		require.NotContains(t, instruction, "Working Directory:")
-	})
-}
-
-func newPinServer(t *testing.T, db database.Store) *Server {
-	t.Helper()
-	return &Server{
-		db:     db,
-		logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug),
-	}
-}
-
-func TestPinnedWorkspaceContext(t *testing.T) {
-	t.Parallel()
-
-	t.Run("ListError", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return(nil, xerrors.New("boom"))
-		server := newPinServer(t, db)
-
-		_, _, err := server.pinnedWorkspaceContext(context.Background(), database.Chat{ID: chatID}, database.WorkspaceAgent{})
-		require.Error(t, err)
-	})
-
-	t.Run("NoRowsYieldsNothing", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{}, nil)
-		server := newPinServer(t, db)
-
-		instruction, skills, err := server.pinnedWorkspaceContext(context.Background(), database.Chat{ID: chatID}, database.WorkspaceAgent{})
-		require.NoError(t, err)
-		require.Empty(t, instruction)
-		require.Empty(t, skills)
-	})
-
-	t.Run("RowsPresent", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{
-				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-				skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", database.WorkspaceAgentContextResourceStatusOk),
-			}, nil)
-		server := newPinServer(t, db)
-
-		agent := database.WorkspaceAgent{OperatingSystem: "linux", ExpandedDirectory: "/home/coder"}
-		instruction, skills, err := server.pinnedWorkspaceContext(context.Background(), database.Chat{ID: chatID}, agent)
-		require.NoError(t, err)
-		require.Contains(t, instruction, "Operating System: linux")
-		require.Contains(t, instruction, "Source: /home/coder/AGENTS.md")
-		require.Contains(t, instruction, "be helpful")
-		require.Len(t, skills, 1)
-		require.Equal(t, "deploy", skills[0].Name)
-	})
-
-	t.Run("RowsPresentUnresolvedAgent", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{
-				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-			}, nil)
-		server := newPinServer(t, db)
-
-		// Zero-value agent: the pin still resolves, just without the
-		// OS/directory header.
-		instruction, _, err := server.pinnedWorkspaceContext(context.Background(), database.Chat{ID: chatID}, database.WorkspaceAgent{})
-		require.NoError(t, err)
-		require.Contains(t, instruction, "Source: /home/coder/AGENTS.md")
-		require.NotContains(t, instruction, "Operating System:")
+		instruction, _, _ := contextResourcesToPrompt([]database.ChatContextResource{
+			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", okStatus),
+		}, "", "")
+		requireContainsAll(t, instruction, "<workspace-context>", "Source: /home/coder/AGENTS.md", "be helpful")
+		requireNotContainsAny(t, instruction, "Operating System:", "Working Directory:")
 	})
 }
 
@@ -337,51 +225,16 @@ func TestPinnedWorkspaceContext(t *testing.T) {
 func TestPinnedWorkspaceContextFromHydratedPin(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
-	user := dbgen.User(t, db, database.User{})
-	org := dbgen.Organization(t, db, database.Organization{})
-	tv := dbgen.TemplateVersion(t, db, database.TemplateVersion{
-		OrganizationID: org.ID,
-		CreatedBy:      user.ID,
-	})
-	tmpl := dbgen.Template(t, db, database.Template{
-		OrganizationID:  org.ID,
-		ActiveVersionID: tv.ID,
-		CreatedBy:       user.ID,
-	})
-	ws := dbgen.Workspace(t, db, database.WorkspaceTable{
-		OwnerID:        user.ID,
-		OrganizationID: org.ID,
-		TemplateID:     tmpl.ID,
-	})
-	pj := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
-		OrganizationID: org.ID,
-		CompletedAt:    sql.NullTime{Valid: true, Time: dbtime.Now()},
-	})
-	dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
-		WorkspaceID:       ws.ID,
-		TemplateVersionID: tv.ID,
-		JobID:             pj.ID,
-		Transition:        database.WorkspaceTransitionStart,
-	})
-	res := dbgen.WorkspaceResource(t, db, database.WorkspaceResource{
-		Transition: database.WorkspaceTransitionStart,
-		JobID:      pj.ID,
-	})
-	agent := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{
-		ResourceID:      res.ID,
-		OperatingSystem: "linux",
-		Directory:       "/home/coder/ws",
-	})
-	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
+	env := newInternalTestEnv(t)
+	ws, _, agent := seedWorkspaceBinding(t, env.db, env.user.ID)
+	agent.OperatingSystem = "linux"
+	agent.Directory = "/home/coder/ws"
 
 	hash := []byte{0x01, 0x02, 0x03}
-	seedAgentContext(ctx, t, db, agent.ID, "/home/coder/ws/AGENTS.md", hash,
+	seedAgentContext(env.ctx, t, env.db, agent.ID, "/home/coder/ws/AGENTS.md", hash,
 		database.WorkspaceAgentContextBodyKindInstructionFile,
 		mustMarshalContextBody(t, &agentproto.InstructionFileBody{Content: []byte("follow the rules")}))
-	seedAgentContext(ctx, t, db, agent.ID, "/home/coder/ws/.coder/skills/deploy", hash,
+	seedAgentContext(env.ctx, t, env.db, agent.ID, "/home/coder/ws/.coder/skills/deploy", hash,
 		database.WorkspaceAgentContextBodyKindSkill,
 		mustMarshalContextBody(t, &agentproto.SkillMetaBody{
 			Meta:        []byte("# deploy"),
@@ -389,32 +242,36 @@ func TestPinnedWorkspaceContextFromHydratedPin(t *testing.T) {
 			Description: "Deploy the app",
 		}))
 
-	chat := dbgen.Chat(t, db, database.Chat{
-		OwnerID:           user.ID,
-		OrganizationID:    org.ID,
-		LastModelConfigID: model.ID,
-		WorkspaceID:       uuid.NullUUID{UUID: ws.ID, Valid: true},
-		AgentID:           uuid.NullUUID{UUID: agent.ID, Valid: true},
-		Status:            database.ChatStatusWaiting,
-	})
-	_, err := db.HydrateAgentChatsContext(ctx, database.HydrateAgentChatsContextParams{
+	newBoundChat := func() database.Chat {
+		return dbgen.Chat(t, env.db, database.Chat{
+			OwnerID:           env.user.ID,
+			OrganizationID:    env.org.ID,
+			LastModelConfigID: env.model.ID,
+			WorkspaceID:       uuid.NullUUID{UUID: ws.ID, Valid: true},
+			AgentID:           uuid.NullUUID{UUID: agent.ID, Valid: true},
+			Status:            database.ChatStatusWaiting,
+		})
+	}
+
+	chat := newBoundChat()
+	_, err := env.db.HydrateAgentChatsContext(env.ctx, database.HydrateAgentChatsContextParams{
 		AgentID:       agent.ID,
 		AggregateHash: hash,
 	})
 	require.NoError(t, err)
-	rows, err := db.ListChatContextResourcesByChatID(ctx, chat.ID)
+	rows, err := env.db.ListChatContextResourcesByChatID(env.ctx, chat.ID)
 	require.NoError(t, err)
 	require.Len(t, rows, 2, "the pin holds the agent's instruction file and skill")
 
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
-	server := &Server{db: db, logger: logger}
-
-	instruction, skills, err := server.pinnedWorkspaceContext(ctx, chat, agent)
+	server := newPinServer(t, env.db)
+	instruction, skills, err := server.pinnedWorkspaceContext(env.ctx, chat, agent)
 	require.NoError(t, err)
-	require.Contains(t, instruction, "Operating System: linux")
-	require.Contains(t, instruction, "Working Directory: /home/coder/ws")
-	require.Contains(t, instruction, "Source: /home/coder/ws/AGENTS.md")
-	require.Contains(t, instruction, "follow the rules")
+	requireContainsAll(t, instruction,
+		"Operating System: linux",
+		"Working Directory: /home/coder/ws",
+		"Source: /home/coder/ws/AGENTS.md",
+		"follow the rules",
+	)
 	require.Len(t, skills, 1)
 	require.Equal(t, "deploy", skills[0].Name)
 	require.Equal(t, "Deploy the app", skills[0].Description)
@@ -422,25 +279,19 @@ func TestPinnedWorkspaceContextFromHydratedPin(t *testing.T) {
 
 	// A chat created after hydration keeps a NULL pinned hash and no pinned
 	// rows, so the pin yields no instruction or skills.
-	unpinnedChat := dbgen.Chat(t, db, database.Chat{
-		OwnerID:           user.ID,
-		OrganizationID:    org.ID,
-		LastModelConfigID: model.ID,
-		WorkspaceID:       uuid.NullUUID{UUID: ws.ID, Valid: true},
-		AgentID:           uuid.NullUUID{UUID: agent.ID, Valid: true},
-		Status:            database.ChatStatusWaiting,
-	})
-	emptyInstruction, emptySkills, err := server.pinnedWorkspaceContext(ctx, unpinnedChat, agent)
+	emptyInstruction, emptySkills, err := server.pinnedWorkspaceContext(env.ctx, newBoundChat(), agent)
 	require.NoError(t, err)
 	require.Empty(t, emptyInstruction)
 	require.Empty(t, emptySkills)
 }
 
 // TestResolveTurnWorkspaceContext covers the dispatch that buildTurnEnvironment
-// wires up: the pinned copy when the chat has pinned rows, and nothing for a
-// non-workspace chat or a chat without pinned rows.
+// wires up (and its delegate pinnedWorkspaceContext): the pinned copy when the
+// chat has pinned rows (with or without a resolved agent), nothing for a
+// non-workspace chat or a chat without pinned rows, and error propagation.
 func TestResolveTurnWorkspaceContext(t *testing.T) {
 	t.Parallel()
+	const okStatus = database.WorkspaceAgentContextResourceStatusOk
 
 	workspaceChat := func() database.Chat {
 		return database.Chat{ID: uuid.New(), WorkspaceID: uuid.NullUUID{UUID: uuid.New(), Valid: true}}
@@ -448,11 +299,7 @@ func TestResolveTurnWorkspaceContext(t *testing.T) {
 
 	t.Run("NonWorkspaceChatYieldsNothing", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		server := newPinServer(t, db)
-
+		server := newPinServer(t, dbmock.NewMockStore(gomock.NewController(t)))
 		instruction, skills, err := server.resolveTurnWorkspaceContext(context.Background(), database.Chat{ID: uuid.New()}, database.WorkspaceAgent{})
 		require.NoError(t, err)
 		require.Empty(t, instruction)
@@ -461,35 +308,43 @@ func TestResolveTurnWorkspaceContext(t *testing.T) {
 
 	t.Run("PinnedPathWins", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
 		chat := workspaceChat()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chat.ID).
-			Return([]database.ChatContextResource{
-				instructionResource(t, "/home/coder/AGENTS.md", "pinned content", database.WorkspaceAgentContextResourceStatusOk),
-				skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", database.WorkspaceAgentContextResourceStatusOk),
-			}, nil)
-		server := newPinServer(t, db)
-
-		instruction, skills, err := server.resolveTurnWorkspaceContext(context.Background(), chat, database.WorkspaceAgent{OperatingSystem: "linux"})
+		server := newMockPinServer(t, chat.ID, []database.ChatContextResource{
+			instructionResource(t, "/home/coder/AGENTS.md", "pinned content", okStatus),
+			skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", okStatus),
+		}, nil)
+		agent := database.WorkspaceAgent{OperatingSystem: "linux", ExpandedDirectory: "/home/coder"}
+		instruction, skills, err := server.resolveTurnWorkspaceContext(context.Background(), chat, agent)
 		require.NoError(t, err)
-		require.Contains(t, instruction, "pinned content")
+		requireContainsAll(t, instruction,
+			"Operating System: linux",
+			"Working Directory: /home/coder",
+			"Source: /home/coder/AGENTS.md",
+			"pinned content",
+		)
 		require.Len(t, skills, 1)
 		require.Equal(t, "deploy", skills[0].Name)
 	})
 
+	t.Run("RowsPresentUnresolvedAgent", func(t *testing.T) {
+		t.Parallel()
+		chat := workspaceChat()
+		server := newMockPinServer(t, chat.ID, []database.ChatContextResource{
+			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", okStatus),
+		}, nil)
+		// Zero-value agent: the pin still resolves, just without the
+		// OS/directory header.
+		instruction, _, err := server.resolveTurnWorkspaceContext(context.Background(), chat, database.WorkspaceAgent{})
+		require.NoError(t, err)
+		require.Contains(t, instruction, "Source: /home/coder/AGENTS.md")
+		require.NotContains(t, instruction, "Operating System:")
+	})
+
 	t.Run("NoPinYieldsNothing", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
 		chat := workspaceChat()
 		// No pinned rows: the turn carries no context.
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chat.ID).
-			Return([]database.ChatContextResource{}, nil)
-		server := newPinServer(t, db)
-
+		server := newMockPinServer(t, chat.ID, []database.ChatContextResource{}, nil)
 		instruction, skills, err := server.resolveTurnWorkspaceContext(context.Background(), chat, database.WorkspaceAgent{})
 		require.NoError(t, err)
 		require.Empty(t, instruction)
@@ -498,14 +353,8 @@ func TestResolveTurnWorkspaceContext(t *testing.T) {
 
 	t.Run("PropagatesPinReadError", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
 		chat := workspaceChat()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chat.ID).
-			Return(nil, xerrors.New("boom"))
-		server := newPinServer(t, db)
-
+		server := newMockPinServer(t, chat.ID, nil, xerrors.New("boom"))
 		_, _, err := server.resolveTurnWorkspaceContext(context.Background(), chat, database.WorkspaceAgent{})
 		require.Error(t, err)
 	})
@@ -513,60 +362,54 @@ func TestResolveTurnWorkspaceContext(t *testing.T) {
 
 func TestPinnedContextResources(t *testing.T) {
 	t.Parallel()
+	const okStatus = database.WorkspaceAgentContextResourceStatusOk
 
 	t.Run("InstructionAndSkillMetadata", func(t *testing.T) {
 		t.Parallel()
-
 		resources := []database.ChatContextResource{
-			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-			skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", database.WorkspaceAgentContextResourceStatusOk),
+			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", okStatus),
+			skillResource(t, "/home/coder/.coder/skills/deploy", "deploy", "Deploy the app", okStatus),
 		}
 		// instructionResource/skillResource leave SizeBytes zero; set one to
 		// confirm it is carried through.
 		resources[0].SizeBytes = 10
 
-		out := pinnedContextResources(resources)
-		require.Len(t, out, 2)
-
-		require.Equal(t, codersdk.ChatContextResource{
-			Source:    "/home/coder/AGENTS.md",
-			Kind:      codersdk.ChatContextResourceKindInstructionFile,
-			SizeBytes: 10,
-			Status:    codersdk.ChatContextResourceStatusOK,
-		}, out[0])
-
-		require.Equal(t, codersdk.ChatContextResource{
-			Source:           "/home/coder/.coder/skills/deploy",
-			Kind:             codersdk.ChatContextResourceKindSkill,
-			Status:           codersdk.ChatContextResourceStatusOK,
-			SkillName:        "deploy",
-			SkillDescription: "Deploy the app",
-		}, out[1])
+		require.Equal(t, []codersdk.ChatContextResource{
+			{
+				Source:    "/home/coder/AGENTS.md",
+				Kind:      codersdk.ChatContextResourceKindInstructionFile,
+				SizeBytes: 10,
+				Status:    codersdk.ChatContextResourceStatusOK,
+			},
+			{
+				Source:           "/home/coder/.coder/skills/deploy",
+				Kind:             codersdk.ChatContextResourceKindSkill,
+				Status:           codersdk.ChatContextResourceStatusOK,
+				SkillName:        "deploy",
+				SkillDescription: "Deploy the app",
+			},
+		}, pinnedContextResources(resources))
 	})
 
 	t.Run("SkipsOKButEmpty", func(t *testing.T) {
 		t.Parallel()
-
 		resources := []database.ChatContextResource{
 			// OK instruction file with empty content.
-			instructionResource(t, "/b/AGENTS.md", "", database.WorkspaceAgentContextResourceStatusOk),
+			instructionResource(t, "/b/AGENTS.md", "", okStatus),
 			// OK skill with no name.
-			skillResource(t, "/c/skills/x", "", "no name", database.WorkspaceAgentContextResourceStatusOk),
+			skillResource(t, "/c/skills/x", "", "no name", okStatus),
 		}
 		require.Empty(t, pinnedContextResources(resources))
 	})
 
 	t.Run("IncludesNonOKWithError", func(t *testing.T) {
 		t.Parallel()
-
 		oversize := instructionResource(t, "/a/AGENTS.md", "ignored", database.WorkspaceAgentContextResourceStatusOversize)
 		oversize.SizeBytes = 999
 		oversize.Error = "file size exceeds cap"
 		invalidSkill := skillResource(t, "/c/skills/moo", "", "", database.WorkspaceAgentContextResourceStatusInvalid)
 		invalidSkill.Error = `front-matter name "x" does not match directory "moo"`
-		resources := []database.ChatContextResource{oversize, invalidSkill}
 
-		out := pinnedContextResources(resources)
 		require.Equal(t, []codersdk.ChatContextResource{
 			{
 				Source:    "/a/AGENTS.md",
@@ -581,35 +424,29 @@ func TestPinnedContextResources(t *testing.T) {
 				Status: codersdk.ChatContextResourceStatusInvalid,
 				Error:  `front-matter name "x" does not match directory "moo"`,
 			},
-		}, out)
+		}, pinnedContextResources([]database.ChatContextResource{oversize, invalidSkill}))
 	})
 
 	t.Run("IncludesMCPConfigAndServer", func(t *testing.T) {
 		t.Parallel()
-
+		srv := mcpServerResource(t, "github", &agentproto.MCPServerBody{
+			ServerName: "github",
+			// Tool names carry the "<server>__" prefix the agent adds.
+			Tools: []*agentproto.MCPTool{
+				{Name: "github__create", Description: "Create an issue"},
+				{Name: "github__search", Description: "Search code"},
+			},
+		}, okStatus)
+		srv.SizeBytes = 12
 		resources := []database.ChatContextResource{
 			{
 				Source:    "/home/coder/.mcp.json",
 				BodyKind:  database.WorkspaceAgentContextBodyKindMcpConfig,
-				Status:    database.WorkspaceAgentContextResourceStatusOk,
+				Status:    okStatus,
 				SizeBytes: 670,
 			},
-			{
-				Source:    "github",
-				BodyKind:  database.WorkspaceAgentContextBodyKindMcpServer,
-				Status:    database.WorkspaceAgentContextResourceStatusOk,
-				SizeBytes: 12,
-				// Tool names carry the "<server>__" prefix the agent adds.
-				Body: mustMarshalContextBody(t, &agentproto.MCPServerBody{
-					ServerName: "github",
-					Tools: []*agentproto.MCPTool{
-						{Name: "github__create", Description: "Create an issue"},
-						{Name: "github__search", Description: "Search code"},
-					},
-				}),
-			},
+			srv,
 		}
-		out := pinnedContextResources(resources)
 		require.Equal(t, []codersdk.ChatContextResource{
 			{
 				Source:    "/home/coder/.mcp.json",
@@ -628,18 +465,17 @@ func TestPinnedContextResources(t *testing.T) {
 					{Name: "search", Description: "Search code"},
 				},
 			},
-		}, out)
+		}, pinnedContextResources(resources))
 	})
 
 	t.Run("IncludesACPHarnesses", func(t *testing.T) {
 		t.Parallel()
-
 		resources := []database.ChatContextResource{
 			{
 				Source:     "claude-code",
 				SourcePath: "/home/coder/.coder/acp",
 				BodyKind:   database.WorkspaceAgentContextBodyKindAcpHarness,
-				Status:     database.WorkspaceAgentContextResourceStatusOk,
+				Status:     okStatus,
 				SizeBytes:  120,
 			},
 			{
@@ -672,7 +508,6 @@ func TestContextResources(t *testing.T) {
 
 	t.Run("ReturnsPinnedResources", func(t *testing.T) {
 		t.Parallel()
-
 		for _, tc := range []struct {
 			name        string
 			acpEnabled  bool
@@ -690,25 +525,21 @@ func TestContextResources(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-
-				db := dbmock.NewMockStore(gomock.NewController(t))
 				chatID := uuid.New()
-				db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-					Return([]database.ChatContextResource{
-						instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-						{
-							Source:   "claude-code",
-							BodyKind: database.WorkspaceAgentContextBodyKindAcpHarness,
-							Status:   database.WorkspaceAgentContextResourceStatusOk,
-						},
-						{
-							Source:   "broken",
-							BodyKind: database.WorkspaceAgentContextBodyKindAcpHarness,
-							Status:   database.WorkspaceAgentContextResourceStatusInvalid,
-							Error:    "cannot start harness",
-						},
-					}, nil)
-				server := newPinServer(t, db)
+				server := newMockPinServer(t, chatID, []database.ChatContextResource{
+					instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
+					{
+						Source:   "claude-code",
+						BodyKind: database.WorkspaceAgentContextBodyKindAcpHarness,
+						Status:   database.WorkspaceAgentContextResourceStatusOk,
+					},
+					{
+						Source:   "broken",
+						BodyKind: database.WorkspaceAgentContextBodyKindAcpHarness,
+						Status:   database.WorkspaceAgentContextResourceStatusInvalid,
+						Error:    "cannot start harness",
+					},
+				}, nil)
 				if tc.acpEnabled {
 					server.experiments = codersdk.Experiments{codersdk.ExperimentChatACPSubagents}
 				}
@@ -727,14 +558,8 @@ func TestContextResources(t *testing.T) {
 
 	t.Run("PinnedListError", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
 		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return(nil, xerrors.New("boom"))
-		server := newPinServer(t, db)
-
+		server := newMockPinServer(t, chatID, nil, xerrors.New("boom"))
 		_, err := server.ContextResources(context.Background(), database.Chat{ID: chatID})
 		require.Error(t, err)
 	})
@@ -742,10 +567,10 @@ func TestContextResources(t *testing.T) {
 
 func TestWorkspaceMCPToolInfosFromResources(t *testing.T) {
 	t.Parallel()
+	const okStatus = database.WorkspaceAgentContextResourceStatusOk
 
 	t.Run("BuildsPrefixedToolsFromMCPServers", func(t *testing.T) {
 		t.Parallel()
-
 		schema := mustStruct(t, map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -760,7 +585,7 @@ func TestWorkspaceMCPToolInfosFromResources(t *testing.T) {
 				Source:   "/home/coder/.mcp.json",
 				BodyKind: database.WorkspaceAgentContextBodyKindMcpConfig,
 				Body:     mustMarshalContextBody(t, &agentproto.MCPConfigBody{}),
-				Status:   database.WorkspaceAgentContextResourceStatusOk,
+				Status:   okStatus,
 			},
 			mcpServerResource(t, "github", &agentproto.MCPServerBody{
 				ServerName: "github",
@@ -769,7 +594,7 @@ func TestWorkspaceMCPToolInfosFromResources(t *testing.T) {
 					// Skipped: a tool with no name cannot be addressed.
 					{Name: "", Description: "nameless"},
 				},
-			}, database.WorkspaceAgentContextResourceStatusOk),
+			}, okStatus),
 			// Skipped: a server that failed to connect is not OK.
 			mcpServerResource(t, "broken", &agentproto.MCPServerBody{ServerName: "broken"},
 				database.WorkspaceAgentContextResourceStatusUnreadable),
@@ -792,13 +617,11 @@ func TestWorkspaceMCPToolInfosFromResources(t *testing.T) {
 
 	t.Run("FallsBackToSourceWhenServerNameEmpty", func(t *testing.T) {
 		t.Parallel()
-
-		resources := []database.ChatContextResource{
+		infos := workspaceMCPToolInfosFromResources([]database.ChatContextResource{
 			mcpServerResource(t, "playwright", &agentproto.MCPServerBody{
 				Tools: []*agentproto.MCPTool{{Name: "navigate"}},
-			}, database.WorkspaceAgentContextResourceStatusOk),
-		}
-		infos := workspaceMCPToolInfosFromResources(resources)
+			}, okStatus),
+		})
 		require.Len(t, infos, 1)
 		require.Equal(t, "playwright", infos[0].ServerName)
 		require.Equal(t, "playwright__navigate", infos[0].Name)
@@ -806,7 +629,6 @@ func TestWorkspaceMCPToolInfosFromResources(t *testing.T) {
 
 	t.Run("EmptyPropertiesYieldsEmptySchema", func(t *testing.T) {
 		t.Parallel()
-
 		// An MCP tool reporting {"type": "object", "properties": {}} must
 		// produce a non-nil empty Schema. A nil Schema serializes to JSON
 		// null downstream, which OpenAI rejects.
@@ -814,16 +636,14 @@ func TestWorkspaceMCPToolInfosFromResources(t *testing.T) {
 			"type":       "object",
 			"properties": map[string]any{},
 		})
-		resources := []database.ChatContextResource{
+		infos := workspaceMCPToolInfosFromResources([]database.ChatContextResource{
 			mcpServerResource(t, "github", &agentproto.MCPServerBody{
 				ServerName: "github",
 				Tools: []*agentproto.MCPTool{
 					{Name: "document_graphql_schema", Description: "Run a GraphQL query", InputSchema: schema},
 				},
-			}, database.WorkspaceAgentContextResourceStatusOk),
-		}
-
-		infos := workspaceMCPToolInfosFromResources(resources)
+			}, okStatus),
+		})
 		require.Len(t, infos, 1)
 		require.NotNil(t, infos[0].Schema, "Schema must not be nil for an empty properties object")
 		require.Empty(t, infos[0].Schema)
@@ -831,16 +651,15 @@ func TestWorkspaceMCPToolInfosFromResources(t *testing.T) {
 
 	t.Run("NoMCPServersYieldsNil", func(t *testing.T) {
 		t.Parallel()
-
-		resources := []database.ChatContextResource{
-			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-		}
-		require.Empty(t, workspaceMCPToolInfosFromResources(resources))
+		require.Empty(t, workspaceMCPToolInfosFromResources([]database.ChatContextResource{
+			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", okStatus),
+		}))
 	})
 }
 
 func TestPinnedWorkspaceMCPTools(t *testing.T) {
 	t.Parallel()
+	const okStatus = database.WorkspaceAgentContextResourceStatusOk
 
 	// getConn is never dialed by these tests: pinnedWorkspaceMCPTools builds
 	// tool definitions from the snapshot and only wires the connection for
@@ -849,78 +668,62 @@ func TestPinnedWorkspaceMCPTools(t *testing.T) {
 		return nil, xerrors.New("not dialed in this test")
 	}
 
-	t.Run("NoRowsYieldsNoTools", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{}, nil)
-		server := newPinServer(t, db)
-
-		tools, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
-		require.NoError(t, err)
-		require.Empty(t, tools)
-	})
-
-	t.Run("ListError", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return(nil, xerrors.New("boom"))
-		server := newPinServer(t, db)
-
-		_, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
-		require.Error(t, err)
-	})
-
-	t.Run("BuildsToolsFromMCPServers", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{
-				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
+	tests := []struct {
+		name          string
+		resources     []database.ChatContextResource
+		listErr       error
+		wantErr       bool
+		wantToolNames []string
+	}{
+		{
+			name:      "NoRowsYieldsNoTools",
+			resources: []database.ChatContextResource{},
+		},
+		{
+			name:    "ListError",
+			listErr: xerrors.New("boom"),
+			wantErr: true,
+		},
+		{
+			name: "BuildsToolsFromMCPServers",
+			resources: []database.ChatContextResource{
+				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", okStatus),
 				mcpServerResource(t, "github", &agentproto.MCPServerBody{
 					ServerName: "github",
 					Tools: []*agentproto.MCPTool{
 						{Name: "create_issue", Description: "Create an issue"},
 						{Name: "search", Description: "Search code"},
 					},
-				}, database.WorkspaceAgentContextResourceStatusOk),
-			}, nil)
-		server := newPinServer(t, db)
+				}, okStatus),
+			},
+			wantToolNames: []string{"github__create_issue", "github__search"},
+		},
+		{
+			// The chat is pinned (an instruction file is present) but the agent
+			// reported no MCP servers: the pin is authoritative, yielding zero
+			// tools without a live pull that could resurrect stale tools.
+			name: "PinWithoutMCPServersIsAuthoritative",
+			resources: []database.ChatContextResource{
+				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", okStatus),
+			},
+		},
+	}
 
-		tools, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
-		require.NoError(t, err)
-		require.Len(t, tools, 2)
-		require.Equal(t, "github__create_issue", tools[0].Info().Name)
-		require.Equal(t, "github__search", tools[1].Info().Name)
-	})
-
-	t.Run("PinWithoutMCPServersIsAuthoritative", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		// The chat is pinned (an instruction file is present) but the agent
-		// reported no MCP servers: the pin is authoritative, yielding zero
-		// tools without a live pull that could resurrect stale tools.
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{
-				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-			}, nil)
-		server := newPinServer(t, db)
-
-		tools, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
-		require.NoError(t, err)
-		require.Empty(t, tools)
-	})
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			chatID := uuid.New()
+			server := newMockPinServer(t, chatID, tc.resources, tc.listErr)
+			tools, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, tools, len(tc.wantToolNames))
+			for i, name := range tc.wantToolNames {
+				require.Equal(t, name, tools[i].Info().Name)
+			}
+		})
+	}
 }

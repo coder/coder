@@ -17,232 +17,173 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
+type storeChatAttachmentMock struct {
+	db          *dbmock.MockStore
+	tx          *dbmock.MockStore
+	server      *Server
+	chat        database.Chat
+	workspaceID uuid.UUID
+	orgID       uuid.UUID
+	fileID      uuid.UUID
+}
+
+func newStoreChatAttachmentMock(t *testing.T) storeChatAttachmentMock {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	db := dbmock.NewMockStore(ctrl)
+	workspaceID := uuid.New()
+	return storeChatAttachmentMock{
+		db:     db,
+		tx:     dbmock.NewMockStore(ctrl),
+		server: newStoreChatAttachmentTestServer(db),
+		chat: database.Chat{
+			ID:          uuid.New(),
+			OwnerID:     uuid.New(),
+			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
+		},
+		workspaceID: workspaceID,
+		orgID:       uuid.New(),
+		fileID:      uuid.New(),
+	}
+}
+
 func TestStoreChatAttachment_Success(t *testing.T) {
 	t.Parallel()
 
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	tx := dbmock.NewMockStore(ctrl)
-	server := newStoreChatAttachmentTestServer(db)
-
-	chatID := uuid.New()
-	ownerID := uuid.New()
-	workspaceID := uuid.New()
-	orgID := uuid.New()
-	fileID := uuid.New()
-	chatSnapshot := database.Chat{
-		ID:          chatID,
-		OwnerID:     ownerID,
-		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-	}
-
-	expectStoreChatAttachmentInTx(t, db, tx)
-	tx.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID, OrganizationID: orgID}, nil)
-	tx.EXPECT().InsertChatFile(gomock.Any(), gomock.AssignableToTypeOf(database.InsertChatFileParams{})).DoAndReturn(
-		func(_ context.Context, arg database.InsertChatFileParams) (database.InsertChatFileRow, error) {
-			require.Equal(t, ownerID, arg.OwnerID)
-			require.Equal(t, orgID, arg.OrganizationID)
-			require.Equal(t, "build.log", arg.Name)
-			require.Equal(t, "text/plain", arg.Mimetype)
-			require.Equal(t, []byte("build output"), arg.Data)
-			return database.InsertChatFileRow{ID: fileID}, nil
+	for _, tc := range []struct {
+		name         string
+		displayName  string
+		detectName   string
+		data         []byte
+		wantMimetype string
+	}{
+		{
+			name:         "PlainText",
+			displayName:  "build.log",
+			detectName:   "build.log",
+			data:         []byte("build output"),
+			wantMimetype: "text/plain",
 		},
-	)
-	tx.EXPECT().LinkChatFiles(gomock.Any(), database.LinkChatFilesParams{
-		ChatID:       chatID,
-		MaxFileLinks: storeChatAttachmentTestCap,
-		FileIds:      []uuid.UUID{fileID},
-	}).Return(int32(0), nil)
-
-	attachment, err := server.storeChatAttachment(context.Background(), chatSnapshot, "build.log", "build.log", []byte("build output"))
-	require.NoError(t, err)
-	require.Equal(t, chattool.AttachmentMetadata{
-		FileID:    fileID,
-		MediaType: "text/plain",
-		Name:      "build.log",
-	}, attachment)
-}
-
-func TestStoreChatAttachment_UsesDetectNameForClassification(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	tx := dbmock.NewMockStore(ctrl)
-	server := newStoreChatAttachmentTestServer(db)
-
-	chatID := uuid.New()
-	ownerID := uuid.New()
-	workspaceID := uuid.New()
-	orgID := uuid.New()
-	fileID := uuid.New()
-	chatSnapshot := database.Chat{
-		ID:          chatID,
-		OwnerID:     ownerID,
-		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-	}
-
-	expectStoreChatAttachmentInTx(t, db, tx)
-	tx.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID, OrganizationID: orgID}, nil)
-	tx.EXPECT().InsertChatFile(gomock.Any(), gomock.AssignableToTypeOf(database.InsertChatFileParams{})).DoAndReturn(
-		func(_ context.Context, arg database.InsertChatFileParams) (database.InsertChatFileRow, error) {
-			require.Equal(t, "payload.txt", arg.Name)
-			require.Equal(t, "application/json", arg.Mimetype)
-			return database.InsertChatFileRow{ID: fileID}, nil
+		{
+			name:         "UsesDetectNameForClassification",
+			displayName:  "payload.txt",
+			detectName:   "report.json",
+			data:         []byte(`{"ok":true}`),
+			wantMimetype: "application/json",
 		},
-	)
-	tx.EXPECT().LinkChatFiles(gomock.Any(), database.LinkChatFilesParams{
-		ChatID:       chatID,
-		MaxFileLinks: storeChatAttachmentTestCap,
-		FileIds:      []uuid.UUID{fileID},
-	}).Return(int32(0), nil)
-
-	attachment, err := server.storeChatAttachment(context.Background(), chatSnapshot, "payload.txt", "report.json", []byte(`{"ok":true}`))
-	require.NoError(t, err)
-	require.Equal(t, "payload.txt", attachment.Name)
-	require.Equal(t, "application/json", attachment.MediaType)
-}
-
-func TestStoreChatAttachment_AllowsUnsupportedPromptInputType(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	tx := dbmock.NewMockStore(ctrl)
-	server := newStoreChatAttachmentTestServer(db)
-
-	chatID := uuid.New()
-	ownerID := uuid.New()
-	workspaceID := uuid.New()
-	orgID := uuid.New()
-	fileID := uuid.New()
-	chatSnapshot := database.Chat{
-		ID:          chatID,
-		OwnerID:     ownerID,
-		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-	}
-	data := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>`)
-
-	expectStoreChatAttachmentInTx(t, db, tx)
-	tx.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID, OrganizationID: orgID}, nil)
-	tx.EXPECT().InsertChatFile(gomock.Any(), gomock.AssignableToTypeOf(database.InsertChatFileParams{})).DoAndReturn(
-		func(_ context.Context, arg database.InsertChatFileParams) (database.InsertChatFileRow, error) {
-			require.Equal(t, ownerID, arg.OwnerID)
-			require.Equal(t, orgID, arg.OrganizationID)
-			require.Equal(t, "evil.svg", arg.Name)
-			require.Equal(t, "image/svg+xml", arg.Mimetype)
-			require.Equal(t, data, arg.Data)
-			return database.InsertChatFileRow{ID: fileID}, nil
+		{
+			name:         "AllowsUnsupportedPromptInputType",
+			displayName:  "evil.svg",
+			detectName:   "evil.svg",
+			data:         []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>`),
+			wantMimetype: "image/svg+xml",
 		},
-	)
-	tx.EXPECT().LinkChatFiles(gomock.Any(), database.LinkChatFilesParams{
-		ChatID:       chatID,
-		MaxFileLinks: storeChatAttachmentTestCap,
-		FileIds:      []uuid.UUID{fileID},
-	}).Return(int32(0), nil)
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := newStoreChatAttachmentMock(t)
 
-	attachment, err := server.storeChatAttachment(context.Background(), chatSnapshot, "evil.svg", "evil.svg", data)
-	require.NoError(t, err)
-	require.Equal(t, chattool.AttachmentMetadata{
-		FileID:    fileID,
-		MediaType: "image/svg+xml",
-		Name:      "evil.svg",
-	}, attachment)
-}
+			expectStoreChatAttachmentInTx(t, m.db, m.tx)
+			m.tx.EXPECT().GetWorkspaceByID(gomock.Any(), m.workspaceID).Return(database.Workspace{
+				ID:             m.workspaceID,
+				OrganizationID: m.orgID,
+			}, nil)
+			m.tx.EXPECT().InsertChatFile(gomock.Any(), gomock.AssignableToTypeOf(database.InsertChatFileParams{})).DoAndReturn(
+				func(_ context.Context, arg database.InsertChatFileParams) (database.InsertChatFileRow, error) {
+					require.Equal(t, m.chat.OwnerID, arg.OwnerID)
+					require.Equal(t, m.orgID, arg.OrganizationID)
+					require.Equal(t, tc.displayName, arg.Name)
+					require.Equal(t, tc.wantMimetype, arg.Mimetype)
+					require.Equal(t, tc.data, arg.Data)
+					return database.InsertChatFileRow{ID: m.fileID}, nil
+				},
+			)
+			m.tx.EXPECT().LinkChatFiles(gomock.Any(), database.LinkChatFilesParams{
+				ChatID:       m.chat.ID,
+				MaxFileLinks: storeChatAttachmentTestCap,
+				FileIds:      []uuid.UUID{m.fileID},
+			}).Return(int32(0), nil)
 
-func TestStoreChatAttachment_NoWorkspace(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	server := newStoreChatAttachmentTestServer(db)
-
-	attachment, err := server.storeChatAttachment(context.Background(), database.Chat{}, "build.log", "build.log", []byte("build output"))
-	require.ErrorContains(t, err, "this tool requires a workspace")
-	require.Equal(t, chattool.AttachmentMetadata{}, attachment)
-}
-
-func TestStoreChatAttachment_WorkspaceLookupError(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	tx := dbmock.NewMockStore(ctrl)
-	server := newStoreChatAttachmentTestServer(db)
-
-	workspaceID := uuid.New()
-	chatSnapshot := database.Chat{
-		ID:          uuid.New(),
-		OwnerID:     uuid.New(),
-		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
+			attachment, err := m.server.storeChatAttachment(context.Background(), m.chat, tc.displayName, tc.detectName, tc.data)
+			require.NoError(t, err)
+			require.Equal(t, chattool.AttachmentMetadata{
+				FileID:    m.fileID,
+				MediaType: tc.wantMimetype,
+				Name:      tc.displayName,
+			}, attachment)
+		})
 	}
-
-	expectStoreChatAttachmentInTx(t, db, tx)
-	tx.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{}, context.DeadlineExceeded)
-
-	attachment, err := server.storeChatAttachment(context.Background(), chatSnapshot, "build.log", "build.log", []byte("build output"))
-	require.ErrorContains(t, err, "resolve workspace")
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.Equal(t, chattool.AttachmentMetadata{}, attachment)
 }
 
-func TestStoreChatAttachment_InsertError(t *testing.T) {
+func TestStoreChatAttachment_Errors(t *testing.T) {
 	t.Parallel()
 
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	tx := dbmock.NewMockStore(ctrl)
-	server := newStoreChatAttachmentTestServer(db)
+	for _, tc := range []struct {
+		name        string
+		noWorkspace bool
+		setup       func(t *testing.T, m storeChatAttachmentMock)
+		wantErr     string
+		wantIs      error
+	}{
+		{
+			name:        "NoWorkspace",
+			noWorkspace: true,
+			wantErr:     "this tool requires a workspace",
+		},
+		{
+			name: "WorkspaceLookupError",
+			setup: func(t *testing.T, m storeChatAttachmentMock) {
+				expectStoreChatAttachmentInTx(t, m.db, m.tx)
+				m.tx.EXPECT().GetWorkspaceByID(gomock.Any(), m.workspaceID).Return(database.Workspace{}, context.DeadlineExceeded)
+			},
+			wantErr: "resolve workspace",
+			wantIs:  context.DeadlineExceeded,
+		},
+		{
+			name: "InsertError",
+			setup: func(t *testing.T, m storeChatAttachmentMock) {
+				expectStoreChatAttachmentInTx(t, m.db, m.tx)
+				m.tx.EXPECT().GetWorkspaceByID(gomock.Any(), m.workspaceID).Return(database.Workspace{ID: m.workspaceID, OrganizationID: m.orgID}, nil)
+				m.tx.EXPECT().InsertChatFile(gomock.Any(), gomock.Any()).Return(database.InsertChatFileRow{}, context.DeadlineExceeded)
+			},
+			wantErr: "insert chat file",
+			wantIs:  context.DeadlineExceeded,
+		},
+		{
+			name: "LinkError",
+			setup: func(t *testing.T, m storeChatAttachmentMock) {
+				expectStoreChatAttachmentInTx(t, m.db, m.tx)
+				m.tx.EXPECT().GetWorkspaceByID(gomock.Any(), m.workspaceID).Return(database.Workspace{ID: m.workspaceID, OrganizationID: m.orgID}, nil)
+				m.tx.EXPECT().InsertChatFile(gomock.Any(), gomock.Any()).Return(database.InsertChatFileRow{ID: m.fileID}, nil)
+				m.tx.EXPECT().LinkChatFiles(gomock.Any(), database.LinkChatFilesParams{
+					ChatID:       m.chat.ID,
+					MaxFileLinks: storeChatAttachmentTestCap,
+					FileIds:      []uuid.UUID{m.fileID},
+				}).Return(int32(0), context.DeadlineExceeded)
+			},
+			wantErr: "link chat file",
+			wantIs:  context.DeadlineExceeded,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := newStoreChatAttachmentMock(t)
+			chat := m.chat
+			if tc.noWorkspace {
+				chat = database.Chat{}
+			}
+			if tc.setup != nil {
+				tc.setup(t, m)
+			}
 
-	workspaceID := uuid.New()
-	chatSnapshot := database.Chat{
-		ID:          uuid.New(),
-		OwnerID:     uuid.New(),
-		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
+			attachment, err := m.server.storeChatAttachment(context.Background(), chat, "build.log", "build.log", []byte("build output"))
+			require.ErrorContains(t, err, tc.wantErr)
+			if tc.wantIs != nil {
+				require.ErrorIs(t, err, tc.wantIs)
+			}
+			require.Equal(t, chattool.AttachmentMetadata{}, attachment)
+		})
 	}
-
-	expectStoreChatAttachmentInTx(t, db, tx)
-	tx.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID, OrganizationID: uuid.New()}, nil)
-	tx.EXPECT().InsertChatFile(gomock.Any(), gomock.Any()).Return(database.InsertChatFileRow{}, context.DeadlineExceeded)
-
-	attachment, err := server.storeChatAttachment(context.Background(), chatSnapshot, "build.log", "build.log", []byte("build output"))
-	require.ErrorContains(t, err, "insert chat file")
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.Equal(t, chattool.AttachmentMetadata{}, attachment)
-}
-
-func TestStoreChatAttachment_LinkError(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	tx := dbmock.NewMockStore(ctrl)
-	server := newStoreChatAttachmentTestServer(db)
-
-	chatID := uuid.New()
-	ownerID := uuid.New()
-	workspaceID := uuid.New()
-	orgID := uuid.New()
-	fileID := uuid.New()
-	chatSnapshot := database.Chat{
-		ID:          chatID,
-		OwnerID:     ownerID,
-		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-	}
-
-	expectStoreChatAttachmentInTx(t, db, tx)
-	tx.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(database.Workspace{ID: workspaceID, OrganizationID: orgID}, nil)
-	tx.EXPECT().InsertChatFile(gomock.Any(), gomock.Any()).Return(database.InsertChatFileRow{ID: fileID}, nil)
-	tx.EXPECT().LinkChatFiles(gomock.Any(), database.LinkChatFilesParams{
-		ChatID:       chatID,
-		MaxFileLinks: storeChatAttachmentTestCap,
-		FileIds:      []uuid.UUID{fileID},
-	}).Return(int32(0), context.DeadlineExceeded)
-
-	attachment, err := server.storeChatAttachment(context.Background(), chatSnapshot, "build.log", "build.log", []byte("build output"))
-	require.ErrorContains(t, err, "link chat file")
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.Equal(t, chattool.AttachmentMetadata{}, attachment)
 }
 
 func TestStoreChatAttachment_SerializesCapCheck(t *testing.T) {

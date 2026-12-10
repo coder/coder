@@ -61,6 +61,29 @@ func acpSnapshot(generationID uuid.UUID, seq uint64, status workspacesdk.ACPSess
 	return event
 }
 
+func acpTextChunk(generationID uuid.UUID, seq uint64, text string) workspacesdk.ACPEvent {
+	return acpEvent(generationID, seq, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"`+text+`"}}`)
+}
+
+func acpStatusEvent(generationID uuid.UUID, seq uint64, status workspacesdk.ACPSessionStatus) workspacesdk.ACPEvent {
+	event := acpSnapshot(generationID, seq, status)
+	event.Kind = workspacesdk.ACPEventKindStatus
+	return event
+}
+
+func acpWatch(conn *agentconnmock.MockAgentConn, sessionID workspacesdk.ACPSessionID, opts workspacesdk.ACPReadOptions, events <-chan workspacesdk.ACPEvent) *gomock.Call {
+	return conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), sessionID, opts).Return(events, io.NopCloser(strings.NewReader("")), nil)
+}
+
+func acpRunToolJSON(t *testing.T, ctx context.Context, tool fantasy.AgentTool, payload any) fantasy.ToolResponse {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	require.NoError(t, err)
+	resp, err := tool.Run(ctx, fantasy.ToolCall{Input: string(raw)})
+	require.NoError(t, err)
+	return resp
+}
+
 func acpEventStream(events ...workspacesdk.ACPEvent) <-chan workspacesdk.ACPEvent {
 	ch := make(chan workspacesdk.ACPEvent, len(events))
 	for _, event := range events {
@@ -181,21 +204,23 @@ func TestACPHarnessSchemaAndGating(t *testing.T) {
 	for _, tool := range tools {
 		require.True(t, tool.Info().Parallel)
 	}
-	wait := definitions[1].(fantasy.FunctionTool)
-	require.Equal(t, "acp_wait_agent", wait.Name)
-	require.ElementsMatch(t, []string{"harness_id", "session_id", "working_directory"}, wait.InputSchema["required"])
-	waitProperties := wait.InputSchema["properties"].(map[string]any)
-	require.Len(t, waitProperties, 4)
-	for _, field := range []string{"harness_id", "session_id", "working_directory", "timeout_seconds"} {
-		require.Contains(t, waitProperties, field)
-		require.NotEmpty(t, waitProperties[field].(map[string]any)["description"])
-	}
-	for i, fields := range [][]string{{"harness_id", "session_id", "working_directory", "message"}, {"harness_id", "session_id", "working_directory"}} {
-		definition := definitions[i+2].(fantasy.FunctionTool)
-		require.ElementsMatch(t, fields, definition.InputSchema["required"])
-		properties := definition.InputSchema["properties"].(map[string]any)
-		require.Len(t, properties, len(fields))
-		for _, field := range fields {
+	for _, spec := range []struct {
+		idx             int
+		name            string
+		required, props []string
+	}{
+		{1, "acp_wait_agent", []string{"harness_id", "session_id", "working_directory"}, []string{"harness_id", "session_id", "working_directory", "timeout_seconds"}},
+		{2, "", []string{"harness_id", "session_id", "working_directory", "message"}, []string{"harness_id", "session_id", "working_directory", "message"}},
+		{3, "", []string{"harness_id", "session_id", "working_directory"}, []string{"harness_id", "session_id", "working_directory"}},
+	} {
+		def := definitions[spec.idx].(fantasy.FunctionTool)
+		if spec.name != "" {
+			require.Equal(t, spec.name, def.Name)
+		}
+		require.ElementsMatch(t, spec.required, def.InputSchema["required"])
+		properties := def.InputSchema["properties"].(map[string]any)
+		require.Len(t, properties, len(spec.props))
+		for _, field := range spec.props {
 			require.Contains(t, properties, field)
 			require.NotEmpty(t, properties[field].(map[string]any)["description"])
 		}
@@ -297,24 +322,32 @@ func TestACPMessageAndInterrupt(t *testing.T) {
 	t.Parallel()
 	toolset, _, conn, session := acpTestToolset(t)
 	session.ID.WorkingDirectory = `C:\work`
-	id := uuid.New()
-	ctx := workspacesdk.WithToolCallID(context.Background(), id)
+	ctx := workspacesdk.WithToolCallID(context.Background(), uuid.New())
 	tools := newACPTools(toolset)
 	conn.EXPECT().SendACPMessage(gomock.Any(), session.ID, workspacesdk.ACPMessageRequest{Text: "follow-up"}).Return(workspacesdk.ACPMessageResponse{Outcome: workspacesdk.ACPMessageOutcomePrompt}, nil)
-	messageInput, err := json.Marshal(acpMessageArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory, Message: "follow-up"})
-	require.NoError(t, err)
-	response, err := tools[2].Run(ctx, fantasy.ToolCall{Input: string(messageInput)})
-	require.NoError(t, err)
+	response := acpRunToolJSON(t, ctx, tools[2], acpMessageArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory, Message: "follow-up"})
 	require.False(t, response.IsError)
 	require.Contains(t, response.Content, `"harness_display_name":"Workspace Assistant"`)
 	conn.EXPECT().InterruptACPSession(gomock.Any(), session.ID).Return(workspacesdk.ACPSession{Status: workspacesdk.ACPSessionStatusInterrupting}, nil)
-	interruptInput, err := json.Marshal(acpTestArgs(session))
-	require.NoError(t, err)
-	response, err = tools[3].Run(ctx, fantasy.ToolCall{Input: string(interruptInput)})
-	require.NoError(t, err)
+	response = acpRunToolJSON(t, ctx, tools[3], acpTestArgs(session))
 	require.False(t, response.IsError)
 	require.Contains(t, response.Content, `"interrupted":true`)
 	require.Contains(t, response.Content, `"harness_display_name":"Workspace Assistant"`)
+
+	// Repeated session access with default working directory and 404 interrupt error.
+	session.ID.WorkingDirectory = "/work"
+	for range 2 {
+		ctx := workspacesdk.WithToolCallID(context.Background(), uuid.New())
+		conn.EXPECT().SendACPMessage(gomock.Any(), session.ID, workspacesdk.ACPMessageRequest{Text: "continue"}).Return(workspacesdk.ACPMessageResponse{}, nil)
+		response = acpRunToolJSON(t, ctx, tools[2], acpMessageArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory, Message: "continue"})
+		require.False(t, response.IsError)
+		require.JSONEq(t, `{"session_id":"native/id?x=1 &雪","harness_id":"test","working_directory":"/work","harness_display_name":"Workspace Assistant","status":"running"}`, response.Content)
+	}
+	conn.EXPECT().InterruptACPSession(gomock.Any(), session.ID).Return(workspacesdk.ACPSession{}, codersdk.NewError(404, codersdk.Response{Message: "session missing"}))
+	response, err := toolset.interrupt(context.Background(), acpTestArgs(session), fantasy.ToolCall{})
+	require.NoError(t, err)
+	require.True(t, response.IsError)
+	require.Contains(t, response.Content, "session missing")
 }
 
 func TestACPWaitBaselineAndLive(t *testing.T) {
@@ -322,15 +355,13 @@ func TestACPWaitBaselineAndLive(t *testing.T) {
 	opts, _, conn, session := acpTestToolset(t)
 	generationID := uuid.New()
 	events := make(chan workspacesdk.ACPEvent, 16)
-	conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), session.ID, workspacesdk.ACPReadOptions{}).Return((<-chan workspacesdk.ACPEvent)(events), io.NopCloser(strings.NewReader("")), nil)
+	acpWatch(conn, session.ID, workspacesdk.ACPReadOptions{}, events)
 	ctx := testutil.Context(t, testutil.WaitLong)
 	published := make(chan codersdk.ChatMessagePart, 32)
 	ctx = chatloop.WithMessagePartPublisher(ctx, func(_ codersdk.ChatMessageRole, part codersdk.ChatMessagePart) { published <- part })
 	done := acpWaitAsync(ctx, opts, session, nil)
-	historical := acpSnapshot(generationID, 1, workspacesdk.ACPSessionStatusIdle)
-	historical.Kind = workspacesdk.ACPEventKindStatus
-	events <- historical
-	events <- acpEvent(generationID, 2, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"earlier"}}`)
+	events <- acpStatusEvent(generationID, 1, workspacesdk.ACPSessionStatusIdle)
+	events <- acpTextChunk(generationID, 2, "earlier")
 	baseline := acpStreamParts(t, testutil.RequireReceive(ctx, t, published))
 	require.Equal(t, []acpStreamPart{{MessageIndex: 0, Role: codersdk.ChatMessageRoleAssistant, Part: codersdk.ChatMessageText("earlier")}}, baseline)
 	events <- acpSnapshot(generationID, 2, workspacesdk.ACPSessionStatusInterrupting)
@@ -338,12 +369,10 @@ func TestACPWaitBaselineAndLive(t *testing.T) {
 	events <- acpEvent(generationID, 3, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"`+reasoningText+`"}}`)
 	reasoning := acpStreamParts(t, testutil.RequireReceive(ctx, t, published))
 	require.Equal(t, []acpStreamPart{{MessageIndex: 0, Role: codersdk.ChatMessageRoleAssistant, Part: codersdk.ChatMessageReasoning(reasoningText)}}, reasoning)
-	events <- acpEvent(generationID, 4, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"answer\n\"quoted\""}}`)
+	events <- acpTextChunk(generationID, 4, `answer\n\"quoted\"`)
 	answer := acpStreamParts(t, testutil.RequireReceive(ctx, t, published))
 	require.Equal(t, []acpStreamPart{{MessageIndex: 0, Role: codersdk.ChatMessageRoleAssistant, Part: codersdk.ChatMessageText("answer\n\"quoted\"")}}, answer)
-	terminal := acpSnapshot(generationID, 5, workspacesdk.ACPSessionStatusIdle)
-	terminal.Kind = workspacesdk.ACPEventKindStatus
-	events <- terminal
+	events <- acpStatusEvent(generationID, 5, workspacesdk.ACPSessionStatusIdle)
 	result := testutil.RequireReceive(ctx, t, done)
 	require.NoError(t, result.err)
 	require.False(t, result.response.IsError)
@@ -442,8 +471,8 @@ func TestACPWaitTerminalFailure(t *testing.T) {
 			case "MissingToolCallID":
 				failure = acpEvent(generationID, 3, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"tool_call_update","status":"completed"}`)
 			}
-			events := acpEventStream(acpEvent(generationID, 1, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"partial"}}`), acpEvent(generationID, 2, workspacesdk.ACPEventKindError, "adapter died"), failure)
-			conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(events, io.NopCloser(strings.NewReader("")), nil)
+			events := acpEventStream(acpTextChunk(generationID, 1, "partial"), acpEvent(generationID, 2, workspacesdk.ACPEventKindError, "adapter died"), failure)
+			acpWatch(conn, session.ID, workspacesdk.ACPReadOptions{}, events)
 			ctx := chatloop.WithMessagePartPublisher(testutil.Context(t, testutil.WaitLong), func(codersdk.ChatMessageRole, codersdk.ChatMessagePart) {})
 			result, err := opts.wait(ctx, acpWaitArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory}, fantasy.ToolCall{ID: "outer"})
 			require.NoError(t, err)
@@ -477,15 +506,15 @@ func TestACPWaitReconnect(t *testing.T) {
 			defer trap.Close()
 			generationID := uuid.New()
 			cursor := workspacesdk.ACPCursor{GenerationID: generationID, Seq: 1}
-			before := acpEvent(generationID, 1, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"before"}}`)
+			before := acpTextChunk(generationID, 1, "before")
 			first := acpEventStream(before, acpSnapshot(generationID, 1, workspacesdk.ACPSessionStatusRunning))
 			if tc.name == "BeforeSnapshot" {
 				first = acpEventStream(before)
 			}
 			if tc.name == "SequenceGap" {
-				first = acpEventStream(before, acpSnapshot(generationID, 1, workspacesdk.ACPSessionStatusRunning), acpEvent(generationID, 3, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"skipped"}}`))
+				first = acpEventStream(before, acpSnapshot(generationID, 1, workspacesdk.ACPSessionStatusRunning), acpTextChunk(generationID, 3, "skipped"))
 			}
-			conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), session.ID, workspacesdk.ACPReadOptions{}).Return(first, io.NopCloser(strings.NewReader("")), nil)
+			acpWatch(conn, session.ID, workspacesdk.ACPReadOptions{}, first)
 			if tc.name == "AgentReplacement" {
 				replacement := agentconnmock.NewMockAgentConn(gomock.NewController(t))
 				replacement.EXPECT().AgentID().Return(uuid.New())
@@ -503,13 +532,11 @@ func TestACPWaitReconnect(t *testing.T) {
 				conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), session.ID, workspacesdk.ACPReadOptions{After: &cursor}).Return(nil, nil, codersdk.NewError(409, codersdk.Response{Message: tc.error}))
 			case "AgentReplacement":
 			default:
-				second := acpEventStream(before, acpEvent(generationID, 2, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"after"}}`), acpSnapshot(generationID, 2, workspacesdk.ACPSessionStatusIdle))
+				second := acpEventStream(before, acpTextChunk(generationID, 2, "after"), acpSnapshot(generationID, 2, workspacesdk.ACPSessionStatusIdle))
 				if tc.name == "NoUpdates" {
-					terminal := acpSnapshot(generationID, 2, workspacesdk.ACPSessionStatusIdle)
-					terminal.Kind = workspacesdk.ACPEventKindStatus
-					second = acpEventStream(acpSnapshot(generationID, 1, workspacesdk.ACPSessionStatusRunning), terminal)
+					second = acpEventStream(acpSnapshot(generationID, 1, workspacesdk.ACPSessionStatusRunning), acpStatusEvent(generationID, 2, workspacesdk.ACPSessionStatusIdle))
 				}
-				conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), session.ID, workspacesdk.ACPReadOptions{After: &cursor}).Return(second, io.NopCloser(strings.NewReader("")), nil)
+				acpWatch(conn, session.ID, workspacesdk.ACPReadOptions{After: &cursor}, second)
 			}
 			ctx := testutil.Context(t, testutil.WaitLong)
 			var parts []codersdk.ChatMessagePart
@@ -698,10 +725,8 @@ func TestACPWaitIncrementalBuffer(t *testing.T) {
 	for seq := range uint64(chunks) {
 		events = append(events, acpEvent(generationID, seq+1, workspacesdk.ACPEventKindUpdate, string(update)))
 	}
-	terminal := acpSnapshot(generationID, chunks+1, workspacesdk.ACPSessionStatusIdle)
-	terminal.Kind = workspacesdk.ACPEventKindStatus
-	events = append(events, terminal)
-	conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), session.ID, workspacesdk.ACPReadOptions{}).Return(acpEventStream(events...), io.NopCloser(strings.NewReader("")), nil)
+	events = append(events, acpStatusEvent(generationID, chunks+1, workspacesdk.ACPSessionStatusIdle))
+	acpWatch(conn, session.ID, workspacesdk.ACPReadOptions{}, acpEventStream(events...))
 	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
 	defer buffer.Close()
 	key := messagepartbuffer.Key{ChatID: chat.ID}
@@ -720,25 +745,4 @@ func TestACPWaitIncrementalBuffer(t *testing.T) {
 	require.Equal(t, chunks, published)
 	require.Empty(t, publishErrors)
 	require.Contains(t, result.Content, strings.Repeat(text, chunks))
-}
-
-func TestACPWorkspaceSessionAccess(t *testing.T) {
-	t.Parallel()
-	toolset, _, conn, session := acpTestToolset(t)
-	for range 2 {
-		requestID := uuid.New()
-		ctx := workspacesdk.WithToolCallID(context.Background(), requestID)
-		conn.EXPECT().SendACPMessage(gomock.Any(), session.ID, workspacesdk.ACPMessageRequest{Text: "continue"}).Return(workspacesdk.ACPMessageResponse{}, nil)
-		input, err := json.Marshal(acpMessageArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory, Message: "continue"})
-		require.NoError(t, err)
-		response, err := newACPTools(toolset)[2].Run(ctx, fantasy.ToolCall{Input: string(input)})
-		require.NoError(t, err)
-		require.False(t, response.IsError)
-		require.JSONEq(t, `{"session_id":"native/id?x=1 &雪","harness_id":"test","working_directory":"/work","harness_display_name":"Workspace Assistant","status":"running"}`, response.Content)
-	}
-	conn.EXPECT().InterruptACPSession(gomock.Any(), session.ID).Return(workspacesdk.ACPSession{}, codersdk.NewError(404, codersdk.Response{Message: "session missing"}))
-	response, err := toolset.interrupt(context.Background(), acpTestArgs(session), fantasy.ToolCall{})
-	require.NoError(t, err)
-	require.True(t, response.IsError)
-	require.Contains(t, response.Content, "session missing")
 }

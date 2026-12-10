@@ -73,23 +73,59 @@ func (f *fakeAdmission) admitCallCount() int {
 	return f.admitCalls
 }
 
+func (f *fakeAdmission) waitAdmitCalls(t *testing.T, cond func(int) bool, msg ...any) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		return cond(f.admitCallCount())
+	}, testutil.WaitLong, testutil.IntervalFast, msg...)
+}
+
+func acquisitionCandidates(ctx context.Context, t *testing.T, db database.Store, limit int32) []database.GetChatWorkerAcquisitionCandidatesRow {
+	t.Helper()
+	rows, err := db.GetChatWorkerAcquisitionCandidates(ctx, database.GetChatWorkerAcquisitionCandidatesParams{
+		StaleSeconds: 30,
+		LimitCount:   limit,
+	})
+	require.NoError(t, err)
+	return rows
+}
+
+func createOccupiedRoot(t *testing.T, f *workerTestFixture) database.Chat {
+	t.Helper()
+	chat := f.createRunningChat(t)
+	acquireChat(t, f, chat.ID, uuid.New(), uuid.New())
+	return chat
+}
+
+func startAdmissionWorker(
+	t *testing.T,
+	f *workerTestFixture,
+	admission *fakeAdmission,
+	configure ...func(*chatWorkerOptions),
+) (*chatWorker, *recordingTaskStarter) {
+	t.Helper()
+	starter := newRecordingTaskStarter()
+	opts := testOptions(t, f, starter)
+	opts.AgentCapacityLimiter = admission
+	for _, fn := range configure {
+		fn(&opts)
+	}
+	return startWorker(t, opts), starter
+}
+
 func TestWorker_AdmissionRefusalDoesNotAcquireChat(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
 	recording := newRecordingPubsub(f.pubsub)
-	starter := newRecordingTaskStarter()
 	admission := newFakeAdmission()
-	opts := testOptions(t, f, starter)
-	opts.Pubsub = recording
-	opts.AgentCapacityLimiter = admission
 
 	chat := f.createRunningChat(t)
 	admission.refuse(chat.ID)
-	startWorker(t, opts)
+	_, starter := startAdmissionWorker(t, f, admission, func(opts *chatWorkerOptions) {
+		opts.Pubsub = recording
+	})
 
-	require.Eventually(t, func() bool {
-		return admission.admitCallCount() > 0
-	}, testutil.WaitLong, testutil.IntervalFast)
+	admission.waitAdmitCalls(t, func(n int) bool { return n > 0 })
 	starter.assertNoCall(t)
 
 	// The recorder wraps only worker pubsub, so an ownership hint here would
@@ -118,11 +154,7 @@ func TestWorker_InterruptingSortsBeforeRunning(t *testing.T) {
 	`, running[0].ID, running[1].ID)
 	require.NoError(t, err)
 
-	rows, err := f.db.GetChatWorkerAcquisitionCandidates(ctx, database.GetChatWorkerAcquisitionCandidatesParams{
-		StaleSeconds: 30,
-		LimitCount:   2,
-	})
-	require.NoError(t, err)
+	rows := acquisitionCandidates(ctx, t, f.db, 2)
 	require.Len(t, rows, 2)
 	require.Equal(t, interrupting.ID, rows[0].ID)
 	require.Equal(t, requiresAction.ID, rows[1].ID)
@@ -149,11 +181,7 @@ func TestWorker_AcquisitionCandidatesInterleavePools(t *testing.T) {
 	`, rootOlder.ID, subOlder.ID, rootNewer.ID, subNewer.ID)
 	require.NoError(t, err)
 
-	rows, err := f.db.GetChatWorkerAcquisitionCandidates(ctx, database.GetChatWorkerAcquisitionCandidatesParams{
-		StaleSeconds: 30,
-		LimitCount:   4,
-	})
-	require.NoError(t, err)
+	rows := acquisitionCandidates(ctx, t, f.db, 4)
 	require.Len(t, rows, 4)
 	require.Equal(t, []uuid.UUID{rootOlder.ID, subOlder.ID, rootNewer.ID, subNewer.ID}, []uuid.UUID{
 		rows[0].ID,
@@ -178,11 +206,7 @@ func TestWorker_AcquisitionCandidatesRankStatusWithinPool(t *testing.T) {
 	sub := f.createRunningSubagentChat(t, rootRequiresAction[0].ID)
 	require.Equal(t, database.ChatStatusRunning, sub.Status)
 
-	rows, err := f.db.GetChatWorkerAcquisitionCandidates(ctx, database.GetChatWorkerAcquisitionCandidatesParams{
-		StaleSeconds: 30,
-		LimitCount:   limit,
-	})
-	require.NoError(t, err)
+	rows := acquisitionCandidates(ctx, t, f.db, limit)
 	require.Len(t, rows, limit)
 	require.Equal(t, database.ChatStatusRequiresAction, rows[0].Status)
 	require.False(t, rows[0].ParentChatID.Valid)
@@ -217,11 +241,7 @@ func TestWorker_MessageBumpSendsChatToQueueBack(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	rows, err := f.db.GetChatWorkerAcquisitionCandidates(ctx, database.GetChatWorkerAcquisitionCandidatesParams{
-		StaleSeconds: 30,
-		LimitCount:   10,
-	})
-	require.NoError(t, err)
+	rows := acquisitionCandidates(ctx, t, f.db, 10)
 	require.GreaterOrEqual(t, len(rows), 2)
 	require.Equal(t, newer.ID, rows[0].ID)
 	require.Equal(t, older.ID, rows[1].ID)
@@ -237,57 +257,51 @@ func newRootRefusingAdmission() *fakeAdmission {
 
 func TestWorker_FullPoolDoesNotStarveOtherPool(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
-	opts.AgentCapacityLimiter = newRootRefusingAdmission()
 
-	roots := make([]database.Chat, 0, 2*int(opts.AcquisitionBatchSize)+5)
-	for range cap(roots) {
-		roots = append(roots, f.createRunningChat(t))
+	for _, tc := range []struct {
+		name      string
+		batchSize int32
+		rootCount int
+	}{
+		{name: "DefaultBatch", batchSize: 10, rootCount: 25},
+		{name: "BatchSizeOneCannotHideAPool", batchSize: 1, rootCount: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkerTestFixture(t)
+
+			var firstRoot database.Chat
+			for i := range tc.rootCount {
+				root := f.createRunningChat(t)
+				if i == 0 {
+					firstRoot = root
+				}
+			}
+			sub := f.createRunningSubagentChat(t, firstRoot.ID)
+
+			_, starter := startAdmissionWorker(t, f, newRootRefusingAdmission(), func(opts *chatWorkerOptions) {
+				opts.AcquisitionBatchSize = tc.batchSize
+			})
+
+			call := starter.waitCall(t, taskKindGeneration, sub.ID)
+			require.Equal(t, sub.ID, call.input.ChatID)
+		})
 	}
-	sub := f.createRunningSubagentChat(t, roots[0].ID)
-
-	startWorker(t, opts)
-
-	call := starter.waitCall(t, taskKindGeneration, sub.ID)
-	require.Equal(t, sub.ID, call.input.ChatID)
-}
-
-func TestWorker_BatchSizeOneCannotHideAPool(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
-	opts.AgentCapacityLimiter = newRootRefusingAdmission()
-	opts.AcquisitionBatchSize = 1
-
-	roots := []database.Chat{f.createRunningChat(t), f.createRunningChat(t)}
-	sub := f.createRunningSubagentChat(t, roots[0].ID)
-
-	startWorker(t, opts)
-
-	call := starter.waitCall(t, taskKindGeneration, sub.ID)
-	require.Equal(t, sub.ID, call.input.ChatID)
 }
 
 func TestWorker_FullPoolSkipsRefusalsAfterFirst(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
-	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
 	admission := newRootRefusingAdmission()
-	opts.AgentCapacityLimiter = admission
-	opts.AcquisitionBatchSize = 2
 
 	for range 5 {
 		f.createRunningChat(t)
 	}
-	startWorker(t, opts)
+	_, starter := startAdmissionWorker(t, f, admission, func(opts *chatWorkerOptions) {
+		opts.AcquisitionBatchSize = 2
+	})
 
-	require.Eventually(t, func() bool {
-		return admission.admitCallCount() == 1
-	}, testutil.WaitLong, testutil.IntervalFast)
+	admission.waitAdmitCalls(t, func(n int) bool { return n == 1 })
 	starter.assertNoCall(t)
 	require.Equal(t, 1, admission.admitCallCount(),
 		"a full pool must be skipped after one refusal, not re-refused per chat")
@@ -296,10 +310,7 @@ func TestWorker_FullPoolSkipsRefusalsAfterFirst(t *testing.T) {
 func TestWorker_AdmissionAdmitsInUpdatedAtOrder(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
-	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
 	admission := newFakeAdmission()
-	opts.AgentCapacityLimiter = admission
 
 	older := f.createRunningChat(t)
 	newer := f.createRunningChat(t)
@@ -311,11 +322,9 @@ func TestWorker_AdmissionAdmitsInUpdatedAtOrder(t *testing.T) {
 	require.NoError(t, err)
 	admission.refuse(older.ID)
 	admission.refuse(newer.ID)
-	worker := startWorker(t, opts)
+	worker, starter := startAdmissionWorker(t, f, admission)
 
-	require.Eventually(t, func() bool {
-		return admission.admitCallCount() == 1
-	}, testutil.WaitLong, testutil.IntervalFast)
+	admission.waitAdmitCalls(t, func(n int) bool { return n == 1 })
 
 	admission.allow(older.ID)
 	admission.allow(newer.ID)
@@ -335,29 +344,22 @@ func TestWorker_AdmissionAdmitsInUpdatedAtOrder(t *testing.T) {
 func TestWorker_InterruptOfCapacityQueuedChatNeedsNoWorker(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
-	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
 	admission := newFakeAdmission()
 	admission.refuseFn = func(chat database.Chat) bool {
 		return chat.Status == database.ChatStatusRunning
 	}
-	opts.AgentCapacityLimiter = admission
 
 	chat := f.createRunningChat(t)
-	worker := startWorker(t, opts)
+	worker, starter := startAdmissionWorker(t, f, admission)
 
-	require.Eventually(t, func() bool {
-		return admission.admitCallCount() > 0
-	}, testutil.WaitLong, testutil.IntervalFast)
+	admission.waitAdmitCalls(t, func(n int) bool { return n > 0 })
 
 	interrupted := interruptChat(t, f, chat.ID)
 	require.Equal(t, database.ChatStatusRunning, interrupted.Status)
 	require.False(t, interrupted.WorkerID.Valid)
 	calls := admission.admitCallCount()
 	worker.Wake()
-	require.Eventually(t, func() bool {
-		return admission.admitCallCount() > calls
-	}, testutil.WaitLong, testutil.IntervalFast, "the promoted turn must go through admission")
+	admission.waitAdmitCalls(t, func(n int) bool { return n > calls }, "the promoted turn must go through admission")
 	starter.assertNoCall(t)
 }
 
@@ -370,91 +372,78 @@ func TestWorker_CapacityMetricsUseFreshOwnership(t *testing.T) {
 	opts.AgentCapacityLimiter = newFakeAdmission()
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	occupied := f.createRunningChat(t)
-	acquireChat(t, f, occupied.ID, uuid.New(), uuid.New())
+	occupied := createOccupiedRoot(t, f)
 	f.createRunningChat(t)
 
 	worker, err := newChatWorker(newUnstartedServer(t, f.pubsub, f.db), opts)
 	require.NoError(t, err)
-	worker.refreshCapacityMetrics(ctx)
-
-	require.Equal(t, float64(1), promtestutil.ToFloat64(metrics.active.WithLabelValues("root")))
-	require.Equal(t, float64(1), promtestutil.ToFloat64(metrics.queued.WithLabelValues("root")))
+	assertMetrics := func() {
+		worker.refreshCapacityMetrics(ctx)
+		require.Equal(t, float64(1), promtestutil.ToFloat64(metrics.active.WithLabelValues("root")))
+		require.Equal(t, float64(1), promtestutil.ToFloat64(metrics.queued.WithLabelValues("root")))
+	}
+	assertMetrics()
 
 	forceExecutionState(t, f, occupied.ID, database.ChatStatusWaiting, true)
-	worker.refreshCapacityMetrics(ctx)
-	require.Equal(t, float64(1), promtestutil.ToFloat64(metrics.active.WithLabelValues("root")))
-	require.Equal(t, float64(1), promtestutil.ToFloat64(metrics.queued.WithLabelValues("root")))
+	assertMetrics()
 }
 
 func TestGetChatQueuedForCapacity(t *testing.T) {
 	t.Parallel()
 
-	queued := func(t *testing.T, f *workerTestFixture, chatID uuid.UUID, rootCap, subagentCap int64) bool {
+	assertQueued := func(t *testing.T, f *workerTestFixture, chatID uuid.UUID, want bool, msg ...any) {
 		t.Helper()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		got, err := f.db.GetChatQueuedForCapacity(ctx, database.GetChatQueuedForCapacityParams{
+		got, err := f.db.GetChatQueuedForCapacity(testutil.Context(t, testutil.WaitLong), database.GetChatQueuedForCapacityParams{
 			ChatID:           chatID,
 			StaleSeconds:     30,
-			RootCapacity:     rootCap,
-			SubagentCapacity: subagentCap,
+			RootCapacity:     1,
+			SubagentCapacity: 1,
 		})
 		require.NoError(t, err)
-		return got
+		require.Equal(t, want, got, msg...)
 	}
 
 	t.Run("PoolNotFull", func(t *testing.T) {
 		t.Parallel()
 		f := newWorkerTestFixture(t)
-		chat := f.createRunningChat(t)
-		require.False(t, queued(t, f, chat.ID, 1, 1))
+		assertQueued(t, f, f.createRunningChat(t).ID, false)
 	})
 
 	t.Run("PoolFull", func(t *testing.T) {
 		t.Parallel()
 		f := newWorkerTestFixture(t)
-		occupied := f.createRunningChat(t)
-		acquireChat(t, f, occupied.ID, uuid.New(), uuid.New())
-		chat := f.createRunningChat(t)
-		require.True(t, queued(t, f, chat.ID, 1, 1))
+		createOccupiedRoot(t, f)
+		assertQueued(t, f, f.createRunningChat(t).ID, true)
 	})
 
 	t.Run("IncompleteOwnershipIsQueued", func(t *testing.T) {
 		t.Parallel()
 		f := newWorkerTestFixture(t)
-		occupied := f.createRunningChat(t)
-		acquireChat(t, f, occupied.ID, uuid.New(), uuid.New())
-		chat := f.createRunningChat(t)
-		acquireChat(t, f, chat.ID, uuid.New(), uuid.New())
+		createOccupiedRoot(t, f)
+		chat := createOccupiedRoot(t, f)
 		_, err := f.sqlDB.ExecContext(testutil.Context(t, testutil.WaitLong), `UPDATE chats SET worker_id = NULL WHERE id = $1`, chat.ID)
 		require.NoError(t, err)
-		require.True(t, queued(t, f, chat.ID, 1, 1))
+		assertQueued(t, f, chat.ID, true)
 	})
 
 	t.Run("OwnedChatIsNotQueued", func(t *testing.T) {
 		t.Parallel()
 		f := newWorkerTestFixture(t)
-		occupied := f.createRunningChat(t)
-		acquireChat(t, f, occupied.ID, uuid.New(), uuid.New())
-		require.False(t, queued(t, f, occupied.ID, 1, 1))
+		assertQueued(t, f, createOccupiedRoot(t, f).ID, false)
 	})
 
 	t.Run("NonRunningChatIsNotQueued", func(t *testing.T) {
 		t.Parallel()
 		f := newWorkerTestFixture(t)
-		occupied := f.createRunningChat(t)
-		acquireChat(t, f, occupied.ID, uuid.New(), uuid.New())
-		requiresAction := f.createRequiresActionChat(t)
-		require.False(t, queued(t, f, requiresAction.ID, 1, 1))
+		createOccupiedRoot(t, f)
+		assertQueued(t, f, f.createRequiresActionChat(t).ID, false)
 	})
 
 	t.Run("PoolsAreIndependent", func(t *testing.T) {
 		t.Parallel()
 		f := newWorkerTestFixture(t)
-		occupied := f.createRunningChat(t)
-		acquireChat(t, f, occupied.ID, uuid.New(), uuid.New())
-		sub := f.createRunningSubagentChat(t, occupied.ID)
-		require.False(t, queued(t, f, sub.ID, 1, 1),
+		occupied := createOccupiedRoot(t, f)
+		assertQueued(t, f, f.createRunningSubagentChat(t, occupied.ID).ID, false,
 			"a full root pool must not mark subagents queued")
 	})
 }
@@ -464,35 +453,30 @@ func TestServer_ChatQueuedForCapacity(t *testing.T) {
 	f := newWorkerTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	occupied := f.createRunningChat(t)
-	acquireChat(t, f, occupied.ID, uuid.New(), uuid.New())
+	occupied := createOccupiedRoot(t, f)
 	for range 4 {
-		chat := f.createRunningChat(t)
-		acquireChat(t, f, chat.ID, uuid.New(), uuid.New())
+		createOccupiedRoot(t, f)
 	}
 	waiting := f.createRunningChat(t)
 
 	server := newUnstartedServer(t, f.pubsub, f.db)
+	assertQueued := func(chat database.Chat, want bool, msg ...any) {
+		t.Helper()
+		got, err := server.ChatQueuedForCapacity(ctx, chat)
+		require.NoError(t, err)
+		require.Equal(t, want, got, msg...)
+	}
 
-	queued, err := server.ChatQueuedForCapacity(ctx, waiting)
-	require.NoError(t, err)
-	require.True(t, queued, "AGPL deployments must enforce the default root capacity")
+	assertQueued(waiting, true, "AGPL deployments must enforce the default root capacity")
 
 	uncapped := newFakeAdmission()
 	uncapped.uncapped = true
 	server.agentCapacityLimiter = uncapped
-	queued, err = server.ChatQueuedForCapacity(ctx, waiting)
-	require.NoError(t, err)
-	require.False(t, queued, "uncapped deployments must never report queued")
+	assertQueued(waiting, false, "uncapped deployments must never report queued")
 
 	server.agentCapacityLimiter = newFakeAdmission()
-	queued, err = server.ChatQueuedForCapacity(ctx, waiting)
-	require.NoError(t, err)
-	require.True(t, queued)
-
-	queued, err = server.ChatQueuedForCapacity(ctx, occupied)
-	require.NoError(t, err)
-	require.False(t, queued, "owned chats are active, not queued")
+	assertQueued(waiting, true)
+	assertQueued(occupied, false, "owned chats are active, not queued")
 }
 
 func TestChatCapacityCountsByPool(t *testing.T) {
@@ -500,12 +484,10 @@ func TestChatCapacityCountsByPool(t *testing.T) {
 	f := newWorkerTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	owned := f.createRunningChat(t)
-	acquireChat(t, f, owned.ID, uuid.New(), uuid.New())
+	owned := createOccupiedRoot(t, f)
 	f.createRunningChat(t)
 	f.createRunningSubagentChat(t, owned.ID)
-	incomplete := f.createRunningChat(t)
-	acquireChat(t, f, incomplete.ID, uuid.New(), uuid.New())
+	incomplete := createOccupiedRoot(t, f)
 	_, err := f.sqlDB.ExecContext(ctx, `UPDATE chats SET worker_id = NULL WHERE id = $1`, incomplete.ID)
 	require.NoError(t, err)
 	// Unowned requires_action chats also need admission, so they wait for

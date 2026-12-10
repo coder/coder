@@ -63,28 +63,30 @@ func TestDecideMCPToolSearch(t *testing.T) {
 	}
 }
 
+func mcpSearchMessage(t *testing.T, role database.ChatMessageRole, parts ...codersdk.ChatMessagePart) database.ChatMessage {
+	t.Helper()
+	content, err := chatprompt.MarshalParts(parts)
+	require.NoError(t, err)
+	return database.ChatMessage{
+		Role:           role,
+		Content:        content,
+		ContentVersion: chatprompt.CurrentContentVersion,
+	}
+}
+
 func TestDeriveDeferredMCPActivations(t *testing.T) {
 	t.Parallel()
 	candidates := []deferredMCPTool{
 		testDeferredTool("server__first", "first", nil),
 		testDeferredTool("server__second", "second", nil),
 	}
-	findResult, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolResult("call-1", chattool.FindToolsName, []byte(`{"activated":["server__second","disconnected"]}`), false, false),
-	})
-	require.NoError(t, err)
-	directCall, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolCall("call-2", "server__first", []byte(`{}`)),
-	})
-	require.NoError(t, err)
-	malformed, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolResult("call-3", chattool.FindToolsName, []byte(`"not-json"`), false, false),
-	})
-	require.NoError(t, err)
 	rows := []database.ChatMessage{
-		{Role: database.ChatMessageRoleTool, Content: findResult, ContentVersion: chatprompt.CurrentContentVersion},
-		{Role: database.ChatMessageRoleAssistant, Content: directCall, ContentVersion: chatprompt.CurrentContentVersion},
-		{Role: database.ChatMessageRoleTool, Content: malformed, ContentVersion: chatprompt.CurrentContentVersion},
+		mcpSearchMessage(t, database.ChatMessageRoleTool,
+			codersdk.ChatMessageToolResult("call-1", chattool.FindToolsName, []byte(`{"activated":["server__second","disconnected"]}`), false, false)),
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant,
+			codersdk.ChatMessageToolCall("call-2", "server__first", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool,
+			codersdk.ChatMessageToolResult("call-3", chattool.FindToolsName, []byte(`"not-json"`), false, false)),
 	}
 	require.Equal(t, []string{"server__first", "server__second"}, deriveDeferredMCPActivations(rows, candidates, 0),
 		"newest activations first")
@@ -104,18 +106,12 @@ func TestDeriveDeferredMCPActivationsSameStepDirectCallPriority(t *testing.T) {
 		testDeferredTool("server__direct", "direct", nil),
 		testDeferredTool("server__searched", "searched", nil),
 	}
-	assistantStep, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolCall("call-search", chattool.FindToolsName, []byte(`{"queries":["direct"]}`)),
-		codersdk.ChatMessageToolCall("call-direct", "server__direct", []byte(`{}`)),
-	})
-	require.NoError(t, err)
-	searchResult, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolResult("call-search", chattool.FindToolsName, []byte(`{"activated":["server__searched"]}`), false, false),
-	})
-	require.NoError(t, err)
 	rows := []database.ChatMessage{
-		{Role: database.ChatMessageRoleAssistant, Content: assistantStep, ContentVersion: chatprompt.CurrentContentVersion},
-		{Role: database.ChatMessageRoleTool, Content: searchResult, ContentVersion: chatprompt.CurrentContentVersion},
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant,
+			codersdk.ChatMessageToolCall("call-search", chattool.FindToolsName, []byte(`{"queries":["direct"]}`)),
+			codersdk.ChatMessageToolCall("call-direct", "server__direct", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool,
+			codersdk.ChatMessageToolResult("call-search", chattool.FindToolsName, []byte(`{"activated":["server__searched"]}`), false, false)),
 	}
 	require.Equal(t, []string{"server__direct", "server__searched"}, deriveDeferredMCPActivations(rows, candidates, 0),
 		"a step's direct calls outrank its own search activations")
@@ -130,19 +126,13 @@ func TestDeriveDeferredMCPActivationsErroredDirectCallsActivateLast(t *testing.T
 		testDeferredTool("server__errored", "errored", nil),
 		testDeferredTool("server__searched", "searched", nil),
 	}
-	assistantStep, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolCall("call-search", chattool.FindToolsName, []byte(`{"queries":["x"]}`)),
-		codersdk.ChatMessageToolCall("call-errored", "server__errored", []byte(`{}`)),
-	})
-	require.NoError(t, err)
-	toolRow, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolResult("call-errored", "server__errored", []byte(`"remote tool error"`), true, false),
-		codersdk.ChatMessageToolResult("call-search", chattool.FindToolsName, []byte(`{"activated":["server__searched"]}`), false, false),
-	})
-	require.NoError(t, err)
 	rows := []database.ChatMessage{
-		{Role: database.ChatMessageRoleAssistant, Content: assistantStep, ContentVersion: chatprompt.CurrentContentVersion},
-		{Role: database.ChatMessageRoleTool, Content: toolRow, ContentVersion: chatprompt.CurrentContentVersion},
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant,
+			codersdk.ChatMessageToolCall("call-search", chattool.FindToolsName, []byte(`{"queries":["x"]}`)),
+			codersdk.ChatMessageToolCall("call-errored", "server__errored", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool,
+			codersdk.ChatMessageToolResult("call-errored", "server__errored", []byte(`"remote tool error"`), true, false),
+			codersdk.ChatMessageToolResult("call-search", chattool.FindToolsName, []byte(`{"activated":["server__searched"]}`), false, false)),
 	}
 	require.Equal(t, []string{"server__searched", "server__errored"}, deriveDeferredMCPActivations(rows, candidates, 0),
 		"an errored direct call activates last so the model keeps the schema for a corrected retry")
@@ -150,17 +140,11 @@ func TestDeriveDeferredMCPActivationsErroredDirectCallsActivateLast(t *testing.T
 	require.Equal(t, []string{"server__searched"}, deriveDeferredMCPActivations(rows, candidates, searchedWeight),
 		"an errored direct call cannot consume budget promised to the search's reported activations")
 
-	erroredCall, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolCall("call-errored", "server__errored", []byte(`{}`)),
-	})
-	require.NoError(t, err)
-	erroredResult, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolResult("call-errored", "server__errored", []byte(`"remote tool error"`), true, false),
-	})
-	require.NoError(t, err)
 	erroredOnly := []database.ChatMessage{
-		{Role: database.ChatMessageRoleAssistant, Content: erroredCall, ContentVersion: chatprompt.CurrentContentVersion},
-		{Role: database.ChatMessageRoleTool, Content: erroredResult, ContentVersion: chatprompt.CurrentContentVersion},
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant,
+			codersdk.ChatMessageToolCall("call-errored", "server__errored", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool,
+			codersdk.ChatMessageToolResult("call-errored", "server__errored", []byte(`"remote tool error"`), true, false)),
 	}
 	require.Equal(t, []string{"server__errored"}, deriveDeferredMCPActivations(erroredOnly, candidates, 0.001),
 		"the newest errored call keeps the first-activation allowance when nothing else activates")
@@ -200,24 +184,18 @@ func TestDeriveDeferredMCPActivationsReusedCallIDs(t *testing.T) {
 		testDeferredTool("server__b", "b", nil),
 		testDeferredTool("server__c", "c", nil),
 	}
-	row := func(t *testing.T, role database.ChatMessageRole, parts ...codersdk.ChatMessagePart) database.ChatMessage {
-		t.Helper()
-		content, err := chatprompt.MarshalParts(parts)
-		require.NoError(t, err)
-		return database.ChatMessage{Role: role, Content: content, ContentVersion: chatprompt.CurrentContentVersion}
-	}
 	// call-1 errors for server__a, is reused for a successful
 	// server__b call, then server__c errors under its own ID. Only
 	// per-call pairing keeps server__b a success: a history-wide
 	// errored-ID set would demote it behind the newer errored
 	// server__c.
 	rows := []database.ChatMessage{
-		row(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", "server__a", []byte(`{}`))),
-		row(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", "server__a", []byte(`"boom"`), true, false)),
-		row(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", "server__b", []byte(`{}`))),
-		row(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", "server__b", []byte(`"ok"`), false, false)),
-		row(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-2", "server__c", []byte(`{}`))),
-		row(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-2", "server__c", []byte(`"boom"`), true, false)),
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", "server__a", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", "server__a", []byte(`"boom"`), true, false)),
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", "server__b", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", "server__b", []byte(`"ok"`), false, false)),
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-2", "server__c", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-2", "server__c", []byte(`"boom"`), true, false)),
 	}
 	require.Equal(t, []string{"server__b", "server__c", "server__a"}, deriveDeferredMCPActivations(rows, candidates, 0),
 		"a reused tool-call ID pairs each call with its own result, so the later success outranks errored calls")
@@ -229,9 +207,9 @@ func TestDeriveDeferredMCPActivationsReusedCallIDs(t *testing.T) {
 	// ID for server__b whose result errors. The error belongs to the
 	// newer call, and the abandoned older call counts as successful.
 	missingResult := []database.ChatMessage{
-		row(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", "server__a", []byte(`{}`))),
-		row(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", "server__b", []byte(`{}`))),
-		row(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", "server__b", []byte(`"boom"`), true, false)),
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", "server__a", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", "server__b", []byte(`{}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", "server__b", []byte(`"boom"`), true, false)),
 	}
 	require.Equal(t, []string{"server__a", "server__b"}, deriveDeferredMCPActivations(missingResult, candidates, 0),
 		"a reused ID must not assign the newer call's result to the older missing-result call")
@@ -244,9 +222,9 @@ func TestDeriveDeferredMCPActivationsReusedCallIDs(t *testing.T) {
 	// must be admitted at its own row, not stashed for a call that was
 	// already visited.
 	orphanSearch := []database.ChatMessage{
-		row(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", chattool.FindToolsName, []byte(`{"activated":["server__a"]}`), false, false)),
-		row(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", chattool.FindToolsName, []byte(`{"queries":["b"]}`))),
-		row(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", chattool.FindToolsName, []byte(`{"activated":["server__b"]}`), false, false)),
+		mcpSearchMessage(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", chattool.FindToolsName, []byte(`{"activated":["server__a"]}`), false, false)),
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant, codersdk.ChatMessageToolCall("call-1", chattool.FindToolsName, []byte(`{"queries":["b"]}`))),
+		mcpSearchMessage(t, database.ChatMessageRoleTool, codersdk.ChatMessageToolResult("call-1", chattool.FindToolsName, []byte(`{"activated":["server__b"]}`), false, false)),
 	}
 	require.Equal(t, []string{"server__b", "server__a"}, deriveDeferredMCPActivations(orphanSearch, candidates, 0),
 		"an orphan search result with a reused ID is admitted at its own row")
@@ -374,13 +352,10 @@ func TestConfigureDeferredMCPToolSearchGenerationFlows(t *testing.T) {
 	result, _ := chattool.SearchTools(deferredMCPToolEntries(candidates), chattool.FindToolsArgs{Names: []string{second.tool.Info().Name}}, chattool.SearchBudget{})
 	resultJSON, err := json.Marshal(result)
 	require.NoError(t, err)
-	resultContent, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolResult("find-1", chattool.FindToolsName, resultJSON, false, false),
-	})
-	require.NoError(t, err)
-	history := []database.ChatMessage{{
-		Role: database.ChatMessageRoleTool, Content: resultContent, ContentVersion: chatprompt.CurrentContentVersion,
-	}}
+	history := []database.ChatMessage{
+		mcpSearchMessage(t, database.ChatMessageRoleTool,
+			codersdk.ChatMessageToolResult("find-1", chattool.FindToolsName, resultJSON, false, false)),
+	}
 	activations := deriveDeferredMCPActivations(history, candidates, 0)
 	require.Equal(t, []string{second.tool.Info().Name}, activations)
 
@@ -399,13 +374,10 @@ func TestConfigureDeferredMCPToolSearchDirectCallAndCompaction(t *testing.T) {
 
 	candidate := testDeferredTool("github__create_issue", "Create an issue", nil)
 	candidates := []deferredMCPTool{candidate}
-	directCall, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageToolCall("direct-1", candidate.tool.Info().Name, []byte(`{"title":"bug"}`)),
-	})
-	require.NoError(t, err)
-	preSummary := []database.ChatMessage{{
-		Role: database.ChatMessageRoleAssistant, Content: directCall, ContentVersion: chatprompt.CurrentContentVersion,
-	}}
+	preSummary := []database.ChatMessage{
+		mcpSearchMessage(t, database.ChatMessageRoleAssistant,
+			codersdk.ChatMessageToolCall("direct-1", candidate.tool.Info().Name, []byte(`{"title":"bug"}`))),
+	}
 	activation := deriveDeferredMCPActivations(preSummary, candidates, 0)
 	require.Equal(t, []string{candidate.tool.Info().Name}, activation)
 

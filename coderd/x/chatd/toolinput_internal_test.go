@@ -6,15 +6,10 @@ import (
 	"testing"
 
 	"charm.land/fantasy"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbgen"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/chatd/chathooks"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
@@ -306,50 +301,14 @@ func TestValidateOverriddenToolInputs(t *testing.T) {
 func TestBuiltinToolSchemasDescribeTheirInputs(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-	user := dbgen.User(t, db, database.User{})
-	org := dbgen.Organization(t, db, database.Organization{})
-	dbgen.OrganizationMember(t, db, database.OrganizationMember{
-		UserID:         user.ID,
-		OrganizationID: org.ID,
-	})
-	provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{
-		Type: database.AIProviderTypeOpenai,
-	}, "test-key")
-	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		Model:          "gpt-4o-mini",
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		OrganizationID: org.ID,
-	}, func(p *database.InsertChatModelConfigParams) {
-		p.Enabled = true
-	})
-	created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-		OrganizationID:    org.ID,
-		OwnerID:           user.ID,
-		LastModelConfigID: modelConfig.ID,
-		Title:             "builtin tool schemas",
-		ClientType:        database.ChatClientTypeApi,
-		InitialMessages: []chatstate.Message{{
-			Role:           database.ChatMessageRoleUser,
-			Content:        mustMarshalText(t, "hello"),
-			Visibility:     database.ChatMessageVisibilityBoth,
-			ModelConfigID:  uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
-			CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-			ContentVersion: chatprompt.CurrentContentVersion,
-		}},
-	})
+	env := newInternalTestEnv(t, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
+	chat := env.createChat("builtin tool schemas")
+	msgs, err := env.db.GetChatMessagesByChatID(env.ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
 	require.NoError(t, err)
 
-	server := newInternalTestServer(
-		t,
-		db,
-		ps,
-		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
-	)
-	prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-		Chat:     created.Chat,
-		Messages: created.InitialMessages,
+	prepared, err := env.server.buildTurnEnvironment(env.ctx, generationPrepareInput{
+		Chat:     chat,
+		Messages: msgs,
 	})
 	require.NoError(t, err)
 	t.Cleanup(prepared.Close)

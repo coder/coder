@@ -19,6 +19,38 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
+func expectInTx(db *dbmock.MockStore) {
+	db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(f func(database.Store) error, _ *database.TxOptions) error { return f(db) },
+	)
+}
+
+func subscribeContextDirtyWatchEvents(t *testing.T, ps dbpubsub.Pubsub, ownerID uuid.UUID, buf int) <-chan codersdk.ChatWatchEvent {
+	t.Helper()
+	events := make(chan codersdk.ChatWatchEvent, buf)
+	cancelSub, err := ps.SubscribeWithErr(
+		coderdpubsub.ChatWatchEventChannel(ownerID),
+		coderdpubsub.HandleChatWatchEvent(func(_ context.Context, payload codersdk.ChatWatchEvent, err error) {
+			require.NoError(t, err)
+			events <- payload
+		}),
+	)
+	require.NoError(t, err)
+	t.Cleanup(cancelSub)
+	return events
+}
+
+func requireContextDirtyWatchEventChatIDs(ctx context.Context, t *testing.T, events <-chan codersdk.ChatWatchEvent, wantChatIDs ...uuid.UUID) {
+	t.Helper()
+	gotChatIDs := make([]uuid.UUID, 0, len(wantChatIDs))
+	for range wantChatIDs {
+		event := testutil.RequireReceive(ctx, t, events)
+		require.Equal(t, codersdk.ChatWatchEventKindContextDirty, event.Kind)
+		gotChatIDs = append(gotChatIDs, event.Chat.ID)
+	}
+	require.ElementsMatch(t, wantChatIDs, gotChatIDs)
+}
+
 // TestHydrateChatContextOnCreate covers the create-time pinning path, which the
 // end-to-end test cannot reach: chats there are inserted directly, bypassing
 // CreateChat. It pins to the agent's latest snapshot via the NULL-guarded
@@ -30,8 +62,7 @@ func TestHydrateChatContextOnCreate(t *testing.T) {
 	t.Run("PinsWhenSnapshotExists", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
+		db := dbmock.NewMockStore(gomock.NewController(t))
 		server := &Server{db: db, logger: slogtest.Make(t, nil)}
 
 		agentID := uuid.New()
@@ -42,10 +73,8 @@ func TestHydrateChatContextOnCreate(t *testing.T) {
 			SnapshotError:    "one source failed",
 		}
 
-		db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-			func(f func(database.Store) error, _ *database.TxOptions) error { return f(db) })
-		db.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agentID).
-			Return(snapshot, nil)
+		expectInTx(db)
+		db.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agentID).Return(snapshot, nil)
 		// The guarded agent-scoped stamp, not an unconditional SetChatContextSnapshot,
 		// so a concurrent push that already hydrated the chat wins.
 		db.EXPECT().HydrateAgentChatsContext(gomock.Any(), database.HydrateAgentChatsContextParams{
@@ -59,27 +88,21 @@ func TestHydrateChatContextOnCreate(t *testing.T) {
 
 	t.Run("SkipsWhenAgentless", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
 		// No EXPECT calls: a chat with no agent must touch the database zero times.
-		db := dbmock.NewMockStore(ctrl)
-		server := &Server{db: db, logger: slogtest.Make(t, nil)}
-
-		server.hydrateChatContextOnCreate(ctx, database.Chat{ID: uuid.New()})
+		server := &Server{db: dbmock.NewMockStore(gomock.NewController(t)), logger: slogtest.Make(t, nil)}
+		server.hydrateChatContextOnCreate(testutil.Context(t, testutil.WaitShort), database.Chat{ID: uuid.New()})
 	})
 
 	t.Run("SkipsWhenNoSnapshot", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
+		db := dbmock.NewMockStore(gomock.NewController(t))
 		server := &Server{db: db, logger: slogtest.Make(t, nil)}
 
 		agentID := uuid.New()
 		// ErrNoRows means the agent has not pushed yet; no stamp is written
 		// (HydrateAgentChatsContext has no EXPECT, so a call would fail the test).
-		db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-			func(f func(database.Store) error, _ *database.TxOptions) error { return f(db) })
+		expectInTx(db)
 		db.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agentID).
 			Return(database.WorkspaceAgentContextSnapshot{}, sql.ErrNoRows)
 
@@ -95,8 +118,7 @@ func TestHydrateChatContextOnCreate(t *testing.T) {
 func TestHydrateAndMarkChatsDirtyPublishesForHydratedAndDirtied(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
+	db := dbmock.NewMockStore(gomock.NewController(t))
 	ps := dbpubsub.NewInMemory()
 	server := &Server{db: db, logger: slogtest.Make(t, nil), pubsub: ps}
 
@@ -109,16 +131,7 @@ func TestHydrateAndMarkChatsDirtyPublishesForHydratedAndDirtied(t *testing.T) {
 	dirtiedChat := database.Chat{ID: uuid.New(), OwnerID: ownerID, ContextAggregateHash: []byte{0x99}}
 	syncedChat := database.Chat{ID: uuid.New(), OwnerID: ownerID, ContextAggregateHash: hash}
 
-	events := make(chan codersdk.ChatWatchEvent, 3)
-	cancelSub, err := ps.SubscribeWithErr(
-		coderdpubsub.ChatWatchEventChannel(ownerID),
-		coderdpubsub.HandleChatWatchEvent(func(_ context.Context, payload codersdk.ChatWatchEvent, err error) {
-			require.NoError(t, err)
-			events <- payload
-		}),
-	)
-	require.NoError(t, err)
-	defer cancelSub()
+	events := subscribeContextDirtyWatchEvents(t, ps, ownerID, 3)
 
 	db.EXPECT().HydrateAgentChatsContext(gomock.Any(), database.HydrateAgentChatsContextParams{
 		AgentID:       agentID,
@@ -140,13 +153,7 @@ func TestHydrateAndMarkChatsDirtyPublishesForHydratedAndDirtied(t *testing.T) {
 	require.NoError(t, err)
 	publish()
 
-	gotChatIDs := make([]uuid.UUID, 0, 3)
-	for range 3 {
-		event := testutil.RequireReceive(ctx, t, events)
-		require.Equal(t, codersdk.ChatWatchEventKindContextDirty, event.Kind)
-		gotChatIDs = append(gotChatIDs, event.Chat.ID)
-	}
-	require.ElementsMatch(t, []uuid.UUID{hydratedChat.ID, dirtiedChat.ID, syncedChat.ID}, gotChatIDs)
+	requireContextDirtyWatchEventChatIDs(ctx, t, events, hydratedChat.ID, dirtiedChat.ID, syncedChat.ID)
 }
 
 // TestEnsureChatContextPinnedOnFirstTurn covers the lazy-bind pinning path. An
@@ -162,8 +169,7 @@ func TestEnsureChatContextPinnedOnFirstTurn(t *testing.T) {
 	t.Run("PinsWhenUnpinnedAndSnapshotExists", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
+		db := dbmock.NewMockStore(gomock.NewController(t))
 		ps := dbpubsub.NewInMemory()
 		server := &Server{db: db, logger: slogtest.Make(t, nil), pubsub: ps}
 
@@ -182,21 +188,10 @@ func TestEnsureChatContextPinnedOnFirstTurn(t *testing.T) {
 		pinnedSibling := siblingChat
 		pinnedSibling.ContextAggregateHash = snapshot.AggregateHash
 
-		events := make(chan codersdk.ChatWatchEvent, 2)
-		cancelSub, err := ps.SubscribeWithErr(
-			coderdpubsub.ChatWatchEventChannel(ownerID),
-			coderdpubsub.HandleChatWatchEvent(func(_ context.Context, payload codersdk.ChatWatchEvent, err error) {
-				require.NoError(t, err)
-				events <- payload
-			}),
-		)
-		require.NoError(t, err)
-		defer cancelSub()
+		events := subscribeContextDirtyWatchEvents(t, ps, ownerID, 2)
 
-		db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-			func(f func(database.Store) error, _ *database.TxOptions) error { return f(db) })
-		db.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agentID).
-			Return(snapshot, nil)
+		expectInTx(db)
+		db.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agentID).Return(snapshot, nil)
 		// The guarded agent-scoped stamp, not an unconditional SetChatContextSnapshot,
 		// so a concurrent push that already hydrated the chat wins.
 		db.EXPECT().HydrateAgentChatsContext(gomock.Any(), database.HydrateAgentChatsContextParams{
@@ -211,28 +206,20 @@ func TestEnsureChatContextPinnedOnFirstTurn(t *testing.T) {
 
 		// Watching clients cached both details without pinned resources, so
 		// every hydrated chat must broadcast a context event.
-		gotChatIDs := make([]uuid.UUID, 0, 2)
-		for range 2 {
-			event := testutil.RequireReceive(ctx, t, events)
-			require.Equal(t, codersdk.ChatWatchEventKindContextDirty, event.Kind)
-			gotChatIDs = append(gotChatIDs, event.Chat.ID)
-		}
-		require.ElementsMatch(t, []uuid.UUID{chat.ID, siblingChat.ID}, gotChatIDs)
+		requireContextDirtyWatchEventChatIDs(ctx, t, events, chat.ID, siblingChat.ID)
 	})
 
 	t.Run("SkipsPublishWhenNoSnapshot", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
+		db := dbmock.NewMockStore(gomock.NewController(t))
 		server := &Server{db: db, logger: slogtest.Make(t, nil)}
 
 		agentID := uuid.New()
 		// ErrNoRows means the agent has not pushed yet: nothing is stamped
 		// and no event is published (GetChatByID has no EXPECT, so a
 		// post-hydration read would fail the test).
-		db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-			func(f func(database.Store) error, _ *database.TxOptions) error { return f(db) })
+		expectInTx(db)
 		db.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agentID).
 			Return(database.WorkspaceAgentContextSnapshot{}, sql.ErrNoRows)
 
@@ -244,15 +231,11 @@ func TestEnsureChatContextPinnedOnFirstTurn(t *testing.T) {
 
 	t.Run("SkipsWhenAlreadyPinned", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
 		// A non-NULL pinned hash means the chat is already pinned (or dirty
 		// awaiting refresh); the hook must touch the database zero times so it
 		// never clobbers existing bodies or a dirty chat's stale hash.
-		db := dbmock.NewMockStore(ctrl)
-		server := &Server{db: db, logger: slogtest.Make(t, nil)}
-
-		server.ensureChatContextPinnedOnFirstTurn(ctx, database.Chat{
+		server := &Server{db: dbmock.NewMockStore(gomock.NewController(t)), logger: slogtest.Make(t, nil)}
+		server.ensureChatContextPinnedOnFirstTurn(testutil.Context(t, testutil.WaitShort), database.Chat{
 			ID:                   uuid.New(),
 			AgentID:              uuid.NullUUID{UUID: uuid.New(), Valid: true},
 			ContextAggregateHash: []byte{0x01},
@@ -261,12 +244,8 @@ func TestEnsureChatContextPinnedOnFirstTurn(t *testing.T) {
 
 	t.Run("SkipsWhenAgentless", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
 		// No agent bound yet: the hook must touch the database zero times.
-		db := dbmock.NewMockStore(ctrl)
-		server := &Server{db: db, logger: slogtest.Make(t, nil)}
-
-		server.ensureChatContextPinnedOnFirstTurn(ctx, database.Chat{ID: uuid.New()})
+		server := &Server{db: dbmock.NewMockStore(gomock.NewController(t)), logger: slogtest.Make(t, nil)}
+		server.ensureChatContextPinnedOnFirstTurn(testutil.Context(t, testutil.WaitShort), database.Chat{ID: uuid.New()})
 	})
 }

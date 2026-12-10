@@ -32,47 +32,55 @@ func staleAutoArchiveCandidate(t *testing.T, f *workerTestFixture, now time.Time
 	return rows[0], cutoff
 }
 
-// TestWorker_AutoArchiveRechecksCandidateActivity covers activity that
-// lands between the unlocked candidate read and the archive. The chat
-// must stay unarchived because its last message is newer than the cutoff.
-func TestWorker_AutoArchiveRechecksCandidateActivity(t *testing.T) {
+// TestWorker_AutoArchiveRechecksCandidate covers mutations (fresh activity or
+// pinning) that land between the unlocked candidate read and archiveCandidate.
+// The chat must stay unarchived and return an expected ineligible error.
+func TestWorker_AutoArchiveRechecksCandidate(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	insertArchiveMessage(t, f, chat.ID, now.Add(-100*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-	worker := f.newArchiveWorker(t, nil, nil, nil)
 
-	row, cutoff := staleAutoArchiveCandidate(t, f, now)
-	// Fresh activity lands before archiveCandidate runs for this row.
-	insertArchiveMessage(t, f, chat.ID, now)
+	for _, tc := range []struct {
+		name            string
+		seedOldMessage  bool
+		mutateAfterRead func(t *testing.T, f *workerTestFixture, chatID uuid.UUID, now time.Time)
+		msg             string
+	}{
+		{
+			name:           "Activity",
+			seedOldMessage: true,
+			mutateAfterRead: func(t *testing.T, f *workerTestFixture, chatID uuid.UUID, now time.Time) {
+				// Fresh activity lands before archiveCandidate runs for this row.
+				insertArchiveMessage(t, f, chatID, now)
+			},
+			msg: "chat must not be auto-archived when its last message is newer than the cutoff",
+		},
+		{
+			name: "Pin",
+			mutateAfterRead: func(t *testing.T, f *workerTestFixture, chatID uuid.UUID, _ time.Time) {
+				f.setPinOrder(t, chatID, 1)
+			},
+			msg: "chat pinned after the candidate read must not be auto-archived",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, ctx := setupAutoArchiveTest(t, 90)
+			now := archiveTestNow
+			chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
+			if tc.seedOldMessage {
+				insertArchiveMessage(t, f, chat.ID, now.Add(-100*24*time.Hour))
+			}
+			worker := f.newArchiveWorker(t, nil, nil, nil)
 
-	family, err := worker.archiveCandidate(ctx, row, cutoff)
-	require.ErrorIs(t, err, errAutoArchiveCandidateIneligible)
-	require.True(t, isExpectedAutoArchiveError(err))
-	require.Empty(t, family)
-	require.False(t, f.archived(t, chat.ID),
-		"chat %s was auto-archived although its last message (%s) is newer than the cutoff (%s)",
-		chat.ID, now, cutoff)
-}
+			row, cutoff := staleAutoArchiveCandidate(t, f, now)
+			tc.mutateAfterRead(t, f, chat.ID, now)
 
-func TestWorker_AutoArchiveRechecksCandidatePin(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-	worker := f.newArchiveWorker(t, nil, nil, nil)
-
-	row, cutoff := staleAutoArchiveCandidate(t, f, now)
-	f.setPinOrder(t, chat.ID, 1)
-
-	_, err := worker.archiveCandidate(ctx, row, cutoff)
-	require.ErrorIs(t, err, errAutoArchiveCandidateIneligible)
-	require.False(t, f.archived(t, chat.ID), "chat pinned after the candidate read must not be auto-archived")
+			family, err := worker.archiveCandidate(ctx, row, cutoff)
+			require.ErrorIs(t, err, errAutoArchiveCandidateIneligible)
+			require.True(t, isExpectedAutoArchiveError(err))
+			require.Empty(t, family)
+			require.False(t, f.archived(t, chat.ID), tc.msg)
+		})
+	}
 }
 
 // TestWorker_AutoArchiveRechecksChildActivityUnderLock holds a child row
@@ -83,10 +91,8 @@ func TestWorker_AutoArchiveRechecksChildActivityUnderLock(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	root := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	child := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	f.linkChild(t, root.ID, child.ID)
+	now := archiveTestNow
+	root, child := f.createArchiveFamily(t, now.Add(-120*24*time.Hour))
 	insertArchiveMessage(t, f, child.ID, now.Add(-100*24*time.Hour))
 	// Stage a fresh child message as deleted so it does not count as
 	// activity yet. Undeleting it under the child lock models a child
@@ -146,11 +152,9 @@ func TestWorker_AutoArchiveRechecksChildActivityUnderLock(t *testing.T) {
 // messages count, so the next tick archives the chat again.
 func TestWorker_AutoArchiveRearchivesUnarchivedChatWithoutMessages(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
+	f, ctx := setupAutoArchiveTest(t, 90)
+	now := archiveTestNow
 	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
 	worker := f.newArchiveWorker(t, nil, nil, nil)
 
 	worker.archiveOnce(ctx, now)
@@ -177,7 +181,7 @@ func TestAutoArchiveCandidateQueriesAgree(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
+	now := archiveTestNow
 	cutoff := dbtime.StartOfDay(now).Add(-90 * 24 * time.Hour)
 	old := now.Add(-120 * 24 * time.Hour)
 
@@ -209,9 +213,7 @@ func TestAutoArchiveCandidateQueriesAgree(t *testing.T) {
 	f.setPinOrder(t, pinned.ID, 1)
 	add("pinned", pinned, false)
 
-	parent := f.createArchiveCandidate(t, old)
-	child := f.createArchiveCandidate(t, old)
-	f.linkChild(t, parent.ID, child.ID)
+	parent, child := f.createArchiveFamily(t, old)
 	add("root of idle child", parent, true)
 	add("non-root child", child, false)
 
@@ -227,9 +229,7 @@ func TestAutoArchiveCandidateQueriesAgree(t *testing.T) {
 		forceExecutionState(t, f, chat.ID, status, false)
 		add("status "+string(status), chat, false)
 
-		family := f.createArchiveCandidate(t, old)
-		member := f.createArchiveCandidate(t, old)
-		f.linkChild(t, family.ID, member.ID)
+		family, member := f.createArchiveFamily(t, old)
 		forceExecutionState(t, f, member.ID, status, false)
 		add("root of child in status "+string(status), family, false)
 	}
@@ -238,9 +238,7 @@ func TestAutoArchiveCandidateQueriesAgree(t *testing.T) {
 	insertArchiveMessage(t, f, recent.ID, now.Add(-5*24*time.Hour))
 	add("recent message", recent, false)
 
-	activeFamily := f.createArchiveCandidate(t, old)
-	activeChild := f.createArchiveCandidate(t, old)
-	f.linkChild(t, activeFamily.ID, activeChild.ID)
+	activeFamily, activeChild := f.createArchiveFamily(t, old)
 	insertArchiveMessage(t, f, activeChild.ID, now.Add(-5*24*time.Hour))
 	add("recent child message", activeFamily, false)
 

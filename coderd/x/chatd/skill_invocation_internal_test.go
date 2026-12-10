@@ -138,8 +138,7 @@ func TestResolveSkillInvocations(t *testing.T) {
 	t.Run("WorkspaceFromPinnedContext", func(t *testing.T) {
 		t.Parallel()
 
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
+		db := dbmock.NewMockStore(gomock.NewController(t))
 		chat := database.Chat{ID: uuid.New(), WorkspaceID: uuid.NullUUID{UUID: uuid.New(), Valid: true}}
 		// The invoked workspace skill is hidden from the agent: users can
 		// invoke skills the agent cannot use on its own.
@@ -172,8 +171,7 @@ func TestResolveSkillInvocations(t *testing.T) {
 	t.Run("RepeatedSkillLoadsOnce", func(t *testing.T) {
 		t.Parallel()
 
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
+		db := dbmock.NewMockStore(gomock.NewController(t))
 		chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
 		db.EXPECT().GetUserSkillByUserIDAndName(gomock.Any(), database.GetUserSkillByUserIDAndNameParams{UserID: chat.OwnerID, Name: "notes"}).
 			Return(database.Skill{Enabled: true, Content: "---\nname: notes\ndescription: Notes\n---\n\nTake notes.\n"}, nil).

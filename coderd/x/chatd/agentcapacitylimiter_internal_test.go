@@ -64,12 +64,17 @@ func (f admissionFixture) occupiedRoot(t *testing.T) database.Chat {
 	return chat
 }
 
-func (f admissionFixture) occupiedSubagent(t *testing.T, root database.Chat) database.Chat {
+func (f admissionFixture) subagent(t *testing.T, root database.Chat) database.Chat {
 	t.Helper()
-	chat := f.chat(t, database.Chat{
+	return f.chat(t, database.Chat{
 		ParentChatID: uuid.NullUUID{UUID: root.ID, Valid: true},
 		RootChatID:   uuid.NullUUID{UUID: root.ID, Valid: true},
 	})
+}
+
+func (f admissionFixture) occupiedSubagent(t *testing.T, root database.Chat) database.Chat {
+	t.Helper()
+	chat := f.subagent(t, root)
 	f.occupy(t, chat.ID)
 	return chat
 }
@@ -81,99 +86,83 @@ func testAdmission() *agentCapacityLimiter {
 	return a
 }
 
-func TestAdmission_RootPoolCap(t *testing.T) {
+func TestAdmission_PoolCaps(t *testing.T) {
 	t.Parallel()
-	f := newAdmissionFixture(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-	a := testAdmission()
 
-	root := f.occupiedRoot(t)
-	f.occupiedRoot(t)
+	admit := func(t *testing.T, a *agentCapacityLimiter, db database.Store, chat database.Chat) bool {
+		t.Helper()
+		admitted, err := a.Admit(testutil.Context(t, testutil.WaitLong), db, chat)
+		require.NoError(t, err)
+		return admitted
+	}
 
-	admitted, err := a.Admit(ctx, f.db, f.chat(t, database.Chat{}))
-	require.NoError(t, err)
-	require.False(t, admitted, "third root must be refused at capacity 2")
-
-	subagent := f.chat(t, database.Chat{
-		ParentChatID: uuid.NullUUID{UUID: root.ID, Valid: true},
-		RootChatID:   uuid.NullUUID{UUID: root.ID, Valid: true},
+	t.Run("RootPoolCap", func(t *testing.T) {
+		t.Parallel()
+		f, a := newAdmissionFixture(t), testAdmission()
+		root := f.occupiedRoot(t)
+		f.occupiedRoot(t)
+		require.False(t, admit(t, a, f.db, f.chat(t, database.Chat{})), "third root must be refused at capacity 2")
+		require.True(t, admit(t, a, f.db, f.subagent(t, root)))
 	})
-	admitted, err = a.Admit(ctx, f.db, subagent)
-	require.NoError(t, err)
-	require.True(t, admitted)
-}
 
-func TestAdmission_SubagentPoolCap(t *testing.T) {
-	t.Parallel()
-	f := newAdmissionFixture(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-	a := testAdmission()
-
-	root := f.occupiedRoot(t)
-	f.occupiedSubagent(t, root)
-	f.occupiedSubagent(t, root)
-
-	subagent := f.chat(t, database.Chat{
-		ParentChatID: uuid.NullUUID{UUID: root.ID, Valid: true},
-		RootChatID:   uuid.NullUUID{UUID: root.ID, Valid: true},
+	t.Run("SubagentPoolCap", func(t *testing.T) {
+		t.Parallel()
+		f, a := newAdmissionFixture(t), testAdmission()
+		root := f.occupiedRoot(t)
+		f.occupiedSubagent(t, root)
+		f.occupiedSubagent(t, root)
+		require.False(t, admit(t, a, f.db, f.subagent(t, root)), "third subagent must be refused at capacity 2")
+		require.True(t, admit(t, a, f.db, f.chat(t, database.Chat{})), "a full subagent pool must not refuse roots")
 	})
-	admitted, err := a.Admit(ctx, f.db, subagent)
-	require.NoError(t, err)
-	require.False(t, admitted, "third subagent must be refused at capacity 2")
 
-	admitted, err = a.Admit(ctx, f.db, f.chat(t, database.Chat{}))
-	require.NoError(t, err)
-	require.True(t, admitted, "a full subagent pool must not refuse roots")
-}
+	for _, tc := range []struct {
+		name   string
+		status database.ChatStatus
+		msg    string
+	}{
+		{
+			// Finishing the interruption can promote a queued message into a
+			// running turn under the same ownership, so acquisition holds a slot.
+			name:   "InterruptingRequiresCapacity",
+			status: database.ChatStatusInterrupting,
+			msg:    "interrupting chats must be refused at capacity",
+		},
+		{
+			// Resolving the action returns the chat to running under the same
+			// ownership, so acquisition holds a slot.
+			name:   "RequiresActionRequiresCapacity",
+			status: database.ChatStatusRequiresAction,
+			msg:    "requires_action chats must be refused at capacity",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, a := newAdmissionFixture(t), testAdmission()
+			f.occupiedRoot(t)
+			f.occupiedRoot(t)
+			require.False(t, admit(t, a, f.db, f.chat(t, database.Chat{Status: tc.status})), tc.msg)
+		})
+	}
 
-func TestAdmission_InterruptingRequiresCapacity(t *testing.T) {
-	t.Parallel()
-	f := newAdmissionFixture(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-	a := testAdmission()
+	t.Run("TakeoverOfCountedChatIsCapacityNeutral", func(t *testing.T) {
+		t.Parallel()
+		f, a := newAdmissionFixture(t), testAdmission()
+		counted := f.occupiedRoot(t)
+		f.occupiedRoot(t)
+		chat, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitLong), counted.ID)
+		require.NoError(t, err)
+		require.True(t, admit(t, a, f.db, chat), "an already-counted chat must re-admit for takeover at full capacity")
+	})
 
-	f.occupiedRoot(t)
-	f.occupiedRoot(t)
-
-	interrupting := f.chat(t, database.Chat{Status: database.ChatStatusInterrupting})
-	admitted, err := a.Admit(ctx, f.db, interrupting)
-	require.NoError(t, err)
-	// Finishing the interruption can promote a queued message into a
-	// running turn under the same ownership, so acquisition holds a slot.
-	require.False(t, admitted, "interrupting chats must be refused at capacity")
-}
-
-func TestAdmission_RequiresActionRequiresCapacity(t *testing.T) {
-	t.Parallel()
-	f := newAdmissionFixture(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-	a := testAdmission()
-
-	f.occupiedRoot(t)
-	f.occupiedRoot(t)
-
-	requiresAction := f.chat(t, database.Chat{Status: database.ChatStatusRequiresAction})
-	admitted, err := a.Admit(ctx, f.db, requiresAction)
-	require.NoError(t, err)
-	// Resolving the action returns the chat to running under the same
-	// ownership, so acquisition holds a slot.
-	require.False(t, admitted, "requires_action chats must be refused at capacity")
-}
-
-func TestAdmission_TakeoverOfCountedChatIsCapacityNeutral(t *testing.T) {
-	t.Parallel()
-	f := newAdmissionFixture(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-	a := testAdmission()
-
-	counted := f.occupiedRoot(t)
-	f.occupiedRoot(t)
-
-	chat, err := f.db.GetChatByID(ctx, counted.ID)
-	require.NoError(t, err)
-	admitted, err := a.Admit(ctx, f.db, chat)
-	require.NoError(t, err)
-	require.True(t, admitted, "an already-counted chat must re-admit for takeover at full capacity")
+	t.Run("StaleHeartbeatsFreeSlots", func(t *testing.T) {
+		t.Parallel()
+		f, a := newAdmissionFixture(t), testAdmission()
+		f.occupiedRoot(t)
+		f.occupiedRoot(t)
+		// A zero staleness window makes every heartbeat stale.
+		a.staleSeconds = 0
+		require.True(t, admit(t, a, f.db, f.chat(t, database.Chat{})))
+	})
 }
 
 // The single transaction verifies that the admission lock covers the
@@ -225,47 +214,34 @@ func TestAdmission_ConcurrentAdmitNeverOverAdmits(t *testing.T) {
 	require.EqualValues(t, 2, admitted.Load(), "exactly rootCapacity chats must admit")
 }
 
-func TestAdmission_StaleHeartbeatsFreeSlots(t *testing.T) {
-	t.Parallel()
-	f := newAdmissionFixture(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
-	f.occupiedRoot(t)
-	f.occupiedRoot(t)
-
-	// A zero staleness window makes every heartbeat stale.
-	a := newAgentCapacityLimiter(nil, 0)
-	a.rootCapacity = 2
-	a.subagentCapacity = 2
-	admitted, err := a.Admit(ctx, f.db, f.chat(t, database.Chat{}))
-	require.NoError(t, err)
-	require.True(t, admitted)
-}
-
 type staticAgentCapacityUnlock bool
 
 func (u staticAgentCapacityUnlock) Unlocked() bool {
 	return bool(u)
 }
 
-func TestAdmission_UnlockBypassesCaps(t *testing.T) {
+func TestAdmission_Limits(t *testing.T) {
 	t.Parallel()
-	a := newAgentCapacityLimiter(staticAgentCapacityUnlock(true), 30)
 
-	admitted, err := a.Admit(t.Context(), nil, database.Chat{Status: database.ChatStatusRunning})
-	require.NoError(t, err)
-	require.True(t, admitted)
+	t.Run("UnlockBypassesCaps", func(t *testing.T) {
+		t.Parallel()
+		a := newAgentCapacityLimiter(staticAgentCapacityUnlock(true), 30)
 
-	_, capped := a.Limits()
-	require.False(t, capped)
-}
+		admitted, err := a.Admit(t.Context(), nil, database.Chat{Status: database.ChatStatusRunning})
+		require.NoError(t, err)
+		require.True(t, admitted)
 
-func TestAdmission_LimitsReportsCaps(t *testing.T) {
-	t.Parallel()
-	a := newAgentCapacityLimiter(nil, 30)
+		_, capped := a.Limits()
+		require.False(t, capped)
+	})
 
-	limits, capped := a.Limits()
-	require.True(t, capped)
-	require.EqualValues(t, defaultMaxConcurrentRootAgents, limits.Root)
-	require.EqualValues(t, defaultMaxConcurrentSubagents, limits.Subagent)
+	t.Run("ReportsCaps", func(t *testing.T) {
+		t.Parallel()
+		a := newAgentCapacityLimiter(nil, 30)
+
+		limits, capped := a.Limits()
+		require.True(t, capped)
+		require.EqualValues(t, defaultMaxConcurrentRootAgents, limits.Root)
+		require.EqualValues(t, defaultMaxConcurrentSubagents, limits.Subagent)
+	})
 }

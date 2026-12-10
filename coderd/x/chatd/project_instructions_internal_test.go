@@ -16,6 +16,7 @@ import (
 )
 
 func newProjectTestServer(t *testing.T, db database.Store) *Server {
+	t.Helper()
 	return &Server{
 		db:          db,
 		logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
@@ -29,8 +30,7 @@ func TestResolveUsableChatProjectID(t *testing.T) {
 	t.Run("ProjectOwner", func(t *testing.T) {
 		t.Parallel()
 		db := dbmock.NewMockStore(gomock.NewController(t))
-		projectID := uuid.New()
-		ownerID := uuid.New()
+		projectID, ownerID := uuid.New(), uuid.New()
 		db.EXPECT().GetChatProjectByID(gomock.Any(), projectID).Return(database.ChatProject{ID: projectID, OwnerID: ownerID}, nil)
 		server := newProjectTestServer(t, db)
 		got := server.resolveUsableChatProjectID(t.Context(), server.logger, database.Chat{
@@ -51,9 +51,7 @@ func TestResolveUsableChatProjectID(t *testing.T) {
 	t.Run("SubagentInheritsRootProject", func(t *testing.T) {
 		t.Parallel()
 		db := dbmock.NewMockStore(gomock.NewController(t))
-		projectID := uuid.New()
-		ownerID := uuid.New()
-		rootID := uuid.New()
+		projectID, ownerID, rootID := uuid.New(), uuid.New(), uuid.New()
 		db.EXPECT().GetChatByID(gomock.Any(), rootID).
 			Return(database.Chat{ID: rootID, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}}, nil)
 		db.EXPECT().GetChatProjectByID(gomock.Any(), projectID).Return(database.ChatProject{ID: projectID, OwnerID: ownerID}, nil)
@@ -70,8 +68,7 @@ func TestResolveUsableChatProjectID(t *testing.T) {
 	t.Run("RevokedFromChatOwner", func(t *testing.T) {
 		t.Parallel()
 		db := dbmock.NewMockStore(gomock.NewController(t))
-		projectID := uuid.New()
-		ownerID := uuid.New()
+		projectID, ownerID := uuid.New(), uuid.New()
 		db.EXPECT().GetChatProjectByID(gomock.Any(), projectID).
 			Return(database.ChatProject{ID: projectID, OwnerID: uuid.New()}, nil)
 		db.EXPECT().IsChatProjectUsableByUserID(gomock.Any(), database.IsChatProjectUsableByUserIDParams{
@@ -144,23 +141,21 @@ func TestLoadProjectInstructions(t *testing.T) {
 		require.Contains(t, block, "<project-instructions>\nReply in French.\n</project-instructions>")
 	})
 
-	t.Run("Unset", func(t *testing.T) {
-		t.Parallel()
-		db := dbmock.NewMockStore(gomock.NewController(t))
-		projectID := uuid.New()
-		db.EXPECT().GetChatProjectInstructionsByProjectID(gomock.Any(), projectID).
-			Return(database.GetChatProjectInstructionsByProjectIDRow{}, sql.ErrNoRows)
-		server := newProjectTestServer(t, db)
-		require.Empty(t, server.loadProjectInstructions(t.Context(), server.logger, projectID))
-	})
-
-	t.Run("LookupFailure", func(t *testing.T) {
-		t.Parallel()
-		db := dbmock.NewMockStore(gomock.NewController(t))
-		projectID := uuid.New()
-		db.EXPECT().GetChatProjectInstructionsByProjectID(gomock.Any(), projectID).
-			Return(database.GetChatProjectInstructionsByProjectIDRow{}, xerrors.New("connection reset"))
-		server := newProjectTestServer(t, db)
-		require.Empty(t, server.loadProjectInstructions(t.Context(), server.logger, projectID))
-	})
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "Unset", err: sql.ErrNoRows},
+		{name: "LookupFailure", err: xerrors.New("connection reset")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := dbmock.NewMockStore(gomock.NewController(t))
+			projectID := uuid.New()
+			db.EXPECT().GetChatProjectInstructionsByProjectID(gomock.Any(), projectID).
+				Return(database.GetChatProjectInstructionsByProjectIDRow{}, tc.err)
+			server := newProjectTestServer(t, db)
+			require.Empty(t, server.loadProjectInstructions(t.Context(), server.logger, projectID))
+		})
+	}
 }

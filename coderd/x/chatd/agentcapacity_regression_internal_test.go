@@ -47,6 +47,40 @@ func (l *refusalCountingLimiter) refusals(chatID uuid.UUID) int {
 	return l.refused[chatID]
 }
 
+func (l *refusalCountingLimiter) waitRefusal(t *testing.T, chatID uuid.UUID, min int, msg string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		return l.refusals(chatID) > min
+	}, testutil.WaitLong, testutil.IntervalFast, msg)
+}
+
+func startCapacityWorker(t *testing.T, f *workerTestFixture, starter *recordingTaskStarter, limiter AgentCapacityLimiter) *chatWorker {
+	t.Helper()
+	opts := testOptions(t, f, starter)
+	opts.AgentCapacityLimiter = limiter
+	return startWorker(t, opts)
+}
+
+func getChat(ctx context.Context, t *testing.T, db database.Store, id uuid.UUID) database.Chat {
+	t.Helper()
+	chat, err := db.GetChatByID(ctx, id)
+	require.NoError(t, err)
+	return chat
+}
+
+func getChatHeartbeat(ctx context.Context, t *testing.T, db database.Store, key runnerKey) database.ChatHeartbeat {
+	t.Helper()
+	hb, err := db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{ChatID: key.ChatID, RunnerID: key.RunnerID})
+	require.NoError(t, err)
+	return hb
+}
+
+func workerManager(w *chatWorker) *runnerManager {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.manager
+}
+
 // partitionableLimiter fails every admission while its replica is cut off
 // from the database, so that replica acquires nothing.
 type partitionableLimiter struct {
@@ -124,18 +158,13 @@ func TestAdmission_StopWaitingChatNeedsNoCapacity(t *testing.T) {
 
 	limiter := newRefusalCountingLimiter(1)
 	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
-	opts.AgentCapacityLimiter = limiter
 
 	// Another replica holds the only root slot.
-	occupant := f.createRunningChat(t)
-	acquireChat(t, f, occupant.ID, uuid.New(), uuid.New())
+	occupant := createOccupiedRoot(t, f)
 
 	waiting := f.createRunningChat(t)
-	worker := startWorker(t, opts)
-	require.Eventually(t, func() bool {
-		return limiter.refusals(waiting.ID) > 0
-	}, testutil.WaitLong, testutil.IntervalFast, "the waiting chat must first be refused for capacity")
+	worker := startCapacityWorker(t, f, starter, limiter)
+	limiter.waitRefusal(t, waiting.ID, 0, "the waiting chat must first be refused for capacity")
 
 	// The user presses stop.
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, waiting.ID)
@@ -144,16 +173,14 @@ func TestAdmission_StopWaitingChatNeedsNoCapacity(t *testing.T) {
 		return err
 	})
 	require.NoError(t, err)
-	stopped, err := f.db.GetChatByID(ctx, waiting.ID)
-	require.NoError(t, err)
+	stopped := getChat(ctx, t, f.db, waiting.ID)
 	require.Equal(t, database.ChatStatusWaiting, stopped.Status, "stop must not wait for a capacity slot")
 	require.False(t, stopped.WorkerID.Valid, "a stopped chat needs no worker")
 
 	// A waiting chat is not runnable, so no worker picks it up.
 	worker.Wake()
 	starter.assertNoCall(t)
-	stopped, err = f.db.GetChatByID(ctx, waiting.ID)
-	require.NoError(t, err)
+	stopped = getChat(ctx, t, f.db, waiting.ID)
 	require.Equal(t, database.ChatStatusWaiting, stopped.Status)
 	require.False(t, stopped.WorkerID.Valid)
 	require.Equal(t, 1, runningFreshLeases(ctx, t, f.db, occupant.ID, waiting.ID))
@@ -170,18 +197,13 @@ func TestAdmission_InterruptWithMessageOnWaitingChatStaysWithinCapacity(t *testi
 
 	limiter := newRefusalCountingLimiter(1)
 	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
-	opts.AgentCapacityLimiter = limiter
 
 	// Another replica holds the only root slot.
-	occupant := f.createRunningChat(t)
-	acquireChat(t, f, occupant.ID, uuid.New(), uuid.New())
+	occupant := createOccupiedRoot(t, f)
 
 	waiting := f.createRunningChat(t)
-	worker := startWorker(t, opts)
-	require.Eventually(t, func() bool {
-		return limiter.refusals(waiting.ID) > 0
-	}, testutil.WaitLong, testutil.IntervalFast, "the waiting chat must first be refused for capacity")
+	worker := startCapacityWorker(t, f, starter, limiter)
+	limiter.waitRefusal(t, waiting.ID, 0, "the waiting chat must first be refused for capacity")
 
 	// The user interrupts the chat and sends a steer message.
 	interrupted := interruptChat(t, f, waiting.ID)
@@ -189,12 +211,8 @@ func TestAdmission_InterruptWithMessageOnWaitingChatStaysWithinCapacity(t *testi
 	require.False(t, interrupted.WorkerID.Valid)
 	refusalsBefore := limiter.refusals(waiting.ID)
 	worker.Wake()
-	require.Eventually(t, func() bool {
-		return limiter.refusals(waiting.ID) > refusalsBefore
-	}, testutil.WaitLong, testutil.IntervalFast, "the promoted turn must be refused while the pool is full")
-	stillWaiting, err := f.db.GetChatByID(ctx, waiting.ID)
-	require.NoError(t, err)
-	require.False(t, stillWaiting.WorkerID.Valid, "a refused chat stays unowned")
+	limiter.waitRefusal(t, waiting.ID, refusalsBefore, "the promoted turn must be refused while the pool is full")
+	require.False(t, getChat(ctx, t, f.db, waiting.ID).WorkerID.Valid, "a refused chat stays unowned")
 	require.Equal(t, 1, runningFreshLeases(ctx, t, f.db, occupant.ID, waiting.ID))
 
 	// Freeing the slot lets the promoted turn run within capacity.
@@ -214,8 +232,6 @@ func TestAdmission_RequiresActionTakeoverStaysWithinCapacity(t *testing.T) {
 
 	limiter := newRefusalCountingLimiter(1)
 	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
-	opts.AgentCapacityLimiter = limiter
 
 	// The requires_action chat was owned by a replica that died.
 	pending := f.createRequiresActionChat(t)
@@ -224,15 +240,11 @@ func TestAdmission_RequiresActionTakeoverStaysWithinCapacity(t *testing.T) {
 	makeHeartbeatStale(t, f, pending.ID, deadRunner)
 
 	// Another replica holds the only root slot.
-	occupant := f.createRunningChat(t)
-	acquireChat(t, f, occupant.ID, uuid.New(), uuid.New())
+	occupant := createOccupiedRoot(t, f)
 
-	worker := startWorker(t, opts)
-	require.Eventually(t, func() bool {
-		return limiter.refusals(pending.ID) > 0
-	}, testutil.WaitLong, testutil.IntervalFast, "the requires_action takeover must be refused while the pool is full")
-	stillPending, err := f.db.GetChatByID(ctx, pending.ID)
-	require.NoError(t, err)
+	worker := startCapacityWorker(t, f, starter, limiter)
+	limiter.waitRefusal(t, pending.ID, 0, "the requires_action takeover must be refused while the pool is full")
+	stillPending := getChat(ctx, t, f.db, pending.ID)
 	require.Equal(t, database.ChatStatusRequiresAction, stillPending.Status)
 	require.Equal(t, deadRunner, stillPending.RunnerID.UUID, "a refused takeover keeps the stale owner")
 	require.Equal(t, 1, runningFreshLeases(ctx, t, f.db, occupant.ID, pending.ID))
@@ -243,7 +255,7 @@ func TestAdmission_RequiresActionTakeoverStaysWithinCapacity(t *testing.T) {
 	worker.Wake()
 	call := starter.waitCall(t, taskKindRequiresActionTimeout, pending.ID)
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, pending.ID)
-	_, err = machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
 		chat, err := store.GetChatByID(ctx, pending.ID)
 		if err != nil {
 			return err
@@ -269,20 +281,16 @@ func TestRunnerManager_HeartbeatDoesNotReviveStaleLease(t *testing.T) {
 	limiterOne := &partitionableLimiter{refusalCountingLimiter: newRefusalCountingLimiter(1)}
 	// Generation tasks block until canceled, like a turn in progress.
 	starterOne := newBlockingTaskStarter(false)
-	optsOne := testOptions(t, f, starterOne)
-	optsOne.AgentCapacityLimiter = limiterOne
 
 	// Replica one admits A and starts generating.
 	chatA := f.createRunningChat(t)
-	replicaOne := startWorker(t, optsOne)
+	replicaOne := startCapacityWorker(t, f, starterOne, limiterOne)
 	generationA := starterOne.waitCall(t, taskKindGeneration, chatA.ID)
 
 	// B waits for capacity.
 	chatB := f.createRunningChat(t)
 	replicaOne.Wake()
-	require.Eventually(t, func() bool {
-		return limiterOne.refusals(chatB.ID) > 0
-	}, testutil.WaitLong, testutil.IntervalFast, "B must first be refused for capacity")
+	limiterOne.waitRefusal(t, chatB.ID, 0, "B must first be refused for capacity")
 
 	// A user queues a message on A, which moves A behind B in the
 	// acquisition order (updated_at).
@@ -301,33 +309,24 @@ func TestRunnerManager_HeartbeatDoesNotReviveStaleLease(t *testing.T) {
 	// An admission already in flight must finish before A goes stale, or
 	// it could observe the stale lease and admit B on replica one.
 	limiterOne.setPartitioned(true)
-	ownedA, err := f.db.GetChatByID(ctx, chatA.ID)
-	require.NoError(t, err)
+	ownedA := getChat(ctx, t, f.db, chatA.ID)
 	require.True(t, ownedA.RunnerID.Valid)
 	makeHeartbeatStale(t, f, chatA.ID, ownedA.RunnerID.UUID)
 
 	// Replica two admits B, then refuses A because B holds the slot.
 	limiterTwo := newRefusalCountingLimiter(1)
 	starterTwo := newRecordingTaskStarter()
-	optsTwo := testOptions(t, f, starterTwo)
-	optsTwo.AgentCapacityLimiter = limiterTwo
-	startWorker(t, optsTwo)
+	startCapacityWorker(t, f, starterTwo, limiterTwo)
 	starterTwo.waitCall(t, taskKindGeneration, chatB.ID)
-	require.Eventually(t, func() bool {
-		return limiterTwo.refusals(chatA.ID) > 0
-	}, testutil.WaitLong, testutil.IntervalFast, "replica two must refuse A")
+	limiterTwo.waitRefusal(t, chatA.ID, 0, "replica two must refuse A")
 	require.Equal(t, 1, runningFreshLeases(ctx, t, f.db, chatA.ID, chatB.ID))
 
 	// Replica one reconnects and runs one heartbeat tick.
 	limiterOne.setPartitioned(false)
-	replicaOne.mu.Lock()
-	managerOne := replicaOne.manager
-	replicaOne.mu.Unlock()
+	managerOne := workerManager(replicaOne)
 	require.NoError(t, managerOne.heartbeatOnce(ctx))
 
-	stillA, err := f.db.GetChatByID(ctx, chatA.ID)
-	require.NoError(t, err)
-	require.Equal(t, ownedA.RunnerID, stillA.RunnerID, "A keeps its original runner")
+	require.Equal(t, ownedA.RunnerID, getChat(ctx, t, f.db, chatA.ID).RunnerID, "A keeps its original runner")
 	require.Equal(t, 1, runningFreshLeases(ctx, t, f.db, chatA.ID, chatB.ID),
 		"the stale lease must not be renewed while B holds the slot")
 	select {
@@ -465,12 +464,9 @@ func TestRunnerManager_FailedHeartbeatTickKeepsRunners(t *testing.T) {
 			generation := starter.waitCall(t, taskKindGeneration, chat.ID)
 			key := runnerKey{ChatID: chat.ID, RunnerID: generation.input.RunnerID}
 			setHeartbeatAge(t, f, key.ChatID, key.RunnerID, 10*time.Second)
-			before, err := f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{ChatID: key.ChatID, RunnerID: key.RunnerID})
-			require.NoError(t, err)
+			before := getChatHeartbeat(ctx, t, f.db, key)
 
-			worker.mu.Lock()
-			manager := worker.manager
-			worker.mu.Unlock()
+			manager := workerManager(worker)
 			registered := func() bool {
 				manager.mu.Lock()
 				defer manager.mu.Unlock()
@@ -482,17 +478,13 @@ func TestRunnerManager_FailedHeartbeatTickKeepsRunners(t *testing.T) {
 			require.ErrorContains(t, manager.heartbeatOnce(ctx), tc.wantErr, "the tick must fail while the lock is held")
 			require.True(t, registered(), "a failed tick must not clean up runners")
 			require.NoError(t, generation.ctx.Err(), "a failed tick must not stop generation")
-			unchanged, err := f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{ChatID: key.ChatID, RunnerID: key.RunnerID})
-			require.NoError(t, err)
-			require.True(t, unchanged.HeartbeatAt.Equal(before.HeartbeatAt), "a failed tick renews nothing")
+			require.True(t, getChatHeartbeat(ctx, t, f.db, key).HeartbeatAt.Equal(before.HeartbeatAt), "a failed tick renews nothing")
 
 			release()
 			require.NoError(t, manager.heartbeatOnce(ctx))
 			require.True(t, registered())
 			require.NoError(t, generation.ctx.Err())
-			renewed, err := f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{ChatID: key.ChatID, RunnerID: key.RunnerID})
-			require.NoError(t, err)
-			require.True(t, renewed.HeartbeatAt.After(before.HeartbeatAt), "the next tick renews the lease")
+			require.True(t, getChatHeartbeat(ctx, t, f.db, key).HeartbeatAt.After(before.HeartbeatAt), "the next tick renews the lease")
 		})
 	}
 }
@@ -562,9 +554,7 @@ func TestAdmission_TakeoverRechecksLeaseUnderAdmissionLock(t *testing.T) {
 
 	limiter := &admitObservingLimiter{agentCapacityLimiter: newAgentCapacityLimiter(nil, 30)}
 	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
-	opts.AgentCapacityLimiter = limiter
-	startWorker(t, opts)
+	startCapacityWorker(t, f, starter, limiter)
 	// The worker classified the lease as stale and now waits for the lock.
 	require.Eventually(t, func() bool {
 		return limiter.started.Load() > 0

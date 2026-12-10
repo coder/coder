@@ -112,114 +112,88 @@ func TestShouldGenerateChatSummary(t *testing.T) {
 	t.Parallel()
 
 	base := time.Date(2026, 6, 24, 0, 0, 0, 0, time.UTC)
+	msg := func(id int64, role database.ChatMessageRole, vis database.ChatMessageVisibility, at time.Time) database.ChatMessage {
+		return database.ChatMessage{ID: id, Role: role, Visibility: vis, CreatedAt: at}
+	}
 	userMsg := func(id int64, at time.Time) database.ChatMessage {
-		return database.ChatMessage{
-			ID:         id,
-			Role:       database.ChatMessageRoleUser,
-			Visibility: database.ChatMessageVisibilityBoth,
-			CreatedAt:  at,
-		}
+		return msg(id, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth, at)
 	}
 	assistantMsg := func(id int64, at time.Time) database.ChatMessage {
-		return database.ChatMessage{
-			ID:         id,
-			Role:       database.ChatMessageRoleAssistant,
-			Visibility: database.ChatMessageVisibilityBoth,
-			CreatedAt:  at,
-		}
+		return msg(id, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth, at)
+	}
+	summarized := database.Chat{
+		Summary:            sql.NullString{String: "existing", Valid: true},
+		SummaryGeneratedAt: sql.NullTime{Time: base, Valid: true},
 	}
 
-	t.Run("FirstSummaryAtFirstTurn", func(t *testing.T) {
-		t.Parallel()
-		chat := database.Chat{}
-		msgs := []database.ChatMessage{
-			userMsg(1, base),
-			assistantMsg(2, base.Add(time.Minute)),
-		}
-		require.True(t, shouldGenerateChatSummary(chat, msgs))
-	})
-
-	t.Run("FirstSummarySkippedWithNoTurns", func(t *testing.T) {
-		t.Parallel()
-		chat := database.Chat{}
-		require.False(t, shouldGenerateChatSummary(chat, nil))
-	})
-
-	t.Run("MultiStepTurnDoesNotInflateCount", func(t *testing.T) {
-		t.Parallel()
-		marker := base
-		chat := database.Chat{
-			Summary:            sql.NullString{String: "existing", Valid: true},
-			SummaryGeneratedAt: sql.NullTime{Time: marker, Valid: true},
-		}
-		// One user turn plus many assistant steps stays below the threshold.
-		msgs := []database.ChatMessage{
-			userMsg(1, marker.Add(time.Minute)),
-			assistantMsg(2, marker.Add(2*time.Minute)),
-			assistantMsg(3, marker.Add(3*time.Minute)),
-			assistantMsg(4, marker.Add(4*time.Minute)),
-		}
-		require.False(t, shouldGenerateChatSummary(chat, msgs))
-	})
-
-	t.Run("ModelOnlyUserMessagesAreNotTurns", func(t *testing.T) {
-		t.Parallel()
-		marker := base
-		chat := database.Chat{
-			Summary:            sql.NullString{String: "existing", Valid: true},
-			SummaryGeneratedAt: sql.NullTime{Time: marker, Valid: true},
-		}
-		modelOnlyUserMsg := func(id int64, at time.Time) database.ChatMessage {
-			return database.ChatMessage{
-				ID:         id,
-				Role:       database.ChatMessageRoleUser,
-				Visibility: database.ChatMessageVisibilityModel,
-				CreatedAt:  at,
-			}
-		}
-		// The model-only user message must not count as a turn, else these
-		// three messages would trip the threshold of 3.
-		msgs := []database.ChatMessage{
-			userMsg(1, marker.Add(time.Minute)),
-			modelOnlyUserMsg(2, marker.Add(2*time.Minute)),
-			userMsg(3, marker.Add(3*time.Minute)),
-		}
-		require.False(t, shouldGenerateChatSummary(chat, msgs))
-	})
-
-	t.Run("RefreshAfterThresholdTurns", func(t *testing.T) {
-		t.Parallel()
-		marker := base
-		chat := database.Chat{
-			Summary:            sql.NullString{String: "existing", Valid: true},
-			SummaryGeneratedAt: sql.NullTime{Time: marker, Valid: true},
-		}
-		msgs := []database.ChatMessage{
-			// Pre-marker turn is not counted.
-			userMsg(1, marker.Add(-time.Minute)),
-			userMsg(2, marker.Add(time.Minute)),
-			userMsg(3, marker.Add(2*time.Minute)),
-			userMsg(4, marker.Add(3*time.Minute)),
-		}
-		require.True(t, shouldGenerateChatSummary(chat, msgs))
-	})
-
-	t.Run("PreMarkerTurnsAreNotCounted", func(t *testing.T) {
-		t.Parallel()
-		marker := base
-		chat := database.Chat{
-			Summary:            sql.NullString{String: "existing", Valid: true},
-			SummaryGeneratedAt: sql.NullTime{Time: marker, Valid: true},
-		}
-		// The pre-marker turn would tip the total to the threshold; this stays
-		// false only because countCompletedTurnsSince excludes pre-marker turns.
-		msgs := []database.ChatMessage{
-			userMsg(1, marker.Add(-time.Minute)),
-			userMsg(2, marker.Add(time.Minute)),
-			userMsg(3, marker.Add(2*time.Minute)),
-		}
-		require.False(t, shouldGenerateChatSummary(chat, msgs))
-	})
+	for _, tc := range []struct {
+		name string
+		chat database.Chat
+		msgs []database.ChatMessage
+		want bool
+	}{
+		{
+			name: "FirstSummaryAtFirstTurn",
+			msgs: []database.ChatMessage{
+				userMsg(1, base),
+				assistantMsg(2, base.Add(time.Minute)),
+			},
+			want: true,
+		},
+		{
+			name: "FirstSummarySkippedWithNoTurns",
+		},
+		{
+			// One user turn plus many assistant steps stays below the threshold.
+			name: "MultiStepTurnDoesNotInflateCount",
+			chat: summarized,
+			msgs: []database.ChatMessage{
+				userMsg(1, base.Add(time.Minute)),
+				assistantMsg(2, base.Add(2*time.Minute)),
+				assistantMsg(3, base.Add(3*time.Minute)),
+				assistantMsg(4, base.Add(4*time.Minute)),
+			},
+		},
+		{
+			// The model-only user message must not count as a turn, else these
+			// three messages would trip the threshold of 3.
+			name: "ModelOnlyUserMessagesAreNotTurns",
+			chat: summarized,
+			msgs: []database.ChatMessage{
+				userMsg(1, base.Add(time.Minute)),
+				msg(2, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel, base.Add(2*time.Minute)),
+				userMsg(3, base.Add(3*time.Minute)),
+			},
+		},
+		{
+			name: "RefreshAfterThresholdTurns",
+			chat: summarized,
+			msgs: []database.ChatMessage{
+				// Pre-marker turn is not counted.
+				userMsg(1, base.Add(-time.Minute)),
+				userMsg(2, base.Add(time.Minute)),
+				userMsg(3, base.Add(2*time.Minute)),
+				userMsg(4, base.Add(3*time.Minute)),
+			},
+			want: true,
+		},
+		{
+			// The pre-marker turn would tip the total to the threshold; this stays
+			// false only because countCompletedTurnsSince excludes pre-marker turns.
+			name: "PreMarkerTurnsAreNotCounted",
+			chat: summarized,
+			msgs: []database.ChatMessage{
+				userMsg(1, base.Add(-time.Minute)),
+				userMsg(2, base.Add(time.Minute)),
+				userMsg(3, base.Add(2*time.Minute)),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, shouldGenerateChatSummary(tc.chat, tc.msgs))
+		})
+	}
 }
 
 func TestValidateGeneratedChatSummary(t *testing.T) {

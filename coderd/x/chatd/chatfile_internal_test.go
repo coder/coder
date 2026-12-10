@@ -35,6 +35,15 @@ func inlineImageCapFor(t *testing.T, model chatprovider.Model) int {
 	return imageCap
 }
 
+// newChatFileResolverMock creates a Server backed by a mock DB expecting one
+// GetChatFilesByIDs call for the given files and returning them (or err).
+func newChatFileResolverMock(t *testing.T, ids []uuid.UUID, rows []database.ChatFile, err error) *Server {
+	t.Helper()
+	db := dbmock.NewMockStore(gomock.NewController(t))
+	db.EXPECT().GetChatFilesByIDs(gomock.Any(), ids).Return(rows, err).Times(1)
+	return &Server{db: db}
+}
+
 // TestChatFileResolver_RejectsOversizedImages is the server-side
 // safety net for browser-side resize: oversize images that reach the
 // resolver are rejected before any upstream request.
@@ -89,7 +98,6 @@ func TestChatFileResolver_RejectsOversizedImages(t *testing.T) {
 			provider:         "anthropic",
 			mimetype:         "image/png",
 			size:             anthropicCap - 1,
-			expectReject:     false,
 			expectProviderID: "anthropic",
 		},
 		{
@@ -98,7 +106,6 @@ func TestChatFileResolver_RejectsOversizedImages(t *testing.T) {
 			provider:         "anthropic",
 			mimetype:         "image/png",
 			size:             1024,
-			expectReject:     false,
 			expectProviderID: "anthropic",
 		},
 		{
@@ -119,7 +126,6 @@ func TestChatFileResolver_RejectsOversizedImages(t *testing.T) {
 			provider:         "bedrock",
 			mimetype:         "image/png",
 			size:             anthropicCap + 1,
-			expectReject:     false,
 			expectProviderID: "bedrock",
 		},
 		{
@@ -128,8 +134,17 @@ func TestChatFileResolver_RejectsOversizedImages(t *testing.T) {
 			provider:         "openai",
 			mimetype:         "image/png",
 			size:             anthropicCap + 1,
-			expectReject:     false,
 			expectProviderID: "openai",
+		},
+		{
+			// Providers without a documented inline cap are never rejected by
+			// the backstop.
+			name:             "UnknownProviderSkipsCapCheck",
+			transport:        "openai-compat",
+			provider:         "openrouter",
+			mimetype:         "image/png",
+			size:             anthropicCap + 1,
+			expectProviderID: "openrouter",
 		},
 		{
 			name:             "OversizedAnthropicText_Accepted",
@@ -137,7 +152,6 @@ func TestChatFileResolver_RejectsOversizedImages(t *testing.T) {
 			provider:         "anthropic",
 			mimetype:         "text/plain",
 			size:             anthropicCap + 1,
-			expectReject:     false,
 			expectProviderID: "anthropic",
 		},
 		{
@@ -174,21 +188,13 @@ func TestChatFileResolver_RejectsOversizedImages(t *testing.T) {
 	// allocations in parallel.
 	maxSize := 0
 	for _, tc := range tests {
-		if tc.size > maxSize {
-			maxSize = tc.size
-		}
+		maxSize = max(maxSize, tc.size)
 	}
 	sharedData := make([]byte, maxSize)
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ctx := context.Background()
-
-			ctrl := gomock.NewController(t)
-			db := dbmock.NewMockStore(ctrl)
-			server := &Server{db: db}
-
 			fileID := uuid.New()
 			row := database.ChatFile{
 				ID:       fileID,
@@ -196,14 +202,10 @@ func TestChatFileResolver_RejectsOversizedImages(t *testing.T) {
 				Mimetype: tc.mimetype,
 				Data:     sharedData[:tc.size],
 			}
-			db.EXPECT().
-				GetChatFilesByIDs(gomock.Any(), []uuid.UUID{fileID}).
-				Return([]database.ChatFile{row}, nil).
-				Times(1)
+			server := newChatFileResolverMock(t, []uuid.UUID{fileID}, []database.ChatFile{row}, nil)
 
 			model := routedModel(tc.transport, tc.provider)
-			resolver := server.chatFileResolver(model)
-			got, err := resolver(ctx, []uuid.UUID{fileID})
+			got, err := server.chatFileResolver(model)(context.Background(), []uuid.UUID{fileID})
 
 			if tc.expectReject {
 				require.Error(t, err)
@@ -244,11 +246,6 @@ func TestChatFileResolver_RejectsOversizedImages(t *testing.T) {
 // "first bad file aborts the batch" contract.
 func TestChatFileResolver_MultiFileFailsFastOnFirstOversized(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	server := &Server{db: db}
 
 	anthropicModel := routedModel("anthropic", "anthropic")
 	anthropicCap := inlineImageCapFor(t, anthropicModel)
@@ -273,14 +270,9 @@ func TestChatFileResolver_MultiFileFailsFastOnFirstOversized(t *testing.T) {
 		Data:     buf[:1024],
 	}
 	ids := []uuid.UUID{okFileA.ID, oversized.ID, okFileB.ID}
+	server := newChatFileResolverMock(t, ids, []database.ChatFile{okFileA, oversized, okFileB}, nil)
 
-	db.EXPECT().
-		GetChatFilesByIDs(gomock.Any(), ids).
-		Return([]database.ChatFile{okFileA, oversized, okFileB}, nil).
-		Times(1)
-
-	resolver := server.chatFileResolver(anthropicModel)
-	got, err := resolver(ctx, ids)
+	got, err := server.chatFileResolver(anthropicModel)(context.Background(), ids)
 	require.Error(t, err)
 	require.Nil(t, got)
 	classified := chaterror.Classify(err)
@@ -294,53 +286,12 @@ func TestChatFileResolver_MultiFileFailsFastOnFirstOversized(t *testing.T) {
 // failures pass through unchanged (not masked by the size check).
 func TestChatFileResolver_PropagatesDBError(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	server := &Server{db: db}
 
 	sentinel := xerrors.New("boom")
 	fileID := uuid.New()
-	db.EXPECT().
-		GetChatFilesByIDs(gomock.Any(), []uuid.UUID{fileID}).
-		Return(nil, sentinel).
-		Times(1)
+	server := newChatFileResolverMock(t, []uuid.UUID{fileID}, nil, sentinel)
 
-	resolver := server.chatFileResolver(routedModel("anthropic", "anthropic"))
-	got, err := resolver(ctx, []uuid.UUID{fileID})
+	got, err := server.chatFileResolver(routedModel("anthropic", "anthropic"))(context.Background(), []uuid.UUID{fileID})
 	require.ErrorIs(t, err, sentinel)
 	require.Nil(t, got)
-}
-
-// TestChatFileResolver_UnknownProviderSkipsCapCheck confirms providers
-// without a documented inline cap are never rejected by the backstop.
-func TestChatFileResolver_UnknownProviderSkipsCapCheck(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	server := &Server{db: db}
-
-	fileID := uuid.New()
-	// Exactly 1 byte above the Anthropic cap is enough to prove
-	// the backstop is skipped for uncapped providers; no need to
-	// allocate tens of MiB in CI.
-	overAnyCap := inlineImageCapFor(t, routedModel("anthropic", "anthropic")) + 1
-	row := database.ChatFile{
-		ID:       fileID,
-		Name:     "huge.png",
-		Mimetype: "image/png",
-		Data:     make([]byte, overAnyCap),
-	}
-	db.EXPECT().
-		GetChatFilesByIDs(gomock.Any(), []uuid.UUID{fileID}).
-		Return([]database.ChatFile{row}, nil).
-		Times(1)
-
-	resolver := server.chatFileResolver(routedModel("openai-compat", "openrouter"))
-	got, err := resolver(ctx, []uuid.UUID{fileID})
-	require.NoError(t, err)
-	require.Contains(t, got, fileID)
 }
