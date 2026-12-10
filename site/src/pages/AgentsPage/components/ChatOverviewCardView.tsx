@@ -116,7 +116,6 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				cost={overview.cost}
 				isSubagent={overview.isSubagent}
 				workspace={overview.workspace}
-				onOpenCost={() => onOpenTarget({ tabId: "summary" })}
 			/>
 
 			<OverviewListSection
