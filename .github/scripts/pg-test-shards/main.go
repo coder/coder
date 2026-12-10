@@ -3,6 +3,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -231,7 +233,7 @@ func runSuite(patterns, args, directArgs []string, parallelPackages, parallelTes
 			if directArgs != nil {
 				flags = append(flags, runner.linkFlags)
 			}
-			return runner.run(append(flags, whole...)...)
+			return runner.run(runner.writeLine, append(flags, whole...)...)
 		})
 	}
 	for _, pkg := range sharded {
@@ -260,46 +262,75 @@ func (r *testRunner) runShards(pkg shardedPackage, buildSlots int) error {
 	binary := filepath.Join(dir, binaryName)
 	// Match the usual temporary test binary (no DWARF). Up to four build
 	// and vet workers let shards start sooner than a single worker.
-	if err := r.run(r.linkFlags, fmt.Sprintf("-p=%d", buildSlots), "-c", "-o", binary, pkg.path); err != nil {
+	if err := r.run(r.writeLine, r.linkFlags, fmt.Sprintf("-p=%d", buildSlots), "-c", "-o", binary, pkg.path); err != nil {
 		return xerrors.Errorf("build test binary for %s: %w", pkg.path, err)
 	}
 
 	if r.prepareConverter != nil {
 		if _, err := os.Stat(binary); errors.Is(err, os.ErrNotExist) {
 			// Packages without test files have no binary. Let go report them.
-			return r.run(pkg.path)
+			return r.run(r.writeLine, pkg.path)
 		} else if err != nil {
 			return err
 		}
 		if err := r.prepareConverter(); err != nil {
 			return err
 		}
-		var shards errgroup.Group
-		for _, filter := range pkg.filters {
-			shards.Go(func() error { return r.runBinary(pkg, binary, filter) })
-		}
-		return shards.Wait()
 	}
 
-	// Each shard has its own output path. Go reuses the linked binary
-	// when its build ID matches and caches the result for this filter.
-	outputs := make([]string, len(pkg.filters))
-	for i := range outputs {
-		outputs[i] = filepath.Join(dir, fmt.Sprintf("shard-%d.test", i))
-		if err := os.Symlink(binaryName, outputs[i]); err != nil {
-			return xerrors.Errorf("link test binary for %s: %w", pkg.path, err)
+	// A later package pass or skip clears an earlier package failure in the
+	// failure report. Emit successful package results only if every shard passed.
+	var successes [][]byte
+	var successesMu sync.Mutex
+	writeLine := func(line []byte) error {
+		if isPackageSuccess(line) {
+			successesMu.Lock()
+			successes = append(successes, line)
+			successesMu.Unlock()
+			return nil
 		}
+		return r.writeLine(line)
 	}
+
 	var shards errgroup.Group
 	for i, filter := range pkg.filters {
 		shards.Go(func() error {
-			return r.run("-ldflags=-w", "-p=1", fmt.Sprintf("-parallel=%d", shardParallelism), "-o", outputs[i], filter, pkg.path)
+			if r.prepareConverter != nil {
+				return r.runBinary(writeLine, pkg, binary, filter)
+			}
+			// Separate paths let Go reuse the linked binary and cache each filter.
+			output := filepath.Join(dir, fmt.Sprintf("shard-%d.test", i))
+			if err := os.Symlink(binaryName, output); err != nil {
+				return xerrors.Errorf("link test binary for %s: %w", pkg.path, err)
+			}
+			return r.run(writeLine, "-ldflags=-w", "-p=1", fmt.Sprintf("-parallel=%d", shardParallelism), "-o", output, filter, pkg.path)
 		})
 	}
-	return shards.Wait()
+	if err := shards.Wait(); err != nil {
+		return err
+	}
+	for _, line := range successes {
+		if err := r.writeLine(line); err != nil {
+			return xerrors.Errorf("stream package result: %w", err)
+		}
+	}
+	return nil
 }
 
-func (r *testRunner) runBinary(pkg shardedPackage, binary, filter string) error {
+func isPackageSuccess(line []byte) bool {
+	// Most lines are test output. Decode only possible pass or skip events.
+	if !bytes.Contains(line, []byte(`"Action":"pass"`)) && !bytes.Contains(line, []byte(`"Action":"skip"`)) {
+		return false
+	}
+	var event struct {
+		Action  string
+		Package string
+		Test    string
+	}
+	return json.Unmarshal(line, &event) == nil && event.Package != "" && event.Test == "" && (event.Action == "pass" || event.Action == "skip")
+}
+
+func (r *testRunner) runBinary(writeLine func([]byte) error, pkg shardedPackage, binary, filter string) error {
 	parallel := shardParallelism
 	if pkg.path == "./cli" && filter == "-run=^TestServer$" {
 		// These isolated server cases spend most of their time waiting for I/O.
@@ -313,15 +344,15 @@ func (r *testRunner) runBinary(pkg shardedPackage, binary, filter string) error 
 	cmd := exec.Command(r.converter, args...)
 	cmd.Dir = pkg.path
 	cmd.Env = append(cmd.Environ(), "PATH="+filepath.Join(runtime.GOROOT(), "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return r.emit(cmd)
+	return emit(cmd, writeLine)
 }
 
-func (r *testRunner) run(args ...string) error {
+func (r *testRunner) run(writeLine func([]byte) error, args ...string) error {
 	//nolint:gosec // The program and subcommand are fixed, with no shell involved.
-	return r.emit(exec.Command("go", slices.Concat(r.args, args)...))
+	return emit(exec.Command("go", slices.Concat(r.args, args)...), writeLine)
 }
 
-func (r *testRunner) emit(cmd *exec.Cmd) error {
+func emit(cmd *exec.Cmd, writeLine func([]byte) error) error {
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -330,7 +361,7 @@ func (r *testRunner) emit(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return xerrors.Errorf("start go test: %w", err)
 	}
-	if err := r.copyOutput(stdout); err != nil {
+	if err := copyOutput(stdout, writeLine); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return xerrors.Errorf("stream go test output: %w", err)
@@ -341,16 +372,20 @@ func (r *testRunner) emit(cmd *exec.Cmd) error {
 	return nil
 }
 
-func (r *testRunner) copyOutput(stdout io.Reader) error {
+func (r *testRunner) writeLine(line []byte) error {
+	// Keep each JSON event together for gotestsum.
+	r.outputMu.Lock()
+	defer r.outputMu.Unlock()
+	_, err := r.output.Write(line)
+	return err
+}
+
+func copyOutput(stdout io.Reader, writeLine func([]byte) error) error {
 	reader := bufio.NewReader(stdout)
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) != 0 {
-			// Keep each JSON event together for gotestsum.
-			r.outputMu.Lock()
-			_, err := r.output.Write(line)
-			r.outputMu.Unlock()
-			if err != nil {
+			if err := writeLine(line); err != nil {
 				return err
 			}
 		}
