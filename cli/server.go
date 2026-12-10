@@ -1401,7 +1401,9 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			jobReaper.Start()
 			defer jobReaper.Close()
 
-			waitForProvisionerJobs := false
+			// A stop signal lets work in flight (provisioner jobs, AI
+			// Gateway requests) complete. Every other exit cancels it.
+			waitForInFlightWork := false
 			// Currently there is no way to ask the server to shut
 			// itself down, so any exit signal will result in a non-zero
 			// exit of the server.
@@ -1409,7 +1411,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			select {
 			case <-stopCtx.Done():
 				exitErr = stopCtx.Err()
-				waitForProvisionerJobs = true
+				waitForInFlightWork = true
 				_, _ = io.WriteString(inv.Stdout, cliui.Bold("Stop caught, waiting for provisioner jobs to complete and gracefully exiting. Use ctrl+\\ to force quit\n"))
 			case <-interruptCtx.Done():
 				exitErr = interruptCtx.Err()
@@ -1446,6 +1448,18 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			} else {
 				cliui.Info(inv.Stdout, "Gracefully shut down API server\n")
 			}
+			// AI Gateway requests are long but end by themselves, and
+			// canceling one truncates its response. Wait for them here,
+			// while everything they depend on is still running.
+			if waitForInFlightWork && coderAPI.AIGatewayHandler() != nil {
+				cliui.Info(inv.Stdout, "Waiting for AI Gateway requests to complete..."+"\n")
+				err = shutdownWithTimeout(coderAPI.DrainAIGatewayRequests, aiGatewayDrainTimeout)
+				if err != nil {
+					cliui.Warnf(inv.Stderr, "AI Gateway requests did not complete within %s, canceling them: %s\n", aiGatewayDrainTimeout, err)
+				} else {
+					cliui.Info(inv.Stdout, "Done waiting for AI Gateway requests\n")
+				}
+			}
 			// Cancel any remaining in-flight requests.
 			shutdownConns()
 
@@ -1475,14 +1489,14 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 
 					r.Verbosef(inv, "Shutting down provisioner daemon %d...", id)
 					timeout := 5 * time.Second
-					if waitForProvisionerJobs {
+					if waitForInFlightWork {
 						// It can last for a long time...
 						timeout = 30 * time.Minute
 					}
 
 					err := shutdownWithTimeout(func(ctx context.Context) error {
 						// We only want to cancel active jobs if we aren't exiting gracefully.
-						return provisionerDaemon.Shutdown(ctx, !waitForProvisionerJobs)
+						return provisionerDaemon.Shutdown(ctx, !waitForInFlightWork)
 					}, timeout)
 					if err != nil {
 						cliui.Errorf(inv.Stderr, "Failed to shut down provisioner daemon %d: %s\n", id, err)
@@ -1673,6 +1687,12 @@ func IsLocalURL(ctx context.Context, u *url.URL) (bool, error) {
 	}
 	return false, nil
 }
+
+// aiGatewayDrainTimeout bounds the wait for AI Gateway requests on a stop
+// signal. It matches the standalone gateway, and the default
+// coder.terminationGracePeriodSeconds in helm/coder/values.yaml must leave
+// room for it.
+const aiGatewayDrainTimeout = 5 * time.Minute
 
 func shutdownWithTimeout(shutdown func(context.Context) error, timeout time.Duration) error {
 	// nolint:gocritic // The magic number is parameterized.

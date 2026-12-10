@@ -292,6 +292,12 @@ coder:
     #   exec:
     #     command: ["/bin/sh","-c","echo preStart"]
 
+  # coder.terminationGracePeriodSeconds -- Time in seconds that Kubernetes
+  # waits for the Coder pod to stop before it forcibly terminates the pod.
+  # Coder waits up to 300 seconds for AI Gateway requests in progress to
+  # complete, and needs the remaining time to shut down.
+  terminationGracePeriodSeconds: 360
+
   # coder.resources -- The resources to request for Coder. The below values are
   # defaults and can be overridden.
   resources:
