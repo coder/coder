@@ -45,7 +45,7 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			aria-labelledby={headingId}
 			aria-busy={isLoading}
 			className={cn(
-				"flex w-75 flex-col divide-y divide-solid divide-border overflow-y-auto rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
+				"flex w-75 flex-col divide-y divide-solid divide-border-secondary overflow-y-auto rounded-lg border border-solid border-border-secondary bg-surface-tertiary text-sm shadow-md",
 				className,
 			)}
 			style={{

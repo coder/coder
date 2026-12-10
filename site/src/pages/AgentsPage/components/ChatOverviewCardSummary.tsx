@@ -43,7 +43,7 @@ export const ChatOverviewCardSummary: React.FC<
 		return null;
 	}
 	return (
-		<div className="flex divide-x divide-solid divide-border bg-surface-primary">
+		<div className="flex divide-x divide-solid divide-border-secondary">
 			{cost && (
 				<button
 					type="button"
