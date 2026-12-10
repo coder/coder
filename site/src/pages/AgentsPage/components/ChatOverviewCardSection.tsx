@@ -169,6 +169,8 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 				ref={sectionRef}
 				aria-labelledby={headingId}
 				className={cn(
+					// Its own background keeps the section opaque while it is
+					// dragged over its siblings.
 					"group/section flex flex-col bg-surface-tertiary px-1.5 py-2",
 					isDragging && "opacity-50",
 				)}
