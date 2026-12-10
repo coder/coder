@@ -522,8 +522,9 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			if err != nil {
 				return xerrors.Errorf("parse ssh config options %q: %w", vals.SSHConfig.SSHConfigOptions.String(), err)
 			}
-			if _, ignored := codersdk.FilterSSHConfigOptions(configSSHOptions); len(ignored) > 0 {
-				logger.Warn(ctx, "clients ignore these ssh config options", slog.F("options", ignored))
+			configSSHOptions, droppedSSHOptions := codersdk.FilterSSHConfigOptions(configSSHOptions)
+			if len(droppedSSHOptions) > 0 {
+				logger.Warn(ctx, "ignoring ssh config options that clients do not accept", slog.F("options", droppedSSHOptions))
 			}
 			sshConfigResponse := codersdk.SSHConfigResponse{
 				HostnamePrefix:   vals.SSHConfig.DeploymentName.String(),
@@ -3092,6 +3093,14 @@ func ReadExternalAuthProvidersFromEnv(environ []string) ([]codersdk.ExternalAuth
 	return append(providers, gitProviders...), nil
 }
 
+// nonNumberedExternalAuthOptions are deployment-level settings that share a
+// provider prefix but are not numbered <n>_<field> provider variables. They
+// are matched by their full name (after the prefix is stripped), so an
+// unknown token such as "O_ID" is still reported as a parse error.
+var nonNumberedExternalAuthOptions = map[string]struct{}{
+	"GITHUB_DEFAULT_PROVIDER_ENABLE": {},
+}
+
 // parseExternalAuthProvidersFromEnv consumes environment variables to parse
 // external auth providers. A prefix is provided to support the legacy
 // parsing of `GITAUTH` environment variables.
@@ -3119,6 +3128,14 @@ func parseExternalAuthProvidersFromEnv(prefix string, environ []string) ([]coder
 
 		providerNum, err := strconv.Atoi(tokens[0])
 		if err != nil {
+			// A handful of deployment-wide settings share the prefix but are
+			// not <n>_<field> provider variables. Only skip the exact names we
+			// know about; every other non-numeric token is a typo (e.g. "O_ID"
+			// with a letter O instead of "0_ID") and must keep failing fast,
+			// otherwise a config mistake silently starts with zero providers.
+			if _, known := nonNumberedExternalAuthOptions[v.Name]; known {
+				continue
+			}
 			return nil, xerrors.Errorf("parse number: %s", v.Name)
 		}
 
