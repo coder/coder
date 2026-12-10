@@ -111,6 +111,18 @@ const (
 	// The GET and PUT advisor config @Description text in coderd/exp_chats.go
 	// states this value.
 	defaultAdvisorMaxOutputTokens = 16384
+
+	// Bounded Prometheus route/method labels attached to non-HTTP chatd
+	// contexts so database queries are attributed in coderd_db_query_counts_total.
+	dbMetricMethodInternal = "INTERNAL"
+	// dbMetricRouteWorker is the default label for chatd background contexts
+	// without a more specific route (including config cache fills and
+	// non-generation runner tasks).
+	dbMetricRouteWorker      = "chatd/worker"
+	dbMetricRouteGeneration  = "chatd/generation"
+	dbMetricRouteStream      = "chatd/stream"
+	dbMetricRouteMaintenance = "chatd/maintenance"
+	dbMetricRouteBackground  = "chatd/background"
 )
 
 var (
@@ -1311,7 +1323,7 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 	if err := validateInternalMCPServers(cfg.InternalMCPServers); err != nil {
 		return nil, xerrors.Errorf("chatd: %w", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(httpmw.WithHTTPRoute(context.Background(), dbMetricRouteWorker, dbMetricMethodInternal))
 
 	pendingChatAcquireInterval := cfg.PendingChatAcquireInterval
 	if pendingChatAcquireInterval == 0 {
@@ -1436,7 +1448,12 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		Logger: cfg.Logger,
 	})
 	p.streamPartsDialer = streamPartsDialerForServer(workerID, localStreamPartsDialer, cfg.StreamPartsDialer)
-	p.streamSyncPoller = newStreamSyncPoller(ctx, cfg.Database, clk, cfg.Logger.Named("chatstream"))
+	p.streamSyncPoller = newStreamSyncPoller(
+		httpmw.WithHTTPRoute(ctx, dbMetricRouteStream, dbMetricMethodInternal),
+		cfg.Database,
+		clk,
+		cfg.Logger.Named("chatstream"),
+	)
 	p.streamSyncPoller.Start()
 	agentCapacityLimiter := newAgentCapacityLimiter(
 		cfg.AgentCapacityUnlock,
@@ -2533,15 +2550,19 @@ func (p *Server) Close() error {
 
 // inflightContext returns a context for an in-flight goroutine launched
 // via goInflight. It is detached from reqCtx's cancellation so the work
-// can outlive the originating request, while preserving its values for
-// auth, routing, and tracing. The context is bound to the server
+// can outlive the originating request, while preserving auth and request
+// values. Its trace span is cleared and its HTTP route labels are
+// replaced with the chatd background labels so work is not attributed to
+// the originating HTTP request. The context is bound to the server
 // lifetime via p.ctx so Close cancels it promptly. The returned stop
 // must be called once the work completes to release the shutdown hook.
 // The caller is responsible for providing their own timeout.
 func (p *Server) inflightContext(reqCtx context.Context) (context.Context, func()) {
 	// Inflight work outlives the caller, so its spans must not be
-	// children of the caller's span.
+	// children of the caller's span, and its DB queries are attributed to
+	// chatd background work rather than the originating HTTP request.
 	detached := trace.ContextWithSpanContext(context.WithoutCancel(reqCtx), trace.SpanContext{})
+	detached = httpmw.WithHTTPRoute(detached, dbMetricRouteBackground, dbMetricMethodInternal)
 	detached = chatloop.ContextWithScope(detached, chatloop.ScopeBackground)
 	ctx, cancel := context.WithCancel(detached)
 	stop := context.AfterFunc(p.ctx, cancel)

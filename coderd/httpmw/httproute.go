@@ -31,15 +31,21 @@ func ExtractHTTPMethod(ctx context.Context) string {
 	return ri.Method
 }
 
+// WithHTTPRoute stores a route pattern and method in context.
+// Callers must pass bounded, low-cardinality values since downstream
+// consumers (such as Prometheus metrics) use them as metric labels.
+func WithHTTPRoute(ctx context.Context, route, method string) context.Context {
+	return context.WithValue(ctx, httpRouteInfoKey{}, httpRouteInfo{
+		Route:  route,
+		Method: method,
+	})
+}
+
 // HTTPRoute is middleware that stores the HTTP route pattern and method in
 // context for use by downstream handlers and services (e.g. prometheus).
 func HTTPRoute(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		route := getRoutePattern(r)
-		ctx := context.WithValue(r.Context(), httpRouteInfoKey{}, httpRouteInfo{
-			Route:  route,
-			Method: r.Method,
-		})
+		ctx := WithHTTPRoute(r.Context(), getRoutePattern(r), r.Method)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

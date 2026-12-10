@@ -9,6 +9,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/httpmw"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 )
 
@@ -190,7 +191,11 @@ func (r *runner) spawnForState(state runnerStateUpdate) {
 func (r *runner) spawnTask(kind taskKind, state runnerStateUpdate) {
 	key := localWorkKey{historyVersion: state.HistoryVersion, status: state.Status}
 	id := taskInstanceID(uuid.New())
-	taskCtx, cancel := context.WithCancel(r.ctx)
+	taskBaseCtx := r.ctx
+	if kind == taskKindGeneration {
+		taskBaseCtx = httpmw.WithHTTPRoute(taskBaseCtx, dbMetricRouteGeneration, dbMetricMethodInternal)
+	}
+	taskCtx, cancel := context.WithCancel(taskBaseCtx)
 	done := make(chan struct{})
 	r.tasks[id] = &taskRecord{cancel: cancel, done: done}
 	r.activeTaskID = id
