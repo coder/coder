@@ -309,7 +309,8 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 		setFields    map[string]any
 		deleteFields []string
 		want         extractors.ResponseResult
-		wantErr      string
+		// wantErrs are the expected extraction errors.
+		wantErrs []string
 		// wantErrorStatus and wantErrorMessage describe the decoded error
 		// response. Empty wantErrorMessage means none.
 		wantErrorStatus  int
@@ -392,7 +393,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			status:       http.StatusOK,
 			contentType:  "application/json",
 			deleteFields: []string{"choices.0.message.tool_calls.0.id"},
-			wantErr:      "missing tool call id",
+			wantErrs:     []string{"missing tool call id"},
 			want: func() extractors.ResponseResult {
 				want := extracted
 				want.Tools = []recorder.ToolUsageRecord{extracted.Tools[0], extracted.Tools[1]}
@@ -409,21 +410,21 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 				Prompt: extracted.Prompt,
 				Tokens: extracted.Tokens,
 			},
-			wantErr: "unexpected choices type",
+			wantErrs: []string{"unexpected choices type"},
 		},
 		{
 			name:        "NonObjectResponse",
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        []byte("[]"),
-			wantErr:     "expected response object",
+			wantErrs:    []string{"expected response object"},
 		},
 		{
 			name:        "InvalidJSON",
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        []byte("{"),
-			wantErr:     "decode chat completions response",
+			wantErrs:    []string{"decode chat completions response"},
 		},
 		{
 			name:   "MissingContentType",
@@ -451,7 +452,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			contentType: "text/event-stream",
 			body:        []byte(stream + functionCallChunk + serverErrorEvent),
 			want:        extracted,
-			wantErr:     "unexpected events after [DONE]",
+			wantErrs:    []string{"unexpected events after [DONE]"},
 		},
 		{
 			name:        "StreamWithoutDone",
@@ -460,7 +461,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			contentType: "text/event-stream",
 			body:        []byte(strings.TrimSuffix(stream, done) + "data: upstream unavailable\n\n"),
 			want:        extracted,
-			wantErr:     "chat completions stream ended without [DONE]",
+			wantErrs:    []string{"chunk is not a JSON object", "chat completions stream ended without [DONE]"},
 		},
 		{
 			// A stream without usage still records its prompt and tool calls,
@@ -495,7 +496,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 		{
 			// A call without an ID is recorded as received.
 			name:        "ToolCallWithoutID",
-			wantErr:     "missing tool call id",
+			wantErrs:    []string{"missing tool call id"},
 			streaming:   true,
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
@@ -521,7 +522,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 				Tools:  extracted.Tools[:1],
 			},
 			wantErrorMessage: "The server had an error",
-			wantErr:          "unexpected events after error",
+			wantErrs:         []string{"unexpected events after error"},
 		},
 		{
 			name:             "StreamErrorWithStringValue",
@@ -550,7 +551,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 				Prompt: extracted.Prompt,
 				Tools:  extracted.Tools[:1],
 			},
-			wantErr: "chunk is not a JSON object",
+			wantErrs: []string{"chunk is not a JSON object"},
 		},
 		{
 			name:        "NullChunk",
@@ -572,7 +573,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 				Prompt: extracted.Prompt,
 				Tools:  []recorder.ToolUsageRecord{{MsgID: "chatcmpl_1", ToolCallID: "call_1", Args: json.RawMessage(`{"path":"/a"}`)}},
 			},
-			wantErr: "missing tool call name",
+			wantErrs: []string{"missing tool call name"},
 		},
 		{
 			name:             "ExplicitPlainTextError",
@@ -587,7 +588,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			contentType: "text/event-stream",
 			body:        []byte(roleChunk + "event: future\n" + functionCallChunk + usageChunk + done),
 			want:        extractors.ResponseResult{Prompt: extracted.Prompt, Tokens: extracted.Tokens},
-			wantErr:     "unexpected chat completions event type",
+			wantErrs:    []string{"unexpected chat completions event type"},
 		},
 		{
 			name:       "NoResponse",
@@ -645,10 +646,11 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 				body = nil
 			}
 			got, err := e.ExtractResponse(t.Context(), tc.status, header, body)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr)
-			} else {
+			if len(tc.wantErrs) == 0 {
 				require.NoError(t, err)
+			}
+			for _, want := range tc.wantErrs {
+				require.ErrorContains(t, err, want)
 			}
 			if tc.wantErrorMessage != "" {
 				var responseErr *intercept.ResponseError

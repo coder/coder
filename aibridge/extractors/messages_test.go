@@ -653,7 +653,7 @@ func TestMessagesExtractResponse(t *testing.T) {
 			for _, want := range tc.wantErrs {
 				require.ErrorContains(t, err, want)
 			}
-			if tc.notWantErr != "" {
+			if tc.notWantErr != "" && err != nil {
 				require.NotContains(t, err.Error(), tc.notWantErr)
 			}
 			if tc.wantErrorMessage != "" {

@@ -228,11 +228,11 @@ type messagesStream struct {
 	blocksByIndex map[int64]*messagesStreamBlock
 }
 
-// extractStreaming extracts facts from a Messages SSE stream. It reads only the
-// event fields needed for recording. It stops at message_stop or, like the
-// Anthropic SDK, at the first error event. Unlike the SDK, unknown and
-// malformed events are skipped and reported, and events after the end are
-// skipped but counted for error reporting.
+// extractStreaming extracts facts from a Messages SSE stream. It only reads the
+// data needed for recording. It stops at message_stop or at the first error event.
+// Unlike the Anthropic SDK, which reads on after message_stop and fails on a later
+// error event, events after the end are dropped and reported as error.
+// Unknown and malformed events are skipped and reported.
 func (e *messagesExtractor) extractStreaming(body []byte) (ResponseResult, error) {
 	parser := sse.NewParser()
 	var extractErr error
@@ -299,7 +299,7 @@ func (e *messagesExtractor) extractStreaming(body []byte) (ResponseResult, error
 
 	result := stream.result(e.prompt)
 	// An upstream error can terminate the stream before either boundary.
-	if result.ResponseError != nil && starts <= 1 && stops <= 1 {
+	if result.ResponseError != nil && starts <= 1 {
 		return result, extractErr
 	}
 	if starts != 1 || stops != 1 {

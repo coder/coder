@@ -315,7 +315,7 @@ type chatCompletionsStream struct {
 	model       string
 	serviceTier string
 	// usage holds the last valid value of each reported token count.
-	// cached tokens are removed form Input when constructing the result.
+	// Cached tokens are removed from Input when constructing the result.
 	usage         *recorder.TokenUsageRecord
 	responseError error
 	tools         []*chatCompletionsStreamTool // tools preserves order.
@@ -325,7 +325,7 @@ type chatCompletionsStream struct {
 // extractStreaming extracts facts from a Chat Completions SSE stream. Like the
 // OpenAI SDK processing stops at [DONE] or the first upstream error. Unlike the SDK,
 // unknown or malformed events before the terminal event are skipped and reported
-// as extraction error.
+// as extraction errors.
 func (e *chatCompletionsExtractor) extractStreaming(body []byte) (ResponseResult, error) {
 	parser := sse.NewParser()
 	var extractErr error
