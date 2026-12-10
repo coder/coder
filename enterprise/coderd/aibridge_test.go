@@ -2195,10 +2195,17 @@ func seedBoundaryLogs(t *testing.T, db database.Store, fw, ownerID uuid.UUID, at
 func TestAIBridgeGetSessionThreads(t *testing.T) {
 	t.Parallel()
 
+	// Each case queries its own session and interception IDs. The network
+	// cases seed boundary logs through the raw store, as the agent does.
+	rawDB, ps := dbtestutil.NewDB(t)
+	opts := aibridgeOpts(t)
+	opts.Database = rawDB
+	opts.Pubsub = ps
+	client, db, firstUser := coderdenttest.NewWithDatabase(t, opts)
+
 	t.Run("NotFound", func(t *testing.T) {
 		t.Parallel()
-		ownerClient, firstUser := coderdenttest.New(t, aibridgeOpts(t))
-		memberClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
+		memberClient, _ := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
 
 		ctx := testutil.Context(t, testutil.WaitLong)
 		_, err := memberClient.AIBridgeGetSessionThreads(ctx, "nonexistent-session-id", uuid.Nil, uuid.Nil, 0)
@@ -2209,7 +2216,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("LookupByClientSessionID", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2232,7 +2238,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("LookupByInterceptionUUID", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2257,7 +2262,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("Organizations", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		orgA := dbgen.Organization(t, db, database.Organization{
@@ -2339,7 +2343,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("ThreadsWithAgentFirewallCorrelation", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2386,13 +2389,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("NetworkSummary", func(t *testing.T) {
 		t.Parallel()
-		// Use the raw store so boundary logs can be seeded directly. No RBAC
-		// role grants boundary_log:create; they are written by the agent path.
-		db, ps := dbtestutil.NewDB(t)
-		opts := aibridgeOpts(t)
-		opts.Database = db
-		opts.Pubsub = ps
-		client, _, firstUser := coderdenttest.NewWithDatabase(t, opts)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2401,7 +2397,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		// One interception marked at firewall seq 0, so its window is (0, +inf)
 		// and the LLM-provider call logged at seq 0 is excluded.
 		endedAt := now.Add(time.Minute)
-		dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
+		dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
 			InitiatorID:                 firstUser.UserID,
 			Provider:                    "anthropic",
 			Model:                       "claude-sonnet-4-20250514",
@@ -2411,7 +2407,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			AgentFirewallSequenceNumber: sql.NullInt32{Int32: 0, Valid: true},
 		}, &endedAt)
 
-		seedBoundaryLogs(t, db, fw, firstUser.UserID, now, []boundaryLogSeed{
+		seedBoundaryLogs(t, rawDB, fw, firstUser.UserID, now, []boundaryLogSeed{
 			{0, "http", "https://api.github.com/llm", true},         // LLM call, excluded
 			{1, "http", "https://api.github.com/repos/coder", true}, // github egress
 			{2, "http", "https://api.github.com/repos/other", true}, // github egress
@@ -2476,11 +2472,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		// consecutive, non-overlapping windows: (0, 5) for the first and
 		// (5, +inf) for the second. Each interception's own LLM call (logged at
 		// its own sequence) is excluded by the exclusive lower bound.
-		db, ps := dbtestutil.NewDB(t)
-		opts := aibridgeOpts(t)
-		opts.Database = db
-		opts.Pubsub = ps
-		client, _, firstUser := coderdenttest.NewWithDatabase(t, opts)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2488,7 +2479,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 		for _, seq := range []int32{0, 5} {
 			endedAt := now.Add(time.Minute)
-			dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
+			dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
 				InitiatorID:                 firstUser.UserID,
 				Provider:                    "anthropic",
 				Model:                       "claude-sonnet-4-20250514",
@@ -2499,7 +2490,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			}, &endedAt)
 		}
 
-		seedBoundaryLogs(t, db, fw, firstUser.UserID, now, []boundaryLogSeed{
+		seedBoundaryLogs(t, rawDB, fw, firstUser.UserID, now, []boundaryLogSeed{
 			{0, "http", "https://api.github.com/llm", true},    // interception 1 LLM call, excluded
 			{1, "http", "https://api.github.com/a", true},      // window (0,5)
 			{2, "http", "https://api.github.com/b", true},      // window (0,5)
@@ -2544,11 +2535,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		// Two AI sessions share one firewall session. next_seq considers every
 		// interception in the firewall session, so session A's window is bounded
 		// by session B's interception and B's calls never bleed into A's counts.
-		db, ps := dbtestutil.NewDB(t)
-		opts := aibridgeOpts(t)
-		opts.Database = db
-		opts.Pubsub = ps
-		client, _, firstUser := coderdenttest.NewWithDatabase(t, opts)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2560,7 +2546,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			seq     int32
 		}{{"sess-a", 0}, {"sess-b", 10}} {
 			endedAt := now.Add(time.Minute)
-			dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
+			dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
 				InitiatorID:                 firstUser.UserID,
 				Provider:                    "anthropic",
 				Model:                       "claude-sonnet-4-20250514",
@@ -2571,7 +2557,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			}, &endedAt)
 		}
 
-		seedBoundaryLogs(t, db, fw, firstUser.UserID, now, []boundaryLogSeed{
+		seedBoundaryLogs(t, rawDB, fw, firstUser.UserID, now, []boundaryLogSeed{
 			{0, "http", "https://api.github.com/llm-a", true},    // A's LLM call, excluded
 			{1, "http", "https://api.github.com/a1", true},       // A's window (0,10)
 			{2, "http", "https://registry.npmjs.org/a2", false},  // A's window (0,10), blocked
@@ -2612,18 +2598,13 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		// The per-call list is capped server-side while the summary total
 		// reflects the whole session. When a session exceeds the cap the list is
 		// truncated but the summary total stays authoritative.
-		db, ps := dbtestutil.NewDB(t)
-		opts := aibridgeOpts(t)
-		opts.Database = db
-		opts.Pubsub = ps
-		client, _, firstUser := coderdenttest.NewWithDatabase(t, opts)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
 		fw := uuid.New()
 
 		endedAt := now.Add(time.Minute)
-		dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
+		dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
 			InitiatorID:                 firstUser.UserID,
 			Provider:                    "anthropic",
 			Model:                       "claude-sonnet-4-20250514",
@@ -2641,7 +2622,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		for seq := int32(1); seq <= total; seq++ {
 			seeds = append(seeds, boundaryLogSeed{seq, "http", "https://api.github.com/x", true})
 		}
-		seedBoundaryLogs(t, db, fw, firstUser.UserID, now, seeds)
+		seedBoundaryLogs(t, rawDB, fw, firstUser.UserID, now, seeds)
 
 		res, err := client.AIBridgeGetSessionThreads(ctx, "trunc-net", uuid.Nil, uuid.Nil, 0)
 		require.NoError(t, err)
@@ -2657,7 +2638,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("NetworkSummaryDisabled", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2681,7 +2661,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("ThreadsWithAgenticActions", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2863,7 +2842,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("MultiThreadPagination", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -2976,7 +2954,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 	// threads, not just the ones visible in the current page.
 	t.Run("SessionTokenAggregationAcrossPages", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -3087,7 +3064,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("TokenUsageBeyondFiftyThreads", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		// The session-wide token fetch previously fell back to a default of
@@ -3128,7 +3104,6 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("InvalidCursor", func(t *testing.T) {
 		t.Parallel()
-		client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		now := dbtime.Now()
@@ -3173,10 +3148,9 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 	t.Run("Authorization", func(t *testing.T) {
 		t.Parallel()
-		ownerClient, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		memberClient, member := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID)
+		memberClient, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
 
 		now := dbtime.Now()
 		endedAt := now.Add(time.Minute)
@@ -3191,7 +3165,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		}, &endedAt)
 
 		// Owner can see their own session.
-		res, err := ownerClient.AIBridgeGetSessionThreads(ctx, "owner-session", uuid.Nil, uuid.Nil, 0)
+		res, err := client.AIBridgeGetSessionThreads(ctx, "owner-session", uuid.Nil, uuid.Nil, 0)
 		require.NoError(t, err)
 		require.Equal(t, "owner-session", res.ID)
 
