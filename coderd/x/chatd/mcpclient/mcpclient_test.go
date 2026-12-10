@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -21,6 +22,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
+	"github.com/coder/coder/v2/testutil"
 )
 
 type testTool struct {
@@ -1829,4 +1831,115 @@ func TestToolCallCarriesToolCallID(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, resp.IsError)
 	require.Equal(t, "<none>", resp.Content, "an empty tool call ID must not set the _meta key")
+}
+
+func TestConnectAll_OnSessionClosedSignalsOnceOnExpiryAndDisconnect(t *testing.T) {
+	t.Parallel()
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+	t.Run("SessionMissing404", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		var serverSession atomic.Pointer[mcp.ServerSession]
+		srv := mcp.NewServer(&mcp.Implementation{Name: "expiry", Version: "1.0.0"}, nil)
+		srv.AddTool(&mcp.Tool{
+			Name:        "ping",
+			Description: "Ping tool",
+			InputSchema: map[string]any{"type": "object"},
+		}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			serverSession.Store(req.Session)
+			return textToolResult("pong"), nil
+		})
+		var (
+			mu      sync.Mutex
+			handler http.Handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+		)
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			h := handler
+			mu.Unlock()
+			h.ServeHTTP(w, r)
+		}))
+		t.Cleanup(func() {
+			if ss := serverSession.Load(); ss != nil {
+				_ = ss.Close()
+			}
+			ts.Close()
+		})
+
+		var closedCount atomic.Int32
+		tools, summaries, cleanup := mcpclient.ConnectAll(
+			mcpclient.OnSessionClosed(ctx, func() { closedCount.Add(1) }),
+			logger,
+			[]mcpclient.Server{makeConfig("srv", ts.URL)},
+			nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
+		)
+		t.Cleanup(cleanup)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+		require.Equal(t, int32(0), closedCount.Load())
+
+		// Exercise once to capture the server session for clean teardown, then
+		// replace the handler so the existing session ID returns HTTP 404.
+		resp, err := tools[0].Run(ctx, fantasy.ToolCall{Name: tools[0].Info().Name, Input: "{}"})
+		require.NoError(t, err)
+		require.False(t, resp.IsError)
+
+		mu.Lock()
+		handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+		mu.Unlock()
+
+		resp, err = tools[0].Run(ctx, fantasy.ToolCall{Name: tools[0].Info().Name, Input: "{}"})
+		require.NoError(t, err)
+		require.True(t, resp.IsError)
+		require.Equal(t, int32(1), closedCount.Load(), "ErrSessionMissing must synchronously invoke OnSessionClosed once")
+
+		// Subsequent call and cleanup must not double-fire the callback.
+		_, _ = tools[0].Run(ctx, fantasy.ToolCall{Name: tools[0].Info().Name, Input: "{}"})
+		cleanup()
+		require.Equal(t, int32(1), closedCount.Load())
+	})
+
+	t.Run("ProactiveServerDisconnect", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		var serverSession atomic.Pointer[mcp.ServerSession]
+		srv := mcp.NewServer(&mcp.Implementation{Name: "proactive-drop", Version: "1.0.0"}, nil)
+		srv.AddTool(&mcp.Tool{
+			Name:        "ping",
+			Description: "Ping tool",
+			InputSchema: map[string]any{"type": "object"},
+		}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			serverSession.Store(req.Session)
+			return textToolResult("pong"), nil
+		})
+		ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+		t.Cleanup(ts.Close)
+
+		closedCh := make(chan struct{}, 1)
+		tools, summaries, cleanup := mcpclient.ConnectAll(
+			mcpclient.OnSessionClosed(ctx, func() {
+				select {
+				case closedCh <- struct{}{}:
+				default:
+				}
+			}),
+			logger,
+			[]mcpclient.Server{makeConfig("srv", ts.URL)},
+			nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
+		)
+		t.Cleanup(cleanup)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+
+		resp, err := tools[0].Run(ctx, fantasy.ToolCall{Name: tools[0].Info().Name, Input: "{}"})
+		require.NoError(t, err)
+		require.False(t, resp.IsError, "unexpected tool error: %s", resp.Content)
+		require.NotNil(t, serverSession.Load())
+
+		require.NoError(t, serverSession.Load().Close())
+		select {
+		case <-closedCh:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for proactive OnSessionClosed after server closed session")
+		}
+	})
 }

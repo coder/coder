@@ -323,6 +323,25 @@ type connectOptions struct {
 	inProcessServers map[uuid.UUID]*mcp.Server
 }
 
+// OnSessionClosed invokes fn at most once when any session established by
+// ConnectAll, ConnectInline, or ConnectInProcess ends or fails a tool call
+// because the session is closed or missing. Pass the returned context to
+// ConnectAll or ConnectInline so a session cache can reconnect on the next
+// step instead of retrying mid-call.
+func OnSessionClosed(ctx context.Context, fn func()) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionClosedCallbackKey{}, fn)
+}
+
+type sessionClosedCallbackKey struct{}
+
+func sessionClosedCallbackFromContext(ctx context.Context) func() {
+	fn, _ := ctx.Value(sessionClosedCallbackKey{}).(func())
+	return fn
+}
+
 func connectWithOptions(
 	ctx context.Context,
 	logger slog.Logger,
@@ -333,6 +352,13 @@ func connectWithOptions(
 	coderHeaders map[string]string,
 	opts connectOptions,
 ) ([]fantasy.AgentTool, []ConnectSummary, func()) {
+	var notifyClosed func()
+	if onClosed := sessionClosedCallbackFromContext(ctx); onClosed != nil {
+		// Fire at most once per batch so a cache holding these sessions
+		// knows to reconnect on the next step.
+		var once sync.Once
+		notifyClosed = func() { once.Do(onClosed) }
+	}
 	// Index tokens by server config ID so auth header
 	// construction is O(1) per server.
 	tokensByConfigID := make(
@@ -373,7 +399,7 @@ func connectWithOptions(
 			start := time.Now()
 			serverTools, session, connectErr := connectOne(
 				ctx, logger, srv, tokensByConfigID, userID, oidcSrc, coderHeaders,
-				opts, redactor,
+				opts, redactor, notifyClosed,
 			)
 			duration := time.Since(start)
 			summary := ConnectSummary{
@@ -418,6 +444,14 @@ func connectWithOptions(
 			if connectErr == nil {
 				if session != nil {
 					sessions = append(sessions, session)
+					if notifyClosed != nil {
+						go func(s *mcp.ClientSession) {
+							if err := s.Wait(); err != nil {
+								logger.Debug(context.WithoutCancel(ctx), "mcp session ended", slog.Error(err))
+							}
+							notifyClosed()
+						}(session)
+					}
 				}
 				tools = append(tools, serverTools...)
 			}
@@ -505,6 +539,7 @@ func connectOne(
 	coderHeaders map[string]string,
 	opts connectOptions,
 	redactor secretRedactor,
+	onSessionClosed func(),
 ) ([]fantasy.AgentTool, *mcp.ClientSession, error) {
 	limits, capped := opts.kind.toolLimits()
 	var (
@@ -577,7 +612,7 @@ func connectOne(
 		}
 
 		tools = append(
-			tools, newMCPTool(srv.ID, srv.Slug, mcpTool, session, srv.ModelIntent, redactor, limits.resultBytes, limits.resultTextOnly),
+			tools, newMCPTool(srv.ID, srv.Slug, mcpTool, session, onSessionClosed, srv.ModelIntent, redactor, limits.resultBytes, limits.resultTextOnly),
 		)
 	}
 
@@ -1180,15 +1215,16 @@ func (r secretRedactor) redactResponse(response fantasy.ToolResponse) fantasy.To
 // fantasy.AgentTool. It stores the prefixed name for Info() but
 // strips the prefix when forwarding calls to the remote server.
 type mcpToolWrapper struct {
-	configID     uuid.UUID
-	prefixedName string
-	originalName string
-	description  string
-	parameters   map[string]any
-	required     []string
-	modelIntent  bool
-	session      *mcp.ClientSession
-	redactor     secretRedactor
+	configID        uuid.UUID
+	prefixedName    string
+	originalName    string
+	description     string
+	parameters      map[string]any
+	required        []string
+	modelIntent     bool
+	session         *mcp.ClientSession
+	onSessionClosed func()
+	redactor        secretRedactor
 	// maxResultBytes caps the serialized tool result; 0 means no cap.
 	maxResultBytes int
 	// resultTextOnly excludes media from maxResultBytes.
@@ -1209,6 +1245,7 @@ func newMCPTool(
 	serverSlug string,
 	tool *mcp.Tool,
 	session *mcp.ClientSession,
+	onSessionClosed func(),
 	modelIntent bool,
 	redactor secretRedactor,
 	maxResultBytes int,
@@ -1219,17 +1256,18 @@ func newMCPTool(
 	// deliberately left as is: it is the name sent in tools/call and the
 	// server must recognize it.
 	return &mcpToolWrapper{
-		configID:       configID,
-		prefixedName:   truncateToolName(aidmcp.SanitizeToolName(redactor.redactString(serverSlug)) + toolNameSep + aidmcp.SanitizeToolName(redactor.redactString(tool.Name))),
-		originalName:   tool.Name,
-		description:    redactor.redactString(tool.Description),
-		parameters:     redactor.redactMap(properties),
-		required:       redactor.redactStrings(required),
-		modelIntent:    modelIntent,
-		session:        session,
-		redactor:       redactor,
-		maxResultBytes: maxResultBytes,
-		resultTextOnly: resultTextOnly,
+		configID:        configID,
+		prefixedName:    truncateToolName(aidmcp.SanitizeToolName(redactor.redactString(serverSlug)) + toolNameSep + aidmcp.SanitizeToolName(redactor.redactString(tool.Name))),
+		originalName:    tool.Name,
+		description:     redactor.redactString(tool.Description),
+		parameters:      redactor.redactMap(properties),
+		required:        redactor.redactStrings(required),
+		modelIntent:     modelIntent,
+		session:         session,
+		onSessionClosed: onSessionClosed,
+		redactor:        redactor,
+		maxResultBytes:  maxResultBytes,
+		resultTextOnly:  resultTextOnly,
 	}
 }
 
@@ -1329,6 +1367,9 @@ func (t *mcpToolWrapper) Run(
 	result, err := t.session.CallTool(callCtx, callParams)
 	var resp fantasy.ToolResponse
 	if err != nil {
+		if t.onSessionClosed != nil && (errors.Is(err, mcp.ErrSessionMissing) || errors.Is(err, mcp.ErrConnectionClosed)) {
+			t.onSessionClosed()
+		}
 		resp = fantasy.NewTextErrorResponse(t.redactor.redactString(err.Error()))
 	} else {
 		// Structured content is redacted before ConvertCallResult encodes it
