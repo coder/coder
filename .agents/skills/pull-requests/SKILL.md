@@ -5,7 +5,7 @@ description: "Guide for creating, updating, and following up on pull requests in
 
 # Pull Requests
 
-`coder/coder` squash-merges every PR with the title and body as the default commit message. Write the body so it stays accurate across follow-up commits and reads cleanly in `git log` a year from now.
+`coder/coder` squash-merges every PR using the title and body as the default commit message. Write for two readers: the reviewer checking the diff today and someone reading `git log` a year from now.
 
 ## Title
 
@@ -13,23 +13,23 @@ Follow the title and scope rules in [AGENTS.md](../../../AGENTS.md#workflow) and
 
 ## Body
 
-Default to 1 or 2 short prose paragraphs explaining why the change exists, what behavior changes, and what the diff cannot show. For larger changes with multiple non-obvious decisions, tradeoffs, or limitations, a short flat bullet list after the opening paragraph(s) is fine. Use one sentence or an upstream link for chores and dependency bumps.
+Focus on what the diff and CI cannot show: why the change exists, what behavior changes, and non-obvious constraints, tradeoffs, or rejected alternatives. Surface design choices a reviewer should scrutinize or a future reader might otherwise undo, making clear what came from the operator or prior review versus choices you made yourself. Include evidence beyond CI when it helps the reviewer, such as UI screenshots (`![description](url)`), verification against a dev server or live environment, or benchmarks and measurements.
 
-Mention a decision only when a future reader might undo it or a reviewer needs to scrutinize it: state what was chosen or rejected and why, distinguishing operator or review constraints from unspecified choices you made without adding a mandatory decisions or caveats slot. Do not invent reasons or results.
+Leave diff narration to `git diff`, routine checks to CI, and working artifacts (implementation plans, process logs, raw tool output) out of the history. Do not invent reasons or results, and keep the body accurate if follow-up commits change scope or behavior.
 
-Include constraints, breaking or migration notes, stacked UI screenshots (`![description](url)`), distilled benchmark or measurement signal (key numbers and methodology in prose or a small table when clearer, not raw dumps), and brief notes on verification beyond CI (such as E2E or UAT checks against a dev server or live service) only when relevant. Omit routine CI-covered test, lint, or build commands and reports, implementation plans, decision logs, per-file or per-function change lists, test plans, transient status, Markdown headings, `<details>` blocks, and summary, check-status, or decision tables.
+Let form follow content: match length and structure to the change rather than filling out a fixed template. Use prose for narrative, bullet lists for distinct points, and small Markdown tables when comparing metrics or dimensions side by side; distill benchmarks into key numbers and methodology so a reviewer can question them rather than pasting raw output or burying numbers in prose.
 
-Soft-wrap each paragraph and bullet on one line. Put issue or ticket references (`Closes CODAGT-123`, `Refs #123`, `Part of ...`) on their own line at the bottom after a blank line, with no trailing period. Keep PR context in the body; post a PR comment only for raw dumps that do not belong in `git log` (long reproduction logs, profiler dumps), never as a companion summary or to relocate omitted boilerplate.
+Soft-wrap paragraphs and bullets on one line so GitHub wraps naturally. Put issue or ticket references (`Closes CODAGT-123`, `Refs #123`, `Part of ...`) on their own line at the bottom after a blank line, with no trailing period.
 
 ## Examples
 
-Bug fix:
+Small bug fix:
 
 ```markdown
 Instead of removing the mappings of unhealthy coordinators entirely, mark them as lost. This prevents peers from disappearing from other peers if a coordinator misses a heartbeat.
 ```
 
-Non-trivial fix with external constraint and link:
+Fix with an external constraint:
 
 ```markdown
 Prevents the VPN startup from hanging for 5 minutes due to a startup backoff if `wintun.dll` cannot be loaded.
@@ -41,15 +41,15 @@ So, we call that function so the `wintun` package loads the DLL and configures t
 Closes https://github.com/coder/coder-desktop-windows/issues/24
 ```
 
-Larger change with decisions and manual verification:
+Larger feature with decisions and manual verification:
 
 ```markdown
 Coder decides whether a chat model reasons from its name, so unrecognized Gemini models show no thoughts and custom Azure deployments like `my-prod` fail with a 400. This adds a `capabilities.reasoning` setting (`off`, `on`, or `auto`) to every chat model across all provider types.
 
 - Legacy `openai_config.reasoning_model` stays accepted on input and maps to `capabilities.reasoning` on provider types that honored it so no database migration is required; API responses return only the new field.
-- Setting Reasoning to `off` suppresses effort and thinking parameters while keeping saved values intact (not specified; chosen over clearing stored config so toggling back preserves previous settings).
+- Setting Reasoning to `off` suppresses effort and thinking parameters while keeping saved values intact, chosen over clearing stored config so toggling back preserves previous settings.
 - `on` only overrides models unknown to the name rules; per-model effort levels are left for a follow-up.
-- Verified manually on a local build against a live AI Gateway: an unknown Gemini model returned thoughts only with `on`, a custom-named Azure deployment answered only with `on`, and `off` stopped effort and pinned Google thinking options from being sent.
+- Verified on a local build against a live AI Gateway: an unknown Gemini model returned thoughts only with `on`, a custom-named Azure deployment answered only with `on`, and `off` stopped effort and pinned Google thinking options from being sent.
 
 Part of CODAGT-123
 ```
