@@ -2,7 +2,10 @@ import dayjs from "dayjs";
 import type { Workspace, WorkspaceAgent } from "#/api/typesGenerated";
 import { isRequiredStopSoon, isShutdownSoon } from "#/utils/schedule";
 import { humanDurationShort } from "#/utils/time";
-import { getDisplayWorkspaceStatus } from "#/utils/workspace";
+import {
+	getDisplayWorkspaceStatus,
+	getWorkspaceAgents,
+} from "#/utils/workspace";
 import { getAgentStartupStatus } from "../components/StatusIcon";
 
 const MINUTE_MS = 60_000;
@@ -11,6 +14,21 @@ const MINUTE_MS = 60_000;
 export type OverviewWorkspaceStatus = {
 	kind: "issue" | "stopping_soon" | "in_progress" | "running" | "stopped";
 	label: string;
+};
+
+/**
+ * Whether the workspace is unhealthy only because agents have not connected
+ * yet. Every start passes through this, so it is not a problem to report.
+ */
+export const isAwaitingAgentConnection = (workspace: Workspace): boolean => {
+	const agents = getWorkspaceAgents(workspace);
+	const failing = workspace.health.failing_agents;
+	return (
+		failing.length > 0 &&
+		failing.every(
+			(id) => agents.find((agent) => agent.id === id)?.status === "connecting",
+		)
+	);
 };
 
 /**
@@ -39,9 +57,8 @@ export const getOverviewWorkspaceStatus = (
 	if (startup?.type === "warning") {
 		return { kind: "issue", label: startup.text };
 	}
-	// The API counts an agent that has not connected yet as unhealthy, so a
-	// workspace that is still starting is not an issue.
-	if (!startup && !workspace.health.healthy) {
+	const isAwaitingAgents = isAwaitingAgentConnection(workspace);
+	if (!workspace.health.healthy && !isAwaitingAgents) {
 		return { kind: "issue", label: "Unhealthy" };
 	}
 	if (deadline) {
@@ -64,6 +81,11 @@ export const getOverviewWorkspaceStatus = (
 	}
 	if (startup) {
 		return { kind: "in_progress", label: startup.text };
+	}
+	// The chat may not know its agent yet, as after a restart gives the
+	// workspace new agents.
+	if (isAwaitingAgents) {
+		return { kind: "in_progress", label: "Preparing" };
 	}
 	return { kind: "running", label };
 };
