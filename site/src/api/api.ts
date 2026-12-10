@@ -3393,6 +3393,7 @@ class ExperimentalApiMethods {
 			offset?: number;
 			q?: string;
 			project_id?: string;
+			exclude_own_project_chats?: boolean;
 		},
 		signal?: AbortSignal,
 	): Promise<TypesGen.Chat[]> => {
@@ -3407,6 +3408,39 @@ class ExperimentalApiMethods {
 			"/api/experimental/chats/projects",
 		);
 		return response.data;
+	};
+
+	getChatProjectSummaries = async (): Promise<
+		TypesGen.ChatProjectSummary[]
+	> => {
+		const response = await this.axios.get<TypesGen.ChatProjectSummary[]>(
+			"/api/experimental/chats/projects/summaries",
+		);
+		return response.data;
+	};
+
+	pinChatProject = async (
+		organizationId: string,
+		projectId: string,
+	): Promise<void> => {
+		await this.axios.put(
+			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}/pin`,
+		);
+	};
+
+	reorderChatProjectPins = async (
+		req: TypesGen.ReorderChatProjectPinsRequest,
+	): Promise<void> => {
+		await this.axios.put("/api/experimental/chats/projects/pins/order", req);
+	};
+
+	unpinChatProject = async (
+		organizationId: string,
+		projectId: string,
+	): Promise<void> => {
+		await this.axios.delete(
+			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}/pin`,
+		);
 	};
 
 	createChatProject = async (
@@ -4494,6 +4528,30 @@ class ExperimentalApiMethods {
 			await this.axios.delete<TypesGen.MCPServerOAuth2DisconnectResponse>(
 				mcpServerOAuth2DisconnectPath(id),
 			);
+		return response.data;
+	};
+
+	/** Returns where a preview loads, without signing in. */
+	getPreviewAddress = async (
+		workspaceId: string,
+		req: TypesGen.AppPreviewSignInRequest,
+	): Promise<TypesGen.AppPreviewSignInResponse> => {
+		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
+			`/api/experimental/workspaces/${workspaceId}/app-previews/address`,
+			req,
+		);
+		return response.data;
+	};
+
+	/** Returns a preview URL that carries a short-lived sign-in token. */
+	signInToPreview = async (
+		workspaceId: string,
+		req: TypesGen.AppPreviewSignInRequest,
+	): Promise<TypesGen.AppPreviewSignInResponse> => {
+		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
+			`/api/experimental/workspaces/${workspaceId}/app-previews/sign-in`,
+			req,
+		);
 		return response.data;
 	};
 }

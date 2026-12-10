@@ -1,5 +1,7 @@
 ---
 title: Quickstart
+description: Install Coder, build your first template, and launch your first workspace in this quickstart guide.
+icon_path: ./images/icons/rocket.svg
 ---
 
 Follow this guide to get your first Coder development environment running in under 10&nbsp;minutes.
@@ -193,7 +195,7 @@ It looks like `https://<CUSTOM-STRING>.<TUNNEL>.try.coder.app`.
 It's one of the first lines of output, so you might have to scroll up to find it.
 
 The setup page asks for a setup token, whichever URL you use.
-Copy it from the line that starts with `Setup token:` in the same output.
+Copy it from the `Setup token:` line in the same output.
 
 This section includes some of the quicker ways to install Coder.
 For more detailed options, visit the [Install](../install/index.md) page.
@@ -201,7 +203,7 @@ For more detailed options, visit the [Install](../install/index.md) page.
 ## Step 3: Initial setup
 
 1. Create your admin account:
-   - Setup token: Copy it from the line that starts with `Setup token:` in the `coder server` output.
+   - Setup token: Copy it from the `Setup token:` line in the `coder server` output.
    - Email: `your.email@example.com`
    - Password: Choose a strong password.
 

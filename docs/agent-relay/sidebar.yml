@@ -1,0 +1,18 @@
+title: Agent Relay
+path: ./index.md
+children:
+  - title: Set up
+    path: ./setup.md
+  - title: Claude Code
+    path: ./claude-code.md
+  - title: Cursor
+    path: ./cursor.md
+  - title: Slack
+    path: ./slack.md
+  - folder: monitoring
+  - title: Scale testing
+    path: ./scale-testing.md
+  - title: Troubleshoot
+    path: ./troubleshooting.md
+  - title: Configuration reference
+    path: ./configuration.md

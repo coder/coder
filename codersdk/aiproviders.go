@@ -95,13 +95,11 @@ func IsAgentsUnsupportedProviderType(t AIProviderType) bool {
 // settings variants on AIProviderTypeAnthropic, which is why
 // ClaudePlatformAWS has no matching AIProviderType.
 type AIProviderSettings struct {
-	// Bedrock, when set, indicates this provider authenticates against
-	// AWS Bedrock instead of api.anthropic.com. Only meaningful for
-	// AIProviderTypeAnthropic.
+	// When set, indicates this provider authenticates against AWS Bedrock instead
+	// of api.anthropic.com. Only meaningful for AIProviderTypeAnthropic.
 	Bedrock *AIProviderBedrockSettings `json:"-"`
-	// ClaudePlatformAWS, when set, indicates this provider targets
-	// Anthropic's AWS-hosted Messages API. Only valid for
-	// AIProviderTypeAnthropic.
+	// When set, indicates this provider targets Anthropic's AWS-hosted Messages
+	// API. Only valid for AIProviderTypeAnthropic.
 	ClaudePlatformAWS *AIProviderClaudePlatformAWSSettings `json:"-"`
 }
 
@@ -120,13 +118,28 @@ func (s AIProviderSettings) MarshalJSON() ([]byte, error) {
 	if err := s.validateSingleVariant(); err != nil {
 		return nil, err
 	}
+	v := s.variant()
+	if v == nil {
+		return []byte("null"), nil
+	}
+	return marshalSettings(v)
+}
+
+// KeylessAuth reports whether the settings let the provider authenticate
+// without an API key.
+func (s AIProviderSettings) KeylessAuth() bool {
+	v := s.variant()
+	return v != nil && v.keylessAuth()
+}
+
+func (s AIProviderSettings) variant() settingsTyped {
 	switch {
 	case s.Bedrock != nil:
-		return marshalSettings(*s.Bedrock)
+		return *s.Bedrock
 	case s.ClaudePlatformAWS != nil:
-		return marshalSettings(*s.ClaudePlatformAWS)
+		return *s.ClaudePlatformAWS
 	default:
-		return []byte("null"), nil
+		return nil
 	}
 }
 
@@ -204,6 +217,7 @@ type aiProviderSettingsHeader struct {
 type settingsTyped interface {
 	settingsType() string
 	settingsVersion() int
+	keylessAuth() bool
 }
 
 // marshalSettings encodes a concrete settings struct and merges the
@@ -253,7 +267,7 @@ type AIProvider struct {
 	CreatedAt   time.Time          `json:"created_at" format:"date-time"`
 	UpdatedAt   time.Time          `json:"updated_at" format:"date-time"`
 
-	// Status carries runtime routing status; nil when empty.
+	// The runtime routing status, or nil when empty.
 	Status *AIProviderStatus `json:"status,omitempty"`
 }
 

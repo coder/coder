@@ -1,0 +1,1 @@
+-- No-op: Postgres cannot drop enum values safely, and admins may now rely on the copied grants.

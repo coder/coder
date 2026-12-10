@@ -34,8 +34,15 @@ func terminalMessage(classified ClassifiedError) string {
 		))
 
 	case codersdk.ChatErrorKindUsageLimit:
-		return "The AI usage limit has been exceeded." +
-			" Contact an administrator or check the applicable budget and quota settings."
+		if classified.AIGatewayBudget {
+			return "Your Coder AI budget has been exceeded." +
+				" Contact your Coder administrator to review the AI budget settings."
+		}
+		return stringutil.Capitalize(fmt.Sprintf(
+			"%s reports that the account's usage quota or credits are exhausted."+
+				" Contact your Coder administrator to review billing for the provider account.",
+			subject,
+		))
 
 	case codersdk.ChatErrorKindAuth:
 		return fmt.Sprintf(
