@@ -136,6 +136,7 @@ jobs:
               - "scripts/helm.sh"
             ci:
               - ".github/scripts/pg-test-shards.py"
+              - ".github/scripts/install-gotestsum.sh"
               - ".github/scripts/install-postgres.sh"
               - ".github/scripts/start-postgres.sh"
               - ".github/actions/**"
