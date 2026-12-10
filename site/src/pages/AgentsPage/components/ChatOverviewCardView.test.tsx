@@ -1,7 +1,16 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	render as renderReact,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import type { ChatStatus } from "#/api/typesGenerated";
+import { TooltipProvider } from "#/components/Tooltip/Tooltip";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import {
@@ -102,6 +111,50 @@ const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
 		title: `Subagent ${index}`,
 		status,
 	})),
+});
+
+describe("ChatOverviewCardView live section order", () => {
+	beforeEach(stubDragDom);
+
+	it("does not save a drop after a repository appears mid-drag", async () => {
+		const user = userEvent.setup();
+		const onReorderSections = vi.fn();
+		const card = (overview: ChatOverview) => (
+			<ChatOverviewCardView
+				overview={overview}
+				sectionOrder={overviewSectionIds}
+				onReorderSections={onReorderSections}
+				collapsedSections={[]}
+				onToggleSection={vi.fn()}
+				onOpenTarget={vi.fn()}
+			/>
+		);
+		const { rerender } = renderReact(card({ ...mockChatOverview, repos: [] }), {
+			wrapper: ({ children }) => (
+				<MemoryRouter>
+					<TooltipProvider>{children}</TooltipProvider>
+				</MemoryRouter>
+			),
+		});
+		const handles = screen.getAllByRole("button", { name: /^Reorder / });
+		mockDragLayout((element) => {
+			const held = handles.filter((handle) => element.contains(handle));
+			return DOMRect.fromRect({
+				y: held.length === 1 ? handles.indexOf(held[0]) * 40 : 0,
+				width: 240,
+				height: held.length === 1 ? 40 : 400,
+			});
+		});
+		act(() =>
+			screen.getByRole("button", { name: "Reorder Subagents" }).focus(),
+		);
+		await user.keyboard("[Space][ArrowDown]");
+		await screen.findByText("Section Subagents is at position 3 of 3.");
+		rerender(card(mockChatOverview));
+		await user.keyboard("[Space]");
+		await screen.findByText("Section Subagents was dropped.");
+		expect(onReorderSections).not.toHaveBeenCalled();
+	});
 });
 
 describe("ChatOverviewCardView", () => {

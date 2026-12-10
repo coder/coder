@@ -9,7 +9,7 @@ import {
 	GitBranchIcon,
 	type LucideIcon,
 } from "lucide-react";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
@@ -133,6 +133,8 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			Boolean(earlierAttachmentsRequest?.error),
 	};
 	const shownSections = sectionOrder.filter((section) => hasContent[section]);
+	// Drag indexes refer to the visible sections at pickup, before live chat updates.
+	const sectionsAtPickup = useRef<readonly OverviewSectionId[] | null>(null);
 	const moveSection =
 		onReorderSections &&
 		((from: number, to: number) => {
@@ -248,9 +250,19 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					overviewSectionDragAccessibility,
 				]}
 				modifiers={[RestrictToVerticalAxis]}
+				onDragStart={() => {
+					sectionsAtPickup.current = shownSections;
+				}}
 				onDragOver={(_event, manager) => refocusKeyboardSortableDrag(manager)}
 				onDragEnd={({ operation: { source }, canceled }) => {
-					if (!canceled && isSortable(source)) {
+					const initial = sectionsAtPickup.current;
+					sectionsAtPickup.current = null;
+					if (
+						!canceled &&
+						isSortable(source) &&
+						initial?.length === shownSections.length &&
+						initial.every((id, index) => id === shownSections[index])
+					) {
 						moveSection?.(source.initialIndex, source.index);
 					}
 				}}
