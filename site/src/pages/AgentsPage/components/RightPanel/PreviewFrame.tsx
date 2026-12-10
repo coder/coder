@@ -159,7 +159,7 @@ const wrapperHTML = (
 		`<meta http-equiv="Content-Security-Policy" content="${escapeHTML(policy)}">`,
 		`<iframe src="${escapeHTML(url)}" title="${escapeHTML(title)}"`,
 		' referrerpolicy="no-referrer"',
-		' style="position:fixed;inset:0;width:100%;height:100%;border:0">',
+		' style="position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff">',
 		"</iframe>",
 	].join("");
 };
