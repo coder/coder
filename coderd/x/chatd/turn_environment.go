@@ -169,14 +169,20 @@ func (p *Server) buildTurnEnvironment(
 
 	usesMCPServers := turnUsesMCPServers(chat)
 	var g errgroup.Group
-	g.Go(func() error {
-		var err error
-		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-		if err != nil {
-			return xerrors.Errorf("get chat messages for prompt: %w", err)
-		}
-		return nil
-	})
+	if input.PromptMessages != nil {
+		// Copy the slice header into an independent slice so downstream
+		// sanitization cannot alias the turn loop's projected prompt history.
+		promptRows = append([]database.ChatMessage(nil), input.PromptMessages...)
+	} else {
+		g.Go(func() error {
+			var err error
+			promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
+			if err != nil {
+				return xerrors.Errorf("get chat messages for prompt: %w", err)
+			}
+			return nil
+		})
+	}
 	g.Go(func() error {
 		var err error
 		mcpConfigs, err = p.effectiveMCPServerConfigs(ctx, chat)
@@ -1217,7 +1223,7 @@ func (p *Server) afterGenerationOutcome(
 	switch outcome.Kind {
 	case runnerActionKindFinishTurn:
 		finalizeCtx := context.WithoutCancel(ctx)
-		runResult := p.deriveFinalTurnRunResult(finalizeCtx, chat, logger)
+		runResult := p.deriveFinalTurnRunResult(finalizeCtx, chat, outcome.PromptMessages, logger)
 		p.maybeFinalizeTurnStatusLabelAndPush(finalizeCtx, chat, chat.Status, "", runResult, logger)
 	case runnerActionKindFinishError:
 		p.maybeFinalizeTurnStatusLabelAndPush(context.WithoutCancel(ctx), chat, chat.Status, outcome.LastError, runChatResult{}, logger)
@@ -1228,10 +1234,13 @@ func (p *Server) afterGenerationOutcome(
 }
 
 // deriveFinalTurnRunResult rebuilds the inputs needed to generate the
-// end-of-turn status label directly from persisted state.
+// end-of-turn status label directly from persisted state. When promptRows is
+// non-nil it is reused directly instead of querying
+// GetChatMessagesForPromptByChatID again.
 func (p *Server) deriveFinalTurnRunResult(
 	ctx context.Context,
 	chat database.Chat,
+	promptRows []database.ChatMessage,
 	logger slog.Logger,
 ) runChatResult {
 	// generateFinalTurnStatusLabel only produces a model-generated label
@@ -1241,10 +1250,13 @@ func (p *Server) deriveFinalTurnRunResult(
 		return runChatResult{}
 	}
 
-	promptRows, err := p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-	if err != nil {
-		logger.Warn(ctx, "derive final turn status label: load prompt rows", slog.Error(err))
-		return runChatResult{}
+	if promptRows == nil {
+		var err error
+		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
+		if err != nil {
+			logger.Warn(ctx, "derive final turn status label: load prompt rows", slog.Error(err))
+			return runChatResult{}
+		}
 	}
 	triggerMessageID, historyTipMessageID, _ := deriveChatDebugSeed(promptRows)
 	finalAssistantText := latestAssistantText(promptRows)

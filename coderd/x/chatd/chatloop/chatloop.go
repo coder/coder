@@ -894,6 +894,16 @@ func WithStreamWatchdog(ctx context.Context, kick func(silence time.Duration)) c
 	return context.WithValue(ctx, streamWatchdogKey{}, kick)
 }
 
+// KickTaskWatchdog resets the task timeout watchdog attached to ctx, if any,
+// to at least its default task window. Multi-step owned generation loops call
+// this at the start of each step so long-running turns spanning multiple tool
+// calls do not time out cumulatively.
+func KickTaskWatchdog(ctx context.Context) {
+	if kick, ok := ctx.Value(streamWatchdogKey{}).(func(time.Duration)); ok && kick != nil {
+		kick(0)
+	}
+}
+
 var errNoFirstToken = xerrors.New("stream ended before the first token")
 
 func guardedStream(

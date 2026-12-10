@@ -92,7 +92,10 @@ func toolAuditor[T audit.Auditable](p *Server, chat database.Chat) func(ctx cont
 // its next turn start. That removal is all that can be due for such a chat,
 // so it reads the prompt only at a turn start, which history (the chat's
 // user-visible messages) shows without a query.
-func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, history []database.ChatMessage) (chatstate.Message, bool, error) {
+//
+// When promptRows is non-nil it is reused directly instead of querying
+// GetChatMessagesForPromptByChatID again.
+func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, history []database.ChatMessage, promptRows []database.ChatMessage) (chatstate.Message, bool, error) {
 	if chat.ParentChatID.Valid {
 		return chatstate.Message{}, false, nil
 	}
@@ -106,11 +109,14 @@ func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, his
 	} else if currentTurnStepCount(history) > 0 {
 		return chatstate.Message{}, false, nil
 	}
-	// Prompt rows include the model-only rows this sends, and exclude rows
-	// compaction has replaced.
-	promptRows, err := p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-	if err != nil {
-		return chatstate.Message{}, false, xerrors.Errorf("load prompt messages: %w", err)
+	var err error
+	if promptRows == nil {
+		// Prompt rows include the model-only rows this sends, and exclude rows
+		// compaction has replaced.
+		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
+		if err != nil {
+			return chatstate.Message{}, false, xerrors.Errorf("load prompt messages: %w", err)
+		}
 	}
 	turnStart := currentTurnStepCount(promptRows) == 0
 	if !turnStart {

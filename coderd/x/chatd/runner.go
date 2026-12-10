@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 )
@@ -29,8 +31,18 @@ type localWorkKey struct {
 }
 
 type taskRecord struct {
-	cancel context.CancelFunc
-	done   <-chan struct{}
+	cancel          context.CancelFunc
+	done            <-chan struct{}
+	claimed         *atomic.Int64 // non-nil only for taskKindGeneration
+	spawnedHistory  int64
+	spawnedStatus   database.ChatStatus
+	spawnedArchived bool
+}
+
+type taskDoneEvent struct {
+	id            taskInstanceID
+	lastCommitted *runnerStateUpdate
+	needsRespawn  bool
 }
 
 type runner struct {
@@ -46,6 +58,7 @@ type runner struct {
 	activeTaskID  taskInstanceID
 	activeTaskSet bool
 	tasks         map[taskInstanceID]*taskRecord
+	taskDoneCh    chan taskDoneEvent
 	localLocks    *localLockSet
 	debugTurn     *runnerDebugTurn
 	turnSpan      *runnerTurnSpan
@@ -60,6 +73,7 @@ func newRunner(ctx context.Context, mgr *runnerManager, rec *runnerRecord, opts 
 		rec:        rec,
 		opts:       opts,
 		tasks:      make(map[taskInstanceID]*taskRecord),
+		taskDoneCh: make(chan taskDoneEvent, defaultStateChannelSize),
 		localLocks: newLocalLockSet(),
 		debugTurn:  newRunnerDebugTurn(opts.Logger),
 		turnSpan:   newRunnerTurnSpan(mgr.server.stages, rec.takenOver),
@@ -74,6 +88,8 @@ func (r *runner) run() {
 		select {
 		case state := <-r.rec.stateCh:
 			r.processState(state)
+		case done := <-r.taskDoneCh:
+			r.handleTaskDone(done)
 		case <-r.ctx.Done():
 			r.cancelActiveTask()
 			r.waitForTasks()
@@ -141,11 +157,14 @@ func (r *runner) processState(state runnerStateUpdate) {
 		return
 	}
 
-	r.removeFinishedTasks()
-
 	if !uuidPtrEqual(state.WorkerID, r.rec.workerID) || !uuidPtrEqual(state.RunnerID, r.rec.key.RunnerID) {
 		r.acceptState(state)
 		r.mgr.requestCleanup(r.ctx, r.rec.key)
+		return
+	}
+
+	if r.activeGenerationClaims(state) {
+		r.acceptState(state)
 		return
 	}
 
@@ -160,6 +179,51 @@ func (r *runner) processState(state runnerStateUpdate) {
 	r.cancelActiveTask()
 	r.spawnForState(state)
 	r.acceptState(state)
+}
+
+// activeGenerationClaims reports whether the active generation task's
+// speculative ClaimedHistory watermark covers state while the chat stays
+// unarchived and running, so the runner keeps it alive across its own step
+// commits. Because ClaimedHistory is written inside the locked Update callback
+// before commit, DB fences and post-exit reconciliation remain authoritative
+// if a tx rolls back or another writer races at the same SnapshotVersion.
+func (r *runner) activeGenerationClaims(state runnerStateUpdate) bool {
+	if !r.activeTaskSet || state.Archived || state.Status != database.ChatStatusRunning {
+		return false
+	}
+	active := r.tasks[r.activeTaskID]
+	return active != nil && active.claimed != nil && state.HistoryVersion <= active.claimed.Load()
+}
+
+func (r *runner) handleTaskDone(done taskDoneEvent) {
+	record := r.tasks[done.id]
+	delete(r.tasks, done.id)
+	if !r.activeTaskSet || r.activeTaskID != done.id {
+		return
+	}
+	r.activeTaskSet = false
+
+	if done.lastCommitted != nil && done.lastCommitted.SnapshotVersion > r.lastSnapshotVersion {
+		r.acceptState(*done.lastCommitted)
+	}
+	if !r.hasAcceptedState {
+		return
+	}
+	state := r.latestState
+	if !uuidPtrEqual(state.WorkerID, r.rec.workerID) || !uuidPtrEqual(state.RunnerID, r.rec.key.RunnerID) {
+		r.mgr.requestCleanup(r.ctx, r.rec.key)
+		return
+	}
+	// Spawn the next task whenever the active state moved away from what
+	// the exited task was spawned for (or the task exited after advancing
+	// past its spawn-time HistoryVersion) so the chat is never stranded.
+	if done.needsRespawn ||
+		record == nil ||
+		state.HistoryVersion != record.spawnedHistory ||
+		state.Status != record.spawnedStatus ||
+		state.Archived != record.spawnedArchived {
+		r.spawnForState(state)
+	}
 }
 
 func (r *runner) acceptState(state runnerStateUpdate) {
@@ -192,7 +256,19 @@ func (r *runner) spawnTask(kind taskKind, state runnerStateUpdate) {
 	id := taskInstanceID(uuid.New())
 	taskCtx, cancel := context.WithCancel(r.ctx)
 	done := make(chan struct{})
-	r.tasks[id] = &taskRecord{cancel: cancel, done: done}
+	var claimed *atomic.Int64
+	if kind == taskKindGeneration {
+		claimed = &atomic.Int64{}
+		claimed.Store(state.HistoryVersion)
+	}
+	r.tasks[id] = &taskRecord{
+		cancel:          cancel,
+		done:            done,
+		claimed:         claimed,
+		spawnedHistory:  state.HistoryVersion,
+		spawnedStatus:   state.Status,
+		spawnedArchived: state.Archived,
+	}
 	r.activeTaskID = id
 	r.activeTaskSet = true
 
@@ -209,44 +285,99 @@ func (r *runner) spawnTask(kind taskKind, state runnerStateUpdate) {
 		TurnSpan:                 r.turnSpan,
 		SessionStart:             &r.sessionStart,
 		StopNudges:               &r.stopNudges,
+		ClaimedHistory:           claimed,
 	}
-	go r.runTask(taskCtx, kind, key, input, done)
+	go r.runTask(taskCtx, id, kind, key, input, done)
 }
 
 func (r *runner) runTask(
 	ctx context.Context,
+	id taskInstanceID,
 	kind taskKind,
 	key localWorkKey,
 	input chatWorkerTaskStartInput,
 	done chan<- struct{},
 ) {
-	defer close(done)
-	// Runs before close(done), after every stage the task started ended.
-	defer input.TurnSpan.Release(input.TaskID)
+	var (
+		lastCommitted *runnerStateUpdate
+		needsRespawn  bool
+	)
+	input.RecordCommitted = func(chat database.Chat) {
+		update := stateUpdateFromChat(chat)
+		if lastCommitted == nil || update.SnapshotVersion > lastCommitted.SnapshotVersion {
+			lastCommitted = &update
+		}
+	}
+	defer func() {
+		// Release the turn span before signaling task completion so every
+		// stage this task started has ended.
+		input.TurnSpan.Release(input.TaskID)
+		close(done)
+		ev := taskDoneEvent{
+			id:            id,
+			lastCommitted: lastCommitted,
+			needsRespawn:  needsRespawn,
+		}
+		select {
+		case r.taskDoneCh <- ev:
+		case <-r.ctx.Done():
+		}
+	}()
 	taskInfo := retryWrapperTaskInfo{
 		ChatID:   input.ChatID,
 		WorkerID: input.WorkerID,
 		RunnerID: input.RunnerID,
 	}
-	err := runTaskWithRetry(ctx, r.opts.retryOptions(), kind, taskInfo, func(ctx context.Context) error {
-		unlock, ok := r.localLocks.acquire(ctx, key)
+	err := runTaskWithRetry(ctx, r.opts.retryOptions(), kind, taskInfo, func(attemptCtx context.Context) error {
+		unlock, ok := r.localLocks.acquire(attemptCtx, key)
 		if !ok {
-			return errors.Join(errTaskExpectedExit, xerrors.Errorf("runTask acquire local lock: %w", ctx.Err()))
+			return errors.Join(errTaskExpectedExit, xerrors.Errorf("runTask acquire local lock: %w", attemptCtx.Err()))
 		}
 		defer unlock()
-		if ctx.Err() != nil {
-			return errors.Join(errTaskExpectedExit, xerrors.Errorf("runTask context canceled: %w", ctx.Err()))
+		if attemptCtx.Err() != nil {
+			return errors.Join(errTaskExpectedExit, xerrors.Errorf("runTask context canceled: %w", attemptCtx.Err()))
 		}
 
 		switch kind {
 		case taskKindGeneration:
-			return r.opts.TaskStarter.StartGeneration(ctx, input)
+			genErr := r.opts.TaskStarter.StartGeneration(attemptCtx, input)
+			if genErr != nil && input.ClaimedHistory != nil && input.ClaimedHistory.Load() > input.HistoryVersion {
+				// The task already advanced past its spawn-time HistoryVersion,
+				// so retrying with the stale input.HistoryVersion would fail
+				// the fence check. Log unexpected failures, reconcile once on
+				// the task goroutine (never on the runner event loop), and
+				// return bare errTaskExpectedExit so runTaskWithRetry exits
+				// cleanly instead of retrying.
+				if !errors.Is(genErr, errTaskExpectedExit) && ctx.Err() == nil {
+					r.opts.Logger.Warn(ctx, "chatworker generation exited after advancing history",
+						slog.F("chat_id", input.ChatID),
+						slog.F("worker_id", input.WorkerID),
+						slog.F("runner_id", input.RunnerID),
+						slogError(genErr),
+					)
+				}
+				if ctx.Err() == nil {
+					if fresh, readErr := r.opts.Store.GetChatByID(ctx, input.ChatID); readErr == nil {
+						input.recordCommittedChat(fresh)
+					} else if ctx.Err() == nil {
+						r.opts.Logger.Warn(ctx, "chatworker generation post-exit reconcile failed",
+							slog.F("chat_id", input.ChatID),
+							slog.F("worker_id", input.WorkerID),
+							slog.F("runner_id", input.RunnerID),
+							slogError(readErr),
+						)
+					}
+				}
+				needsRespawn = true
+				return errTaskExpectedExit
+			}
+			return genErr
 		case taskKindInterrupt:
-			return r.opts.TaskStarter.StartInterrupt(ctx, input)
+			return r.opts.TaskStarter.StartInterrupt(attemptCtx, input)
 		case taskKindRequiresActionTimeout:
-			return r.opts.TaskStarter.StartRequiresActionTimeout(ctx, input)
+			return r.opts.TaskStarter.StartRequiresActionTimeout(attemptCtx, input)
 		case taskKindAbandon:
-			return r.opts.TaskStarter.StartAbandon(ctx, input)
+			return r.opts.TaskStarter.StartAbandon(attemptCtx, input)
 		default:
 			return errors.Join(errTaskExpectedExit, xerrors.Errorf("unknown task kind %q", kind))
 		}
@@ -280,19 +411,6 @@ func (r *runner) closeDebugTurn() {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), debugFinalizeTimeout)
 	defer cancel()
 	r.debugTurn.Finalize(ctx)
-}
-
-func (r *runner) removeFinishedTasks() {
-	for id, record := range r.tasks {
-		select {
-		case <-record.done:
-			delete(r.tasks, id)
-			if r.activeTaskSet && r.activeTaskID == id {
-				r.activeTaskSet = false
-			}
-		default:
-		}
-	}
 }
 
 func uuidPtrEqual(got *uuid.UUID, want uuid.UUID) bool {
