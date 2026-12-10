@@ -10,7 +10,6 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
@@ -87,10 +86,6 @@ func (r resolvedModelCall) stageModel() chatloop.StageModel {
 	if r.model.Valid() {
 		stageModel.Provider = r.model.Provider()
 	}
-	// Settings were validated when the provider was configured.
-	if settings, err := db2sdk.AIProviderSettings(r.route.Provider.Settings); err == nil {
-		stageModel.Bedrock = settings.Bedrock != nil
-	}
 	return stageModel
 }
 
@@ -128,7 +123,7 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 
 	routeCtx := ctx
 	if spec.chatdScopedRoute {
-		//nolint:gocritic // Deployment-wide override models need chatd-scoped provider reads for user-owned chats.
+		//nolint:gocritic // Chatd reads the chat owner's provider key.
 		routeCtx = dbauthz.AsChatd(ctx)
 	}
 	out.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, out.dbConfig)

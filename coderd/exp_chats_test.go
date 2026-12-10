@@ -525,14 +525,14 @@ func consumeChatModelConfigHook(hook *atomic.Pointer[uuid.UUID], id uuid.UUID) b
 	return hook.CompareAndSwap(target, nil)
 }
 
-func (s *chatModelConfigHookStore) GetAIProviderByIDForReferenceLock(
+func (s *chatModelConfigHookStore) GetAIProviderSummaryByIDForReferenceLock(
 	ctx context.Context,
 	id uuid.UUID,
-) (database.AIProvider, error) {
+) (database.AIProviderSummary, error) {
 	if consumeChatModelConfigHook(s.failProviderReferenceLock, id) {
-		return database.AIProvider{}, stderrors.New("forced provider reference lock failure")
+		return database.AIProviderSummary{}, stderrors.New("forced provider reference lock failure")
 	}
-	return s.Store.GetAIProviderByIDForReferenceLock(ctx, id)
+	return s.Store.GetAIProviderSummaryByIDForReferenceLock(ctx, id)
 }
 
 func (s *chatModelConfigHookStore) UpdateChatModelConfig(
@@ -12094,7 +12094,7 @@ func TestProposeChatTitle(t *testing.T) {
 		_, err = client.ProposeChatTitle(ctx, chat.ID)
 		sdkErr := requireSDKError(t, err, http.StatusConflict)
 		require.Equal(t,
-			"The AI usage limit has been exceeded. Contact an administrator or check the applicable budget and quota settings.",
+			"OpenAI Compatible reports that the account's usage quota or credits are exhausted. Contact your Coder administrator to review billing for the provider account.",
 			sdkErr.Message)
 	})
 }

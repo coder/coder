@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
@@ -34,17 +35,6 @@ type modelBuildOptions struct {
 	ActiveAPIKeyID string
 	RecordHTTP     bool
 	StageModel     chatloop.StageModel
-}
-
-func (p *Server) enabledAIProviderByID(ctx context.Context, providerID uuid.UUID) (database.AIProvider, error) {
-	provider, err := p.db.GetAIProviderByID(ctx, providerID)
-	if err != nil {
-		return database.AIProvider{}, xerrors.Errorf("get AI provider: %w", err)
-	}
-	if !provider.Enabled {
-		return database.AIProvider{}, xerrors.Errorf("AI provider %s is disabled", provider.ID)
-	}
-	return provider, nil
 }
 
 func newLanguageModel(
@@ -91,13 +81,13 @@ const (
 )
 
 type aiGatewayModelRoute struct {
-	Provider          database.AIProvider
+	Provider          database.AIProviderSummary
 	ModelProviderHint string
 	ProviderAuth      aiGatewayProviderAuth
 }
 
 func newAIGatewayModelRoute(
-	provider database.AIProvider,
+	provider database.AIProviderSummary,
 	modelProviderHint string,
 	auth aiGatewayProviderAuth,
 ) aiGatewayModelRoute {
@@ -166,6 +156,20 @@ func (t *aiGatewayRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 		cloned.Header.Set(aibridge.HeaderCoderToken, aibridgeDelegatedBYOKMarker)
 	}
 	return t.base.RoundTrip(cloned)
+}
+
+// UserProviderAvailability reports whether AI Gateway has credentials for a
+// user's requests to provider: the user's own key when the deployment allows
+// user keys, else the credentials AI Gateway holds.
+func UserProviderAvailability(provider database.AIProviderSummary, userHasKey, allowBYOK bool) chatprovider.ProviderAvailability {
+	switch {
+	case allowBYOK && userHasKey, provider.HasKey, provider.KeylessAuth:
+		return chatprovider.ProviderAvailability{Available: true}
+	case allowBYOK:
+		return chatprovider.ProviderAvailability{UnavailableReason: codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired}
+	default:
+		return chatprovider.ProviderAvailability{UnavailableReason: codersdk.ChatModelProviderUnavailableMissingAPIKey}
+	}
 }
 
 func (p *Server) newModel(
@@ -336,28 +340,44 @@ func fantasyConfigForAIBridge(providerType database.AIProviderType, model string
 	}
 }
 
-func (p *Server) aiGatewayProviderAuthForUser(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	provider database.AIProvider,
-	clientProvider string,
-) (aiGatewayProviderAuth, error) {
+// userProviderKey returns the owner's own key for a provider. It is empty when
+// the deployment does not allow user keys or the owner has none.
+func (p *Server) userProviderKey(ctx context.Context, ownerID uuid.UUID, providerID uuid.UUID) (string, error) {
 	if !p.allowBYOK {
-		return aiGatewayProviderAuth{}, nil
+		return "", nil
 	}
 	userKey, err := p.db.GetUserAIProviderKeyByProviderID(ctx, database.GetUserAIProviderKeyByProviderIDParams{
 		UserID:       ownerID,
-		AIProviderID: provider.ID,
+		AIProviderID: providerID,
 	})
-	if err != nil {
-		if xerrors.Is(err, sql.ErrNoRows) {
-			return aiGatewayProviderAuth{}, nil
-		}
-		return aiGatewayProviderAuth{}, xerrors.Errorf("get user AI provider key: %w", err)
+	if xerrors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	apiKey := strings.TrimSpace(userKey.APIKey)
-	if apiKey == "" {
-		return aiGatewayProviderAuth{}, nil
+	if err != nil {
+		return "", xerrors.Errorf("get user AI provider key: %w", err)
+	}
+	return strings.TrimSpace(userKey.APIKey), nil
+}
+
+// providerAuthAvailable reports whether AI Gateway has credentials for the
+// owner's requests to provider.
+func (p *Server) providerAuthAvailable(ctx context.Context, ownerID uuid.UUID, provider database.AIProviderSummary) (bool, error) {
+	userKey, err := p.userProviderKey(ctx, ownerID, provider.ID)
+	if err != nil {
+		return false, err
+	}
+	return UserProviderAvailability(provider, userKey != "", p.allowBYOK).Available, nil
+}
+
+func (p *Server) aiGatewayProviderAuthForUser(
+	ctx context.Context,
+	ownerID uuid.UUID,
+	providerID uuid.UUID,
+	clientProvider string,
+) (aiGatewayProviderAuth, error) {
+	apiKey, err := p.userProviderKey(ctx, ownerID, providerID)
+	if err != nil || apiKey == "" {
+		return aiGatewayProviderAuth{}, err
 	}
 
 	headers := map[string]string{}
@@ -373,14 +393,14 @@ func (p *Server) aiGatewayProviderAuthForUser(
 func (p *Server) resolveAIGatewayRoute(
 	ctx context.Context,
 	ownerID uuid.UUID,
-	provider database.AIProvider,
+	provider database.AIProviderSummary,
 	modelProviderHint string,
 	model string,
 ) (aiGatewayModelRoute, error) {
 	auth, err := p.aiGatewayProviderAuthForUser(
 		ctx,
 		ownerID,
-		provider,
+		provider.ID,
 		chatprovider.ClientProvider(provider.Type, model),
 	)
 	if err != nil {
@@ -404,13 +424,21 @@ func (p *Server) resolveModelRouteForConfig(
 func (p *Server) gatewayProviderForConfig(
 	ctx context.Context,
 	modelConfig database.ChatModelConfig,
-) (database.AIProvider, error) {
+) (database.AIProviderSummary, error) {
 	if !modelConfig.AIProviderID.Valid {
-		return database.AIProvider{}, xerrors.Errorf(
+		return database.AIProviderSummary{}, xerrors.Errorf(
 			"AI Gateway routing requires AI provider metadata for model config %s (%s)",
 			modelConfig.ID,
 			modelConfig.Model,
 		)
 	}
-	return p.enabledAIProviderByID(ctx, modelConfig.AIProviderID.UUID)
+	//nolint:gocritic // Provider summaries hold no secret.
+	provider, err := p.db.GetAIProviderSummaryByID(dbauthz.AsAIProviderMetadataReader(ctx), modelConfig.AIProviderID.UUID)
+	if err != nil {
+		return database.AIProviderSummary{}, xerrors.Errorf("get AI provider: %w", err)
+	}
+	if !provider.Enabled {
+		return database.AIProviderSummary{}, xerrors.Errorf("AI provider %s is disabled", provider.ID)
+	}
+	return provider, nil
 }

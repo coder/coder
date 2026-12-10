@@ -26,9 +26,8 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 		t.Run(fmt.Sprintf("Stream=%t", stream), func(t *testing.T) {
 			t.Parallel()
 			db := dbmock.NewMockStore(gomock.NewController(t))
-			provider := aibridgeTestAIProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
-			db.EXPECT().GetAIProviderByID(gomock.Any(), provider.ID).Return(provider, nil).AnyTimes()
-			db.EXPECT().GetAIProviders(gomock.Any(), gomock.Any()).Return([]database.AIProvider{provider}, nil).AnyTimes()
+			provider := aibridgeTestProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
+			expectAIProvider(db, provider)
 			server := titleOverrideTestServer(db, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}))
 			seen := make(chan map[string]any, 1)
 			factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {

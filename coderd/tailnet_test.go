@@ -208,10 +208,12 @@ func TestServerTailnet_DERPConnects(t *testing.T) {
 	defer release()
 	require.True(t, conn.AwaitReachable(ctx))
 
-	// One connection to the embedded relay after startup.
+	// At least one connection to the embedded relay after startup. Magicsock
+	// closes DERP connections without a local address on rebind, and the
+	// in-memory pipe never has one, so a rebind redials and counts again.
 	metrics, err := registry.Gather()
 	require.NoError(t, err)
-	assert.True(t, testutil.PromCounterHasValue(t, metrics, 1, "coder_servertailnet_derp_connects_total"))
+	assert.True(t, testutil.PromCounterAssertion(t, metrics, func(v float64) bool { return v >= 1 }, "coder_servertailnet_derp_connects_total"))
 }
 
 func TestServerTailnet_AgentConn_NoSTUN(t *testing.T) {
