@@ -177,7 +177,7 @@ A running workspace shows the time left, such as **Stops in 58m**, when it stops
 Select the workspace name to open the workspace in a new tab.
 A repository without uncommitted changes shows zero added and zero deleted lines, and you cannot select it.
 
-Select the cost or a row to open the matching tab in the right panel, or select a subagent to open its chat.
+Select a row to open the matching tab in the right panel, or select a subagent to open its chat.
 The card returns when you close the right panel.
 
 The card shows by default.
