@@ -14,6 +14,12 @@ export const RBACResourceActions: Partial<
 		read: "read AI Gateway keys",
 		update: "update an AI Gateway key",
 	},
+	ai_model_config: {
+		create: "create an AI Governance model",
+		delete: "delete an AI Governance model",
+		read: "read AI Governance models and their configuration",
+		update: "update an AI Governance model and its configuration",
+	},
 	ai_model_price: {
 		read: "read AI model prices",
 		update: "update AI model prices",

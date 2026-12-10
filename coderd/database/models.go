@@ -619,6 +619,11 @@ const (
 	ApiKeyScopeChatAutomationUpdate                APIKeyScope = "chat_automation:update"
 	ApiKeyScopeChatAutomationDelete                APIKeyScope = "chat_automation:delete"
 	ApiKeyScopeChatAutomationRun                   APIKeyScope = "chat_automation:run"
+	ApiKeyScopeAIModelConfig                       APIKeyScope = "ai_model_config:*"
+	ApiKeyScopeAIModelConfigCreate                 APIKeyScope = "ai_model_config:create"
+	ApiKeyScopeAIModelConfigRead                   APIKeyScope = "ai_model_config:read"
+	ApiKeyScopeAIModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
+	ApiKeyScopeAIModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -928,7 +933,12 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeChatAutomationRead,
 		ApiKeyScopeChatAutomationUpdate,
 		ApiKeyScopeChatAutomationDelete,
-		ApiKeyScopeChatAutomationRun:
+		ApiKeyScopeChatAutomationRun,
+		ApiKeyScopeAIModelConfig,
+		ApiKeyScopeAIModelConfigCreate,
+		ApiKeyScopeAIModelConfigRead,
+		ApiKeyScopeAIModelConfigUpdate,
+		ApiKeyScopeAIModelConfigDelete:
 		return true
 	}
 	return false
@@ -1207,6 +1217,11 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeChatAutomationUpdate,
 		ApiKeyScopeChatAutomationDelete,
 		ApiKeyScopeChatAutomationRun,
+		ApiKeyScopeAIModelConfig,
+		ApiKeyScopeAIModelConfigCreate,
+		ApiKeyScopeAIModelConfigRead,
+		ApiKeyScopeAIModelConfigUpdate,
+		ApiKeyScopeAIModelConfigDelete,
 	}
 }
 
