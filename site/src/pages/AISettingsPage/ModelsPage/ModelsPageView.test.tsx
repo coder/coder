@@ -194,6 +194,27 @@ describe("ModelsPageView", () => {
 		expect(params.get("filter")).toBe("provider:openai");
 	});
 
+	it("shows a model whose organization price was removed as not configured", () => {
+		const priceRemovedModel = {
+			...mockAIModelGPT5,
+			org_price: {
+				input_price: null,
+				output_price: null,
+				cache_read_price: null,
+				cache_write_price: null,
+			},
+			price_source: "none" as const,
+		};
+		renderModelsPageView("/ai/settings/models", {
+			isAdminView: true,
+			models: [],
+			aiModels: [priceRemovedModel],
+		});
+
+		expect(screen.getByText("Not configured")).toBeInTheDocument();
+		expect(screen.queryByText("Configured")).not.toBeInTheDocument();
+	});
+
 	it("applies the filter to AI Governance models in admin view", () => {
 		renderModelsPageView(
 			`/ai/settings/models?filter=${encodeURIComponent("two agent")}`,

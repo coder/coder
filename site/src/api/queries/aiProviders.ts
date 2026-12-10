@@ -20,8 +20,10 @@ export const aiModelPrices = (provider: string, model: string) =>
 		queryFn: () => API.experimental.getAIModelPrices({ provider, model }),
 	});
 
+const aiModelsKeyPrefix = ["ai", "models"] as const;
+
 const aiModelsKey = (organizationId: string, state: AIModelState) =>
-	["ai", "models", organizationId, state] as const;
+	[...aiModelsKeyPrefix, organizationId, state] as const;
 
 export const aiModels = (organizationId: string, state: AIModelState) =>
 	queryOptions({

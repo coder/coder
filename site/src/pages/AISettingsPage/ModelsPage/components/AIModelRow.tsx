@@ -40,7 +40,11 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 		: null;
 	const providerLabel = model.provider.display_name || model.provider.name;
 	// TODO: confirm with Susana that an organization price means AI Gateway is configured.
-	const hasGatewayConfig = model.org_price_id !== null;
+	// Removing an organization price records a row with every price null, so
+	// org_price_id stays set. Check the prices themselves instead.
+	const hasGatewayConfig = Object.values(model.org_price).some(
+		(price) => price !== null,
+	);
 
 	// Keep tooltip clicks from triggering the clickable row's navigation.
 	const stopPropagation = (event: React.SyntheticEvent) => {
