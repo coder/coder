@@ -254,6 +254,8 @@ func (p *Server) resolveAdvisorModelOverride(
 	chat database.Chat,
 	maxOutputTokens int64,
 	modelOpts modelBuildOptions,
+	preloadedOverride *preloadedModelOverride,
+	preloadedDebugEnabled *bool,
 	logger slog.Logger,
 ) (resolvedModelCall, bool, error) {
 	override, err := p.resolveModelOverride(ctx, modelOverrideSpec{
@@ -261,6 +263,7 @@ func (p *Server) resolveAdvisorModelOverride(
 		ownerID:             chat.OwnerID,
 		organizationID:      chat.OrganizationID,
 		failIfNoProviderKey: true,
+		preloaded:           preloadedOverride,
 	})
 	if err != nil {
 		return resolvedModelCall{}, false, xerrors.Errorf("resolve advisor override model: %w", err)
@@ -270,12 +273,13 @@ func (p *Server) resolveAdvisorModelOverride(
 	}
 
 	resolved, err := p.resolveModelCall(ctx, modelCallSpec{
-		purpose:         "advisor",
-		chat:            chat,
-		explicitConfig:  &override.Config,
-		requestedEffort: override.ReasoningEffort,
-		maxOutputTokens: ptr.Ref(maxOutputTokens),
-		buildOptions:    modelOpts,
+		purpose:               "advisor",
+		chat:                  chat,
+		explicitConfig:        &override.Config,
+		requestedEffort:       override.ReasoningEffort,
+		maxOutputTokens:       ptr.Ref(maxOutputTokens),
+		preloadedDebugEnabled: preloadedDebugEnabled,
+		buildOptions:          modelOpts,
 	})
 	if err != nil {
 		var parseErr modelCallConfigParseError
@@ -298,6 +302,8 @@ func (p *Server) newAdvisorRuntime(
 	advisorCfg advisorRuntimeConfig,
 	priorUses int,
 	modelOpts modelBuildOptions,
+	advisorOverride preloadedModelOverride,
+	debugEnabled bool,
 	logger slog.Logger,
 ) (*chatadvisor.Runtime, error) {
 	maxUsesPerRun := advisorCfg.MaxUsesPerRun
@@ -327,6 +333,8 @@ func (p *Server) newAdvisorRuntime(
 		chat,
 		maxOutputTokens,
 		modelOpts,
+		&advisorOverride,
+		&debugEnabled,
 		logger,
 	)
 	if err != nil {
@@ -338,10 +346,11 @@ func (p *Server) newAdvisorRuntime(
 		// reasoning effort. The configured advisor effort applies only to
 		// the override model it was tuned for.
 		advisor, err = p.resolveModelCall(ctx, modelCallSpec{
-			purpose:         "advisor",
-			chat:            chat,
-			maxOutputTokens: &maxOutputTokens,
-			buildOptions:    modelOpts,
+			purpose:               "advisor",
+			chat:                  chat,
+			maxOutputTokens:       &maxOutputTokens,
+			preloadedDebugEnabled: &debugEnabled,
+			buildOptions:          modelOpts,
 		})
 		if err != nil {
 			logger.Warn(
@@ -1817,6 +1826,17 @@ func refreshChatWorkspaceSnapshot(
 	return refreshedChat, nil
 }
 
+// parseUserCompactionThreshold parses a raw user_configs compaction threshold
+// string. Range 0..100 must stay in sync with handler validation in
+// coderd/chats.go.
+func parseUserCompactionThreshold(raw string) (int32, bool) {
+	val, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || val < 0 || val > 100 {
+		return 0, false
+	}
+	return int32(val), true
+}
+
 // resolveUserCompactionThreshold looks up the user's per-model
 // compaction threshold override. Returns the override value and
 // true if one exists and is valid, or 0 and false otherwise.
@@ -1831,13 +1851,8 @@ func (p *Server) resolveUserCompactionThreshold(ctx context.Context, userID uuid
 	if err != nil {
 		return 0, false, xerrors.Errorf("get user compaction threshold: %w", err)
 	}
-	// Range 0..100 must stay in sync with handler validation in
-	// coderd/chats.go.
-	val, err := strconv.ParseInt(raw, 10, 32)
-	if err != nil || val < 0 || val > 100 {
-		return 0, false, nil
-	}
-	return int32(val), true, nil
+	val, ok := parseUserCompactionThreshold(raw)
+	return val, ok, nil
 }
 
 // resolveDeploymentSystemPrompt builds the deployment-level system

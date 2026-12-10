@@ -13047,6 +13047,73 @@ func (q *sqlQuerier) GetChatStreamSyncRows(ctx context.Context, ids []uuid.UUID)
 	return items, nil
 }
 
+const getChatTurnPolicyScalars = `-- name: GetChatTurnPolicyScalars :one
+SELECT
+    COALESCE((
+        SELECT value = 'true'
+        FROM site_configs
+        WHERE key = 'agents_chat_debug_logging_allow_users'
+    ), false)::boolean AS debug_logging_allow_users,
+    COALESCE((
+        SELECT value = 'true'
+        FROM user_configs
+        WHERE user_id = $1::uuid
+          AND key = 'chat_debug_logging_enabled'
+    ), false)::boolean AS user_debug_logging_enabled,
+    COALESCE((
+        SELECT value
+        FROM user_configs
+        WHERE user_id = $1::uuid
+          AND key = $2::text
+    ), '')::text AS user_compaction_threshold,
+    advisor_override.model_config_id AS advisor_override_model_config_id,
+    advisor_override.reasoning_effort AS advisor_override_reasoning_effort,
+    compaction_override.model_config_id AS compaction_override_model_config_id,
+    compaction_override.reasoning_effort AS compaction_override_reasoning_effort
+FROM (SELECT 1) AS single_row
+LEFT JOIN chat_organization_model_overrides AS advisor_override
+    ON advisor_override.organization_id = $3::uuid
+   AND advisor_override.context = 'advisor'
+LEFT JOIN chat_organization_model_overrides AS compaction_override
+    ON compaction_override.organization_id = $3::uuid
+   AND compaction_override.context = 'compaction'
+`
+
+type GetChatTurnPolicyScalarsParams struct {
+	UserID                 uuid.UUID `db:"user_id" json:"user_id"`
+	CompactionThresholdKey string    `db:"compaction_threshold_key" json:"compaction_threshold_key"`
+	OrganizationID         uuid.UUID `db:"organization_id" json:"organization_id"`
+}
+
+type GetChatTurnPolicyScalarsRow struct {
+	DebugLoggingAllowUsers            bool           `db:"debug_logging_allow_users" json:"debug_logging_allow_users"`
+	UserDebugLoggingEnabled           bool           `db:"user_debug_logging_enabled" json:"user_debug_logging_enabled"`
+	UserCompactionThreshold           string         `db:"user_compaction_threshold" json:"user_compaction_threshold"`
+	AdvisorOverrideModelConfigID      uuid.NullUUID  `db:"advisor_override_model_config_id" json:"advisor_override_model_config_id"`
+	AdvisorOverrideReasoningEffort    sql.NullString `db:"advisor_override_reasoning_effort" json:"advisor_override_reasoning_effort"`
+	CompactionOverrideModelConfigID   uuid.NullUUID  `db:"compaction_override_model_config_id" json:"compaction_override_model_config_id"`
+	CompactionOverrideReasoningEffort sql.NullString `db:"compaction_override_reasoning_effort" json:"compaction_override_reasoning_effort"`
+}
+
+// GetChatTurnPolicyScalars loads the scalar runtime policy settings needed
+// per chat turn step in a single round trip: deployment and user debug
+// logging flags, the user's compaction threshold override for a model config,
+// and the organization's advisor and compaction model overrides.
+func (q *sqlQuerier) GetChatTurnPolicyScalars(ctx context.Context, arg GetChatTurnPolicyScalarsParams) (GetChatTurnPolicyScalarsRow, error) {
+	row := q.db.QueryRowContext(ctx, getChatTurnPolicyScalars, arg.UserID, arg.CompactionThresholdKey, arg.OrganizationID)
+	var i GetChatTurnPolicyScalarsRow
+	err := row.Scan(
+		&i.DebugLoggingAllowUsers,
+		&i.UserDebugLoggingEnabled,
+		&i.UserCompactionThreshold,
+		&i.AdvisorOverrideModelConfigID,
+		&i.AdvisorOverrideReasoningEffort,
+		&i.CompactionOverrideModelConfigID,
+		&i.CompactionOverrideReasoningEffort,
+	)
+	return i, err
+}
+
 const getChatTurnStartID = `-- name: GetChatTurnStartID :one
 SELECT
     id
