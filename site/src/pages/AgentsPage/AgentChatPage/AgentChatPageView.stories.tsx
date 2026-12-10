@@ -1135,6 +1135,36 @@ export const OverviewCardHiddenByUser: Story = {
 	render: renderOverviewCardStory,
 };
 
+/**
+ * While the saved preference loads, a wide chat shows only the toggle, so a
+ * card the user hid does not flash.
+ */
+export const OverviewCardHiddenWhilePreferenceLoads: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: () => {
+		spyOn(API, "getUserPreferenceSettings").mockReturnValue(
+			new Promise(() => {}),
+		);
+		return resetChatFullWidthStorage();
+	},
+	parameters: {
+		queries: [
+			{
+				key: userCompactionThresholdsKey,
+				data: MockUserChatCompactionThresholds,
+			},
+			{
+				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				data: {
+					workspaces: [],
+					count: 0,
+				} satisfies TypesGen.WorkspacesResponse,
+			},
+		],
+	},
+	render: renderOverviewCardStory,
+};
+
 const otherUserActionMessages: TypesGen.ChatMessage[] = [
 	buildMessage(1, "user", "Please review this plan."),
 	buildMessageWithContent(2, "assistant", [

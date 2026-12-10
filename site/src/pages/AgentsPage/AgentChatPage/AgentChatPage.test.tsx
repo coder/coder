@@ -380,20 +380,6 @@ describe("AgentChatPage", () => {
 		await findOverviewToggle({ expanded: true });
 	});
 
-	it("keeps the docked overview card closed until the saved preference loads", async () => {
-		mockChatPageApi(MockChat);
-		mockWideChat();
-		const preferences = createDeferred<TypesGen.UserPreferenceSettings>();
-		vi.spyOn(API, "getUserPreferenceSettings").mockReturnValue(
-			preferences.promise,
-		);
-		renderChatPage(MockChat);
-
-		await findOverviewToggle({ expanded: false });
-		act(() => preferences.resolve(MockUserPreferenceSettings));
-		await findOverviewToggle({ expanded: true });
-	});
-
 	it("saves quick presses of the docked overview toggle one at a time", async () => {
 		mockChatPageApi(MockChat);
 		mockWideChat();
