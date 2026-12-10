@@ -1,10 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, screen, spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
 import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
-import { mockApiError } from "#/testHelpers/entities";
+import { mockApiError, mockAxiosError } from "#/testHelpers/entities";
+import type {
+	OverviewAttachment,
+	OverviewAttachmentSource,
+} from "../utils/overviewAttachments";
 import { overviewSectionIds } from "../utils/overviewSections";
-import type { MessageAttachment } from "./ChatConversation/messageHelpers";
 import type { OverviewWorkspace } from "./ChatOverviewCardSummary";
 import {
 	type ChatOverview,
@@ -14,12 +18,40 @@ import {
 const mockAttachment = (
 	name: string,
 	mediaType: string,
-): MessageAttachment => ({
+	source: OverviewAttachmentSource = "agent",
+): OverviewAttachment => ({
 	key: name,
-	role: "assistant",
+	role: source === "agent" ? "assistant" : "user",
+	source,
+	authorName: source === "team" ? "Alex" : undefined,
 	file: { type: "file", media_type: mediaType, name, file_id: name },
 	href: `/api/experimental/chats/files/${name}`,
 });
+
+/** A picture that loads without a server, in one flat color. */
+const mockImage = (
+	name: string,
+	color: string,
+	source?: OverviewAttachmentSource,
+): OverviewAttachment => ({
+	...mockAttachment(name, "image/png", source),
+	href: `data:image/svg+xml,${encodeURIComponent(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="${color}"/></svg>`,
+	)}`,
+});
+
+/**
+ * Two attachments from each source. Alex owns the chat, so the viewer is
+ * someone else who also posted to it.
+ */
+const mockMixedAttachments: OverviewAttachment[] = [
+	mockImage("migration-error.png", "#ef4444", "you"),
+	mockImage("schema-before.png", "#3b82f6", "team"),
+	mockImage("schema-after.png", "#10b981", "agent"),
+	mockAttachment("migration-notes.md", "text/markdown", "you"),
+	mockAttachment("rollback-plan.pdf", "application/pdf", "team"),
+	mockAttachment("migration-report.html", "text/html", "agent"),
+];
 
 const mockRepo = (
 	name: string,
@@ -65,9 +97,10 @@ const mockChatOverview: ChatOverview = {
 	attachments: [
 		mockAttachment("ci-cost-plan.html", "text/html"),
 		mockAttachment("flaky-test-report.md", "text/markdown"),
-		mockAttachment("queue-1440.png", "image/png"),
-		mockAttachment("queue-1280.png", "image/png"),
+		mockImage("queue-1440.png", "#3b82f6"),
+		mockImage("queue-1280.png", "#10b981"),
 	],
+	hasEvictedAttachments: false,
 };
 
 const mockEmptyChatOverview: ChatOverview = {
@@ -78,6 +111,7 @@ const mockEmptyChatOverview: ChatOverview = {
 	pullRequests: [],
 	subagents: [],
 	attachments: [],
+	hasEvictedAttachments: false,
 };
 
 const mockLongChatOverview: ChatOverview = {
@@ -253,6 +287,7 @@ export const WorkspaceStatuses: Story = {
 export const EarlierAttachmentsError: Story = {
 	args: {
 		earlierAttachmentsRequest: {
+			isLoading: false,
 			error: mockApiError({ message: "Failed to get chat attachments." }),
 			isRetrying: false,
 			retry: fn(),
@@ -343,4 +378,192 @@ export const IdleSubagents: Story = {
 			})),
 		},
 	},
+};
+
+const getAttachmentsSection = (canvasElement: HTMLElement) =>
+	within(canvasElement).getByRole("region", { name: /attachments?$/i });
+
+/**
+ * Attachments from more than one source say who added them, and the heading
+ * gets a filter.
+ */
+export const MixedAttachmentSources: Story = {
+	args: {
+		overview: { ...mockChatOverview, attachments: mockMixedAttachments },
+	},
+};
+
+export const AttachmentSourceFilterOpen: Story = {
+	...MixedAttachmentSources,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(getAttachmentsSection(canvasElement)).getByRole("button", {
+				name: "Filter attachments: All",
+			}),
+		);
+	},
+};
+
+/** A collapsed section has no filter. */
+export const MixedAttachmentSourcesCollapsed: Story = {
+	args: {
+		...MixedAttachmentSources.args,
+		collapsedSections: ["attachments"],
+	},
+};
+
+/** The heading still counts every attachment. */
+export const AttachmentsFilteredBySource: Story = {
+	...MixedAttachmentSources,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(getAttachmentsSection(canvasElement)).getByRole("button", {
+				name: "Filter attachments: All",
+			}),
+		);
+		await userEvent.click(screen.getByRole("menuitemradio", { name: /^Team/ }));
+	},
+};
+
+/** The chat's attachment limit removed its earlier files. */
+export const EvictedAttachments: Story = {
+	args: {
+		overview: { ...mockChatOverview, hasEvictedAttachments: true },
+	},
+};
+
+/** The heading has no count until the earlier attachments load. */
+export const EarlierAttachmentsLoading: Story = {
+	args: {
+		isLoading: true,
+		earlierAttachmentsRequest: {
+			isLoading: true,
+			error: null,
+			isRetrying: false,
+			retry: fn(),
+		},
+	},
+};
+
+/**
+ * The filter shows no counts while the earlier attachments load, because its
+ * sources may gain more.
+ */
+export const AttachmentSourceFilterWhileLoading: Story = {
+	args: {
+		...MixedAttachmentSources.args,
+		...EarlierAttachmentsLoading.args,
+	},
+	play: AttachmentSourceFilterOpen.play,
+};
+
+const mockManyAttachments: OverviewAttachment[] = [
+	...[
+		"#3b82f6",
+		"#10b981",
+		"#f59e0b",
+		"#ef4444",
+		"#8b5cf6",
+		"#14b8a6",
+		"#3b82f6",
+		"#10b981",
+	].map((color, index) => mockImage(`screenshot-${index + 1}.png`, color)),
+	...["plan.md", "report.html", "trace.json", "metrics.csv", "notes.txt"].map(
+		(name) => mockAttachment(name, "application/octet-stream"),
+	),
+];
+
+/** Two rows of images and three files, with one toggle for the rest. */
+export const ManyAttachments: Story = {
+	args: {
+		overview: { ...mockChatOverview, attachments: mockManyAttachments },
+	},
+};
+
+export const ManyAttachmentsExpanded: Story = {
+	...ManyAttachments,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(getAttachmentsSection(canvasElement)).getByRole("button", {
+				name: "Show 4 more attachments",
+			}),
+		);
+	},
+};
+
+/** Focus shows a thumbnail's download and the image's name. */
+export const AttachmentThumbnailFocused: Story = {
+	play: async ({ canvasElement }) => {
+		within(getAttachmentsSection(canvasElement))
+			.getByRole("button", { name: "View queue-1440.png" })
+			.focus();
+	},
+};
+
+/** Focus in a file's row shows its download, beside who added the file. */
+export const AttachmentRowFocused: Story = {
+	...MixedAttachmentSources,
+	play: async ({ canvasElement }) => {
+		within(getAttachmentsSection(canvasElement))
+			.getByRole("button", { name: "migration-notes.md" })
+			.focus();
+	},
+};
+
+/** An image that does not load is listed with the files. */
+export const AttachmentImageFailed: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			attachments: [
+				{
+					...mockAttachment("broken.png", "image/png"),
+					href: "data:image/png;base64,AAAA",
+				},
+				...mockChatOverview.attachments,
+			],
+		},
+	},
+};
+
+export const AttachmentLightboxOpen: Story = {
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(getAttachmentsSection(canvasElement)).getByRole("button", {
+				name: "View queue-1440.png",
+			}),
+		);
+	},
+};
+
+const viewFlakyTestReport = async ({
+	canvasElement,
+}: {
+	canvasElement: HTMLElement;
+}) => {
+	await userEvent.click(
+		within(getAttachmentsSection(canvasElement)).getByRole("button", {
+			name: "flaky-test-report.md",
+		}),
+	);
+};
+
+/** A text file whose preview did not load says why under its name. */
+export const AttachmentTextFileLoadFailed: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatFileText").mockRejectedValue(
+			mockApiError({ message: "Internal error reading the file." }),
+		);
+	},
+	play: viewFlakyTestReport,
+};
+
+/** A text file the server no longer has cannot be viewed or downloaded. */
+export const AttachmentTextFileExpired: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatFileText").mockRejectedValue(
+			mockAxiosError({ message: "File not found.", status: 404 }),
+		);
+	},
+	play: viewFlakyTestReport,
 };

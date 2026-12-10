@@ -28,10 +28,12 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import { getOverviewAttachments } from "../utils/overviewAttachments";
 import {
 	getPersistedCollapsedSections,
 	setPersistedSectionCollapsed,
@@ -163,12 +165,15 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const statusOverrides = useChatSelector(store, selectSubagentStatusOverrides);
 	const { activeChatChildren } =
 		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
-	const { attachments, earlierAttachmentsRequest } = useChatAttachments({
-		chatId: chat.id,
-		store,
-		hasMoreMessages,
-		enabled: true,
-	});
+	const { user } = useAuthenticated();
+	const { attachments, evictedFileIds, earlierAttachmentsRequest } =
+		useChatAttachments({
+			chatId: chat.id,
+			store,
+			chatFiles: chat.files,
+			hasMoreMessages,
+			enabled: true,
+		});
 
 	const isWorkspaceLoading =
 		Boolean(chat.workspace_id) && !workspace && !isWorkspaceUnavailable;
@@ -200,7 +205,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			title: child.title,
 			status: statusOverrides.get(child.id) ?? child.status,
 		})),
-		attachments: attachments ?? [],
+		...getOverviewAttachments(attachments, evictedFileIds, chat, user.id),
 	};
 
 	return (

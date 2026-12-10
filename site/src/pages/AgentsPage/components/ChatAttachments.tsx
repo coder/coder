@@ -19,7 +19,10 @@ import {
 	isExpiredFileError,
 	MessageAttachmentCard,
 } from "./ChatConversation/MessageAttachmentCard";
-import type { MessageAttachment } from "./ChatConversation/messageHelpers";
+import {
+	isEvictedAttachment,
+	type MessageAttachment,
+} from "./ChatConversation/messageHelpers";
 import { SectionHeader } from "./SectionHeader";
 
 type ChatAttachmentsProps = {
@@ -45,8 +48,8 @@ export const ChatAttachments: React.FC<ChatAttachmentsProps> = ({
 	onRetry,
 }) => {
 	const isComplete = !isLoadingEarlierAttachments && !earlierAttachmentsError;
-	const isEvicted = ({ file }: MessageAttachment) =>
-		file.file_id !== undefined && evictedFileIds.has(file.file_id);
+	const isEvicted = (attachment: MessageAttachment) =>
+		isEvictedAttachment(attachment, evictedFileIds);
 	const kept = attachments.filter((attachment) => !isEvicted(attachment));
 	const evicted = attachments.filter(isEvicted);
 	const deletedTextFileCount = useQueries({

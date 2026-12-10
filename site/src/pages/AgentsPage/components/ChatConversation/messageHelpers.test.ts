@@ -741,7 +741,7 @@ describe("deriveEvictedFileIds", () => {
 });
 
 describe("getMessageAttachments", () => {
-	it("lists user and assistant file parts newest first, skipping empty parts", () => {
+	it("lists user and assistant file parts with their authors, newest first, skipping empty parts", () => {
 		const mockPlanFile: TypesGen.ChatFilePart = {
 			type: "file",
 			media_type: "text/markdown",
@@ -765,7 +765,7 @@ describe("getMessageAttachments", () => {
 		};
 		const messages: TypesGen.ChatMessage[] = [
 			{ ...buildMessage([mockPlanFile], "assistant"), id: 1 },
-			{ ...buildMessage([mockUploadFile]), id: 2 },
+			{ ...buildMessage([mockUploadFile]), id: 2, created_by: "user-1" },
 			{
 				...buildMessage(
 					[
@@ -796,6 +796,7 @@ describe("getMessageAttachments", () => {
 			{
 				key: "2:0",
 				role: "user",
+				createdBy: "user-1",
 				file: mockUploadFile,
 				href: "/api/v2/chats/files/upload",
 			},
@@ -810,7 +811,7 @@ describe("getMessageAttachments", () => {
 });
 
 describe("getEarlierMessageAttachments", () => {
-	it("keys the server's file parts like loaded ones, skipping empty parts", () => {
+	it("keys the server's file parts like loaded ones and keeps their authors, skipping empty parts", () => {
 		const mockEarlierAttachment: TypesGen.ChatAttachment = {
 			...MockChatAttachment,
 			message_id: 9,
@@ -827,7 +828,7 @@ describe("getEarlierMessageAttachments", () => {
 			getEarlierMessageAttachments([
 				mockEarlierAttachment,
 				mockEmptyAttachment,
-				MockChatAttachment,
+				{ ...MockChatAttachment, created_by: "user-1" },
 			]),
 		).toEqual([
 			{
@@ -839,6 +840,7 @@ describe("getEarlierMessageAttachments", () => {
 			{
 				key: `${MockChatAttachment.message_id}:0`,
 				role: "user",
+				createdBy: "user-1",
 				file: MockChatAttachment.file,
 				href: `/api/v2/chats/files/${MockChatFileMetadata.id}`,
 			},

@@ -3,36 +3,33 @@ import { Accessibility } from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
-import {
-	FileIcon,
-	FolderGit2Icon,
-	GitBranchIcon,
-	type LucideIcon,
-} from "lucide-react";
+import { FolderGit2Icon, GitBranchIcon, type LucideIcon } from "lucide-react";
 import { Fragment, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
-import { Button } from "#/components/Button/Button";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
-import type { EarlierAttachmentsRequest } from "../hooks/useChatAttachments";
+import { useIsTruncated } from "../hooks/useIsTruncated";
 import { buildAgentChatPath } from "../utils/navigation";
+import type { OverviewAttachment } from "../utils/overviewAttachments";
 import { overviewSectionDragAccessibility } from "../utils/overviewSectionDrag";
 import {
 	moveOverviewSection,
 	type OverviewSectionId,
-	overviewSectionNames,
 } from "../utils/overviewSections";
 import { refocusKeyboardSortableDrag } from "../utils/sortableDrag";
-import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
-import { getAttachmentDisplayName } from "./ChatConversation/AttachmentBlocks";
-import type { MessageAttachment } from "./ChatConversation/messageHelpers";
 import {
+	ChatOverviewCardAttachments,
+	type OverviewEarlierAttachmentsRequest,
+} from "./ChatOverviewCardAttachments";
+import {
+	ChatOverviewCardRowsToggle,
 	ChatOverviewCardSection,
 	type ChatOverviewCardSectionProps,
+	OVERVIEW_MAX_LIST_ROWS,
 } from "./ChatOverviewCardSection";
 import {
 	ChatOverviewCardLoadingRows,
@@ -50,7 +47,6 @@ import {
 import { DiffStatBadge } from "./DiffViewer/DiffStats";
 import type { DiffStats } from "./GitPanel/gitViews";
 
-const OVERVIEW_MAX_LIST_ROWS = 3;
 /**
  * Subagent rows the card shows, with no toggle: a chat can have 100+
  * subagents, and the chat tree in the sidebar already lists all of them.
@@ -58,7 +54,7 @@ const OVERVIEW_MAX_LIST_ROWS = 3;
 const OVERVIEW_MAX_SUBAGENT_ROWS = 5;
 
 /** Where a card row leads: the right panel tab that holds its details. */
-export type OverviewTarget = { tabId: "summary" } | { tabId: "git" };
+export type OverviewTarget = { tabId: "git" };
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
 
@@ -85,8 +81,10 @@ export type ChatOverview = {
 	pullRequests: Array<{ number: string; status: ChatDiffStatus }>;
 	/** Child chats, with their live status. */
 	subagents: OverviewSubagent[];
-	/** Files in the chat's messages, newest first. */
-	attachments: MessageAttachment[];
+	/** The files still stored for the chat's messages, newest first. */
+	attachments: OverviewAttachment[];
+	/** The chat's attachment limit has removed some of its earlier files. */
+	hasEvictedAttachments: boolean;
 };
 
 type ChatOverviewCardViewProps = {
@@ -100,10 +98,7 @@ type ChatOverviewCardViewProps = {
 	collapsedSections: readonly OverviewSectionId[];
 	onToggleSection: (section: OverviewSectionId) => void;
 	/** A failed request shows its error and a retry in Attachments. */
-	earlierAttachmentsRequest?: Pick<
-		EarlierAttachmentsRequest,
-		"error" | "isRetrying" | "retry"
-	>;
+	earlierAttachmentsRequest?: OverviewEarlierAttachmentsRequest;
 	onOpenTarget: (target: OverviewTarget) => void;
 	className?: string;
 };
@@ -209,26 +204,12 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			/>
 		),
 		attachments: (
-			<OverviewListSection
+			<ChatOverviewCardAttachments
 				{...getSectionProps("attachments")}
-				items={overview.attachments}
-				render={(attachment) => (
-					<OverviewRow
-						key={attachment.key}
-						icon={FileIcon}
-						label={getAttachmentDisplayName(attachment.file)}
-						onClick={() => onOpenTarget({ tabId: "summary" })}
-					/>
-				)}
-			>
-				{earlierAttachmentsRequest?.error ? (
-					<AttachmentsErrorAlert
-						className="mt-1"
-						isRetrying={earlierAttachmentsRequest.isRetrying}
-						onRetry={earlierAttachmentsRequest.retry}
-					/>
-				) : null}
-			</OverviewListSection>
+				attachments={overview.attachments}
+				hasEvictedAttachments={overview.hasEvictedAttachments}
+				earlierAttachmentsRequest={earlierAttachmentsRequest}
+			/>
 		),
 	};
 
@@ -357,20 +338,21 @@ const RepoDiffStat: React.FC<DiffStats> = (changes) =>
 		</span>
 	);
 
-type OverviewListSectionProps<T> = ChatOverviewCardSectionProps & {
+type OverviewListSectionProps<T> = Omit<
+	ChatOverviewCardSectionProps,
+	"children"
+> & {
 	items: readonly T[];
 	render: (item: T) => React.ReactNode;
 };
 
 /**
- * A titled list: the first rows, a toggle for the rest, then `children`.
- * The toggle stays rendered so it keeps focus, and hidden text adds the
- * section to its name.
+ * A titled list: the first rows, then a toggle for the rest. The toggle stays
+ * rendered so it keeps focus.
  */
 const OverviewListSection = <T,>({
 	items,
 	render,
-	children,
 	...sectionProps
 }: OverviewListSectionProps<T>) => {
 	const [showAll, setShowAll] = useState(false);
@@ -379,21 +361,13 @@ const OverviewListSection = <T,>({
 		<ChatOverviewCardSection {...sectionProps}>
 			{(showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
 			{hiddenCount > 0 && (
-				<Button
-					variant="outline"
-					size="sm"
-					aria-expanded={showAll}
-					onClick={() => setShowAll(!showAll)}
-					className="mx-1.5 mt-1 border-border-secondary"
-				>
-					{showAll ? "Show fewer" : `Show ${hiddenCount} more`}
-					<span className="sr-only">
-						{" "}
-						{overviewSectionNames[sectionProps.section].toLowerCase()}
-					</span>
-				</Button>
+				<ChatOverviewCardRowsToggle
+					section={sectionProps.section}
+					hiddenCount={hiddenCount}
+					showAll={showAll}
+					onToggle={() => setShowAll(!showAll)}
+				/>
 			)}
-			{children}
 		</ChatOverviewCardSection>
 	);
 };
@@ -424,24 +398,7 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 	onClick,
 	to,
 }) => {
-	const [isTruncated, setIsTruncated] = useState(false);
-	// ResizeObserver fires once on observe, which doubles as the first check.
-	// The key below remounts the text, and so observes it again, when it
-	// changes.
-	const observeText = (element: HTMLSpanElement | null) => {
-		if (!element) {
-			return;
-		}
-		const observer = new ResizeObserver(() => {
-			setIsTruncated(
-				[...element.children].some(
-					(child) => child.scrollWidth > child.clientWidth,
-				),
-			);
-		});
-		observer.observe(element);
-		return () => observer.disconnect();
-	};
+	const { isTruncated, observe: observeText } = useIsTruncated();
 	const isInteractive = onClick !== undefined || to !== undefined;
 	const textClassName = isInteractive ? "truncate" : "break-words";
 	const content = (

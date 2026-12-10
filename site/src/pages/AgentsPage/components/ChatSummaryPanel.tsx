@@ -6,10 +6,6 @@ import { useChatAttachments } from "../hooks/useChatAttachments";
 import { ChatAttachments } from "./ChatAttachments";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
 import type { ChatStore } from "./ChatConversation/chatStore";
-import {
-	deriveEvictedFileIds,
-	partFileIds,
-} from "./ChatConversation/messageHelpers";
 import type { EarlierMessagesProps } from "./ChatMessageScroller";
 import { ChatSummary } from "./ChatSummary";
 import { useTabPanelState } from "./ChatsSidebar/tabs/SidebarTabView";
@@ -39,22 +35,14 @@ export const ChatSummaryPanel: React.FC<ChatSummaryPanelProps> = ({
 		enabled: isVisible && showCost && chatData !== undefined,
 	});
 
-	const {
-		messages,
-		earlierAttachments,
-		attachments,
-		earlierAttachmentsRequest,
-	} = useChatAttachments({
-		chatId,
-		store,
-		hasMoreMessages,
-		enabled: isVisible,
-	});
-	const evictedFileIds = deriveEvictedFileIds(
-		messages.map((message) => ({ message })),
-		chatData?.files,
-		earlierAttachments.flatMap(({ file }) => partFileIds(file)),
-	);
+	const { attachments, evictedFileIds, earlierAttachmentsRequest } =
+		useChatAttachments({
+			chatId,
+			store,
+			chatFiles: chatData?.files,
+			hasMoreMessages,
+			enabled: isVisible,
+		});
 
 	let content: React.ReactNode = null;
 	if (chatQuery.isError) {

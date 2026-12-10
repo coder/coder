@@ -371,31 +371,43 @@ export const deriveEvictedFileIds = (
 export type MessageAttachment = {
 	key: string;
 	role: TypesGen.ChatMessageRole;
+	/** The user who posted the message. Absent when it has no author. */
+	createdBy?: string;
 	file: TypesGen.ChatFilePart;
 	href: string;
 };
 
+/** Whether eviction removed the attachment's stored file. An inline file has none. */
+export const isEvictedAttachment = (
+	{ file }: MessageAttachment,
+	evictedFileIds: ReadonlySet<string>,
+): boolean => file.file_id !== undefined && evictedFileIds.has(file.file_id);
+
 const toMessageAttachments = (
-	messageId: number,
+	{
+		id,
+		role,
+		created_by: createdBy,
+	}: Pick<TypesGen.ChatMessage, "id" | "role" | "created_by">,
 	partIndex: number,
-	role: TypesGen.ChatMessageRole,
 	file: TypesGen.ChatFilePart,
 ): MessageAttachment[] => {
 	const href = getAttachmentHref(file);
-	return href ? [{ key: `${messageId}:${partIndex}`, role, file, href }] : [];
+	return href
+		? [{ key: `${id}:${partIndex}`, role, createdBy, file, href }]
+		: [];
 };
 
 /** The message's downloadable files, in part order. */
 export const getMessageFileAttachments = ({
-	id,
-	role,
 	content = [],
+	...message
 }: TypesGen.ChatMessage): MessageAttachment[] =>
 	content.flatMap((part, partIndex) => {
 		if (part.type !== "file") {
 			return [];
 		}
-		return toMessageAttachments(id, partIndex, role, part);
+		return toMessageAttachments(message, partIndex, part);
 	});
 
 /**
@@ -418,11 +430,6 @@ export const getMessageAttachments = (
 export const getEarlierMessageAttachments = (
 	attachments: readonly TypesGen.ChatAttachment[],
 ): MessageAttachment[] =>
-	attachments.flatMap((attachment) =>
-		toMessageAttachments(
-			attachment.message_id,
-			attachment.part_index,
-			attachment.role,
-			attachment.file,
-		),
+	attachments.flatMap(({ message_id, part_index, file, ...message }) =>
+		toMessageAttachments({ ...message, id: message_id }, part_index, file),
 	);
