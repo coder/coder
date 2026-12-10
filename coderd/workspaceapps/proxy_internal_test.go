@@ -269,50 +269,38 @@ func Test_stripQueryParam(t *testing.T) {
 	}
 }
 
-func Test_wrapConnectionRefusedErrorHandler(t *testing.T) {
+func Test_wrapPreviewConnectionRefusedErrorHandler(t *testing.T) {
 	t.Parallel()
-
-	dashboardURL, err := url.Parse("https://coder.example.com")
-	require.NoError(t, err)
 
 	cases := []struct {
 		name            string
 		err             error
 		port            string
-		isPreview       bool
 		wantBodyContain string
-		wantBackToSite  bool
 		wantFallback    bool
 	}{
 		{
 			name:            "SyscallECONNREFUSEDWithPort",
 			err:             syscall.ECONNREFUSED,
 			port:            "3000",
-			isPreview:       false,
 			wantBodyContain: "Nothing is listening on port 3000 in the workspace.",
-			wantBackToSite:  true,
 		},
 		{
-			name:            "NetstackConnectionWasRefusedPreview",
+			name:            "NetstackConnectionWasRefused",
 			err:             errors.New("dial context: connect tcp [fd7a::1]:5173: connection was refused"),
 			port:            "5173",
-			isPreview:       true,
 			wantBodyContain: "Nothing is listening on port 5173 in the workspace.",
-			wantBackToSite:  false,
 		},
 		{
 			name:            "ConnectionRefusedWithoutPort",
 			err:             errors.New("dial tcp 127.0.0.1: connect: connection refused"),
 			port:            "",
-			isPreview:       true,
 			wantBodyContain: "Nothing is listening on the application port in the workspace.",
-			wantBackToSite:  false,
 		},
 		{
 			name:         "OtherErrorDelegatesToPreviousHandler",
 			err:          errors.New("agent is unreachable"),
 			port:         "3000",
-			isPreview:    true,
 			wantFallback: true,
 		},
 	}
@@ -328,7 +316,7 @@ func Test_wrapConnectionRefusedErrorHandler(t *testing.T) {
 					rw.WriteHeader(http.StatusBadGateway)
 				},
 			}
-			wrapConnectionRefusedErrorHandler(proxy, tc.port, tc.isPreview, dashboardURL)
+			wrapPreviewConnectionRefusedErrorHandler(proxy, tc.port)
 
 			rw := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "https://preview.example.com/", nil)
@@ -342,11 +330,7 @@ func Test_wrapConnectionRefusedErrorHandler(t *testing.T) {
 			body := rw.Body.String()
 			require.Contains(t, body, tc.wantBodyContain)
 			require.NotContains(t, body, "agent is unreachable")
-			if tc.wantBackToSite {
-				require.Contains(t, body, "Back to site")
-			} else {
-				require.NotContains(t, body, "Back to site")
-			}
+			require.NotContains(t, body, "Back to site")
 		})
 	}
 }
