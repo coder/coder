@@ -7102,6 +7102,10 @@ func TestComputerUseSubagentToolsAndModel(t *testing.T) {
 					}, nil
 				}).
 				AnyTimes()
+			mockConn.EXPECT().
+				LS(gomock.Any(), gomock.Any(), gomock.Any()).
+				Return(workspacesdk.LSResponse{}, xerrors.New("not found")).
+				AnyTimes()
 		}),
 		withUnstartedServer(),
 		withServerConfig(func(cfg *chatd.Config) {
