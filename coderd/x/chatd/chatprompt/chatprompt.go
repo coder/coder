@@ -408,26 +408,26 @@ func sdkPartFromContent(
 			Type:             codersdk.ChatMessagePartTypeText,
 			Text:             value.Text,
 			Narration:        IsNarration(value.ProviderMetadata),
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case *fantasy.TextContent:
 		return codersdk.ChatMessagePart{
 			Type:             codersdk.ChatMessagePartTypeText,
 			Text:             value.Text,
 			Narration:        IsNarration(value.ProviderMetadata),
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case fantasy.ReasoningContent:
 		return codersdk.ChatMessagePart{
 			Type:             codersdk.ChatMessagePartTypeReasoning,
 			Text:             value.Text,
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case *fantasy.ReasoningContent:
 		return codersdk.ChatMessagePart{
 			Type:             codersdk.ChatMessagePartTypeReasoning,
 			Text:             value.Text,
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case fantasy.ToolCallContent:
 		args := safeToolCallArgs(value.Input)
@@ -438,7 +438,7 @@ func sdkPartFromContent(
 			Args:             args,
 			ParsedCommands:   executeToolParsedCommands(value.ToolName, args),
 			ProviderExecuted: value.ProviderExecuted,
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case *fantasy.ToolCallContent:
 		args := safeToolCallArgs(value.Input)
@@ -449,7 +449,7 @@ func sdkPartFromContent(
 			Args:             args,
 			ParsedCommands:   executeToolParsedCommands(value.ToolName, args),
 			ProviderExecuted: value.ProviderExecuted,
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case fantasy.SourceContent:
 		return codersdk.ChatMessagePart{
@@ -458,7 +458,7 @@ func sdkPartFromContent(
 			URL:              value.URL,
 			Title:            value.Title,
 			ToolCallID:       value.ToolCallID,
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case *fantasy.SourceContent:
 		return codersdk.ChatMessagePart{
@@ -467,21 +467,21 @@ func sdkPartFromContent(
 			URL:              value.URL,
 			Title:            value.Title,
 			ToolCallID:       value.ToolCallID,
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case fantasy.FileContent:
 		return codersdk.ChatMessagePart{
 			Type:             codersdk.ChatMessagePartTypeFile,
 			MediaType:        value.MediaType,
 			Data:             value.Data,
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case *fantasy.FileContent:
 		return codersdk.ChatMessagePart{
 			Type:             codersdk.ChatMessagePartTypeFile,
 			MediaType:        value.MediaType,
 			Data:             value.Data,
-			ProviderMetadata: marshalProviderMetadata(value.ProviderMetadata),
+			ProviderMetadata: MarshalProviderMetadata(value.ProviderMetadata),
 		}
 	case fantasy.ToolResultContent:
 		return toolResultContentToPart(logger, value, logMalformedAttachmentMetadata)
@@ -579,7 +579,7 @@ func toolResultContentToPart(
 
 	part := codersdk.ChatMessageToolResult(content.ToolCallID, content.ToolName, result, isError, isMedia)
 	part.ProviderExecuted = content.ProviderExecuted
-	part.ProviderMetadata = marshalProviderMetadata(content.ProviderMetadata)
+	part.ProviderMetadata = MarshalProviderMetadata(content.ProviderMetadata)
 	return part
 }
 
@@ -882,9 +882,9 @@ func MarshalParts(parts []codersdk.ChatMessagePart) (pqtype.NullRawMessage, erro
 	return pqtype.NullRawMessage{RawMessage: data, Valid: true}, nil
 }
 
-// marshalProviderMetadata converts fantasy provider metadata to raw
-// JSON for storage in SDK parts.
-func marshalProviderMetadata(metadata fantasy.ProviderMetadata) json.RawMessage {
+// MarshalProviderMetadata converts fantasy provider metadata to raw
+// JSON for storage in SDK parts and journal records.
+func MarshalProviderMetadata(metadata fantasy.ProviderMetadata) json.RawMessage {
 	if len(metadata) == 0 {
 		return nil
 	}
