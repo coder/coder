@@ -310,6 +310,49 @@ describe("OrganizationAgentSettings", () => {
 	});
 });
 
+describe("OrganizationAgentSettings subagent model", () => {
+	it("saves a newly selected model at the default effort the server resolved", async () => {
+		// The model accepts no level below low, so the server moved the
+		// configured default up to it.
+		const mockReasoningModel: ChatModel = {
+			...mockAlternateModel,
+			model_config: { reasoning_effort: { default: "none", max: "high" } },
+			reasoning_efforts: ["low", "medium", "high"],
+			default_reasoning_effort: "low",
+		};
+		vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+			...mockChatModelsResponse,
+			models: [mockDefaultModel, mockReasoningModel],
+		});
+		mockEmptyOverrides();
+		const updateOverride = vi
+			.spyOn(API.experimental, "updateOrganizationChatModelOverride")
+			.mockResolvedValue({
+				context: "general",
+				model_config_id: mockReasoningModel.id,
+				reasoning_effort: "low",
+			});
+		const user = userEvent.setup();
+		renderSettings();
+
+		const section = await selectModel(
+			user,
+			"Use chat model",
+			mockReasoningModel,
+			"General subagent",
+		);
+		await user.click(within(section).getByRole("button", { name: "Save" }));
+
+		await waitFor(() => {
+			expect(updateOverride).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+				"general",
+				{ model_config_id: mockReasoningModel.id, reasoning_effort: "low" },
+			);
+		});
+	});
+});
+
 const mockComputerUseModel: ChatModel = {
 	...MockComputerUseChatModel,
 	organization_id: MockDefaultOrganization.id,

@@ -135,6 +135,7 @@ const mockModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 				reasoning_effort: { default: "medium", max: "high" },
 			},
 			reasoning_efforts: ["low", "medium", "high"],
+			default_reasoning_effort: "medium",
 			created_at: "2026-02-18T00:00:00.000Z",
 			updated_at: "2026-02-18T00:00:00.000Z",
 		},

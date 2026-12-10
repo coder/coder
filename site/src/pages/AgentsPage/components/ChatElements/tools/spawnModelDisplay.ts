@@ -1,28 +1,6 @@
 import type * as TypesGen from "#/api/typesGenerated";
-import {
-	ChatModelReasoningEffortHigh,
-	ChatModelReasoningEffortLow,
-	ChatModelReasoningEffortMax,
-	ChatModelReasoningEffortMedium,
-	ChatModelReasoningEffortMinimal,
-	ChatModelReasoningEffortNone,
-	ChatModelReasoningEffortXHigh,
-} from "#/api/typesGenerated";
-
-// Global reasoning effort scale, ordered low to high. Mirrors
-// codersdk.ChatModelReasoningEffortValues().
-const effortScale: readonly string[] = [
-	ChatModelReasoningEffortNone,
-	ChatModelReasoningEffortMinimal,
-	ChatModelReasoningEffortLow,
-	ChatModelReasoningEffortMedium,
-	ChatModelReasoningEffortHigh,
-	ChatModelReasoningEffortXHigh,
-	ChatModelReasoningEffortMax,
-];
-
-const effortRank = (value: string | undefined): number =>
-	value === undefined ? -1 : effortScale.indexOf(value.trim().toLowerCase());
+import { ChatModelReasoningEffortNone } from "#/api/typesGenerated";
+import { resolveReasoningEffort } from "../../../utils/reasoningEffort";
 
 export type SpawnModelDisplay = {
 	modelLabel?: string;
@@ -38,8 +16,6 @@ export const resolveSpawnModelDisplay = ({
 	modelId?: string;
 	reasoningEffort?: string;
 }): SpawnModelDisplay => {
-	const requestedRank = effortRank(reasoningEffort);
-	const requested = requestedRank >= 0 ? effortScale[requestedRank] : undefined;
 	const model = modelId
 		? models?.find((model) => model.id === modelId)
 		: undefined;
@@ -48,30 +24,15 @@ export const resolveSpawnModelDisplay = ({
 	}
 
 	const modelLabel = model.display_name.trim() || model.model.trim();
-	const effortConfig = model.model_config?.reasoning_effort;
-	if (!effortConfig) {
+	// The tool result does not carry the level the sub-agent ran at, so the
+	// card resolves the requested level the way the server does.
+	const effort = resolveReasoningEffort(
+		reasoningEffort,
+		model.reasoning_efforts,
+		model.default_reasoning_effort,
+	);
+	if (!effort || effort === ChatModelReasoningEffortNone) {
 		return { modelLabel };
 	}
-
-	let effective = requested;
-	if (effective === undefined) {
-		const defaultRank = effortRank(effortConfig.default);
-		effective = defaultRank >= 0 ? effortScale[defaultRank] : undefined;
-	}
-	if (effective === undefined) {
-		return { modelLabel };
-	}
-	if (effortConfig.max !== undefined) {
-		const maxRank = effortRank(effortConfig.max);
-		if (maxRank < 0) {
-			return { modelLabel };
-		}
-		if (effortRank(effective) > maxRank) {
-			effective = effortScale[maxRank];
-		}
-	}
-	if (effective === ChatModelReasoningEffortNone) {
-		return { modelLabel };
-	}
-	return { modelLabel, effortLabel: effective };
+	return { modelLabel, effortLabel: effort };
 };

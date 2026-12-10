@@ -466,17 +466,20 @@ describe("getModelOptionsFromModels", () => {
 		]);
 	});
 
-	it("populates reasoning effort bounds from the model config", () => {
+	it("reads the selectable efforts and the default the server resolved", () => {
 		const models = [
 			createConfig({
 				id: "config-effort",
 				ai_provider_id: "prov-openai",
 				model: "gpt-5",
 				display_name: "GPT-5",
+				// The model accepts no level below low, so the server moved the
+				// configured default up to it.
 				model_config: {
-					reasoning_effort: { default: "medium", max: "xhigh" },
+					reasoning_effort: { default: "none", max: "xhigh" },
 				},
-				reasoning_efforts: ["minimal", "low", "medium", "high", "xhigh"],
+				reasoning_efforts: ["low", "medium", "high", "xhigh"],
+				default_reasoning_effort: "low",
 			}),
 			createConfig({
 				id: "config-no-effort",
@@ -515,8 +518,8 @@ describe("getModelOptionsFromModels", () => {
 				model: "gpt-5",
 				displayName: "GPT-5",
 				contextLimit: 0,
-				reasoningEffortDefault: "medium",
-				reasoningEfforts: ["minimal", "low", "medium", "high", "xhigh"],
+				reasoningEffortDefault: "low",
+				reasoningEfforts: ["low", "medium", "high", "xhigh"],
 			},
 		]);
 	});
