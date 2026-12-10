@@ -156,7 +156,7 @@ const WorkspacesPage: React.FC = () => {
 	// leave it out of batch actions, which would fail on it.
 	const checkedWorkspaces =
 		data?.workspaces.filter(
-			(w) => checkedWorkspaceIds.has(w.id) && w.template_accessible,
+			(w) => checkedWorkspaceIds.has(w.id) && w.template_loaded,
 		) ?? [];
 
 	// Bulk stop only affects running workspaces, so the confirmation dialog and

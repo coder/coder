@@ -450,7 +450,8 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	const workspaceSkills = workspaceSkillsFromChat(chat);
 	const workspacesQuery = useQuery(workspaces({ q: "owner:me", limit: 0 }));
 	const workspaceOptions = getWorkspaceOptionsWithLinkedWorkspace(
-		workspacesQuery.data?.workspaces ?? [],
+		// Chats can't use a workspace whose template the user can't read.
+		(workspacesQuery.data?.workspaces ?? []).filter((w) => w.template_loaded),
 		workspace,
 		currentUser.id,
 	);

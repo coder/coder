@@ -34129,10 +34129,6 @@
 						"$ref": "#/definitions/codersdk.SharedWorkspaceActor"
 					}
 				},
-				"template_accessible": {
-					"description": "Whether the fields that need the workspace's template are populated.\nIt is false when the requester can't read the template, the template\nis deleted, or `include_related` leaves out `template`. Most of those\nfields then hold zero values, `ttl_ms` is omitted, and `outdated` is\nfalse because it can't be determined. `template_name`,\n`template_display_name`, and `template_icon` are always populated.",
-					"type": "boolean"
-				},
 				"template_active_version_id": {
 					"type": "string",
 					"format": "uuid"
@@ -34149,6 +34145,10 @@
 				"template_id": {
 					"type": "string",
 					"format": "uuid"
+				},
+				"template_loaded": {
+					"description": "Whether the fields that need the workspace's template are populated.\nIt is false when the requester can't read the template, the template\nis deleted, or `include_related` leaves out `template`. Most of those\nfields then hold zero values, `ttl_ms` is omitted, and `outdated` is\nfalse because it can't be determined. When the requester can't read\nthe template, `template_name`, `template_display_name`, and\n`template_icon` are empty too.",
+					"type": "boolean"
 				},
 				"template_name": {
 					"type": "string"

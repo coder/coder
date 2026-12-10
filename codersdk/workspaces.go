@@ -83,9 +83,10 @@ type Workspace struct {
 	// It is false when the requester can't read the template, the template
 	// is deleted, or `include_related` leaves out `template`. Most of those
 	// fields then hold zero values, `ttl_ms` is omitted, and `outdated` is
-	// false because it can't be determined. `template_name`,
-	// `template_display_name`, and `template_icon` are always populated.
-	TemplateAccessible bool `json:"template_accessible" wsrelated:"template"`
+	// false because it can't be determined. When the requester can't read
+	// the template, `template_name`, `template_display_name`, and
+	// `template_icon` are empty too.
+	TemplateLoaded bool `json:"template_loaded" wsrelated:"template"`
 }
 
 func (w Workspace) FullName() string {
