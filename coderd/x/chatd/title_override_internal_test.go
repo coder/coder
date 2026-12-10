@@ -53,13 +53,13 @@ func newTitleOverrideFixture(t *testing.T) *titleOverrideFixture {
 	}
 }
 
-func (f *titleOverrideFixture) expectOverride(cfg database.ChatModelConfig, effort string, provider database.AIProviderSummary, withKey bool) {
+func (f *titleOverrideFixture) expectOverride(cfg database.ChatModelConfig, effort string, provider database.AIProviderSummary) {
 	f.db.EXPECT().GetChatOrganizationModelOverride(
 		gomock.Any(),
 		modelOverrideParams(f.chat, titleGenerationOverrideContext),
 	).Return(orgModelOverride(f.chat, titleGenerationOverrideContext, cfg.ID, effort), nil)
 	f.db.EXPECT().GetChatModelConfigByID(gomock.Any(), cfg.ID).Return(cfg, nil)
-	if withKey {
+	if !provider.KeylessAuth {
 		expectAIProviderWithKey(f.db, provider)
 	} else {
 		expectAIProvider(f.db, provider)
@@ -108,7 +108,7 @@ func TestMaybeGenerateChatTitle_TitleGenerationOverride(t *testing.T) {
 			return openAIResponsesTitleResponse(req, "gpt-5", wantTitle), nil
 		})}
 
-		f.expectOverride(overrideConfig, "xhigh", aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), true)
+		f.expectOverride(overrideConfig, "xhigh", aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 		f.db.EXPECT().UpdateChatTitleByID(gomock.Any(), database.UpdateChatTitleByIDParams{
 			ID:          f.chat.ID,
 			Title:       wantTitle,
@@ -138,7 +138,7 @@ func TestMaybeGenerateChatTitle_TitleGenerationOverride(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 		})}
 
-		f.expectOverride(overrideConfig, "", aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), true)
+		f.expectOverride(overrideConfig, "", aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
 		f.server.aibridgeTransportFactory = aibridgeTestFactoryPointer(factory)
 		resolved, err := f.server.resolveQuickgenModel(f.ctx, "title", f.chat, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
@@ -225,7 +225,7 @@ func TestResolveQuickgenModel_TitleGenerationOverride(t *testing.T) {
 			provider := aibridgeTestProvider(providerID, tc.providerName, tc.providerType)
 			provider.KeylessAuth = tc.keylessAuth
 
-			f.expectOverride(overrideConfig, "", provider, !tc.keylessAuth)
+			f.expectOverride(overrideConfig, "", provider)
 
 			resolved, err := f.server.resolveQuickgenModel(f.ctx, "title", f.chat, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
 			require.NoError(t, err)
@@ -276,7 +276,7 @@ func TestGenerateManualTitleCandidate_UsesSyntheticAPIKey(t *testing.T) {
 		UserID:    f.chat.OwnerID,
 		ExpiresAt: time.Now().Add(48 * time.Hour),
 	}, nil)
-	f.expectOverride(overrideConfig, "", aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), true)
+	f.expectOverride(overrideConfig, "", aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
 	f.server.clock = quartz.NewReal()
 	f.server.aibridgeTransportFactory = aibridgeTestFactoryPointer(factory)

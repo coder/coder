@@ -180,7 +180,7 @@ func TestBuildAssistantParts_ReasoningTimestamps(t *testing.T) {
 	}
 }
 
-func convertToPromptJSON(t *testing.T, ctx context.Context, logger slog.Logger, messages []chatstate.Message) string {
+func convertToPromptJSON(ctx context.Context, t *testing.T, logger slog.Logger, messages []chatstate.Message) string {
 	t.Helper()
 	rows := make([]database.ChatMessage, 0, len(messages))
 	for _, message := range messages {
@@ -226,7 +226,7 @@ func TestACPResultProjectionsCommit(t *testing.T) {
 	require.JSONEq(t, string(model), string(parseMessageParts(t, commit.Messages[2].Role, commit.Messages[2].Content)[0].Result))
 
 	// Generation and compaction both consume this conversion of prompt rows.
-	encoded := convertToPromptJSON(t, context.Background(), slog.Make(), commit.Messages)
+	encoded := convertToPromptJSON(context.Background(), t, slog.Make(), commit.Messages)
 	require.NotContains(t, encoded, "private reasoning")
 	require.Contains(t, encoded, "answer")
 }
@@ -286,7 +286,7 @@ func TestACPResultProjectionsInterrupt(t *testing.T) {
 	require.JSONEq(t, `{"error":"tool call was interrupted"}`, string(modelPart.Result))
 	require.Equal(t, userPart.CreatedAt, modelPart.CreatedAt)
 
-	encoded := convertToPromptJSON(t, t.Context(), testutil.Logger(t), partial)
+	encoded := convertToPromptJSON(t.Context(), t, testutil.Logger(t), partial)
 	require.NotContains(t, encoded, "private reasoning")
 	require.Contains(t, encoded, "tool call was interrupted")
 }

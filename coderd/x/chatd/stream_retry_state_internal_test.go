@@ -23,8 +23,8 @@ import (
 )
 
 func createStreamStateChat(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	title string,
 	dynamicTools []codersdk.DynamicTool,
 ) (database.Store, dbpubsub.Pubsub, database.Chat, database.ChatModelConfig) {
@@ -136,7 +136,7 @@ func TestStreamSnapshotRetryAfterTurnEnded(t *testing.T) {
 			t.Parallel()
 
 			ctx := chatdTestContext(t)
-			db, ps, createdChat, model := createStreamStateChat(t, ctx, "retry", []codersdk.DynamicTool{{
+			db, ps, createdChat, model := createStreamStateChat(ctx, t, "retry", []codersdk.DynamicTool{{
 				Name:        toolName,
 				Description: "test tool",
 				InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
@@ -242,7 +242,7 @@ func TestStreamSyncObservesTransitionCommittedDuringRead(t *testing.T) {
 	t.Parallel()
 
 	ctx := chatdTestContext(t)
-	db, ps, chat, _ := createStreamStateChat(t, ctx, "snapshot", nil)
+	db, ps, chat, _ := createStreamStateChat(ctx, t, "snapshot", nil)
 
 	// Capture chat:update hints the way stream_subscribe.go does.
 	hints := make(chan streamSyncHint, 8)

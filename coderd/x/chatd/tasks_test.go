@@ -760,7 +760,7 @@ func TestInterruptTask_ToolBatchBilling(t *testing.T) {
 	}
 }
 
-func bindWorkspaceAgent(t *testing.T, ctx context.Context, f *workerTestFixture, chatID uuid.UUID) {
+func bindWorkspaceAgent(ctx context.Context, t *testing.T, f *workerTestFixture, chatID uuid.UUID) {
 	t.Helper()
 	workspace := dbfake.WorkspaceBuild(t, f.db, database.WorkspaceTable{OrganizationID: f.org.ID, OwnerID: f.user.ID}).WithAgent().Do()
 	_, err := f.db.UpdateChatWorkspaceBinding(ctx, database.UpdateChatWorkspaceBindingParams{
@@ -814,7 +814,7 @@ func TestInterruptTask_CancelsUnresolvedToolCallsOnAgent(t *testing.T) {
 	}
 	batch := interruptedBatchFixture(t, f, calls)
 	ctx := testutil.Context(t, testutil.WaitLong)
-	bindWorkspaceAgent(t, ctx, f, batch.chat.ID)
+	bindWorkspaceAgent(ctx, t, f, batch.chat.ID)
 	messages := batch.getMessages(t)
 	assistantID := messages[len(messages)-1].ID
 
@@ -961,7 +961,7 @@ func TestStartGeneration_CancelsDeletedToolCallsOnAgent(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitLong)
 			chat := f.createRunningChat(t)
-			bindWorkspaceAgent(t, ctx, f, chat.ID)
+			bindWorkspaceAgent(ctx, t, f, chat.ID)
 			th := newTaskHarness(t, chat, f, nil)
 			h := &deletedToolCallsHistory{f: f, machine: chatstate.NewChatMachine(f.db, f.pubsub, chat.ID), chatID: chat.ID}
 			tc.build(t, h)

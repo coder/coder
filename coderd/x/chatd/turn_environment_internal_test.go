@@ -150,19 +150,21 @@ func (h *turnEnvHarness) buildTurn(created chatstate.CreateChatResult) turnEnvir
 }
 
 func collectSystemPromptText(prompt []fantasy.Message, sep string) string {
-	var sb strings.Builder
+	var parts []string
 	for _, msg := range prompt {
 		if msg.Role != fantasy.MessageRoleSystem {
 			continue
 		}
 		for _, part := range msg.Content {
 			if text, ok := part.(fantasy.TextPart); ok {
-				sb.WriteString(text.Text)
-				sb.WriteString(sep)
+				parts = append(parts, text.Text)
 			}
 		}
 	}
-	return sb.String()
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, sep) + sep
 }
 
 func TestLatestAssistantText(t *testing.T) {

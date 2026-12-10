@@ -47,10 +47,10 @@ func (l *refusalCountingLimiter) refusals(chatID uuid.UUID) int {
 	return l.refused[chatID]
 }
 
-func (l *refusalCountingLimiter) waitRefusal(t *testing.T, chatID uuid.UUID, min int, msg string) {
+func (l *refusalCountingLimiter) waitRefusal(t *testing.T, chatID uuid.UUID, minCount int, msg string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		return l.refusals(chatID) > min
+		return l.refusals(chatID) > minCount
 	}, testutil.WaitLong, testutil.IntervalFast, msg)
 }
 

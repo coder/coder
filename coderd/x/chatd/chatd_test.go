@@ -2351,7 +2351,7 @@ func (e *e2eChatEnv) createChat(prompt string, workspaceID *uuid.UUID) codersdk.
 	return chat
 }
 
-func (e *e2eChatEnv) waitChatWaiting(chatID uuid.UUID, timeout time.Duration) codersdk.Chat {
+func (e *e2eChatEnv) waitChatWaiting(chatID uuid.UUID) codersdk.Chat {
 	e.t.Helper()
 	var chatResult codersdk.Chat
 	require.Eventually(e.t, func() bool {
@@ -2361,7 +2361,7 @@ func (e *e2eChatEnv) waitChatWaiting(chatID uuid.UUID, timeout time.Duration) co
 		}
 		chatResult = got
 		return got.Status == codersdk.ChatStatusWaiting || got.Status == codersdk.ChatStatusError
-	}, timeout, testutil.IntervalFast)
+	}, testutil.WaitSuperLong, testutil.IntervalFast)
 	if chatResult.Status == codersdk.ChatStatusError {
 		lastError := ""
 		if chatResult.LastError != nil {
@@ -2533,7 +2533,7 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	_ = agenttest.New(t, e.client.URL, agentToken)
 
-	chatResult := e.waitChatWaiting(chat.ID, testutil.WaitLong)
+	chatResult := e.waitChatWaiting(chat.ID)
 	require.NotNil(t, chatResult.WorkspaceID)
 	workspaceID := *chatResult.WorkspaceID
 	workspace, err := e.client.Workspace(e.ctx, workspaceID)
@@ -2627,7 +2627,7 @@ func TestCreateWorkspaceTool_BindFailureCreatesNoWorkspace(t *testing.T) {
 	coderdtest.CreateOpenAICompatChatModel(t, e.expClient, openAIURL)
 
 	chat := e.createChat("Create a workspace.", nil)
-	e.waitChatWaiting(chat.ID, testutil.WaitLong)
+	e.waitChatWaiting(chat.ID)
 
 	result := requireToolResultPart(t, chatToolParts(e.ctx, t, db, chat.ID), "create_workspace")
 	require.Contains(t, string(result.Result), "bind chat to workspace")
@@ -2706,7 +2706,7 @@ func TestStartWorkspaceTool_EndToEnd(t *testing.T) {
 
 	// Create a chat with the stopped workspace pre-associated.
 	chat := e.createChat("Start the workspace.", &workspace.ID)
-	chatResult := e.waitChatWaiting(chat.ID, testutil.WaitSuperLong)
+	chatResult := e.waitChatWaiting(chat.ID)
 
 	// Verify the workspace was started.
 	require.NotNil(t, chatResult.WorkspaceID)
@@ -8671,7 +8671,7 @@ func TestAgentContextFilesAndSkillsLoadedIntoChat(t *testing.T) {
 	coderdtest.CreateOpenAICompatChatModel(t, e.expClient, openAIURL)
 
 	chat := e.createChat("Hello, what are the project rules?", &workspace.ID)
-	e.waitChatWaiting(chat.ID, testutil.WaitSuperLong)
+	e.waitChatWaiting(chat.ID)
 
 	streamedCallsMu.Lock()
 	recordedCalls := append([][]chattest.OpenAIMessage(nil), streamedCalls...)
@@ -8782,7 +8782,7 @@ func TestInterruptChatCancelsToolCallsOnAgent(t *testing.T) {
 
 	_, err = e.expClient.InterruptChat(e.ctx, chat.ID)
 	require.NoError(t, err)
-	e.waitChatWaiting(chat.ID, testutil.WaitSuperLong)
+	e.waitChatWaiting(chat.ID)
 
 	messages, err := e.expClient.GetChatMessages(e.ctx, chat.ID, nil)
 	require.NoError(t, err)

@@ -720,9 +720,9 @@ func writeHookResponse(t *testing.T, w http.ResponseWriter, status int, body str
 	}
 }
 
-func requireToolBeforeContext(t *testing.T, messages []chattest.OpenAIMessage, toolSubstr, contextSubstr string) (int, int) {
+func requireToolBeforeContext(t *testing.T, messages []chattest.OpenAIMessage, toolSubstr, contextSubstr string) (toolIndex, contextIndex int) {
 	t.Helper()
-	toolIndex, contextIndex := -1, -1
+	toolIndex, contextIndex = -1, -1
 	for i, msg := range messages {
 		if msg.Role == "tool" && strings.Contains(msg.Content, toolSubstr) {
 			toolIndex = i

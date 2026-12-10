@@ -75,7 +75,7 @@ func acpWatch(conn *agentconnmock.MockAgentConn, sessionID workspacesdk.ACPSessi
 	return conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), sessionID, opts).Return(events, io.NopCloser(strings.NewReader("")), nil)
 }
 
-func acpRunToolJSON(t *testing.T, ctx context.Context, tool fantasy.AgentTool, payload any) fantasy.ToolResponse {
+func acpRunToolJSON(ctx context.Context, t *testing.T, tool fantasy.AgentTool, payload any) fantasy.ToolResponse {
 	t.Helper()
 	raw, err := json.Marshal(payload)
 	require.NoError(t, err)
@@ -325,11 +325,11 @@ func TestACPMessageAndInterrupt(t *testing.T) {
 	ctx := workspacesdk.WithToolCallID(context.Background(), uuid.New())
 	tools := newACPTools(toolset)
 	conn.EXPECT().SendACPMessage(gomock.Any(), session.ID, workspacesdk.ACPMessageRequest{Text: "follow-up"}).Return(workspacesdk.ACPMessageResponse{Outcome: workspacesdk.ACPMessageOutcomePrompt}, nil)
-	response := acpRunToolJSON(t, ctx, tools[2], acpMessageArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory, Message: "follow-up"})
+	response := acpRunToolJSON(ctx, t, tools[2], acpMessageArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory, Message: "follow-up"})
 	require.False(t, response.IsError)
 	require.Contains(t, response.Content, `"harness_display_name":"Workspace Assistant"`)
 	conn.EXPECT().InterruptACPSession(gomock.Any(), session.ID).Return(workspacesdk.ACPSession{Status: workspacesdk.ACPSessionStatusInterrupting}, nil)
-	response = acpRunToolJSON(t, ctx, tools[3], acpTestArgs(session))
+	response = acpRunToolJSON(ctx, t, tools[3], acpTestArgs(session))
 	require.False(t, response.IsError)
 	require.Contains(t, response.Content, `"interrupted":true`)
 	require.Contains(t, response.Content, `"harness_display_name":"Workspace Assistant"`)
@@ -339,7 +339,7 @@ func TestACPMessageAndInterrupt(t *testing.T) {
 	for range 2 {
 		ctx := workspacesdk.WithToolCallID(context.Background(), uuid.New())
 		conn.EXPECT().SendACPMessage(gomock.Any(), session.ID, workspacesdk.ACPMessageRequest{Text: "continue"}).Return(workspacesdk.ACPMessageResponse{}, nil)
-		response = acpRunToolJSON(t, ctx, tools[2], acpMessageArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory, Message: "continue"})
+		response = acpRunToolJSON(ctx, t, tools[2], acpMessageArgs{HarnessID: session.ID.HarnessSlug, SessionID: session.ID.SessionID, WorkingDirectory: session.ID.WorkingDirectory, Message: "continue"})
 		require.False(t, response.IsError)
 		require.JSONEq(t, `{"session_id":"native/id?x=1 &雪","harness_id":"test","working_directory":"/work","harness_display_name":"Workspace Assistant","status":"running"}`, response.Content)
 	}

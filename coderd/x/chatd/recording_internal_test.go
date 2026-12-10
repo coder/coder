@@ -184,10 +184,10 @@ func newRecordingTestEnv(t *testing.T, opts ...internalTestServerOpt) *recording
 	}
 }
 
-func (e *recordingTestEnv) wireMockAgentConn(checkAgentID bool) {
+func (e *recordingTestEnv) wireMockAgentConn(onAgentID func(uuid.UUID)) {
 	e.server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		if checkAgentID {
-			require.Equal(e.t, e.agent.ID, agentID)
+		if onAgentID != nil {
+			onAgentID(agentID)
 		}
 		return e.mockConn, func() {}, nil
 	}
@@ -356,7 +356,13 @@ func TestWaitAgentRecording(t *testing.T) {
 				require.NoError(t, WaitUntilIdleForTest(env.ctx, env.server))
 			}
 
-			env.wireMockAgentConn(tt.checkAgentID)
+			var onAgentID func(uuid.UUID)
+			if tt.checkAgentID {
+				onAgentID = func(agentID uuid.UUID) {
+					require.Equal(t, env.agent.ID, agentID)
+				}
+			}
+			env.wireMockAgentConn(onAgentID)
 			setChatStatus(env.ctx, t, env.db, child.ID, database.ChatStatusWaiting, "")
 			tt.setupMock(env.mockConn)
 
@@ -420,7 +426,7 @@ func TestWaitAgentTimeoutLeavesRecordingRunning(t *testing.T) {
 	setChatStatus(env.ctx, t, env.db, child.ID, database.ChatStatusRunning, "")
 
 	// Now wire up the mock agent connection.
-	env.wireMockAgentConn(false)
+	env.wireMockAgentConn(nil)
 
 	// Start recording succeeds. StopDesktopRecording must NOT be called on
 	// timeout — gomock enforces this: any unexpected call fails the test.

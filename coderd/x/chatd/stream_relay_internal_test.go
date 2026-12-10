@@ -49,7 +49,7 @@ type streamRelayHarness struct {
 func newStreamRelayHarness(
 	t *testing.T,
 	sendTimeout time.Duration,
-	ignoreLogErrors bool,
+	logOpts *slogtest.Options,
 	wrapDialer func(StreamPartsDialer) StreamPartsDialer,
 ) *streamRelayHarness {
 	t.Helper()
@@ -59,10 +59,6 @@ func newStreamRelayHarness(
 		SubscriberSendTimeout: sendTimeout,
 	})
 	t.Cleanup(func() { buffer.Close() })
-	var logOpts *slogtest.Options
-	if ignoreLogErrors {
-		logOpts = &slogtest.Options{IgnoreErrors: true}
-	}
 	logger := slogtest.Make(t, logOpts)
 	dialer := NewLocalStreamPartsDialer(LocalStreamPartsDialerConfig{
 		Buffer: buffer,
@@ -135,7 +131,7 @@ func TestStreamRelayForwarderDeliversPartsAfterStall(t *testing.T) {
 			sendTimeout  = 10 * time.Second
 		)
 		var dials atomic.Int32
-		h := newStreamRelayHarness(t, sendTimeout, false, func(local StreamPartsDialer) StreamPartsDialer {
+		h := newStreamRelayHarness(t, sendTimeout, nil, func(local StreamPartsDialer) StreamPartsDialer {
 			return func(ctx context.Context, input StreamPartsDialInput) (StreamPartsSession, error) {
 				dials.Add(1)
 				return local(ctx, input)
@@ -185,7 +181,7 @@ func TestStreamRelayForwarderSelectsOnlyChangedTargets(t *testing.T) {
 			reconfigures = 10
 		)
 		var selects atomic.Int32
-		h := newStreamRelayHarness(t, 0, false, func(local StreamPartsDialer) StreamPartsDialer {
+		h := newStreamRelayHarness(t, 0, nil, func(local StreamPartsDialer) StreamPartsDialer {
 			return func(ctx context.Context, input StreamPartsDialInput) (StreamPartsSession, error) {
 				session, err := local(ctx, input)
 				if err != nil {
@@ -226,7 +222,7 @@ func TestStreamRelayForwarderDeliversLivePartsAfterSameEpisodeReconfigures(t *te
 			episodeParts = 1000
 			reconfigures = 1000
 		)
-		h := newStreamRelayHarness(t, 0, true, nil)
+		h := newStreamRelayHarness(t, 0, &slogtest.Options{IgnoreErrors: true}, nil)
 		key, target := h.seedEpisode(1, episodeParts)
 		h.relay.Configure(h.ctx, target)
 		synctest.Wait()

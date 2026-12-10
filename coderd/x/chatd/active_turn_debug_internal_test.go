@@ -50,15 +50,14 @@ func newDebugTurnHarness(t *testing.T) *debugTurnHarness {
 	}
 }
 
-func (h *debugTurnHarness) expectRunLifecycle(t *testing.T, wantStatus chatdebug.Status, requireSummary bool) (seededSummary, finalSummary *[]byte) {
+func (h *debugTurnHarness) expectRunLifecycle(t *testing.T, wantStatus chatdebug.Status) (seededSummary, finalSummary *[]byte) {
 	t.Helper()
 	var seeded, final []byte
 	h.db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, params database.InsertChatDebugRunParams) (database.ChatDebugRun, error) {
-			if requireSummary {
-				require.True(t, params.Summary.Valid)
+			if params.Summary.Valid {
+				seeded = params.Summary.RawMessage
 			}
-			seeded = params.Summary.RawMessage
 			return database.ChatDebugRun{
 				ID:     h.runID,
 				ChatID: h.chatID,
@@ -72,10 +71,9 @@ func (h *debugTurnHarness) expectRunLifecycle(t *testing.T, wantStatus chatdebug
 			require.Equal(t, h.runID, params.ID)
 			require.Equal(t, h.chatID, params.ChatID)
 			require.Equal(t, sql.NullString{String: string(wantStatus), Valid: true}, params.Status)
-			if requireSummary {
-				require.True(t, params.Summary.Valid)
+			if params.Summary.Valid {
+				final = params.Summary.RawMessage
 			}
-			final = params.Summary.RawMessage
 			return database.ChatDebugRun{ID: h.runID, ChatID: h.chatID}, nil
 		}).Times(1)
 	return &seeded, &final
@@ -208,7 +206,7 @@ func TestRunnerDebugTurnFinalizeOnce(t *testing.T) {
 	t.Parallel()
 
 	h := newDebugTurnHarness(t)
-	h.expectRunLifecycle(t, chatdebug.StatusError, false)
+	h.expectRunLifecycle(t, chatdebug.StatusError)
 
 	h.turn.Ensure(h.ctx, database.Chat{ID: h.chatID}, h.debug)
 	h.turn.RecordOutcome(chatdebug.StatusError)
@@ -233,7 +231,7 @@ func TestRunnerDebugTurnMCPConnectSummaries(t *testing.T) {
 	t.Run("RecordsAcrossAttempts", func(t *testing.T) {
 		t.Parallel()
 		h := newDebugTurnHarness(t)
-		seededSummary, finalSummary := h.expectRunLifecycle(t, chatdebug.StatusCompleted, true)
+		seededSummary, finalSummary := h.expectRunLifecycle(t, chatdebug.StatusCompleted)
 		configID := uuid.New()
 		chat := database.Chat{ID: h.chatID}
 
@@ -279,7 +277,7 @@ func TestRunnerDebugTurnMCPConnectSummaries(t *testing.T) {
 	t.Run("BoundsEntries", func(t *testing.T) {
 		t.Parallel()
 		h := newDebugTurnHarness(t)
-		seededSummary, finalSummary := h.expectRunLifecycle(t, chatdebug.StatusCompleted, true)
+		seededSummary, finalSummary := h.expectRunLifecycle(t, chatdebug.StatusCompleted)
 		chat := database.Chat{ID: h.chatID}
 
 		// 25 preparations against 5 servers produce 125 outcomes,

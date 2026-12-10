@@ -60,7 +60,7 @@ func (h *dialValidationHarness) dial(
 	}, delay)
 }
 
-func (h *dialValidationHarness) releaseFunc(counter *atomic.Int32) func() {
+func (*dialValidationHarness) releaseFunc(counter *atomic.Int32) func() {
 	return func() {
 		counter.Add(1)
 	}

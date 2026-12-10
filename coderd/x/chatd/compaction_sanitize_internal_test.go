@@ -35,17 +35,13 @@ func runSanitizeCompactionPrompt(
 	t *testing.T,
 	prompt []fantasy.Message,
 	compactionModel chatprovider.Model,
-	sameProvider bool,
+	chatProviderID uuid.UUID,
+	compactionProviderID uuid.UUID,
 	chatModelID string,
 ) []fantasy.Message {
 	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitShort)
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	chatProviderID := uuid.New()
-	compactionProviderID := uuid.New()
-	if sameProvider {
-		compactionProviderID = chatProviderID
-	}
 	return sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(chatProviderID), configWithProvider(compactionProviderID), chatModelID)
 }
 
@@ -92,7 +88,7 @@ func TestSanitizeCompactionPrompt_ProviderExecutedParts(t *testing.T) {
 			},
 		}
 
-		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, false, compactionModel.ModelID())
+		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, uuid.New(), uuid.New(), compactionModel.ModelID())
 
 		require.Len(t, sanitized, 3)
 		// Provider-executed parts are flattened to text so the summary keeps
@@ -118,7 +114,7 @@ func TestSanitizeCompactionPrompt_ProviderExecutedParts(t *testing.T) {
 			{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}}},
 		}
 
-		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, false, compactionModel.ModelID())
+		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, uuid.New(), uuid.New(), compactionModel.ModelID())
 
 		require.Len(t, sanitized, 1)
 		require.Equal(t, fantasy.MessageRoleUser, sanitized[0].Role)
@@ -131,7 +127,8 @@ func TestSanitizeCompactionPrompt_ProviderExecutedParts(t *testing.T) {
 			{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{webSearchCall, webSearchResult}},
 		}
 
-		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, true, compactionModel.ModelID())
+		providerID := uuid.New()
+		sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, providerID, providerID, compactionModel.ModelID())
 
 		require.Len(t, sanitized, 1)
 		require.Len(t, sanitized[0].Content, 2)
@@ -169,7 +166,12 @@ func TestSanitizeCompactionPrompt_OpenAIReasoning(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, tc.sameProvider, tc.chatModelID)
+			chatProviderID := uuid.New()
+			compactionProviderID := uuid.New()
+			if tc.sameProvider {
+				compactionProviderID = chatProviderID
+			}
+			sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, chatProviderID, compactionProviderID, tc.chatModelID)
 			if tc.keepAll {
 				require.Equal(t, prompt, sanitized)
 				return
@@ -196,7 +198,8 @@ func TestSanitizeCompactionPrompt_ReplacesUnsupportedToolMedia(t *testing.T) {
 	// not, and the filter must run even when both models share a provider.
 	compactionModel := chatprovider.NewModel(&chattest.FakeModel{ProviderName: "openai-compat", ModelName: "model"}, nil).
 		WithConfiguredProvider("google")
-	sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, true, compactionModel.ModelID())
+	providerID := uuid.New()
+	sanitized := runSanitizeCompactionPrompt(t, prompt, compactionModel, providerID, providerID, compactionModel.ModelID())
 
 	require.Len(t, sanitized, 1)
 	result, ok := sanitized[0].Content[0].(fantasy.ToolResultPart)

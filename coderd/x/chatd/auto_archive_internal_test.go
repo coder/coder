@@ -563,10 +563,10 @@ func (f *workerTestFixture) createArchiveCandidate(t *testing.T, createdAt time.
 	return f.createArchiveCandidateForOwner(t, f.user.ID, createdAt)
 }
 
-func (f *workerTestFixture) createArchiveFamily(t *testing.T, createdAt time.Time) (database.Chat, database.Chat) {
+func (f *workerTestFixture) createArchiveFamily(t *testing.T, createdAt time.Time) (root, child database.Chat) {
 	t.Helper()
-	root := f.createArchiveCandidate(t, createdAt)
-	child := f.createArchiveCandidate(t, createdAt)
+	root = f.createArchiveCandidate(t, createdAt)
+	child = f.createArchiveCandidate(t, createdAt)
 	f.linkChild(t, root.ID, child.ID)
 	return root, child
 }

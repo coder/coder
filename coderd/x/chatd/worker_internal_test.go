@@ -17,7 +17,7 @@ import (
 	"github.com/coder/quartz"
 )
 
-func requireChatOwnership(t *testing.T, f *workerTestFixture, chatID, workerID, runnerID uuid.UUID, checkHeartbeat bool) {
+func requireChatOwnership(t *testing.T, f *workerTestFixture, chatID, workerID, runnerID uuid.UUID) {
 	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitShort)
 	latest, err := f.db.GetChatByID(ctx, chatID)
@@ -26,13 +26,6 @@ func requireChatOwnership(t *testing.T, f *workerTestFixture, chatID, workerID, 
 	require.True(t, latest.RunnerID.Valid)
 	require.Equal(t, workerID, latest.WorkerID.UUID)
 	require.Equal(t, runnerID, latest.RunnerID.UUID)
-	if checkHeartbeat {
-		_, err = f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
-			ChatID:   chatID,
-			RunnerID: runnerID,
-		})
-		require.NoError(t, err)
-	}
 }
 
 func startTracedWorker(t *testing.T, f *workerTestFixture, starter chatWorkerTaskStarter) (*chatWorker, *tracetest.SpanRecorder) {
@@ -133,7 +126,12 @@ func TestWorker_AcquiresRunnableChatFromOwnershipHint(t *testing.T) {
 				require.NotEqual(t, deadWorker, call.input.WorkerID)
 				require.NotEqual(t, deadRunner, call.input.RunnerID)
 			}
-			requireChatOwnership(t, f, chat.ID, worker.opts.WorkerID, call.input.RunnerID, true)
+			requireChatOwnership(t, f, chat.ID, worker.opts.WorkerID, call.input.RunnerID)
+			_, err := f.db.GetChatHeartbeat(testutil.Context(t, testutil.WaitShort), database.GetChatHeartbeatParams{
+				ChatID:   chat.ID,
+				RunnerID: call.input.RunnerID,
+			})
+			require.NoError(t, err)
 		})
 	}
 }
@@ -163,7 +161,7 @@ func TestWorker_SkipsNonAcquirableChats(t *testing.T) {
 	startWorker(t, testOptions(t, f, starter)).Wake()
 
 	starter.assertNoCall(t)
-	requireChatOwnership(t, f, owned.ID, otherWorker, otherRunner, false)
+	requireChatOwnership(t, f, owned.ID, otherWorker, otherRunner)
 }
 
 func TestWorker_TwoWorkersRaceSingleOwner(t *testing.T) {
@@ -179,7 +177,7 @@ func TestWorker_TwoWorkersRaceSingleOwner(t *testing.T) {
 	require.Contains(t, []uuid.UUID{first.opts.WorkerID, second.opts.WorkerID}, call.input.WorkerID)
 	firstStarter.assertNoCall(t)
 	secondStarter.assertNoCall(t)
-	requireChatOwnership(t, f, chat.ID, call.input.WorkerID, call.input.RunnerID, false)
+	requireChatOwnership(t, f, chat.ID, call.input.WorkerID, call.input.RunnerID)
 }
 
 func TestWorker_AcquisitionBatchSizeLimitsSuccessfulAcquisitions(t *testing.T) {
