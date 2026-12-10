@@ -410,7 +410,7 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000625TemplateVersionScriptOrderUsage", 625, testMigration000625TemplateVersionScriptOrderUsage},
 		{"Migration000635ChatModelOverrideComputerUse", 635, testMigration000635ChatModelOverrideComputerUse},
 		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
-		{"Migration000649AIModelConfigCustomRoles", 649, testMigration000649AIModelConfigCustomRoles},
+		{"Migration000656AIModelConfigCustomRoles", 656, testMigration000656AIModelConfigCustomRoles},
 	}
 	for _, step := range steps {
 		stepTo(step.version - 1)
@@ -4809,8 +4809,8 @@ type migrationTestPermission struct {
 	Action       string `json:"action"`
 }
 
-func testMigration000649AIModelConfigCustomRoles(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
-	const migrationVersion = 649
+func testMigration000656AIModelConfigCustomRoles(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 656
 
 	price := func(negate bool, action string) migrationTestPermission {
 		return migrationTestPermission{Negate: negate, ResourceType: "ai_model_price", Action: action}
