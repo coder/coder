@@ -3840,7 +3840,7 @@ class ExperimentalApiMethods {
 	): Promise<TypesGen.AIModel[]> => {
 		const response = await this.axios.get<TypesGen.AIModel[]>(
 			`/api/experimental/organizations/${organizationId}/ai/models`,
-			{ params: { state } }
+			{ params: { state } },
 		);
 		return response.data;
 	};
