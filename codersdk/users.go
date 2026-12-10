@@ -294,6 +294,9 @@ type UserPreferenceSettings struct {
 	// AgentChatOverviewOpen is whether the chat overview card shows when the
 	// chat has room for it. It is true until the user closes the card.
 	AgentChatOverviewOpen bool `json:"agent_chat_overview_open"`
+	// The chat overview section IDs in the user's display order. Empty, never
+	// null, when the user keeps the default order.
+	ChatOverviewSectionOrder []string `json:"chat_overview_section_order"`
 }
 
 type UpdateUserPreferenceSettingsRequest struct {
@@ -303,7 +306,20 @@ type UpdateUserPreferenceSettingsRequest struct {
 	CollapseAssistantSteps *bool                 `json:"collapse_assistant_steps,omitempty"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
 	AgentChatOverviewOpen  *bool                 `json:"agent_chat_overview_open,omitempty"`
+	// Replaces the stored chat overview section order when set. Omitting it
+	// leaves the order unchanged, and an empty list resets it to the default
+	// order.
+	ChatOverviewSectionOrder []string `json:"chat_overview_section_order,omitzero"`
 }
+
+const (
+	// ChatOverviewSectionOrderMaxEntries is the most section IDs a
+	// ChatOverviewSectionOrder can hold.
+	ChatOverviewSectionOrderMaxEntries = 16
+	// ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
+	// ChatOverviewSectionOrder.
+	ChatOverviewSectionIDMaxLength = 32
+)
 
 type AgentChatSendShortcut string
 

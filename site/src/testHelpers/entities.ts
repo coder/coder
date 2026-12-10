@@ -543,6 +543,7 @@ export const MockUserPreferenceSettings: TypesGen.UserPreferenceSettings = {
 	collapse_assistant_steps: false,
 	agent_chat_send_shortcut: "enter",
 	agent_chat_overview_open: true,
+	chat_overview_section_order: [],
 };
 
 export const MockUserChatCompactionThresholds: TypesGen.UserChatCompactionThresholds =

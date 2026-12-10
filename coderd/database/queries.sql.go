@@ -36779,6 +36779,23 @@ func (q *sqlQuerier) GetUserChatDebugLoggingEnabled(ctx context.Context, userID 
 	return debug_logging_enabled, err
 }
 
+const getUserChatOverviewSectionOrder = `-- name: GetUserChatOverviewSectionOrder :one
+SELECT
+	value AS chat_overview_section_order
+FROM
+	user_configs
+WHERE
+	user_id = $1
+	AND key = 'preference_chat_overview_section_order'
+`
+
+func (q *sqlQuerier) GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUserChatOverviewSectionOrder, userID)
+	var chat_overview_section_order string
+	err := row.Scan(&chat_overview_section_order)
+	return chat_overview_section_order, err
+}
+
 const getUserCodeDiffDisplayMode = `-- name: GetUserCodeDiffDisplayMode :one
 SELECT
 	value AS code_diff_display_mode
@@ -37467,6 +37484,33 @@ func (q *sqlQuerier) UpdateUserChatCustomPrompt(ctx context.Context, arg UpdateU
 	var i UserConfig
 	err := row.Scan(&i.UserID, &i.Key, &i.Value)
 	return i, err
+}
+
+const updateUserChatOverviewSectionOrder = `-- name: UpdateUserChatOverviewSectionOrder :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	($1, 'preference_chat_overview_section_order', $2::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = $2
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'preference_chat_overview_section_order'
+RETURNING value AS chat_overview_section_order
+`
+
+type UpdateUserChatOverviewSectionOrderParams struct {
+	UserID                   uuid.UUID `db:"user_id" json:"user_id"`
+	ChatOverviewSectionOrder string    `db:"chat_overview_section_order" json:"chat_overview_section_order"`
+}
+
+func (q *sqlQuerier) UpdateUserChatOverviewSectionOrder(ctx context.Context, arg UpdateUserChatOverviewSectionOrderParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, updateUserChatOverviewSectionOrder, arg.UserID, arg.ChatOverviewSectionOrder)
+	var chat_overview_section_order string
+	err := row.Scan(&chat_overview_section_order)
+	return chat_overview_section_order, err
 }
 
 const updateUserCodeDiffDisplayMode = `-- name: UpdateUserCodeDiffDisplayMode :one

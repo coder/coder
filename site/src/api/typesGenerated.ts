@@ -3890,6 +3890,20 @@ export interface ChatModelVercelProviderOptions {
 	readonly extra_body?: Record<string, unknown>;
 }
 
+// From codersdk/users.go
+/**
+ * ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
+ * ChatOverviewSectionOrder.
+ */
+export const ChatOverviewSectionIDMaxLength = 32;
+
+// From codersdk/users.go
+/**
+ * ChatOverviewSectionOrderMaxEntries is the most section IDs a
+ * ChatOverviewSectionOrder can hold.
+ */
+export const ChatOverviewSectionOrderMaxEntries = 16;
+
 // From codersdk/chats.go
 /**
  * ChatPersonalModelOverride is a resolved user personal model override.
@@ -12455,6 +12469,12 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
 	readonly agent_chat_overview_open?: boolean;
+	/**
+	 * Replaces the stored chat overview section order when set. Omitting it
+	 * leaves the order unchanged, and an empty list resets it to the default
+	 * order.
+	 */
+	readonly chat_overview_section_order?: readonly string[];
 }
 
 // From codersdk/users.go
@@ -13022,6 +13042,11 @@ export interface UserPreferenceSettings {
 	 * chat has room for it. It is true until the user closes the card.
 	 */
 	readonly agent_chat_overview_open: boolean;
+	/**
+	 * The chat overview section IDs in the user's display order. Empty, never
+	 * null, when the user keeps the default order.
+	 */
+	readonly chat_overview_section_order: readonly string[];
 }
 
 // From codersdk/deployment.go
