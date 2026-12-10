@@ -490,6 +490,10 @@ func TestWorker_RefresherError_BacksOffRow(t *testing.T) {
 	assert.Equal(t, int32(1), publishCount.Load())
 }
 
+// TestWorker_RateLimitAndRejectedBackoff proves that both a directly
+// rate-limited row and a row skipped in the same batch wait for the provider's
+// RetryAfter (capped at one hour) with distinct per-row jitter, while a
+// RejectedError keeps the shorter DiffStatusTTL without jitter.
 func TestWorker_RateLimitAndRejectedBackoff(t *testing.T) {
 	t.Parallel()
 
@@ -509,7 +513,8 @@ func TestWorker_RateLimitAndRejectedBackoff(t *testing.T) {
 			clock := quartz.NewMock(t)
 			ownerID := uuid.New()
 
-			// Two rows cover the direct error and in-batch skip.
+			// Same owner and origin with concurrency 1 guarantees the second
+			// row takes the in-batch skip path so both error paths are verified.
 			rows := []database.AcquireStaleChatDiffStatusesRow{
 				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature"),
 				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature"),

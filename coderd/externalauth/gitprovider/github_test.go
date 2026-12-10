@@ -596,8 +596,10 @@ func TestGitHubFetchPullRequestDiff(t *testing.T) {
 func TestFetchPullRequestDiff_Ratelimit(t *testing.T) {
 	t.Parallel()
 
-	// The delay fits Duration but overflows after padding. The extra
-	// second keeps it above the threshold after whole-second truncation.
+	// Proves that a reset header near the upper bound of time.Duration does not
+	// wrap into the past when RateLimitPadding is added. The extra second keeps
+	// the delay above the overflow threshold after truncating to whole seconds
+	// for the Unix-timestamp reset header.
 	overflowDelay := (math.MaxInt64 - gitprovider.RateLimitPadding + time.Second).Truncate(time.Second)
 
 	for _, tc := range []struct {

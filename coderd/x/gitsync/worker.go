@@ -31,14 +31,17 @@ const (
 	// of concurrent HTTP calls has enough headroom to complete.
 	defaultTickTimeout = 30 * time.Second
 
-	// maxRateLimitRetryDelay caps the padded provider retry delay to bound
-	// far-future headers. Jitter is added after the cap.
-	// GitHub's primary rate limit resets within an hour, so a capped retry
-	// is never earlier than a real primary reset.
+	// maxRateLimitRetryDelay bounds how long a rate-limited row waits before
+	// retrying so a far-future provider header cannot stall refreshes
+	// indefinitely. GitHub's primary REST rate limit is per hour, so its reset
+	// is at most an hour away; capping the padded delay at one hour can drop
+	// some padding but never retries before the reset.
 	maxRateLimitRetryDelay = time.Hour
 
-	// maxRateLimitJitter spreads rows that share a provider reset time so
-	// they do not all become due at once.
+	// maxRateLimitJitter is the upper bound on per-row random jitter added to
+	// a rate-limit backoff so rows sharing one reset time do not all become due
+	// in the same tick. Matching DiffStatusTTL spreads retries across one
+	// normal refresh window without delaying recovery much further.
 	maxRateLimitJitter = DiffStatusTTL
 
 	// NoTokenBackoff is the backoff duration applied to rows
@@ -244,16 +247,18 @@ func (w *Worker) tick(ctx context.Context) {
 			case errors.Is(res.Error, ErrNoTokenAvailable):
 				backoff = NoTokenBackoff
 			case isRateLimited:
+				// Cap before adding jitter so rows clamped to
+				// maxRateLimitRetryDelay still spread across ticks.
 				backoff = min(rateLimit.RetryAfter.Sub(now), maxRateLimitRetryDelay)
 				//nolint:gosec // Jitter does not need cryptographic randomness.
 				backoff += rand.N(maxRateLimitJitter)
 			default:
-				// Rejected requests and other errors
-				// back off by DiffStatusTTL.
+				// RejectedError (403/429 without a positive retry delay) and
+				// other errors use DiffStatusTTL so permission failures and
+				// transient errors are not held back for a rate-limit window.
 				backoff = DiffStatusTTL
 			}
 
-			// Back off so the row isn't retried immediately.
 			if err := w.store.BackoffChatDiffStatus(ctx,
 				database.BackoffChatDiffStatusParams{
 					ChatID:          res.Request.Row.ChatID,
