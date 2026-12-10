@@ -122,14 +122,18 @@ export const ChatConversationSkeleton: React.FC = () => (
 
 /**
  * Skeleton placeholder for the right sidebar panel: a tab bar and
- * a few content lines.
+ * a few content lines. `toggle` stands where the loaded panel shows its
+ * `RightPanelToggle`.
  */
-export const RightPanelSkeleton: React.FC = () => (
+export const RightPanelSkeleton: React.FC<{ toggle: React.ReactNode }> = ({
+	toggle,
+}) => (
 	<div className="flex h-full min-w-0 flex-col overflow-hidden bg-surface-primary">
 		{/* Skeleton tab bar */}
-		<div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
+		<div className="flex shrink-0 items-center gap-2 border-b py-1 pr-4 pl-3">
 			<Skeleton className="h-6 w-12 rounded-md" />
 			<div className="flex-1" />
+			<div className="hidden lg:flex">{toggle}</div>
 		</div>
 		{/* Skeleton panel content */}
 		<div className="space-y-4 p-4">
@@ -175,6 +179,8 @@ const ChatInputSkeleton: React.FC<{ fullWidth: boolean }> = ({ fullWidth }) => (
 	</div>
 );
 
+const panelToggleSkeleton = <Skeleton className="size-8 rounded-md" />;
+
 /**
  * Skeleton shown while the AgentChatPage chunk is loading. Mimics a
  * top bar + chat conversation layout so the user sees navigable
@@ -201,7 +207,7 @@ export const AgentChatPageSkeleton: React.FC = () => {
 					<Skeleton className="h-4 w-32" />
 					<div className="flex-1" />
 					<Skeleton className="size-8 rounded-md" />
-					<Skeleton className="size-8 rounded-md" />
+					{!rightPanel.open && panelToggleSkeleton}
 					{isOverviewCardDocked && <ChatOverviewCardSkeleton />}
 				</div>
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
@@ -225,7 +231,7 @@ export const AgentChatPageSkeleton: React.FC = () => {
 					}}
 					className="relative flex h-full w-screen min-w-0 flex-col border-l sm:w-(--panel-width) sm:min-w-90 sm:max-w-[70vw]"
 				>
-					<RightPanelSkeleton />
+					<RightPanelSkeleton toggle={panelToggleSkeleton} />
 				</div>
 			)}
 		</div>

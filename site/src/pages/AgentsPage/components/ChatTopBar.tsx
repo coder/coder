@@ -6,8 +6,6 @@ import {
 	EllipsisVerticalIcon,
 	GitPullRequestArrowIcon,
 	ListIcon,
-	PanelLeftIcon,
-	PanelRightIcon,
 	Share2Icon,
 	UsersIcon,
 } from "lucide-react";
@@ -30,7 +28,7 @@ import {
 	unpinChat,
 } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
-import { Button, type ButtonProps } from "#/components/Button/Button";
+import { Button } from "#/components/Button/Button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -56,13 +54,18 @@ import {
 } from "./ChatActionsMenuItems";
 import { getParentChatID } from "./ChatConversation/chatHelpers";
 import { ChatSharingPopoverContent } from "./ChatSharingPopover";
+import { LeftSidebarToggle } from "./ChatsSidebar/LeftSidebarToggle";
 import { useEmbedContext } from "./EmbedContext";
 import { PrStateIcon } from "./GitPanel/GitPanel";
 import { PRMenuLinks, prMenuContentClassName } from "./PRMenuLinks";
+import { RightPanelToggle } from "./RightPanel/RightPanel";
+import { TopBarActionButton } from "./TopBarActionButton";
 
 type SidebarPanelState = {
 	showSidebarPanel: boolean;
 	onToggleSidebar: () => void;
+	/** Pass the ref the open panel's toggle shares. See `RightPanelToggle`. */
+	toggleFocusHandoffRef?: React.RefObject<HTMLButtonElement | null>;
 };
 
 type ChatSharingTopBarButtonProps = {
@@ -87,18 +90,6 @@ type ChatTopBarProps = {
 	/** Leave it out to hide the overview toggle. */
 	overviewToggle?: ChatOverviewToggleProps;
 };
-
-/** Stays filled while what it opens shows. */
-const TopBarActionButton: React.FC<
-	Omit<ButtonProps, "variant" | "size" | "className">
-> = (props) => (
-	<Button
-		{...props}
-		variant="outline"
-		size="icon"
-		className="aria-expanded:bg-surface-tertiary aria-expanded:hover:bg-surface-tertiary"
-	/>
-);
 
 const ChatOverviewToggle: React.FC<ChatOverviewToggleProps> = ({
 	isOpen,
@@ -280,16 +271,12 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 				</Button>
 			)}
 			{/* Desktop expand button: visible when sidebar is manually collapsed. */}
-			{isSidebarCollapsed && (
-				<Button
-					variant="subtle"
-					size="icon"
-					onClick={onToggleSidebarCollapsed}
-					aria-label="Expand sidebar"
-					className="hidden size-7 min-w-0 shrink-0 sm:inline-flex"
-				>
-					<PanelLeftIcon />
-				</Button>
+			{isSidebarCollapsed && onToggleSidebarCollapsed && (
+				<LeftSidebarToggle
+					isOpen={false}
+					onToggle={onToggleSidebarCollapsed}
+					className="hidden sm:inline-flex"
+				/>
 			)}
 			{/* Title area */}
 			<div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -411,14 +398,13 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 					/>
 				)}
 				{overviewToggle && <ChatOverviewToggle {...overviewToggle} />}
-				{!isEmbedded && (
-					<TopBarActionButton
-						onClick={panel.onToggleSidebar}
-						aria-label="Toggle panel"
-						aria-expanded={panel.showSidebarPanel}
-					>
-						<PanelRightIcon />
-					</TopBarActionButton>
+				{/* The open panel shows the toggle in its own tab bar. */}
+				{!panel.showSidebarPanel && (
+					<RightPanelToggle
+						isOpen={false}
+						onToggle={panel.onToggleSidebar}
+						focusHandoffRef={panel.toggleFocusHandoffRef}
+					/>
 				)}
 			</div>
 		</div>

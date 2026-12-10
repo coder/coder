@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ArchiveIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UrlTransform } from "streamdown";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatMessagePart } from "#/api/typesGenerated";
@@ -44,7 +44,10 @@ import { GitPanel } from "../components/GitPanel/GitPanel";
 import { AppPanel } from "../components/RightPanel/AppPanel";
 import { DebugPanel } from "../components/RightPanel/DebugPanel/DebugPanel";
 import { DesktopPanel } from "../components/RightPanel/DesktopPanel";
-import { RightPanel } from "../components/RightPanel/RightPanel";
+import {
+	RightPanel,
+	RightPanelToggle,
+} from "../components/RightPanel/RightPanel";
 import { RightPanelAddTabControl } from "../components/RightPanel/RightPanelAddTabControl";
 import { UserTabPanel } from "../components/RightPanel/UserTabPanel";
 import { getWorkspaceStatus, StatusIcon } from "../components/StatusIcon";
@@ -252,6 +255,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const canSubmitChatTurn = !isInputDisabled && !isSubmissionPending;
 
 	const [isRightPanelExpanded, setIsRightPanelExpanded] = useState(false);
+	const panelToggleFocusHandoffRef = useRef<HTMLButtonElement>(null);
 	// The turn already running when the page loaded must not anchor the
 	// scroller, even if its prompt is older than the newest messages page and
 	// only renders after the user pages up. Message ids are allocated from one
@@ -651,6 +655,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									showSidebarPanel,
 									onToggleSidebar: () =>
 										onSetShowSidebarPanel(!showSidebarPanel),
+									toggleFocusHandoffRef: panelToggleFocusHandoffRef,
 								}}
 								overviewToggle={overviewToggle}
 							/>
@@ -810,6 +815,17 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 							isExpanded={visualExpanded}
 							onToggleExpanded={() => setIsRightPanelExpanded((prev) => !prev)}
 							onClose={() => onSetShowSidebarPanel(false)}
+							panelToggle={
+								// The closed panel stays mounted, and the chat top bar
+								// shows the toggle then.
+								showSidebarPanel && (
+									<RightPanelToggle
+										isOpen
+										onToggle={() => onSetShowSidebarPanel(false)}
+										focusHandoffRef={panelToggleFocusHandoffRef}
+									/>
+								)
+							}
 							chatTitle={chat.title}
 							focusRequestId={panelFocusRequestId}
 							onFocusRequestApplied={(id) =>
@@ -1071,7 +1087,9 @@ export const AgentChatPageLoadingView: React.FC<
 					onToggleExpanded={() => {}}
 					onClose={() => {}}
 				>
-					<RightPanelSkeleton />
+					<RightPanelSkeleton
+						toggle={<RightPanelToggle isOpen onToggle={() => {}} />}
+					/>
 				</RightPanel>
 			)}
 		</div>

@@ -528,6 +528,22 @@ describe("AgentChatPage", () => {
 		await findOverviewToggle({ expanded: true });
 	});
 
+	it("keeps focus on the panel toggle when the panel takes it over from the top bar and gives it back", async () => {
+		mockChatPageApi(MockChat);
+		const user = userEvent.setup();
+		renderChatPage(MockChat);
+		await waitForLoadedChat();
+		const findPanelToggle = (expanded: boolean) =>
+			screen.findByRole("button", { name: "Toggle panel", expanded });
+
+		(await findPanelToggle(false)).focus();
+		await user.keyboard("{Enter}");
+		expect(await findPanelToggle(true)).toHaveFocus();
+
+		await user.keyboard("{Enter}");
+		expect(await findPanelToggle(false)).toHaveFocus();
+	});
+
 	it("retries the overview card's earlier attachments after a failure", async () => {
 		mockChatPageApi(MockChat);
 		mockWideChat();
