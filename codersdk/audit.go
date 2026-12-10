@@ -59,8 +59,8 @@ const (
 	ResourceTypeChatProjectMemory    ResourceType = "chat_project_memory"
 	ResourceTypeMCPServerConfig      ResourceType = "mcp_server_config"
 	ResourceTypeChatModelConfig      ResourceType = "chat_model_config"
-	// ResourceTypeChatAutomation is retained for audit logs recorded before
-	// the chat automations experiment was removed.
+	// ResourceTypeChatAutomation is an automation that sends a saved prompt
+	// to a chat as its owner.
 	ResourceTypeChatAutomation               ResourceType = "chat_automation"
 	ResourceTypeUserSecret                   ResourceType = "user_secret"
 	ResourceTypeUserSkill                    ResourceType = "user_skill"
@@ -252,7 +252,7 @@ type AuditLog struct {
 	UserAgent    string       `json:"user_agent"`
 	ResourceType ResourceType `json:"resource_type"`
 	ResourceID   uuid.UUID    `json:"resource_id" format:"uuid"`
-	// ResourceTarget is the name of the resource.
+	// The name of the resource.
 	ResourceTarget   string          `json:"resource_target"`
 	ResourceIcon     string          `json:"resource_icon"`
 	Action           AuditAction     `json:"action"`

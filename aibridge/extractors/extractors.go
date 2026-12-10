@@ -1,23 +1,29 @@
 // Package extractors derives recording facts from the bytes proxy mode
-// forwards, without changing them.
+// forwards. Requests are rewritten only to ask upstream for facts it omits by
+// default.
 package extractors
 
 import (
 	"context"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/tidwall/gjson"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/aibridge/recorder"
 )
 
 // Extractor provides a way to extract facts from a request and response body.
-// It is request-scoped. Each phase runs at most once, request first.
+// It is request-scoped. Each method runs at most once, in declaration order.
 type Extractor interface {
 	// ExtractRequest adds Model and CorrelatingToolCallID to the start record.
 	ExtractRequest(reqBody []byte, start *recorder.InterceptionRecord) error
+	// RewriteRequest returns the request body to forward upstream. reqBody
+	// must not be modified. On error, the caller forwards reqBody.
+	RewriteRequest(reqBody []byte) ([]byte, error)
 	// ExtractResponse returns the recording facts of the final upstream
 	// response. body is the completed capture, partial if capture failed, and
 	// nil if no response was received, which yields an empty result. On error,
@@ -60,4 +66,29 @@ func streamingFromContentType(header http.Header) (streaming bool, err error) {
 	default:
 		return false, xerrors.Errorf("unsupported response content type %q", contentType)
 	}
+}
+
+// stringField reads an optional string field, empty when absent.
+func stringField(parent gjson.Result, path string) (string, error) {
+	field := parent.Get(path)
+	if field.Type != gjson.Null && field.Type != gjson.String {
+		return "", xerrors.Errorf("unexpected %s type: %s", path, field.Type)
+	}
+	return field.Str, nil
+}
+
+// intField retains the previous value if the field is absent or invalid.
+func intField(parent gjson.Result, path string, previous int64) (int64, error) {
+	field := parent.Get(path)
+	if field.Type == gjson.Null {
+		return previous, nil
+	}
+	if field.Type != gjson.Number {
+		return previous, xerrors.Errorf("unexpected %s type: %s", path, field.Type)
+	}
+	value, err := strconv.ParseInt(field.Raw, 10, 64)
+	if err != nil {
+		return previous, xerrors.Errorf("invalid integer in %s", path)
+	}
+	return value, nil
 }

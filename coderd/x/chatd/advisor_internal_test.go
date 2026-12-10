@@ -32,8 +32,7 @@ type advisorOverrideStubStore struct {
 	advisorReasoningEffort        *string
 	getEnabledChatModelConfigByID func(context.Context, uuid.UUID) (database.ChatModelConfig, error)
 	getChatModelConfigByID        func(context.Context, uuid.UUID) (database.ChatModelConfig, error)
-	getAIProviderByID             func(context.Context, uuid.UUID) (database.AIProvider, error)
-	getAIProviderKeysByProviderID func(context.Context, uuid.UUID) ([]database.AIProviderKey, error)
+	getAIProviderSummaryByID      func(context.Context, uuid.UUID) (database.AIProviderSummary, error)
 }
 
 func (s *advisorOverrideStubStore) GetChatOrganizationModelOverride(
@@ -74,24 +73,14 @@ func (s *advisorOverrideStubStore) GetChatModelConfigByID(
 	return database.ChatModelConfig{}, xerrors.New("unexpected GetChatModelConfigByID call")
 }
 
-func (s *advisorOverrideStubStore) GetAIProviderByID(
+func (s *advisorOverrideStubStore) GetAIProviderSummaryByID(
 	ctx context.Context,
 	id uuid.UUID,
-) (database.AIProvider, error) {
-	if s.getAIProviderByID == nil {
-		return database.AIProvider{}, xerrors.New("unexpected GetAIProviderByID call")
+) (database.AIProviderSummary, error) {
+	if s.getAIProviderSummaryByID == nil {
+		return database.AIProviderSummary{}, xerrors.New("unexpected GetAIProviderSummaryByID call")
 	}
-	return s.getAIProviderByID(ctx, id)
-}
-
-func (s *advisorOverrideStubStore) GetAIProviderKeysByProviderID(
-	ctx context.Context,
-	providerID uuid.UUID,
-) ([]database.AIProviderKey, error) {
-	if s.getAIProviderKeysByProviderID == nil {
-		return nil, xerrors.New("unexpected GetAIProviderKeysByProviderID call")
-	}
-	return s.getAIProviderKeysByProviderID(ctx, providerID)
+	return s.getAIProviderSummaryByID(ctx, id)
 }
 
 // newAdvisorTestServer builds a Server literal instead of calling New because
@@ -156,8 +145,8 @@ func advisorChatModelFixture(t *testing.T, options json.RawMessage) (database.Ch
 				OrganizationID: organizationID,
 			}, nil
 		},
-		getAIProviderByID: func(context.Context, uuid.UUID) (database.AIProvider, error) {
-			return aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
+		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
+			return aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
 		},
 	}
 	return database.Chat{LastModelConfigID: configID, OrganizationID: organizationID}, store
@@ -194,11 +183,8 @@ func TestResolveAdvisorModelOverride(t *testing.T) {
 				AIProviderID:   uuid.NullUUID{UUID: providerID, Valid: true},
 			}, nil
 		},
-		getAIProviderByID: func(context.Context, uuid.UUID) (database.AIProvider, error) {
-			return aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
-		},
-		getAIProviderKeysByProviderID: func(context.Context, uuid.UUID) ([]database.AIProviderKey, error) {
-			return []database.AIProviderKey{{ProviderID: providerID, APIKey: "sk-selected"}}, nil
+		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
+			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
 		},
 	}
 	p := newAdvisorTestServer(ctx, t, store)
@@ -239,11 +225,8 @@ func TestResolveAdvisorModelOverride_InvalidOptionsUsesChatModel(t *testing.T) {
 				AIProviderID: uuid.NullUUID{UUID: providerID, Valid: true},
 			}, nil
 		},
-		getAIProviderByID: func(context.Context, uuid.UUID) (database.AIProvider, error) {
-			return aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
-		},
-		getAIProviderKeysByProviderID: func(context.Context, uuid.UUID) ([]database.AIProviderKey, error) {
-			return []database.AIProviderKey{{ProviderID: providerID, APIKey: "sk-selected"}}, nil
+		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
+			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
 		},
 	}
 	p := newAdvisorTestServer(ctx, t, store)
@@ -279,11 +262,8 @@ func TestResolveAdvisorModelOverridePromotesAIBridgeErrors(t *testing.T) {
 				AIProviderID: uuid.NullUUID{UUID: providerID, Valid: true},
 			}, nil
 		},
-		getAIProviderByID: func(context.Context, uuid.UUID) (database.AIProvider, error) {
-			return database.AIProvider{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true}, nil
-		},
-		getAIProviderKeysByProviderID: func(context.Context, uuid.UUID) ([]database.AIProviderKey, error) {
-			return []database.AIProviderKey{{ProviderID: providerID, APIKey: "sk-selected"}}, nil
+		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
+			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
 		},
 	}
 	p := newAdvisorTestServer(ctx, t, store)

@@ -52,21 +52,26 @@ func TestSelectableReasoningEfforts(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		config *codersdk.ChatModelReasoningEffortConfig
-		want   []string
+		name      string
+		config    *codersdk.ChatModelReasoningEffortConfig
+		reasoning *bool
+		want      []string
 	}{
 		{name: "NilConfig"},
 		{name: "NoMax", config: effortConfig("medium", "")},
 		{name: "UnknownMax", config: effortConfig("medium", " HIGH ")},
 		{name: "ThroughMedium", config: effortConfig("low", "medium"), want: []string{"none", "minimal", "low", "medium"}},
 		{name: "ThroughMax", config: effortConfig("medium", "max"), want: []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}},
+		{name: "ReasoningOff", config: effortConfig("medium", "max"), reasoning: new(false)},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tt.want, chatprovider.SelectableReasoningEfforts(tt.config))
+			require.Equal(t, tt.want, chatprovider.SelectableReasoningEfforts(codersdk.ChatModelCallConfig{
+				ReasoningEffort: tt.config,
+				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
+			}))
 		})
 	}
 }

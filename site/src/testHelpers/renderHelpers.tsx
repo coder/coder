@@ -9,7 +9,7 @@ import {
 	type RouteObject,
 	RouterProvider,
 } from "react-router";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import {
 	TOOLTIP_DELAY_DURATION,
 	TooltipProvider,

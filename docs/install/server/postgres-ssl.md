@@ -1,14 +1,6 @@
 ---
 title: Configure Coder to connect to PostgreSQL using SSL
----
-
-<div>
-  <a href="https://github.com/ericpaulsen" style="text-decoration: none; color: inherit;">
-    <span style="vertical-align:middle;">Eric Paulsen</span>
-  </a>
-</div>
-February 24, 2024
-
+description: Configure Coder to connect to a PostgreSQL database over an encrypted SSL connection.
 ---
 
 Your organization might require connecting to the database instance over Secure Sockets Layer (SSL).
