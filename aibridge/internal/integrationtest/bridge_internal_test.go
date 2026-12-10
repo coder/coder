@@ -2574,10 +2574,12 @@ func TestErrorHandling(t *testing.T) {
 				expectedErrorMessage: "Input tokens exceed the configured limit of 272000 tokens. Your messages resulted in 3148588 tokens. Please reduce the length of the messages.",
 			},
 			{
-				name:              config.ProviderOpenAI + "/google",
-				fixture:           fixtures.OaiChatGoogleNonStreamError,
-				path:              pathOpenAIChatCompletions,
-				responseHandlerFn: googleResponseHandler,
+				name:                 config.ProviderOpenAI + "/google",
+				fixture:              fixtures.OaiChatGoogleNonStreamError,
+				path:                 pathOpenAIChatCompletions,
+				responseHandlerFn:    googleResponseHandler,
+				expectedErrorType:    recorder.ErrorTypeBadRequest,
+				expectedErrorMessage: "Please pass a valid API key",
 			},
 		}
 
@@ -2610,7 +2612,7 @@ func TestErrorHandling(t *testing.T) {
 						tc.responseHandlerFn(t, resp)
 						bridgeServer.awaitRecordings(t)
 						bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
-						if tc.proxy {
+						if tc.expectedErrorType != "" {
 							intcs := bridgeServer.Recorder.RecordedInterceptions()
 							require.Len(t, intcs, 1)
 							ended := bridgeServer.Recorder.RecordedInterceptionEnd(intcs[0].ID)

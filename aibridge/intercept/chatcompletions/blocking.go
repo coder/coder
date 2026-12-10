@@ -250,8 +250,13 @@ func (i *BlockingInterception) ProcessRequest(w http.ResponseWriter, r *http.Req
 			return xerrors.Errorf("key pool exhausted: %w", err)
 		}
 
-		if apiErr := intercept.ResponseErrorFromAPIError(err); apiErr != nil {
-			i.writeUpstreamError(w, apiErr)
+		if sdkErr, ok := errors.AsType[*openai.Error](err); ok {
+			respErr := intercept.ResponseErrorFromAPIError(sdkErr)
+			i.writeUpstreamError(w, respErr)
+			// Keep the SDK diagnostics unless they omit a message we recovered.
+			if sdkErr.Message == "" && respErr.Error() != "" {
+				return respErr
+			}
 			return xerrors.Errorf("openai API error: %w", err)
 		}
 
