@@ -502,6 +502,10 @@ func TestAgent_Stats_Magic(t *testing.T) {
 		)
 	})
 
+	echoServerPath := filepath.Join(t.TempDir(), "echoserver")
+	buildEchoServer := sync.OnceValues(func() ([]byte, error) {
+		return exec.CommandContext(t.Context(), "go", "build", "-o", echoServerPath, "../scripts/echoserver").CombinedOutput()
+	})
 	for _, shutdown := range []bool{false, true} {
 		name := "TracksJetBrains"
 		if shutdown {
@@ -524,20 +528,21 @@ func TestAgent_Stats_Magic(t *testing.T) {
 			// control the process name.  The -D here is just to mimic how Java options
 			// are set but is not necessary as the agent looks only for the magic
 			// string itself anywhere in the command.
-			_, b, _, ok := runtime.Caller(0)
-			require.True(t, ok)
-			dir := filepath.Join(filepath.Dir(b), "../scripts/echoserver/main.go")
-			echoServerCmd := exec.Command("go", "run", dir,
-				"-D", agentssh.MagicProcessCmdlineJetBrains)
+			output, err := buildEchoServer()
+			require.NoError(t, err, "build echo server: %s", output)
+			echoServerCmd := exec.Command(echoServerPath, "-D", agentssh.MagicProcessCmdlineJetBrains)
 			stdout, err := echoServerCmd.StdoutPipe()
 			require.NoError(t, err)
 			err = echoServerCmd.Start()
 			require.NoError(t, err)
-			defer echoServerCmd.Process.Kill()
+			defer func() {
+				_ = echoServerCmd.Process.Kill()
+				_ = echoServerCmd.Wait()
+			}()
 
 			// The echo server prints its port as the first line.
 			sc := bufio.NewScanner(stdout)
-			sc.Scan()
+			require.True(t, sc.Scan(), "read echo server port: %v", sc.Err())
 			remotePort := sc.Text()
 
 			sink := testutil.NewFakeSink(t)
