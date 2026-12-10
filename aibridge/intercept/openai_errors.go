@@ -119,15 +119,27 @@ func ResponseErrorFromAPIError(err error) *ResponseError {
 	}
 	respErr := NewResponseError(apiErr.Message, apiErr.Type, apiErr.Code, apiErr.StatusCode, keypool.ParseRetryAfter(apiErr.Response))
 	respErr.ErrorObject.Param = apiErr.Param
-	// Google's OpenAI-compatible endpoint wraps its error in a JSON array,
-	// which the SDK does not parse, so read the message from the body.
-	if respErr.ErrorObject.Message == "" && apiErr.Response != nil && apiErr.Response.Body != nil {
-		body, readErr := io.ReadAll(apiErr.Response.Body)
-		apiErr.Response.Body = io.NopCloser(bytes.NewReader(body))
-		if msg := gjson.GetBytes(body, "0.error.message").Str; readErr == nil && msg != "" {
+	if respErr.ErrorObject.Message == "" {
+		if msg, status := googleError(apiErr.Response); msg != "" {
 			respErr.ErrorObject.Message = msg
-			respErr.ErrorObject.Code = gjson.GetBytes(body, "0.error.status").Str
+			respErr.ErrorObject.Code = status
 		}
 	}
 	return respErr
+}
+
+// googleError returns the message and status of an error from Google's
+// OpenAI-compatible endpoint, which wraps its error in a JSON array that
+// the SDK does not parse. It puts the body back for later readers.
+func googleError(resp *http.Response) (message, status string) {
+	if resp == nil || resp.Body == nil {
+		return "", ""
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	if err != nil {
+		return "", ""
+	}
+	googleErr := gjson.GetBytes(body, "0.error")
+	return googleErr.Get("message").Str, googleErr.Get("status").Str
 }
