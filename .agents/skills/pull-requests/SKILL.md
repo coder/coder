@@ -17,9 +17,9 @@ Focus on what the diff and CI cannot show: why the change exists, what behavior 
 
 Leave diff narration to `git diff`, routine checks to CI, and working artifacts (implementation plans, process logs, raw tool output) out of the history. Do not invent reasons or results, and keep the body accurate if follow-up commits change scope or behavior.
 
-Let form follow content: match length and structure to the change rather than filling out a fixed template. Use prose for narrative, bullet lists for distinct points, and small Markdown tables when comparing metrics or dimensions side by side; distill benchmarks into key numbers and methodology so a reviewer can question them rather than pasting raw output or burying numbers in prose.
+Let form follow content: match length and structure to the change rather than filling out a fixed template. Use prose for narrative, bullet lists for distinct points, and small Markdown tables when comparing metrics or dimensions side by side; distill benchmarks into key numbers and methodology so a reviewer can question them rather than pasting raw output or burying numbers in prose. When reviewers need bulky backing evidence that does not belong in `git log` (such as verbatim before/after samples, raw reproduction logs, or profiler dumps), keep the distilled signal in the body and post the raw proof in a PR comment rather than dumping it into the body or using a comment as a summary.
 
-Soft-wrap paragraphs and bullets on one line so GitHub wraps naturally. Put issue or ticket references (`Closes CODAGT-123`, `Refs #123`, `Part of ...`) on their own line at the bottom after a blank line, with no trailing period.
+Soft-wrap paragraphs and bullets on one line so GitHub wraps naturally. Put issue or ticket references (`Closes CODAGT-123`, `Refs #123`, `Part of ...`) on their own line at the bottom after a blank line, with no trailing period. Put any AI attribution on the last line after a blank line; if no other attribution format is specified in your context, use `> 🤖 Generated with <tool>.` (for example, `> 🤖 Generated with Coder Agents.`).
 
 ## Examples
 
@@ -56,7 +56,7 @@ Part of CODAGT-123
 
 ## Lifecycle and CI
 
-1. **Check for an existing PR** matching the head branch and base (any author); update it instead of creating another.
+1. **Check for an existing PR** matching the same repository's head branch and base (any author, excluding fork PRs since `gh pr list --head <branch>` also matches cross-repository branches, e.g. filter with `select(.isCrossRepository | not)`); update it instead of creating another.
 2. **Stay off `main`/`master`.** Use a feature branch, and never push to `origin/main` or `origin/master`.
 3. **Default to draft.** Pass `--draft` to `gh pr create` unless asked for ready-for-review, and do not merge or mark ready unless explicitly asked.
 4. **Match the full diff.** Re-read the diff against the base branch before writing or updating the title and body, and update them when follow-up commits change scope or behavior.
