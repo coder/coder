@@ -253,9 +253,10 @@ func (i *BlockingInterception) ProcessRequest(w http.ResponseWriter, r *http.Req
 		if sdkErr, ok := errors.AsType[*openai.Error](err); ok {
 			respErr := intercept.ResponseErrorFromAPIError(sdkErr)
 			i.writeUpstreamError(w, respErr)
-			// Keep the SDK diagnostics unless they omit a message we recovered.
+			// The SDK's error text has no message when it could not parse the
+			// body, so add the one recovered from it.
 			if sdkErr.Message == "" && respErr.Error() != "" {
-				return respErr
+				return xerrors.Errorf("openai API error: %s: %w", respErr.Error(), err)
 			}
 			return xerrors.Errorf("openai API error: %w", err)
 		}

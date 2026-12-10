@@ -2540,6 +2540,9 @@ func TestErrorHandling(t *testing.T) {
 			proxy                bool
 			expectedErrorType    recorder.ErrorType
 			expectedErrorMessage string
+			// expectedBlockingErrorDetail is SDK request detail that a
+			// non-proxy, non-streaming error keeps next to the message.
+			expectedBlockingErrorDetail string
 		}{
 			{
 				name:              config.ProviderAnthropic,
@@ -2574,12 +2577,13 @@ func TestErrorHandling(t *testing.T) {
 				expectedErrorMessage: "Input tokens exceed the configured limit of 272000 tokens. Your messages resulted in 3148588 tokens. Please reduce the length of the messages.",
 			},
 			{
-				name:                 config.ProviderOpenAI + "/google",
-				fixture:              fixtures.OaiChatGoogleNonStreamError,
-				path:                 pathOpenAIChatCompletions,
-				responseHandlerFn:    googleResponseHandler,
-				expectedErrorType:    recorder.ErrorTypeBadRequest,
-				expectedErrorMessage: "Please pass a valid API key",
+				name:                        config.ProviderOpenAI + "/google",
+				fixture:                     fixtures.OaiChatGoogleNonStreamError,
+				path:                        pathOpenAIChatCompletions,
+				responseHandlerFn:           googleResponseHandler,
+				expectedErrorType:           recorder.ErrorTypeBadRequest,
+				expectedErrorMessage:        "Please pass a valid API key",
+				expectedBlockingErrorDetail: "400 Bad Request",
 			},
 		}
 
@@ -2617,7 +2621,14 @@ func TestErrorHandling(t *testing.T) {
 							require.Len(t, intcs, 1)
 							ended := bridgeServer.Recorder.RecordedInterceptionEnd(intcs[0].ID)
 							require.Equal(t, tc.expectedErrorType, ended.ErrorType)
-							require.Equal(t, tc.expectedErrorMessage, ended.ErrorMessage)
+							if tc.proxy {
+								require.Equal(t, tc.expectedErrorMessage, ended.ErrorMessage)
+							} else {
+								require.Contains(t, ended.ErrorMessage, tc.expectedErrorMessage)
+								if !streaming {
+									require.Contains(t, ended.ErrorMessage, tc.expectedBlockingErrorDetail)
+								}
+							}
 						}
 					})
 				}
