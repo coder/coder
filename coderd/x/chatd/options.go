@@ -115,6 +115,12 @@ func (t *stopNudgeTracker) claim(turnKey int64) bool {
 	return true
 }
 
+func (t *stopNudgeTracker) isPending(turnKey int64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.turnKey == turnKey && t.pending
+}
+
 func (t *stopNudgeTracker) consume(turnKey int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()

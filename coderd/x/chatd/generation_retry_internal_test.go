@@ -12,22 +12,6 @@ import (
 	"github.com/coder/quartz"
 )
 
-func TestTerminalGeneration(t *testing.T) {
-	t.Parallel()
-
-	require.Nil(t, terminalGeneration(nil))
-
-	cause := xerrors.New("boom")
-	wrapped := terminalGeneration(cause)
-	require.True(t, isTerminalGeneration(wrapped))
-	require.ErrorIs(t, wrapped, cause)
-	require.ErrorIs(t, wrapped, errTerminalGeneration)
-	require.Equal(t, cause.Error(), wrapped.Error())
-
-	require.False(t, isTerminalGeneration(cause))
-	require.False(t, isTerminalGeneration(nil))
-}
-
 func TestGenerationPhaseBackoff(t *testing.T) {
 	t.Parallel()
 
@@ -110,20 +94,6 @@ func TestRetryGenerationPhase(t *testing.T) {
 		clock.Advance(generationPhaseBackoff(1)).MustWait(ctx)
 		require.EqualError(t, <-done, "attempt 3")
 		require.Equal(t, generationPhaseMaxAttempts, calls)
-	})
-
-	t.Run("TerminalShortCircuits", func(t *testing.T) {
-		t.Parallel()
-		starter := newGenerationPhaseTestStarter(t, quartz.NewMock(t).WithLogger(quartz.NoOpLogger))
-		calls := 0
-		cause := xerrors.New("deterministic")
-		_, err := retryGenerationPhase(context.Background(), starter, "prepare", func() (int, error) {
-			calls++
-			return 0, terminalGeneration(cause)
-		})
-		require.ErrorIs(t, err, cause)
-		require.True(t, isTerminalGeneration(err))
-		require.Equal(t, 1, calls)
 	})
 
 	t.Run("ContextCanceledExitsCleanly", func(t *testing.T) {

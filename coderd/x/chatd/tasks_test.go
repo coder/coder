@@ -1028,7 +1028,9 @@ func TestStartGeneration_CancelsDeletedToolCallsOnAgent(t *testing.T) {
 			build: func(t *testing.T, h *deletedToolCallsHistory) {
 				h.assistant(t, call("execute"))
 				h.editPrompt(t)
-				h.assistant(t, codersdk.ChatMessageText("done"))
+				// A pending tool call keeps the turn open so the second step
+				// still enters model preparation without re-canceling deleted calls.
+				h.assistant(t, call("read_file"))
 			},
 		},
 		{

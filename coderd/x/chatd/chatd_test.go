@@ -11921,16 +11921,123 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectPerPreparation(t *testing
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// A tool-call turn runs at least three preparations: the
-	// assistant step that requests the tool, the local tool
-	// execution step, and the assistant step that consumes the
-	// result. Each preparation reconnects to the MCP server and
-	// must contribute its connect outcome to the finalized run.
-	require.GreaterOrEqual(t, len(summary.MCPConnect), 3)
+	// A tool-call turn runs three preparations: the assistant step that
+	// requests the tool, the local tool execution step, and the assistant
+	// step that consumes the result. The final finish step skips
+	// preparation, so there are exactly three MCP connect outcomes.
+	require.Len(t, summary.MCPConnect, 3)
 	for _, entry := range summary.MCPConnect {
 		require.Equal(t, "test-mcp", entry.Slug)
 		require.Equal(t, "connected", entry.Outcome)
 	}
+}
+
+// countContextReadsStore counts ListChatContextResourcesByChatID calls so tests
+// can verify that buildTurnEnvironment reads pinned context resources once.
+type countContextReadsStore struct {
+	database.Store
+	reads *atomic.Int32
+}
+
+func (s *countContextReadsStore) ListChatContextResourcesByChatID(ctx context.Context, chatID uuid.UUID) ([]database.ChatContextResource, error) {
+	s.reads.Add(1)
+	return s.Store.ListChatContextResourcesByChatID(ctx, chatID)
+}
+
+func TestActiveServer_PlainTurnSkipsFinishBuildAndDeduplicatesContextReads(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	mcpSrv := newTestMCPServer("test-mcp")
+	addTestMCPTextTool(mcpSrv, "echo", "Echoes the input", "echo: ")
+	var mcpConnectCount atomic.Int32
+	baseMCPHandler := testMCPHTTPHandler(mcpSrv)
+	mcpTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, readErr := io.ReadAll(r.Body)
+		if readErr == nil {
+			var rpcReq struct {
+				Method string `json:"method"`
+			}
+			if json.Unmarshal(body, &rpcReq) == nil && rpcReq.Method == "tools/list" {
+				mcpConnectCount.Add(1)
+			}
+		}
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		baseMCPHandler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(mcpTS.Close)
+
+	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		if !req.Stream {
+			return chattest.OpenAINonStreamingResponse("title")
+		}
+		return chattest.OpenAIStreamingResponse(
+			chattest.OpenAITextChunks("All done!")...,
+		)
+	})
+
+	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+	mcpConfig := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
+		OrganizationID: org.ID,
+		DisplayName:    "Test MCP",
+		Slug:           "test-mcp",
+		Url:            mcpTS.URL,
+		CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
+		UpdatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
+	})
+	ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+
+	ctrl := gomock.NewController(t)
+	mockConn := agentconnmock.NewMockAgentConn(ctrl)
+	setupToolExecutionAgentConn(t, mockConn)
+
+	var agentDials atomic.Int32
+	var contextReads atomic.Int32
+	countingDB := &countContextReadsStore{Store: db, reads: &contextReads}
+	provider, recorder := newRecordingTracerProvider(t)
+
+	server := newActiveTestServer(t, countingDB, ps, func(cfg *chatd.Config) {
+		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+		cfg.TracerProvider = provider
+		cfg.Experiments = append(cfg.Experiments, codersdk.ExperimentChatACPSubagents)
+		cfg.AgentConn = func(_ context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			agentDials.Add(1)
+			return mockConn, func() {}, nil
+		}
+	})
+
+	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+		OrganizationID: org.ID,
+		OwnerID:        user.ID,
+		WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+		AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
+		Title:          "skip-finish-build",
+		ModelConfigID:  model.ID,
+		MCPServerIDs:   []uuid.UUID{mcpConfig.ID},
+		InitialUserContent: []codersdk.ChatMessagePart{
+			codersdk.ChatMessageText("Say hello."),
+		},
+	})
+	require.NoError(t, err)
+
+	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+	require.NoError(t, server.Close())
+
+	// A plain turn (user -> assistant text) builds the turn environment once
+	// for generation and skips it on the finish step.
+	require.Equal(t, int32(1), mcpConnectCount.Load(), "expected 1 MCP connect (tools/list), not 2")
+	require.Equal(t, int32(1), agentDials.Load(), "expected 1 workspace agent dial, not 2")
+	require.Equal(t, int32(1), contextReads.Load(), "expected 1 ListChatContextResourcesByChatID read per build")
+
+	var prepareSpans int
+	for _, span := range recorder.Ended() {
+		if spanAttr(t, span, chatloop.AttrStage) == string(chatloop.StagePrepare) {
+			prepareSpans++
+		}
+	}
+	require.Equal(t, 1, prepareSpans, "finish step should not emit a prepare span")
 }
 
 func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnDecisionError(t *testing.T) {
@@ -12077,10 +12184,10 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 	mcpTS := httptest.NewServer(testMCPHTTPHandler(mcpSrv))
 	t.Cleanup(mcpTS.Close)
 
-	// Serving the first assistant stream arms the failure, so the
-	// next preparation completes its MCP connect phase and then
-	// fails reading the compaction override before returning a
-	// prepared generation.
+	// Serving the first assistant stream arms the failure and emits a
+	// tool call, so the next preparation (executing the tool) completes
+	// its MCP connect phase and then fails reading the compaction
+	// override before returning a prepared generation.
 	var failOverrideReads atomic.Bool
 	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 		if !req.Stream {
@@ -12088,7 +12195,10 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 		}
 		failOverrideReads.Store(true)
 		return chattest.OpenAIStreamingResponse(
-			chattest.OpenAITextChunks("Done!")...,
+			chattest.OpenAIToolCallChunk(
+				"test-mcp__echo",
+				`{"input":"hello"}`,
+			),
 		)
 	})
 
@@ -15007,9 +15117,8 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		}
 		generate := stepByAction(t, steps, "generate_assistant")
 		finish := stepByAction(t, steps, "finish_turn")
-		for _, step := range []sdktrace.ReadOnlySpan{generate, finish} {
-			requireChild(t, childOf(t, index, chatloop.StagePrepare, step), step)
-		}
+		requireChild(t, childOf(t, index, chatloop.StagePrepare, generate), generate)
+		require.Empty(t, childrenOf(index, chatloop.StagePrepare, finish))
 		stream := single(t, index, chatloop.StageStream)
 		requireChild(t, stream, generate)
 		requireChild(t, single(t, index, chatloop.StageTimeToFirstToken), stream)

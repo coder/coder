@@ -520,7 +520,6 @@ func TestDecideGenerationActionMaxSteps(t *testing.T) {
 				maxSteps: maxSteps,
 			})
 			require.Error(t, err)
-			require.True(t, isTerminalGeneration(err), "a step limit below 1 cannot succeed on retry")
 		})
 	}
 }
@@ -1804,4 +1803,71 @@ func TestDecisionGeneratesAfterCompactionWithReplayedPendingUser(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, generationActionGenerateAssistant, decision.kind)
+}
+
+func TestDecideEarlyFinishTurn(t *testing.T) {
+	t.Parallel()
+
+	stopAfter := map[string]struct{}{"propose_plan": {}}
+	userMsg := dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("prompt"))
+	assistantDone := dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("done"))
+	assistantCall := dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("call-1", "propose_plan", json.RawMessage(`{}`)))
+	toolDone := dbMessage(t, 3, database.ChatMessageRoleTool, false, codersdk.ChatMessageToolResult("call-1", "propose_plan", json.RawMessage(`{}`), false, false))
+	otherCall := dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("call-1", "read_file", json.RawMessage(`{}`)))
+	otherToolDone := dbMessage(t, 3, database.ChatMessageRoleTool, false, codersdk.ChatMessageToolResult("call-1", "read_file", json.RawMessage(`{}`), false, false))
+
+	t.Run("FinishesOnComplete", func(t *testing.T) {
+		t.Parallel()
+		finish, err := decideEarlyFinishTurn(database.Chat{}, []database.ChatMessage{userMsg, assistantDone}, nil, 5)
+		require.NoError(t, err)
+		require.True(t, finish)
+	})
+
+	t.Run("FinishesOnStopAfterTool", func(t *testing.T) {
+		t.Parallel()
+		finish, err := decideEarlyFinishTurn(database.Chat{}, []database.ChatMessage{userMsg, assistantCall, toolDone}, stopAfter, 5)
+		require.NoError(t, err)
+		require.True(t, finish)
+	})
+
+	t.Run("FinishesOnMaxSteps", func(t *testing.T) {
+		t.Parallel()
+		finish, err := decideEarlyFinishTurn(database.Chat{}, []database.ChatMessage{userMsg, otherCall, otherToolDone}, nil, 1)
+		require.NoError(t, err)
+		require.True(t, finish)
+	})
+
+	t.Run("SkipsEarlyFinishForPendingToolCall", func(t *testing.T) {
+		t.Parallel()
+		finish, err := decideEarlyFinishTurn(database.Chat{}, []database.ChatMessage{userMsg, otherCall}, nil, 1)
+		require.NoError(t, err)
+		require.False(t, finish)
+	})
+
+	t.Run("SkipsEarlyFinishForManualCompaction", func(t *testing.T) {
+		t.Parallel()
+		chat := database.Chat{CompactionRequestedAt: sql.NullTime{Time: time.Now(), Valid: true}}
+		finish, err := decideEarlyFinishTurn(chat, []database.ChatMessage{userMsg, assistantDone}, nil, 5)
+		require.NoError(t, err)
+		require.False(t, finish)
+	})
+
+	t.Run("RejectsNonPositiveMaxSteps", func(t *testing.T) {
+		t.Parallel()
+		finish, err := decideEarlyFinishTurn(database.Chat{}, []database.ChatMessage{userMsg, assistantDone}, nil, 0)
+		require.Error(t, err)
+		require.False(t, finish)
+	})
+}
+
+func TestStopNudgeTracker_IsPending(t *testing.T) {
+	t.Parallel()
+	var tracker stopNudgeTracker
+	require.False(t, tracker.isPending(1))
+	require.True(t, tracker.claim(1))
+	require.True(t, tracker.isPending(1))
+	require.False(t, tracker.isPending(2))
+	// isPending is read-only and must not consume the pending nudge.
+	require.True(t, tracker.consume(1))
+	require.False(t, tracker.isPending(1))
 }

@@ -157,31 +157,6 @@ type generationRetryDecision struct {
 
 var errRetryStateDecisionOnly = xerrors.New("retry state decision only")
 
-// errTerminalGeneration marks a prepare or decide failure as terminal: a
-// deterministic error where retrying cannot help. The generation loop
-// finishes the turn with an error instead of retrying when an error
-// unwraps to this sentinel.
-var errTerminalGeneration = xerrors.New("terminal generation error")
-
-type terminalGenerationError struct{ err error }
-
-func (e terminalGenerationError) Error() string { return e.err.Error() }
-
-func (e terminalGenerationError) Unwrap() error { return errors.Join(errTerminalGeneration, e.err) }
-
-// terminalGeneration wraps err so the prepare/decide retry loop stops
-// immediately and finishes the turn with an error.
-func terminalGeneration(err error) error {
-	if err == nil {
-		return nil
-	}
-	return terminalGenerationError{err: err}
-}
-
-func isTerminalGeneration(err error) bool {
-	return errors.Is(err, errTerminalGeneration)
-}
-
 type generationDecisionInput struct {
 	chat                       database.Chat
 	messages                   []database.ChatMessage
@@ -197,9 +172,30 @@ type generationDecisionInput struct {
 	compactionOtherTrigger     compactionTrigger
 }
 
+// decideEarlyFinishTurn checks whether the step can finish without building
+// the turn environment. The omitted environment-dependent inputs only affect
+// non-finish branches in decideGenerationAction.
+func decideEarlyFinishTurn(
+	chat database.Chat,
+	messages []database.ChatMessage,
+	stopAfterTools map[string]struct{},
+	maxSteps int,
+) (bool, error) {
+	decision, err := decideGenerationAction(generationDecisionInput{
+		chat:           chat,
+		messages:       messages,
+		stopAfterTools: stopAfterTools,
+		maxSteps:       maxSteps,
+	})
+	if err != nil {
+		return false, err
+	}
+	return decision.kind == generationActionFinishTurn, nil
+}
+
 func decideGenerationAction(input generationDecisionInput) (generationDecision, error) {
 	if input.maxSteps < 1 {
-		return generationDecision{}, terminalGeneration(xerrors.Errorf("max steps must be positive, got %d", input.maxSteps))
+		return generationDecision{}, xerrors.Errorf("max steps must be positive, got %d", input.maxSteps)
 	}
 	stepCalls, answered, messageID, err := lastStepToolCalls(input.messages)
 	if err != nil {
@@ -281,16 +277,16 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	case compactionStatusAfterCompaction:
 		return generationDecision{kind: generationActionGenerateAssistant}, nil
 	case compactionStatusStillOverLimit:
-		return generationDecision{}, terminalGeneration(compactionStillOverLimitError(
+		return generationDecision{}, compactionStillOverLimitError(
 			input.compactionTriggerSource,
 			postCompactionOverLimit(input.messages, input.compactionOtherTrigger),
 			input.compactionThresholdPercent,
 			input.compactionContextLimit,
-		))
+		)
 	case compactionStatusNotNeeded:
 		return generationDecision{kind: generationActionGenerateAssistant}, nil
 	default:
-		return generationDecision{}, terminalGeneration(xerrors.New("unknown compaction status"))
+		return generationDecision{}, xerrors.New("unknown compaction status")
 	}
 }
 
@@ -635,6 +631,21 @@ func (s *taskStarter) runGenerationStep(
 		input.HistoryVersion = synced.Chat.HistoryVersion
 		return input, true, nil
 	}
+	if !input.StopNudges.isPending(stopNudgeKey(messages)) {
+		finish, err := decideEarlyFinishTurn(
+			chat,
+			messages,
+			stopAfterBehaviorTools(chat.PlanMode, chat.Mode, chat.ParentChatID),
+			s.server.chatLimits.MaxStepsPerTurn,
+		)
+		if err != nil {
+			return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
+		}
+		if finish {
+			stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(generationActionFinishTurn)))
+			return input, false, s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
+		}
+	}
 	prepareInput := generationPrepareInput{
 		Chat:                      chat,
 		Messages:                  messages,
@@ -663,28 +674,23 @@ func (s *taskStarter) runGenerationStep(
 	if input.StopNudges.consume(stopNudgeKey(prepared.Messages)) {
 		decision = generationDecision{kind: generationActionGenerateAssistant}
 	} else {
-		decision, err = retryGenerationPhase(ctx, s, "decide", func() (generationDecision, error) {
-			return decideGenerationAction(generationDecisionInput{
-				chat:                       prepared.Chat,
-				messages:                   prepared.Messages,
-				dynamicToolNames:           prepared.DynamicToolNames,
-				exclusiveToolNames:         prepared.ExclusiveToolNames,
-				stopAfterTools:             prepared.StopAfterTools,
-				maxSteps:                   prepared.MaxSteps,
-				compactionEnabled:          prepared.Compaction != nil,
-				compactionNeeded:           prepared.Compaction != nil && prepared.Compaction.Required,
-				compactionThresholdPercent: generationCompactionThreshold(prepared.Compaction),
-				compactionContextLimit:     generationCompactionContextLimit(prepared.Compaction),
-				compactionTriggerSource:    generationCompactionTriggerSource(prepared.Compaction),
-				compactionOtherTrigger:     generationCompactionOtherTrigger(prepared.Compaction),
-			})
+		decision, err = decideGenerationAction(generationDecisionInput{
+			chat:                       prepared.Chat,
+			messages:                   prepared.Messages,
+			dynamicToolNames:           prepared.DynamicToolNames,
+			exclusiveToolNames:         prepared.ExclusiveToolNames,
+			stopAfterTools:             prepared.StopAfterTools,
+			maxSteps:                   prepared.MaxSteps,
+			compactionEnabled:          prepared.Compaction != nil,
+			compactionNeeded:           prepared.Compaction != nil && prepared.Compaction.Required,
+			compactionThresholdPercent: generationCompactionThreshold(prepared.Compaction),
+			compactionContextLimit:     generationCompactionContextLimit(prepared.Compaction),
+			compactionTriggerSource:    generationCompactionTriggerSource(prepared.Compaction),
+			compactionOtherTrigger:     generationCompactionOtherTrigger(prepared.Compaction),
 		})
 	}
 	if err != nil {
 		cleanup()
-		if errors.Is(err, errTaskExpectedExit) || errors.Is(err, errTaskRetryable) {
-			return input, false, xerrors.Errorf("decide generation: %w", err)
-		}
 		if errors.Is(err, errCompactionStillOverLimit) && prepared.Compaction != nil {
 			metricProvider, metricModel := compactionMetricIdentity(prepared.Compaction)
 			s.server.metrics.RecordCompaction(
@@ -872,12 +878,10 @@ func generationPhaseBackoff(attempt int) time.Duration {
 	return d
 }
 
-// retryGenerationPhase runs fn up to generationPhaseMaxAttempts times. It
-// returns early on success or on a terminal error (see terminalGeneration).
-// Non-terminal errors are retried with exponential backoff. Context
-// cancellation returns errTaskExpectedExit so shutdown does not write an
-// error state. Task timeouts return a retryable task error so the runner can
-// start a fresh attempt. When every attempt fails, the last error is returned.
+// retryGenerationPhase runs fn up to generationPhaseMaxAttempts times,
+// retrying errors with exponential backoff. Context cancellation returns
+// errTaskExpectedExit so shutdown does not write an error state. When every
+// attempt fails, the last error is returned.
 func retryGenerationPhase[T any](ctx context.Context, starter *taskStarter, phase string, fn func() (T, error)) (T, error) {
 	var zero T
 	var lastErr error
@@ -885,9 +889,6 @@ func retryGenerationPhase[T any](ctx context.Context, starter *taskStarter, phas
 		result, err := fn()
 		if err == nil {
 			return result, nil
-		}
-		if isTerminalGeneration(err) {
-			return zero, xerrors.Errorf("retryGenerationPhase terminal error: %w", err)
 		}
 		if ctx.Err() != nil {
 			return zero, errors.Join(errTaskExpectedExit, xerrors.Errorf("retryGenerationPhase %s: %w", phase, ctx.Err()))

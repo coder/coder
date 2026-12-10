@@ -375,20 +375,16 @@ func (p *Server) newAdvisorRuntime(
 	return rt, nil
 }
 
-// pinnedWorkspaceMCPTools builds workspace MCP tools from the chat's pinned
-// definitions. Calls still proxy through the agent connection, and agent pushes
-// live-sync definitions, so no invalidation callback is needed.
-func (p *Server) pinnedWorkspaceMCPTools(
-	ctx context.Context,
-	chat database.Chat,
+// pinnedWorkspaceMCPToolsFromResources builds workspace MCP tools from the
+// chat's pinned definitions. Calls still proxy through the agent connection,
+// and agent pushes live-sync definitions, so no invalidation callback is
+// needed.
+func pinnedWorkspaceMCPToolsFromResources(
+	resources []database.ChatContextResource,
 	getConn func(context.Context) (workspacesdk.AgentConn, error),
-) ([]fantasy.AgentTool, error) {
-	resources, err := p.db.ListChatContextResourcesByChatID(ctx, chat.ID)
-	if err != nil {
-		return nil, xerrors.Errorf("list chat context resources: %w", err)
-	}
+) []fantasy.AgentTool {
 	infos := workspaceMCPToolInfosFromResources(resources)
-	return chattool.NewWorkspaceMCPTools(infos, getConn), nil
+	return chattool.NewWorkspaceMCPTools(infos, getConn)
 }
 
 // AgentConnFunc provides access to workspace agent connections.
