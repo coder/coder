@@ -121,7 +121,7 @@ func TestExpRpty(t *testing.T) {
 		})
 		_ = coderdtest.NewWorkspaceAgentWaiter(t, client, workspace.ID).Wait()
 
-		inv, root := clitest.New(t, "exp", "rpty", workspace.Name, "-c", ct.Container.ID)
+		inv, root := clitest.New(t, "exp", "rpty", workspace.Name, "-c", ct.ID)
 		clitest.SetupConfig(t, client, root)
 		stdout := expecter.NewAttachedToInvocation(t, inv)
 		stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
@@ -134,7 +134,7 @@ func TestExpRpty(t *testing.T) {
 
 		stdout.ExpectMatch(ctx, " #")
 		stdin.WriteLine("hostname")
-		stdout.ExpectMatch(ctx, ct.Container.Config.Hostname)
+		stdout.ExpectMatch(ctx, ct.Config.Hostname)
 		stdin.WriteLine("exit")
 		<-cmdDone
 	})

@@ -881,8 +881,18 @@ jobs:
         env:
           PUBLIC_GITHUB: ${{ github.server_url == 'https://github.com' && github.event.repository.visibility == 'public' }}
         run: |
-          # Unpack the image and start Docker while the repository is fetched.
-          docker run --rm --network none busybox:latest true > /dev/null 2>&1 < /dev/null &
+          # Publish each container ID only after Docker has started its shell target.
+          fixtures="$RUNNER_TEMP/pg17-shell-containers"
+          mkdir "$fixtures"
+          prepare_shell() {
+            local name=$1
+            shift
+            docker run -d --rm --network none --label "coder.pg17-shell=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+              "$@" busybox:latest sleep 1800 > "$fixtures/$name.tmp" &&
+              mv "$fixtures/$name.tmp" "$fixtures/$name"
+          }
+          prepare_shell TestExpRpty-Container --label coder.devcontainers.TestExpRpty.Container=true > "$fixtures/rpty.log" 2>&1 < /dev/null &
+          prepare_shell TestSSH_Container-OK > "$fixtures/ssh.log" 2>&1 < /dev/null &
           [[ "$PUBLIC_GITHUB" == true ]] || exit 0
           # The setup step verifies the download with the checked-out module files.
           (
@@ -959,6 +969,7 @@ jobs:
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
         env:
+          CODER_TEST_SHELL_CONTAINER_DIR: ${{ env.PG17_TEST_COUNT != '' && format('{0}/pg17-shell-containers', runner.temp) || '' }}
           CODER_TEST_DISCONNECT_PG13: ${{ runner.temp }}/pubsub-postgres-13
           PG_SOCKETS: ${{ runner.temp }}/pg-sockets
           GOTESTSUM_JUNITFILE: gotests.xml
@@ -976,6 +987,12 @@ jobs:
           test-count: ${{ env.PG17_TEST_COUNT }}
           test-packages: ./...
           gotestsum-json-file: default
+
+      - name: Clean up remaining shell containers
+        if: always() && env.PG17_TEST_COUNT != ''
+        shell: bash
+        run: |
+          docker ps -aq --filter "label=coder.pg17-shell=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | xargs -r docker rm -f
 
       - name: Publish Go test failure report
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)

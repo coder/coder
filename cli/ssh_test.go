@@ -2197,27 +2197,50 @@ Expire-Date: 0
 }
 
 // startShellContainer starts a shell target for the agent's Docker exec transport.
-func startShellContainer(t *testing.T, labels map[string]string) *dockertest.Resource {
+func startShellContainer(t *testing.T, labels map[string]string) *docker.Container {
 	t.Helper()
 	pool, err := dockertest.NewPool("")
 	require.NoError(t, err)
-	ct, err := pool.RunWithOptions(&dockertest.RunOptions{
-		Repository: "busybox",
-		Tag:        "latest",
-		Cmd:        []string{"sleep", "infinity"},
-		Labels:     labels,
-	}, func(config *docker.HostConfig) {
-		config.AutoRemove = true
-		config.RestartPolicy = docker.RestartPolicy{Name: "no"}
-		// The shell uses Docker exec. It needs no network interface or published ports.
-		config.NetworkMode = "none"
-	})
-	require.NoError(t, err)
+	var ct *docker.Container
+	// The uncached PG17 job can start each test's container during checkout.
+	if dir := os.Getenv("CODER_TEST_SHELL_CONTAINER_DIR"); dir != "" {
+		idFile := filepath.Join(dir, strings.ReplaceAll(t.Name(), "/", "-"))
+		claimed := idFile + ".claimed"
+		err := os.Rename(idFile, claimed)
+		if err == nil {
+			id, err := os.ReadFile(claimed)
+			require.NoError(t, err)
+			ct, err = pool.Client.InspectContainer(strings.TrimSpace(string(id)))
+			require.NoError(t, err)
+			t.Log("using shell container prepared during checkout")
+		} else {
+			require.ErrorIs(t, err, os.ErrNotExist)
+		}
+	}
+	if ct == nil {
+		resource, err := pool.RunWithOptions(&dockertest.RunOptions{
+			Repository: "busybox",
+			Tag:        "latest",
+			Cmd:        []string{"sleep", "infinity"},
+			Labels:     labels,
+		}, func(config *docker.HostConfig) {
+			config.AutoRemove = true
+			config.RestartPolicy = docker.RestartPolicy{Name: "no"}
+			// The shell uses Docker exec. It needs no network interface or published ports.
+			config.NetworkMode = "none"
+		})
+		require.NoError(t, err)
+		ct = resource.Container
+	}
 	t.Cleanup(func() {
-		require.NoError(t, pool.Purge(ct))
+		require.NoError(t, pool.Client.RemoveContainer(docker.RemoveContainerOptions{
+			ID: ct.ID, Force: true, RemoveVolumes: true,
+		}))
 	})
-	// RunWithOptions inspects the container after StartContainer returns.
-	require.True(t, ct.Container.State.Running, "shell container did not start")
+	require.True(t, ct.State.Running, "shell container did not start")
+	for label, value := range labels {
+		require.Equal(t, value, ct.Config.Labels[label])
+	}
 	return ct
 }
 
@@ -2243,7 +2266,7 @@ func TestSSH_Container(t *testing.T) {
 		})
 		_ = coderdtest.NewWorkspaceAgentWaiter(t, client, workspace.ID).Wait()
 
-		inv, root := clitest.New(t, "ssh", workspace.Name, "-c", ct.Container.ID)
+		inv, root := clitest.New(t, "ssh", workspace.Name, "-c", ct.ID)
 		clitest.SetupConfig(t, client, root)
 		stdout := expecter.NewAttachedToInvocation(t, inv)
 		stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
@@ -2256,7 +2279,7 @@ func TestSSH_Container(t *testing.T) {
 
 		stdout.ExpectMatch(ctx, " #")
 		stdin.WriteLine("hostname")
-		stdout.ExpectMatch(ctx, ct.Container.Config.Hostname)
+		stdout.ExpectMatch(ctx, ct.Config.Hostname)
 		stdin.WriteLine("exit")
 		<-cmdDone
 	})
