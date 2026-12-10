@@ -51,6 +51,20 @@ func (s *countingWebpushStore) getCallCount() int32 {
 func TestPush(t *testing.T) {
 	t.Parallel()
 
+	rawStore := dbtestutil.NewStore(t)
+	// Generating the deployment's first VAPID key pair clears subscriptions.
+	// Initialize it before any parallel case registers its endpoint.
+	logger := testutil.Logger(t)
+	_, err := webpush.New(testutil.Context(t, testutil.WaitShort), &logger, rawStore, "http://example.com")
+	require.NoError(t, err)
+
+	setupPushTest := func(t *testing.T, handler http.HandlerFunc) (context.Context, webpush.Dispatcher, database.Store, string) {
+		t.Helper()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		manager, store, serverURL := setupPushTestWithOptions(ctx, t, rawStore, handler)
+		return ctx, manager, store, serverURL
+	}
+
 	t.Run("SuccessfulDelivery", func(t *testing.T) {
 		t.Parallel()
 		msg := randomWebpushMessage(t)
@@ -367,7 +381,6 @@ func TestPush(t *testing.T) {
 		t.Parallel()
 
 		clock := quartz.NewMock(t)
-		rawStore, _ := dbtestutil.NewDB(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		store := &countingWebpushStore{Store: rawStore}
 		var delivered atomic.Int32
@@ -401,7 +414,6 @@ func TestPush(t *testing.T) {
 		t.Parallel()
 
 		clock := quartz.NewMock(t)
-		rawStore, _ := dbtestutil.NewDB(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		store := &countingWebpushStore{Store: rawStore}
 		var delivered atomic.Int32
@@ -436,7 +448,6 @@ func TestPush(t *testing.T) {
 		t.Parallel()
 
 		clock := quartz.NewMock(t)
-		rawStore, _ := dbtestutil.NewDB(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		store := &countingWebpushStore{Store: rawStore}
 		var okCalls atomic.Int32
@@ -565,14 +576,13 @@ func TestPush(t *testing.T) {
 		require.True(t, ok)
 		transport.MaxResponseHeaderBytes = 64 << 10
 
-		db, _ := dbtestutil.NewDB(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
-		manager, err := webpush.New(ctx, &logger, db, "http://example.com", webpush.WithHTTPClient(client))
+		manager, err := webpush.New(ctx, &logger, rawStore, "http://example.com", webpush.WithHTTPClient(client))
 		require.NoError(t, err)
 
-		user := dbgen.User(t, db, database.User{})
-		_, err = db.InsertWebpushSubscription(ctx, database.InsertWebpushSubscriptionParams{
+		user := dbgen.User(t, rawStore, database.User{})
+		_, err = rawStore.InsertWebpushSubscription(ctx, database.InsertWebpushSubscriptionParams{
 			UserID:            user.ID,
 			Endpoint:          server.URL,
 			EndpointAuthKey:   validEndpointAuthKey,
@@ -584,7 +594,7 @@ func TestPush(t *testing.T) {
 		err = manager.Dispatch(ctx, user.ID, randomWebpushMessage(t))
 		require.ErrorContains(t, err, "response headers exceeded")
 
-		subscriptions, err := db.GetWebpushSubscriptionsByUserID(ctx, user.ID)
+		subscriptions, err := rawStore.GetWebpushSubscriptionsByUserID(ctx, user.ID)
 		require.NoError(t, err)
 		require.Len(t, subscriptions, 1, "a transport error is not a stale-subscription signal")
 	})
@@ -604,10 +614,9 @@ func TestPush(t *testing.T) {
 		client := server.Client()
 		client.Timeout = time.Second
 
-		db, _ := dbtestutil.NewDB(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
-		manager, err := webpush.New(ctx, &logger, db, "http://example.com", webpush.WithHTTPClient(client))
+		manager, err := webpush.New(ctx, &logger, rawStore, "http://example.com", webpush.WithHTTPClient(client))
 		require.NoError(t, err)
 
 		err = manager.Test(ctx, codersdk.WebpushSubscription{
@@ -647,18 +656,6 @@ func assertWebpushPayload(t testing.TB, r *http.Request) {
 	// Attempting to decode the request body as JSON should fail as it is
 	// encrypted.
 	assert.Error(t, json.NewDecoder(r.Body).Decode(io.Discard))
-}
-
-// setupPushTest creates a common test setup for webpush notification tests.
-// The test HTTP client bypasses SSRF protection so that httptest.Server
-// (bound to 127.0.0.1) can be reached. It returns the context so that the
-// deadline starts after the database exists.
-func setupPushTest(t *testing.T, handlerFunc func(w http.ResponseWriter, r *http.Request)) (context.Context, webpush.Dispatcher, database.Store, string) {
-	t.Helper()
-	db, _ := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	manager, store, serverURL := setupPushTestWithOptions(ctx, t, db, handlerFunc)
-	return ctx, manager, store, serverURL
 }
 
 func setupPushTestWithOptions(ctx context.Context, t *testing.T, db database.Store, handlerFunc func(w http.ResponseWriter, r *http.Request), opts ...webpush.Option) (webpush.Dispatcher, database.Store, string) {

@@ -2655,10 +2655,11 @@ func seedComputerUseDeps(
 
 func TestResolveComputerUseModel(t *testing.T) {
 	t.Parallel()
+	sharedDB, ps := dbtestutil.NewDB(t)
 
 	t.Run("DefaultModel", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		ctx := chatdTestContext(t)
 		user, org, model := seedInternalChatDeps(t, db)
@@ -2672,7 +2673,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("Override", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		user, org, _ := seedInternalChatDeps(t, db)
 		insertEnabledAnthropicProvider(t, db, user.ID)
@@ -2689,7 +2690,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("DisabledOverrideFallsBackToDefault", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		user, org, model := seedInternalChatDeps(t, db)
 		insertEnabledAnthropicProvider(t, db, user.ID)
@@ -2706,7 +2707,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("UnsupportedDefaultProviderType", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "test-key", "gemini-test")
 
@@ -2719,7 +2720,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("BedrockClaudeDefaultModel", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		// Bedrock supports ambient credentials, so the provider has no key.
 		user, org, model := seedComputerUseDeps(t, db, database.AIProviderTypeBedrock, "", "us.anthropic.claude-opus-5-5")
@@ -2745,7 +2746,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				db, ps := dbtestutil.NewDB(t)
+				db := dbtestutil.StartRolledBackTx(t, sharedDB)
 				server := newInternalTestServer(t, db, ps)
 				user, org, model := seedInternalChatDeps(t, db)
 				insertInternalAIProvider(t, db, database.AIProviderTypeBedrock, "", true)
@@ -2767,7 +2768,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("UnsupportedOverrideProviderTypeFallsBackToDefault", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		user, org, model := seedInternalChatDeps(t, db)
 		insertInternalAIProvider(t, db, database.AIProviderTypeOpenrouter, "test-key", true)
@@ -2786,7 +2787,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("MissingCredentials", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeAnthropic, "", "claude-opus-5")
 
@@ -2799,7 +2800,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("NoDefaultModel", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -2812,7 +2813,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("UnavailableOverrideWithoutDefaultModel", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		user := dbgen.User(t, db, database.User{})
 		org := dbgen.Organization(t, db, database.Organization{})
@@ -2828,7 +2829,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("UnsupportedOverrideProviderTypeWithUnsupportedDefault", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		server := newInternalTestServer(t, db, ps)
 		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "test-key", "gemini-test")
 		insertInternalAIProvider(t, db, database.AIProviderTypeOpenrouter, "test-key", true)
@@ -2843,7 +2844,7 @@ func TestResolveComputerUseModel(t *testing.T) {
 
 	t.Run("DefaultModelFollowsOwnerModelACL", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
+		db := dbtestutil.StartRolledBackTx(t, sharedDB)
 		authzDB := dbauthz.New(db, rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), nil)
 		server := newInternalTestServer(t, authzDB, ps)
 		org := dbgen.Organization(t, db, database.Organization{})

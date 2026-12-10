@@ -605,18 +605,16 @@ func TestAcquirer_MatchTags(t *testing.T) {
 			unmatchedOrg:       true,
 		},
 	}
+	// Each acquirer can only claim jobs from its own organization.
+	db, ps := dbtestutil.NewDB(t)
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// NOTE: explicitly not using fake store for this test.
-			db, ps := dbtestutil.NewDB(t)
-			// Creating the database can take longer than the deadline on a
-			// busy runner, so the deadline starts after it.
 			ctx := testutil.Context(t, testutil.WaitShort)
 			log := testutil.Logger(t)
 			org, err := db.InsertOrganization(ctx, database.InsertOrganizationParams{
 				ID:                    uuid.New(),
-				Name:                  "test org",
+				Name:                  uuid.NewString(),
 				Description:           "the organization of testing",
 				CreatedAt:             dbtime.Now(),
 				UpdatedAt:             dbtime.Now(),
