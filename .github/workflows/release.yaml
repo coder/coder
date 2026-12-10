@@ -331,7 +331,9 @@ jobs:
       - name: Test migrations from current ref to main
         run: |
           # The selected release commit can predate the native PostgreSQL launcher.
-          git show "$GITHUB_SHA:.github/scripts/start-postgres.sh" | bash -s -- 13
+          launcher=$(mktemp -d)
+          git archive "$GITHUB_SHA" .github/scripts/{start,install}-postgres.sh | tar -x -C "$launcher"
+          "$launcher/.github/scripts/start-postgres.sh" 13
           # The Make target normally provisions Docker for local development.
           make --old-file=test-postgres-docker test-migrations
 
