@@ -348,6 +348,11 @@ type builtInRoleMap = map[string]func(orgID uuid.UUID) Role
 
 var builtInRoles atomic.Pointer[builtInRoleMap]
 
+// builtInRolesVersion increments every time ReloadBuiltinRoles updates the
+// built-in role definitions so caches that hash RoleIdentifiers can invalidate
+// stale entries when options change (primarily in tests).
+var builtInRolesVersion atomic.Uint64
+
 // loadBuiltinRoles returns the current built-in roles snapshot. The
 // returned map is safe to read concurrently because ReloadBuiltinRoles
 // publishes a fresh map via atomic.Pointer.Store instead of mutating in
@@ -796,6 +801,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 	}
 
 	builtInRoles.Store(&roles)
+	builtInRolesVersion.Add(1)
 }
 
 // assignRoles is a map of roles that can be assigned if a user has a given

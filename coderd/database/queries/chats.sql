@@ -3020,9 +3020,13 @@ VALUES (
 RETURNING *;
 
 -- name: CountChatQueuedMessages :one
-SELECT COUNT(*)::bigint AS count
-FROM chat_queued_messages
-WHERE chat_id = @chat_id::uuid;
+SELECT (
+    SELECT COUNT(*)::bigint
+    FROM chat_queued_messages
+    WHERE chat_id = chats.id
+) AS count
+FROM chats
+WHERE id = @chat_id::uuid;
 
 -- name: GetChatQueuedMessageHead :one
 -- Returns the queue head: the first row in GetChatQueuedMessages order.
@@ -3088,13 +3092,16 @@ WHERE chat_id = @chat_id::uuid AND runner_id = @runner_id::uuid;
 -- Returns true when there is no heartbeat row for (chat_id, runner_id)
 -- or the existing row is older than @stale_seconds seconds by database
 -- time. chatstate calls this in a single query so the staleness check
--- is atomic and does not depend on the caller's local clock.
+-- is atomic and does not depend on the caller's local clock. Anchoring
+-- on chats ensures a missing chat returns sql.ErrNoRows.
 SELECT NOT EXISTS (
     SELECT 1 FROM chat_heartbeats
-    WHERE chat_id = @chat_id::uuid
+    WHERE chat_id = chats.id
       AND runner_id = @runner_id::uuid
       AND heartbeat_at > NOW() - (INTERVAL '1 second' * @stale_seconds::int)
-) AS stale;
+) AS stale
+FROM chats
+WHERE id = @chat_id::uuid;
 
 -- name: BatchDeleteChatHeartbeats :execrows
 -- Deletes heartbeat rows for the supplied (chat_id, runner_id) pairs.

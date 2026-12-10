@@ -11026,9 +11026,13 @@ func (q *sqlQuerier) CountChatCapacityQueuedByPool(ctx context.Context, staleSec
 }
 
 const countChatQueuedMessages = `-- name: CountChatQueuedMessages :one
-SELECT COUNT(*)::bigint AS count
-FROM chat_queued_messages
-WHERE chat_id = $1::uuid
+SELECT (
+    SELECT COUNT(*)::bigint
+    FROM chat_queued_messages
+    WHERE chat_id = chats.id
+) AS count
+FROM chats
+WHERE id = $1::uuid
 `
 
 func (q *sqlQuerier) CountChatQueuedMessages(ctx context.Context, chatID uuid.UUID) (int64, error) {
@@ -15116,24 +15120,27 @@ func (q *sqlQuerier) InsertChatQueuedMessageWithCreator(ctx context.Context, arg
 const isChatHeartbeatStale = `-- name: IsChatHeartbeatStale :one
 SELECT NOT EXISTS (
     SELECT 1 FROM chat_heartbeats
-    WHERE chat_id = $1::uuid
-      AND runner_id = $2::uuid
-      AND heartbeat_at > NOW() - (INTERVAL '1 second' * $3::int)
+    WHERE chat_id = chats.id
+      AND runner_id = $1::uuid
+      AND heartbeat_at > NOW() - (INTERVAL '1 second' * $2::int)
 ) AS stale
+FROM chats
+WHERE id = $3::uuid
 `
 
 type IsChatHeartbeatStaleParams struct {
-	ChatID       uuid.UUID `db:"chat_id" json:"chat_id"`
 	RunnerID     uuid.UUID `db:"runner_id" json:"runner_id"`
 	StaleSeconds int32     `db:"stale_seconds" json:"stale_seconds"`
+	ChatID       uuid.UUID `db:"chat_id" json:"chat_id"`
 }
 
 // Returns true when there is no heartbeat row for (chat_id, runner_id)
 // or the existing row is older than @stale_seconds seconds by database
 // time. chatstate calls this in a single query so the staleness check
-// is atomic and does not depend on the caller's local clock.
+// is atomic and does not depend on the caller's local clock. Anchoring
+// on chats ensures a missing chat returns sql.ErrNoRows.
 func (q *sqlQuerier) IsChatHeartbeatStale(ctx context.Context, arg IsChatHeartbeatStaleParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isChatHeartbeatStale, arg.ChatID, arg.RunnerID, arg.StaleSeconds)
+	row := q.db.QueryRowContext(ctx, isChatHeartbeatStale, arg.RunnerID, arg.StaleSeconds, arg.ChatID)
 	var stale bool
 	err := row.Scan(&stale)
 	return stale, err
@@ -36748,9 +36755,11 @@ SELECT
 	COALESCE((
 		SELECT value = 'true'
 		FROM user_configs
-		WHERE user_id = $1
+		WHERE user_id = users.id
 			AND key = 'chat_debug_logging_enabled'
 	), false) :: boolean AS debug_logging_enabled
+FROM users
+WHERE id = $1
 `
 
 func (q *sqlQuerier) GetUserChatDebugLoggingEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
