@@ -56,7 +56,7 @@ Complete these steps while you are still on 2.34.
    A flag or YAML key that 2.40 does not accept stops `coderd` from starting. An environment variable that 2.40 does not accept is ignored. The options are listed under [AI providers are no longer configured through server options](#ai-providers-are-no-longer-configured-through-server-options) and [Coder Tasks is removed](#coder-tasks-is-removed). Both entries are also part of the changes marked "Act: before you upgrade".
 7. **Check the SSH hostname prefix and suffix.**
 
-   `coderd` does not start if `CODER_WORKSPACE_HOSTNAME_SUFFIX` or `CODER_SSH_HOSTNAME_PREFIX` contains anything other than ASCII letters, digits, `.`, `-` and `_`, or starts with `-`.
+   `coderd` does not start if `CODER_WORKSPACE_HOSTNAME_SUFFIX` or `CODER_SSH_HOSTNAME_PREFIX` contains a character other than ASCII letters, digits, `.`, `-` and `_`. It also does not start if either value begins with `-`.
 8. **Complete each change marked "Act: before you upgrade".**
 
    These are under [Changes that require action](#changes-that-require-action): AI providers, Coder Tasks, NATS, Git authentication, and connection logs.
