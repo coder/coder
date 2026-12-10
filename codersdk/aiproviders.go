@@ -161,20 +161,14 @@ func (s AIProviderSettings) validateSingleVariant() error {
 
 // ValidateForType rejects settings that belong to another provider type.
 func (s AIProviderSettings) ValidateForType(providerType AIProviderType) []ValidationError {
-	var validations []ValidationError
-	if s.Bedrock != nil && providerType != AIProviderTypeBedrock {
-		validations = append(validations, ValidationError{
-			Field:  "settings",
-			Detail: "bedrock settings are only valid for type=bedrock",
-		})
+	v := s.variant()
+	if v == nil || v.providerType() == providerType {
+		return nil
 	}
-	if s.ClaudePlatformAWS != nil && providerType != AIProviderTypeAnthropic {
-		validations = append(validations, ValidationError{
-			Field:  "settings",
-			Detail: "claude platform settings are only valid for type=anthropic",
-		})
-	}
-	return validations
+	return []ValidationError{{
+		Field:  "settings",
+		Detail: fmt.Sprintf("%s settings are only valid for type=%s", v.settingsType(), v.providerType()),
+	}}
 }
 
 // UnmarshalJSON inspects the _type discriminator and routes to the
@@ -236,6 +230,7 @@ type settingsTyped interface {
 	settingsType() string
 	settingsVersion() int
 	keylessAuth() bool
+	providerType() AIProviderType
 }
 
 // marshalSettings encodes a concrete settings struct and merges the
