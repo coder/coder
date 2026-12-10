@@ -1938,6 +1938,11 @@ func TestServer_InvalidSSHDeploymentConfig(t *testing.T) {
 			wantErr: `workspace hostname prefix "coder?." must not contain glob characters`,
 		},
 		{
+			name:    "HostnameSuffixComma",
+			flag:    "--workspace-hostname-suffix=coder,github.com",
+			wantErr: "must contain only ASCII letters",
+		},
+		{
 			name:    "SSHOptionUnparseable",
 			flag:    "--ssh-config-options=NoSeparatorOption",
 			wantErr: "parse ssh config options",

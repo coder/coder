@@ -617,8 +617,8 @@ client:
   sshHostnamePrefix: coder.
   # Workspace hostnames use this suffix in SSH config and Coder Connect on Coder
   # Desktop. By default it is coder, resulting in names like myworkspace.coder. The
-  # suffix must not start with a dot, and must not contain spaces, newlines, or glob
-  # characters (* and ?).
+  # suffix may contain only ASCII letters, digits, '.', '-' and '_', and must not
+  # start with a dot or a hyphen.
   # (default: coder, type: string)
   workspaceHostnameSuffix: coder
   # These SSH config options are added to the SSH config that clients generate.

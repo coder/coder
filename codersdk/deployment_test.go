@@ -303,6 +303,18 @@ func TestValidateWorkspaceHostnameSuffix(t *testing.T) {
 		{name: "Glob", suffix: "*", wantErr: true},
 		{name: "GlobPrefix", suffix: "*.*", wantErr: true},
 		{name: "QuestionMark", suffix: "code?", wantErr: true},
+		{name: "Underscore", suffix: "my_corp"},
+		{name: "Hyphen", suffix: "my-corp"},
+		{name: "LeadingHyphen", suffix: "-corp", wantErr: true},
+		{name: "Comma", suffix: "coder,github.com", wantErr: true},
+		{name: "Negation", suffix: "!coder", wantErr: true},
+		{name: "CommandSubstitution", suffix: "$(id)", wantErr: true},
+		{name: "Backtick", suffix: "`id`", wantErr: true},
+		{name: "SingleQuote", suffix: "coder'", wantErr: true},
+		{name: "DoubleQuote", suffix: "coder\"", wantErr: true},
+		{name: "Semicolon", suffix: "coder;id", wantErr: true},
+		{name: "Token", suffix: "coder%h", wantErr: true},
+		{name: "NonASCII", suffix: "cöder", wantErr: true},
 	}
 
 	for _, tt := range testCases {
@@ -340,6 +352,15 @@ func TestValidateWorkspaceHostnamePrefix(t *testing.T) {
 		{name: "Glob", prefix: "*", wantErr: true},
 		{name: "GlobSuffix", prefix: "coder.*", wantErr: true},
 		{name: "QuestionMark", prefix: "code?.", wantErr: true},
+		{name: "Underscore", prefix: "my_corp."},
+		{name: "LeadingHyphen", prefix: "-coder.", wantErr: true},
+		{name: "Comma", prefix: "coder.,github", wantErr: true},
+		{name: "CommandSubstitution", prefix: "$(id).", wantErr: true},
+		{name: "Backtick", prefix: "`id`.", wantErr: true},
+		{name: "SingleQuote", prefix: "coder'.", wantErr: true},
+		{name: "DoubleQuote", prefix: "coder\".", wantErr: true},
+		{name: "Pipe", prefix: "coder|id", wantErr: true},
+		{name: "Token", prefix: "%h.", wantErr: true},
 	}
 
 	for _, tt := range testCases {

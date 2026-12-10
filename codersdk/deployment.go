@@ -848,6 +848,21 @@ func isSingleHostPatternToken(s string) bool {
 	})
 }
 
+// validateHostnameCharacters allows only characters that are literal both in
+// SSH config patterns and in the shell that runs ProxyCommand.
+func validateHostnameCharacters(kind, s string) error {
+	if strings.HasPrefix(s, "-") {
+		return xerrors.Errorf("workspace hostname %s %q must not start with a hyphen", kind, s)
+	}
+	if strings.ContainsFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') &&
+			r != '.' && r != '-' && r != '_'
+	}) {
+		return xerrors.Errorf("workspace hostname %s %q must contain only ASCII letters, digits, '.', '-' and '_'", kind, s)
+	}
+	return nil
+}
+
 // ValidateWorkspaceHostnameSuffix validates a deployment-provided SSH hostname
 // suffix before it is made available to clients.
 func ValidateWorkspaceHostnameSuffix(suffix string) error {
@@ -864,7 +879,7 @@ func ValidateWorkspaceHostnameSuffix(suffix string) error {
 	if !isSingleHostPatternToken(suffix) {
 		return xerrors.Errorf("workspace hostname suffix %q must not contain whitespace or control characters", suffix)
 	}
-	return nil
+	return validateHostnameCharacters("suffix", suffix)
 }
 
 // ValidateWorkspaceHostnamePrefix validates a deployment-provided SSH hostname
@@ -880,7 +895,7 @@ func ValidateWorkspaceHostnamePrefix(prefix string) error {
 	if strings.ContainsAny(prefix, "*?") {
 		return xerrors.Errorf("workspace hostname prefix %q must not contain glob characters", prefix)
 	}
-	return nil
+	return validateHostnameCharacters("prefix", prefix)
 }
 
 // AllowedSSHConfigOption is a lowercase SSH option a deployment may write into
@@ -2129,7 +2144,7 @@ communicating directly.`,
 	}
 	workspaceHostnameSuffix := serpent.Option{
 		Name:        "Workspace Hostname Suffix",
-		Description: "Workspace hostnames use this suffix in SSH config and Coder Connect on Coder Desktop. By default it is coder, resulting in names like myworkspace.coder. The suffix must not start with a dot, and must not contain spaces, newlines, or glob characters (* and ?).",
+		Description: "Workspace hostnames use this suffix in SSH config and Coder Connect on Coder Desktop. By default it is coder, resulting in names like myworkspace.coder. The suffix may contain only ASCII letters, digits, '.', '-' and '_', and must not start with a dot or a hyphen.",
 		Flag:        "workspace-hostname-suffix",
 		Env:         "CODER_WORKSPACE_HOSTNAME_SUFFIX",
 		YAML:        "workspaceHostnameSuffix",

@@ -724,6 +724,20 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 	}
 }
 
+func TestSSHConfigOptions_writeToBuffer_RejectsUnsafeHostnames(t *testing.T) {
+	t.Parallel()
+
+	for _, opts := range []sshConfigOptions{
+		{userHostPrefix: "$(id)."},
+		{hostnameSuffix: "coder,github.com"},
+	} {
+		opts.waitEnum = "auto"
+		var buf bytes.Buffer
+		require.ErrorContains(t, opts.writeToBuffer(&buf), "must contain only ASCII letters")
+		require.Zero(t, buf.Len())
+	}
+}
+
 func Test_noWildcardHostNames(t *testing.T) {
 	t.Parallel()
 
