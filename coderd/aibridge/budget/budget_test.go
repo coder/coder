@@ -82,7 +82,7 @@ func overrideLimit(micros int64) *budget.Limit {
 func TestResolveUserAIBudget(t *testing.T) {
 	t.Parallel()
 
-	// Each subtest uses its own database, so the cases can share these IDs.
+	// Each subtest rolls back its transaction, so the cases can share these IDs.
 	// orgA is the organization passed in by the org-scoped cases.
 	orgA := uuid.New()
 	scopedToA := uuid.NullUUID{UUID: orgA, Valid: true}
@@ -430,11 +430,12 @@ func TestResolveUserAIBudget(t *testing.T) {
 		},
 	}
 
+	sharedDB := dbtestutil.NewStore(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.StartRolledBackTx(t, sharedDB)
 			ctx := testutil.Context(t, testutil.WaitLong)
 
 			userID, want, wantOK := tt.setup(t, ctx, db)
@@ -453,7 +454,7 @@ func TestResolveUserAIBudget(t *testing.T) {
 func TestResolveUserEffectiveGroup(t *testing.T) {
 	t.Parallel()
 
-	// Each subtest uses its own database, so the cases can share these IDs.
+	// Each subtest rolls back its transaction, so the cases can share these IDs.
 	// orgA is the organization passed in by the org-scoped cases.
 	orgA := uuid.New()
 	scopedToA := uuid.NullUUID{UUID: orgA, Valid: true}
@@ -669,11 +670,12 @@ func TestResolveUserEffectiveGroup(t *testing.T) {
 		},
 	}
 
+	sharedDB := dbtestutil.NewStore(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, _ := dbtestutil.NewDB(t)
+			db := dbtestutil.StartRolledBackTx(t, sharedDB)
 			ctx := testutil.Context(t, testutil.WaitLong)
 
 			userID, want, wantOK := tt.setup(t, ctx, db)

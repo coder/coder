@@ -304,10 +304,7 @@ func TestSeedFromBytes(t *testing.T) {
 	t.Run("UpdatedAtTracksPriceChanges", func(t *testing.T) {
 		t.Parallel()
 
-		key := database.GetAIModelPricesParams{Provider: "openai", Model: "gpt-4o"}
-		seed := func(priceFields string) []byte {
-			return fmt.Appendf(nil, `[{"provider": %q, "model": %q, %s}]`, key.Provider, key.Model, priceFields)
-		}
+		db := dbtestutil.NewStore(t)
 
 		tests := []struct {
 			name             string
@@ -379,7 +376,10 @@ func TestSeedFromBytes(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				ctx := testutil.Context(t, testutil.WaitShort)
-				db, _ := dbtestutil.NewDB(t)
+				key := database.GetAIModelPricesParams{Provider: "openai", Model: tt.name}
+				seed := func(priceFields string) []byte {
+					return fmt.Appendf(nil, `[{"provider": %q, "model": %q, %s}]`, key.Provider, key.Model, priceFields)
+				}
 
 				require.NoError(t, prices.SeedFromBytes(ctx, db, seed(tt.initial)))
 				before, err := getAIModelPrice(ctx, db, key)
