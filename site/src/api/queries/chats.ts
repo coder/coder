@@ -325,69 +325,72 @@ const statusFilterAdmits = (
 	);
 };
 
-const statusAndReadFiltersAdmit = (
-	params: ChatListParams,
-	chat: TypesGen.Chat,
-): boolean =>
-	statusFilterAdmits(params.statuses, chat.status) &&
-	(params.status === "all" || chat.has_unread === (params.status === "unread"));
+/**
+ * Whether a list would list a chat: "unknown" when the client cannot tell,
+ * as for a PR status filter, so the caller refetches that list instead.
+ */
+type ChatListAdmission = "admits" | "rejects" | "unknown";
 
 type MoveChatToTopOptions = {
 	readonly currentUserId: string;
 	/**
 	 * Whether the sidebar list leaves the chat out as one of the user's own
-	 * project chats. Pass true when unknown, so the list is not given a chat
-	 * it would not fetch.
+	 * project chats, or undefined when the client cannot tell, as before the
+	 * project summaries load.
 	 */
-	readonly isOwnProjectChat: boolean;
+	readonly isOwnProjectChat: boolean | undefined;
 };
 
-/**
- * Reports whether a list that has not loaded a chat would list it. Returns
- * false when the client cannot tell, as for a PR status filter.
- */
-const chatListAdmits = (
+/** Checks a chat that a list has not loaded against the list's filters. */
+const chatListAdmissionOf = (
 	{ params, projectId }: ChatListMembership,
 	chat: TypesGen.Chat,
 	{ currentUserId, isOwnProjectChat }: MoveChatToTopOptions,
-): boolean => {
+): ChatListAdmission => {
 	if (projectId !== undefined && chat.project_id !== projectId) {
-		return false;
+		return "rejects";
 	}
 	if (params === undefined) {
-		return !chat.archived;
-	}
-	if (params.archived !== chat.archived || params.prStatuses.length > 0) {
-		return false;
+		return chat.archived ? "rejects" : "admits";
 	}
 	const sources = new Set(params.sources);
 	if (
-		sources.size === 1 &&
-		!sources.has(
-			chat.owner_id === currentUserId ? "created_by_me" : "shared_with_me",
-		)
+		params.archived !== chat.archived ||
+		!statusFilterAdmits(params.statuses, chat.status) ||
+		(sources.size === 1 &&
+			!sources.has(
+				chat.owner_id === currentUserId ? "created_by_me" : "shared_with_me",
+			))
 	) {
-		return false;
+		return "rejects";
 	}
 	// Folders list their own project's chats, so only the sidebar list
 	// leaves them out.
-	if (
-		projectId === undefined &&
-		params.excludeOwnProjectChats &&
-		isOwnProjectChat
-	) {
-		return false;
+	const excludesOwnProjectChat =
+		projectId === undefined && params.excludeOwnProjectChats;
+	if (excludesOwnProjectChat && isOwnProjectChat === true) {
+		return "rejects";
 	}
-	return statusAndReadFiltersAdmit(params, chat);
+	// The client cannot evaluate PR status, the unread state (watch events
+	// do not carry it), or the own-project rule without the summaries.
+	if (
+		params.prStatuses.length > 0 ||
+		params.status !== "all" ||
+		(excludesOwnProjectChat && isOwnProjectChat === undefined)
+	) {
+		return "unknown";
+	}
+	return "admits";
 };
 
 /**
  * Moves a chat that started a turn to the top of every cached chat list
  * whose filters admit it, below the user's pinned chats, where the server
- * now lists it. A list that has not loaded the chat gets the given copy.
- * The rows in between shift one place across page boundaries, so pages
- * before the last keep their length and the next offset fetch lines up; a
- * full last page drops the row pushed off its end.
+ * now lists it. A list that has not loaded the chat gets the given copy,
+ * and a list whose filters the client cannot evaluate is refetched. The
+ * rows in between shift one place across page boundaries, so pages before
+ * the last keep their length. The last page keeps the row pushed off its
+ * end; {@link nextChatPageOffset} keeps the next page from repeating it.
  */
 export const moveChatToTopOfChatLists = (
 	queryClient: QueryClient,
@@ -418,12 +421,20 @@ export const moveChatToTopOfChatLists = (
 		if (isOwnPinned(listedChat)) {
 			continue;
 		}
-		const isListed =
+		// A listed chat still matches every filter but its status, and keeps
+		// its cached unread state.
+		const admission: ChatListAdmission =
 			cachedIndex === -1
-				? chatListAdmits(membership, chat, options)
+				? chatListAdmissionOf(membership, chat, options)
 				: membership.params === undefined ||
-					statusAndReadFiltersAdmit(membership.params, chat);
-		if (!isListed) {
+						statusFilterAdmits(membership.params.statuses, chat.status)
+					? "admits"
+					: "rejects";
+		if (admission === "unknown") {
+			void queryClient.invalidateQueries({ queryKey, exact: true });
+			continue;
+		}
+		if (admission === "rejects") {
 			continue;
 		}
 		const topIndex = data.pages[0].findIndex((c) => !isOwnPinned(c));
@@ -435,13 +446,8 @@ export const moveChatToTopOfChatLists = (
 		nextRows.splice(insertAt, 0, listedChat);
 		let start = 0;
 		const pages = data.pages.map((page, i) => {
-			const isLastPage = i === data.pages.length - 1;
-			// A full last page means more pages follow, and the row pushed off
-			// its end now starts the next one.
 			const end =
-				isLastPage && page.length < DEFAULT_CHAT_PAGE_LIMIT
-					? nextRows.length
-					: start + page.length;
+				i === data.pages.length - 1 ? nextRows.length : start + page.length;
 			const nextPage = nextRows.slice(start, end);
 			start = end;
 			return nextPage;
@@ -1585,6 +1591,19 @@ export const getChatListQueryString = (
 	return qParts.length > 0 ? qParts.join(" ") : undefined;
 };
 
+/**
+ * Starts the next page after every loaded row rather than at a multiple of
+ * the page size. Watch events can add a row to the loaded pages, as when a
+ * chat from an unloaded page starts a turn, and a fixed offset would fetch
+ * that row again.
+ */
+const nextChatPageOffset =
+	(limit: number) =>
+	(lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]): number | undefined =>
+		lastPage.length < limit
+			? undefined
+			: pages.reduce((count, page) => count + page.length, 0);
+
 export const chatListKey = (params: ChatListParams) =>
 	[...chatListFamilyKey, params] as const;
 
@@ -1598,18 +1617,13 @@ const sidebarChatListOptions = <TQueryKey extends QueryKey>(
 
 	return infiniteQueryOptions({
 		queryKey,
-		getNextPageParam: (lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]) => {
-			if (lastPage.length < limit) {
-				return undefined;
-			}
-			return pages.length + 1;
-		},
+		getNextPageParam: nextChatPageOffset(limit),
 		initialPageParam: 0,
 		queryFn: ({ pageParam, signal }) =>
 			API.experimental.getChats(
 				{
 					limit,
-					offset: pageParam <= 0 ? 0 : (pageParam - 1) * limit,
+					offset: pageParam,
 					q,
 					project_id: projectId,
 					// Sending the flag would drop the user's own chats from their
@@ -1679,18 +1693,13 @@ export const projectChats = (projectId: string) => {
 
 	return infiniteQueryOptions({
 		queryKey: projectChatsKey(projectId),
-		getNextPageParam: (lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]) => {
-			if (lastPage.length < limit) {
-				return undefined;
-			}
-			return pages.length + 1;
-		},
+		getNextPageParam: nextChatPageOffset(limit),
 		initialPageParam: 0,
 		queryFn: ({ pageParam, signal }) =>
 			API.experimental.getChats(
 				{
 					limit,
-					offset: pageParam <= 0 ? 0 : (pageParam - 1) * limit,
+					offset: pageParam,
 					q: "archived:false",
 					project_id: projectId,
 				},

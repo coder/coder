@@ -171,6 +171,11 @@ const IDLE_CHAT_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
 /**
  * Reports whether a status change starts a turn: an idle status gives way
  * to an active one. With no known previous status, only running counts.
+ *
+ * TODO(CODAGT-1630): status_change also fires without a status change, as
+ * when a message is queued, so an uncached chat that has run for a long
+ * time counts as a new turn here. Once watch payloads carry
+ * turn_started_at, compare it with the list's top row instead.
  */
 export const startsNewTurn = (
 	prevStatus: TypesGen.ChatStatus | undefined,
@@ -186,13 +191,14 @@ export const startsNewTurn = (
 
 // The sidebar's chat list leaves out the user's own unpinned chats in
 // projects the user can use, which the summaries list; project folders fetch
-// those. Without cached summaries it reports whenSummariesUnknown.
-const isOwnProjectChat = (
+// those. Returns undefined when the summaries cannot tell: before they load,
+// or for a project they leave out, which the viewer may no longer be able to
+// use.
+const ownProjectChatMembership = (
 	queryClient: QueryClient,
 	chat: TypesGen.Chat,
 	currentUserId: string,
-	{ whenSummariesUnknown = false }: { whenSummariesUnknown?: boolean } = {},
-): boolean => {
+): boolean | undefined => {
 	if (
 		!canManageChat(chat, currentUserId) ||
 		!chat.project_id ||
@@ -203,9 +209,9 @@ const isOwnProjectChat = (
 	const summaries = queryClient.getQueryData<TypesGen.ChatProjectSummary[]>(
 		chatProjectSummariesKey,
 	);
-	return summaries === undefined
-		? whenSummariesUnknown
-		: summaries.some((summary) => summary.project_id === chat.project_id);
+	return summaries?.some((summary) => summary.project_id === chat.project_id)
+		? true
+		: undefined;
 };
 
 /**
@@ -228,9 +234,11 @@ const moveChatUpOnNewTurn = (
 	}
 	moveChatToTopOfChatLists(queryClient, chat, {
 		currentUserId,
-		isOwnProjectChat: isOwnProjectChat(queryClient, chat, currentUserId, {
-			whenSummariesUnknown: true,
-		}),
+		isOwnProjectChat: ownProjectChatMembership(
+			queryClient,
+			chat,
+			currentUserId,
+		),
 	});
 };
 
@@ -560,11 +568,12 @@ const AgentsPageLayout: React.FC = () => {
 							// `created` also fires for unarchive transitions.
 							applyWatchedChatCreatedOrUnarchived(queryClient, updatedChat);
 							prependToInfiniteChatsCache(queryClient, updatedChat, {
-								isOwnProjectChat: isOwnProjectChat(
-									queryClient,
-									updatedChat,
-									user.id,
-								),
+								isOwnProjectChat:
+									ownProjectChatMembership(
+										queryClient,
+										updatedChat,
+										user.id,
+									) === true,
 							});
 						}
 					} else {

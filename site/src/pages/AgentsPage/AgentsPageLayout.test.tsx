@@ -1493,4 +1493,70 @@ describe("AgentsPageLayout new turns", () => {
 		expect(listedIds()).toEqual(["waiting-chat", "running-chat"]);
 		expect(getChats).toHaveBeenCalledTimes(1);
 	});
+
+	it("keeps a full page's last row while hovered when a chat from the next page starts a turn", async () => {
+		const user = userEvent.setup();
+		// A full page shows the load-more sentinel, which never intersects here.
+		vi.stubGlobal(
+			"IntersectionObserver",
+			class {
+				observe = vi.fn();
+				disconnect = vi.fn();
+				unobserve = vi.fn();
+			},
+		);
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const now = Date.now();
+		const mockPage: Chat[] = Array.from({ length: 50 }, (_, i) => ({
+			...MockChat,
+			id: `chat-${i}`,
+			title: `Chat ${i}`,
+			status: "waiting",
+			updated_at: new Date(now - (i + 1) * 1000).toISOString(),
+		}));
+		vi.spyOn(API.experimental, "getChats")
+			.mockResolvedValueOnce(mockPage)
+			// Keeps a refetch or the next page from replacing the cache.
+			.mockReturnValue(new Promise(() => {}));
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		renderLayout();
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		const lastRow = await screen.findByTestId("agents-tree-node-chat-49");
+
+		await user.hover(lastRow);
+		publishChatWatchEvent({
+			kind: "status_change",
+			chat: {
+				...MockChat,
+				id: "started-chat",
+				title: "Started chat",
+				status: "running",
+				updated_at: new Date(now).toISOString(),
+			},
+		});
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (50)",
+		);
+
+		await user.unhover(lastRow);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (51)",
+		);
+		const startedRow = screen.getByTestId("agents-tree-node-started-chat");
+		expect(
+			startedRow.compareDocumentPosition(
+				screen.getByTestId("agents-tree-node-chat-0"),
+			) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			screen
+				.getByTestId("agents-tree-node-chat-48")
+				.compareDocumentPosition(lastRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
 });
