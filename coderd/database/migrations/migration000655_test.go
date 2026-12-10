@@ -10,11 +10,11 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestMigration000650MarksExistingSettingsKeyless(t *testing.T) {
+func TestMigration000655MarksExistingSettingsKeyless(t *testing.T) {
 	t.Parallel()
 
 	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 649)
+	stepTo(t, sqlDB, 654)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	insert := func(name string, settings any) {
@@ -25,7 +25,7 @@ func TestMigration000650MarksExistingSettingsKeyless(t *testing.T) {
 	insert("settings", "ciphertext")
 	insert("no-settings", nil)
 
-	up, err := os.ReadFile("000650_ai_provider_summaries.up.sql")
+	up, err := os.ReadFile("000655_ai_provider_summaries.up.sql")
 	require.NoError(t, err)
 	_, err = sqlDB.ExecContext(ctx, string(up))
 	require.NoError(t, err)
