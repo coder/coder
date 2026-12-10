@@ -223,7 +223,7 @@ func ResolveParameters(
 	// parameter the template declares, so absence from the output means nothing.
 	// Keeping those values is safe, because provisionerd resolves modules itself
 	// and the build still applies them correctly. Dropping them destroys user data.
-	if transition == database.WorkspaceTransitionStart && !incompleteRender(diags) {
+	if transition == database.WorkspaceTransitionStart && !incompleteRender(renderer, diags) {
 		for k := range values {
 			if _, ok := parameterNames[k]; !ok {
 				delete(values, k)
@@ -253,10 +253,16 @@ func (p parameterValueMap) ValuesMap() map[string]string {
 // incompleteRender reports whether the render could not see the whole template.
 // Parameters missing from such a render are missing because the renderer could
 // not reach their source, not because the template stopped declaring them.
-func incompleteRender(diags hcl.Diagnostics) bool {
+func incompleteRender(renderer Renderer, diags hcl.Diagnostics) bool {
+	// Prefer coderd's own knowledge of which module files the renderer has.
+	if r, ok := renderer.(interface{ MissingModules() bool }); ok && r.MissingModules() {
+		return true
+	}
+
 	for _, diag := range diags {
 		// A module that fails to load takes every parameter it declares with it.
-		// This happens when the template version has no cached module files.
+		// preview infers this from the blocks it sees, so it can misfire in
+		// either direction and is kept only as a fallback.
 		if previewtypes.ExtractDiagnosticExtra(diag).Code == previewtypes.DiagnosticModuleNotLoaded {
 			return true
 		}

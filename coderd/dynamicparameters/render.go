@@ -231,12 +231,13 @@ func (r *loader) dynamicRenderer(ctx context.Context, db database.Store, cache *
 
 	closeFiles = false // Caller will have to call close
 	return &dynamicRenderer{
-		data:        r,
-		templateFS:  templateFS,
-		db:          db,
-		ownerErrors: make(map[uuid.UUID]error),
-		close:       cache.Close,
-		tfvarValues: tfVarValues,
+		data:           r,
+		templateFS:     templateFS,
+		missingModules: missingModules(templateFS, r.terraformValues.CachedPlan),
+		db:             db,
+		ownerErrors:    make(map[uuid.UUID]error),
+		close:          cache.Close,
+		tfvarValues:    tfVarValues,
 	}, nil
 }
 
@@ -244,6 +245,9 @@ type dynamicRenderer struct {
 	db         database.Store
 	data       *loader
 	templateFS fs.FS
+	// missingModules is true when templateFS lacks a module the version
+	// declares, so renders cannot see every parameter.
+	missingModules bool
 
 	ownerErrors  map[uuid.UUID]error
 	currentOwner *previewtypes.WorkspaceOwner
@@ -300,6 +304,12 @@ func (r *dynamicRenderer) getWorkspaceOwnerData(ctx context.Context, ownerID uui
 
 	r.currentOwner = owner
 	return nil
+}
+
+// MissingModules reports whether renders lack a module the template version
+// declares.
+func (r *dynamicRenderer) MissingModules() bool {
+	return r.missingModules
 }
 
 func (r *dynamicRenderer) Close() {
