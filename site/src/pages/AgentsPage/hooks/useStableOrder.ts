@@ -16,11 +16,7 @@ type UseStableOrderOptions<T> = {
 	 * the user just opened or created, at the cost of moving the rows below.
 	 */
 	readonly showsWhileFrozen: (item: T) => boolean;
-	/**
-	 * Names the section a row is listed under, for a list shown in
-	 * sections. A new row then shows once no kept row of its own section
-	 * comes after it, so a page loaded while frozen fills in each section.
-	 */
+	/** Names the section a row is listed under, for a list shown in sections. */
 	readonly sectionOf?: (item: T) => string;
 	/**
 	 * Restarts the frozen order from the current items when it changes, as
@@ -30,6 +26,8 @@ type UseStableOrderOptions<T> = {
 };
 
 const keepCurrent = <T>(_frozenItem: T, item: T): T => item;
+
+const sameSection = () => "";
 
 const haveSameIds = <T>(
 	a: readonly T[],
@@ -57,7 +55,7 @@ export const useStableOrder = <T>(
 		frozen,
 		keep = keepCurrent,
 		showsWhileFrozen,
-		sectionOf,
+		sectionOf = sameSection,
 		resetKey,
 	}: UseStableOrderOptions<T>,
 ): readonly T[] => {

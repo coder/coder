@@ -1,15 +1,12 @@
-const sameSection = () => "";
-
 /**
  * Orders `items` like `frozenItems`, keeping the rows of `frozenItems` that
  * are still in `items` where they were. A row that is new to the list goes
- * after the last kept row that precedes it in `items`, or first if none does,
- * so no kept row changes its order relative to another. A new row that would
- * push a kept row of its own section down is held back until the order
- * unfreezes, unless `showsWhileFrozen` accepts it. A row that lands after
- * every kept row of its section still shows, so a page loaded while frozen
- * appears. `keep` builds each kept row from its frozen copy and its current
- * value, and `sectionOf` names the section a row is listed under.
+ * after every kept row that precedes it in `items`, or first if none does,
+ * so no kept row changes its order relative to another. A new row is held
+ * back until the order unfreezes, unless `showsWhileFrozen` accepts it, it
+ * lands after every row, or it lands after every row of a section that
+ * already lists rows, so a page loaded while frozen still appears. `keep`
+ * builds each kept row from its frozen copy and its current value.
  */
 export const reconcileStableOrder = <T>(
 	frozenItems: readonly T[],
@@ -17,7 +14,7 @@ export const reconcileStableOrder = <T>(
 	getId: (item: T) => string,
 	keep: (frozenItem: T, item: T) => T,
 	showsWhileFrozen: (item: T) => boolean,
-	sectionOf: (item: T) => string = sameSection,
+	sectionOf: (item: T) => string,
 ): T[] => {
 	const itemById = new Map(items.map((item) => [getId(item), item]));
 	const result: T[] = [];
@@ -46,10 +43,15 @@ export const reconcileStableOrder = <T>(
 			continue;
 		}
 		const section = sectionOf(item);
-		const pushesKeptRowDown = result
-			.slice(insertAt)
-			.some((kept) => sectionOf(kept) === section);
-		if (pushesKeptRowDown && !showsWhileFrozen(item)) {
+		const isInSection = (row: T) => sectionOf(row) === section;
+		const endsListedSection =
+			result.slice(0, insertAt).some(isInSection) &&
+			!result.slice(insertAt).some(isInSection);
+		if (
+			insertAt < result.length &&
+			!endsListedSection &&
+			!showsWhileFrozen(item)
+		) {
 			continue;
 		}
 		result.splice(insertAt, 0, item);

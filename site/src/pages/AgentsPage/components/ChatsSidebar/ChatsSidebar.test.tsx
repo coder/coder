@@ -1274,6 +1274,46 @@ describe("ChatsSidebar sections", () => {
 		).toBeTruthy();
 	});
 
+	it("shows a next page's rows in their status section while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const mockIdleChat = buildChat({
+			id: "idle-chat",
+			title: "Idle chat",
+			status: "waiting",
+			updated_at: new Date(Date.now() - 1000).toISOString(),
+		});
+		const mockPausedChat = buildChat({
+			id: "paused-chat",
+			title: "Paused chat",
+			status: "paused",
+		});
+		const renderChats = (chats: readonly Chat[]) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={chats}
+					sidebarFilters={{ ...defaultSidebarFilters, groupBy: "chat_status" }}
+				/>
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockIdleChat, mockPausedChat]));
+
+		await user.hover(screen.getByTestId("agents-tree-node-idle-chat"));
+		// The next page lists an older idle chat, which ends the Idle section
+		// above the paused chat.
+		const mockOlderIdleChat = buildChat({
+			id: "older-idle-chat",
+			title: "Older idle chat",
+			status: "waiting",
+		});
+		rerender(renderChats([mockIdleChat, mockPausedChat, mockOlderIdleChat]));
+
+		expect(screen.getByTestId("agents-section-toggle-Idle")).toHaveTextContent(
+			"Idle (2)",
+		);
+	});
+
 	it("shows the active chat while the pointer is over the list", async () => {
 		const user = userEvent.setup();
 		const queryClient = createTestQueryClient();
