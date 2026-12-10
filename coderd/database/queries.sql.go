@@ -28769,6 +28769,113 @@ func (q *sqlQuerier) UpdateWorkspaceProxyDeleted(ctx context.Context, arg Update
 	return err
 }
 
+const chargeWorkspaceBuildQuota = `-- name: ChargeWorkspaceBuildQuota :one
+WITH consumed AS (
+	SELECT
+		coalesce(SUM(latest_build.daily_cost), 0)::BIGINT AS credits
+	FROM
+		workspaces
+	CROSS JOIN LATERAL (
+		SELECT
+			workspace_builds.daily_cost
+		FROM
+			workspace_builds
+		WHERE
+			workspace_builds.workspace_id = workspaces.id
+		ORDER BY
+			workspace_builds.build_number DESC
+		LIMIT 1
+	) AS latest_build
+	WHERE
+		NOT workspaces.deleted AND
+		workspaces.owner_id = $1 AND
+		workspaces.organization_id = $2
+), allowance AS (
+	SELECT
+		coalesce(SUM(groups.quota_allowance), 0)::BIGINT AS credits
+	FROM
+		(
+			SELECT user_id, user_email, user_username, user_hashed_password, user_created_at, user_updated_at, user_status, user_rbac_roles, user_login_type, user_avatar_url, user_deleted, user_last_seen_at, user_quiet_hours_schedule, user_name, user_github_com_user_id, user_is_system, user_is_service_account, organization_id, group_name, group_id FROM group_members_expanded
+			WHERE
+				$1 = user_id AND
+				$2 = group_members_expanded.organization_id
+		) AS members
+	INNER JOIN groups ON
+		members.group_id = groups.id
+), previous AS (
+	SELECT
+		workspace_builds.daily_cost
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = $3 AND
+		workspace_builds.build_number = $4::integer - 1
+), decision AS (
+	SELECT
+		consumed.credits AS consumed,
+		allowance.credits AS allowance,
+		(
+			consumed.credits + $5::integer <= allowance.credits
+			-- A missing previous build counts as an increase.
+			OR coalesce($5::integer < (SELECT previous.daily_cost FROM previous), false)
+		) AS admitted
+	FROM
+		consumed, allowance
+), charged AS (
+	UPDATE
+		workspace_builds
+	SET
+		daily_cost = $5::integer
+	FROM
+		decision
+	WHERE
+		workspace_builds.id = $6 AND
+		decision.admitted
+	RETURNING
+		workspace_builds.id
+)
+SELECT
+	decision.consumed::BIGINT AS consumed,
+	decision.allowance::BIGINT AS allowance,
+	decision.admitted::BOOLEAN AS admitted
+FROM
+	decision
+`
+
+type ChargeWorkspaceBuildQuotaParams struct {
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	WorkspaceID    uuid.UUID `db:"workspace_id" json:"workspace_id"`
+	BuildNumber    int32     `db:"build_number" json:"build_number"`
+	DailyCost      int32     `db:"daily_cost" json:"daily_cost"`
+	BuildID        uuid.UUID `db:"build_id" json:"build_id"`
+}
+
+type ChargeWorkspaceBuildQuotaRow struct {
+	Consumed  int64 `db:"consumed" json:"consumed"`
+	Allowance int64 `db:"allowance" json:"allowance"`
+	Admitted  bool  `db:"admitted" json:"admitted"`
+}
+
+// Admits a build's daily cost against its owner's quota and records it, in
+// one statement. The caller must hold the owner's quota locks. A build is
+// admitted if it fits the allowance or costs less than the workspace's
+// previous build. consumed and allowance match GetQuotaConsumedForUser and
+// GetQuotaAllowanceForUser.
+func (q *sqlQuerier) ChargeWorkspaceBuildQuota(ctx context.Context, arg ChargeWorkspaceBuildQuotaParams) (ChargeWorkspaceBuildQuotaRow, error) {
+	row := q.db.QueryRowContext(ctx, chargeWorkspaceBuildQuota,
+		arg.OwnerID,
+		arg.OrganizationID,
+		arg.WorkspaceID,
+		arg.BuildNumber,
+		arg.DailyCost,
+		arg.BuildID,
+	)
+	var i ChargeWorkspaceBuildQuotaRow
+	err := row.Scan(&i.Consumed, &i.Allowance, &i.Admitted)
+	return i, err
+}
+
 const getQuotaAllowanceForUser = `-- name: GetQuotaAllowanceForUser :one
 SELECT
 	coalesce(SUM(groups.quota_allowance), 0)::BIGINT
@@ -28841,6 +28948,80 @@ func (q *sqlQuerier) GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaCo
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const lockWorkspaceQuotaFence = `-- name: LockWorkspaceQuotaFence :exec
+INSERT INTO workspace_quota_fences (owner_id, organization_id)
+VALUES ($1, $2)
+ON CONFLICT (owner_id, organization_id)
+DO UPDATE SET version = workspace_quota_fences.version + 1
+RETURNING
+	set_config('lock_timeout', $3::text, true)
+`
+
+type LockWorkspaceQuotaFenceParams struct {
+	OwnerID            uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID     uuid.UUID `db:"organization_id" json:"organization_id"`
+	RestoreLockTimeout string    `db:"restore_lock_timeout" json:"restore_lock_timeout"`
+}
+
+// Locks and bumps the quota fence row of an owner and organization, creating
+// it on first use. RETURNING runs once the row is locked and restores
+// lock_timeout to restore_lock_timeout.
+func (q *sqlQuerier) LockWorkspaceQuotaFence(ctx context.Context, arg LockWorkspaceQuotaFenceParams) error {
+	_, err := q.db.ExecContext(ctx, lockWorkspaceQuotaFence, arg.OwnerID, arg.OrganizationID, arg.RestoreLockTimeout)
+	return err
+}
+
+const setQuotaCommitTimeouts = `-- name: SetQuotaCommitTimeouts :one
+WITH current_settings AS MATERIALIZED (
+	SELECT
+		current_setting('lock_timeout') AS lock_timeout,
+		current_setting('idle_in_transaction_session_timeout') AS idle_timeout,
+		(extract(epoch FROM current_setting('idle_in_transaction_session_timeout')::interval) * 1000)::bigint AS idle_timeout_ms
+)
+SELECT
+	current_settings.lock_timeout::text AS previous_lock_timeout,
+	set_config(
+		'lock_timeout',
+		CASE
+			WHEN $1::bigint > 0 THEN format('%sms', $1::bigint)
+			ELSE current_settings.lock_timeout
+		END,
+		true
+	)::text AS lock_timeout,
+	set_config(
+		'idle_in_transaction_session_timeout',
+		CASE
+			WHEN current_settings.idle_timeout_ms > 0 AND current_settings.idle_timeout_ms <= $2::bigint THEN current_settings.idle_timeout
+			ELSE format('%sms', $2::bigint)
+		END,
+		true
+	)::text AS idle_in_transaction_session_timeout
+FROM
+	current_settings
+`
+
+type SetQuotaCommitTimeoutsParams struct {
+	LockTimeoutMs int64 `db:"lock_timeout_ms" json:"lock_timeout_ms"`
+	IdleTimeoutMs int64 `db:"idle_timeout_ms" json:"idle_timeout_ms"`
+}
+
+type SetQuotaCommitTimeoutsRow struct {
+	PreviousLockTimeout             string `db:"previous_lock_timeout" json:"previous_lock_timeout"`
+	LockTimeout                     string `db:"lock_timeout" json:"lock_timeout"`
+	IdleInTransactionSessionTimeout string `db:"idle_in_transaction_session_timeout" json:"idle_in_transaction_session_timeout"`
+}
+
+// Sets transaction-local lock and idle timeouts for a quota commit and
+// returns the previous lock_timeout. lock_timeout_ms <= 0 leaves lock_timeout
+// unchanged, and a stricter non-zero idle timeout is kept. The CTE reads the
+// settings before set_config changes them.
+func (q *sqlQuerier) SetQuotaCommitTimeouts(ctx context.Context, arg SetQuotaCommitTimeoutsParams) (SetQuotaCommitTimeoutsRow, error) {
+	row := q.db.QueryRowContext(ctx, setQuotaCommitTimeouts, arg.LockTimeoutMs, arg.IdleTimeoutMs)
+	var i SetQuotaCommitTimeoutsRow
+	err := row.Scan(&i.PreviousLockTimeout, &i.LockTimeout, &i.IdleInTransactionSessionTimeout)
+	return i, err
 }
 
 const deleteReplicasUpdatedBefore = `-- name: DeleteReplicasUpdatedBefore :exec

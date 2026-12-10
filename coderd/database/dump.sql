@@ -915,6 +915,36 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION bump_workspace_quota_fence_on_build_cost() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	INSERT INTO workspace_quota_fences (owner_id, organization_id)
+	SELECT
+		workspaces.owner_id,
+		workspaces.organization_id
+	FROM
+		workspaces
+	WHERE
+		workspaces.id = NEW.workspace_id
+	ON CONFLICT (owner_id, organization_id)
+	DO UPDATE SET version = workspace_quota_fences.version + 1;
+	RETURN NULL;
+END;
+$$;
+
+CREATE FUNCTION bump_workspace_quota_fence_on_owner_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	INSERT INTO workspace_quota_fences (owner_id, organization_id)
+	VALUES (NEW.owner_id, NEW.organization_id)
+	ON CONFLICT (owner_id, organization_id)
+	DO UPDATE SET version = workspace_quota_fences.version + 1;
+	RETURN NULL;
+END;
+$$;
+
 CREATE FUNCTION chat_message_search_text(content jsonb) RETURNS text
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     AS $$
@@ -4589,6 +4619,16 @@ CREATE SEQUENCE workspace_proxies_region_id_seq
 
 ALTER SEQUENCE workspace_proxies_region_id_seq OWNED BY workspace_proxies.region_id;
 
+CREATE TABLE workspace_quota_fences (
+    owner_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    version bigint DEFAULT 0 NOT NULL
+);
+
+COMMENT ON TABLE workspace_quota_fences IS 'One row per owner and organization that orders concurrent workspace quota commits. Quota commits lock the row, and triggers on workspace_builds and workspaces bump it whenever a build cost or a workspace owner changes.';
+
+COMMENT ON COLUMN workspace_quota_fences.version IS 'Incremented on every update. Only the update itself matters; the value is informational.';
+
 CREATE TABLE workspace_resource_metadata (
     workspace_resource_id uuid NOT NULL,
     key character varying(1024) NOT NULL,
@@ -5137,6 +5177,9 @@ ALTER TABLE ONLY workspace_proxies
 ALTER TABLE ONLY workspace_proxies
     ADD CONSTRAINT workspace_proxies_region_id_unique UNIQUE (region_id);
 
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_pkey PRIMARY KEY (owner_id, organization_id);
+
 ALTER TABLE ONLY workspace_resource_metadata
     ADD CONSTRAINT workspace_resource_metadata_name UNIQUE (workspace_resource_id, key);
 
@@ -5583,6 +5626,10 @@ CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_delete AFTER DE
 CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_insert AFTER INSERT ON chat_queued_messages FOR EACH ROW EXECUTE FUNCTION bump_chat_queue_version_on_queued_message_change();
 
 CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_update AFTER UPDATE OF content, model_config_id, "position", created_by, editing_since ON chat_queued_messages FOR EACH ROW EXECUTE FUNCTION bump_chat_queue_version_on_queued_message_change();
+
+CREATE TRIGGER trigger_bump_workspace_quota_fence_on_build_cost AFTER UPDATE OF daily_cost ON workspace_builds FOR EACH ROW WHEN ((old.daily_cost IS DISTINCT FROM new.daily_cost)) EXECUTE FUNCTION bump_workspace_quota_fence_on_build_cost();
+
+CREATE CONSTRAINT TRIGGER trigger_bump_workspace_quota_fence_on_owner_change AFTER UPDATE OF owner_id ON workspaces DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.owner_id IS DISTINCT FROM new.owner_id)) EXECUTE FUNCTION bump_workspace_quota_fence_on_owner_change();
 
 CREATE TRIGGER trigger_delete_chat_project_user_acl_on_org_member_delete BEFORE DELETE ON organization_members FOR EACH ROW EXECUTE FUNCTION delete_chat_project_user_acl_on_org_member_delete();
 
@@ -6171,6 +6218,12 @@ ALTER TABLE ONLY workspace_builds
 
 ALTER TABLE ONLY workspace_modules
     ADD CONSTRAINT workspace_modules_job_id_fkey FOREIGN KEY (job_id) REFERENCES provisioner_jobs(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_resource_metadata
     ADD CONSTRAINT workspace_resource_metadata_workspace_resource_id_fkey FOREIGN KEY (workspace_resource_id) REFERENCES workspace_resources(id) ON DELETE CASCADE;

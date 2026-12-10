@@ -5450,6 +5450,19 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		dbm.EXPECT().UpdateWorkspaceBuildCostByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate)
 	}))
+	s.Run("LockWorkspaceQuotaFence", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		arg := database.LockWorkspaceQuotaFenceParams{OwnerID: uuid.New(), OrganizationID: uuid.New(), RestoreLockTimeout: "0"}
+		dbm.EXPECT().LockWorkspaceQuotaFence(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate)
+	}))
+	s.Run("ChargeWorkspaceBuildQuota", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		u := testutil.Fake(s.T(), faker, database.User{})
+		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{})
+		arg := database.ChargeWorkspaceBuildQuotaParams{OwnerID: u.ID, OrganizationID: uuid.New(), WorkspaceID: b.WorkspaceID, BuildNumber: b.BuildNumber, DailyCost: 10, BuildID: b.ID}
+		row := database.ChargeWorkspaceBuildQuotaRow{Consumed: 5, Allowance: 20, Admitted: true}
+		dbm.EXPECT().ChargeWorkspaceBuildQuota(gomock.Any(), arg).Return(row, nil).AnyTimes()
+		check.Args(arg).Asserts(u, policy.ActionRead, rbac.ResourceSystem, policy.ActionUpdate).Returns(row)
+	}))
 	s.Run("UpdateWorkspaceBuildProvisionerStateByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{})
 		arg := database.UpdateWorkspaceBuildProvisionerStateByIDParams{ID: b.ID, ProvisionerState: []byte("testing")}
