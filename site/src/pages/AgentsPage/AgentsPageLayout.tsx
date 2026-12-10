@@ -232,7 +232,7 @@ const moveChatUpOnNewTurn = (
 	if (!startsNewTurn(prevStatus, chat.status)) {
 		return;
 	}
-	moveChatToTopOfChatLists(queryClient, chat, {
+	void moveChatToTopOfChatLists(queryClient, chat, {
 		currentUserId,
 		isOwnProjectChat: ownProjectChatMembership(
 			queryClient,

@@ -386,7 +386,7 @@ const chatListAdmissionOf = (
 /**
  * Moves a chat that started a turn to the top of every cached chat list
  * whose filters admit it, below the user's pinned chats, where the server
- * now lists it. A list that has not loaded the chat gets the given copy,
+ * now lists it. A list that has not loaded the chat fetches the complete root,
  * and a list whose filters the client cannot evaluate is refetched. The
  * rows in between shift one place across page boundaries, so pages before
  * the last keep their length. The last page keeps the row pushed off its
@@ -406,57 +406,84 @@ export const moveChatToTopOfChatLists = (
 		(queryKey) =>
 			queryClient.getQueriesData<InfiniteChatsCacheData>({ queryKey }),
 	);
-	for (const [queryKey, data] of queries) {
-		const membership = chatListMembershipOf(queryKey);
-		if (
-			!membership ||
-			!isInfiniteChatsCacheData(data) ||
-			data.pages.length === 0
-		) {
-			continue;
-		}
-		const rows = data.pages.flat();
-		const cachedIndex = rows.findIndex((c) => c.id === chat.id);
-		const listedChat = cachedIndex === -1 ? chat : rows[cachedIndex];
-		if (isOwnPinned(listedChat)) {
-			continue;
-		}
-		// A listed chat still matches every filter but its status, and keeps
-		// its cached unread state.
-		const admission: ChatListAdmission =
-			cachedIndex === -1
-				? chatListAdmissionOf(membership, chat, options)
-				: membership.params === undefined ||
-						statusFilterAdmits(membership.params.statuses, chat.status)
-					? "admits"
-					: "rejects";
-		if (admission === "unknown") {
-			void queryClient.invalidateQueries({ queryKey, exact: true });
-			continue;
-		}
-		if (admission === "rejects") {
-			continue;
-		}
-		const topIndex = data.pages[0].findIndex((c) => !isOwnPinned(c));
-		const insertAt = topIndex === -1 ? data.pages[0].length : topIndex;
-		if (cachedIndex === insertAt) {
-			continue;
-		}
-		const nextRows = rows.filter((c) => c.id !== chat.id);
-		nextRows.splice(insertAt, 0, listedChat);
-		let start = 0;
-		const pages = data.pages.map((page, i) => {
-			const end =
-				i === data.pages.length - 1 ? nextRows.length : start + page.length;
-			const nextPage = nextRows.slice(start, end);
-			start = end;
-			return nextPage;
-		});
-		queryClient.setQueryData<InfiniteChatsCacheData>(queryKey, {
-			...data,
-			pages,
-		});
-	}
+	let rootRequest: Promise<TypesGen.Chat> | undefined;
+	return Promise.all(
+		queries.map(async ([queryKey, data]) => {
+			const membership = chatListMembershipOf(queryKey);
+			if (
+				!membership ||
+				!isInfiniteChatsCacheData(data) ||
+				data.pages.length === 0
+			) {
+				return;
+			}
+			const rows = data.pages.flat();
+			const cachedIndex = rows.findIndex((c) => c.id === chat.id);
+			let listedChat = cachedIndex === -1 ? chat : rows[cachedIndex];
+			if (isOwnPinned(listedChat)) {
+				return;
+			}
+			// A listed chat still matches every filter but its status, and keeps
+			// its cached unread state.
+			const admission: ChatListAdmission =
+				cachedIndex === -1
+					? chatListAdmissionOf(membership, chat, options)
+					: membership.params === undefined ||
+							statusFilterAdmits(membership.params.statuses, chat.status)
+						? "admits"
+						: "rejects";
+			if (admission === "unknown") {
+				void queryClient.invalidateQueries({ queryKey, exact: true });
+				return;
+			}
+			if (admission === "rejects") {
+				return;
+			}
+			if (cachedIndex === -1) {
+				// Watch payloads omit children. Share one detail request across lists
+				// rather than inserting a partial root or refetching every page.
+				try {
+					rootRequest ??= API.experimental.getChat(chat.id);
+					listedChat = await rootRequest;
+				} catch {
+					void queryClient.invalidateQueries({ queryKey, exact: true });
+					return;
+				}
+				// Do not overwrite a concurrent list change or insert a chat whose
+				// membership changed while the request was in flight.
+				if (
+					queryClient.getQueryData(queryKey) !== data ||
+					listedChat.updated_at !== chat.updated_at ||
+					listedChat.archived !== chat.archived ||
+					listedChat.project_id !== chat.project_id ||
+					listedChat.pin_order !== chat.pin_order ||
+					listedChat.status !== chat.status
+				) {
+					void queryClient.invalidateQueries({ queryKey, exact: true });
+					return;
+				}
+			}
+			const topIndex = data.pages[0].findIndex((c) => !isOwnPinned(c));
+			const insertAt = topIndex === -1 ? data.pages[0].length : topIndex;
+			if (cachedIndex === insertAt) {
+				return;
+			}
+			const nextRows = rows.filter((c) => c.id !== chat.id);
+			nextRows.splice(insertAt, 0, listedChat);
+			let start = 0;
+			const pages = data.pages.map((page, i) => {
+				const end =
+					i === data.pages.length - 1 ? nextRows.length : start + page.length;
+				const nextPage = nextRows.slice(start, end);
+				start = end;
+				return nextPage;
+			});
+			queryClient.setQueryData<InfiniteChatsCacheData>(queryKey, {
+				...data,
+				pages,
+			});
+		}),
+	);
 };
 
 /**

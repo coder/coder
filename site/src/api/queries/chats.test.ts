@@ -1,5 +1,5 @@
 import { InfiniteQueryObserver, QueryClient, QueryObserver } from "react-query";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import { authorizationKey } from "#/api/queries/authCheck";
 import {
@@ -139,13 +139,16 @@ import {
 	updateMCPServerConfigACL,
 } from "./chats";
 
-vi.mock("#/api/api", () => ({
+vi.mock("#/api/api", async (importOriginal) => ({
+	withDefaultFeatures: (await importOriginal<typeof import("#/api/api")>())
+		.withDefaultFeatures,
 	API: {
 		deleteWorkspace: vi.fn(),
 		experimental: {
 			updateChat: vi.fn(),
 			createChat: vi.fn(),
 			deleteChatQueuedMessage: vi.fn(),
+			getChat: vi.fn(),
 			getChats: vi.fn(),
 			getChatsByWorkspace: vi.fn(),
 			getChatAttachments: vi.fn(),
@@ -770,6 +773,12 @@ describe("invalidateStatusFilteredChatLists", () => {
 
 describe("moveChatToTopOfChatLists", () => {
 	const currentUserId = "owner-1";
+	beforeEach(() => {
+		const detail = vi
+			.spyOn(API.experimental, "getChat")
+			.mockImplementation(async (id) => makeChat(id));
+		return () => detail.mockRestore();
+	});
 	const sidebarKey = chatListKey(
 		toChatListParams({
 			sources: ["created_by_me"],
@@ -781,14 +790,14 @@ describe("moveChatToTopOfChatLists", () => {
 			.getQueryData<{ pages: TypesGen.Chat[][] }>(key)
 			?.pages.map((page) => page.map((chat) => chat.id));
 
-	it("puts a chat that no page has loaded at the top, below the pinned chats", () => {
+	it("puts a chat that no page has loaded at the top, below the pinned chats", async () => {
 		const queryClient = createTestQueryClient();
 		queryClient.setQueryData(sidebarKey, {
 			pages: [[makeChat("pinned", { pin_order: 1 }), makeChat("a")]],
 			pageParams: [0],
 		});
 
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+		await moveChatToTopOfChatLists(queryClient, makeChat("started"), {
 			currentUserId,
 			isOwnProjectChat: false,
 		});
@@ -798,7 +807,58 @@ describe("moveChatToTopOfChatLists", () => {
 		]);
 	});
 
-	it("moves a chat from a later page to the top, keeping each page's length", () => {
+	it("loads the root's children once before inserting it into matching lists", async () => {
+		const queryClient = createTestQueryClient();
+		const keys = [sidebarKey, chatListKey(toChatListParams())];
+		for (const key of keys) {
+			queryClient.setQueryData(key, { pages: [[]], pageParams: [0] });
+		}
+		const root = makeChat("started", {
+			children: [makeChat("child", { parent_chat_id: "started" })],
+		});
+		const detail = createDeferred<TypesGen.Chat>();
+		vi.mocked(API.experimental.getChat).mockReturnValue(detail.promise);
+		const promotion = moveChatToTopOfChatLists(
+			queryClient,
+			makeChat("started"),
+			{ currentUserId, isOwnProjectChat: false },
+		);
+		for (const key of keys) expect(listedIds(queryClient, key)).toEqual([[]]);
+		detail.resolve(root);
+		await promotion;
+		expect(API.experimental.getChat).toHaveBeenCalledTimes(1);
+		for (const key of keys)
+			expect(queryClient.getQueryData(key)).toEqual({
+				pages: [[root]],
+				pageParams: [0],
+			});
+	});
+
+	it("invalidates only the matching list when the root cannot be loaded", async () => {
+		const queryClient = createTestQueryClient();
+		const folderKey = projectFolderChatsKey(
+			"other-project",
+			toChatListParams(),
+		);
+		for (const key of [sidebarKey, folderKey]) {
+			queryClient.setQueryData(key, {
+				pages: [[makeChat("a")]],
+				pageParams: [0],
+			});
+		}
+		vi.mocked(API.experimental.getChat).mockRejectedValue(
+			new Error("Chat unavailable"),
+		);
+		await moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+			currentUserId,
+			isOwnProjectChat: false,
+		});
+		expect(listedIds(queryClient, sidebarKey)).toEqual([["a"]]);
+		expect(queryClient.getQueryState(sidebarKey)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(folderKey)?.isInvalidated).toBe(false);
+	});
+
+	it("moves a chat from a later page to the top, keeping each page's length", async () => {
 		const queryClient = createTestQueryClient();
 		queryClient.setQueryData(sidebarKey, {
 			pages: [
@@ -808,7 +868,7 @@ describe("moveChatToTopOfChatLists", () => {
 			pageParams: [0, 2],
 		});
 
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+		await moveChatToTopOfChatLists(queryClient, makeChat("started"), {
 			currentUserId,
 			isOwnProjectChat: false,
 		});
@@ -825,7 +885,7 @@ describe("moveChatToTopOfChatLists", () => {
 		).toBe("Cached title");
 	});
 
-	it("keeps the row pushed off a full last page and fetches the next page after it", () => {
+	it("keeps the row pushed off a full last page and fetches the next page after it", async () => {
 		const queryClient = createTestQueryClient();
 		const mockFullPage = Array.from({ length: 50 }, (_, i) =>
 			makeChat(`chat-${i}`),
@@ -835,7 +895,7 @@ describe("moveChatToTopOfChatLists", () => {
 			pageParams: [0],
 		});
 
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+		await moveChatToTopOfChatLists(queryClient, makeChat("started"), {
 			currentUserId,
 			isOwnProjectChat: false,
 		});
@@ -925,27 +985,33 @@ describe("moveChatToTopOfChatLists", () => {
 			chat: { project_id: "project-1" },
 			admission: "admits",
 		},
-	])("$name", ({ queryKey, chat, isOwnProjectChat = false, admission }) => {
-		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(queryKey, {
-			pages: [[makeChat("a")]],
-			pageParams: [0],
-		});
+	])(
+		"$name",
+		async ({ queryKey, chat, isOwnProjectChat = false, admission }) => {
+			const queryClient = createTestQueryClient();
+			queryClient.setQueryData(queryKey, {
+				pages: [[makeChat("a")]],
+				pageParams: [0],
+			});
 
-		moveChatToTopOfChatLists(queryClient, makeChat("started", chat), {
-			currentUserId,
-			isOwnProjectChat: isOwnProjectChat ?? undefined,
-		});
+			vi.mocked(API.experimental.getChat).mockResolvedValue(
+				makeChat("started", chat),
+			);
+			await moveChatToTopOfChatLists(queryClient, makeChat("started", chat), {
+				currentUserId,
+				isOwnProjectChat: isOwnProjectChat ?? undefined,
+			});
 
-		expect(listedIds(queryClient, queryKey)).toEqual(
-			admission === "admits" ? [["started", "a"]] : [["a"]],
-		);
-		expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(
-			admission === "unknown",
-		);
-	});
+			expect(listedIds(queryClient, queryKey)).toEqual(
+				admission === "admits" ? [["started", "a"]] : [["a"]],
+			);
+			expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(
+				admission === "unknown",
+			);
+		},
+	);
 
-	it("refetches only the list whose PR status filter it cannot evaluate", () => {
+	it("refetches only the list whose PR status filter it cannot evaluate", async () => {
 		const queryClient = createTestQueryClient();
 		const keys = {
 			openPRs: chatListKey(
@@ -966,7 +1032,7 @@ describe("moveChatToTopOfChatLists", () => {
 			});
 		}
 
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+		await moveChatToTopOfChatLists(queryClient, makeChat("started"), {
 			currentUserId,
 			isOwnProjectChat: false,
 		});
@@ -978,7 +1044,7 @@ describe("moveChatToTopOfChatLists", () => {
 		expect(listedIds(queryClient, keys.openPRs)).toEqual([["a"]]);
 	});
 
-	it("leaves a listed chat in place when the list's status filter now leaves it out", () => {
+	it("leaves a listed chat in place when the list's status filter now leaves it out", async () => {
 		const queryClient = createTestQueryClient();
 		const waitingKey = chatListKey(toChatListParams({ statuses: ["waiting"] }));
 		queryClient.setQueryData(waitingKey, {
@@ -986,7 +1052,7 @@ describe("moveChatToTopOfChatLists", () => {
 			pageParams: [0],
 		});
 
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+		await moveChatToTopOfChatLists(queryClient, makeChat("started"), {
 			currentUserId,
 			isOwnProjectChat: false,
 		});

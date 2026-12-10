@@ -1526,16 +1526,18 @@ describe("AgentsPageLayout new turns", () => {
 		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
 		const lastRow = await screen.findByTestId("agents-tree-node-chat-49");
 
+		const startedChat: Chat = {
+			...MockChat,
+			id: "started-chat",
+			title: "Started chat",
+			status: "running",
+			updated_at: new Date(now).toISOString(),
+		};
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(startedChat);
 		await user.hover(lastRow);
 		publishChatWatchEvent({
 			kind: "status_change",
-			chat: {
-				...MockChat,
-				id: "started-chat",
-				title: "Started chat",
-				status: "running",
-				updated_at: new Date(now).toISOString(),
-			},
+			chat: startedChat,
 		});
 
 		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
