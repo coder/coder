@@ -201,5 +201,5 @@ spec:
       priorityClassName: high-priority
       restartPolicy: Always
       serviceAccountName: coder
-      terminationGracePeriodSeconds: 360
+      terminationGracePeriodSeconds: 60
       volumes: []

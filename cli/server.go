@@ -1689,10 +1689,10 @@ func IsLocalURL(ctx context.Context, u *url.URL) (bool, error) {
 }
 
 // aiGatewayDrainTimeout bounds the wait for AI Gateway requests on a stop
-// signal. It matches the standalone gateway, and the default
-// coder.terminationGracePeriodSeconds in helm/coder/values.yaml must leave
-// room for it.
-const aiGatewayDrainTimeout = 5 * time.Minute
+// signal. The wait and the shutdown steps after it must fit in the
+// terminationGracePeriodSeconds of the pod, which is 60 in
+// helm/libcoder/templates/_coder.yaml.
+const aiGatewayDrainTimeout = 30 * time.Second
 
 func shutdownWithTimeout(shutdown func(context.Context) error, timeout time.Duration) error {
 	// nolint:gocritic // The magic number is parameterized.
