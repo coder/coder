@@ -810,3 +810,49 @@ func fileReferences(t *testing.T, mainTF []byte) []string {
 	require.False(t, diags.HasErrors(), "file path must be a literal: %s", diags)
 	return refs
 }
+
+// TestQuickstartDisablesAptRetries verifies the quickstart install script
+// writes an apt drop-in that sets Acquire::Retries to 0 before its first apt
+// call. Retried downloads are the attack path for CVE-2026-109518.
+func TestQuickstartDisablesAptRetries(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	require.NoError(t, err)
+
+	fsys, err := templatebuilder.BaseTemplateFS("quickstart")
+	require.NoError(t, err)
+	raw, err := fs.ReadFile(fsys, "install-languages.sh.tftpl")
+	require.NoError(t, err)
+	script := strings.ReplaceAll(string(raw), "${LANGUAGES}", "python,cpp")
+	script = strings.ReplaceAll(script, "$$", "$")
+
+	// Stubs are shell functions, as in TestQuickstartCppInstallGuard. PATH is
+	// an empty directory, so every language is missing and the script reaches
+	// its apt calls. sudo logs to stderr because the script discards the
+	// stdout of its tee call, and it logs the stdin of a tee call.
+	prelude := "sudo() { echo \"SUDO: $*\" >&2; if [ \"$1\" = tee ]; then while IFS= read -r l; do echo \"TEE: $l\" >&2; done; fi; }\n" +
+		"head() { IFS= read -r l; printf '%s\\n' \"$l\"; }\n"
+
+	cmd := exec.Command(bash, "-c", prelude+script)
+	cmd.Env = []string{"PATH=" + t.TempDir()}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	var calls, dropIn []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if call, ok := strings.CutPrefix(line, "SUDO: "); ok {
+			calls = append(calls, call)
+		}
+		if l, ok := strings.CutPrefix(line, "TEE: "); ok {
+			dropIn = append(dropIn, l)
+		}
+	}
+	require.NotEmpty(t, calls, "output: %s", out)
+	require.Equal(t, "tee /etc/apt/apt.conf.d/99-coder-disable-retries", calls[0],
+		"the retries drop-in must be written before any apt call")
+	require.Contains(t, string(out), "SUDO: apt-get install", "expected the script to reach its apt calls")
+	require.Equal(t, []string{`Acquire::Retries "0";`}, dropIn)
+}
