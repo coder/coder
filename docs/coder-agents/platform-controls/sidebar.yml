@@ -23,6 +23,8 @@ children:
     path: ./advisor.md
   - title: Virtual desktop
     path: ./virtual-desktop.md
+  - title: Workspace previews
+    path: ./open-preview.md
   - title: Chat debug logging
     path: ./chat-debug-logging.md
   - title: OpenTelemetry tracing
