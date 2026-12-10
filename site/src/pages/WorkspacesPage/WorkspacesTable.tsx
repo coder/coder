@@ -719,9 +719,9 @@ const PrimaryAction: React.FC<PrimaryActionProps> = ({
 // The total number of apps that can be displayed in the workspace row
 const WORKSPACE_APPS_SLOTS = 4;
 
-// Built-ins are not deduplicated across agents, so a built-in that several
-// agents contribute is labeled with its agent's name.
-const builtinLabel = (
+// Built-in apps are not deduplicated across agents, so a built-in app that
+// several agents contribute is labeled with its agent's name.
+const builtinAppLabel = (
 	label: string,
 	agent: WorkspaceAgent,
 	isSharedAcrossAgents: boolean,
@@ -773,7 +773,7 @@ const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 			<VSCodeIconLink
 				key={`vscode-${agent.id}`}
 				variant="vscode"
-				label={builtinLabel("Open VSCode", agent, vscodeApps.length > 1)}
+				label={builtinAppLabel("Open VSCode", agent, vscodeApps.length > 1)}
 				owner={workspace.owner_name}
 				workspace={workspace.name}
 				agent={agent.name}
@@ -787,7 +787,7 @@ const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 			<VSCodeIconLink
 				key={`vscode-insiders-${agent.id}`}
 				variant="vscode-insiders"
-				label={builtinLabel(
+				label={builtinAppLabel(
 					"Open VSCode Insiders",
 					agent,
 					vscodeInsidersApps.length > 1,
@@ -825,7 +825,7 @@ const WorkspaceApps: React.FC<WorkspaceAppsProps> = ({ workspace }) => {
 					e.preventDefault();
 					openAppInNewWindow(href);
 				}}
-				label={builtinLabel("Open terminal", agent, terminalApps.length > 1)}
+				label={builtinAppLabel("Open terminal", agent, terminalApps.length > 1)}
 			>
 				<SquareTerminalIcon className="size-7!" />
 			</BaseIconLink>,
