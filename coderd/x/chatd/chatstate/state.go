@@ -100,6 +100,19 @@ func queuePaused(head database.ChatQueuedMessage) bool {
 	return head.EditingSince.Valid
 }
 
+// queueStateFromHead constructs a QueueState from the head row's fields.
+func queueStateFromHead(busyBehavior database.ChatBusyBehavior, editingSince sql.NullTime) QueueState {
+	head := database.ChatQueuedMessage{
+		BusyBehavior: busyBehavior,
+		EditingSince: editingSince,
+	}
+	return QueueState{
+		HasRows:   true,
+		Paused:    queuePaused(head),
+		HeadSteer: head.BusyBehavior == database.ChatBusyBehaviorSteer,
+	}
+}
+
 // LoadQueueState reads the queue head in the caller's transaction. A
 // steer row under edit counts as the head, because it holds the whole
 // steer lane. An empty queue yields the zero value.
@@ -111,11 +124,7 @@ func LoadQueueState(ctx context.Context, store database.Store, chatID uuid.UUID)
 	if err != nil {
 		return QueueState{}, xerrors.Errorf("get queue head: %w", err)
 	}
-	return QueueState{
-		HasRows:   true,
-		Paused:    queuePaused(head),
-		HeadSteer: head.BusyBehavior == database.ChatBusyBehaviorSteer,
-	}, nil
+	return queueStateFromHead(head.BusyBehavior, head.EditingSince), nil
 }
 
 // ClassifyExecutionState turns the chat row, queue state, and whether

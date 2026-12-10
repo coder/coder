@@ -1476,7 +1476,7 @@ func (s *taskStarter) beginAssistantGenerationAttempt(
 			promotedQueuedAt = result.PromotedQueuedAt
 			return nil
 		}
-		attemptResult, err := tx.RecordGenerationAttempt(chatstate.RecordGenerationAttemptInput{})
+		attemptResult, err := tx.RecordGenerationAttempt(chatstate.RecordGenerationAttemptInput{Snapshot: snapshot})
 		if err != nil {
 			return xerrors.Errorf("tx.RecordGenerationAttempt: %w", err)
 		}

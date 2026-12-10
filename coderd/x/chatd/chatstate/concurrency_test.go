@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -272,4 +273,76 @@ func TestReadSnapshotNotBlockedByRowLock(t *testing.T) {
 	close(releaseLock)
 	require.True(t, waitForWaitGroup(ctx, &lockWG), "Lock did not finish")
 	require.NoError(t, lockErr)
+}
+
+// TestUpdateSnapshotObservesQueueCommittedWhileWaitingForLock verifies
+// that an Update waiting on the chat row lock observes queued messages
+// committed by the lock holder before its callback runs. Under READ
+// COMMITTED, reading chat_queued_messages in the same statement as the
+// blocking UPDATE ... FOR UPDATE would use the pre-wait statement
+// snapshot and miss newly inserted queue rows.
+func TestUpdateSnapshotObservesQueueCommittedWhileWaitingForLock(t *testing.T) {
+	t.Parallel()
+	tf := newTriggerFixture(t)
+	f := tf.f
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	created := createTestChat(t, f)
+
+	txAEntered := make(chan struct{})
+	releaseTxA := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-releaseTxA:
+		default:
+			close(releaseTxA)
+		}
+	})
+
+	// Transaction A holds the chat row lock, enqueues a steer message,
+	// and waits to commit until Transaction B is blocked on the row lock.
+	var txAErr error
+	var txAWG sync.WaitGroup
+	txAWG.Go(func() {
+		mA := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
+		_, txAErr = mA.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+			if _, err := tx.SendMessage(chatstate.SendMessageInput{
+				Snapshot:     snapshot,
+				Message:      userTextMessage("steer while locked", f.User.ID, f.Model.ID),
+				BusyBehavior: chatstate.BusyBehaviorSteer,
+				MaxQueueSize: codersdk.DefaultChatMaxQueuedMessagesPerChat,
+			}); err != nil {
+				return err
+			}
+			close(txAEntered)
+			if !waitForChan(ctx, releaseTxA) {
+				return ctx.Err()
+			}
+			return nil
+		})
+	})
+	require.True(t, waitForChan(ctx, txAEntered), "Tx A never entered Update callback")
+
+	// Transaction B attempts Update on the same chat and blocks on
+	// LockChatAndBumpSnapshotVersion until Transaction A commits.
+	var observedSnapshot chatstate.ChatSnapshot
+	var txBErr error
+	var txBWG sync.WaitGroup
+	txBWG.Go(func() {
+		mB := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
+		_, txBErr = mB.Update(ctx, func(_ *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+			observedSnapshot = *snapshot
+			return nil
+		})
+	})
+	waitForLockWaiter(ctx, t, tf.sqlDB, "LockChatAndBumpSnapshotVersion")
+
+	close(releaseTxA)
+	require.True(t, waitForWaitGroup(ctx, &txAWG), "Tx A did not finish")
+	require.True(t, waitForWaitGroup(ctx, &txBWG), "Tx B did not finish")
+	require.NoError(t, txAErr)
+	require.NoError(t, txBErr)
+
+	require.True(t, observedSnapshot.Queue.HasRows, "Tx B snapshot must observe steer row committed by Tx A")
+	require.True(t, observedSnapshot.Queue.HeadSteer, "Tx B snapshot must classify committed row as steer")
+	require.Equal(t, chatstate.StateR1, observedSnapshot.State())
 }
