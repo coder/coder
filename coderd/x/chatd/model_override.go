@@ -99,7 +99,7 @@ func (p *Server) resolveModelOverride(ctx context.Context, spec modelOverrideSpe
 	}
 
 	providerName := chatprovider.NormalizeProvider(string(provider.Type))
-	usable, err := p.userCanUseProvider(ctx, spec.ownerID, provider)
+	usable, err := p.providerAuthAvailable(ctx, spec.ownerID, provider)
 	if err != nil {
 		return resolvedModelOverride{}, xerrors.Errorf("check provider credentials: %w", err)
 	}

@@ -54,6 +54,7 @@ func TestResolveModelOverride(t *testing.T) {
 	tests := []struct {
 		name      string
 		setup     func(*dbmock.MockStore, database.Chat, database.ChatModelConfig, uuid.UUID, modelOverrideSpec)
+		allowBYOK bool
 		wantErr   func(modelOverrideSpec) bool
 		wantSet   bool
 		wantModel bool
@@ -148,6 +149,21 @@ func TestResolveModelOverride(t *testing.T) {
 			wantSet:   true,
 			wantModel: true,
 		},
+		{
+			name:      "UserKey",
+			allowBYOK: true,
+			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
+				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
+				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
+				expectAIProvider(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
+				db.EXPECT().GetUserAIProviderKeyByProviderID(gomock.Any(), database.GetUserAIProviderKeyByProviderIDParams{
+					UserID:       chat.OwnerID,
+					AIProviderID: providerID,
+				}).Return(database.UserAIProviderKey{APIKey: "sk-user"}, nil)
+			},
+			wantSet:   true,
+			wantModel: true,
+		},
 	}
 
 	for _, flow := range flows {
@@ -169,6 +185,7 @@ func TestResolveModelOverride(t *testing.T) {
 				test.setup(db, chat, config, providerID, spec)
 
 				server := titleOverrideTestServer(db, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}))
+				server.allowBYOK = test.allowBYOK
 				resolved, err := server.resolveModelOverride(ctx, spec)
 				wantErr := test.wantErr != nil && test.wantErr(spec)
 				if wantErr {

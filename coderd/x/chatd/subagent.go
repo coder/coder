@@ -203,7 +203,7 @@ func (p *Server) resolvePersonalModelOverride(
 		)
 		return database.ChatModelConfig{}, false, nil
 	}
-	usable, err := p.userCanUseProvider(ctx, ownerID, provider)
+	usable, err := p.providerAuthAvailable(ctx, ownerID, provider)
 	if err != nil {
 		return database.ChatModelConfig{}, false, xerrors.Errorf("check provider credentials: %w", err)
 	}
@@ -312,8 +312,8 @@ func (p *Server) resolveExplicitSpawnOverrides(
 				return nil, nil, xerrors.New("internal error looking up model config")
 			}
 		}
-		//nolint:gocritic // Chatd reads the owner's own provider key.
-		usable, err := p.userCanUseProvider(dbauthz.AsChatd(ctx), ownerID, provider)
+		//nolint:gocritic // Chatd reads the chat owner's provider key.
+		usable, err := p.providerAuthAvailable(dbauthz.AsChatd(ctx), ownerID, provider)
 		if err != nil {
 			p.logger.Warn(ctx, "failed to check provider credentials for spawn_agent model_config_id",
 				slog.F("model_config_id", modelConfigID),
@@ -379,8 +379,8 @@ func (p *Server) listSpawnableModelConfigs(
 			if err != nil {
 				return nil, xerrors.Errorf("get AI provider: %w", err)
 			}
-			//nolint:gocritic // Chatd reads the owner's own provider key.
-			usable, err = p.userCanUseProvider(dbauthz.AsChatd(ctx), ownerID, provider)
+			//nolint:gocritic // Chatd reads the chat owner's provider key.
+			usable, err = p.providerAuthAvailable(dbauthz.AsChatd(ctx), ownerID, provider)
 			if err != nil {
 				return nil, xerrors.Errorf("check provider credentials: %w", err)
 			}

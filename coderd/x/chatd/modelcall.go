@@ -123,7 +123,7 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 
 	routeCtx := ctx
 	if spec.chatdScopedRoute {
-		//nolint:gocritic // Chatd reads the owner's own provider key.
+		//nolint:gocritic // Chatd reads the chat owner's provider key.
 		routeCtx = dbauthz.AsChatd(ctx)
 	}
 	out.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, out.dbConfig)

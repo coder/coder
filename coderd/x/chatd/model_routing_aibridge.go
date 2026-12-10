@@ -359,7 +359,9 @@ func (p *Server) userProviderKey(ctx context.Context, ownerID uuid.UUID, provide
 	return strings.TrimSpace(userKey.APIKey), nil
 }
 
-func (p *Server) userCanUseProvider(ctx context.Context, ownerID uuid.UUID, provider database.AIProviderSummary) (bool, error) {
+// providerAuthAvailable reports whether AI Gateway has credentials for the
+// owner's requests to provider.
+func (p *Server) providerAuthAvailable(ctx context.Context, ownerID uuid.UUID, provider database.AIProviderSummary) (bool, error) {
 	userKey, err := p.userProviderKey(ctx, ownerID, provider.ID)
 	if err != nil {
 		return false, err

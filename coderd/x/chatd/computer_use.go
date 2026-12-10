@@ -120,7 +120,7 @@ func (p *Server) resolveComputerUseModel(
 		), nil
 	}
 
-	usable, err := p.userCanUseProvider(chatdCtx, ownerID, aiProvider)
+	usable, err := p.providerAuthAvailable(chatdCtx, ownerID, aiProvider)
 	if err != nil {
 		return computerUseModel{}, "", xerrors.Errorf("check provider credentials: %w", err)
 	}
