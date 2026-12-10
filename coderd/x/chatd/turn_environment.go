@@ -288,9 +288,41 @@ func (p *Server) buildTurnEnvironment(
 		approvedPlanMCPConfigIDs = map[uuid.UUID]struct{}{}
 	}
 
-	planModeInstructions, err := p.loadPlanModeInstructions(ctx, currentPlanMode)
-	if err != nil {
-		return turnEnvironment{}, err
+	resources := input.Resources
+	ownsResources := resources == nil
+	if ownsResources {
+		resources = newTurnResources(p, chat)
+	}
+	// Once g2 starts, cleanup must wait for g2.Wait because its callbacks
+	// are assigned by g2 goroutines. When input.Resources was supplied by
+	// StartGeneration, external/inline MCP sessions and workspaceCtx stay open
+	// across steps and are closed by resources.Close() when the turn ends.
+	var internalMCPCleanup func()
+	cleanup := func() {
+		if internalMCPCleanup != nil {
+			internalMCPCleanup()
+		}
+		if ownsResources {
+			resources.Close()
+		}
+	}
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
+
+	var planModeInstructions string
+	if resources.content.planInstructionsLoaded && resources.content.planInstructionsMode == currentPlanMode {
+		planModeInstructions = resources.content.planInstructions
+	} else {
+		planModeInstructions, err = p.loadPlanModeInstructions(ctx, currentPlanMode)
+		if err != nil {
+			return turnEnvironment{}, err
+		}
+		resources.content.planInstructionsLoaded = true
+		resources.content.planInstructionsMode = currentPlanMode
+		resources.content.planInstructions = planModeInstructions
 	}
 
 	var advisorRuntime *chatadvisor.Runtime
@@ -327,38 +359,9 @@ func (p *Server) buildTurnEnvironment(
 		advisorPromptSnapshot = dropOpenAIReasoningParts(ctx, logger, msgs)
 	}
 
-	currentChat := chat
-	loadChatSnapshot := func(loadCtx context.Context, chatID uuid.UUID) (database.Chat, error) {
-		return p.db.GetChatByID(loadCtx, chatID)
-	}
-	var chatStateMu sync.Mutex
-	var workspaceMu sync.Mutex
-	workspaceCtx := turnWorkspaceContext{
-		server:           p,
-		chatStateMu:      &chatStateMu,
-		currentChat:      &currentChat,
-		loadChatSnapshot: loadChatSnapshot,
-	}
-	// Once g2 starts, cleanup must wait for g2.Wait because its callbacks
-	// are assigned by g2 goroutines.
-	var mcpCleanup, inlineMCPCleanup, internalMCPCleanup func()
-	cleanup := func() {
-		if inlineMCPCleanup != nil {
-			inlineMCPCleanup()
-		}
-		if internalMCPCleanup != nil {
-			internalMCPCleanup()
-		}
-		if mcpCleanup != nil {
-			mcpCleanup()
-		}
-		workspaceCtx.close()
-	}
-	defer func() {
-		if err != nil {
-			cleanup()
-		}
-	}()
+	resources.syncWorkspace(chat)
+	workspaceCtx := resources.workspaceCtx
+	workspaceMu := &resources.workspaceMu
 
 	planPathFn := func(ctx context.Context) (string, string, error) {
 		conn, err := workspaceCtx.getWorkspaceConn(ctx)
@@ -473,7 +476,9 @@ func (p *Server) buildTurnEnvironment(
 		// first turn reads workspace context instead of waiting for the
 		// agent's next push. Idempotent and snapshot-gated; runs before the
 		// pinned context is read below.
-		p.ensureChatContextPinnedOnFirstTurn(ctx, workspaceCtx.currentChatSnapshot())
+		latestChat := workspaceCtx.currentChatSnapshot()
+		p.ensureChatContextPinnedOnFirstTurn(ctx, latestChat)
+		resources.recordWorkspaceChat(latestChat)
 
 		var listErr error
 		pinnedResources, listErr = p.db.ListChatContextResourcesByChatID(ctx, chat.ID)
@@ -526,16 +531,24 @@ func (p *Server) buildTurnEnvironment(
 		}
 		return nil
 	})
-	g2.Go(func() error {
-		var err error
-		personalSkills, err = p.fetchPersonalSkillMetadata(ctx, chat.OwnerID)
-		return err
-	})
+	if resources.content.personalSkillsLoaded {
+		personalSkills = resources.content.personalSkills
+	} else {
+		g2.Go(func() error {
+			var err error
+			personalSkills, err = p.fetchPersonalSkillMetadata(ctx, chat.OwnerID)
+			return err
+		})
+	}
 	g2.Go(func() error {
 		var err error
 		orgSkillReader, err = p.chatOwnerSubject(ctx, chat.OwnerID)
 		if err != nil {
 			return err
+		}
+		if resources.content.orgSkillsLoaded {
+			orgSkills = resources.content.orgSkills
+			return nil
 		}
 		orgSkills, err = p.fetchOrganizationSkillMetadata(ctx, orgSkillReader, chat.OwnerID, chat.OrganizationID)
 		return err
@@ -547,7 +560,8 @@ func (p *Server) buildTurnEnvironment(
 	})
 	// Project instructions and skills share one access check, so the chat
 	// owner gets both or neither. Both fail open: the turn continues without
-	// them.
+	// them. Re-checked every step so mid-turn ACL revocations take effect
+	// immediately.
 	g2.Go(func() error {
 		usableProjectID = p.resolveUsableChatProjectID(ctx, logger, chat)
 		if !usableProjectID.Valid {
@@ -595,38 +609,68 @@ func (p *Server) buildTurnEnvironment(
 				}
 				mcpServers = append(mcpServers, srv)
 			}
-			connectCtx, connectSpan := p.stages.Start(ctx, chatloop.StageMCPConnect)
-			mcpTools, mcpSummaries, mcpCleanup = mcpclient.ConnectAll(
-				connectCtx,
-				logger,
-				mcpServers,
-				mcpTokens,
-				chat.OwnerID,
-				p.oidcTokenSource,
-				chatprovider.CoderHeaders(chat),
-				p.mcpHTTPClient,
-			)
+			if len(mcpServers) == 0 {
+				resources.externalMCP.close()
+				_, connectSpan := p.stages.Start(ctx, chatloop.StageMCPConnect)
+				connected, failed, connectErr := mcpConnectOutcome(invalidConfigs)
+				connectSpan.SetAttributes(
+					attribute.Int(chatloop.AttrMCPServersConnected, connected),
+					attribute.Int(chatloop.AttrMCPServersFailed, failed),
+				)
+				connectSpan.End(connectErr)
+				mcpSummaries = invalidConfigs
+				return nil
+			}
+			coderHeaders := chatprovider.CoderHeaders(chat)
+			oidcToken, oidcSrc := resolveOIDCTokenForServers(ctx, logger, mcpServers, chat.OwnerID, p.oidcTokenSource)
+			digest := mcpServersDigest(mcpServers, mcpTokens, oidcToken, coderHeaders)
+			// Score session reuse strictly on ConnectAll's valid-server
+			// outcomes so an unrelated invalid config cannot force reconnects
+			// of healthy servers on every step.
+			mcpTools, mcpSummaries, _ = resources.externalMCP.getOrConnect(digest, func() ([]fantasy.AgentTool, []mcpclient.ConnectSummary, func()) {
+				connectCtx, connectSpan := p.stages.Start(ctx, chatloop.StageMCPConnect)
+				tools, summaries, closeFn := mcpclient.ConnectAll(
+					connectCtx,
+					logger,
+					mcpServers,
+					mcpTokens,
+					chat.OwnerID,
+					oidcSrc,
+					coderHeaders,
+					p.mcpHTTPClient,
+				)
+				spanSummaries := append(slices.Clone(summaries), invalidConfigs...)
+				connected, failed, connectErr := mcpConnectOutcome(spanSummaries)
+				connectSpan.SetAttributes(
+					attribute.Int(chatloop.AttrMCPServersConnected, connected),
+					attribute.Int(chatloop.AttrMCPServersFailed, failed),
+				)
+				connectSpan.End(connectErr)
+				return tools, summaries, closeFn
+			})
 			mcpSummaries = append(mcpSummaries, invalidConfigs...)
-			connected, failed, connectErr := mcpConnectOutcome(mcpSummaries)
-			connectSpan.SetAttributes(
-				attribute.Int(chatloop.AttrMCPServersConnected, connected),
-				attribute.Int(chatloop.AttrMCPServersFailed, failed),
-			)
-			connectSpan.End(connectErr)
 			return nil
 		})
+	} else {
+		resources.externalMCP.close()
 	}
 	if len(inlineMCPConnectServers) > 0 {
 		g2.Go(func() error {
-			inlineMCPTools, inlineMCPSummaries, inlineMCPCleanup = mcpclient.ConnectInline(
-				ctx,
-				logger,
-				inlineMCPConnectServers,
-				chatprovider.CoderHeaders(chat),
-				p.mcpHTTPClient,
-			)
+			coderHeaders := chatprovider.CoderHeaders(chat)
+			digest := mcpServersDigest(inlineMCPConnectServers, nil, "", coderHeaders)
+			inlineMCPTools, inlineMCPSummaries, _ = resources.inlineMCP.getOrConnect(digest, func() ([]fantasy.AgentTool, []mcpclient.ConnectSummary, func()) {
+				return mcpclient.ConnectInline(
+					ctx,
+					logger,
+					inlineMCPConnectServers,
+					coderHeaders,
+					p.mcpHTTPClient,
+				)
+			})
 			return nil
 		})
+	} else {
+		resources.inlineMCP.close()
 	}
 	var (
 		internalMCPTools     []fantasy.AgentTool
@@ -651,10 +695,14 @@ func (p *Server) buildTurnEnvironment(
 	// blocking system prompt assembly on a sequential dial. Best-effort:
 	// resolvePlanPathBlock logs and returns an empty block on failure.
 	if chat.WorkspaceID.Valid && !chat.ParentChatID.Valid {
-		g2.Go(func() error {
-			planPathBlock = resolvePlanPathBlock(ctx)
-			return nil
-		})
+		if resources.planPathBlock != "" {
+			planPathBlock = resources.planPathBlock
+		} else {
+			g2.Go(func() error {
+				planPathBlock = resolvePlanPathBlock(ctx)
+				return nil
+			})
+		}
 	}
 	g2Err := g2.Wait()
 	mcpSummaries = append(mcpSummaries, inlineMCPSummaries...)
@@ -668,6 +716,17 @@ func (p *Server) buildTurnEnvironment(
 	}
 	if g2Err != nil {
 		return turnEnvironment{}, g2Err
+	}
+	if !resources.content.personalSkillsLoaded {
+		resources.content.personalSkillsLoaded = true
+		resources.content.personalSkills = personalSkills
+	}
+	if !resources.content.orgSkillsLoaded {
+		resources.content.orgSkillsLoaded = true
+		resources.content.orgSkills = orgSkills
+	}
+	if chat.WorkspaceID.Valid && !chat.ParentChatID.Valid && planPathBlock != "" {
+		resources.planPathBlock = planPathBlock
 	}
 
 	prompt, sanitizeStats := chatsanitize.SanitizeAnthropicProviderToolHistory(model.Provider(), prompt)
@@ -697,7 +756,7 @@ func (p *Server) buildTurnEnvironment(
 		memoryIndex = chattool.FormatMemoryGuidance(memoryProjectName)
 	}
 
-	storeChatAttachment := p.newStoreChatAttachmentFunc(&workspaceCtx)
+	storeChatAttachment := p.newStoreChatAttachmentFunc(workspaceCtx)
 	tools := []fantasy.AgentTool{
 		chattool.ReadFile(chattool.ReadFileOptions{GetWorkspaceConn: workspaceCtx.getWorkspaceConn}),
 		chattool.WriteFile(chattool.WriteFileOptions{
@@ -729,8 +788,8 @@ func (p *Server) buildTurnEnvironment(
 		tools, err = p.appendRootChatTools(ctx, tools, rootChatToolsOptions{
 			chat:                  chat,
 			modelConfigID:         modelConfig.ID,
-			workspaceCtx:          &workspaceCtx,
-			workspaceMu:           &workspaceMu,
+			workspaceCtx:          workspaceCtx,
+			workspaceMu:           workspaceMu,
 			resolvePlanPath:       resolvePlanPathForTools,
 			storeFile:             storeChatAttachment,
 			isPlanModeTurn:        isPlanModeTurn,
