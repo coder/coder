@@ -821,7 +821,11 @@ func removeCoderdAgentHeaders(h http.Header) {
 func wrapPreviewConnectionRefusedErrorHandler(proxy *httputil.ReverseProxy, port string) {
 	prev := proxy.ErrorHandler
 	proxy.ErrorHandler = func(rw http.ResponseWriter, r *http.Request, err error) {
-		if isConnectionRefused(err) {
+		// gVisor netstack reports "connection was refused" rather than syscall.ECONNREFUSED.
+		msg := strings.ToLower(err.Error())
+		if errors.Is(err, syscall.ECONNREFUSED) ||
+			strings.Contains(msg, "connection refused") ||
+			strings.Contains(msg, "connection was refused") {
 			desc := "Nothing is listening on the application port in the workspace. Make sure the server is running and try again."
 			if port != "" {
 				desc = fmt.Sprintf("Nothing is listening on port %s in the workspace. Make sure the server is running and try again.", port)
@@ -840,17 +844,6 @@ func wrapPreviewConnectionRefusedErrorHandler(proxy *httputil.ReverseProxy, port
 		}
 		rw.WriteHeader(http.StatusBadGateway)
 	}
-}
-
-// isConnectionRefused reports whether err indicates the target port rejected
-// the TCP connection because nothing is listening on it. gVisor netstack
-// reports "connection was refused" rather than syscall.ECONNREFUSED.
-func isConnectionRefused(err error) bool {
-	if errors.Is(err, syscall.ECONNREFUSED) {
-		return true
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "connection refused") || strings.Contains(msg, "connection was refused")
 }
 
 // workspaceAgentPTY spawns a PTY and pipes it over a WebSocket.
