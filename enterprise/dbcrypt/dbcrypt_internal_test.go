@@ -28,6 +28,7 @@ import (
 
 func TestUserLinks(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	t.Run("InsertUserLink", func(t *testing.T) {
@@ -257,6 +258,7 @@ func TestUserLinks(t *testing.T) {
 
 func TestExternalAuthLinks(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	t.Run("InsertExternalAuthLink", func(t *testing.T) {
@@ -463,6 +465,7 @@ func TestExternalAuthLinks(t *testing.T) {
 
 func TestCryptoKeys(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	t.Run("InsertCryptoKey", func(t *testing.T) {
@@ -798,9 +801,9 @@ func TestNew(t *testing.T) {
 
 func TestEncryptDecryptField(t *testing.T) {
 	t.Parallel()
+	_, cryptDB, ciphers := newEncryptedDB(t)
 	t.Run("OK", func(t *testing.T) {
 		t.Parallel()
-		_, cryptDB, ciphers := setup(t)
 		field := "coder"
 		digest := sql.NullString{}
 		require.NoError(t, cryptDB.encryptField(&field, &digest))
@@ -825,7 +828,6 @@ func TestEncryptDecryptField(t *testing.T) {
 
 	t.Run("MissingKey", func(t *testing.T) {
 		t.Parallel()
-		_, cryptDB, ciphers := setup(t)
 		field := "coder"
 		digest := sql.NullString{}
 		err := cryptDB.encryptField(&field, &digest)
@@ -843,14 +845,12 @@ func TestEncryptDecryptField(t *testing.T) {
 
 	t.Run("CantEncryptOrDecryptNil", func(t *testing.T) {
 		t.Parallel()
-		_, cryptDB, _ := setup(t)
 		require.ErrorContains(t, cryptDB.encryptField(nil, nil), "developer error")
 		require.ErrorContains(t, cryptDB.decryptField(nil, sql.NullString{}), "developer error")
 	})
 
 	t.Run("EncryptEmptyString", func(t *testing.T) {
 		t.Parallel()
-		_, cryptDB, ciphers := setup(t)
 		field := ""
 		digest := sql.NullString{}
 		require.NoError(t, cryptDB.encryptField(&field, &digest))
@@ -862,7 +862,6 @@ func TestEncryptDecryptField(t *testing.T) {
 
 	t.Run("DecryptEmptyString", func(t *testing.T) {
 		t.Parallel()
-		_, cryptDB, ciphers := setup(t)
 		field := ""
 		digest := sql.NullString{String: ciphers[0].HexDigest(), Valid: true}
 		err := cryptDB.decryptField(&field, digest)
@@ -874,7 +873,6 @@ func TestEncryptDecryptField(t *testing.T) {
 
 	t.Run("InvalidBase64", func(t *testing.T) {
 		t.Parallel()
-		_, cryptDB, ciphers := setup(t)
 		field := "not valid base64"
 		digest := sql.NullString{String: ciphers[0].HexDigest(), Valid: true}
 		err := cryptDB.decryptField(&field, digest)
@@ -921,9 +919,9 @@ func initCipher(t *testing.T) *aes256 {
 	return c
 }
 
-func setup(t *testing.T) (db database.Store, cryptDB *dbCrypt, cs []Cipher) {
+func newEncryptedDB(t *testing.T) (db database.Store, cryptDB *dbCrypt, cs []Cipher) {
 	t.Helper()
-	rawDB, _ := dbtestutil.NewDB(t)
+	rawDB := dbtestutil.NewStore(t)
 	cs = append(cs, initCipher(t))
 	cdb, err := New(context.Background(), rawDB, cs...)
 	require.NoError(t, err)
@@ -932,9 +930,21 @@ func setup(t *testing.T) (db database.Store, cryptDB *dbCrypt, cs []Cipher) {
 	return rawDB, cryptDB, cs
 }
 
+// encryptedFixture shares the initialized key and rolls back each subtest's writes.
+func encryptedFixture(t *testing.T) func(*testing.T) (database.Store, *dbCrypt, []Cipher) {
+	t.Helper()
+	_, cryptDB, ciphers := newEncryptedDB(t)
+	return func(t *testing.T) (database.Store, *dbCrypt, []Cipher) {
+		t.Helper()
+		tx, ok := dbtestutil.StartRolledBackTx(t, cryptDB).(*dbCrypt)
+		require.True(t, ok)
+		return tx.Store, tx, ciphers
+	}
+}
+
 func setupNoCiphers(t *testing.T) (db database.Store, cryptodb *dbCrypt) {
 	t.Helper()
-	rawDB, _ := dbtestutil.NewDB(t)
+	rawDB := dbtestutil.NewStore(t)
 	cdb, err := New(context.Background(), rawDB)
 	require.NoError(t, err)
 	cryptDB, ok := cdb.(*dbCrypt)
@@ -1001,6 +1011,7 @@ func (allowAllPreparedAuthorized) CompileToSQL(context.Context, regosql.ConvertC
 
 func TestMCPServerConfigs(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	const (
@@ -1184,6 +1195,7 @@ func TestMCPServerConfigs(t *testing.T) {
 
 func TestChatMCPServers(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	const headers = `{"Authorization":"Bearer chat-secret"}`
@@ -1321,7 +1333,8 @@ func TestChatMCPServers(t *testing.T) {
 
 	t.Run("ReupsertKeepsID", func(t *testing.T) {
 		t.Parallel()
-		_, crypt, ciphers := setup(t)
+		// Each upsert needs its own PostgreSQL transaction timestamp.
+		_, crypt, ciphers := newEncryptedDB(t)
 		chat := insertChat(t, crypt)
 		server := insertServer(t, crypt, ciphers, chat.ID)
 
@@ -1430,6 +1443,7 @@ func requireAIProviderKeyRawEncrypted(
 
 func TestAIProviders(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	//nolint:gosec // test fixture, not real credentials
@@ -1542,6 +1556,7 @@ func TestAIProviders(t *testing.T) {
 
 func TestAIProviderKeys(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	//nolint:gosec // test credentials
@@ -1622,6 +1637,7 @@ func TestAIProviderKeys(t *testing.T) {
 
 func TestUserAIProviderKeys(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	const (
@@ -1784,6 +1800,7 @@ func TestUserAIProviderKeys(t *testing.T) {
 
 func TestMCPServerUserTokens(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	const (
@@ -1839,7 +1856,8 @@ func TestMCPServerUserTokens(t *testing.T) {
 
 	t.Run("UpdateMCPServerUserTokenFromRefresh", func(t *testing.T) {
 		t.Parallel()
-		db, crypt, ciphers := setup(t)
+		// The stale refresh check compares timestamps from separate transactions.
+		db, crypt, ciphers := newEncryptedDB(t)
 		cfg, tok := insertConfigAndToken(t, crypt, ciphers)
 
 		const (
@@ -1964,6 +1982,7 @@ func TestMCPServerUserTokens(t *testing.T) {
 
 func TestUserSecrets(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	const (
@@ -2196,6 +2215,7 @@ func TestUserSecrets(t *testing.T) {
 
 func TestGitSSHKey(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	const (
@@ -2369,6 +2389,7 @@ func TestGitSSHKey(t *testing.T) {
 
 func TestWorkspaceSecrets(t *testing.T) {
 	t.Parallel()
+	setup := encryptedFixture(t)
 	ctx := context.Background()
 
 	//nolint:gosec // test credentials
