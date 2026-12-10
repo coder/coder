@@ -2872,11 +2872,18 @@ func TestAgent_ReconnectingPTYExited(t *testing.T) {
 
 			// A running session is not exited.
 			runningID := uuid.New()
-			netConn, err := conn.ReconnectingPTY(ctx, runningID, 80, 80, "sleep 300", func(arp *workspacesdk.AgentReconnectingPTYInit) {
+			netConn, err := conn.ReconnectingPTY(ctx, runningID, 80, 80, "sh -c 'read -r line'", func(arp *workspacesdk.AgentReconnectingPTYInit) {
 				arp.BackendType = backendType
 			})
 			require.NoError(t, err)
-			defer netConn.Close()
+			// End the command before detaching so screen has no live session to retain.
+			testutil.Cleanup(t, func() {
+				defer netConn.Close()
+				require.NoError(t, netConn.SetDeadline(time.Now().Add(testutil.WaitShort)))
+				require.NoError(t, json.NewEncoder(netConn).Encode(workspacesdk.ReconnectingPTYRequest{Data: "\r"}))
+				_, err := io.Copy(io.Discard, netConn)
+				require.NoError(t, err)
+			})
 			require.EventuallyWithT(t, func(c *assert.CollectT) {
 				status, err := conn.ReconnectingPTYStatus(ctx, runningID)
 				if !assert.NoError(c, err) {
