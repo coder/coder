@@ -398,22 +398,24 @@ func (p *Server) buildTurnEnvironment(
 	}
 
 	var (
-		prompt              []fantasy.Message
-		instruction         string
-		mcpTools            []fantasy.AgentTool
-		mcpSummaries        []mcpclient.ConnectSummary
-		inlineMCPTools      []fantasy.AgentTool
-		inlineMCPSummaries  []mcpclient.ConnectSummary
-		workspaceMCPTools   []fantasy.AgentTool
-		workspaceSkills     []chattool.SkillMeta
-		personalSkills      []skillspkg.Skill
-		orgSkills           []skillspkg.Skill
-		orgSkillReader      rbac.Subject
-		projectSkills       []skillspkg.Skill
-		usableProjectID     uuid.NullUUID
-		resolvedUserPrompt  string
-		projectInstructions string
-		planPathBlock       string
+		prompt                []fantasy.Message
+		instruction           string
+		pinnedResources       []database.ChatContextResource
+		pinnedResourcesLoaded bool
+		mcpTools              []fantasy.AgentTool
+		mcpSummaries          []mcpclient.ConnectSummary
+		inlineMCPTools        []fantasy.AgentTool
+		inlineMCPSummaries    []mcpclient.ConnectSummary
+		workspaceMCPTools     []fantasy.AgentTool
+		workspaceSkills       []chattool.SkillMeta
+		personalSkills        []skillspkg.Skill
+		orgSkills             []skillspkg.Skill
+		orgSkillReader        rbac.Subject
+		projectSkills         []skillspkg.Skill
+		usableProjectID       uuid.NullUUID
+		resolvedUserPrompt    string
+		projectInstructions   string
+		planPathBlock         string
 	)
 
 	// Drop provider-executed tool history produced by a different provider,
@@ -467,11 +469,13 @@ func (p *Server) buildTurnEnvironment(
 		// pinned context is read below.
 		p.ensureChatContextPinnedOnFirstTurn(ctx, workspaceCtx.currentChatSnapshot())
 
-		var resolveErr error
-		instruction, workspaceSkills, resolveErr = p.resolveTurnWorkspaceContext(ctx, chat, agent)
-		if resolveErr != nil {
-			return turnEnvironment{}, resolveErr
+		var listErr error
+		pinnedResources, listErr = p.db.ListChatContextResourcesByChatID(ctx, chat.ID)
+		if listErr != nil {
+			return turnEnvironment{}, xerrors.Errorf("list chat context resources: %w", listErr)
 		}
+		pinnedResourcesLoaded = true
+		instruction, workspaceSkills = p.pinnedWorkspaceContextFromResources(ctx, chat, agent, pinnedResources)
 	}
 
 	// Build the debug context before the connect phase so its
@@ -633,11 +637,7 @@ func (p *Server) buildTurnEnvironment(
 		})
 	}
 	if chat.WorkspaceID.Valid && !isPlanModeTurn && !isExploreSubagent {
-		g2.Go(func() error {
-			var err error
-			workspaceMCPTools, err = p.pinnedWorkspaceMCPTools(ctx, chat, workspaceCtx.getWorkspaceConn)
-			return err
-		})
+		workspaceMCPTools = pinnedWorkspaceMCPToolsFromResources(pinnedResources, workspaceCtx.getWorkspaceConn)
 	}
 	// Resolve the per-chat plan path block in the parallel phase. It dials
 	// the workspace agent to read the home directory, so running it here lets
@@ -721,13 +721,15 @@ func (p *Server) buildTurnEnvironment(
 	}
 	if isRootChat {
 		tools, err = p.appendRootChatTools(ctx, tools, rootChatToolsOptions{
-			chat:            chat,
-			modelConfigID:   modelConfig.ID,
-			workspaceCtx:    &workspaceCtx,
-			workspaceMu:     &workspaceMu,
-			resolvePlanPath: resolvePlanPathForTools,
-			storeFile:       storeChatAttachment,
-			isPlanModeTurn:  isPlanModeTurn,
+			chat:                  chat,
+			modelConfigID:         modelConfig.ID,
+			workspaceCtx:          &workspaceCtx,
+			workspaceMu:           &workspaceMu,
+			resolvePlanPath:       resolvePlanPathForTools,
+			storeFile:             storeChatAttachment,
+			isPlanModeTurn:        isPlanModeTurn,
+			pinnedResources:       pinnedResources,
+			pinnedResourcesLoaded: pinnedResourcesLoaded,
 		})
 		if err != nil {
 			return turnEnvironment{}, err
@@ -2271,13 +2273,15 @@ func buildSystemPrompt(
 }
 
 type rootChatToolsOptions struct {
-	chat            database.Chat
-	modelConfigID   uuid.UUID
-	workspaceCtx    *turnWorkspaceContext
-	workspaceMu     *sync.Mutex
-	resolvePlanPath func(context.Context) (string, string, error)
-	storeFile       chattool.StoreFileFunc
-	isPlanModeTurn  bool
+	chat                  database.Chat
+	modelConfigID         uuid.UUID
+	workspaceCtx          *turnWorkspaceContext
+	workspaceMu           *sync.Mutex
+	resolvePlanPath       func(context.Context) (string, string, error)
+	storeFile             chattool.StoreFileFunc
+	isPlanModeTurn        bool
+	pinnedResources       []database.ChatContextResource
+	pinnedResourcesLoaded bool
 }
 
 func (p *Server) loadPlanModeInstructions(
