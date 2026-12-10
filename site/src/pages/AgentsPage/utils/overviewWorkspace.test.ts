@@ -13,8 +13,11 @@ type StatusCase = {
 	name: string;
 	/** Overrides a running build that stops in eight hours. */
 	build?: Partial<Workspace["latest_build"]>;
-	unhealthy?: boolean;
+	/** Makes the workspace unhealthy: its agent fails with this status. */
+	failing?: WorkspaceAgent["status"];
 	lifecycle?: WorkspaceAgent["lifecycle_state"];
+	/** The chat does not know its agent, as after a restart. */
+	isAgentUnbound?: boolean;
 	expected: OverviewWorkspaceStatus;
 };
 
@@ -32,8 +35,14 @@ describe("getOverviewWorkspaceStatus", () => {
 			expected: { kind: "issue", label: "Startup failed" },
 		},
 		{
-			name: "an unhealthy workspace",
-			unhealthy: true,
+			name: "an agent that lost its connection",
+			failing: "disconnected",
+			expected: { kind: "issue", label: "Unhealthy" },
+		},
+		{
+			name: "an agent that took too long to connect",
+			failing: "timeout",
+			lifecycle: "created",
 			expected: { kind: "issue", label: "Unhealthy" },
 		},
 		{
@@ -74,8 +83,15 @@ describe("getOverviewWorkspaceStatus", () => {
 		},
 		{
 			name: "an agent that has not connected yet, which the API calls unhealthy",
-			unhealthy: true,
+			failing: "connecting",
 			lifecycle: "created",
+			expected: { kind: "in_progress", label: "Preparing" },
+		},
+		{
+			name: "a connecting agent that the chat does not know yet",
+			failing: "connecting",
+			lifecycle: "created",
+			isAgentUnbound: true,
 			expected: { kind: "in_progress", label: "Preparing" },
 		},
 		{
@@ -90,25 +106,36 @@ describe("getOverviewWorkspaceStatus", () => {
 		},
 	])(
 		"reports $expected.label for $name",
-		({ build, unhealthy = false, lifecycle = "ready", expected }) => {
+		({ build, failing, lifecycle = "ready", isAgentUnbound, expected }) => {
+			const agent: WorkspaceAgent = {
+				...MockWorkspaceAgent,
+				lifecycle_state: lifecycle,
+				status: failing ?? "connected",
+			};
 			const workspace: Workspace = {
 				...MockWorkspace,
-				health: { healthy: !unhealthy, failing_agents: [] },
+				health: {
+					healthy: !failing,
+					failing_agents: failing ? [agent.id] : [],
+				},
 				latest_build: {
 					...MockWorkspace.latest_build,
 					status: "running",
 					deadline: inMinutes(480),
+					resources: [
+						{ ...MockWorkspace.latest_build.resources[0], agents: [agent] },
+					],
 					...build,
 				},
 			};
-			const agent: WorkspaceAgent = {
-				...MockWorkspaceAgent,
-				lifecycle_state: lifecycle,
-			};
 
-			expect(getOverviewWorkspaceStatus(workspace, agent, now)).toEqual(
-				expected,
-			);
+			expect(
+				getOverviewWorkspaceStatus(
+					workspace,
+					isAgentUnbound ? undefined : agent,
+					now,
+				),
+			).toEqual(expected);
 		},
 	);
 });
