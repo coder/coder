@@ -1067,19 +1067,26 @@ func TestConfigSSH_FileWriteAndOptionsFlow(t *testing.T) {
 			},
 		},
 	}
+	// The command reads deployment and workspace data. The files, environment,
+	// and prompts belong to each invocation.
+	empty := coderdtest.New(t, nil)
+	coderdtest.CreateFirstUser(t, empty)
+	withAgent, db := coderdtest.NewWithDatabase(t, nil)
+	owner := coderdtest.CreateFirstUser(t, withAgent)
+	dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: owner.OrganizationID,
+		OwnerID:        owner.UserID,
+	}).WithAgent().Do()
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
 			ctx := testutil.Context(t, testutil.WaitMedium)
 
-			client, db := coderdtest.NewWithDatabase(t, nil)
-			user := coderdtest.CreateFirstUser(t, client)
+			client := empty
 			if tt.hasAgent {
-				_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-					OrganizationID: user.OrganizationID,
-					OwnerID:        user.UserID,
-				}).WithAgent().Do()
+				client = withAgent
 			}
 
 			// Prepare ssh config files.
