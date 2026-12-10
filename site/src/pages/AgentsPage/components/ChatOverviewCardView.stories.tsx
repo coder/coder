@@ -273,8 +273,8 @@ const mockBusyStatuses: Partial<Record<number, ChatStatus>> = {
 };
 
 /**
- * A large chat lists 5 of its 7 non-idle subagents, the ones that need the user
- * first, and counts all 112.
+ * A large chat lists 5 of its 112 subagents, the ones that need the user
+ * first, and counts all of them.
  */
 export const ManySubagents: Story = {
 	args: {
@@ -289,7 +289,7 @@ export const ManySubagents: Story = {
 	},
 };
 
-/** Every subagent is idle: the section keeps only its count. */
+/** Every subagent is idle: the section still lists them under its count. */
 export const IdleSubagents: Story = {
 	args: {
 		overview: {
