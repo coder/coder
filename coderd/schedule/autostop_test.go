@@ -3,7 +3,6 @@ package schedule_test
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"testing"
 	"time"
 
@@ -795,25 +794,21 @@ func TestFindWeek(t *testing.T) {
 
 			epoch := time.Date(2023, time.January, 2, 0, 0, 0, 0, loc)
 			for expectedWeek := range int64(52 * 100) {
-				msg := fmt.Sprintf("week %d", expectedWeek)
-
 				monday := epoch.AddDate(0, 0, int(expectedWeek*7))
-				require.Equal(t, time.Monday, monday.Weekday(), msg)
-				t.Log(msg, "monday", monday)
+				require.Equal(t, time.Monday, monday.Weekday(), monday)
 
 				week, err := schedule.WeeksSinceEpoch(monday)
-				require.NoError(t, err, msg)
-				require.Equal(t, expectedWeek, week, msg)
+				require.NoError(t, err, monday)
+				require.Equal(t, expectedWeek, week, monday)
 
 				// Check that we get the same week number for late Sunday.
 				y, m, d := monday.Date()
 				sunday := time.Date(y, m, d+6, 23, 59, 59, 0, loc)
-				require.Equal(t, time.Sunday, sunday.Weekday(), msg)
-				t.Log(msg, "sunday", sunday)
+				require.Equal(t, time.Sunday, sunday.Weekday(), sunday)
 
 				week, err = schedule.WeeksSinceEpoch(sunday)
-				require.NoError(t, err, msg)
-				require.Equal(t, expectedWeek, week, msg)
+				require.NoError(t, err, sunday)
+				require.Equal(t, expectedWeek, week, sunday)
 			}
 		})
 	}

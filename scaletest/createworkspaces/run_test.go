@@ -141,7 +141,7 @@ func Test_Runner(t *testing.T) {
 		logs := bytes.NewBuffer(nil)
 		err := runner.Run(ctx, "1", logs)
 		logsStr := logs.String()
-		t.Log("Runner logs:\n\n" + logsStr)
+		defer t.Logf("Runner logs:\n\n%s", logsStr)
 		require.NoError(t, err)
 
 		// Wait for the workspace agent to start.
@@ -421,7 +421,7 @@ func Test_Runner(t *testing.T) {
 		logs := bytes.NewBuffer(nil)
 		err := runner.Run(ctx, "1", logs)
 		logsStr := logs.String()
-		t.Log("Runner logs:\n\n" + logsStr)
+		defer t.Logf("Runner logs:\n\n%s", logsStr)
 		require.NoError(t, err)
 
 		// Wait for the agent to start.

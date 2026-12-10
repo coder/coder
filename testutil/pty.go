@@ -43,6 +43,10 @@ func (tr *TerminalReader) ReadUntil(ctx context.Context, matcher func(line strin
 	readBytes := make([]byte, 0)
 	readErrs := make(chan error, 1)
 	defer func() {
+		// A match and an EOF requested by the caller are both successful reads.
+		if retErr == nil || (matcher == nil && xerrors.Is(retErr, io.EOF)) {
+			return
+		}
 		// Dump the terminal contents since they can be helpful for debugging, but
 		// trim empty lines since much of the terminal will usually be blank.
 		got := tr.term.String()
@@ -61,10 +65,7 @@ func (tr *TerminalReader) ReadUntil(ctx context.Context, matcher func(line strin
 		}
 		gotTrimmed := strings.Join(lines, "\n")
 		tr.t.Logf("Terminal contents:\n%s", gotTrimmed)
-		// EOF is expected when matcher == nil
-		if retErr != nil && (!xerrors.Is(retErr, io.EOF) || matcher != nil) {
-			tr.t.Logf("Bytes Read: %q", string(readBytes))
-		}
+		tr.t.Logf("Bytes Read: %q", string(readBytes))
 	}()
 	for {
 		b := make([]byte, 1)
