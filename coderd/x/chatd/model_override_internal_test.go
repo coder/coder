@@ -52,115 +52,79 @@ func TestResolveModelOverride(t *testing.T) {
 	always := func(modelOverrideSpec) bool { return true }
 	ifFailIfUnavailable := func(spec modelOverrideSpec) bool { return spec.failIfUnavailable }
 	tests := []struct {
-		name      string
-		setup     func(*dbmock.MockStore, database.Chat, database.ChatModelConfig, uuid.UUID, modelOverrideSpec)
-		allowBYOK bool
-		wantErr   func(modelOverrideSpec) bool
-		wantSet   bool
-		wantModel bool
+		name        string
+		overrideErr error
+		configErr   error
+		provider    *database.AIProviderSummary
+		providerErr error
+		allowBYOK   bool
+		userKey     string
+		wantErr     func(modelOverrideSpec) bool
+		wantSet     bool
+		wantModel   bool
 	}{
 		{
-			name: "NoRow",
-			setup: func(db *dbmock.MockStore, chat database.Chat, _ database.ChatModelConfig, _ uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(database.ChatOrganizationModelOverride{}, sql.ErrNoRows)
-			},
+			name:        "NoRow",
+			overrideErr: sql.ErrNoRows,
 		},
 		{
-			name: "QueryError",
-			setup: func(db *dbmock.MockStore, chat database.Chat, _ database.ChatModelConfig, _ uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(database.ChatOrganizationModelOverride{}, sql.ErrConnDone)
-			},
-			wantErr: always,
+			name:        "QueryError",
+			overrideErr: sql.ErrConnDone,
+			wantErr:     always,
 		},
 		{
-			name: "MissingConfig",
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, _ uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(database.ChatModelConfig{}, sql.ErrNoRows)
-			},
-			wantErr: ifFailIfUnavailable,
-			wantSet: true,
+			name:      "MissingConfig",
+			configErr: sql.ErrNoRows,
+			wantErr:   ifFailIfUnavailable,
+			wantSet:   true,
 		},
 		{
-			name: "NotAuthorizedConfig",
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, _ uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(database.ChatModelConfig{}, dbauthz.NotAuthorizedError{})
-			},
-			wantErr: ifFailIfUnavailable,
-			wantSet: true,
+			name:      "NotAuthorizedConfig",
+			configErr: dbauthz.NotAuthorizedError{},
+			wantErr:   ifFailIfUnavailable,
+			wantSet:   true,
 		},
 		{
-			name: "ConfigError",
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, _ uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(database.ChatModelConfig{}, sql.ErrConnDone)
-			},
-			wantErr: always,
-			wantSet: true,
+			name:      "ConfigError",
+			configErr: sql.ErrConnDone,
+			wantErr:   always,
+			wantSet:   true,
 		},
 		{
-			name: "DisabledProvider",
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				expectAIProvider(db, database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai})
-			},
-			wantErr: ifFailIfUnavailable,
-			wantSet: true,
+			name:     "DisabledProvider",
+			provider: &database.AIProviderSummary{Type: database.AIProviderTypeOpenai},
+			wantErr:  ifFailIfUnavailable,
+			wantSet:  true,
 		},
 		{
-			name: "InvalidConfig",
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				expectAIProvider(db, database.AIProviderSummary{ID: providerID, Type: database.AIProviderType("invalid"), Enabled: true})
-			},
-			wantErr: ifFailIfUnavailable,
-			wantSet: true,
+			name:     "InvalidConfig",
+			provider: &database.AIProviderSummary{Type: database.AIProviderType("invalid"), Enabled: true},
+			wantErr:  ifFailIfUnavailable,
+			wantSet:  true,
 		},
 		{
-			name: "ProviderError",
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				db.EXPECT().GetAIProviderSummaryByID(gomock.Any(), providerID).Return(database.AIProviderSummary{}, sql.ErrConnDone)
-			},
-			wantErr: always,
-			wantSet: true,
+			name:        "ProviderError",
+			providerErr: sql.ErrConnDone,
+			wantErr:     always,
+			wantSet:     true,
 		},
 		{
-			name: "MissingCredentials",
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				expectAIProvider(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
-			},
-			wantErr: func(spec modelOverrideSpec) bool { return spec.failIfNoProviderKey },
-			wantSet: true,
+			name:     "MissingCredentials",
+			provider: &database.AIProviderSummary{Name: "primary-openai", Type: database.AIProviderTypeOpenai, Enabled: true},
+			wantErr:  func(spec modelOverrideSpec) bool { return spec.failIfNoProviderKey },
+			wantSet:  true,
 		},
 		{
-			name: "Usable",
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
-			},
+			name:      "Usable",
+			provider:  &database.AIProviderSummary{Name: "primary-openai", Type: database.AIProviderTypeOpenai, Enabled: true, HasKey: true},
 			wantSet:   true,
 			wantModel: true,
 		},
 		{
 			name:      "UserKey",
 			allowBYOK: true,
-			setup: func(db *dbmock.MockStore, chat database.Chat, config database.ChatModelConfig, providerID uuid.UUID, spec modelOverrideSpec) {
-				db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
-				db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-				expectAIProvider(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
-				db.EXPECT().GetUserAIProviderKeyByProviderID(gomock.Any(), database.GetUserAIProviderKeyByProviderIDParams{
-					UserID:       chat.OwnerID,
-					AIProviderID: providerID,
-				}).Return(database.UserAIProviderKey{APIKey: "sk-user"}, nil)
-			},
+			provider:  &database.AIProviderSummary{Name: "primary-openai", Type: database.AIProviderTypeOpenai, Enabled: true},
+			userKey:   "sk-user",
 			wantSet:   true,
 			wantModel: true,
 		},
@@ -172,8 +136,7 @@ func TestResolveModelOverride(t *testing.T) {
 				t.Parallel()
 
 				ctx := testutil.Context(t, testutil.WaitShort)
-				ctrl := gomock.NewController(t)
-				db := dbmock.NewMockStore(ctrl)
+				db := dbmock.NewMockStore(gomock.NewController(t))
 				chat, _ := titleOverrideTestChatAndMessages(t)
 				providerID := uuid.New()
 				config := titleOverrideModelConfig("gpt-4.1", true)
@@ -182,7 +145,27 @@ func TestResolveModelOverride(t *testing.T) {
 				spec := flow.spec
 				spec.ownerID = chat.OwnerID
 				spec.organizationID = chat.OrganizationID
-				test.setup(db, chat, config, providerID, spec)
+
+				if test.overrideErr != nil {
+					db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(database.ChatOrganizationModelOverride{}, test.overrideErr)
+				} else {
+					db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, spec.context)).Return(orgModelOverride(chat, spec.context, config.ID, "high"), nil)
+					if test.configErr != nil {
+						db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(database.ChatModelConfig{}, test.configErr)
+					} else {
+						db.EXPECT().GetChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
+						if test.providerErr != nil {
+							db.EXPECT().GetAIProviderSummaryByID(gomock.Any(), providerID).Return(database.AIProviderSummary{}, test.providerErr)
+						} else if test.provider != nil {
+							provider := *test.provider
+							provider.ID = providerID
+							expectAIProvider(db, provider)
+						}
+						if test.userKey != "" {
+							expectUserAIProviderKey(db, chat.OwnerID, providerID, test.userKey, nil)
+						}
+					}
+				}
 
 				server := titleOverrideTestServer(db, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}))
 				server.allowBYOK = test.allowBYOK

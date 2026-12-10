@@ -13,14 +13,43 @@ import (
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
+
+func createStreamStateChat(
+	t *testing.T,
+	ctx context.Context,
+	title string,
+	dynamicTools []codersdk.DynamicTool,
+) (database.Store, dbpubsub.Pubsub, database.Chat, database.ChatModelConfig) {
+	t.Helper()
+
+	db, ps := dbtestutil.NewDB(t)
+	user, org, model := seedInternalChatDeps(t, db)
+	var toolsRaw pqtype.NullRawMessage
+	if len(dynamicTools) > 0 {
+		raw, err := json.Marshal(dynamicTools)
+		require.NoError(t, err)
+		toolsRaw = pqtype.NullRawMessage{RawMessage: raw, Valid: true}
+	}
+	created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
+		OrganizationID:    org.ID,
+		OwnerID:           user.ID,
+		LastModelConfigID: model.ID,
+		Title:             title,
+		ClientType:        database.ChatClientTypeUi,
+		DynamicTools:      toolsRaw,
+		InitialMessages:   []chatstate.Message{userTextMessage(t, "hello", user.ID, model.ID)},
+	})
+	require.NoError(t, err)
+	return db, ps, created.Chat, model
+}
 
 // TestStreamSnapshotRetryAfterTurnEnded checks that a turn which records a
 // retry and then ends without a new generation attempt does not keep
@@ -106,45 +135,13 @@ func TestStreamSnapshotRetryAfterTurnEnded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
 			ctx := chatdTestContext(t)
-
-			user := dbgen.User(t, db, database.User{})
-			org := dbgen.Organization(t, db, database.Organization{})
-			dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-			dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI"})
-			model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-				Model:          "gpt-4.1",
-				DisplayName:    "gpt-4.1",
-				OrganizationID: org.ID,
-			}, func(p *database.InsertChatModelConfigParams) {
-				p.Enabled = true
-				p.IsDefault = true
-			})
-			dynamicTools, err := json.Marshal([]codersdk.DynamicTool{{
+			db, ps, createdChat, model := createStreamStateChat(t, ctx, "retry", []codersdk.DynamicTool{{
 				Name:        toolName,
 				Description: "test tool",
 				InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
 			}})
-			require.NoError(t, err)
-			created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-				OrganizationID:    org.ID,
-				OwnerID:           user.ID,
-				LastModelConfigID: model.ID,
-				Title:             "retry",
-				ClientType:        database.ChatClientTypeUi,
-				DynamicTools:      pqtype.NullRawMessage{RawMessage: dynamicTools, Valid: true},
-				InitialMessages: []chatstate.Message{{
-					Role:           database.ChatMessageRoleUser,
-					Content:        mustMarshalText(t, "hello"),
-					Visibility:     database.ChatMessageVisibilityBoth,
-					ContentVersion: chatprompt.CurrentContentVersion,
-					CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-					ModelConfigID:  uuid.NullUUID{UUID: model.ID, Valid: true},
-				}},
-			})
-			require.NoError(t, err)
-			machine := chatstate.NewChatMachine(db, ps, created.Chat.ID)
+			machine := chatstate.NewChatMachine(db, ps, createdChat.ID)
 			update := func(fn func(tx *chatstate.Tx) error) {
 				t.Helper()
 				_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
@@ -169,7 +166,12 @@ func TestStreamSnapshotRetryAfterTurnEnded(t *testing.T) {
 				_, err := tx.RecordGenerationAttempt(chatstate.RecordGenerationAttemptInput{})
 				return err
 			})
-			retry, err := json.Marshal(codersdk.ChatStreamRetry{Attempt: 1, DelayMs: 1000, Error: "rate limited", RetryingAt: time.Now()})
+			retry, err := json.Marshal(codersdk.ChatStreamRetry{
+				Attempt:    1,
+				DelayMs:    1000,
+				Error:      "rate limited",
+				RetryingAt: time.Now(),
+			})
 			require.NoError(t, err)
 			var retryStateVersion int64
 			update(func(tx *chatstate.Tx) error {
@@ -182,7 +184,7 @@ func TestStreamSnapshotRetryAfterTurnEnded(t *testing.T) {
 			require.Positive(t, retryStateVersion)
 			update(tc.end)
 
-			chat, err := db.GetChatByID(ctx, created.Chat.ID)
+			chat, err := db.GetChatByID(ctx, createdChat.ID)
 			require.NoError(t, err)
 			require.Equal(t, tc.wantStat, chat.Status)
 			require.False(t, chat.RetryState.Valid, "leaving running must clear the pending retry")
@@ -195,10 +197,7 @@ func TestStreamSnapshotRetryAfterTurnEnded(t *testing.T) {
 			events, _, changed, err := loop.syncDB(ctx)
 			require.NoError(t, err)
 			require.True(t, changed)
-			types := make([]codersdk.ChatStreamEventType, 0, len(events))
-			for _, event := range events {
-				types = append(types, event.Type)
-			}
+			types := eventTypes(events)
 			require.NotContains(t, types, codersdk.ChatStreamEventTypeRetry,
 				"stream snapshot for a %s chat must not announce a pending retry; events: %v", chat.Status, types)
 		})
@@ -242,38 +241,8 @@ func (s *holdFirstChatReadStore) GetChatByID(ctx context.Context, id uuid.UUID) 
 func TestStreamSyncObservesTransitionCommittedDuringRead(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
 	ctx := chatdTestContext(t)
-
-	user := dbgen.User(t, db, database.User{})
-	org := dbgen.Organization(t, db, database.Organization{})
-	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-	dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI"})
-	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		Model:          "gpt-4.1",
-		DisplayName:    "gpt-4.1",
-		OrganizationID: org.ID,
-	}, func(p *database.InsertChatModelConfigParams) {
-		p.Enabled = true
-		p.IsDefault = true
-	})
-	created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-		OrganizationID:    org.ID,
-		OwnerID:           user.ID,
-		LastModelConfigID: model.ID,
-		Title:             "snapshot",
-		ClientType:        database.ChatClientTypeUi,
-		InitialMessages: []chatstate.Message{{
-			Role:           database.ChatMessageRoleUser,
-			Content:        mustMarshalText(t, "hello"),
-			Visibility:     database.ChatMessageVisibilityBoth,
-			ContentVersion: chatprompt.CurrentContentVersion,
-			CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-			ModelConfigID:  uuid.NullUUID{UUID: model.ID, Valid: true},
-		}},
-	})
-	require.NoError(t, err)
-	chat := created.Chat
+	db, ps, chat, _ := createStreamStateChat(t, ctx, "snapshot", nil)
 
 	// Capture chat:update hints the way stream_subscribe.go does.
 	hints := make(chan streamSyncHint, 8)

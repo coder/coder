@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
@@ -16,34 +17,82 @@ import (
 	"github.com/coder/quartz"
 )
 
-func TestWorker_NewRequiresTaskStarterOrMessagePartBuffer(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	_, err := newChatWorker(newUnstartedServer(t, f.pubsub, f.db), chatWorkerOptions{WorkerID: uuid.New(), Store: f.db, Pubsub: f.pubsub})
-	require.ErrorContains(t, err, "task starter or message part buffer is required")
+func requireChatOwnership(t *testing.T, f *workerTestFixture, chatID, workerID, runnerID uuid.UUID, checkHeartbeat bool) {
+	t.Helper()
+	ctx := testutil.Context(t, testutil.WaitShort)
+	latest, err := f.db.GetChatByID(ctx, chatID)
+	require.NoError(t, err)
+	require.True(t, latest.WorkerID.Valid)
+	require.True(t, latest.RunnerID.Valid)
+	require.Equal(t, workerID, latest.WorkerID.UUID)
+	require.Equal(t, runnerID, latest.RunnerID.UUID)
+	if checkHeartbeat {
+		_, err = f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
+			ChatID:   chatID,
+			RunnerID: runnerID,
+		})
+		require.NoError(t, err)
+	}
 }
 
-func TestWorker_NewRequiresServer(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	_, err := newChatWorker(nil, testOptions(t, f, newRecordingTaskStarter()))
-	require.ErrorContains(t, err, "server is required")
+func startTracedWorker(t *testing.T, f *workerTestFixture, starter chatWorkerTaskStarter) (*chatWorker, *tracetest.SpanRecorder) {
+	t.Helper()
+	tracer, recorder := newStageTestTracer(t)
+	server := newUnstartedServer(t, f.pubsub, f.db)
+	server.stages = tracer
+	worker, err := newChatWorker(server, testOptions(t, f, starter))
+	require.NoError(t, err)
+	require.NoError(t, worker.Start(context.Background()))
+	t.Cleanup(func() { _ = worker.Close() })
+	return worker, recorder
 }
 
-func TestWorker_NewRequiresWorkerID(t *testing.T) {
+func TestWorker_NewValidation(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	opts := testOptions(t, f, newRecordingTaskStarter())
-	opts.WorkerID = uuid.Nil
-	_, err := newChatWorker(newUnstartedServer(t, f.pubsub, f.db), opts)
-	require.ErrorContains(t, err, "worker ID is required")
+
+	for _, tc := range []struct {
+		name    string
+		build   func(t *testing.T, f *workerTestFixture) (*Server, chatWorkerOptions)
+		wantErr string
+	}{
+		{
+			name: "RequiresTaskStarterOrMessagePartBuffer",
+			build: func(t *testing.T, f *workerTestFixture) (*Server, chatWorkerOptions) {
+				return newUnstartedServer(t, f.pubsub, f.db), chatWorkerOptions{WorkerID: uuid.New(), Store: f.db, Pubsub: f.pubsub}
+			},
+			wantErr: "task starter or message part buffer is required",
+		},
+		{
+			name: "RequiresServer",
+			build: func(t *testing.T, f *workerTestFixture) (*Server, chatWorkerOptions) {
+				return nil, testOptions(t, f, newRecordingTaskStarter())
+			},
+			wantErr: "server is required",
+		},
+		{
+			name: "RequiresWorkerID",
+			build: func(t *testing.T, f *workerTestFixture) (*Server, chatWorkerOptions) {
+				opts := testOptions(t, f, newRecordingTaskStarter())
+				opts.WorkerID = uuid.Nil
+				return newUnstartedServer(t, f.pubsub, f.db), opts
+			},
+			wantErr: "worker ID is required",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkerTestFixture(t)
+			srv, opts := tc.build(t, f)
+			_, err := newChatWorker(srv, opts)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }
 
 func TestWorker_UsesConfiguredWorkerID(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
-	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
+	opts := testOptions(t, f, newRecordingTaskStarter())
 	workerID := opts.WorkerID
 	worker, err := newChatWorker(newUnstartedServer(t, f.pubsub, f.db), opts)
 	require.NoError(t, err)
@@ -55,25 +104,38 @@ func TestWorker_UsesConfiguredWorkerID(t *testing.T) {
 
 func TestWorker_AcquiresRunnableChatFromOwnershipHint(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	starter := newRecordingTaskStarter()
-	worker := startWorker(t, testOptions(t, f, starter))
+	for _, tc := range []struct {
+		name       string
+		staleOwner bool
+	}{
+		{name: "Unowned"},
+		{name: "StaleOwned", staleOwner: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkerTestFixture(t)
+			chat := f.createRunningChat(t)
+			var deadWorker, deadRunner uuid.UUID
+			starter := newRecordingTaskStarter()
+			if tc.staleOwner {
+				deadWorker, deadRunner = uuid.New(), uuid.New()
+				acquireChat(t, f, chat.ID, deadWorker, deadRunner)
+				makeHeartbeatStale(t, f, chat.ID, deadRunner)
+				starter = newBlockingTaskStarter(false)
+			}
+			worker := startWorker(t, testOptions(t, f, starter))
 
-	call := starter.waitCall(t, taskKindGeneration, chat.ID)
-	require.Equal(t, worker.opts.WorkerID, call.input.WorkerID)
-	require.Equal(t, database.ChatStatusRunning, call.input.Status)
-	require.NotEqual(t, uuid.Nil, call.input.RunnerID)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, worker.opts.WorkerID, latest.WorkerID.UUID)
-	require.Equal(t, call.input.RunnerID, latest.RunnerID.UUID)
-	_, err = f.db.GetChatHeartbeat(testutil.Context(t, testutil.WaitShort), database.GetChatHeartbeatParams{
-		ChatID:   chat.ID,
-		RunnerID: call.input.RunnerID,
-	})
-	require.NoError(t, err)
+			call := starter.waitCall(t, taskKindGeneration, chat.ID)
+			require.Equal(t, worker.opts.WorkerID, call.input.WorkerID)
+			require.Equal(t, database.ChatStatusRunning, call.input.Status)
+			require.NotEqual(t, uuid.Nil, call.input.RunnerID)
+			if tc.staleOwner {
+				require.NotEqual(t, deadWorker, call.input.WorkerID)
+				require.NotEqual(t, deadRunner, call.input.RunnerID)
+			}
+			requireChatOwnership(t, f, chat.ID, worker.opts.WorkerID, call.input.RunnerID, true)
+		})
+	}
 }
 
 func TestWorker_AcquiresRequiresActionChatFromOwnershipHint(t *testing.T) {
@@ -88,51 +150,20 @@ func TestWorker_AcquiresRequiresActionChatFromOwnershipHint(t *testing.T) {
 	require.True(t, call.input.RequiresActionDeadlineAt.Valid)
 }
 
-func TestWorker_SkipsFreshlyOwnedChat(t *testing.T) {
+func TestWorker_SkipsNonAcquirableChats(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	otherWorker := uuid.New()
-	otherRunner := uuid.New()
-	acquireChat(t, f, chat.ID, otherWorker, otherRunner)
+	owned := f.createRunningChat(t)
+	otherWorker, otherRunner := uuid.New(), uuid.New()
+	acquireChat(t, f, owned.ID, otherWorker, otherRunner)
+	finishTurn(t, f, f.createRunningChat(t).ID)
+	forceExecutionStateAndPublish(t, f, f.createRunningChat(t).ID, database.ChatStatusError, false)
+	forceExecutionStateAndPublish(t, f, f.createRunningChat(t).ID, database.ChatStatusRunning, true)
 	starter := newRecordingTaskStarter()
-	worker := startWorker(t, testOptions(t, f, starter))
-	worker.Wake()
+	startWorker(t, testOptions(t, f, starter)).Wake()
 
 	starter.assertNoCall(t)
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, otherWorker, latest.WorkerID.UUID)
-	require.Equal(t, otherRunner, latest.RunnerID.UUID)
-}
-
-func TestWorker_ReacquiresStaleOwnedChat(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	deadWorker := uuid.New()
-	deadRunner := uuid.New()
-	acquireChat(t, f, chat.ID, deadWorker, deadRunner)
-	makeHeartbeatStale(t, f, chat.ID, deadRunner)
-	starter := newBlockingTaskStarter(false)
-	worker := startWorker(t, testOptions(t, f, starter))
-
-	call := starter.waitCall(t, taskKindGeneration, chat.ID)
-	require.Equal(t, worker.opts.WorkerID, call.input.WorkerID)
-	require.Equal(t, database.ChatStatusRunning, call.input.Status)
-	require.NotEqual(t, deadRunner, call.input.RunnerID)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.Equal(t, worker.opts.WorkerID, latest.WorkerID.UUID)
-	require.Equal(t, call.input.RunnerID, latest.RunnerID.UUID)
-	require.NotEqual(t, deadWorker, latest.WorkerID.UUID)
-	require.NotEqual(t, deadRunner, latest.RunnerID.UUID)
-	_, err = f.db.GetChatHeartbeat(testutil.Context(t, testutil.WaitShort), database.GetChatHeartbeatParams{
-		ChatID:   chat.ID,
-		RunnerID: call.input.RunnerID,
-	})
-	require.NoError(t, err)
+	requireChatOwnership(t, f, owned.ID, otherWorker, otherRunner, false)
 }
 
 func TestWorker_TwoWorkersRaceSingleOwner(t *testing.T) {
@@ -148,27 +179,22 @@ func TestWorker_TwoWorkersRaceSingleOwner(t *testing.T) {
 	require.Contains(t, []uuid.UUID{first.opts.WorkerID, second.opts.WorkerID}, call.input.WorkerID)
 	firstStarter.assertNoCall(t)
 	secondStarter.assertNoCall(t)
-
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
-	require.NoError(t, err)
-	require.True(t, latest.WorkerID.Valid)
-	require.True(t, latest.RunnerID.Valid)
-	require.Equal(t, call.input.WorkerID, latest.WorkerID.UUID)
-	require.Equal(t, call.input.RunnerID, latest.RunnerID.UUID)
+	requireChatOwnership(t, f, chat.ID, call.input.WorkerID, call.input.RunnerID, false)
 }
 
 func TestWorker_AcquisitionBatchSizeLimitsSuccessfulAcquisitions(t *testing.T) {
 	t.Parallel()
 	f := newWorkerTestFixture(t)
-	first := f.createRunningChat(t)
-	second := f.createRunningChat(t)
-	third := f.createRunningChat(t)
+	want := map[uuid.UUID]bool{
+		f.createRunningChat(t).ID: true,
+		f.createRunningChat(t).ID: true,
+		f.createRunningChat(t).ID: true,
+	}
 	starter := newRecordingTaskStarter()
 	opts := testOptions(t, f, starter)
 	opts.AcquisitionBatchSize = 1
 	worker := startWorker(t, opts)
 
-	want := map[uuid.UUID]bool{first.ID: true, second.ID: true, third.ID: true}
 	for range 3 {
 		call := starter.waitCall(t, taskKindGeneration, uuid.Nil)
 		delete(want, call.input.ChatID)
@@ -178,24 +204,9 @@ func TestWorker_AcquisitionBatchSizeLimitsSuccessfulAcquisitions(t *testing.T) {
 	require.Empty(t, want)
 }
 
-func TestWorker_DoesNotAcquireIdleOrArchivedChats(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	waiting := f.createRunningChat(t)
-	finishTurn(t, f, waiting.ID)
-	errorChat := f.createRunningChat(t)
-	forceExecutionStateAndPublish(t, f, errorChat.ID, database.ChatStatusError, false)
-	archived := f.createRunningChat(t)
-	forceExecutionStateAndPublish(t, f, archived.ID, database.ChatStatusRunning, true)
-	starter := newRecordingTaskStarter()
-	worker := startWorker(t, testOptions(t, f, starter))
-	worker.Wake()
-
-	starter.assertNoCall(t)
-}
-
 func TestWorker_HeartbeatLoopRefreshesActiveRunnerHeartbeat(t *testing.T) {
 	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
 	f := newWorkerTestFixture(t)
 	chat := f.createRunningChat(t)
 	clock := quartz.NewMock(t)
@@ -206,19 +217,19 @@ func TestWorker_HeartbeatLoopRefreshesActiveRunnerHeartbeat(t *testing.T) {
 	opts.Clock = clock
 	opts.HeartbeatInterval = time.Minute
 	startWorker(t, opts)
-	heartbeatTrap.MustWait(testutil.Context(t, testutil.WaitLong)).MustRelease(testutil.Context(t, testutil.WaitLong))
+	heartbeatTrap.MustWait(ctx).MustRelease(ctx)
 	call := starter.waitCall(t, taskKindGeneration, chat.ID)
 	// Renewal only extends a lease that is still fresh.
 	setHeartbeatAge(t, f, chat.ID, call.input.RunnerID, 10*time.Second)
-	aged, err := f.db.GetChatHeartbeat(testutil.Context(t, testutil.WaitShort), database.GetChatHeartbeatParams{
+	aged, err := f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
 		ChatID:   chat.ID,
 		RunnerID: call.input.RunnerID,
 	})
 	require.NoError(t, err)
 	oldHeartbeat := aged.HeartbeatAt
 
-	clock.Advance(time.Minute).MustWait(testutil.Context(t, testutil.WaitLong))
-	testutil.Eventually(testutil.Context(t, testutil.WaitLong), t, func(ctx context.Context) bool {
+	clock.Advance(time.Minute).MustWait(ctx)
+	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
 		heartbeat, err := f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
 			ChatID:   chat.ID,
 			RunnerID: call.input.RunnerID,
@@ -229,11 +240,12 @@ func TestWorker_HeartbeatLoopRefreshesActiveRunnerHeartbeat(t *testing.T) {
 
 func TestWorker_HeartbeatCleanupDeletesStaleRows(t *testing.T) {
 	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
 	f := newWorkerTestFixture(t)
 	chat := f.createRunningChat(t)
 	finishTurn(t, f, chat.ID)
 	runnerID := uuid.New()
-	require.NoError(t, f.db.UpsertChatHeartbeat(testutil.Context(t, testutil.WaitShort), database.UpsertChatHeartbeatParams{
+	require.NoError(t, f.db.UpsertChatHeartbeat(ctx, database.UpsertChatHeartbeatParams{
 		ChatID:   chat.ID,
 		RunnerID: runnerID,
 	}))
@@ -241,15 +253,14 @@ func TestWorker_HeartbeatCleanupDeletesStaleRows(t *testing.T) {
 	clock := quartz.NewMock(t)
 	cleanupTrap := clock.Trap().NewTicker("chatworker", "heartbeat-cleanup")
 	defer cleanupTrap.Close()
-	starter := newRecordingTaskStarter()
-	opts := testOptions(t, f, starter)
+	opts := testOptions(t, f, newRecordingTaskStarter())
 	opts.Clock = clock
 	opts.HeartbeatCleanupInterval = time.Minute
 	startWorker(t, opts)
-	cleanupTrap.MustWait(testutil.Context(t, testutil.WaitLong)).MustRelease(testutil.Context(t, testutil.WaitLong))
+	cleanupTrap.MustWait(ctx).MustRelease(ctx)
 
-	clock.Advance(time.Minute).MustWait(testutil.Context(t, testutil.WaitLong))
-	testutil.Eventually(testutil.Context(t, testutil.WaitLong), t, func(ctx context.Context) bool {
+	clock.Advance(time.Minute).MustWait(ctx)
+	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
 		_, err := f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
 			ChatID:   chat.ID,
 			RunnerID: runnerID,
@@ -260,6 +271,7 @@ func TestWorker_HeartbeatCleanupDeletesStaleRows(t *testing.T) {
 
 func TestWorker_CloseDeletesOwnedHeartbeatsAndPublishesOwnershipHints(t *testing.T) {
 	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
 	f := newWorkerTestFixture(t)
 	first := f.createRunningChat(t)
 	second := f.createRunningChat(t)
@@ -278,16 +290,15 @@ func TestWorker_CloseDeletesOwnedHeartbeatsAndPublishesOwnershipHints(t *testing
 
 	require.NoError(t, worker.Close())
 	for _, call := range callsByChat {
-		_, err := f.db.GetChatHeartbeat(testutil.Context(t, testutil.WaitShort), database.GetChatHeartbeatParams{
+		_, err := f.db.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
 			ChatID:   call.input.ChatID,
 			RunnerID: call.input.RunnerID,
 		})
 		require.ErrorIs(t, err, sql.ErrNoRows)
 	}
 
-	messages := pubsub.ownershipMessages(t)
 	seen := make(map[uuid.UUID]bool)
-	for _, msg := range messages {
+	for _, msg := range pubsub.ownershipMessages(t) {
 		seen[msg.ChatID] = true
 		require.NotZero(t, msg.SnapshotVersion)
 	}
@@ -317,11 +328,7 @@ func TestWorker_CloseIsIdempotentAndDoesNotBlock(t *testing.T) {
 	case <-time.After(testutil.WaitLong):
 		t.Fatal("worker close did not return")
 	}
-	select {
-	case <-call.ctx.Done():
-	case <-time.After(testutil.WaitLong):
-		t.Fatal("active task was not canceled")
-	}
+	requireTaskCanceled(t, call)
 }
 
 func waitAnyTaskCall(
@@ -363,15 +370,14 @@ func requireTaskCanceled(t *testing.T, call taskCall) {
 func TestWorkerRunnerTurnSpan(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	for _, tt := range []struct {
 		name             string
 		staleOwner       bool
 		wantAcquisitions int
 	}{
 		{name: "Unowned", wantAcquisitions: 1},
 		{name: "StaleOwner", staleOwner: true},
-	}
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitLong)
@@ -382,13 +388,8 @@ func TestWorkerRunnerTurnSpan(t *testing.T) {
 				acquireChat(t, f, chat.ID, uuid.New(), deadRunner)
 				makeHeartbeatStale(t, f, chat.ID, deadRunner)
 			}
-			tracer, recorder := newStageTestTracer(t)
-			server := newUnstartedServer(t, f.pubsub, f.db)
-			server.stages = tracer
 			starter := newBlockingTaskStarter(false)
-			worker, err := newChatWorker(server, testOptions(t, f, starter))
-			require.NoError(t, err)
-			require.NoError(t, worker.Start(context.Background()))
+			worker, recorder := startTracedWorker(t, f, starter)
 
 			call := starter.waitCall(t, taskKindGeneration, chat.ID)
 			require.NotNil(t, call.input.TurnSpan)
@@ -397,8 +398,7 @@ func TestWorkerRunnerTurnSpan(t *testing.T) {
 
 			turns := turnSpansByStart(t, recorder)
 			require.Len(t, turns, 1)
-			outcome, _ := spanAttribute(t, turns[0], chatloop.AttrTurnOutcome)
-			require.Equal(t, chatloop.TurnOutcomeAbandoned, chatloop.TurnOutcome(outcome.AsString()))
+			requireTurnOutcome(t, turns[0], chatloop.TurnOutcomeAbandoned)
 			require.Len(t, stageSpansByStart(t, recorder, chatloop.StageAcquisition), tt.wantAcquisitions)
 		})
 	}
@@ -409,14 +409,8 @@ func TestWorkerRunnerReleasesTurnOnTaskExit(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	f := newWorkerTestFixture(t)
 	chat := f.createRunningChat(t)
-	tracer, recorder := newStageTestTracer(t)
-	server := newUnstartedServer(t, f.pubsub, f.db)
-	server.stages = tracer
 	starter := newBlockingTaskStarter(false)
-	worker, err := newChatWorker(server, testOptions(t, f, starter))
-	require.NoError(t, err)
-	require.NoError(t, worker.Start(context.Background()))
-	t.Cleanup(func() { _ = worker.Close() })
+	_, recorder := startTracedWorker(t, f, starter)
 
 	call := starter.waitCall(t, taskKindGeneration, chat.ID)
 	_, token := call.input.TurnSpan.Ensure(ctx, call.input.TaskID, chat, chat.CreatedAt)
@@ -429,6 +423,5 @@ func TestWorkerRunnerReleasesTurnOnTaskExit(t *testing.T) {
 	testutil.Eventually(ctx, t, func(context.Context) bool {
 		return len(turnSpansByStart(t, recorder)) == 1
 	}, testutil.IntervalFast)
-	outcome, _ := spanAttribute(t, turnSpansByStart(t, recorder)[0], chatloop.AttrTurnOutcome)
-	require.Equal(t, chatloop.TurnOutcomeCompleted, chatloop.TurnOutcome(outcome.AsString()))
+	requireTurnOutcome(t, turnSpansByStart(t, recorder)[0], chatloop.TurnOutcomeCompleted)
 }

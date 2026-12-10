@@ -15,6 +15,41 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
+func providerExecutedToolCall(id string) codersdk.ChatMessagePart {
+	p := codersdk.ChatMessageToolCall(id, "web_search", json.RawMessage(`{"query":"x"}`))
+	p.ProviderExecuted = true
+	return p
+}
+
+func providerExecutedToolResult(id string) codersdk.ChatMessagePart {
+	p := codersdk.ChatMessageToolResult(id, "web_search", json.RawMessage(`{"ok":true}`), false, false)
+	p.ProviderExecuted = true
+	return p
+}
+
+func sanitizeAssistantRow(t *testing.T, cfg uuid.UUID, parts ...codersdk.ChatMessagePart) database.ChatMessage {
+	t.Helper()
+	content, err := chatprompt.MarshalParts(parts)
+	require.NoError(t, err)
+	return database.ChatMessage{
+		Role:           database.ChatMessageRoleAssistant,
+		ModelConfigID:  uuid.NullUUID{UUID: cfg, Valid: cfg != uuid.Nil},
+		Content:        content,
+		ContentVersion: chatprompt.ContentVersionV1,
+	}
+}
+
+func sanitizeUserRow(t *testing.T, s string) database.ChatMessage {
+	t.Helper()
+	content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText(s)})
+	require.NoError(t, err)
+	return database.ChatMessage{
+		Role:           database.ChatMessageRoleUser,
+		Content:        content,
+		ContentVersion: chatprompt.ContentVersionV1,
+	}
+}
+
 func TestStripForeignProviderStateRows(t *testing.T) {
 	t.Parallel()
 
@@ -22,35 +57,31 @@ func TestStripForeignProviderStateRows(t *testing.T) {
 	source := func(identity string) reasoningProvenance {
 		return reasoningProvenance{ProviderIdentity: identity, Model: model}
 	}
+	at := func(src reasoningProvenance, credential string, epoch int) reasoningProvenance {
+		src.Credential = credential
+		src.Epoch = epoch
+		return src
+	}
+
 	anthropic := source("anthropic")
 	bedrock := source("bedrock")
 	openai := source("openai")
+	vllm := source(uuid.NewString())
+	together := source(uuid.NewString())
+	openAIInstance := source(uuid.NewString())
+	otherOpenAIInstance := source(uuid.NewString())
+	openAIInstanceOtherModel := reasoningProvenance{ProviderIdentity: openAIInstance.ProviderIdentity, Model: "model-b"}
 
 	anthropicCfg := uuid.New()
 	openAICfg := uuid.New()
 	unknownCfg := uuid.New()
-
-	vllm := source(uuid.NewString())
-	together := source(uuid.NewString())
 	vllmCfg := uuid.New()
-
-	openAIInstance := source(uuid.NewString())
-	otherOpenAIInstance := source(uuid.NewString())
-	openAIInstanceOtherModel := reasoningProvenance{ProviderIdentity: openAIInstance.ProviderIdentity, Model: "model-b"}
 	openAIInstanceCfg := uuid.New()
 	openAIInstanceOtherCfg := uuid.New()
 	openAIInstanceOtherModelCfg := uuid.New()
 
-	peCall := func(id string) codersdk.ChatMessagePart {
-		p := codersdk.ChatMessageToolCall(id, "web_search", json.RawMessage(`{"query":"x"}`))
-		p.ProviderExecuted = true
-		return p
-	}
-	peResult := func(id string) codersdk.ChatMessagePart {
-		p := codersdk.ChatMessageToolResult(id, "web_search", json.RawMessage(`{"ok":true}`), false, false)
-		p.ProviderExecuted = true
-		return p
-	}
+	peCall := providerExecutedToolCall
+	peResult := providerExecutedToolResult
 	localCall := func(id string) codersdk.ChatMessagePart {
 		return codersdk.ChatMessageToolCall(id, "read_file", json.RawMessage(`{}`))
 	}
@@ -66,34 +97,25 @@ func TestStripForeignProviderStateRows(t *testing.T) {
 			},
 		},
 	})
-
-	assistantRow := func(t *testing.T, cfg uuid.UUID, parts ...codersdk.ChatMessagePart) database.ChatMessage {
-		t.Helper()
-		content, err := chatprompt.MarshalParts(parts)
-		require.NoError(t, err)
-		return database.ChatMessage{
-			Role:           database.ChatMessageRoleAssistant,
-			ModelConfigID:  uuid.NullUUID{UUID: cfg, Valid: cfg != uuid.Nil},
-			Content:        content,
-			ContentVersion: chatprompt.ContentVersionV1,
-		}
-	}
-	userRow := func(t *testing.T, s string) database.ChatMessage {
-		t.Helper()
-		content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{text(s)})
-		require.NoError(t, err)
-		return database.ChatMessage{
-			Role:           database.ChatMessageRoleUser,
-			Content:        content,
-			ContentVersion: chatprompt.ContentVersionV1,
-		}
+	legacyReasoning := chatprompt.PartFromContent(fantasy.ReasoningContent{
+		Text: "summary",
+		ProviderMetadata: fantasy.ProviderMetadata{
+			fantasyopenai.Name: &fantasyopenai.ResponsesReasoningMetadata{ItemID: "rs_legacy"},
+		},
+	})
+	stamped := func(src reasoningProvenance) codersdk.ChatMessagePart {
+		p := openAIReasoning
+		p.ProviderIdentity = src.ProviderIdentity
+		p.ProviderModel = src.Model
+		p.ProviderCredential = src.Credential
+		p.ReasoningEpoch = src.Epoch
+		return p
 	}
 
 	sourceByConfig := map[uuid.UUID]reasoningProvenance{
-		anthropicCfg: anthropic,
-		openAICfg:    openai,
-		vllmCfg:      vllm,
-
+		anthropicCfg:                anthropic,
+		openAICfg:                   openai,
+		vllmCfg:                     vllm,
 		openAIInstanceCfg:           openAIInstance,
 		openAIInstanceOtherCfg:      openAIInstance,
 		openAIInstanceOtherModelCfg: openAIInstanceOtherModel,
@@ -101,301 +123,223 @@ func TestStripForeignProviderStateRows(t *testing.T) {
 	resolver := func(id uuid.NullUUID) reasoningProvenance {
 		return sourceByConfig[id.UUID]
 	}
-
 	partsOf := func(t *testing.T, row database.ChatMessage) []codersdk.ChatMessagePart {
 		t.Helper()
 		parts, err := chatprompt.ParseContent(row)
 		require.NoError(t, err)
 		return parts
 	}
+	hi := sanitizeUserRow(t, "hi")
+	again := sanitizeUserRow(t, "again")
+	asst := func(cfg uuid.UUID, parts ...codersdk.ChatMessagePart) database.ChatMessage {
+		return sanitizeAssistantRow(t, cfg, parts...)
+	}
 
-	t.Run("same provider kept", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			userRow(t, "hi"),
-			assistantRow(t, anthropicCfg, peCall("ws"), peResult("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, anthropic, resolver)
-		require.Equal(t, rows, got)
-		require.Zero(t, stats)
-	})
+	deployment := at(openAIInstance, reasoningCredentialDeployment, 0)
+	userCred := at(openAIInstance, reasoningCredentialUser, 0)
+	epoch1 := at(openAIInstance, "", 1)
 
-	t.Run("anthropic to bedrock drops provider blocks", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			userRow(t, "hi"),
-			assistantRow(t, anthropicCfg, peCall("ws"), peResult("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, bedrock, resolver)
-		require.Len(t, got, 2)
-		require.Equal(t, []codersdk.ChatMessagePart{text("done")}, partsOf(t, got[1]))
-		require.Equal(t, providerSwitchStripStats{RemovedToolCalls: 1, RemovedToolResults: 1}, stats)
-	})
+	type rowExpect struct {
+		sameAs int // >= 0: got[i] == rows[sameAs]
+		parts  []codersdk.ChatMessagePart
+	}
+	same := func(idx int) rowExpect { return rowExpect{sameAs: idx} }
+	parts := func(ps ...codersdk.ChatMessagePart) rowExpect { return rowExpect{sameAs: -1, parts: ps} }
 
-	t.Run("foreign-only row dropped", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			userRow(t, "hi"),
-			assistantRow(t, anthropicCfg, peCall("ws")),
-			userRow(t, "again"),
-		}
-		got, stats := stripForeignProviderStateRows(rows, bedrock, resolver)
-		require.Len(t, got, 2)
-		require.Equal(t, database.ChatMessageRoleUser, got[0].Role)
-		require.Equal(t, database.ChatMessageRoleUser, got[1].Role)
-		require.Equal(t, providerSwitchStripStats{RemovedToolCalls: 1, DroppedMessages: 1}, stats)
-	})
-
-	t.Run("multi-provider keeps native strips foreign", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, openAICfg, peCall("os"), peResult("os"), text("openai")),
-			assistantRow(t, anthropicCfg, peCall("as"), peResult("as"), text("anthropic")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, anthropic, resolver)
-		require.Len(t, got, 2)
-		require.Equal(t, []codersdk.ChatMessagePart{text("openai")}, partsOf(t, got[0]))
-		require.Equal(t, rows[1], got[1])
-		require.Equal(t, providerSwitchStripStats{RemovedToolCalls: 1, RemovedToolResults: 1}, stats)
-	})
-
-	t.Run("non-provider-executed parts untouched", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, anthropicCfg, text("hello"), localCall("local")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, bedrock, resolver)
-		require.Equal(t, rows, got)
-		require.Zero(t, stats)
-	})
-
-	t.Run("empty target is a no-op", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, anthropicCfg, peCall("ws"), peResult("ws")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, reasoningProvenance{}, resolver)
-		require.Equal(t, rows, got)
-		require.Zero(t, stats)
-	})
-
-	t.Run("unknown origin fails closed", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, unknownCfg, peResult("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, bedrock, resolver)
-		require.Len(t, got, 1)
-		require.Equal(t, []codersdk.ChatMessagePart{text("done")}, partsOf(t, got[0]))
-		require.Equal(t, providerSwitchStripStats{RemovedToolResults: 1}, stats)
-	})
-
-	t.Run("unparsable foreign row kept unchanged", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{{
-			Role:           database.ChatMessageRoleAssistant,
-			ModelConfigID:  uuid.NullUUID{UUID: anthropicCfg, Valid: true},
-			Content:        pqtype.NullRawMessage{RawMessage: []byte("{not json"), Valid: true},
-			ContentVersion: chatprompt.ContentVersionV1,
-		}}
-		got, stats := stripForeignProviderStateRows(rows, bedrock, resolver)
-		require.Equal(t, rows, got)
-		require.Zero(t, stats)
-	})
-
-	t.Run("same type different instance drops provider blocks", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			userRow(t, "hi"),
-			assistantRow(t, vllmCfg, peCall("ws"), peResult("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, together, resolver)
-		require.Len(t, got, 2)
-		require.Equal(t, []codersdk.ChatMessagePart{text("done")}, partsOf(t, got[1]))
-		require.Equal(t, providerSwitchStripStats{RemovedToolCalls: 1, RemovedToolResults: 1}, stats)
-	})
-
-	t.Run("same instance different config keeps OpenAI reasoning", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			userRow(t, "hi"),
-			assistantRow(t, openAIInstanceOtherCfg, openAIReasoning, localCall("local")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, openAIInstance, resolver)
-		require.Equal(t, rows, got)
-		require.Zero(t, stats)
-	})
-
-	t.Run("foreign instance drops OpenAI reasoning", func(t *testing.T) {
-		t.Parallel()
-		legacyReasoning := chatprompt.PartFromContent(fantasy.ReasoningContent{
-			Text: "summary",
-			ProviderMetadata: fantasy.ProviderMetadata{
-				fantasyopenai.Name: &fantasyopenai.ResponsesReasoningMetadata{ItemID: "rs_legacy"},
+	tests := []struct {
+		name      string
+		rows      []database.ChatMessage
+		target    reasoningProvenance
+		wantRows  []rowExpect // nil means rows unchanged and zero stats
+		wantStats providerSwitchStripStats
+	}{
+		{
+			name:   "same provider kept",
+			rows:   []database.ChatMessage{hi, asst(anthropicCfg, peCall("ws"), peResult("ws"), text("done"))},
+			target: anthropic,
+		},
+		{
+			name:      "anthropic to bedrock drops provider blocks",
+			rows:      []database.ChatMessage{hi, asst(anthropicCfg, peCall("ws"), peResult("ws"), text("done"))},
+			target:    bedrock,
+			wantRows:  []rowExpect{same(0), parts(text("done"))},
+			wantStats: providerSwitchStripStats{RemovedToolCalls: 1, RemovedToolResults: 1},
+		},
+		{
+			name:      "foreign-only row dropped",
+			rows:      []database.ChatMessage{hi, asst(anthropicCfg, peCall("ws")), again},
+			target:    bedrock,
+			wantRows:  []rowExpect{same(0), same(2)},
+			wantStats: providerSwitchStripStats{RemovedToolCalls: 1, DroppedMessages: 1},
+		},
+		{
+			name: "multi-provider keeps native strips foreign",
+			rows: []database.ChatMessage{
+				asst(openAICfg, peCall("os"), peResult("os"), text("openai")),
+				asst(anthropicCfg, peCall("as"), peResult("as"), text("anthropic")),
 			},
+			target:    anthropic,
+			wantRows:  []rowExpect{parts(text("openai")), same(1)},
+			wantStats: providerSwitchStripStats{RemovedToolCalls: 1, RemovedToolResults: 1},
+		},
+		{
+			name:   "non-provider-executed parts untouched",
+			rows:   []database.ChatMessage{asst(anthropicCfg, text("hello"), localCall("local"))},
+			target: bedrock,
+		},
+		{
+			name:   "empty target is a no-op",
+			rows:   []database.ChatMessage{asst(anthropicCfg, peCall("ws"), peResult("ws"))},
+			target: reasoningProvenance{},
+		},
+		{
+			name:      "unknown origin fails closed",
+			rows:      []database.ChatMessage{asst(unknownCfg, peResult("ws"), text("done"))},
+			target:    bedrock,
+			wantRows:  []rowExpect{parts(text("done"))},
+			wantStats: providerSwitchStripStats{RemovedToolResults: 1},
+		},
+		{
+			name: "unparsable foreign row kept unchanged",
+			rows: []database.ChatMessage{{
+				Role:           database.ChatMessageRoleAssistant,
+				ModelConfigID:  uuid.NullUUID{UUID: anthropicCfg, Valid: true},
+				Content:        pqtype.NullRawMessage{RawMessage: []byte("{not json"), Valid: true},
+				ContentVersion: chatprompt.ContentVersionV1,
+			}},
+			target: bedrock,
+		},
+		{
+			name:      "same type different instance drops provider blocks",
+			rows:      []database.ChatMessage{hi, asst(vllmCfg, peCall("ws"), peResult("ws"), text("done"))},
+			target:    together,
+			wantRows:  []rowExpect{same(0), parts(text("done"))},
+			wantStats: providerSwitchStripStats{RemovedToolCalls: 1, RemovedToolResults: 1},
+		},
+		{
+			name:   "same instance different config keeps OpenAI reasoning",
+			rows:   []database.ChatMessage{hi, asst(openAIInstanceOtherCfg, openAIReasoning, localCall("local"))},
+			target: openAIInstance,
+		},
+		{
+			name:      "foreign instance drops OpenAI reasoning",
+			rows:      []database.ChatMessage{hi, asst(openAIInstanceCfg, openAIReasoning, legacyReasoning, codersdk.ChatMessageReasoning("plain"), text("visible"), localCall("local"))},
+			target:    otherOpenAIInstance,
+			wantRows:  []rowExpect{same(0), parts(codersdk.ChatMessageReasoning("plain"), text("visible"), localCall("local"))},
+			wantStats: providerSwitchStripStats{RemovedReasoning: 2},
+		},
+		{
+			name:      "unknown origin drops OpenAI reasoning",
+			rows:      []database.ChatMessage{asst(unknownCfg, openAIReasoning, text("done"))},
+			target:    openAIInstance,
+			wantRows:  []rowExpect{parts(text("done"))},
+			wantStats: providerSwitchStripStats{RemovedReasoning: 1},
+		},
+		{
+			name:      "stamped foreign reasoning dropped from native row",
+			rows:      []database.ChatMessage{asst(openAIInstanceCfg, stamped(otherOpenAIInstance), peCall("ws"), text("done"))},
+			target:    openAIInstance,
+			wantRows:  []rowExpect{parts(peCall("ws"), text("done"))},
+			wantStats: providerSwitchStripStats{RemovedReasoning: 1},
+		},
+		{
+			name:      "stamped native reasoning kept after config moved",
+			rows:      []database.ChatMessage{asst(openAIInstanceCfg, stamped(otherOpenAIInstance), peCall("ws"), text("done"))},
+			target:    otherOpenAIInstance,
+			wantRows:  []rowExpect{parts(stamped(otherOpenAIInstance), text("done"))},
+			wantStats: providerSwitchStripStats{RemovedToolCalls: 1},
+		},
+		{
+			name:      "stamped reasoning from another model dropped",
+			rows:      []database.ChatMessage{asst(openAIInstanceCfg, stamped(openAIInstanceOtherModel), peCall("ws"), text("done"))},
+			target:    openAIInstance,
+			wantRows:  []rowExpect{parts(peCall("ws"), text("done"))},
+			wantStats: providerSwitchStripStats{RemovedReasoning: 1},
+		},
+		{
+			name:      "unstamped reasoning from another model on same instance dropped",
+			rows:      []database.ChatMessage{asst(openAIInstanceOtherModelCfg, openAIReasoning, peCall("ws"), text("done"))},
+			target:    openAIInstance,
+			wantRows:  []rowExpect{parts(peCall("ws"), text("done"))},
+			wantStats: providerSwitchStripStats{RemovedReasoning: 1},
+		},
+		{
+			name:   "unstamped reasoning follows row origin/native",
+			rows:   []database.ChatMessage{asst(openAIInstanceCfg, stamped(openAIInstance), openAIReasoning, text("done"))},
+			target: openAIInstance,
+		},
+		{
+			name:      "unstamped reasoning follows row origin/foreign",
+			rows:      []database.ChatMessage{asst(openAIInstanceCfg, stamped(openAIInstance), openAIReasoning, text("done"))},
+			target:    otherOpenAIInstance,
+			wantRows:  []rowExpect{parts(text("done"))},
+			wantStats: providerSwitchStripStats{RemovedReasoning: 2},
+		},
+		{
+			name:   "same instance keeps provider blocks",
+			rows:   []database.ChatMessage{hi, asst(vllmCfg, peCall("ws"), peResult("ws"), text("done"))},
+			target: vllm,
+		},
+		{
+			name: "stamped reasoning from another credential dropped",
+			rows: []database.ChatMessage{
+				asst(openAIInstanceCfg, stamped(deployment), text("deployment")),
+				asst(openAIInstanceCfg, stamped(userCred), text("user")),
+			},
+			target:    userCred,
+			wantRows:  []rowExpect{parts(text("deployment")), same(1)},
+			wantStats: providerSwitchStripStats{RemovedReasoning: 1},
+		},
+		{
+			name: "reasoning from an earlier epoch dropped",
+			rows: []database.ChatMessage{
+				asst(openAIInstanceCfg, openAIReasoning, text("unstamped")),
+				asst(openAIInstanceCfg, stamped(openAIInstance), text("rejected")),
+				asst(openAIInstanceCfg, stamped(epoch1), text("current")),
+			},
+			target:    epoch1,
+			wantRows:  []rowExpect{parts(text("unstamped")), parts(text("rejected")), same(2)},
+			wantStats: providerSwitchStripStats{RemovedReasoning: 2},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, stats := stripForeignProviderStateRows(tc.rows, tc.target, resolver)
+			if tc.wantRows == nil {
+				require.Equal(t, tc.rows, got)
+				require.Zero(t, stats)
+				return
+			}
+			require.Len(t, got, len(tc.wantRows))
+			for i, want := range tc.wantRows {
+				if want.sameAs >= 0 {
+					require.Equal(t, tc.rows[want.sameAs], got[i])
+				} else {
+					require.Equal(t, want.parts, partsOf(t, got[i]))
+				}
+			}
+			require.Equal(t, tc.wantStats, stats)
 		})
-		rows := []database.ChatMessage{
-			userRow(t, "hi"),
-			assistantRow(t, openAIInstanceCfg, openAIReasoning, legacyReasoning, codersdk.ChatMessageReasoning("plain"), text("visible"), localCall("local")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, otherOpenAIInstance, resolver)
-		require.Len(t, got, 2)
-		require.Equal(t, rows[0], got[0])
-		require.Equal(t, []codersdk.ChatMessagePart{codersdk.ChatMessageReasoning("plain"), text("visible"), localCall("local")}, partsOf(t, got[1]))
-		require.Equal(t, providerSwitchStripStats{RemovedReasoning: 2}, stats)
-	})
-
-	t.Run("unknown origin drops OpenAI reasoning", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, unknownCfg, openAIReasoning, text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, openAIInstance, resolver)
-		require.Len(t, got, 1)
-		require.Equal(t, []codersdk.ChatMessagePart{text("done")}, partsOf(t, got[0]))
-		require.Equal(t, providerSwitchStripStats{RemovedReasoning: 1}, stats)
-	})
-
-	stampedReasoning := func(source reasoningProvenance) codersdk.ChatMessagePart {
-		p := openAIReasoning
-		p.ProviderIdentity = source.ProviderIdentity
-		p.ProviderModel = source.Model
-		return p
 	}
-
-	t.Run("stamped foreign reasoning dropped from native row", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, openAIInstanceCfg, stampedReasoning(otherOpenAIInstance), peCall("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, openAIInstance, resolver)
-		require.Len(t, got, 1)
-		require.Equal(t, []codersdk.ChatMessagePart{peCall("ws"), text("done")}, partsOf(t, got[0]))
-		require.Equal(t, providerSwitchStripStats{RemovedReasoning: 1}, stats)
-	})
-
-	t.Run("stamped native reasoning kept after config moved", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, openAIInstanceCfg, stampedReasoning(otherOpenAIInstance), peCall("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, otherOpenAIInstance, resolver)
-		require.Len(t, got, 1)
-		require.Equal(t, []codersdk.ChatMessagePart{stampedReasoning(otherOpenAIInstance), text("done")}, partsOf(t, got[0]))
-		require.Equal(t, providerSwitchStripStats{RemovedToolCalls: 1}, stats)
-	})
-
-	t.Run("stamped reasoning from another model dropped", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, openAIInstanceCfg, stampedReasoning(openAIInstanceOtherModel), peCall("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, openAIInstance, resolver)
-		require.Len(t, got, 1)
-		require.Equal(t, []codersdk.ChatMessagePart{peCall("ws"), text("done")}, partsOf(t, got[0]))
-		require.Equal(t, providerSwitchStripStats{RemovedReasoning: 1}, stats)
-	})
-
-	t.Run("unstamped reasoning from another model on same instance dropped", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, openAIInstanceOtherModelCfg, openAIReasoning, peCall("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, openAIInstance, resolver)
-		require.Len(t, got, 1)
-		require.Equal(t, []codersdk.ChatMessagePart{peCall("ws"), text("done")}, partsOf(t, got[0]))
-		require.Equal(t, providerSwitchStripStats{RemovedReasoning: 1}, stats)
-	})
-
-	t.Run("unstamped reasoning follows row origin", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			assistantRow(t, openAIInstanceCfg, stampedReasoning(openAIInstance), openAIReasoning, text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, openAIInstance, resolver)
-		require.Equal(t, rows, got)
-		require.Zero(t, stats)
-
-		got, stats = stripForeignProviderStateRows(rows, otherOpenAIInstance, resolver)
-		require.Len(t, got, 1)
-		require.Equal(t, []codersdk.ChatMessagePart{text("done")}, partsOf(t, got[0]))
-		require.Equal(t, providerSwitchStripStats{RemovedReasoning: 2}, stats)
-	})
-
-	t.Run("same instance keeps provider blocks", func(t *testing.T) {
-		t.Parallel()
-		rows := []database.ChatMessage{
-			userRow(t, "hi"),
-			assistantRow(t, vllmCfg, peCall("ws"), peResult("ws"), text("done")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, vllm, resolver)
-		require.Equal(t, rows, got)
-		require.Zero(t, stats)
-	})
-
-	stampedFull := func(source reasoningProvenance) codersdk.ChatMessagePart {
-		p := stampedReasoning(source)
-		p.ProviderCredential = source.Credential
-		p.ReasoningEpoch = source.Epoch
-		return p
-	}
-
-	t.Run("stamped reasoning from another credential dropped", func(t *testing.T) {
-		t.Parallel()
-		deployment := openAIInstance
-		deployment.Credential = reasoningCredentialDeployment
-		user := openAIInstance
-		user.Credential = reasoningCredentialUser
-		rows := []database.ChatMessage{
-			assistantRow(t, openAIInstanceCfg, stampedFull(deployment), text("deployment")),
-			assistantRow(t, openAIInstanceCfg, stampedFull(user), text("user")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, user, resolver)
-		require.Len(t, got, 2)
-		require.Equal(t, []codersdk.ChatMessagePart{text("deployment")}, partsOf(t, got[0]))
-		require.Equal(t, rows[1], got[1])
-		require.Equal(t, providerSwitchStripStats{RemovedReasoning: 1}, stats)
-	})
-
-	t.Run("reasoning from an earlier epoch dropped", func(t *testing.T) {
-		t.Parallel()
-		current := openAIInstance
-		current.Epoch = 1
-		rows := []database.ChatMessage{
-			assistantRow(t, openAIInstanceCfg, openAIReasoning, text("unstamped")),
-			assistantRow(t, openAIInstanceCfg, stampedFull(openAIInstance), text("rejected")),
-			assistantRow(t, openAIInstanceCfg, stampedFull(current), text("current")),
-		}
-		got, stats := stripForeignProviderStateRows(rows, current, resolver)
-		require.Len(t, got, 3)
-		require.Equal(t, []codersdk.ChatMessagePart{text("unstamped")}, partsOf(t, got[0]))
-		require.Equal(t, []codersdk.ChatMessagePart{text("rejected")}, partsOf(t, got[1]))
-		require.Equal(t, rows[2], got[2])
-		require.Equal(t, providerSwitchStripStats{RemovedReasoning: 2}, stats)
-	})
 
 	t.Run("current epoch is per provider model and credential", func(t *testing.T) {
 		t.Parallel()
-		at := func(source reasoningProvenance, credential string, epoch int) reasoningProvenance {
-			source.Credential = credential
-			source.Epoch = epoch
-			return source
-		}
-		deployment := at(openAIInstance, reasoningCredentialDeployment, 0)
 		// A step with no reasoning records its epoch on its first part.
 		marker := text("no reasoning")
 		stampReasoningProvenance(&marker, at(openAIInstance, reasoningCredentialDeployment, 3))
 		rows := []database.ChatMessage{
-			userRow(t, "hi"),
-			assistantRow(t, openAIInstanceCfg, stampedFull(at(openAIInstance, reasoningCredentialDeployment, 2)), openAIReasoning),
-			assistantRow(t, openAIInstanceCfg, marker),
-			assistantRow(t, openAIInstanceOtherModelCfg, stampedFull(at(openAIInstanceOtherModel, reasoningCredentialDeployment, 4))),
-			assistantRow(t, openAIInstanceCfg, stampedFull(at(openAIInstance, reasoningCredentialUser, 5))),
-			assistantRow(t, openAIInstanceCfg, stampedFull(at(otherOpenAIInstance, reasoningCredentialDeployment, 6))),
+			hi,
+			asst(openAIInstanceCfg, stamped(at(openAIInstance, reasoningCredentialDeployment, 2)), openAIReasoning),
+			asst(openAIInstanceCfg, marker),
+			asst(openAIInstanceOtherModelCfg, stamped(at(openAIInstanceOtherModel, reasoningCredentialDeployment, 4))),
+			asst(openAIInstanceCfg, stamped(at(openAIInstance, reasoningCredentialUser, 5))),
+			asst(openAIInstanceCfg, stamped(at(otherOpenAIInstance, reasoningCredentialDeployment, 6))),
 		}
 		require.Equal(t, 3, currentReasoningEpoch(rows, deployment))
 		require.Equal(t, 4, currentReasoningEpoch(rows, at(openAIInstanceOtherModel, reasoningCredentialDeployment, 0)))
-		require.Equal(t, 5, currentReasoningEpoch(rows, at(openAIInstance, reasoningCredentialUser, 0)))
+		require.Equal(t, 5, currentReasoningEpoch(rows, userCred))
 		require.Equal(t, 6, currentReasoningEpoch(rows, at(otherOpenAIInstance, reasoningCredentialDeployment, 0)))
 		require.Zero(t, currentReasoningEpoch(rows, at(vllm, reasoningCredentialDeployment, 0)))
 	})
@@ -405,19 +349,10 @@ func TestPendingUserSegmentDerivedBeforeProviderSwitchSanitization(t *testing.T)
 	t.Parallel()
 
 	foreignCfg := uuid.New()
-	peCall := codersdk.ChatMessageToolCall("ws", "web_search", json.RawMessage(`{"query":"x"}`))
-	peCall.ProviderExecuted = true
-	assistantContent, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{peCall})
-	require.NoError(t, err)
-	userContent := func(s string) pqtype.NullRawMessage {
-		content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText(s)})
-		require.NoError(t, err)
-		return content
-	}
 	rows := []database.ChatMessage{
-		{Role: database.ChatMessageRoleUser, Content: userContent("answered question"), ContentVersion: chatprompt.ContentVersionV1},
-		{Role: database.ChatMessageRoleAssistant, ModelConfigID: uuid.NullUUID{UUID: foreignCfg, Valid: true}, Content: assistantContent, ContentVersion: chatprompt.ContentVersionV1},
-		{Role: database.ChatMessageRoleUser, Content: userContent("pending"), ContentVersion: chatprompt.ContentVersionV1},
+		sanitizeUserRow(t, "answered question"),
+		sanitizeAssistantRow(t, foreignCfg, providerExecutedToolCall("ws")),
+		sanitizeUserRow(t, "pending"),
 	}
 
 	origin := func(uuid.NullUUID) reasoningProvenance {

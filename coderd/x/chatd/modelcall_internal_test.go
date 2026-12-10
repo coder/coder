@@ -66,24 +66,32 @@ func requireOpenAIReasoningEffort(t *testing.T, options fantasy.ProviderOptions,
 	}
 }
 
+func newModelCallMockEnv(
+	t *testing.T,
+	modelName, providerName string,
+	providerType database.AIProviderType,
+	options json.RawMessage,
+) (database.Chat, *Server) {
+	t.Helper()
+	db := dbmock.NewMockStore(gomock.NewController(t))
+	chat, _ := titleOverrideTestChatAndMessages(t)
+	providerID := uuid.New()
+	config := titleOverrideModelConfig(modelName, true)
+	config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
+	config.Options = options
+	chat.LastModelConfigID = config.ID
+
+	db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
+	expectAIProviderWithKey(db, aibridgeTestProvider(providerID, providerName, providerType))
+
+	return chat, titleOverrideTestServer(db, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}))
+}
+
 func TestResolveModelCallDerivesProviderOptions(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	chat, _ := titleOverrideTestChatAndMessages(t)
-	providerID := uuid.New()
-	config := titleOverrideModelConfig("gpt-4o-mini", true)
-	config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
-	config.Options = modelCallSentinelOptions(t, "summary-options-sentinel")
-	chat.LastModelConfigID = config.ID
-
-	db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-	expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
-
-	server := titleOverrideTestServer(db, logger)
+	chat, server := newModelCallMockEnv(t, "gpt-4o-mini", "primary-openai", database.AIProviderTypeOpenai, modelCallSentinelOptions(t, "summary-options-sentinel"))
 	resolved, err := server.resolveModelCall(ctx, modelCallSpec{
 		purpose:      "chat_summary",
 		chat:         chat,
@@ -138,26 +146,14 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			t.Parallel()
 
 			ctx := testutil.Context(t, testutil.WaitShort)
-			ctrl := gomock.NewController(t)
-			db := dbmock.NewMockStore(ctrl)
-			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-			chat, _ := titleOverrideTestChatAndMessages(t)
-			providerID := uuid.New()
-			config := titleOverrideModelConfig("gpt-5", true)
-			config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
 			options, err := json.Marshal(codersdk.ChatModelCallConfig{
 				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
 				ReasoningEffort: tt.reasoningEffort,
 			})
 			require.NoError(t, err)
-			config.Options = options
-			chat.LastModelConfigID = config.ID
-
-			db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-			expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary", tt.providerType))
+			chat, server := newModelCallMockEnv(t, "gpt-5", "primary", tt.providerType, options)
 
 			tracer, recorder := newStageTestTracer(t)
-			server := titleOverrideTestServer(db, logger)
 			server.stages = tracer
 			server.aibridgeTransportFactory = aibridgeTestFactoryPointer(&aibridgeTestFactory{
 				rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -183,9 +179,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 				requireOpenAIReasoningEffort(t, resolved.providerOptions, tt.wantEffort)
 			}
 
-			_, err = resolved.model.LanguageModel().Generate(ctx, fantasy.Call{Prompt: []fantasy.Message{{
-				Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
-			}}})
+			_, err = resolved.model.LanguageModel().Generate(ctx, fantasy.Call{Prompt: aibridgeHelloPrompt()})
 			require.Error(t, err)
 			ended := recorder.Ended()
 			require.Len(t, ended, 2)

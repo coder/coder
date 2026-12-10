@@ -35,17 +35,9 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 				var body map[string]any
 				require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 				seen <- body
-				response := &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     http.Header{"Content-Type": []string{"application/json"}},
-					Body: io.NopCloser(strings.NewReader(
-						`{"id":"resp_test","object":"response","status":"completed","model":"gpt-5.6-sol","output":[{"id":"msg_test","type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`)),
-					Request: req,
-				}
+				response := aibridgeStubResponse(req)
 				if streaming, _ := body["stream"].(bool); streaming {
-					raw, err := io.ReadAll(response.Body)
-					require.NoError(t, err)
-					event, err := json.Marshal(map[string]any{"type": "response.completed", "response": json.RawMessage(raw)})
+					event, err := json.Marshal(map[string]any{"type": "response.completed", "response": json.RawMessage(openaiResponseBody)})
 					require.NoError(t, err)
 					response.Body = io.NopCloser(strings.NewReader(fmt.Sprintf("data: %s\n\n", event)))
 					response.Header.Set("Content-Type", "text/event-stream")
@@ -82,7 +74,7 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 				})
 				require.NoError(t, err)
 				call := resolved.newCall()
-				call.Prompt = []fantasy.Message{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}}}}
+				call.Prompt = aibridgeHelloPrompt()
 				if stream {
 					parts, err := resolved.model.LanguageModel().Stream(t.Context(), call)
 					require.NoError(t, err)

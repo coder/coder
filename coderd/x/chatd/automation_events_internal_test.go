@@ -44,9 +44,10 @@ import (
 	"github.com/coder/quartz"
 )
 
-const fakeEventName = "repo.push"
-
-const fakeSubscriptionID = "sub_1"
+const (
+	fakeEventName      = "repo.push"
+	fakeSubscriptionID = "sub_1"
+)
 
 // fakeEventsServer is an MCP server that offers one event type in the
 // delivery modes of delivery. Its cursor is "seq:<index>" into the emitted
@@ -87,6 +88,12 @@ type fakeEventsServer struct {
 	noEvents bool
 	// onRequest runs once, at the next HTTP request, before the answer.
 	onRequest func()
+}
+
+func (f *fakeEventsServer) withLock(fn func(*fakeEventsServer)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
 }
 
 // signWebhook signs body as a Standard Webhooks sender of the fake
@@ -324,7 +331,15 @@ func TestAutomationEvents(t *testing.T) {
 		require.NoError(t, err)
 		return resp
 	}
+	actionByID := func(action string, id uuid.UUID) string {
+		return fmt.Sprintf(`{"action":%q,"automation_id":%q}`, action, id)
+	}
 	const subscribeInput = `{"action":"subscribe","name":"pushes","prompt":"Review the push.","mcp_server":"events","event":"repo.push","arguments":{"repo":"coder/coder"}}`
+	getAutomation := func(ctx context.Context, t *testing.T, f fixture, id uuid.UUID) database.ChatAutomation {
+		automation, err := f.worker.db.GetChatAutomationByID(ctx, id)
+		require.NoError(t, err)
+		return automation
+	}
 	subscribe := func(ctx context.Context, t *testing.T, f fixture) database.ChatAutomation {
 		resp := call(ctx, t, f, f.chat, subscribeInput)
 		require.False(t, resp.IsError, resp.Content)
@@ -332,9 +347,16 @@ func TestAutomationEvents(t *testing.T) {
 			ID uuid.UUID `json:"id"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(resp.Content), &created))
-		automation, err := f.worker.db.GetChatAutomationByID(ctx, created.ID)
+		return getAutomation(ctx, t, f, created.ID)
+	}
+	setEnabled := func(ctx context.Context, f fixture, id uuid.UUID, enabled bool) error {
+		_, _, err := chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, id, codersdk.UpdateChatAutomationRequest{Enabled: enabled}, time.Now(), nil)
+		return err
+	}
+	pendingInbox := func(ctx context.Context, t *testing.T, f fixture, id uuid.UUID) []database.ChatAutomationEventInbox {
+		rows, err := f.worker.db.GetPendingChatAutomationInboxRows(ctx, database.GetPendingChatAutomationInboxRowsParams{AutomationID: id, LimitCount: 10})
 		require.NoError(t, err)
-		return automation
+		return rows
 	}
 	// sent returns the text of each message that the automation sent.
 	sent := func(ctx context.Context, t *testing.T, f fixture, automationID uuid.UUID) []string {
@@ -361,6 +383,17 @@ func TestAutomationEvents(t *testing.T) {
 		require.Len(t, subs, 1)
 		return subs[0]
 	}
+	deliver := func(ctx context.Context, f fixture, id uuid.UUID, body string, edit func(http.Header)) int {
+		var secret string
+		f.events.withLock(func(e *fakeEventsServer) { secret = e.subscribes[0].Delivery.Secret })
+		header := signWebhook(secret, body)
+		if edit != nil {
+			edit(header)
+		}
+		status, _ := f.server.ReceiveMCPEventWebhook(ctx, id, header, []byte(body))
+		return status
+	}
+	const webhookEvent = `{"eventId":"evt_1","name":"repo.push","timestamp":"2026-01-05T09:30:00Z","data":{"n":1},"cursor":"seq:1"}`
 
 	t.Run("Delivery", func(t *testing.T) {
 		t.Parallel()
@@ -380,17 +413,13 @@ func TestAutomationEvents(t *testing.T) {
 
 		// The sent message started a turn, so the chat is busy. The server
 		// repeats evt_1, drops older events and pages two events at a time.
-		f.events.mu.Lock()
-		f.events.pageSize, f.events.truncate = 2, true
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) { e.pageSize, e.truncate = 2, true })
 		f.events.emit("evt_1", "evt_2", "evt_3", "evt_4")
 		now = now.Add(time.Minute)
 		f.server.tickEventPolls(ctx, now)
 		f.server.tickEventDrains(ctx, now)
 		require.Len(t, sent(ctx, t, f, automation.ID), 1)
-		busy, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
-		require.NoError(t, err)
-		require.Zero(t, busy.LastRunUnacceptedCount, "a busy chat recorded a run")
+		require.Zero(t, getAutomation(ctx, t, f, automation.ID).LastRunUnacceptedCount, "a busy chat recorded a run")
 
 		forceExecutionState(t, f.worker, f.chat.ID, database.ChatStatusWaiting, false)
 		f.server.tickEventDrains(ctx, now.Add(time.Minute))
@@ -403,8 +432,8 @@ func TestAutomationEvents(t *testing.T) {
 
 		// HeartbeatTool covers the guard that keeps other chats out.
 		require.Contains(t, call(ctx, t, f, f.chat, `{"action":"list"}`).Content, `"state":"active"`)
-		require.False(t, call(ctx, t, f, f.chat, fmt.Sprintf(`{"action":"unsubscribe","automation_id":%q}`, automation.ID)).IsError)
-		_, err = f.worker.db.GetChatAutomationByID(ctx, automation.ID)
+		require.False(t, call(ctx, t, f, f.chat, actionByID("unsubscribe", automation.ID)).IsError)
+		_, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
 		require.ErrorIs(t, err, sql.ErrNoRows)
 	})
 
@@ -416,9 +445,7 @@ func TestAutomationEvents(t *testing.T) {
 			reason runReason
 		}{
 			{"Forbidden", func(_ context.Context, f fixture) error {
-				f.events.mu.Lock()
-				defer f.events.mu.Unlock()
-				f.events.failCode = -32024
+				f.events.withLock(func(e *fakeEventsServer) { e.failCode = -32024 })
 				return nil
 			}, runReasonMCPForbidden},
 			{"ServerConfigDeleted", func(ctx context.Context, f fixture) error {
@@ -438,9 +465,7 @@ func TestAutomationEvents(t *testing.T) {
 					now = now.Add(10 * time.Minute)
 				}
 				require.Equal(t, database.ChatAutomationSubscriptionStateTerminated, subscription(ctx, t, f, automation.ID).State)
-				f.events.mu.Lock()
-				require.LessOrEqual(t, f.events.polls, 2, "polled a terminated subscription")
-				f.events.mu.Unlock()
+				f.events.withLock(func(e *fakeEventsServer) { require.LessOrEqual(t, e.polls, 2, "polled a terminated subscription") })
 
 				// The chat learns of the end once the owner is active again,
 				// and the refusal stays the last run.
@@ -456,26 +481,13 @@ func TestAutomationEvents(t *testing.T) {
 				texts := sent(ctx, t, f, automation.ID)
 				require.Len(t, texts, 1)
 				require.Contains(t, texts[0], `"kind":"terminated"`)
-				automation, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
-				require.NoError(t, err)
+				automation = getAutomation(ctx, t, f, automation.ID)
 				require.Equal(t, database.ChatAutomationRunOutcomeRefused, automation.LastRunOutcome.ChatAutomationRunOutcome)
 				require.Equal(t, string(tc.reason), automation.LastRunReason.String)
 				require.EqualValues(t, 1, automation.LastRunUnacceptedCount)
 			})
 		}
 	})
-
-	deliver := func(ctx context.Context, f fixture, id uuid.UUID, body string, edit func(http.Header)) int {
-		f.events.mu.Lock()
-		header := signWebhook(f.events.subscribes[0].Delivery.Secret, body)
-		f.events.mu.Unlock()
-		if edit != nil {
-			edit(header)
-		}
-		status, _ := f.server.ReceiveMCPEventWebhook(ctx, id, header, []byte(body))
-		return status
-	}
-	const webhookEvent = `{"eventId":"evt_1","name":"repo.push","timestamp":"2026-01-05T09:30:00Z","data":{"n":1},"cursor":"seq:1"}`
 
 	t.Run("Webhook", func(t *testing.T) {
 		t.Parallel()
@@ -487,9 +499,9 @@ func TestAutomationEvents(t *testing.T) {
 		sub := subscription(ctx, t, f, automation.ID)
 		require.Equal(t, database.ChatAutomationEventDeliveryWebhook, sub.Delivery)
 		require.Equal(t, database.ChatAutomationSubscriptionStateActive, sub.State)
-		f.events.mu.Lock()
-		require.Equal(t, "https://coder.example.com/api/experimental/chats/automations/"+automation.ID.String()+"/mcp-events", f.events.subscribes[0].Delivery.URL)
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) {
+			require.Equal(t, "https://coder.example.com/api/experimental/chats/automations/"+automation.ID.String()+"/mcp-events", e.subscribes[0].Delivery.URL)
+		})
 
 		require.Equal(t, http.StatusOK, deliver(ctx, f, automation.ID, webhookEvent, nil))
 		require.Equal(t, http.StatusOK, deliver(ctx, f, automation.ID, webhookEvent, nil))
@@ -503,8 +515,7 @@ func TestAutomationEvents(t *testing.T) {
 		// A retried gap, like a retried event, appends nothing.
 		require.Equal(t, http.StatusOK, deliver(ctx, f, automation.ID, `{"type":"gap","cursor":"seq:7"}`, nil))
 		require.Equal(t, http.StatusOK, deliver(ctx, f, automation.ID, `{"type":"gap","cursor":"seq:7"}`, nil))
-		rows, err := f.worker.db.GetPendingChatAutomationInboxRows(ctx, database.GetPendingChatAutomationInboxRowsParams{AutomationID: automation.ID, LimitCount: 10})
-		require.NoError(t, err)
+		rows := pendingInbox(ctx, t, f, automation.ID)
 		require.Len(t, rows, 2)
 		require.Equal(t, "evt_1", rows[0].EventID.String)
 		require.Equal(t, database.ChatAutomationInboxKindGap, rows[1].Kind)
@@ -515,19 +526,18 @@ func TestAutomationEvents(t *testing.T) {
 		// that Coder asked for is cut to it. A truncated result adds a gap,
 		// and the delivery error that the server reports is kept.
 		sub = subscription(ctx, t, f, automation.ID)
-		f.events.mu.Lock()
-		f.events.subscribeID, f.events.grant, f.events.truncate, f.events.deliveryError = "sub_2", 30*24*time.Hour, true, "timeout"
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) {
+			e.subscribeID, e.grant, e.truncate, e.deliveryError = "sub_2", 30*24*time.Hour, true, "timeout"
+		})
 		f.server.tickWebhookRenewals(ctx, sub.RefreshBefore.Time.Add(-time.Hour/4+time.Second))
-		f.events.mu.Lock()
-		require.Len(t, f.events.subscribes, 2)
-		require.Equal(t, "seq:7", ptr.NilToEmpty(f.events.subscribes[1].Cursor))
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) {
+			require.Len(t, e.subscribes, 2)
+			require.Equal(t, "seq:7", ptr.NilToEmpty(e.subscribes[1].Cursor))
+		})
 		renewed := subscription(ctx, t, f, automation.ID)
 		require.Equal(t, "sub_2", renewed.WebhookSubscriptionID.String)
 		require.Contains(t, renewed.LastError.String, "timeout")
-		rows, err = f.worker.db.GetPendingChatAutomationInboxRows(ctx, database.GetPendingChatAutomationInboxRowsParams{AutomationID: automation.ID, LimitCount: 10})
-		require.NoError(t, err)
+		rows = pendingInbox(ctx, t, f, automation.ID)
 		require.Len(t, rows, 3)
 		require.Equal(t, database.ChatAutomationInboxKindGap, rows[2].Kind)
 		require.WithinDuration(t, time.Now().Add(time.Hour), renewed.RefreshBefore.Time, time.Minute)
@@ -535,26 +545,25 @@ func TestAutomationEvents(t *testing.T) {
 
 		// Disable unsubscribes and stops renewals, enable subscribes at the
 		// next tick, and delete unsubscribes.
-		require.False(t, call(ctx, t, f, f.chat, fmt.Sprintf(`{"action":"disable","automation_id":%q}`, automation.ID)).IsError)
+		require.False(t, call(ctx, t, f, f.chat, actionByID("disable", automation.ID)).IsError)
 		f.server.tickWebhookRenewals(ctx, time.Now().Add(2*time.Hour))
-		_, _, err = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: true}, time.Now(), nil)
-		require.NoError(t, err)
+		require.NoError(t, setEnabled(ctx, f, automation.ID, true))
 		f.server.tickWebhookRenewals(ctx, time.Now().Add(time.Second))
 		// A re-enable that subscribes during the disable's unsubscribe, which
 		// ends that subscription, gets one more subscribe.
-		f.events.mu.Lock()
-		f.events.onRequest = func() {
-			_, _, _ = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: true}, time.Now(), nil)
-			f.server.tickWebhookRenewals(ctx, time.Now().Add(time.Second))
-		}
-		f.events.mu.Unlock()
-		require.False(t, call(ctx, t, f, f.chat, fmt.Sprintf(`{"action":"disable","automation_id":%q}`, automation.ID)).IsError)
+		f.events.withLock(func(e *fakeEventsServer) {
+			e.onRequest = func() {
+				_ = setEnabled(ctx, f, automation.ID, true)
+				f.server.tickWebhookRenewals(ctx, time.Now().Add(time.Second))
+			}
+		})
+		require.False(t, call(ctx, t, f, f.chat, actionByID("disable", automation.ID)).IsError)
 		f.server.tickWebhookRenewals(ctx, time.Now().Add(time.Second))
-		require.False(t, call(ctx, t, f, f.chat, fmt.Sprintf(`{"action":"delete","automation_id":%q}`, automation.ID)).IsError)
-		f.events.mu.Lock()
-		require.Len(t, f.events.subscribes, 5)
-		require.Equal(t, 3, f.events.unsubscribes)
-		f.events.mu.Unlock()
+		require.False(t, call(ctx, t, f, f.chat, actionByID("delete", automation.ID)).IsError)
+		f.events.withLock(func(e *fakeEventsServer) {
+			require.Len(t, e.subscribes, 5)
+			require.Equal(t, 3, e.unsubscribes)
+		})
 		require.Equal(t, http.StatusGone, deliver(ctx, f, automation.ID, webhookEvent, nil))
 	})
 
@@ -564,10 +573,10 @@ func TestAutomationEvents(t *testing.T) {
 		// subscription for the new server.
 		reboundDuringRefusal := func(refuse func(*fakeEventsServer)) func(context.Context, fixture, uuid.UUID) error {
 			return func(ctx context.Context, f fixture, _ uuid.UUID) error {
-				f.events.mu.Lock()
-				refuse(f.events)
-				f.events.onRequest = func() { _ = f.worker.db.ResetChatAutomationMCPSubscriptions(ctx, f.config.ID) }
-				f.events.mu.Unlock()
+				f.events.withLock(func(e *fakeEventsServer) {
+					refuse(e)
+					e.onRequest = func() { _ = f.worker.db.ResetChatAutomationMCPSubscriptions(ctx, f.config.ID) }
+				})
 				f.server.tickWebhookRenewals(ctx, time.Now().Add(2*time.Hour))
 				return nil
 			}
@@ -600,9 +609,7 @@ func TestAutomationEvents(t *testing.T) {
 			}},
 			// The renewal ends a subscription whose server dropped events.
 			{"EventsDropped", http.StatusGone, func(ctx context.Context, f fixture, _ uuid.UUID) error {
-				f.events.mu.Lock()
-				f.events.noEvents = true
-				f.events.mu.Unlock()
+				f.events.withLock(func(e *fakeEventsServer) { e.noEvents = true })
 				f.server.tickWebhookRenewals(ctx, time.Now().Add(2*time.Hour))
 				return nil
 			}},
@@ -619,12 +626,12 @@ func TestAutomationEvents(t *testing.T) {
 			// A rebind during a renewal's call keeps the grant from coming back.
 			{"ReboundDuringRenewal", http.StatusServiceUnavailable, func(ctx context.Context, f fixture, _ uuid.UUID) error {
 				receive := f.events.receive
-				f.events.mu.Lock()
-				f.events.receive = func(callbackURL string, header http.Header, body []byte) (int, string) {
-					_ = f.worker.db.ResetChatAutomationMCPSubscriptions(ctx, f.config.ID)
-					return receive(callbackURL, header, body)
-				}
-				f.events.mu.Unlock()
+				f.events.withLock(func(e *fakeEventsServer) {
+					e.receive = func(callbackURL string, header http.Header, body []byte) (int, string) {
+						_ = f.worker.db.ResetChatAutomationMCPSubscriptions(ctx, f.config.ID)
+						return receive(callbackURL, header, body)
+					}
+				})
 				f.server.tickWebhookRenewals(ctx, time.Now().Add(2*time.Hour))
 				return nil
 			}},
@@ -662,9 +669,7 @@ func TestAutomationEvents(t *testing.T) {
 		automation := subscribe(ctx, t, f)
 		require.Equal(t, http.StatusOK, deliver(ctx, f, automation.ID, `{"type":"terminated","error":{"code":-32024,"message":"Forbidden"}}`, nil))
 		require.Equal(t, database.ChatAutomationSubscriptionStateTerminated, subscription(ctx, t, f, automation.ID).State)
-		automation, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
-		require.NoError(t, err)
-		require.Equal(t, string(runReasonMCPForbidden), automation.LastRunReason.String)
+		require.Equal(t, string(runReasonMCPForbidden), getAutomation(ctx, t, f, automation.ID).LastRunReason.String)
 		require.Equal(t, http.StatusGone, deliver(ctx, f, automation.ID, webhookEvent, nil))
 	})
 
@@ -701,7 +706,7 @@ func TestAutomationEvents(t *testing.T) {
 		receive := f.events.receive
 		f.events.receive = func(callbackURL string, header http.Header, body []byte) (int, string) {
 			id, _ := uuid.Parse(path.Base(path.Dir(callbackURL)))
-			_, _, _ = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, id, codersdk.UpdateChatAutomationRequest{Enabled: false}, time.Now(), nil)
+			_ = setEnabled(ctx, f, id, false)
 			return receive(callbackURL, header, body)
 		}
 		require.True(t, call(ctx, t, f, f.chat, subscribeInput).IsError)
@@ -716,22 +721,18 @@ func TestAutomationEvents(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		f := setup(t)
 		automation := subscribe(ctx, t, f)
-		setEnabled := func(enabled bool) error {
-			_, _, err := chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: enabled}, time.Now(), nil)
-			return err
-		}
 		// Turning on an automation that is on keeps its place.
 		f.events.emit("evt_kept")
-		require.NoError(t, setEnabled(true))
+		require.NoError(t, setEnabled(ctx, f, automation.ID, true))
 		f.server.tickEventPolls(ctx, time.Now().Add(time.Minute))
-		resp := call(ctx, t, f, f.chat, fmt.Sprintf(`{"action":"disable","automation_id":%q}`, automation.ID))
+		resp := call(ctx, t, f, f.chat, actionByID("disable", automation.ID))
 		require.False(t, resp.IsError, resp.Content)
 		require.Contains(t, resp.Content, `"event_name":"repo.push"`)
 
 		// An event from while it was off does not run once it is on again,
 		// and the first poll is due at once.
 		f.events.emit("evt_missed")
-		require.NoError(t, setEnabled(true))
+		require.NoError(t, setEnabled(ctx, f, automation.ID, true))
 		f.server.tickEventPolls(ctx, time.Now())
 		f.events.emit("evt_new")
 		f.server.tickEventPolls(ctx, time.Now().Add(time.Minute))
@@ -743,14 +744,14 @@ func TestAutomationEvents(t *testing.T) {
 		due := time.Now().Add(time.Minute)
 		for i, code := range []int64{jsonrpc.CodeInternalError, -32024, 0} {
 			raced := make(chan error, 1)
-			f.events.mu.Lock()
-			f.events.failCode = code
-			f.events.onPoll = func(context.Context) {
-				err := setEnabled(false)
-				f.events.emit(fmt.Sprintf("evt_raced_%d", i))
-				raced <- errors.Join(err, setEnabled(true))
-			}
-			f.events.mu.Unlock()
+			f.events.withLock(func(e *fakeEventsServer) {
+				e.failCode = code
+				e.onPoll = func(context.Context) {
+					err := setEnabled(ctx, f, automation.ID, false)
+					f.events.emit(fmt.Sprintf("evt_raced_%d", i))
+					raced <- errors.Join(err, setEnabled(ctx, f, automation.ID, true))
+				}
+			})
 			f.server.tickEventPolls(ctx, due)
 			select {
 			case err := <-raced:
@@ -764,11 +765,11 @@ func TestAutomationEvents(t *testing.T) {
 		f.server.tickEventPolls(ctx, due)
 		disabled := make(chan error, 1)
 		f.events.emit("evt_disabled")
-		f.events.mu.Lock()
-		f.events.onPoll = func(context.Context) { disabled <- setEnabled(false) }
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) {
+			e.onPoll = func(context.Context) { disabled <- setEnabled(ctx, f, automation.ID, false) }
+		})
 		f.server.tickEventPolls(ctx, time.Now().Add(time.Minute))
-		require.NoError(t, errors.Join(testutil.RequireReceive(ctx, t, disabled), setEnabled(true)))
+		require.NoError(t, errors.Join(testutil.RequireReceive(ctx, t, disabled), setEnabled(ctx, f, automation.ID, true)))
 		f.server.tickEventPolls(ctx, time.Now().Add(time.Minute))
 		require.Equal(t, database.ChatAutomationSubscriptionStateActive, subscription(ctx, t, f, automation.ID).State)
 
@@ -796,9 +797,9 @@ func TestAutomationEvents(t *testing.T) {
 		f.server.tickEventPolls(ctx, now)
 		rebound := make(chan error, 1)
 		f.events.emit("evt_old")
-		f.events.mu.Lock()
-		f.events.onPoll = func(context.Context) { rebound <- f.worker.db.ResetChatAutomationMCPSubscriptions(ctx, f.config.ID) }
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) {
+			e.onPoll = func(context.Context) { rebound <- f.worker.db.ResetChatAutomationMCPSubscriptions(ctx, f.config.ID) }
+		})
 		now = now.Add(time.Minute)
 		f.server.tickEventPolls(ctx, now)
 		require.NoError(t, testutil.RequireReceive(ctx, t, rebound))
@@ -808,13 +809,10 @@ func TestAutomationEvents(t *testing.T) {
 		f.events.emit("evt_1")
 		f.server.tickEventPolls(ctx, now.Add(time.Minute))
 		// A disabled automation gets no gap row: a re-enable resumes from now.
-		_, _, err := chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: false}, time.Now(), nil)
-		require.NoError(t, err)
+		require.NoError(t, setEnabled(ctx, f, automation.ID, false))
 		require.NoError(t, f.worker.db.ResetChatAutomationMCPSubscriptions(ctx, f.config.ID))
-		rows, err := f.worker.db.GetPendingChatAutomationInboxRows(ctx, database.GetPendingChatAutomationInboxRowsParams{AutomationID: automation.ID, LimitCount: 10})
-		require.NoError(t, err)
 		var got []string
-		for _, row := range rows {
+		for _, row := range pendingInbox(ctx, t, f, automation.ID) {
 			got = append(got, cmp.Or(row.EventID.String, string(row.Kind)))
 		}
 		require.Equal(t, []string{"evt_1", "gap", "evt_1"}, got)
@@ -831,21 +829,18 @@ func TestAutomationEvents(t *testing.T) {
 		// One of the two texts puts a rune across the cut, whatever the
 		// length of the error's prefix.
 		for _, message := range []string{"\x00" + strings.Repeat("é", maxLastErrorBytes), "\x00x" + strings.Repeat("é", maxLastErrorBytes)} {
-			f.events.mu.Lock()
-			f.events.failCode, f.events.failMessage = jsonrpc.CodeInternalError, message
-			polls := f.events.polls
-			f.events.mu.Unlock()
+			var polls int
+			f.events.withLock(func(e *fakeEventsServer) {
+				e.failCode, e.failMessage = jsonrpc.CodeInternalError, message
+				polls = e.polls
+			})
 			f.server.tickEventPolls(ctx, due)
 			failed := time.Now()
 			f.server.tickEventPolls(ctx, failed.Add(eventErrorBackoff/2))
-			f.events.mu.Lock()
-			require.Equal(t, polls+1, f.events.polls)
-			f.events.mu.Unlock()
+			f.events.withLock(func(e *fakeEventsServer) { require.Equal(t, polls+1, e.polls) })
 			due = failed.Add(eventErrorBackoff + time.Second)
 		}
-		f.events.mu.Lock()
-		f.events.failCode = 0
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) { e.failCode = 0 })
 		f.events.emit("evt_1")
 		f.server.tickEventPolls(ctx, due)
 		f.server.tickEventDrains(ctx, due)
@@ -854,9 +849,7 @@ func TestAutomationEvents(t *testing.T) {
 		require.Contains(t, texts[0], `"event_id":"evt_1"`)
 
 		// A transport error keeps the credentials of the server's URL out.
-		f.events.mu.Lock()
-		f.events.dropConn = true
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) { e.dropConn = true })
 		f.server.tickEventPolls(ctx, time.Now().Add(time.Minute))
 		lastError := subscription(ctx, t, f, automation.ID).LastError.String
 		require.NotEmpty(t, lastError)
@@ -875,15 +868,15 @@ func TestAutomationEvents(t *testing.T) {
 		subscribe(ctx, t, f)
 		hung, release := make(chan struct{}), make(chan struct{})
 		t.Cleanup(func() { close(release) })
-		f.events.mu.Lock()
-		f.events.onPoll = func(ctx context.Context) {
-			close(hung)
-			select {
-			case <-ctx.Done():
-			case <-release:
+		f.events.withLock(func(e *fakeEventsServer) {
+			e.onPoll = func(ctx context.Context) {
+				close(hung)
+				select {
+				case <-ctx.Done():
+				case <-release:
+				}
 			}
-		}
-		f.events.mu.Unlock()
+		})
 
 		done := make(chan struct{})
 		go func() {
@@ -903,9 +896,7 @@ func TestAutomationEvents(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		f := setup(t)
 		automation := subscribe(ctx, t, f)
-		f.events.mu.Lock()
-		f.events.unauthorized = true
-		f.events.mu.Unlock()
+		f.events.withLock(func(e *fakeEventsServer) { e.unauthorized = true })
 
 		// A 401 keeps the subscription and records the refusal once.
 		now := time.Now().Add(time.Minute)
@@ -914,8 +905,7 @@ func TestAutomationEvents(t *testing.T) {
 			now = now.Add(eventAuthBackoff + time.Minute)
 		}
 		require.Equal(t, database.ChatAutomationSubscriptionStateActive, subscription(ctx, t, f, automation.ID).State)
-		automation, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
-		require.NoError(t, err)
+		automation = getAutomation(ctx, t, f, automation.ID)
 		require.Equal(t, string(runReasonMCPAuthRequired), automation.LastRunReason.String)
 		require.EqualValues(t, 1, automation.LastRunUnacceptedCount)
 
@@ -956,9 +946,7 @@ func TestAutomationEvents(t *testing.T) {
 				f := setup(t, func(cfg *database.MCPServerConfig) {
 					cfg.AuthType, cfg.OAuth2ClientID, cfg.OAuth2TokenURL = "oauth2", "coder", tokenEndpoint.URL
 				})
-				f.events.mu.Lock()
-				f.events.token = "fresh"
-				f.events.mu.Unlock()
+				f.events.withLock(func(e *fakeEventsServer) { e.token = "fresh" })
 				storeToken := func(access, refresh string, expiry time.Time) {
 					_, err := f.worker.db.UpsertMCPServerUserToken(ctx, database.UpsertMCPServerUserTokenParams{
 						MCPServerConfigID: f.config.ID, UserID: f.worker.user.ID, AccessToken: access, RefreshToken: refresh,
@@ -980,9 +968,7 @@ func TestAutomationEvents(t *testing.T) {
 				sub := subscription(ctx, t, f, automation.ID)
 				require.NotEmpty(t, sub.LastError.String)
 				require.WithinDuration(t, failed.Add(backoff), sub.NextPollAt.Time, eventErrorBackoff/2)
-				automation, err := f.worker.db.GetChatAutomationByID(ctx, automation.ID)
-				require.NoError(t, err)
-				require.Equal(t, reason, automation.LastRunReason.String)
+				require.Equal(t, reason, getAutomation(ctx, t, f, automation.ID).LastRunReason.String)
 				if tc.authRequired {
 					return
 				}
@@ -1047,12 +1033,12 @@ func TestAutomationEvents(t *testing.T) {
 				ctx := testutil.Context(t, testutil.WaitLong)
 				f := setup(t)
 				automation := subscribe(ctx, t, f)
-				f.events.mu.Lock()
-				f.events.events, f.events.pageSize = tc.page, len(tc.page)
-				if tc.server != nil {
-					tc.server(f.events)
-				}
-				f.events.mu.Unlock()
+				f.events.withLock(func(e *fakeEventsServer) {
+					e.events, e.pageSize = tc.page, len(tc.page)
+					if tc.server != nil {
+						tc.server(e)
+					}
+				})
 
 				now := time.Now().Add(time.Minute)
 				f.server.tickEventPolls(ctx, now)

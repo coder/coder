@@ -19,124 +19,171 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+type streamPartsEndpointHarness struct {
+	t        *testing.T
+	ctx      context.Context
+	chatID   uuid.UUID
+	buffer   *messagepartbuffer.Buffer
+	endpoint streamPartsEndpoint
+}
+
+func newStreamPartsEndpointHarness(t *testing.T) *streamPartsEndpointHarness {
+	t.Helper()
+	chatID := uuid.New()
+	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
+	t.Cleanup(func() { buffer.Close() })
+	return &streamPartsEndpointHarness{
+		t:      t,
+		ctx:    testutil.Context(t, testutil.WaitShort),
+		chatID: chatID,
+		buffer: buffer,
+		endpoint: streamPartsEndpoint{
+			chatID: chatID,
+			buffer: buffer,
+			logger: slogtest.Make(t, nil),
+		},
+	}
+}
+
+func (h *streamPartsEndpointHarness) startChannel(
+	wrap func(streamPartsServerTransport) streamPartsServerTransport,
+) (streamPartsClientTransport, *streamPartsChannelPipe, <-chan struct{}) {
+	h.t.Helper()
+	serverTransport, clientTransport := newStreamPartsChannelTransportPair()
+	channelTransport, ok := serverTransport.(streamPartsChannelServerTransport)
+	require.True(h.t, ok, "unexpected transport type %T", serverTransport)
+	if wrap != nil {
+		serverTransport = wrap(serverTransport)
+	}
+	serveDone := serveStreamPartsEndpoint(h.ctx, h.t, h.endpoint, serverTransport)
+	h.t.Cleanup(func() {
+		require.NoError(h.t, clientTransport.Close())
+		<-serveDone
+	})
+	return clientTransport, channelTransport.pipe, serveDone
+}
+
+func (h *streamPartsEndpointHarness) dialWebSocket() *websocket.Conn {
+	h.t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		_ = h.endpoint.serveWebSocket(rw, r)
+	}))
+	h.t.Cleanup(server.Close)
+	conn, resp, err := websocket.Dial(h.ctx, server.URL, nil)
+	require.NoError(h.t, err)
+	if resp != nil && resp.Body != nil {
+		require.NoError(h.t, resp.Body.Close())
+	}
+	return conn
+}
+
+func (h *streamPartsEndpointHarness) key(historyVersion, generationAttempt int64) messagepartbuffer.Key {
+	return messagepartbuffer.Key{
+		ChatID:            h.chatID,
+		HistoryVersion:    historyVersion,
+		GenerationAttempt: generationAttempt,
+	}
+}
+
+func (h *streamPartsEndpointHarness) createEpisode(historyVersion, generationAttempt int64, texts ...string) messagepartbuffer.Key {
+	h.t.Helper()
+	key := h.key(historyVersion, generationAttempt)
+	require.NoError(h.t, h.buffer.CreateEpisode(key))
+	for _, text := range texts {
+		h.addTextPart(key, text)
+	}
+	return key
+}
+
+func (h *streamPartsEndpointHarness) addTextPart(key messagepartbuffer.Key, text string) {
+	h.t.Helper()
+	require.NoError(h.t, h.buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText(text)))
+}
+
+func (h *streamPartsEndpointHarness) selectEpisode(transport streamPartsClientTransport, key messagepartbuffer.Key) {
+	h.t.Helper()
+	require.NoError(h.t, transport.WriteControl(h.ctx, streamPartsControl{
+		HistoryVersion:    key.HistoryVersion,
+		GenerationAttempt: key.GenerationAttempt,
+	}))
+}
+
 func TestStreamPartsEndpointReplayLiveAndReselect(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	chatID := uuid.New()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	endpoint := streamPartsEndpoint{
-		chatID: chatID,
-		buffer: buffer,
-		logger: slogtest.Make(t, nil),
-	}
-	serverTransport, clientTransport := newStreamPartsChannelTransportPair()
-	serveDone := serveStreamPartsEndpoint(ctx, t, endpoint, serverTransport)
-	defer func() {
-		require.NoError(t, clientTransport.Close())
-		<-serveDone
-	}()
+	h := newStreamPartsEndpointHarness(t)
+	clientTransport, _, _ := h.startChannel(nil)
 
-	firstKey := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 1, GenerationAttempt: 1}
-	secondKey := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 2, GenerationAttempt: 1}
-	require.NoError(t, buffer.CreateEpisode(firstKey))
-	require.NoError(t, buffer.AddPart(firstKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("replayed")))
-	require.NoError(t, buffer.CreateEpisode(secondKey))
-	require.NoError(t, buffer.AddPart(secondKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("second")))
+	firstKey := h.createEpisode(1, 1, "replayed")
+	secondKey := h.createEpisode(2, 1, "second")
 
-	require.NoError(t, clientTransport.WriteControl(ctx, streamPartsControl{HistoryVersion: 1, GenerationAttempt: 1}))
-	got := readStreamPartsTransportBatch(ctx, t, clientTransport)
+	h.selectEpisode(clientTransport, firstKey)
+	got := readStreamPartsTransportBatch(h.ctx, t, clientTransport)
 	require.Len(t, got, 1)
 	require.Equal(t, "replayed", got[0].MessagePart.Part.Text)
 	require.Equal(t, int64(1), got[0].MessagePart.Seq)
 	require.Equal(t, int64(1), got[0].MessagePart.HistoryVersion)
 	require.Equal(t, int64(1), got[0].MessagePart.GenerationAttempt)
 
-	require.NoError(t, buffer.AddPart(firstKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("live")))
-	got = readStreamPartsTransportBatch(ctx, t, clientTransport)
+	h.addTextPart(firstKey, "live")
+	got = readStreamPartsTransportBatch(h.ctx, t, clientTransport)
 	require.Len(t, got, 1)
 	require.Equal(t, "live", got[0].MessagePart.Part.Text)
 	require.Equal(t, int64(2), got[0].MessagePart.Seq)
 
-	require.NoError(t, clientTransport.WriteControl(ctx, streamPartsControl{HistoryVersion: 2, GenerationAttempt: 1}))
-	got = readStreamPartsTransportBatch(ctx, t, clientTransport)
+	h.selectEpisode(clientTransport, secondKey)
+	got = readStreamPartsTransportBatch(h.ctx, t, clientTransport)
 	require.Len(t, got, 1)
 	require.Equal(t, "second", got[0].MessagePart.Part.Text)
 	require.Equal(t, int64(2), got[0].MessagePart.HistoryVersion)
 
-	require.NoError(t, buffer.AddPart(firstKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("ignored")))
+	h.addTextPart(firstKey, "ignored")
 	select {
-	case <-ctx.Done():
+	case <-h.ctx.Done():
 		t.Fatal("timed out waiting to verify previous episode was canceled")
 	default:
 	}
-	require.NoError(t, buffer.AddPart(secondKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("second-live")))
-	got = readStreamPartsTransportBatch(ctx, t, clientTransport)
+	h.addTextPart(secondKey, "second-live")
+	got = readStreamPartsTransportBatch(h.ctx, t, clientTransport)
 	require.Equal(t, "second-live", got[0].MessagePart.Part.Text)
 }
 
-func TestStreamPartsEndpointWaitsForMissingEpisode(t *testing.T) {
+func TestStreamPartsEndpointMissingEpisode(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	chatID := uuid.New()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	endpoint := streamPartsEndpoint{
-		chatID: chatID,
-		buffer: buffer,
-		logger: slogtest.Make(t, nil),
-	}
-	serverTransport, clientTransport := newStreamPartsChannelTransportPair()
-	serveDone := serveStreamPartsEndpoint(ctx, t, endpoint, serverTransport)
-	defer func() {
-		require.NoError(t, clientTransport.Close())
-		<-serveDone
-	}()
+	t.Run("WaitsForMissingEpisode", func(t *testing.T) {
+		t.Parallel()
 
-	key := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 9, GenerationAttempt: 2}
-	require.NoError(t, clientTransport.WriteControl(ctx, streamPartsControl{HistoryVersion: key.HistoryVersion, GenerationAttempt: key.GenerationAttempt}))
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("eventual")))
+		h := newStreamPartsEndpointHarness(t)
+		clientTransport, _, _ := h.startChannel(nil)
 
-	got := readStreamPartsTransportBatch(ctx, t, clientTransport)
-	require.Len(t, got, 1)
-	require.Equal(t, "eventual", got[0].MessagePart.Part.Text)
-	require.Equal(t, int64(9), got[0].MessagePart.HistoryVersion)
-	require.Equal(t, int64(2), got[0].MessagePart.GenerationAttempt)
-}
+		key := h.key(9, 2)
+		h.selectEpisode(clientTransport, key)
+		h.createEpisode(9, 2, "eventual")
 
-func TestStreamPartsEndpointReselectsWhileEpisodeMissing(t *testing.T) {
-	t.Parallel()
+		got := readStreamPartsTransportBatch(h.ctx, t, clientTransport)
+		require.Len(t, got, 1)
+		require.Equal(t, "eventual", got[0].MessagePart.Part.Text)
+		require.Equal(t, int64(9), got[0].MessagePart.HistoryVersion)
+		require.Equal(t, int64(2), got[0].MessagePart.GenerationAttempt)
+	})
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	chatID := uuid.New()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	endpoint := streamPartsEndpoint{
-		chatID: chatID,
-		buffer: buffer,
-		logger: slogtest.Make(t, nil),
-	}
-	serverTransport, clientTransport := newStreamPartsChannelTransportPair()
-	serveDone := serveStreamPartsEndpoint(ctx, t, endpoint, serverTransport)
-	defer func() {
-		require.NoError(t, clientTransport.Close())
-		<-serveDone
-	}()
+	t.Run("ReselectsWhileEpisodeMissing", func(t *testing.T) {
+		t.Parallel()
 
-	missingKey := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 10, GenerationAttempt: 1}
-	selectedKey := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 11, GenerationAttempt: 1}
-	require.NoError(t, clientTransport.WriteControl(ctx, streamPartsControl{HistoryVersion: missingKey.HistoryVersion, GenerationAttempt: missingKey.GenerationAttempt}))
-	require.NoError(t, clientTransport.WriteControl(ctx, streamPartsControl{HistoryVersion: selectedKey.HistoryVersion, GenerationAttempt: selectedKey.GenerationAttempt}))
-	require.NoError(t, buffer.CreateEpisode(selectedKey))
-	require.NoError(t, buffer.AddPart(selectedKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("selected")))
+		h := newStreamPartsEndpointHarness(t)
+		clientTransport, _, _ := h.startChannel(nil)
 
-	got := readStreamPartsTransportBatch(ctx, t, clientTransport)
-	require.Len(t, got, 1)
-	require.Equal(t, "selected", got[0].MessagePart.Part.Text)
-	require.Equal(t, selectedKey.HistoryVersion, got[0].MessagePart.HistoryVersion)
+		h.selectEpisode(clientTransport, h.key(10, 1))
+		selectedKey := h.key(11, 1)
+		h.selectEpisode(clientTransport, selectedKey)
+		h.createEpisode(11, 1, "selected")
+
+		got := readStreamPartsTransportBatch(h.ctx, t, clientTransport)
+		require.Len(t, got, 1)
+		require.Equal(t, "selected", got[0].MessagePart.Part.Text)
+		require.Equal(t, selectedKey.HistoryVersion, got[0].MessagePart.HistoryVersion)
+	})
 }
 
 type writeCountingServerTransport struct {
@@ -152,63 +199,43 @@ func (c *writeCountingServerTransport) WriteEvents(ctx context.Context, events [
 func TestStreamPartsEndpointLatestSelectionWinsWhileBlocked(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	chatID := uuid.New()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	endpoint := streamPartsEndpoint{
-		chatID: chatID,
-		buffer: buffer,
-		logger: slogtest.Make(t, nil),
-	}
-	serverTransport, clientTransport := newStreamPartsChannelTransportPair()
-	channelTransport, ok := serverTransport.(streamPartsChannelServerTransport)
-	require.True(t, ok, "unexpected transport type %T", serverTransport)
-	pipe := channelTransport.pipe
-	counting := &writeCountingServerTransport{streamPartsServerTransport: serverTransport}
-	serveDone := serveStreamPartsEndpoint(ctx, t, endpoint, counting)
-	defer func() {
-		require.NoError(t, clientTransport.Close())
-		<-serveDone
-	}()
+	h := newStreamPartsEndpointHarness(t)
+	var counting *writeCountingServerTransport
+	clientTransport, pipe, _ := h.startChannel(func(st streamPartsServerTransport) streamPartsServerTransport {
+		counting = &writeCountingServerTransport{streamPartsServerTransport: st}
+		return counting
+	})
 
-	blockingKey := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 1, GenerationAttempt: 1}
+	blockingKey := h.createEpisode(1, 1)
+	for range cap(pipe.eventsCh) + 1 {
+		h.addTextPart(blockingKey, "blocking")
+	}
 	// A reader that queued selections in a buffer of fewer than 16 would never
 	// take latestKey from the pipe.
 	var staleKeys []messagepartbuffer.Key
 	for i := range int64(16) {
-		staleKeys = append(staleKeys, messagepartbuffer.Key{ChatID: chatID, HistoryVersion: i + 2, GenerationAttempt: 1})
+		staleKeys = append(staleKeys, h.createEpisode(i+2, 1, "stale"))
 	}
-	latestKey := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: staleKeys[len(staleKeys)-1].HistoryVersion + 1, GenerationAttempt: 1}
-	require.NoError(t, buffer.CreateEpisode(blockingKey))
-	for range cap(pipe.eventsCh) + 1 {
-		require.NoError(t, buffer.AddPart(blockingKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("blocking")))
-	}
-	for _, key := range staleKeys {
-		require.NoError(t, buffer.CreateEpisode(key))
-		require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("stale")))
-	}
-	require.NoError(t, buffer.CreateEpisode(latestKey))
-	require.NoError(t, buffer.AddPart(latestKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("latest")))
+	latestKey := h.createEpisode(staleKeys[len(staleKeys)-1].HistoryVersion+1, 1, "latest")
 
-	require.NoError(t, clientTransport.WriteControl(ctx, streamPartsControl{HistoryVersion: blockingKey.HistoryVersion, GenerationAttempt: blockingKey.GenerationAttempt}))
+	h.selectEpisode(clientTransport, blockingKey)
 	// A full eventsCh alone does not show that the serve loop stopped
 	// selecting; a started write that cannot finish does.
-	require.True(t, testutil.Eventually(ctx, t, func(context.Context) bool {
+	require.True(t, testutil.Eventually(h.ctx, t, func(context.Context) bool {
 		return counting.writes.Load() == int64(cap(pipe.eventsCh))+1
 	}, testutil.IntervalFast))
 	// The serve loop is now blocked sending parts. A reader that waited for
 	// it would hold the second of these selections and leave the third in
 	// the pipe.
 	for _, key := range append(staleKeys, latestKey) {
-		require.NoError(t, clientTransport.WriteControl(ctx, streamPartsControl{HistoryVersion: key.HistoryVersion, GenerationAttempt: key.GenerationAttempt}))
-		require.True(t, testutil.Eventually(ctx, t, func(context.Context) bool {
+		h.selectEpisode(clientTransport, key)
+		require.True(t, testutil.Eventually(h.ctx, t, func(context.Context) bool {
 			return len(pipe.controlCh) == 0
 		}, testutil.IntervalFast), "selection for history version %d was not read", key.HistoryVersion)
 	}
 
 	for {
-		got := readStreamPartsTransportBatch(ctx, t, clientTransport)
+		got := readStreamPartsTransportBatch(h.ctx, t, clientTransport)
 		if got[0].MessagePart.HistoryVersion == latestKey.HistoryVersion {
 			require.Equal(t, "latest", got[0].MessagePart.Part.Text)
 			return
@@ -219,22 +246,14 @@ func TestStreamPartsEndpointLatestSelectionWinsWhileBlocked(t *testing.T) {
 func TestStreamPartsEndpointClientDisconnectCancels(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	chatID := uuid.New()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	endpoint := streamPartsEndpoint{
-		chatID: chatID,
-		buffer: buffer,
-		logger: slogtest.Make(t, nil),
-	}
+	h := newStreamPartsEndpointHarness(t)
 	serverTransport, clientTransport := newStreamPartsChannelTransportPair()
-	serveDone := serveStreamPartsEndpoint(ctx, t, endpoint, serverTransport)
+	serveDone := serveStreamPartsEndpoint(h.ctx, t, h.endpoint, serverTransport)
 	require.NoError(t, clientTransport.Close())
 
 	select {
 	case <-serveDone:
-	case <-ctx.Done():
+	case <-h.ctx.Done():
 		t.Fatal("stream parts endpoint did not exit after client disconnect")
 	}
 }
@@ -242,99 +261,60 @@ func TestStreamPartsEndpointClientDisconnectCancels(t *testing.T) {
 func TestStreamPartsEndpointWebSocket(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	chatID := uuid.New()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	endpoint := streamPartsEndpoint{
-		chatID: chatID,
-		buffer: buffer,
-		logger: slogtest.Make(t, nil),
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		_ = endpoint.serveWebSocket(rw, r)
-	}))
-	defer server.Close()
+	t.Run("RawConn", func(t *testing.T) {
+		t.Parallel()
 
-	key := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 1, GenerationAttempt: 1}
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("websocket")))
+		h := newStreamPartsEndpointHarness(t)
+		h.createEpisode(1, 1, "websocket")
+		conn := h.dialWebSocket()
+		defer conn.Close(websocket.StatusNormalClosure, "")
 
-	conn, resp, err := websocket.Dial(ctx, server.URL, nil)
-	require.NoError(t, err)
-	if resp != nil && resp.Body != nil {
-		require.NoError(t, resp.Body.Close())
-	}
-	defer conn.Close(websocket.StatusNormalClosure, "")
+		require.NoError(t, wsjson.Write(h.ctx, conn, streamPartsControl{HistoryVersion: 1, GenerationAttempt: 1}))
+		var got []codersdk.ChatStreamEvent
+		require.NoError(t, wsjson.Read(h.ctx, conn, &got))
+		assertStreamPartsBatch(t, got)
+		require.Len(t, got, 1)
+		require.Equal(t, "websocket", got[0].MessagePart.Part.Text)
+	})
 
-	require.NoError(t, wsjson.Write(ctx, conn, streamPartsControl{HistoryVersion: 1, GenerationAttempt: 1}))
-	got := readStreamPartsWebSocketBatch(ctx, t, conn)
-	require.Len(t, got, 1)
-	require.Equal(t, "websocket", got[0].MessagePart.Part.Text)
-}
+	t.Run("JSONSession", func(t *testing.T) {
+		t.Parallel()
 
-func TestStreamPartsWebSocketSession(t *testing.T) {
-	t.Parallel()
+		h := newStreamPartsEndpointHarness(t)
+		key := h.createEpisode(4, 2, "session")
+		conn := h.dialWebSocket()
+		session := NewStreamPartsJSONSession(h.ctx, conn)
+		defer session.Close()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	chatID := uuid.New()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	endpoint := streamPartsEndpoint{
-		chatID: chatID,
-		buffer: buffer,
-		logger: slogtest.Make(t, nil),
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		_ = endpoint.serveWebSocket(rw, r)
-	}))
-	defer server.Close()
-
-	key := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 4, GenerationAttempt: 2}
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("session")))
-
-	conn, resp, err := websocket.Dial(ctx, server.URL, nil)
-	require.NoError(t, err)
-	if resp != nil && resp.Body != nil {
-		require.NoError(t, resp.Body.Close())
-	}
-	session := NewStreamPartsJSONSession(ctx, conn)
-	defer session.Close()
-
-	require.NoError(t, session.SelectEpisode(ctx, key.HistoryVersion, key.GenerationAttempt))
-	part := readStreamPart(ctx, t, session.Parts())
-	require.Equal(t, key.HistoryVersion, part.HistoryVersion)
-	require.Equal(t, key.GenerationAttempt, part.GenerationAttempt)
-	require.Equal(t, int64(1), part.Seq)
-	require.Equal(t, "session", part.Part.Text)
+		require.NoError(t, session.SelectEpisode(h.ctx, key.HistoryVersion, key.GenerationAttempt))
+		part := readStreamPart(h.ctx, t, session.Parts())
+		require.Equal(t, key.HistoryVersion, part.HistoryVersion)
+		require.Equal(t, key.GenerationAttempt, part.GenerationAttempt)
+		require.Equal(t, int64(1), part.Seq)
+		require.Equal(t, "session", part.Part.Text)
+	})
 }
 
 func TestLocalStreamPartsDialerReplayLiveAndClose(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	chatID := uuid.New()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
+	h := newStreamPartsEndpointHarness(t)
 	dialer := NewLocalStreamPartsDialer(LocalStreamPartsDialerConfig{
-		Buffer: buffer,
+		Buffer: h.buffer,
 		Logger: slogtest.Make(t, nil),
 	})
-	key := messagepartbuffer.Key{ChatID: chatID, HistoryVersion: 3, GenerationAttempt: 1}
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("replayed")))
+	key := h.createEpisode(3, 1, "replayed")
 
-	session, err := dialer(ctx, StreamPartsDialInput{ChatID: chatID, WorkerID: uuid.New()})
+	session, err := dialer(h.ctx, StreamPartsDialInput{ChatID: h.chatID, WorkerID: uuid.New()})
 	require.NoError(t, err)
-	require.NoError(t, session.SelectEpisode(ctx, key.HistoryVersion, key.GenerationAttempt))
+	require.NoError(t, session.SelectEpisode(h.ctx, key.HistoryVersion, key.GenerationAttempt))
 
-	part := readStreamPart(ctx, t, session.Parts())
+	part := readStreamPart(h.ctx, t, session.Parts())
 	require.Equal(t, int64(1), part.Seq)
 	require.Equal(t, "replayed", part.Part.Text)
 
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("live")))
-	part = readStreamPart(ctx, t, session.Parts())
+	h.addTextPart(key, "live")
+	part = readStreamPart(h.ctx, t, session.Parts())
 	require.Equal(t, int64(2), part.Seq)
 	require.Equal(t, "live", part.Part.Text)
 
@@ -342,7 +322,7 @@ func TestLocalStreamPartsDialerReplayLiveAndClose(t *testing.T) {
 	select {
 	case _, ok := <-session.Parts():
 		require.False(t, ok)
-	case <-ctx.Done():
+	case <-h.ctx.Done():
 		t.Fatal("stream parts session did not close")
 	}
 }
@@ -406,14 +386,6 @@ func readStreamPartsTransportBatch(ctx context.Context, t *testing.T, transport 
 	t.Helper()
 	got, err := transport.ReadEvents(ctx)
 	require.NoError(t, err)
-	assertStreamPartsBatch(t, got)
-	return got
-}
-
-func readStreamPartsWebSocketBatch(ctx context.Context, t *testing.T, conn *websocket.Conn) []codersdk.ChatStreamEvent {
-	t.Helper()
-	var got []codersdk.ChatStreamEvent
-	require.NoError(t, wsjson.Read(ctx, conn, &got))
 	assertStreamPartsBatch(t, got)
 	return got
 }

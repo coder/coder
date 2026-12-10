@@ -54,11 +54,31 @@ func stageSpansByStart(t *testing.T, recorder *tracetest.SpanRecorder, stage cha
 	return spans
 }
 
+func requireTurnOutcome(t *testing.T, span sdktrace.ReadOnlySpan, want chatloop.TurnOutcome) {
+	t.Helper()
+	value, ok := spanAttribute(t, span, chatloop.AttrTurnOutcome)
+	require.True(t, ok)
+	require.Equal(t, want, chatloop.TurnOutcome(value.AsString()))
+}
+
+func requireSingleTurn(t *testing.T, recorder *tracetest.SpanRecorder, wantOutcome chatloop.TurnOutcome, wantStatus codes.Code) sdktrace.ReadOnlySpan {
+	t.Helper()
+	turns := turnSpansByStart(t, recorder)
+	require.Len(t, turns, 1)
+	require.Equal(t, wantStatus, turns[0].Status().Code)
+	requireTurnOutcome(t, turns[0], wantOutcome)
+	return turns[0]
+}
+
+func newTurnSpanFixture(t *testing.T) (*chatloop.StageTracer, *tracetest.SpanRecorder, *runnerTurnSpan, database.Chat) {
+	t.Helper()
+	tracer, recorder := newStageTestTracer(t)
+	return tracer, recorder, newRunnerTurnSpan(tracer, false), database.Chat{ID: uuid.New()}
+}
+
 func TestRunnerTurnSpanStartsAtTriggerMessage(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	chat := database.Chat{ID: uuid.New()}
+	_, recorder, turn, chat := newTurnSpanFixture(t)
 	triggerAt := time.Now().Add(-2 * time.Second)
 
 	turnCtx, _ := turn.Ensure(t.Context(), uuid.Nil, chat, triggerAt)
@@ -79,12 +99,8 @@ func TestRunnerTurnSpanStartsAtTriggerMessage(t *testing.T) {
 
 func TestRunnerTurnSpanCarriesChatIdentity(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	chat := database.Chat{
-		ID:           uuid.New(),
-		ParentChatID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
-	}
+	tracer, recorder, turn, chat := newTurnSpanFixture(t)
+	chat.ParentChatID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
 
 	turnCtx, _ := turn.Ensure(t.Context(), uuid.Nil, chat, time.Now().Add(-time.Second))
 	_, step := tracer.Start(turnCtx, chatloop.StageGenerationStep)
@@ -103,10 +119,9 @@ func TestRunnerTurnSpanCarriesChatIdentity(t *testing.T) {
 
 func TestRunnerTurnSpanRecordsProvider(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
+	_, recorder, turn, chat := newTurnSpanFixture(t)
 
-	_, token := turn.Ensure(t.Context(), uuid.Nil, database.Chat{ID: uuid.New()}, time.Time{})
+	_, token := turn.Ensure(t.Context(), uuid.Nil, chat, time.Time{})
 	turn.SetProvider(token, chatloop.StageModel{ProviderType: "bedrock"})
 	turn.End(nil)
 
@@ -117,9 +132,7 @@ func TestRunnerTurnSpanRecordsProvider(t *testing.T) {
 
 func TestRunnerTurnSpanEnsureReusesTurnForSameTrigger(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	chat := database.Chat{ID: uuid.New()}
+	_, recorder, turn, chat := newTurnSpanFixture(t)
 
 	trigger := time.Now().Add(-time.Minute)
 	_, first := turn.Ensure(t.Context(), uuid.Nil, chat, trigger)
@@ -133,9 +146,7 @@ func TestRunnerTurnSpanEnsureReusesTurnForSameTrigger(t *testing.T) {
 
 func TestRunnerTurnSpanRotatesOnNewerTrigger(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	chat := database.Chat{ID: uuid.New()}
+	_, recorder, turn, chat := newTurnSpanFixture(t)
 
 	firstTrigger := time.Now().Add(-time.Minute)
 	_, first := turn.Ensure(t.Context(), uuid.Nil, chat, firstTrigger)
@@ -151,12 +162,10 @@ func TestRunnerTurnSpanRotatesOnNewerTrigger(t *testing.T) {
 
 	turns := turnSpansByStart(t, recorder)
 	require.Len(t, turns, 2)
-	outcome, _ := spanAttribute(t, turns[0], chatloop.AttrTurnOutcome)
-	require.Equal(t, chatloop.TurnOutcomeAbandoned, chatloop.TurnOutcome(outcome.AsString()))
+	requireTurnOutcome(t, turns[0], chatloop.TurnOutcomeAbandoned)
 	require.Equal(t, codes.Unset, turns[0].Status().Code)
 	require.Equal(t, secondTrigger.UTC(), turns[1].StartTime().UTC())
-	outcome, _ = spanAttribute(t, turns[1], chatloop.AttrTurnOutcome)
-	require.Equal(t, chatloop.TurnOutcomeCompleted, chatloop.TurnOutcome(outcome.AsString()))
+	requireTurnOutcome(t, turns[1], chatloop.TurnOutcomeCompleted)
 
 	acquisitions := stageSpansByStart(t, recorder, chatloop.StageAcquisition)
 	require.Len(t, acquisitions, 2)
@@ -296,7 +305,7 @@ func TestRunnerTurnSpanEnsureClosesUnsettledTurn(t *testing.T) {
 	t.Parallel()
 
 	failure := xerrors.New("provider refused")
-	tests := []struct {
+	for _, tt := range []struct {
 		name        string
 		close       func(*runnerTurnSpan, turnToken)
 		wantOutcome chatloop.TurnOutcome
@@ -316,13 +325,10 @@ func TestRunnerTurnSpanEnsureClosesUnsettledTurn(t *testing.T) {
 			wantOutcome: chatloop.TurnOutcomeError,
 			wantStatus:  codes.Error,
 		},
-	}
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			tracer, recorder := newStageTestTracer(t)
-			turn := newRunnerTurnSpan(tracer, false)
-			chat := database.Chat{ID: uuid.New()}
+			_, recorder, turn, chat := newTurnSpanFixture(t)
 
 			trigger := time.Now().Add(-time.Minute)
 			_, first := turn.Ensure(t.Context(), uuid.Nil, chat, trigger)
@@ -335,10 +341,8 @@ func TestRunnerTurnSpanEnsureClosesUnsettledTurn(t *testing.T) {
 			turns := turnSpansByStart(t, recorder)
 			require.Len(t, turns, 2)
 			require.Equal(t, tt.wantStatus, turns[0].Status().Code)
-			outcome, _ := spanAttribute(t, turns[0], chatloop.AttrTurnOutcome)
-			require.Equal(t, tt.wantOutcome, chatloop.TurnOutcome(outcome.AsString()))
-			outcome, _ = spanAttribute(t, turns[1], chatloop.AttrTurnOutcome)
-			require.Equal(t, chatloop.TurnOutcomeCompleted, chatloop.TurnOutcome(outcome.AsString()))
+			requireTurnOutcome(t, turns[0], tt.wantOutcome)
+			requireTurnOutcome(t, turns[1], chatloop.TurnOutcomeCompleted)
 		})
 	}
 }
@@ -346,11 +350,7 @@ func TestRunnerTurnSpanEnsureClosesUnsettledTurn(t *testing.T) {
 func TestTurnTriggerTime(t *testing.T) {
 	t.Parallel()
 	promptAt := time.Now().Add(-time.Minute)
-	prompt := database.ChatMessage{
-		Role:      database.ChatMessageRoleUser,
-		CreatedAt: promptAt,
-	}
-	messages := []database.ChatMessage{prompt}
+	prompt := database.ChatMessage{Role: database.ChatMessageRoleUser, CreatedAt: promptAt}
 	toolResult := func(t *testing.T, toolName string, createdAt time.Time) database.ChatMessage {
 		t.Helper()
 		content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
@@ -368,157 +368,151 @@ func TestTurnTriggerTime(t *testing.T) {
 		RawMessage: json.RawMessage(`[{"name":"approve"}]`),
 		Valid:      true,
 	}}
+	compactionLater := promptAt.Add(30 * time.Second)
+	compactionOnly := time.Now()
+	toolAfter := promptAt.Add(time.Minute)
 
-	t.Run("PromptOnly", func(t *testing.T) {
-		t.Parallel()
-		require.Equal(t, promptAt, turnTriggerTime(database.Chat{}, messages))
-	})
-	t.Run("CompactionLater", func(t *testing.T) {
-		t.Parallel()
-		compactionAt := promptAt.Add(30 * time.Second)
-		chat := database.Chat{CompactionRequestedAt: sql.NullTime{Time: compactionAt, Valid: true}}
-		require.Equal(t, compactionAt, turnTriggerTime(chat, messages))
-	})
-	t.Run("CompactionEarlier", func(t *testing.T) {
-		t.Parallel()
-		chat := database.Chat{CompactionRequestedAt: sql.NullTime{Time: promptAt.Add(-30 * time.Second), Valid: true}}
-		require.Equal(t, promptAt, turnTriggerTime(chat, messages))
-	})
-	t.Run("CompactionWithoutPrompt", func(t *testing.T) {
-		t.Parallel()
-		compactionAt := time.Now()
-		chat := database.Chat{CompactionRequestedAt: sql.NullTime{Time: compactionAt, Valid: true}}
-		require.Equal(t, compactionAt, turnTriggerTime(chat, nil))
-	})
-	t.Run("Neither", func(t *testing.T) {
-		t.Parallel()
-		require.True(t, turnTriggerTime(database.Chat{}, nil).IsZero())
-	})
-	t.Run("DynamicToolResultAfterPrompt", func(t *testing.T) {
-		t.Parallel()
-		submittedAt := promptAt.Add(time.Minute)
-		history := []database.ChatMessage{prompt, toolResult(t, "approve", submittedAt)}
-		require.Equal(t, submittedAt, turnTriggerTime(dynamicChat, history))
-	})
-	t.Run("LocalToolResultAfterPrompt", func(t *testing.T) {
-		t.Parallel()
-		history := []database.ChatMessage{prompt, toolResult(t, "read_file", promptAt.Add(time.Minute))}
-		require.Equal(t, promptAt, turnTriggerTime(dynamicChat, history))
-	})
-	t.Run("DynamicToolResultBeforePrompt", func(t *testing.T) {
-		t.Parallel()
-		history := []database.ChatMessage{toolResult(t, "approve", promptAt.Add(-time.Minute)), prompt}
-		require.Equal(t, promptAt, turnTriggerTime(dynamicChat, history))
-	})
+	for _, tc := range []struct {
+		name     string
+		chat     database.Chat
+		messages []database.ChatMessage
+		want     time.Time
+	}{
+		{name: "PromptOnly", messages: []database.ChatMessage{prompt}, want: promptAt},
+		{
+			name:     "CompactionLater",
+			chat:     database.Chat{CompactionRequestedAt: sql.NullTime{Time: compactionLater, Valid: true}},
+			messages: []database.ChatMessage{prompt},
+			want:     compactionLater,
+		},
+		{
+			name:     "CompactionEarlier",
+			chat:     database.Chat{CompactionRequestedAt: sql.NullTime{Time: promptAt.Add(-30 * time.Second), Valid: true}},
+			messages: []database.ChatMessage{prompt},
+			want:     promptAt,
+		},
+		{
+			name: "CompactionWithoutPrompt",
+			chat: database.Chat{CompactionRequestedAt: sql.NullTime{Time: compactionOnly, Valid: true}},
+			want: compactionOnly,
+		},
+		{name: "Neither"},
+		{
+			name:     "DynamicToolResultAfterPrompt",
+			chat:     dynamicChat,
+			messages: []database.ChatMessage{prompt, toolResult(t, "approve", toolAfter)},
+			want:     toolAfter,
+		},
+		{
+			name:     "LocalToolResultAfterPrompt",
+			chat:     dynamicChat,
+			messages: []database.ChatMessage{prompt, toolResult(t, "read_file", toolAfter)},
+			want:     promptAt,
+		},
+		{
+			name:     "DynamicToolResultBeforePrompt",
+			chat:     dynamicChat,
+			messages: []database.ChatMessage{toolResult(t, "approve", promptAt.Add(-time.Minute)), prompt},
+			want:     promptAt,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, turnTriggerTime(tc.chat, tc.messages))
+		})
+	}
 }
 
 func TestRunnerTurnSpanOutcome(t *testing.T) {
 	t.Parallel()
 
-	turnSpanFor := func(t *testing.T, recorder *tracetest.SpanRecorder) sdktrace.ReadOnlySpan {
-		t.Helper()
-		turns := turnSpansByStart(t, recorder)
-		require.Len(t, turns, 1)
-		return turns[0]
+	providerErr := xerrors.New("provider refused")
+	for _, tc := range []struct {
+		name        string
+		run         func(t *testing.T, turn *runnerTurnSpan, recorder *tracetest.SpanRecorder, token turnToken)
+		wantOutcome chatloop.TurnOutcome
+		wantStatus  codes.Code
+		wantDesc    string
+	}{
+		{
+			name: "InvalidateAfterCompleteIgnored",
+			run: func(_ *testing.T, turn *runnerTurnSpan, _ *tracetest.SpanRecorder, token turnToken) {
+				turn.Complete(token)
+				turn.Invalidate(token, chatloop.TurnOutcomeError, xerrors.New("publish watch"))
+				turn.Settle(token)
+			},
+			wantOutcome: chatloop.TurnOutcomeCompleted,
+			wantStatus:  codes.Unset,
+		},
+		{
+			name: "Error",
+			run: func(_ *testing.T, turn *runnerTurnSpan, _ *tracetest.SpanRecorder, token turnToken) {
+				turn.Invalidate(token, chatloop.TurnOutcomeError, providerErr)
+				turn.Invalidate(token, chatloop.TurnOutcomeInterrupted, xerrors.New("later"))
+				turn.End(nil)
+			},
+			wantOutcome: chatloop.TurnOutcomeError,
+			wantStatus:  codes.Error,
+			wantDesc:    providerErr.Error(),
+		},
+		{
+			name: "SettleClosesInvalidatedTurn",
+			run: func(t *testing.T, turn *runnerTurnSpan, recorder *tracetest.SpanRecorder, token turnToken) {
+				turn.Invalidate(token, chatloop.TurnOutcomeError, providerErr)
+				turn.Settle(token)
+				require.Len(t, turnSpansByStart(t, recorder), 1)
+				turn.End(nil)
+			},
+			wantOutcome: chatloop.TurnOutcomeError,
+			wantStatus:  codes.Error,
+		},
+		{
+			name: "SettleLeavesRunningTurnOpen",
+			run: func(t *testing.T, turn *runnerTurnSpan, recorder *tracetest.SpanRecorder, token turnToken) {
+				turn.Settle(token)
+				require.Empty(t, turnSpansByStart(t, recorder))
+				turn.End(nil)
+			},
+			wantOutcome: chatloop.TurnOutcomeAbandoned,
+			wantStatus:  codes.Unset,
+		},
+		{
+			name: "ErrorThenSettled",
+			run: func(_ *testing.T, turn *runnerTurnSpan, _ *tracetest.SpanRecorder, token turnToken) {
+				turn.Invalidate(token, chatloop.TurnOutcomeError, providerErr)
+				turn.Complete(token)
+				turn.Settle(token)
+			},
+			wantOutcome: chatloop.TurnOutcomeError,
+			wantStatus:  codes.Error,
+		},
+		{
+			name: "StaleTokenIgnored",
+			run: func(_ *testing.T, turn *runnerTurnSpan, _ *tracetest.SpanRecorder, token turnToken) {
+				turn.Invalidate(token+1, chatloop.TurnOutcomeError, xerrors.New("not this turn"))
+				turn.Complete(token)
+				turn.End(nil)
+			},
+			wantOutcome: chatloop.TurnOutcomeCompleted,
+			wantStatus:  codes.Unset,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, recorder, turn, chat := newTurnSpanFixture(t)
+			_, token := turn.Ensure(t.Context(), uuid.Nil, chat, time.Now())
+			tc.run(t, turn, recorder, token)
+
+			span := requireSingleTurn(t, recorder, tc.wantOutcome, tc.wantStatus)
+			if tc.wantDesc != "" {
+				require.Equal(t, tc.wantDesc, span.Status().Description)
+			}
+		})
 	}
-	outcome := func(t *testing.T, span sdktrace.ReadOnlySpan) chatloop.TurnOutcome {
-		t.Helper()
-		value, ok := spanAttribute(t, span, chatloop.AttrTurnOutcome)
-		require.True(t, ok)
-		return chatloop.TurnOutcome(value.AsString())
-	}
-
-	t.Run("InvalidateAfterCompleteIgnored", func(t *testing.T) {
-		t.Parallel()
-		tracer, recorder := newStageTestTracer(t)
-		turn := newRunnerTurnSpan(tracer, false)
-		_, token := turn.Ensure(t.Context(), uuid.Nil, database.Chat{ID: uuid.New()}, time.Now())
-		turn.Complete(token)
-		turn.Invalidate(token, chatloop.TurnOutcomeError, xerrors.New("publish watch"))
-		turn.Settle(token)
-
-		span := turnSpanFor(t, recorder)
-		require.Equal(t, codes.Unset, span.Status().Code)
-		require.Equal(t, chatloop.TurnOutcomeCompleted, outcome(t, span))
-	})
-
-	t.Run("Error", func(t *testing.T) {
-		t.Parallel()
-		tracer, recorder := newStageTestTracer(t)
-		turn := newRunnerTurnSpan(tracer, false)
-		_, token := turn.Ensure(t.Context(), uuid.Nil, database.Chat{ID: uuid.New()}, time.Now())
-		firstErr := xerrors.New("provider refused")
-		turn.Invalidate(token, chatloop.TurnOutcomeError, firstErr)
-		turn.Invalidate(token, chatloop.TurnOutcomeInterrupted, xerrors.New("later"))
-		turn.End(nil)
-
-		span := turnSpanFor(t, recorder)
-		require.Equal(t, codes.Error, span.Status().Code)
-		require.Equal(t, firstErr.Error(), span.Status().Description)
-		require.Equal(t, chatloop.TurnOutcomeError, outcome(t, span))
-	})
-
-	t.Run("SettleClosesInvalidatedTurn", func(t *testing.T) {
-		t.Parallel()
-		tracer, recorder := newStageTestTracer(t)
-		turn := newRunnerTurnSpan(tracer, false)
-		_, token := turn.Ensure(t.Context(), uuid.Nil, database.Chat{ID: uuid.New()}, time.Now())
-		turn.Invalidate(token, chatloop.TurnOutcomeError, xerrors.New("provider refused"))
-		turn.Settle(token)
-
-		span := turnSpanFor(t, recorder)
-		require.Equal(t, codes.Error, span.Status().Code)
-		require.Equal(t, chatloop.TurnOutcomeError, outcome(t, span))
-		turn.End(nil)
-		require.Len(t, turnSpansByStart(t, recorder), 1)
-	})
-
-	t.Run("SettleLeavesRunningTurnOpen", func(t *testing.T) {
-		t.Parallel()
-		tracer, recorder := newStageTestTracer(t)
-		turn := newRunnerTurnSpan(tracer, false)
-		_, token := turn.Ensure(t.Context(), uuid.Nil, database.Chat{ID: uuid.New()}, time.Now())
-		turn.Settle(token)
-		require.Empty(t, turnSpansByStart(t, recorder))
-		turn.End(nil)
-		span := turnSpanFor(t, recorder)
-		require.Equal(t, codes.Unset, span.Status().Code)
-		require.Equal(t, chatloop.TurnOutcomeAbandoned, outcome(t, span))
-	})
-
-	t.Run("ErrorThenSettled", func(t *testing.T) {
-		t.Parallel()
-		tracer, recorder := newStageTestTracer(t)
-		turn := newRunnerTurnSpan(tracer, false)
-		_, token := turn.Ensure(t.Context(), uuid.Nil, database.Chat{ID: uuid.New()}, time.Now())
-		turn.Invalidate(token, chatloop.TurnOutcomeError, xerrors.New("provider refused"))
-		turn.Complete(token)
-		turn.Settle(token)
-
-		span := turnSpanFor(t, recorder)
-		require.Equal(t, codes.Error, span.Status().Code)
-		require.Equal(t, chatloop.TurnOutcomeError, outcome(t, span))
-	})
-
-	t.Run("StaleTokenIgnored", func(t *testing.T) {
-		t.Parallel()
-		tracer, recorder := newStageTestTracer(t)
-		turn := newRunnerTurnSpan(tracer, false)
-		_, token := turn.Ensure(t.Context(), uuid.Nil, database.Chat{ID: uuid.New()}, time.Now())
-		turn.Invalidate(token+1, chatloop.TurnOutcomeError, xerrors.New("not this turn"))
-		turn.Complete(token)
-		turn.End(nil)
-
-		span := turnSpanFor(t, recorder)
-		require.Equal(t, codes.Unset, span.Status().Code)
-		require.Equal(t, chatloop.TurnOutcomeCompleted, outcome(t, span))
-	})
 
 	t.Run("StaleTokenCannotCloseReplacement", func(t *testing.T) {
 		t.Parallel()
-		tracer, recorder := newStageTestTracer(t)
-		turn := newRunnerTurnSpan(tracer, false)
-		chat := database.Chat{ID: uuid.New()}
+		_, recorder, turn, chat := newTurnSpanFixture(t)
 		_, first := turn.Ensure(t.Context(), uuid.Nil, chat, time.Now().Add(-time.Minute))
 		_, second := turn.Ensure(t.Context(), uuid.Nil, chat, time.Now().Add(-time.Second))
 		require.NotEqual(t, first, second)
@@ -530,15 +524,13 @@ func TestRunnerTurnSpanOutcome(t *testing.T) {
 		turn.End(nil)
 		turns := turnSpansByStart(t, recorder)
 		require.Len(t, turns, 2)
-		require.Equal(t, chatloop.TurnOutcomeAbandoned, outcome(t, turns[1]))
+		requireTurnOutcome(t, turns[1], chatloop.TurnOutcomeAbandoned)
 	})
 }
 
 func TestRunnerTurnSpanCanceledEnsure(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	chat := database.Chat{ID: uuid.New()}
+	_, recorder, turn, chat := newTurnSpanFixture(t)
 	firstTrigger := time.Now().Add(-time.Minute)
 	secondTrigger := time.Now().Add(-10 * time.Second)
 
@@ -562,17 +554,14 @@ func TestRunnerTurnSpanCanceledEnsure(t *testing.T) {
 	require.Len(t, turns, 2)
 	require.NotEqual(t, first, second)
 	for i, want := range []chatloop.TurnOutcome{chatloop.TurnOutcomeAbandoned, chatloop.TurnOutcomeCompleted} {
-		value, _ := spanAttribute(t, turns[i], chatloop.AttrTurnOutcome)
-		require.Equal(t, want, chatloop.TurnOutcome(value.AsString()))
+		requireTurnOutcome(t, turns[i], want)
 		require.Equal(t, codes.Unset, turns[i].Status().Code)
 	}
 }
 
 func TestRunnerTurnSpanCanceledOpenToken(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	chat := database.Chat{ID: uuid.New()}
+	_, recorder, turn, chat := newTurnSpanFixture(t)
 
 	turn.Ensure(t.Context(), uuid.Nil, chat, time.Now().Add(-time.Minute))
 	interruptCtx, cancel := context.WithCancel(t.Context())
@@ -587,8 +576,7 @@ func TestRunnerTurnSpanCanceledOpenToken(t *testing.T) {
 	turns := turnSpansByStart(t, recorder)
 	require.Len(t, turns, 2)
 	for i, want := range []chatloop.TurnOutcome{chatloop.TurnOutcomeAbandoned, chatloop.TurnOutcomeCompleted} {
-		value, _ := spanAttribute(t, turns[i], chatloop.AttrTurnOutcome)
-		require.Equal(t, want, chatloop.TurnOutcome(value.AsString()))
+		requireTurnOutcome(t, turns[i], want)
 	}
 }
 
@@ -648,7 +636,7 @@ func TestRunnerTurnSpanSupersededTurnWaitsForHolder(t *testing.T) {
 	t.Parallel()
 
 	failure := xerrors.New("provider refused")
-	tests := []struct {
+	for _, tt := range []struct {
 		name        string
 		mark        func(*runnerTurnSpan, turnToken)
 		wantOutcome chatloop.TurnOutcome
@@ -674,8 +662,7 @@ func TestRunnerTurnSpanSupersededTurnWaitsForHolder(t *testing.T) {
 			wantOutcome: chatloop.TurnOutcomeAbandoned,
 			wantStatus:  codes.Unset,
 		},
-	}
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitShort)
@@ -697,12 +684,8 @@ func TestRunnerTurnSpanSupersededTurnWaitsForHolder(t *testing.T) {
 			clock.Advance(time.Second).MustWait(ctx)
 			turn.Release(finishing)
 
-			turns := turnSpansByStart(t, recorder)
-			require.Len(t, turns, 1)
-			require.Equal(t, supersededAt.UTC(), turns[0].EndTime().UTC())
-			require.Equal(t, tt.wantStatus, turns[0].Status().Code)
-			outcome, _ := spanAttribute(t, turns[0], chatloop.AttrTurnOutcome)
-			require.Equal(t, tt.wantOutcome, chatloop.TurnOutcome(outcome.AsString()))
+			span := requireSingleTurn(t, recorder, tt.wantOutcome, tt.wantStatus)
+			require.Equal(t, supersededAt.UTC(), span.EndTime().UTC())
 
 			turn.Invalidate(first, chatloop.TurnOutcomeError, failure)
 			turn.Settle(first)
@@ -735,20 +718,16 @@ func TestRunnerTurnSpanSettleWaitsForHolders(t *testing.T) {
 	require.Empty(t, turnSpansByStart(t, recorder))
 	turn.Release(firstStep)
 
-	turns := turnSpansByStart(t, recorder)
-	require.Len(t, turns, 1)
-	require.Equal(t, settledAt.UTC(), turns[0].EndTime().UTC())
-	outcome, _ := spanAttribute(t, turns[0], chatloop.AttrTurnOutcome)
-	require.Equal(t, chatloop.TurnOutcomeInterrupted, chatloop.TurnOutcome(outcome.AsString()))
+	span := requireSingleTurn(t, recorder, chatloop.TurnOutcomeInterrupted, codes.Unset)
+	require.Equal(t, settledAt.UTC(), span.EndTime().UTC())
 }
 
 func TestRunnerTurnSpanReleasedTurnEmitsOnClose(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
+	_, recorder, turn, chat := newTurnSpanFixture(t)
 	task := uuid.New()
 
-	_, token := turn.Ensure(t.Context(), task, database.Chat{ID: uuid.New()}, time.Now())
+	_, token := turn.Ensure(t.Context(), task, chat, time.Now())
 	turn.Release(task)
 	turn.Release(uuid.New())
 	require.Empty(t, turnSpansByStart(t, recorder))
@@ -759,9 +738,7 @@ func TestRunnerTurnSpanReleasedTurnEmitsOnClose(t *testing.T) {
 
 func TestRunnerTurnSpanEndEmitsHeldTurns(t *testing.T) {
 	t.Parallel()
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	chat := database.Chat{ID: uuid.New()}
+	_, recorder, turn, chat := newTurnSpanFixture(t)
 	stale, current := uuid.New(), uuid.New()
 
 	_, first := turn.Ensure(t.Context(), stale, chat, time.Now().Add(-time.Minute))
@@ -772,8 +749,7 @@ func TestRunnerTurnSpanEndEmitsHeldTurns(t *testing.T) {
 	turns := turnSpansByStart(t, recorder)
 	require.Len(t, turns, 2)
 	for i, want := range []chatloop.TurnOutcome{chatloop.TurnOutcomeCompleted, chatloop.TurnOutcomeAbandoned} {
-		outcome, _ := spanAttribute(t, turns[i], chatloop.AttrTurnOutcome)
-		require.Equal(t, want, chatloop.TurnOutcome(outcome.AsString()))
+		requireTurnOutcome(t, turns[i], want)
 	}
 
 	turn.Release(stale)
@@ -803,126 +779,119 @@ func stageObservationCount(t *testing.T, registry *prometheus.Registry, stage ch
 	return count
 }
 
+type taskTurnHarness struct {
+	f        *workerTestFixture
+	chat     database.Chat
+	acquired database.Chat
+	workerID uuid.UUID
+	runnerID uuid.UUID
+	starter  *taskStarter
+	recorder *tracetest.SpanRecorder
+	turn     *runnerTurnSpan
+}
+
+func newTaskTurnHarness(t *testing.T) *taskTurnHarness {
+	t.Helper()
+	f := newWorkerTestFixture(t)
+	chat := f.createRunningChat(t)
+	workerID, runnerID := uuid.New(), uuid.New()
+	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
+	tracer, recorder := newStageTestTracer(t)
+	return &taskTurnHarness{
+		f:        f,
+		chat:     chat,
+		acquired: acquired,
+		workerID: workerID,
+		runnerID: runnerID,
+		starter:  newTestTaskStarter(t, f, newTaskSideEffectRecorder()),
+		recorder: recorder,
+		turn:     newRunnerTurnSpan(tracer, false),
+	}
+}
+
+func (h *taskTurnHarness) taskInput(chat database.Chat, status database.ChatStatus, token turnToken) chatWorkerTaskStartInput {
+	return chatWorkerTaskStartInput{
+		ChatID:            h.chat.ID,
+		WorkerID:          h.workerID,
+		RunnerID:          h.runnerID,
+		HistoryVersion:    chat.HistoryVersion,
+		GenerationAttempt: chat.GenerationAttempt,
+		Status:            status,
+		TurnSpan:          h.turn,
+		TurnToken:         token,
+	}
+}
+
 // TestFinishGenerationErrorOutcomeSurvivesCommitCancel cancels the task
 // context as soon as the finishing commit publishes.
 func TestFinishGenerationErrorOutcomeSurvivesCommitCancel(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID, runnerID := uuid.New(), uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
+	h := newTaskTurnHarness(t)
 
 	taskCtx, cancel := context.WithCancel(testutil.Context(t, testutil.WaitLong))
 	defer cancel()
-	f.pubsub.mu.Lock()
-	f.pubsub.onPublish = func(channel string) {
-		if channel == coderdpubsub.ChatStateUpdateChannel(chat.ID) {
+	h.f.pubsub.mu.Lock()
+	h.f.pubsub.onPublish = func(channel string) {
+		if channel == coderdpubsub.ChatStateUpdateChannel(h.chat.ID) {
 			cancel()
 		}
 	}
-	f.pubsub.mu.Unlock()
+	h.f.pubsub.mu.Unlock()
 
-	_, token := turn.Ensure(taskCtx, uuid.Nil, acquired, acquired.CreatedAt)
-	input := chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    acquired.HistoryVersion,
-		GenerationAttempt: acquired.GenerationAttempt,
-		Status:            database.ChatStatusRunning,
-		TurnSpan:          turn,
-		TurnToken:         token,
-	}
-	machine := chatstate.NewChatMachine(f.db, f.pubsub, chat.ID)
+	_, token := h.turn.Ensure(taskCtx, uuid.Nil, h.acquired, h.acquired.CreatedAt)
+	machine := chatstate.NewChatMachine(h.f.db, h.f.pubsub, h.chat.ID)
 	// Post-commit side effects fail on the canceled context.
-	_ = starter.finishGenerationError(taskCtx, machine, input, xerrors.New("provider refused"), generationAttemptNotRequired)
+	_ = h.starter.finishGenerationError(taskCtx, machine, h.taskInput(h.acquired, database.ChatStatusRunning, token), xerrors.New("provider refused"), generationAttemptNotRequired)
 	require.ErrorIs(t, taskCtx.Err(), context.Canceled)
-	latest, err := f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), chat.ID)
+	latest, err := h.f.db.GetChatByID(testutil.Context(t, testutil.WaitShort), h.chat.ID)
 	require.NoError(t, err)
 	require.Equal(t, database.ChatStatusError, latest.Status)
-	turn.Settle(token)
+	h.turn.Settle(token)
 
-	turns := turnSpansByStart(t, recorder)
+	turns := turnSpansByStart(t, h.recorder)
 	require.Len(t, turns, 1)
-	outcome, _ := spanAttribute(t, turns[0], chatloop.AttrTurnOutcome)
-	require.Equal(t, chatloop.TurnOutcomeError, chatloop.TurnOutcome(outcome.AsString()))
+	requireTurnOutcome(t, turns[0], chatloop.TurnOutcomeError)
 }
 
-// TestInterruptTaskInterruptsOpenTurn uses an open but unheld turn, as
-// between two generation steps.
-func TestInterruptTaskInterruptsOpenTurn(t *testing.T) {
+func TestInterruptTaskTurnSpan(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID, runnerID := uuid.New(), uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	_, token := turn.Ensure(t.Context(), uuid.Nil, acquired, acquired.CreatedAt)
-	require.NotZero(t, token)
 
-	interrupting := interruptChat(t, f, chat.ID)
-	require.Equal(t, database.ChatStatusInterrupting, interrupting.Status)
-	require.NoError(t, starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-		TurnSpan:          turn,
-	}))
+	// InterruptsOpenTurn uses an open but unheld turn, as between two generation steps.
+	t.Run("InterruptsOpenTurn", func(t *testing.T) {
+		t.Parallel()
+		h := newTaskTurnHarness(t)
+		_, token := h.turn.Ensure(t.Context(), uuid.Nil, h.acquired, h.acquired.CreatedAt)
+		require.NotZero(t, token)
 
-	turns := turnSpansByStart(t, recorder)
-	require.Len(t, turns, 1)
-	outcome, _ := spanAttribute(t, turns[0], chatloop.AttrTurnOutcome)
-	require.Equal(t, chatloop.TurnOutcomeInterrupted, chatloop.TurnOutcome(outcome.AsString()))
-	require.Equal(t, codes.Unset, turns[0].Status().Code)
-	require.Zero(t, turn.OpenToken(t.Context()))
-}
+		interrupting := interruptChat(t, h.f, h.chat.ID)
+		require.Equal(t, database.ChatStatusInterrupting, interrupting.Status)
+		require.NoError(t, h.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), h.taskInput(interrupting, database.ChatStatusInterrupting, 0)))
 
-// TestInterruptTaskMarksTurnBeforeCommit opens a promoted prompt's turn
-// while FinishInterruption publishes.
-func TestInterruptTaskMarksTurnBeforeCommit(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	chat := f.createRunningChat(t)
-	workerID, runnerID := uuid.New(), uuid.New()
-	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
-	starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
-	tracer, recorder := newStageTestTracer(t)
-	turn := newRunnerTurnSpan(tracer, false)
-	_, token := turn.Ensure(t.Context(), uuid.Nil, acquired, acquired.CreatedAt)
-	require.NotZero(t, token)
+		requireSingleTurn(t, h.recorder, chatloop.TurnOutcomeInterrupted, codes.Unset)
+		require.Zero(t, h.turn.OpenToken(t.Context()))
+	})
 
-	interrupting := interruptChat(t, f, chat.ID)
-	var promoted turnToken
-	f.pubsub.mu.Lock()
-	f.pubsub.onPublish = func(channel string) {
-		if channel == coderdpubsub.ChatStateUpdateChannel(chat.ID) && promoted == 0 {
-			_, promoted = turn.Ensure(t.Context(), uuid.Nil, acquired, acquired.CreatedAt.Add(time.Minute))
+	// MarksTurnBeforeCommit opens a promoted prompt's turn while FinishInterruption publishes.
+	t.Run("MarksTurnBeforeCommit", func(t *testing.T) {
+		t.Parallel()
+		h := newTaskTurnHarness(t)
+		_, token := h.turn.Ensure(t.Context(), uuid.Nil, h.acquired, h.acquired.CreatedAt)
+		require.NotZero(t, token)
+
+		interrupting := interruptChat(t, h.f, h.chat.ID)
+		var promoted turnToken
+		h.f.pubsub.mu.Lock()
+		h.f.pubsub.onPublish = func(channel string) {
+			if channel == coderdpubsub.ChatStateUpdateChannel(h.chat.ID) && promoted == 0 {
+				_, promoted = h.turn.Ensure(t.Context(), uuid.Nil, h.acquired, h.acquired.CreatedAt.Add(time.Minute))
+			}
 		}
-	}
-	f.pubsub.mu.Unlock()
-	require.NoError(t, starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
-		ChatID:            chat.ID,
-		WorkerID:          workerID,
-		RunnerID:          runnerID,
-		HistoryVersion:    interrupting.HistoryVersion,
-		GenerationAttempt: interrupting.GenerationAttempt,
-		Status:            database.ChatStatusInterrupting,
-		TurnSpan:          turn,
-	}))
-	require.NotZero(t, promoted)
-	require.NotEqual(t, token, promoted)
+		h.f.pubsub.mu.Unlock()
+		require.NoError(t, h.starter.StartInterrupt(testutil.Context(t, testutil.WaitLong), h.taskInput(interrupting, database.ChatStatusInterrupting, 0)))
+		require.NotZero(t, promoted)
+		require.NotEqual(t, token, promoted)
 
-	turns := turnSpansByStart(t, recorder)
-	require.Len(t, turns, 1)
-	outcome, _ := spanAttribute(t, turns[0], chatloop.AttrTurnOutcome)
-	require.Equal(t, chatloop.TurnOutcomeInterrupted, chatloop.TurnOutcome(outcome.AsString()))
-	require.Equal(t, promoted, turn.OpenToken(t.Context()))
+		requireSingleTurn(t, h.recorder, chatloop.TurnOutcomeInterrupted, codes.Unset)
+		require.Equal(t, promoted, h.turn.OpenToken(t.Context()))
+	})
 }

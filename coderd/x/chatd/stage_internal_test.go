@@ -178,26 +178,20 @@ func TestServerRecordQueueWaitIsStandalone(t *testing.T) {
 	server.recordQueueWait(requestCtx, chat, time.Time{})
 	requestSpan.End(nil)
 
-	var queueWait, request sdktrace.ReadOnlySpan
-	for _, span := range recorder.Ended() {
-		switch chatloop.Stage(span.Name()) {
-		case chatloop.StageQueueWait:
-			queueWait = span
-		case chatloop.StageCommit:
-			request = span
-		}
-	}
 	require.Len(t, recorder.Ended(), 2)
-	require.NotNil(t, queueWait)
-	require.NotNil(t, request)
+	queueWaits := stageSpansByStart(t, recorder, chatloop.StageQueueWait)
+	commits := stageSpansByStart(t, recorder, chatloop.StageCommit)
+	require.Len(t, queueWaits, 1)
+	require.Len(t, commits, 1)
+	queueWait, request := queueWaits[0], commits[0]
 	require.False(t, queueWait.Parent().IsValid())
 	require.NotEqual(t, request.SpanContext().TraceID(), queueWait.SpanContext().TraceID())
 	require.Equal(t, queuedAt.UTC(), queueWait.StartTime().UTC())
 	require.Equal(t, clock.Now().UTC(), queueWait.EndTime().UTC())
-	require.Contains(t, queueWait.Attributes(),
-		attribute.String(chatloop.AttrScope, string(chatloop.ScopeTurn)))
-	require.Contains(t, queueWait.Attributes(),
-		attribute.String(chatloop.AttrChatKind, string(chatloop.ChatKindSubagent)))
+	require.Subset(t, queueWait.Attributes(), []attribute.KeyValue{
+		attribute.String(chatloop.AttrScope, string(chatloop.ScopeTurn)),
+		attribute.String(chatloop.AttrChatKind, string(chatloop.ChatKindSubagent)),
+	})
 }
 
 func TestServerInflightContextIsBackgroundScoped(t *testing.T) {
@@ -220,75 +214,61 @@ func TestServerInflightContextIsBackgroundScoped(t *testing.T) {
 	span.End(nil)
 	turn.End(nil)
 
-	var step sdktrace.ReadOnlySpan
-	for _, ended := range recorder.Ended() {
-		if chatloop.Stage(ended.Name()) == chatloop.StageGenerationStep {
-			step = ended
-		}
-	}
-	require.NotNil(t, step, "no %s span was recorded", chatloop.StageGenerationStep)
+	steps := stageSpansByStart(t, recorder, chatloop.StageGenerationStep)
+	require.Len(t, steps, 1, "no %s span was recorded", chatloop.StageGenerationStep)
+	step := steps[0]
 	require.False(t, step.Parent().IsValid())
-	require.Contains(t, step.Attributes(),
-		attribute.String(chatloop.AttrScope, string(chatloop.ScopeBackground)))
-	require.Contains(t, step.Attributes(),
-		attribute.String(chatloop.AttrChatKind, string(chatloop.ChatKindSubagent)))
+	require.Subset(t, step.Attributes(), []attribute.KeyValue{
+		attribute.String(chatloop.AttrScope, string(chatloop.ScopeBackground)),
+		attribute.String(chatloop.AttrChatKind, string(chatloop.ChatKindSubagent)),
+	})
 }
 
 func TestWaitGenerationRetryStage(t *testing.T) {
 	t.Parallel()
 
-	newStarter := func(t *testing.T) (*taskStarter, *quartz.Mock, *tracetest.SpanRecorder) {
-		t.Helper()
-		tracer, recorder := newStageTestTracer(t)
-		clock := quartz.NewMock(t)
-		return &taskStarter{
-			server: &Server{stages: tracer},
-			opts:   chatWorkerOptions{Clock: clock},
-		}, clock, recorder
+	for _, tc := range []struct {
+		name     string
+		cancel   bool
+		wantCode codes.Code
+	}{
+		{name: "ElapsedEndsWithoutError", wantCode: codes.Unset},
+		{name: "CanceledEndsWithError", cancel: true, wantCode: codes.Error},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tracer, recorder := newStageTestTracer(t)
+			clock := quartz.NewMock(t)
+			starter := &taskStarter{
+				server: &Server{stages: tracer},
+				opts:   chatWorkerOptions{Clock: clock},
+			}
+			trap := clock.Trap().NewTimer("chatworker", "generation-retry")
+			defer trap.Close()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				done <- starter.waitGenerationRetry(ctx, time.Minute)
+			}()
+			trap.MustWait(t.Context()).MustRelease(t.Context())
+			if tc.cancel {
+				cancel()
+				err := <-done
+				require.ErrorIs(t, err, errTaskExpectedExit)
+				require.ErrorIs(t, err, context.Canceled)
+			} else {
+				clock.Advance(time.Minute).MustWait(t.Context())
+				require.NoError(t, <-done)
+			}
+
+			ended := recorder.Ended()
+			require.Len(t, ended, 1)
+			require.Equal(t, string(chatloop.StageRetryBackoff), ended[0].Name())
+			require.Equal(t, tc.wantCode, ended[0].Status().Code)
+		})
 	}
-
-	t.Run("ElapsedEndsWithoutError", func(t *testing.T) {
-		t.Parallel()
-		starter, clock, recorder := newStarter(t)
-		trap := clock.Trap().NewTimer("chatworker", "generation-retry")
-		defer trap.Close()
-
-		done := make(chan error, 1)
-		go func() {
-			done <- starter.waitGenerationRetry(t.Context(), time.Minute)
-		}()
-		trap.MustWait(t.Context()).MustRelease(t.Context())
-		clock.Advance(time.Minute).MustWait(t.Context())
-		require.NoError(t, <-done)
-
-		ended := recorder.Ended()
-		require.Len(t, ended, 1)
-		require.Equal(t, string(chatloop.StageRetryBackoff), ended[0].Name())
-		require.Equal(t, codes.Unset, ended[0].Status().Code)
-	})
-
-	t.Run("CanceledEndsWithError", func(t *testing.T) {
-		t.Parallel()
-		starter, clock, recorder := newStarter(t)
-		trap := clock.Trap().NewTimer("chatworker", "generation-retry")
-		defer trap.Close()
-
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() {
-			done <- starter.waitGenerationRetry(ctx, time.Minute)
-		}()
-		trap.MustWait(t.Context()).MustRelease(t.Context())
-		cancel()
-		err := <-done
-		require.ErrorIs(t, err, errTaskExpectedExit)
-		require.ErrorIs(t, err, context.Canceled)
-
-		ended := recorder.Ended()
-		require.Len(t, ended, 1)
-		require.Equal(t, string(chatloop.StageRetryBackoff), ended[0].Name())
-		require.Equal(t, codes.Error, ended[0].Status().Code)
-	})
 }
 
 func TestMCPConnectOutcome(t *testing.T) {

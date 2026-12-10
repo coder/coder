@@ -30,14 +30,19 @@ func getGatewayKey(ctx context.Context, db database.Store, userID uuid.UUID) (da
 	})
 }
 
+func newSyntheticKeyTestDeps(t *testing.T, clock quartz.Clock) (database.Store, database.User, *Server) {
+	t.Helper()
+	db, _ := dbtestutil.NewDB(t)
+	user := dbgen.User(t, db, database.User{})
+	return db, user, &Server{db: db, clock: clock}
+}
+
 func TestSyntheticAPIKeyLifecycle(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
-	user := dbgen.User(t, db, database.User{})
 	clock := quartz.NewMock(t)
 	clock.Set(dbtime.Now()).MustWait(t.Context())
-	server := &Server{db: db, clock: clock}
+	db, user, server := newSyntheticKeyTestDeps(t, clock)
 
 	firstID, err := server.ensureSyntheticAPIKeyID(t.Context(), user.ID)
 	require.NoError(t, err)
@@ -86,9 +91,7 @@ func TestSyntheticAPIKeyLifecycle(t *testing.T) {
 func TestSyntheticAPIKeyIgnoresUserTokenCollision(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
-	user := dbgen.User(t, db, database.User{})
-	server := &Server{db: db, clock: quartz.NewReal()}
+	db, user, server := newSyntheticKeyTestDeps(t, quartz.NewReal())
 
 	// Token names are unvalidated user input, so a user can create a token
 	// named exactly like the synthetic gateway key. It must never be picked
@@ -118,9 +121,7 @@ func TestSyntheticAPIKeyIgnoresUserTokenCollision(t *testing.T) {
 func TestSyntheticAPIKeySurvivesSuspension(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
-	user := dbgen.User(t, db, database.User{})
-	server := &Server{db: db, clock: quartz.NewReal()}
+	db, user, server := newSyntheticKeyTestDeps(t, quartz.NewReal())
 
 	keyID, err := server.ensureSyntheticAPIKeyID(t.Context(), user.ID)
 	require.NoError(t, err)
@@ -168,9 +169,6 @@ func (s syntheticKeyReadBarrierStore) GetChatGatewayAPIKey(ctx context.Context, 
 func TestSyntheticAPIKeyConcurrentMint(t *testing.T) {
 	t.Parallel()
 
-	db, _ := dbtestutil.NewDB(t)
-	// Exercise minting through the Chatd key minter's authorization boundary.
-	authzDB := dbauthz.New(db, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), nil)
 	ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
 	var wg sync.WaitGroup
 	// Join workers even if the barrier times out, before fixture cleanup.
@@ -180,14 +178,14 @@ func TestSyntheticAPIKeyConcurrentMint(t *testing.T) {
 	}()
 	clock := quartz.NewMock(t)
 	clock.Set(dbtime.Now()).MustWait(ctx)
-	user := dbgen.User(t, db, database.User{})
+	db, user, server := newSyntheticKeyTestDeps(t, clock)
+	// Exercise minting through the Chatd key minter's authorization boundary.
+	authzDB := dbauthz.New(db, rbac.NewStrictAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), nil)
 	const workers = 8
 	read := make(chan struct{}, workers)
 	release := make(chan struct{})
-	server := &Server{
-		db:    syntheticKeyReadBarrierStore{Store: authzDB, read: read, release: release},
-		clock: clock,
-	}
+	server.db = syntheticKeyReadBarrierStore{Store: authzDB, read: read, release: release}
+
 	ids := make([]string, workers)
 	errs := make([]error, workers)
 	for i := range workers {
@@ -240,11 +238,9 @@ func TestSyntheticAPIKeyDeletionDoesNotMutateChatState(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, _ := dbtestutil.NewDB(t)
-			user := dbgen.User(t, db, database.User{})
+			db, user, server := newSyntheticKeyTestDeps(t, quartz.NewReal())
 			org := dbgen.Organization(t, db, database.Organization{})
 			model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
-			server := &Server{db: db, clock: quartz.NewReal()}
 			syntheticID, err := server.ensureSyntheticAPIKeyID(t.Context(), user.ID)
 			require.NoError(t, err)
 

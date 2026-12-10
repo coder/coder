@@ -24,7 +24,6 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
@@ -164,348 +163,241 @@ func invokeWaitAgentTool(
 	})
 }
 
-// TestWaitAgentComputerUseRecording verifies the happy-path recording
-// flow: for a computer_use child chat that completes successfully,
-// the recording is stopped, the MP4 is stored in chat_files, and the
-// file ID is returned.
-func TestWaitAgentComputerUseRecording(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
-
-	// Create the server WITHOUT agentConnFn so the background
-	// processing of the parent chat doesn't use the mock.
-	server := newInternalTestServer(t, db, ps)
-
-	parent, child := createComputerUseParentChild(
-		t, server, user, org, model, workspace, agent,
-		"parent-recording", "computer-use-child",
-	)
-
-	// Wait for background processing triggered by CreateChat to
-	// settle before setting up the mock agent connection.
-	require.NoError(t, WaitUntilIdleForTest(ctx, server))
-
-	// Now wire up the mock agent connection.
-	server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		require.Equal(t, agent.ID, agentID)
-		return mockConn, func() {}, nil
-	}
-
-	// Add an assistant message so the report is extracted.
-	insertAssistantMessage(t, db, child.ID, model.ID, "I opened Firefox.")
-
-	// Set child to waiting (terminal success state).
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-
-	// Set up mock expectations for start and stop.
-	fakeMp4 := validRecordingMP4(32, 0xA1)
-
-	mockConn.EXPECT().
-		StartDesktopRecording(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, req workspacesdk.StartDesktopRecordingRequest) error {
-			require.NotEmpty(t, req.RecordingID, "recording ID should be non-empty")
-			return nil
-		}).
-		Times(1)
-
-	mockConn.EXPECT().
-		StopDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(buildMultipartResponse(partSpec{"video/mp4", fakeMp4}), nil).Times(1)
-
-	// Invoke wait_agent via the tool closure.
-	resp, err := invokeWaitAgentTool(ctx, t, server, db, parent.ID, child.ID, 5)
-	require.NoError(t, err)
-	require.False(t, resp.IsError, "expected successful response, got: %s", resp.Content)
-
-	// Parse the response JSON and check for recording_file_id.
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, subagentTypeComputerUse, result["type"])
-	storedFileID, ok := result["recording_file_id"].(string)
-	require.True(t, ok, "recording_file_id must be present in response")
-	require.NotEmpty(t, storedFileID)
-
-	// Verify the file was inserted into the database.
-	fileUUID, err := uuid.Parse(storedFileID)
-	require.NoError(t, err)
-
-	chatFile, err := db.GetChatFileByID(ctx, fileUUID)
-	require.NoError(t, err)
-	assert.Equal(t, "video/mp4", chatFile.Mimetype)
-	assert.True(t, strings.HasPrefix(chatFile.Name, "recording-"),
-		"expected name to start with 'recording-', got: %s", chatFile.Name)
-	assert.Equal(t, user.ID, chatFile.OwnerID)
-	assert.Equal(t, fakeMp4, chatFile.Data)
-
-	parentFiles, err := db.GetChatFileMetadataByChatID(ctx, parent.ID)
-	require.NoError(t, err)
-	require.Len(t, parentFiles, 1)
-	assert.Equal(t, fileUUID, parentFiles[0].ID)
-
-	childFiles, err := db.GetChatFileMetadataByChatID(ctx, child.ID)
-	require.NoError(t, err)
-	assert.Empty(t, childFiles)
+type recordingTestEnv struct {
+	*internalTestEnv
+	mockConn  *agentconnmock.MockAgentConn
+	workspace database.WorkspaceTable
+	agent     database.WorkspaceAgent
 }
 
-// TestWaitAgentComputerUseRecordingWithThumbnail verifies the
-// recording flow when the agent produces both video and thumbnail:
-// both file IDs appear in the wait_agent tool response.
-func TestWaitAgentComputerUseRecordingWithThumbnail(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-
+func newRecordingTestEnv(t *testing.T, opts ...internalTestServerOpt) *recordingTestEnv {
+	t.Helper()
+	env := newInternalTestEnv(t, opts...)
 	ctrl := gomock.NewController(t)
 	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
-
-	server := newInternalTestServer(t, db, ps)
-
-	parent, child := createComputerUseParentChild(
-		t, server, user, org, model, workspace, agent,
-		"parent-recording-thumb", "computer-use-child-thumb",
-	)
-
-	require.NoError(t, WaitUntilIdleForTest(ctx, server))
-
-	server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		require.Equal(t, agent.ID, agentID)
-		return mockConn, func() {}, nil
+	workspace, _, agent := seedWorkspaceBinding(t, env.db, env.user.ID)
+	return &recordingTestEnv{
+		internalTestEnv: env,
+		mockConn:        mockConn,
+		workspace:       workspace,
+		agent:           agent,
 	}
+}
 
-	insertAssistantMessage(t, db, child.ID, model.ID, "I opened Firefox and took a screenshot.")
+func (e *recordingTestEnv) wireMockAgentConn(checkAgentID bool) {
+	e.server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+		if checkAgentID {
+			require.Equal(e.t, e.agent.ID, agentID)
+		}
+		return e.mockConn, func() {}, nil
+	}
+}
 
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
+func (e *recordingTestEnv) requireStoredFile(fileID, wantMime string, wantData []byte, wantPrefix string) uuid.UUID {
+	e.t.Helper()
+	require.NotEmpty(e.t, fileID)
+	fileUUID, err := uuid.Parse(fileID)
+	require.NoError(e.t, err)
+	file, err := e.db.GetChatFileByID(e.ctx, fileUUID)
+	require.NoError(e.t, err)
+	assert.Equal(e.t, wantMime, file.Mimetype)
+	assert.Equal(e.t, wantData, file.Data)
+	if wantPrefix != "" {
+		assert.True(e.t, strings.HasPrefix(file.Name, wantPrefix),
+			"expected name to start with %q, got: %s", wantPrefix, file.Name)
+		assert.Equal(e.t, e.user.ID, file.OwnerID)
+	}
+	return fileUUID
+}
 
-	fakeMp4 := validRecordingMP4(48, 0xA2)
+// TestWaitAgentRecording covers desktop recording behavior during wait_agent:
+// computer_use happy paths (video-only and video+thumbnail), non-computer_use
+// chats (no recording attempted), and best-effort handling when start or stop
+// fails.
+func TestWaitAgentRecording(t *testing.T) {
+	t.Parallel()
+
+	fakeMP4 := validRecordingMP4(32, 0xA1)
+	fakeMP4Thumb := validRecordingMP4(48, 0xA2)
 	fakeThumb := validRecordingJPEG(32, 0xB1)
 
-	mockConn.EXPECT().
-		StartDesktopRecording(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, req workspacesdk.StartDesktopRecordingRequest) error {
-			require.NotEmpty(t, req.RecordingID)
-			return nil
-		}).
-		Times(1)
-
-	mockConn.EXPECT().
-		StopDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(buildMultipartResponse(
-			partSpec{"video/mp4", fakeMp4},
-			partSpec{"image/jpeg", fakeThumb},
-		), nil).Times(1)
-
-	resp, err := invokeWaitAgentTool(ctx, t, server, db, parent.ID, child.ID, 5)
-	require.NoError(t, err)
-	require.False(t, resp.IsError, "expected successful response, got: %s", resp.Content)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, subagentTypeComputerUse, result["type"])
-
-	// Verify recording_file_id is present and valid.
-	storedFileID, ok := result["recording_file_id"].(string)
-	require.True(t, ok, "recording_file_id must be present in response")
-	require.NotEmpty(t, storedFileID)
-	fileUUID, err := uuid.Parse(storedFileID)
-	require.NoError(t, err)
-	chatFile, err := db.GetChatFileByID(ctx, fileUUID)
-	require.NoError(t, err)
-	assert.Equal(t, "video/mp4", chatFile.Mimetype)
-	assert.Equal(t, fakeMp4, chatFile.Data)
-
-	// Verify thumbnail_file_id is present and valid.
-	thumbFileID, ok := result["thumbnail_file_id"].(string)
-	require.True(t, ok, "thumbnail_file_id must be present in response")
-	require.NotEmpty(t, thumbFileID)
-	thumbUUID, err := uuid.Parse(thumbFileID)
-	require.NoError(t, err)
-	thumbFile, err := db.GetChatFileByID(ctx, thumbUUID)
-	require.NoError(t, err)
-	assert.Equal(t, "image/jpeg", thumbFile.Mimetype)
-	assert.Equal(t, fakeThumb, thumbFile.Data)
-
-	parentFiles, err := db.GetChatFileMetadataByChatID(ctx, parent.ID)
-	require.NoError(t, err)
-	require.Len(t, parentFiles, 2)
-	assert.Equal(t, fileUUID, parentFiles[0].ID)
-	assert.Equal(t, thumbUUID, parentFiles[1].ID)
-
-	childFiles, err := db.GetChatFileMetadataByChatID(ctx, child.ID)
-	require.NoError(t, err)
-	assert.Empty(t, childFiles)
-}
-
-// TestWaitAgentNonComputerUseNoRecording verifies that when the
-// child chat is NOT a computer_use chat, no recording is attempted.
-// StartDesktopRecording must never be called.
-func TestWaitAgentNonComputerUseNoRecording(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	user, org, model := seedInternalChatDeps(t, db)
-
-	server := newInternalTestServer(t, db, ps)
-
-	// Create parent and regular (non-computer_use) child.
-	parent, child := createParentChildChats(ctx, t, server, user, org, model)
-
-	// Add an assistant message so the report is extracted.
-	insertAssistantMessage(t, db, child.ID, model.ID, "Done.")
-
-	// Wait for background processing triggered by CreateChat to
-	// settle before setting up the mock agent connection.
-	require.NoError(t, WaitUntilIdleForTest(ctx, server))
-
-	// Wire up the mock agent connection. The mock has zero
-	// expectations — gomock will fail if StartDesktopRecording
-	// or any other method is called.
-	server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		return mockConn, func() {}, nil
+	tests := []struct {
+		name           string
+		computerUse    bool
+		assistantText  string
+		waitIdle       bool
+		checkAgentID   bool
+		setupMock      func(m *agentconnmock.MockAgentConn)
+		wantType       string
+		wantVideo      []byte
+		wantThumb      []byte
+		wantNamePrefix string
+	}{
+		{
+			// Happy-path recording flow: for a computer_use child chat that
+			// completes successfully, the recording is stopped, the MP4 is
+			// stored in chat_files, and the file ID is returned.
+			name:          "ComputerUseVideoOnly",
+			computerUse:   true,
+			assistantText: "I opened Firefox.",
+			waitIdle:      true,
+			checkAgentID:  true,
+			setupMock: func(m *agentconnmock.MockAgentConn) {
+				m.EXPECT().
+					StartDesktopRecording(gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, req workspacesdk.StartDesktopRecordingRequest) error {
+						require.NotEmpty(t, req.RecordingID, "recording ID should be non-empty")
+						return nil
+					}).
+					Times(1)
+				m.EXPECT().
+					StopDesktopRecording(gomock.Any(), gomock.Any()).
+					Return(buildMultipartResponse(partSpec{"video/mp4", fakeMP4}), nil).
+					Times(1)
+			},
+			wantType:       subagentTypeComputerUse,
+			wantVideo:      fakeMP4,
+			wantNamePrefix: "recording-",
+		},
+		{
+			// Recording flow when the agent produces both video and thumbnail:
+			// both file IDs appear in the wait_agent tool response.
+			name:          "ComputerUseWithThumbnail",
+			computerUse:   true,
+			assistantText: "I opened Firefox and took a screenshot.",
+			waitIdle:      true,
+			checkAgentID:  true,
+			setupMock: func(m *agentconnmock.MockAgentConn) {
+				m.EXPECT().
+					StartDesktopRecording(gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, req workspacesdk.StartDesktopRecordingRequest) error {
+						require.NotEmpty(t, req.RecordingID)
+						return nil
+					}).
+					Times(1)
+				m.EXPECT().
+					StopDesktopRecording(gomock.Any(), gomock.Any()).
+					Return(buildMultipartResponse(
+						partSpec{"video/mp4", fakeMP4Thumb},
+						partSpec{"image/jpeg", fakeThumb},
+					), nil).
+					Times(1)
+			},
+			wantType:  subagentTypeComputerUse,
+			wantVideo: fakeMP4Thumb,
+			wantThumb: fakeThumb,
+		},
+		{
+			// When the child chat is NOT a computer_use chat, no recording is
+			// attempted: StartDesktopRecording must never be called.
+			name:          "NonComputerUseNoRecording",
+			computerUse:   false,
+			assistantText: "Done.",
+			waitIdle:      true,
+			setupMock:     func(*agentconnmock.MockAgentConn) {},
+			wantType:      subagentTypeGeneral,
+		},
+		{
+			// When StartDesktopRecording returns an error, wait_agent still
+			// succeeds and no recording_file_id is produced.
+			// StopDesktopRecording must NOT be called since recordingID is
+			// cleared on start failure.
+			name:          "StartFails",
+			computerUse:   true,
+			assistantText: "Opened the browser.",
+			setupMock: func(m *agentconnmock.MockAgentConn) {
+				m.EXPECT().
+					StartDesktopRecording(gomock.Any(), gomock.Any()).
+					Return(xerrors.New("ffmpeg not found")).
+					Times(1)
+			},
+			wantType: subagentTypeComputerUse,
+		},
+		{
+			// When StopDesktopRecording returns an error, wait_agent still
+			// succeeds but no recording_file_id is produced.
+			name:          "StopFails",
+			computerUse:   true,
+			assistantText: "Checked settings.",
+			setupMock: func(m *agentconnmock.MockAgentConn) {
+				m.EXPECT().
+					StartDesktopRecording(gomock.Any(), gomock.Any()).
+					Return(nil).
+					Times(1)
+				m.EXPECT().
+					StopDesktopRecording(gomock.Any(), gomock.Any()).
+					Return(workspacesdk.StopDesktopRecordingResponse{}, xerrors.New("disk full")).
+					Times(1)
+			},
+			wantType: subagentTypeComputerUse,
+		},
 	}
 
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	// Invoke wait_agent via the tool closure — the isComputerUseChat
-	// guard should be false, so no recording calls fire.
-	resp, err := invokeWaitAgentTool(ctx, t, server, db, parent.ID, child.ID, 5)
-	require.NoError(t, err)
-	require.False(t, resp.IsError, "expected successful response, got: %s", resp.Content)
+			env := newRecordingTestEnv(t)
 
-	// Parse the response JSON and verify no recording_file_id.
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, subagentTypeGeneral, result["type"])
-	_, hasRecording := result["recording_file_id"]
-	assert.False(t, hasRecording, "non-computer_use chat should not produce recording_file_id")
-}
+			var parent, child database.Chat
+			if tt.computerUse {
+				parent, child = createComputerUseParentChild(
+					t, env.server, env.user, env.org, env.model, env.workspace, env.agent,
+					"parent-"+tt.name, "child-"+tt.name,
+				)
+			} else {
+				parent, child = createParentChildChats(env.ctx, t, env.server, env.user, env.org, env.model)
+			}
 
-// TestWaitAgentRecordingStartFails verifies that when
-// StartDesktopRecording returns an error, the wait_agent flow still
-// succeeds and no recording_id is produced. StopDesktopRecording
-// must NOT be called since the recordingID is cleared on start
-// failure.
-func TestWaitAgentRecordingStartFails(t *testing.T) {
-	t.Parallel()
+			insertAssistantMessage(t, env.db, child.ID, env.model.ID, tt.assistantText)
+			if tt.waitIdle {
+				// Wait for background processing triggered by CreateChat to
+				// settle before setting up the mock agent connection.
+				require.NoError(t, WaitUntilIdleForTest(env.ctx, env.server))
+			}
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
+			env.wireMockAgentConn(tt.checkAgentID)
+			setChatStatus(env.ctx, t, env.db, child.ID, database.ChatStatusWaiting, "")
+			tt.setupMock(env.mockConn)
 
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
+			resp, err := invokeWaitAgentTool(env.ctx, t, env.server, env.db, parent.ID, child.ID, 5)
+			require.NoError(t, err)
+			require.False(t, resp.IsError, "expected successful response, got: %s", resp.Content)
 
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
+			var result map[string]any
+			require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
+			require.Equal(t, tt.wantType, result["type"])
 
-	// Create the server WITHOUT agentConnFn so the background
-	// processing of the parent chat doesn't use the mock.
-	server := newInternalTestServer(t, db, ps)
+			if tt.wantVideo == nil {
+				_, hasRecording := result["recording_file_id"]
+				assert.False(t, hasRecording, "expected no recording_file_id")
+				return
+			}
 
-	// Create parent + computer_use child.
-	parent, child := createComputerUseParentChild(
-		t, server, user, org, model, workspace, agent,
-		"parent-start-fail", "computer-use-start-fail",
-	)
+			storedFileID, ok := result["recording_file_id"].(string)
+			require.True(t, ok, "recording_file_id must be present in response")
+			fileUUID := env.requireStoredFile(storedFileID, "video/mp4", tt.wantVideo, tt.wantNamePrefix)
 
-	// Now wire up the mock agent connection.
-	server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		return mockConn, func() {}, nil
+			wantParentIDs := []uuid.UUID{fileUUID}
+			if tt.wantThumb != nil {
+				thumbFileID, ok := result["thumbnail_file_id"].(string)
+				require.True(t, ok, "thumbnail_file_id must be present in response")
+				thumbUUID := env.requireStoredFile(thumbFileID, "image/jpeg", tt.wantThumb, "")
+				wantParentIDs = append(wantParentIDs, thumbUUID)
+			}
+
+			parentFiles, err := env.db.GetChatFileMetadataByChatID(env.ctx, parent.ID)
+			require.NoError(t, err)
+			require.Len(t, parentFiles, len(wantParentIDs))
+			for i, wantID := range wantParentIDs {
+				assert.Equal(t, wantID, parentFiles[i].ID)
+			}
+
+			childFiles, err := env.db.GetChatFileMetadataByChatID(env.ctx, child.ID)
+			require.NoError(t, err)
+			assert.Empty(t, childFiles)
+		})
 	}
-
-	insertAssistantMessage(t, db, child.ID, model.ID, "Opened the browser.")
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-
-	// StartDesktopRecording fails. StopDesktopRecording must NOT
-	// be called — gomock enforces this: any unexpected call fails
-	// the test.
-	mockConn.EXPECT().
-		StartDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(xerrors.New("ffmpeg not found")).
-		Times(1)
-
-	// Invoke wait_agent via the tool closure.
-	resp, err := invokeWaitAgentTool(ctx, t, server, db, parent.ID, child.ID, 5)
-	require.NoError(t, err)
-	require.False(t, resp.IsError, "recording failure is best-effort, tool should succeed")
-
-	// Parse response JSON and assert no recording_file_id.
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, subagentTypeComputerUse, result["type"])
-	_, hasRecording := result["recording_file_id"]
-	assert.False(t, hasRecording, "no recording_file_id when start fails")
-}
-
-// TestWaitAgentRecordingStopFails verifies that when
-// StopDesktopRecording returns an error, the wait_agent flow still
-// succeeds but no recording_id is produced.
-func TestWaitAgentRecordingStopFails(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
-
-	// Create the server WITHOUT agentConnFn so the background
-	// processing of the parent chat doesn't use the mock.
-	server := newInternalTestServer(t, db, ps)
-
-	// Create parent + computer_use child.
-	parent, child := createComputerUseParentChild(
-		t, server, user, org, model, workspace, agent,
-		"parent-stop-fail", "computer-use-stop-fail",
-	)
-
-	// Now wire up the mock agent connection.
-	server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		return mockConn, func() {}, nil
-	}
-
-	insertAssistantMessage(t, db, child.ID, model.ID, "Checked settings.")
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-
-	// Start succeeds, stop fails.
-	mockConn.EXPECT().
-		StartDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(nil).
-		Times(1)
-
-	mockConn.EXPECT().
-		StopDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(workspacesdk.StopDesktopRecordingResponse{}, xerrors.New("disk full")).
-		Times(1)
-
-	// Invoke wait_agent via the tool closure.
-	resp, err := invokeWaitAgentTool(ctx, t, server, db, parent.ID, child.ID, 5)
-	require.NoError(t, err)
-	require.False(t, resp.IsError, "recording failure is best-effort, tool should succeed")
-
-	// Parse response JSON and assert no recording_file_id.
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	_, hasRecording := result["recording_file_id"]
-	assert.False(t, hasRecording, "no recording_file_id when stop fails")
 }
 
 // TestWaitAgentTimeoutLeavesRecordingRunning verifies that when the
@@ -515,41 +407,27 @@ func TestWaitAgentRecordingStopFails(t *testing.T) {
 func TestWaitAgentTimeoutLeavesRecordingRunning(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
 	mClock := quartz.NewMock(t)
-	ctx := chatdTestContext(t)
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	// Use the mock clock server; don't set agentConnFn yet.
-	server := newInternalTestServer(t, db, ps, withInternalTestServerClock(mClock))
-
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
+	env := newRecordingTestEnv(t, withInternalTestServerClock(mClock))
 
 	// Create parent + computer_use child.
-	_, child := createComputerUseParentChild(
-		t, server, user, org, model, workspace, agent,
+	parent, child := createComputerUseParentChild(
+		t, env.server, env.user, env.org, env.model, env.workspace, env.agent,
 		"parent-timeout", "computer-use-timeout",
 	)
 
 	// Set child to running so it never completes.
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusRunning, "")
+	setChatStatus(env.ctx, t, env.db, child.ID, database.ChatStatusRunning, "")
 
 	// Now wire up the mock agent connection.
-	server.agentConnFn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		return mockConn, func() {}, nil
-	}
+	env.wireMockAgentConn(false)
 
-	// Start recording succeeds.
-	mockConn.EXPECT().
+	// Start recording succeeds. StopDesktopRecording must NOT be called on
+	// timeout — gomock enforces this: any unexpected call fails the test.
+	env.mockConn.EXPECT().
 		StartDesktopRecording(gomock.Any(), gomock.Any()).
 		Return(nil).
 		Times(1)
-
-	// StopDesktopRecording must NOT be called on timeout.
-	// gomock enforces this: any unexpected call fails the test.
 
 	// Trap the timeout timer to know when the function has entered
 	// its poll loop.
@@ -560,39 +438,19 @@ func TestWaitAgentTimeoutLeavesRecordingRunning(t *testing.T) {
 		err  error
 	}
 	resultCh := make(chan toolResult, 1)
-
-	// Re-fetch the parent so LastModelConfigID is populated.
-	parentChat, err := db.GetChatByID(ctx, child.ParentChatID.UUID)
-	require.NoError(t, err)
-
-	tools, err := server.subagentTools(ctx, func() database.Chat { return parentChat }, parentChat.LastModelConfigID)
-	require.NoError(t, err)
-	tool := findToolByName(tools, "wait_agent")
-	require.NotNil(t, tool, "wait_agent tool must be present")
-
-	argsJSON, err := json.Marshal(map[string]any{
-		"chat_id":         child.ID.String(),
-		"timeout_seconds": 1,
-	})
-	require.NoError(t, err)
-
 	go func() {
-		resp, runErr := tool.Run(ctx, fantasy.ToolCall{
-			ID:    "test-timeout-call",
-			Name:  "wait_agent",
-			Input: string(argsJSON),
-		})
+		resp, runErr := invokeWaitAgentTool(env.ctx, t, env.server, env.db, parent.ID, child.ID, 1)
 		resultCh <- toolResult{resp: resp, err: runErr}
 	}()
 
 	// Wait for the timer to be created, then release it.
-	timerTrap.MustWait(ctx).MustRelease(ctx)
+	timerTrap.MustWait(env.ctx).MustRelease(env.ctx)
 	timerTrap.Close()
 
 	// Advance past the 1s timeout.
-	mClock.Advance(time.Second).MustWait(ctx)
+	mClock.Advance(time.Second).MustWait(env.ctx)
 
-	result := testutil.RequireReceive(ctx, t, resultCh)
+	result := testutil.RequireReceive(env.ctx, t, resultCh)
 	require.NoError(t, result.err)
 	// On timeout the agent is still working, so wait_agent now
 	// returns a non-error payload rather than a tool error. The
@@ -622,27 +480,19 @@ func TestStopAndStoreRecording_EvictsOldestAtCap(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			ctrl := gomock.NewController(t)
-			mockConn := agentconnmock.NewMockAgentConn(ctrl)
-			user, org, model := seedInternalChatDeps(t, db)
-			workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
-			server := newInternalTestServer(t, db, ps,
-				withInternalTestServerLimits(tt.limits))
-
-			ctx := chatdTestContext(t)
-			parent, _ := createParentChildChats(ctx, t, server, user, org, model)
+			env := newRecordingTestEnv(t, withInternalTestServerLimits(tt.limits))
+			parent, _ := createParentChildChats(env.ctx, t, env.server, env.user, env.org, env.model)
 			existing := make([]uuid.UUID, 0, tt.maxAttachments)
 			for i := range tt.maxAttachments {
-				file, err := db.InsertChatFile(ctx, database.InsertChatFileParams{
-					OwnerID:        user.ID,
-					OrganizationID: workspace.OrganizationID,
+				file, err := env.db.InsertChatFile(env.ctx, database.InsertChatFileParams{
+					OwnerID:        env.user.ID,
+					OrganizationID: env.workspace.OrganizationID,
 					Name:           fmt.Sprintf("existing-%02d.txt", i),
 					Mimetype:       "text/plain",
 					Data:           []byte("existing"),
 				})
 				require.NoError(t, err)
-				rejected, err := db.LinkChatFiles(ctx, database.LinkChatFilesParams{
+				rejected, err := env.db.LinkChatFiles(env.ctx, database.LinkChatFilesParams{
 					ChatID:       parent.ID,
 					MaxFileLinks: tt.maxAttachments,
 					FileIds:      []uuid.UUID{file.ID},
@@ -652,7 +502,7 @@ func TestStopAndStoreRecording_EvictsOldestAtCap(t *testing.T) {
 				existing = append(existing, file.ID)
 			}
 
-			mockConn.EXPECT().
+			env.mockConn.EXPECT().
 				StopDesktopRecording(gomock.Any(), gomock.Any()).
 				Return(buildMultipartResponse(
 					partSpec{"video/mp4", validRecordingMP4(1000, 0xDE)},
@@ -660,13 +510,13 @@ func TestStopAndStoreRecording_EvictsOldestAtCap(t *testing.T) {
 				), nil).
 				Times(1)
 
-			result := server.stopAndStoreRecording(
-				ctx, mockConn, uuid.New().String(), parent.ID, user.ID,
-				uuid.NullUUID{UUID: workspace.ID, Valid: true},
+			result := env.server.stopAndStoreRecording(
+				env.ctx, env.mockConn, uuid.New().String(), parent.ID, env.user.ID,
+				uuid.NullUUID{UUID: env.workspace.ID, Valid: true},
 			)
 
 			require.NotEmpty(t, result.recordingFileID)
-			_, err := db.GetChatFileByID(ctx, uuid.MustParse(result.recordingFileID))
+			_, err := env.db.GetChatFileByID(env.ctx, uuid.MustParse(result.recordingFileID))
 			require.NoError(t, err, "the returned recording must still exist")
 			evicted := 2
 			if tt.maxAttachments == 1 {
@@ -676,7 +526,7 @@ func TestStopAndStoreRecording_EvictsOldestAtCap(t *testing.T) {
 				assert.NotEmpty(t, result.thumbnailFileID)
 			}
 			for i, id := range existing {
-				_, err := db.GetChatFileByID(ctx, id)
+				_, err := env.db.GetChatFileByID(env.ctx, id)
 				if i < evicted {
 					require.ErrorIs(t, err, sql.ErrNoRows, "file %d should be evicted", i)
 				} else {
@@ -705,9 +555,7 @@ func TestStopAndStoreRecording_LimitsConcurrentUploads(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps,
-				withInternalTestServerLimits(tt.limits))
+			env := newInternalTestEnv(t, withInternalTestServerLimits(tt.limits))
 			calls := tt.maxInFlight + 1
 			entered := make(chan struct{}, calls)
 			release := make(chan struct{})
@@ -729,7 +577,7 @@ func TestStopAndStoreRecording_LimitsConcurrentUploads(t *testing.T) {
 			done := make(chan struct{}, calls)
 			for range calls {
 				go func(ctx context.Context) {
-					server.stopAndStoreRecording(ctx, mockConn, uuid.NewString(), uuid.New(), uuid.New(), uuid.NullUUID{})
+					env.server.stopAndStoreRecording(ctx, mockConn, uuid.NewString(), uuid.New(), uuid.New(), uuid.NullUUID{})
 					done <- struct{}{}
 				}(ctx)
 			}
@@ -756,9 +604,7 @@ func TestStopAndStoreRecording_LimitsConcurrentUploads(t *testing.T) {
 func TestStopAndStoreRecording_CanceledWhileWaitingForUpload(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps,
-		withInternalTestServerLimits(Limits{MaxConcurrentRecordingUploads: 1}))
+	env := newInternalTestEnv(t, withInternalTestServerLimits(Limits{MaxConcurrentRecordingUploads: 1}))
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	ctrl := gomock.NewController(t)
@@ -776,183 +622,102 @@ func TestStopAndStoreRecording_CanceledWhileWaitingForUpload(t *testing.T) {
 	holderDone := make(chan struct{})
 	go func(ctx context.Context) {
 		defer close(holderDone)
-		server.stopAndStoreRecording(ctx, mockConn, uuid.NewString(), uuid.New(), uuid.New(), uuid.NullUUID{})
+		env.server.stopAndStoreRecording(ctx, mockConn, uuid.NewString(), uuid.New(), uuid.New(), uuid.NullUUID{})
 	}(ctx)
 	testutil.TryReceive(ctx, t, entered)
 
 	waitCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	result := server.stopAndStoreRecording(waitCtx, mockConn, uuid.NewString(), uuid.New(), uuid.New(), uuid.NullUUID{})
+	result := env.server.stopAndStoreRecording(waitCtx, mockConn, uuid.NewString(), uuid.New(), uuid.New(), uuid.NullUUID{})
 	require.Equal(t, recordingResult{}, result)
 
 	close(release)
 	testutil.TryReceive(ctx, t, holderDone)
 }
 
-// TestStopAndStoreRecording_WithThumbnail verifies that a multipart
-// response containing both a video/mp4 part and an image/jpeg part
-// results in both files being stored with correct mimetypes.
-func TestStopAndStoreRecording_WithThumbnail(t *testing.T) {
+// TestStopAndStoreRecording verifies storing multipart responses from
+// StopDesktopRecording across video+thumbnail, video-only, mismatched bytes,
+// and download failure cases.
+func TestStopAndStoreRecording(t *testing.T) {
 	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
-
-	server := newInternalTestServer(t, db, ps)
-	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
 
 	videoData := validRecordingMP4(1000, 0xDE)
+	videoOnlyData := validRecordingMP4(1000, 0xCC)
 	thumbData := validRecordingJPEG(492, 0xD8)
 
-	mockConn.EXPECT().
-		StopDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(buildMultipartResponse(
-			partSpec{"video/mp4", videoData},
-			partSpec{"image/jpeg", thumbData},
-		), nil).
-		Times(1)
+	tests := []struct {
+		name      string
+		resp      workspacesdk.StopDesktopRecordingResponse
+		respErr   error
+		wantVideo []byte
+		wantThumb []byte
+	}{
+		{
+			// A multipart response containing both a video/mp4 part and an
+			// image/jpeg part stores both files with correct mimetypes.
+			name: "WithThumbnail",
+			resp: buildMultipartResponse(
+				partSpec{"video/mp4", videoData},
+				partSpec{"image/jpeg", thumbData},
+			),
+			wantVideo: videoData,
+			wantThumb: thumbData,
+		},
+		{
+			// A multipart response with only a video/mp4 part stores the
+			// recording and leaves thumbnailFileID empty.
+			name:      "VideoOnly",
+			resp:      buildMultipartResponse(partSpec{"video/mp4", videoOnlyData}),
+			wantVideo: videoOnlyData,
+		},
+		{
+			// A part labeled video/mp4 is skipped when its bytes do not sniff
+			// as MP4.
+			name: "MismatchedVideoBytesSkipped",
+			resp: buildMultipartResponse(partSpec{"video/mp4", validRecordingJPEG(32, 0x44)}),
+		},
+		{
+			// When StopDesktopRecording returns an error, stopAndStoreRecording
+			// returns an empty recordingResult without panicking.
+			name:    "DownloadFailure",
+			respErr: xerrors.New("network error"),
+		},
+	}
 
-	recordingID := uuid.New().String()
-	result := server.stopAndStoreRecording(
-		ctx, mockConn, recordingID, parent.ID, user.ID,
-		uuid.NullUUID{UUID: workspace.ID, Valid: true},
-	)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	// Both file IDs should be valid UUIDs.
-	recUUID, err := uuid.Parse(result.recordingFileID)
-	require.NoError(t, err, "RecordingFileID should be a valid UUID")
+			env := newRecordingTestEnv(t)
+			parent, _ := createParentChildChats(env.ctx, t, env.server, env.user, env.org, env.model)
 
-	thumbUUID, err := uuid.Parse(result.thumbnailFileID)
-	require.NoError(t, err, "ThumbnailFileID should be a valid UUID")
-	// Verify the recording file in the database.
-	recFile, err := db.GetChatFileByID(ctx, recUUID)
-	require.NoError(t, err)
-	assert.Equal(t, "video/mp4", recFile.Mimetype)
-	assert.Equal(t, videoData, recFile.Data)
+			env.mockConn.EXPECT().
+				StopDesktopRecording(gomock.Any(), gomock.Any()).
+				Return(tt.resp, tt.respErr).
+				Times(1)
 
-	// Verify the thumbnail file in the database.
-	thumbFile, err := db.GetChatFileByID(ctx, thumbUUID)
-	require.NoError(t, err)
-	assert.Equal(t, "image/jpeg", thumbFile.Mimetype)
-	assert.Equal(t, thumbData, thumbFile.Data)
-}
+			result := env.server.stopAndStoreRecording(
+				env.ctx, env.mockConn, uuid.New().String(), parent.ID, env.user.ID,
+				uuid.NullUUID{UUID: env.workspace.ID, Valid: true},
+			)
 
-// TestStopAndStoreRecording_VideoOnly verifies that a multipart
-// response with only a video/mp4 part stores the recording but
-// leaves thumbnailFileID empty.
-func TestStopAndStoreRecording_VideoOnly(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
-
-	server := newInternalTestServer(t, db, ps)
-	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
-
-	videoData := validRecordingMP4(1000, 0xCC)
-
-	mockConn.EXPECT().
-		StopDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(buildMultipartResponse(partSpec{"video/mp4", videoData}), nil).Times(1)
-
-	recordingID := uuid.New().String()
-	result := server.stopAndStoreRecording(
-		ctx, mockConn, recordingID, parent.ID, user.ID,
-		uuid.NullUUID{UUID: workspace.ID, Valid: true},
-	)
-
-	// Recording should be stored.
-	recUUID, err := uuid.Parse(result.recordingFileID)
-	require.NoError(t, err, "RecordingFileID should be a valid UUID")
-
-	recFile, err := db.GetChatFileByID(ctx, recUUID)
-	require.NoError(t, err)
-	assert.Equal(t, "video/mp4", recFile.Mimetype)
-	assert.Equal(t, videoData, recFile.Data)
-
-	// No thumbnail.
-	assert.Empty(t, result.thumbnailFileID, "ThumbnailFileID should be empty when no thumbnail part is present")
-}
-
-// TestStopAndStoreRecording_MismatchedVideoBytesSkipped verifies that a
-// part labeled video/mp4 is skipped when its bytes do not sniff as MP4.
-func TestStopAndStoreRecording_MismatchedVideoBytesSkipped(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
-
-	server := newInternalTestServer(t, db, ps)
-	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
-
-	mockConn.EXPECT().
-		StopDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(buildMultipartResponse(partSpec{"video/mp4", validRecordingJPEG(32, 0x44)}), nil).
-		Times(1)
-
-	recordingID := uuid.New().String()
-	result := server.stopAndStoreRecording(
-		ctx, mockConn, recordingID, parent.ID, user.ID,
-		uuid.NullUUID{UUID: workspace.ID, Valid: true},
-	)
-
-	assert.Empty(t, result.recordingFileID)
-	assert.Empty(t, result.thumbnailFileID)
-
-	parentFiles, err := db.GetChatFileMetadataByChatID(ctx, parent.ID)
-	require.NoError(t, err)
-	assert.Empty(t, parentFiles)
-}
-
-// TestStopAndStoreRecording_DownloadFailure verifies that when
-// StopDesktopRecording returns an error, stopAndStoreRecording
-// returns an empty recordingResult without panicking.
-func TestStopAndStoreRecording_DownloadFailure(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
-
-	server := newInternalTestServer(t, db, ps)
-	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
-
-	mockConn.EXPECT().
-		StopDesktopRecording(gomock.Any(), gomock.Any()).
-		Return(workspacesdk.StopDesktopRecordingResponse{}, xerrors.New("network error")).
-		Times(1)
-
-	recordingID := uuid.New().String()
-	result := server.stopAndStoreRecording(
-		ctx, mockConn, recordingID, parent.ID, user.ID,
-		uuid.NullUUID{UUID: workspace.ID, Valid: true},
-	)
-
-	assert.Empty(t, result.recordingFileID, "RecordingFileID should be empty on download failure")
-	assert.Empty(t, result.thumbnailFileID, "ThumbnailFileID should be empty on download failure")
+			if tt.wantVideo != nil {
+				env.requireStoredFile(result.recordingFileID, "video/mp4", tt.wantVideo, "")
+			} else {
+				assert.Empty(t, result.recordingFileID)
+			}
+			if tt.wantThumb != nil {
+				env.requireStoredFile(result.thumbnailFileID, "image/jpeg", tt.wantThumb, "")
+			} else {
+				assert.Empty(t, result.thumbnailFileID)
+			}
+			if tt.wantVideo == nil && tt.wantThumb == nil && tt.respErr == nil {
+				parentFiles, err := env.db.GetChatFileMetadataByChatID(env.ctx, parent.ID)
+				require.NoError(t, err)
+				assert.Empty(t, parentFiles)
+			}
+		})
+	}
 }
 
 type streamedPart struct {

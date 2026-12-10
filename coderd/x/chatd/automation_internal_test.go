@@ -23,8 +23,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatautomation"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -40,6 +38,7 @@ func TestAutomationSchedule(t *testing.T) {
 	}
 	// The servers are not started, so a chat that a run starts stays busy.
 	newServer := func(t *testing.T, f fixture, hooks *dispatch.Dispatcher) *Server {
+		t.Helper()
 		server, err := New(f.worker.pubsub, Config{
 			Logger:             slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 			Database:           f.worker.db,
@@ -54,6 +53,7 @@ func TestAutomationSchedule(t *testing.T) {
 		return server
 	}
 	setup := func(t *testing.T, hooks *dispatch.Dispatcher) fixture {
+		t.Helper()
 		db, ps := dbtestutil.NewDB(t)
 		user, org, model := seedInternalChatDeps(t, db)
 		f := fixture{worker: &workerTestFixture{db: db, pubsub: newRecordingPubsub(ps), user: user, org: org}, model: model, auditor: audit.NewMock()}
@@ -63,6 +63,7 @@ func TestAutomationSchedule(t *testing.T) {
 	// schedule seeds an enabled */5 schedule that came due a second before
 	// now.
 	schedule := func(t *testing.T, f fixture, seed database.ChatAutomation, now time.Time) database.ChatAutomation {
+		t.Helper()
 		seed.OrganizationID = f.worker.org.ID
 		seed.OwnerID = f.worker.user.ID
 		seed.Enabled = true
@@ -71,12 +72,18 @@ func TestAutomationSchedule(t *testing.T) {
 		return dbgen.ChatAutomation(t, f.worker.db, seed)
 	}
 	idleChat := func(t *testing.T, f fixture) database.Chat {
-		return dbgen.Chat(t, f.worker.db, database.Chat{OrganizationID: f.worker.org.ID, OwnerID: f.worker.user.ID, LastModelConfigID: f.model.ID})
+		t.Helper()
+		return dbgen.Chat(t, f.worker.db, database.Chat{
+			OrganizationID:    f.worker.org.ID,
+			OwnerID:           f.worker.user.ID,
+			LastModelConfigID: f.model.ID,
+		})
 	}
 	existingChat := func(chat database.Chat) database.ChatAutomation {
 		return database.ChatAutomation{TargetChatID: uuid.NullUUID{UUID: chat.ID, Valid: true}}
 	}
 	sentBy := func(ctx context.Context, t *testing.T, f fixture, chatID, automationID uuid.UUID) int {
+		t.Helper()
 		messages, err := f.worker.db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chatID})
 		require.NoError(t, err)
 		sent := 0
@@ -88,6 +95,7 @@ func TestAutomationSchedule(t *testing.T) {
 		return sent
 	}
 	read := func(ctx context.Context, t *testing.T, f fixture, id uuid.UUID) database.ChatAutomation {
+		t.Helper()
 		automation, err := f.worker.db.GetChatAutomationByID(ctx, id)
 		require.NoError(t, err)
 		return automation
@@ -255,6 +263,7 @@ func TestAutomationSchedule(t *testing.T) {
 		f := setup(t, nil)
 		chatA, chatB := idleChat(t, f), idleChat(t, f)
 		call := func(t *testing.T, chat database.Chat, input string) fantasy.ToolResponse {
+			t.Helper()
 			resp, err := f.server.manageAutomationsTool(chat).Run(ctx, fantasy.ToolCall{ID: "call", Name: chatautomation.ToolName, Input: input})
 			require.NoError(t, err)
 			return resp
@@ -313,27 +322,17 @@ func TestBuildTurnEnvironmentManageAutomations(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			db, ps := dbtestutil.NewDB(t)
-			ctx := chatdTestContext(t)
-			user := dbgen.User(t, db, database.User{})
-			org := dbgen.Organization(t, db, database.Organization{})
-			dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-			provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai}, "test-key")
-			modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{Model: "gpt-4o-mini", AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true}, OrganizationID: org.ID}, func(p *database.InsertChatModelConfigParams) { p.Enabled = true })
-			created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
-				OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: modelConfig.ID, Title: "heartbeat", ClientType: database.ChatClientTypeApi,
-				InitialMessages: []chatstate.Message{{Role: database.ChatMessageRoleUser, Content: mustMarshalText(t, "hi"), Visibility: database.ChatMessageVisibilityBoth, ModelConfigID: uuid.NullUUID{UUID: modelConfig.ID, Valid: true}, CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}, ContentVersion: chatprompt.CurrentContentVersion}},
-			})
+			env := newInternalTestEnv(t, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
+			env.server.automationsEnabled = func(_ context.Context, ownerID uuid.UUID) bool { return tc.experiment && ownerID == env.user.ID }
+			chat := env.createChat("heartbeat")
+			messages, err := env.db.GetChatMessagesByChatID(env.ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
 			require.NoError(t, err)
-			server := newInternalTestServer(t, db, ps, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
-			server.automationsEnabled = func(_ context.Context, ownerID uuid.UUID) bool { return tc.experiment && ownerID == user.ID }
-			chat := created.Chat
 			chat.Archived = tc.archived
 			if tc.fromAuto {
 				chat.AutomationID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
 			}
 
-			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: chat, Messages: created.InitialMessages})
+			prepared, err := env.server.buildTurnEnvironment(env.ctx, generationPrepareInput{Chat: chat, Messages: messages})
 			require.NoError(t, err)
 			t.Cleanup(prepared.Close)
 			offered := false
