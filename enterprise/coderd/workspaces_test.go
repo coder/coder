@@ -2026,8 +2026,10 @@ func TestCreateWorkspaceDefaultScheduleOutsideAllowedDays(t *testing.T) {
 	})
 	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	templateTTL := 3 * time.Hour.Milliseconds()
 	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 		ctr.AutostartRequirement = &codersdk.TemplateAutostartRequirement{DaysOfWeek: []string{"saturday", "sunday"}}
+		ctr.DefaultTTLMillis = ptr.Ref(templateTTL)
 	})
 	ctx := testutil.Context(t, testutil.WaitShort)
 	member, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
@@ -2038,11 +2040,13 @@ func TestCreateWorkspaceDefaultScheduleOutsideAllowedDays(t *testing.T) {
 	require.NoError(t, err)
 
 	// The default keeps its schedule but never starts, like an explicit one.
+	// It has no TTL, so the template's default TTL applies.
 	workspace := coderdtest.CreateWorkspace(t, member, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
 		cwr.AutostartSchedule, cwr.TTLMillis = nil, nil
 	})
 	require.Equal(t, weekdays, *workspace.AutostartSchedule)
 	require.Nil(t, workspace.NextStartAt)
+	require.Equal(t, templateTTL, *workspace.TTLMillis)
 }
 
 func TestPrebuildsAutobuild(t *testing.T) {
