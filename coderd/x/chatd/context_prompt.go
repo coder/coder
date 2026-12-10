@@ -174,7 +174,7 @@ func decodeSkillIdentity(body json.RawMessage) (name, description string, decode
 // workspace skills from the chat's pinned context resources
 // (chat_context_resources), populated at hydrate and refresh time. A chat
 // with no pinned rows yields no context. A read error is returned rather than
-// swallowed, matching the other prompt-input reads in buildTurnEnvironment.
+// swallowed.
 //
 // agent only decorates the instruction header with its OS and directory; an
 // unresolved (zero-value) agent does not blank the context, so the pin keeps
@@ -188,8 +188,18 @@ func (server *Server) pinnedWorkspaceContext(
 	if err != nil {
 		return "", nil, xerrors.Errorf("list chat context resources: %w", err)
 	}
+	instruction, skills = server.pinnedWorkspaceContextFromResources(ctx, chat, agent, resources)
+	return instruction, skills, nil
+}
+
+func (server *Server) pinnedWorkspaceContextFromResources(
+	ctx context.Context,
+	chat database.Chat,
+	agent database.WorkspaceAgent,
+	resources []database.ChatContextResource,
+) (instruction string, skills []chattool.SkillMeta) {
 	if len(resources) == 0 {
-		return "", nil, nil
+		return "", nil
 	}
 
 	directory := agent.ExpandedDirectory
@@ -213,7 +223,7 @@ func (server *Server) pinnedWorkspaceContext(
 		slog.F("skill_count", len(skills)),
 		slog.F("has_instruction", instruction != ""),
 	)
-	return instruction, skills, nil
+	return instruction, skills
 }
 
 // resolveTurnWorkspaceContext selects the instruction block and workspace

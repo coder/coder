@@ -839,11 +839,11 @@ func TestWorkspaceMCPToolInfosFromResources(t *testing.T) {
 	})
 }
 
-func TestPinnedWorkspaceMCPTools(t *testing.T) {
+func TestPinnedWorkspaceMCPToolsFromResources(t *testing.T) {
 	t.Parallel()
 
-	// getConn is never dialed by these tests: pinnedWorkspaceMCPTools builds
-	// tool definitions from the snapshot and only wires the connection for
+	// getConn is never dialed by these tests: pinnedWorkspaceMCPToolsFromResources
+	// builds tool definitions from the snapshot and only wires the connection for
 	// later execution.
 	getConn := func(context.Context) (workspacesdk.AgentConn, error) {
 		return nil, xerrors.New("not dialed in this test")
@@ -852,53 +852,23 @@ func TestPinnedWorkspaceMCPTools(t *testing.T) {
 	t.Run("NoRowsYieldsNoTools", func(t *testing.T) {
 		t.Parallel()
 
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{}, nil)
-		server := newPinServer(t, db)
-
-		tools, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
-		require.NoError(t, err)
+		tools := pinnedWorkspaceMCPToolsFromResources(nil, getConn)
 		require.Empty(t, tools)
-	})
-
-	t.Run("ListError", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return(nil, xerrors.New("boom"))
-		server := newPinServer(t, db)
-
-		_, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
-		require.Error(t, err)
 	})
 
 	t.Run("BuildsToolsFromMCPServers", func(t *testing.T) {
 		t.Parallel()
 
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{
-				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-				mcpServerResource(t, "github", &agentproto.MCPServerBody{
-					ServerName: "github",
-					Tools: []*agentproto.MCPTool{
-						{Name: "create_issue", Description: "Create an issue"},
-						{Name: "search", Description: "Search code"},
-					},
-				}, database.WorkspaceAgentContextResourceStatusOk),
-			}, nil)
-		server := newPinServer(t, db)
-
-		tools, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
-		require.NoError(t, err)
+		tools := pinnedWorkspaceMCPToolsFromResources([]database.ChatContextResource{
+			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
+			mcpServerResource(t, "github", &agentproto.MCPServerBody{
+				ServerName: "github",
+				Tools: []*agentproto.MCPTool{
+					{Name: "create_issue", Description: "Create an issue"},
+					{Name: "search", Description: "Search code"},
+				},
+			}, database.WorkspaceAgentContextResourceStatusOk),
+		}, getConn)
 		require.Len(t, tools, 2)
 		require.Equal(t, "github__create_issue", tools[0].Info().Name)
 		require.Equal(t, "github__search", tools[1].Info().Name)
@@ -907,20 +877,12 @@ func TestPinnedWorkspaceMCPTools(t *testing.T) {
 	t.Run("PinWithoutMCPServersIsAuthoritative", func(t *testing.T) {
 		t.Parallel()
 
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
 		// The chat is pinned (an instruction file is present) but the agent
 		// reported no MCP servers: the pin is authoritative, yielding zero
 		// tools without a live pull that could resurrect stale tools.
-		db.EXPECT().ListChatContextResourcesByChatID(gomock.Any(), chatID).
-			Return([]database.ChatContextResource{
-				instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
-			}, nil)
-		server := newPinServer(t, db)
-
-		tools, err := server.pinnedWorkspaceMCPTools(context.Background(), database.Chat{ID: chatID}, getConn)
-		require.NoError(t, err)
+		tools := pinnedWorkspaceMCPToolsFromResources([]database.ChatContextResource{
+			instructionResource(t, "/home/coder/AGENTS.md", "be helpful", database.WorkspaceAgentContextResourceStatusOk),
+		}, getConn)
 		require.Empty(t, tools)
 	})
 }
