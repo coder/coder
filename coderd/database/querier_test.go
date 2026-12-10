@@ -10591,6 +10591,61 @@ func TestUserSecretsSoftDeleteTrigger(t *testing.T) {
 	require.Contains(t, err.Error(), "Cannot create user_secret for deleted user")
 }
 
+// Soft-deleting a user removes their chat automations, which would otherwise
+// keep running as them, and refuses new ones.
+func TestChatAutomationsSoftDeleteTrigger(t *testing.T) {
+	t.Parallel()
+
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+
+	org := dbgen.Organization(t, db, database.Organization{})
+	deleted := dbgen.User(t, db, database.User{})
+	kept := dbgen.User(t, db, database.User{})
+	deletedAutomation := dbgen.ChatAutomation(t, db, database.ChatAutomation{OrganizationID: org.ID, OwnerID: deleted.ID})
+	keptAutomation := dbgen.ChatAutomation(t, db, database.ChatAutomation{OrganizationID: org.ID, OwnerID: kept.ID})
+
+	require.NoError(t, db.UpdateUserDeletedByID(ctx, deleted.ID))
+
+	_, err := db.GetChatAutomationByID(ctx, deletedAutomation.ID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	_, err = db.GetChatAutomationByID(ctx, keptAutomation.ID)
+	require.NoError(t, err)
+
+	params := database.InsertChatAutomationParams{
+		OrganizationID:   org.ID,
+		OwnerID:          deleted.ID,
+		Name:             "after-delete",
+		Kind:             database.ChatAutomationKindSchedule,
+		Prompt:           "Do the task.",
+		TargetMode:       database.ChatAutomationTargetModeExistingChat,
+		ScheduleCron:     sql.NullString{String: "0 9 * * *", Valid: true},
+		ScheduleTimeZone: sql.NullString{String: "UTC", Valid: true},
+	}
+	_, err = db.InsertChatAutomation(ctx, params)
+	require.True(t, database.IsCheckViolation(err, database.CheckConstraint("chat_automation_owner_deleted")), "got %v", err)
+
+	// An open insert holds the owner row, so a soft delete cannot run its
+	// cleanup before the new row is visible to it.
+	conn, err := sqlDB.Conn(ctx)
+	require.NoError(t, err)
+	defer conn.Close()
+	_, err = conn.ExecContext(ctx, "SET lock_timeout = '100ms'")
+	require.NoError(t, err)
+	params.OwnerID = kept.ID
+	var softDeleteErr error
+	require.NoError(t, db.InTx(func(tx database.Store) error {
+		if _, err := tx.InsertChatAutomation(ctx, params); err != nil {
+			return err
+		}
+		_, softDeleteErr = conn.ExecContext(ctx, "UPDATE users SET deleted = true WHERE id = $1", kept.ID)
+		return nil
+	}, nil))
+	var pqErr *pq.Error
+	require.ErrorAs(t, softDeleteErr, &pqErr)
+	require.Equal(t, pq.ErrorCode("55P03"), pqErr.Code) // lock_not_available
+}
+
 // TestOrgMembersSoftDeleteTrigger verifies that a user's organization
 // memberships (and transitively their group memberships) are deleted
 // when the user is soft-deleted.

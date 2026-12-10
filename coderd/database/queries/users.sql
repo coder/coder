@@ -782,3 +782,26 @@ WHERE
 SELECT *
 FROM users
 WHERE id = @id::uuid;
+
+-- name: GetUserDefaultWorkspaceSchedule :one
+SELECT
+	value AS default_workspace_schedule
+FROM
+	user_configs
+WHERE
+	user_id = @user_id
+	AND key = 'default_workspace_schedule';
+
+-- name: UpdateUserDefaultWorkspaceSchedule :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	(@user_id, 'default_workspace_schedule', @default_workspace_schedule)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = @default_workspace_schedule
+WHERE user_configs.user_id = @user_id
+	AND user_configs.key = 'default_workspace_schedule'
+RETURNING *;

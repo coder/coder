@@ -18,9 +18,11 @@ import (
 // these as typed constants, so we define our own.
 // See https://platform.openai.com/docs/guides/error-codes.
 const (
-	OpenAIErrTypeError     = "error"
-	OpenAIErrTypeAPI       = "api_error"
-	OpenAIErrTypeRateLimit = "rate_limit_error"
+	OpenAIErrTypeError          = "error"
+	OpenAIErrTypeAPI            = "api_error"
+	OpenAIErrTypeRateLimit      = "rate_limit_error"
+	OpenAIErrTypeInvalidRequest = "invalid_request_error"
+	OpenAIErrTypeServer         = "server_error"
 
 	OpenAIErrCodeServer    = "server_error"
 	OpenAIErrCodeRateLimit = "rate_limit_exceeded"

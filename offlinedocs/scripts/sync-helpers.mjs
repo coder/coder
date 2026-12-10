@@ -45,6 +45,18 @@ export function githubBlobSourceLink(repo, ref) {
 }
 
 /**
+ * The `sourceLink` for whichever corpus the env selects. A DOCS_ROOT build has
+ * no repository to read, so DOCS_SOURCE_REPO names it.
+ *
+ * @param {Record<string, string | undefined>} env - process.env
+ * @param {string} ref - the git ref the version syncs from
+ * @returns {((repoRel: string) => string) | undefined}
+ */
+export function corpusSourceLink(env, ref) {
+  return githubBlobSourceLink(env.DOCS_REPO || env.DOCS_SOURCE_REPO, ref);
+}
+
+/**
  * Refuse to build the fixture corpus on a deploy: with VERCEL set, a missing
  * DOCS_REPO/DOCS_ROOT must fail the build instead of silently publishing the
  * placeholder site.
