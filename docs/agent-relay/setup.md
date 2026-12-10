@@ -32,7 +32,7 @@ Use these versions or later:
 | Component                                               | Minimum version | Notes                                                                              |
 |---------------------------------------------------------|-----------------|------------------------------------------------------------------------------------|
 | Coder control plane, provisioners, and workspace agents | 2.39            | Needed for workspace build secrets and script ordering.                            |
-| Agent Relay image and Helm chart                        | v0.17.0         | The chart version matches the image version.                                       |
+| Agent Relay image and Helm chart                        | v0.18.0         | The chart version matches the image version.                                       |
 | Coder Terraform provider                                | v2.20.0         | Needed for script ordering.                                                        |
 | `coder/agent-relay-claude-code` module                  | 1.0.0           | Receives the credential as a workspace build secret.                               |
 | `coder/agent-relay-cursor` module                       | 1.0.0           | Receives the credential as a workspace build secret.                               |
@@ -433,7 +433,7 @@ For logs, metrics, and troubleshooting, refer to [Monitor Agent Relay](./monitor
 
 Agent Relay cleans up the workspaces it creates with a background process called the reaper.
 The reaper works in passes called sweeps.
-In each sweep, it reads every relay workspace's `agent_relay_status` metadata item, which the provider module publishes, and acts on it.
+In each sweep, it reads the `agent_relay_status` metadata item, which the provider module publishes, on each pool's workspaces in the pool's organization, and acts on it.
 After a sweep ends, the reaper waits 30&nbsp;seconds before it starts the next one.
 A sweep checks each pool in turn, so it takes longer when you have more pools and workspaces.
 The reaper can act 30&nbsp;seconds or more after a workspace reaches one of these states:
@@ -534,7 +534,7 @@ If you need help planning the upgrade, contact Coder.
 
    `0` still turns off idle release.
 
-1. Upgrade Agent Relay to v0.17.0 or later.
+1. Upgrade Agent Relay to v0.18.0 or later.
 
 1. Update every Agent Relay template to module version 1.0.0 or later.
 
