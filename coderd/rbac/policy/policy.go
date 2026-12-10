@@ -34,6 +34,11 @@ const (
 	ActionReadSecret Action = "read_secret"
 )
 
+// TemplateUseActions returns the actions granted by the template use role.
+func TemplateUseActions() []Action {
+	return []Action{ActionRead, ActionUse}
+}
+
 type PermissionDefinition struct {
 	// name is optional. Used to override "Type" for function naming.
 	Name string

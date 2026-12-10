@@ -49,6 +49,13 @@ type OAuth2ProviderSettings struct {
 	DynamicClientRegistrationEnabled bool      `db:"dynamic_client_registration_enabled" json:"dynamic_client_registration_enabled"`
 }
 
+const (
+	// ChatMessageContentVersionV1 stores every role's content as a JSON array of SDK chat message parts.
+	ChatMessageContentVersionV1 int16 = 1
+	// CurrentChatMessageContentVersion is the storage format for new chat messages.
+	CurrentChatMessageContentVersion = ChatMessageContentVersionV1
+)
+
 // ChatInstructionSettings is the auditable shape of the deployment-wide
 // chat instruction configuration, stored across the
 // agents_chat_system_prompt, agents_chat_include_default_system_prompt and

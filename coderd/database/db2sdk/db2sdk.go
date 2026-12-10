@@ -1042,7 +1042,7 @@ func TemplateRoleActions(role codersdk.TemplateRole) []policy.Action {
 	case codersdk.TemplateRoleAdmin:
 		return []policy.Action{policy.WildcardSymbol}
 	case codersdk.TemplateRoleUse:
-		return []policy.Action{policy.ActionRead, policy.ActionUse}
+		return policy.TemplateUseActions()
 	}
 	return []policy.Action{}
 }

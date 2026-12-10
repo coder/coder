@@ -270,10 +270,10 @@ func InsertSystem(prompt []fantasy.Message, instruction string) []fantasy.Messag
 const (
 	// ContentVersionV1 stores content as []codersdk.ChatMessagePart
 	// JSON for all roles.
-	ContentVersionV1 int16 = 1
+	ContentVersionV1 = database.ChatMessageContentVersionV1
 
 	// CurrentContentVersion is the version used for new inserts.
-	CurrentContentVersion = ContentVersionV1
+	CurrentContentVersion = database.CurrentChatMessageContentVersion
 )
 
 // ParseContent decodes persisted chat message content blocks into
