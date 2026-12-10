@@ -105,6 +105,7 @@ const ChatOverviewToggle: React.FC<ChatOverviewToggleProps> = ({
 				aria-label="Toggle overview"
 				aria-expanded={isOpen}
 				aria-controls={isOpen ? cardId : undefined}
+				className={cn(isOpen && "bg-surface-secondary text-content-primary")}
 			>
 				<ListIcon />
 			</TopBarActionButton>
