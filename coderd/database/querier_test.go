@@ -14585,6 +14585,7 @@ func TestGetUserAISpendByEffectiveGroupsSince(t *testing.T) {
 
 func TestGetOrganizationGroupsAISpend(t *testing.T) {
 	t.Parallel()
+	db := dbtestutil.NewStore(t)
 
 	// Use fixed dates to keep the test deterministic.
 	monthStart := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
@@ -14765,7 +14766,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 
 			// Given: the groups, members, overrides and spend the case declares.
@@ -14859,7 +14859,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("MultipleGroupsInSameOrg", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: two groups in the same org with different budget and spend.
@@ -14911,7 +14910,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("ExcludesGroupsInOtherOrgs", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group in a different org with its own budget and spend.
@@ -14949,7 +14947,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("ExcludesGroupIDsNotInList", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: two groups in the same org.
@@ -14972,7 +14969,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("ExcludesSpendBeforePeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: spend both in the prior period and in the current period.
@@ -15003,7 +14999,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("AggregatesSpendAcrossUsers", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: spend from two users attributed to the same group.
@@ -15035,7 +15030,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("NormalizesNonUTCPeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: spend both in the prior UTC day and the first day of the current UTC month.
@@ -15069,7 +15063,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("EveryoneGroupCountsOrgMembers", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: an org with two members and the prebuilds system user whose
@@ -15114,7 +15107,6 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 	t.Run("EveryoneGroupWithoutBudgetIsUnlimited", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: an org with two members and no budget anywhere, which is where
@@ -15149,6 +15141,7 @@ func TestGetOrganizationGroupsAISpend(t *testing.T) {
 
 func TestGetGroupMembersAISpend(t *testing.T) {
 	t.Parallel()
+	db := dbtestutil.NewStore(t)
 
 	// Use fixed dates to keep the test deterministic.
 	monthStart := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
@@ -15210,7 +15203,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			db := dbtestutil.NewStore(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 
 			// Given: a member of the queried group, optionally with a group
@@ -15267,7 +15259,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("MultipleMembers", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: two group members with different spend attributed to the group.
@@ -15311,7 +15302,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("AggregatesSpendAcrossDays", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend on multiple days in the period.
@@ -15344,7 +15334,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("OverrideWins", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group who is also in two other
@@ -15394,7 +15383,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("EqualBudgetTieBreak", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group who is in two same-org groups
@@ -15445,7 +15433,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("EveryoneGroupCounts", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group whose only budgeted group is
@@ -15485,7 +15472,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("FallbackToEveryoneGroup", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: an unbudgeted member of the queried group whose org has an
@@ -15525,7 +15511,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("CrossOrgFallbackMasked", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: an unbudgeted member of the queried group who joined another
@@ -15569,7 +15554,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("SpendWithDifferentEffectiveGroup", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend attributed to the queried group,
@@ -15610,7 +15594,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("ExcludesOtherGroupSpend", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend attributed to a different group in the same org.
@@ -15641,7 +15624,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("ExcludesNonMembers", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group and a non-member in the same org.
@@ -15670,7 +15652,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("HidesFormerMember", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a user who has historical spend attributed to the queried
@@ -15698,7 +15679,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("CrossOrgEffectiveGroupMasked", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a member of the queried group whose highest-limit budget
@@ -15743,7 +15723,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("ExcludesSpendBeforePeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend both in the prior period and in the current period.
@@ -15777,7 +15756,6 @@ func TestGetGroupMembersAISpend(t *testing.T) {
 
 	t.Run("NormalizesNonUTCPeriodStart", func(t *testing.T) {
 		t.Parallel()
-		db := dbtestutil.NewStore(t)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Given: a group member with spend on the prior UTC day and on the first day of the current UTC month.
@@ -20225,6 +20203,7 @@ func TestGetUnpricedAIModels(t *testing.T) {
 	}
 
 	newFixture := func(t *testing.T) fixture {
+		t.Helper()
 		db := dbtestutil.NewStore(t)
 		orgA := dbgen.Organization(t, db, database.Organization{})
 		orgB := dbgen.Organization(t, db, database.Organization{})
@@ -20241,6 +20220,15 @@ func TestGetUnpricedAIModels(t *testing.T) {
 			groupA:       dbgen.Group(t, db, database.Group{OrganizationID: orgA.ID}),
 			groupB:       dbgen.Group(t, db, database.Group{OrganizationID: orgB.ID}),
 		}
+	}
+	seed := newFixture(t)
+	isolatedFixture := func(t *testing.T) fixture {
+		t.Helper()
+		// The unscoped query must see only this case's usage and price changes.
+		f := seed
+		f.ctx = testutil.Context(t, testutil.WaitLong)
+		f.db = dbtestutil.StartRolledBackTx(t, seed.db)
+		return f
 	}
 	listUnpricedModels := func(t *testing.T, f fixture, org uuid.NullUUID) []database.GetUnpricedAIModelsRow {
 		t.Helper()
@@ -20426,7 +20414,7 @@ func TestGetUnpricedAIModels(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				f := newFixture(t)
+				f := isolatedFixture(t)
 				tc.given(t, f)
 
 				// When listing the unpriced models of the period for every
@@ -20595,7 +20583,7 @@ func TestGetUnpricedAIModels(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				f := newFixture(t)
+				f := isolatedFixture(t)
 				tc.given(t, f)
 
 				// When listing the unpriced models of the period for every
@@ -20621,6 +20609,7 @@ func TestGetUnpricedAIModels(t *testing.T) {
 
 	t.Run("Pagination", func(t *testing.T) {
 		t.Parallel()
+		// Parallel page reads need separate connections to the same committed rows.
 		f := newFixture(t)
 		// Given three unpriced models with different token counts.
 		for _, u := range []usage{
