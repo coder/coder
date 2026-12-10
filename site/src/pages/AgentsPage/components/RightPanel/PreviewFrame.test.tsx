@@ -128,6 +128,7 @@ describe("PreviewFrame", () => {
 		expect(innerFrames[0].getAttribute("src")).toBe(address.url);
 		expect(innerFrames[0].getAttribute("title")).toBe(title);
 		expect(innerFrames[0].getAttribute("referrerpolicy")).toBe("no-referrer");
+		expect(innerFrames[0].style.background).toBe("rgb(255, 255, 255)");
 	});
 
 	it("signs in once when the preview's own page says it is signed out", async () => {
