@@ -61,6 +61,7 @@ Look for poll errors on that pool, update the secret, then restart Agent Relay w
 
 The build failed.
 Quota exhaustion is the most common cause.
+Agent Relay fails the session without a retry, so the developer must send a new message or start a new request after you fix the cause.
 Find the `workspace build failed` line in the Agent Relay logs and read its `job_error` field.
 The workspace's build log in Coder has the full output.
 
@@ -157,6 +158,8 @@ The message names the cause: no email on the request, no matching member of the 
 ### Cursor shows an `agent-relay:` build or worker error
 
 The build failed, exceeded `dispatch_deadline`, or waited too long for a provisioner, or the worker exited before serving.
+When the message ends with `Ask your Coder administrator to check the agent-relay pool.`, trying again won't help until an administrator fixes the cause, such as a template that fails to build.
+A message that ends with `Try again in a few minutes.` points to a temporary problem.
 Read the Agent Relay logs and `agent_relay_cursor_claim_fails_total`.
 
 ### A Cursor chat hangs with no error

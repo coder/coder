@@ -99,7 +99,7 @@ Add the [`coder/agent-relay-claude-code`](https://registry.coder.com/modules/cod
 ```tf
 module "claude_code_runner" {
   source   = "registry.coder.com/coder/agent-relay-claude-code/coder"
-  version  = "1.0.1"
+  version  = "1.1.0"
   agent_id = coder_agent.main.id
   # Set to false and bake the CLI into your image for faster starts.
   install_cli = true
@@ -220,6 +220,9 @@ Each pool's `dispatch_deadline` sets the spawn budget: how long a Claude Code wo
   If no runner starts within the budget, Anthropic offers the session again.
 - The budget starts when Anthropic issues the session's work order, so time in Anthropic's queue and time waiting for a provisioner both count.
 - When a build misses the budget, Agent Relay reports the failure to Anthropic, cancels the build if it's still running, and deletes the workspace.
+- When a build fails or is canceled, Agent Relay fails the session without a retry and deletes the workspace.
+  Another build of the same template usually fails the same way, and a retry adds load when builds are already slow.
+  To try again, the developer sends a new message in the session.
 - When a build succeeds but the runner never starts, Agent Relay lets Anthropic retry the session only on its first delivery, and only within `dispatch_deadline` of the build's creation.
   Otherwise, it fails the session, so a broken template doesn't rebuild in a loop.
 - When Anthropic redelivers a session while its previous workspace still has a start build or a delete in progress, Agent Relay fails the session instead of building another workspace.
@@ -331,7 +334,7 @@ Pass runner options through the module's `additional_args` input, with one list 
 ```tf
 module "claude_code_runner" {
   source          = "registry.coder.com/coder/agent-relay-claude-code/coder"
-  version         = "1.0.1"
+  version         = "1.1.0"
   agent_id        = coder_agent.main.id
   additional_args = ["--configure-git", "--push-outcome-on-release"]
 }
