@@ -1197,7 +1197,7 @@ func previousStartResources(ctx context.Context, client *codersdk.Client, ws cod
 
 var (
 	underscoreNameValidRegex = regexp.MustCompile("^[a-zA-Z0-9]+(?:[_-][a-zA-Z0-9]+)*$")
-	hostnameValidRegex       = regexp.MustCompile("^[a-zA-Z0-9_](.?[a-zA-Z0-9_-])*$")
+	hostnameValidRegex       = regexp.MustCompile("^[a-zA-Z0-9_](?:[.]?[a-zA-Z0-9_-])*$")
 	agentNameRegex           = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
 )
 
