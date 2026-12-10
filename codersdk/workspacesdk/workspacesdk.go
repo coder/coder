@@ -196,6 +196,9 @@ type AgentConnFunc func(ctx context.Context, agentID uuid.UUID) (conn AgentConn,
 // @typescript-ignore DialAgentOptions
 type DialAgentOptions struct {
 	Logger slog.Logger
+	// ConnectionInfo is dialed with as given when set. A caller that already
+	// has it from AgentConnectionInfo saves DialAgent the request.
+	ConnectionInfo *AgentConnectionInfo
 	// BlockEndpoints forced a direct connection through DERP. The Client may
 	// have DisableDirect set which will override this value.
 	BlockEndpoints bool
@@ -259,9 +262,13 @@ func (c *Client) DialAgent(dialCtx context.Context, agentID uuid.UUID, options *
 		options = &DialAgentOptions{}
 	}
 
-	connInfo, err := c.AgentConnectionInfo(dialCtx, agentID)
-	if err != nil {
-		return nil, xerrors.Errorf("get connection info: %w", err)
+	connInfo := options.ConnectionInfo
+	if connInfo == nil {
+		fetched, err := c.AgentConnectionInfo(dialCtx, agentID)
+		if err != nil {
+			return nil, xerrors.Errorf("get connection info: %w", err)
+		}
+		connInfo = &fetched
 	}
 	if connInfo.DisableDirectConnections {
 		options.BlockEndpoints = true
@@ -321,10 +328,12 @@ func (c *Client) DialAgent(dialCtx context.Context, agentID uuid.UUID, options *
 		controller.TelemetryCtrl = basicTel
 	}
 
-	c.RewriteDERPMap(connInfo.DERPMap)
+	// The rewrite is in place, so it must not touch the caller's map.
+	derpMap := connInfo.DERPMap.Clone()
+	c.RewriteDERPMap(derpMap)
 	conn, err := tailnet.NewConn(&tailnet.Options{
 		Addresses:           []netip.Prefix{netip.PrefixFrom(ip, 128)},
-		DERPMap:             connInfo.DERPMap,
+		DERPMap:             derpMap,
 		DERPGetHeaders:      getHeaders,
 		DERPTLSConfig:       c.client.DERPTLSConfig(),
 		DERPForceWebSockets: connInfo.DERPForceWebSockets,
