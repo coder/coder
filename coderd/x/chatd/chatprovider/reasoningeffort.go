@@ -62,7 +62,7 @@ func reasoningEfforts(provider, modelID string, config codersdk.ChatModelCallCon
 		!IsValidReasoningEffort(*bounds.Default) || !IsValidReasoningEffort(*bounds.Max) {
 		return ReasoningEfforts{}
 	}
-	accepted := detectedReasoningEfforts(provider, modelID, config.Capabilities.Reasoning)
+	accepted := acceptedReasoningEfforts(provider, modelID, config.Capabilities)
 	selectable := slices.DeleteFunc(slices.Clone(accepted), func(effort string) bool {
 		return !ReasoningEffortLessOrEqual(effort, *bounds.Max)
 	})
@@ -101,6 +101,22 @@ func nearestReasoningEffort(effort string, levels []string) string {
 		}
 	}
 	return levels[len(levels)-1]
+}
+
+// acceptedReasoningEfforts returns the levels a model accepts, lowest first:
+// the levels capabilities.reasoning_efforts lists, else the levels detected
+// from the model ID. It is never empty.
+func acceptedReasoningEfforts(
+	provider, modelID string,
+	capabilities codersdk.ChatModelCapabilities,
+) []string {
+	listed := slices.DeleteFunc(codersdk.ChatModelReasoningEffortValues(), func(effort string) bool {
+		return !slices.Contains(capabilities.ReasoningEfforts, effort)
+	})
+	if len(listed) > 0 {
+		return listed
+	}
+	return detectedReasoningEfforts(provider, modelID, capabilities.Reasoning)
 }
 
 // openAILowFloorPrefixes lists the OpenAI models that reject none and minimal

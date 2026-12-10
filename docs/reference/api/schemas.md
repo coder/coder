@@ -4258,7 +4258,10 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -4549,7 +4552,10 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 ```json
 {
   "capabilities": {
-    "reasoning": true
+    "reasoning": true,
+    "reasoning_efforts": [
+      "string"
+    ]
   },
   "frequency_penalty": 0,
   "max_output_tokens": 0,
@@ -4726,15 +4732,19 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ```json
 {
-  "reasoning": true
+  "reasoning": true,
+  "reasoning_efforts": [
+    "string"
+  ]
 }
 ```
 
 ### Properties
 
-| Name        | Type    | Required | Restrictions | Description |
-|-------------|---------|----------|--------------|-------------|
-| `reasoning` | boolean | false    |              |             |
+| Name                | Type            | Required | Restrictions | Description                                                                                                                |
+|---------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------|
+| `reasoning`         | boolean         | false    |              |                                                                                                                            |
+| `reasoning_efforts` | array of string | false    |              | Lists the reasoning effort levels the model accepts. When the list is empty, Coder detects them from the model identifier. |
 
 ## codersdk.ChatModelGoogleProviderOptions
 
@@ -7448,7 +7458,10 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,
@@ -13536,7 +13549,10 @@ Deprecated: Use `mapping` instead.|
       "model": "string",
       "model_config": {
         "capabilities": {
-          "reasoning": true
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
         },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
@@ -17947,7 +17963,10 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   "model": "string",
   "model_config": {
     "capabilities": {
-      "reasoning": true
+      "reasoning": true,
+      "reasoning_efforts": [
+        "string"
+      ]
     },
     "frequency_penalty": 0,
     "max_output_tokens": 0,

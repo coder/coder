@@ -33,6 +33,13 @@ export const mockGPT5: ChatModel = {
 	updated_at: now,
 };
 
+export const mockGPT5WithAcceptedEfforts: ChatModel = {
+	...mockGPT5,
+	model_config: {
+		capabilities: { reasoning_efforts: ["low", "medium", "high"] },
+	},
+};
+
 export const mockClaude: ChatModel = {
 	...mockGPT5,
 	id: "model-claude",

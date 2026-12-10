@@ -258,6 +258,13 @@ If no selectable level is above it, the level moves to the highest selectable le
 Coder applies this rule to **Default Reasoning Effort**.
 Coder also applies it to a level that a user selected before the selectable levels changed, and to a level that an API request sets on a chat.
 
+The detection can be wrong for a model released after your Coder version, or for a model behind a gateway that accepts other levels.
+To set the accepted levels for a model yourself, expand **Advanced** in the model form and select the levels in **Accepted Reasoning Efforts**.
+Your selection replaces the detected levels for that model.
+Leave the field empty to keep **Auto**, which uses the detection.
+Coder doesn't check your selection against the model, so requests might fail if you select a level that the model rejects.
+Users can select a level only when **Default Reasoning Effort** and **Max Reasoning Effort** are both set.
+
 Coder detects a reasoning model from the model identifier.
 Coder treats a Gemini 3 or later model as a reasoning model, including a model released after your Coder version.
 To override the detection for a model, expand **Advanced** in the model form and set **Reasoning** to one of these values:
@@ -272,6 +279,7 @@ To override the detection for a model, expand **Advanced** in the model form and
   Coder sends no reasoning effort and no Gemini thinking configuration.
   Coder also sends no **Thinking Budget Tokens**, **Reasoning Mode**, **Reasoning Summary**, or thinking options in the [Google](#google) table.
   Coder keeps the saved values.
+  The model form hides **Accepted Reasoning Efforts** and shows it again, with your selection, when you set **Reasoning** to **Auto** or **On**.
   Users can't select a reasoning effort for the model.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder sends **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_tokens`.
