@@ -2195,13 +2195,8 @@ func seedBoundaryLogs(t *testing.T, db database.Store, fw, ownerID uuid.UUID, at
 func TestAIBridgeGetSessionThreads(t *testing.T) {
 	t.Parallel()
 
-	// Each case queries its own session and interception IDs. The network
-	// cases seed boundary logs through the raw store, as the agent does.
-	rawDB, ps := dbtestutil.NewDB(t)
-	opts := aibridgeOpts(t)
-	opts.Database = rawDB
-	opts.Pubsub = ps
-	client, db, firstUser := coderdenttest.NewWithDatabase(t, opts)
+	// Each case queries its own session and interception IDs.
+	client, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
 
 	t.Run("NotFound", func(t *testing.T) {
 		t.Parallel()
@@ -2387,6 +2382,14 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		require.Nil(t, res.Threads[1].AgentFirewallSequenceNumber)
 	})
 
+	// The network cases use PostgreSQL pubsub and seed boundary logs through
+	// the raw store. Other lookups use the default NATS deployment.
+	rawDB, ps := dbtestutil.NewDB(t)
+	opts := aibridgeOpts(t)
+	opts.Database = rawDB
+	opts.Pubsub = ps
+	networkClient, networkUser := coderdenttest.New(t, opts)
+
 	t.Run("NetworkSummary", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -2398,7 +2401,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		// and the LLM-provider call logged at seq 0 is excluded.
 		endedAt := now.Add(time.Minute)
 		dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
-			InitiatorID:                 firstUser.UserID,
+			InitiatorID:                 networkUser.UserID,
 			Provider:                    "anthropic",
 			Model:                       "claude-sonnet-4-20250514",
 			StartedAt:                   now,
@@ -2407,7 +2410,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			AgentFirewallSequenceNumber: sql.NullInt32{Int32: 0, Valid: true},
 		}, &endedAt)
 
-		seedBoundaryLogs(t, rawDB, fw, firstUser.UserID, now, []boundaryLogSeed{
+		seedBoundaryLogs(t, rawDB, fw, networkUser.UserID, now, []boundaryLogSeed{
 			{0, "http", "https://api.github.com/llm", true},         // LLM call, excluded
 			{1, "http", "https://api.github.com/repos/coder", true}, // github egress
 			{2, "http", "https://api.github.com/repos/other", true}, // github egress
@@ -2417,7 +2420,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			{6, "http", "https://api.github.com:8080/repos", true},  // port-suffixed; host stripped to api.github.com
 		})
 
-		res, err := client.AIBridgeGetSessionThreads(ctx, "net-session", uuid.Nil, uuid.Nil, 0)
+		res, err := networkClient.AIBridgeGetSessionThreads(ctx, "net-session", uuid.Nil, uuid.Nil, 0)
 		require.NoError(t, err)
 
 		// total counts seq 1-6 (LLM call at seq 0 excluded); one blocked.
@@ -2480,7 +2483,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		for _, seq := range []int32{0, 5} {
 			endedAt := now.Add(time.Minute)
 			dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
-				InitiatorID:                 firstUser.UserID,
+				InitiatorID:                 networkUser.UserID,
 				Provider:                    "anthropic",
 				Model:                       "claude-sonnet-4-20250514",
 				StartedAt:                   now,
@@ -2490,7 +2493,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			}, &endedAt)
 		}
 
-		seedBoundaryLogs(t, rawDB, fw, firstUser.UserID, now, []boundaryLogSeed{
+		seedBoundaryLogs(t, rawDB, fw, networkUser.UserID, now, []boundaryLogSeed{
 			{0, "http", "https://api.github.com/llm", true},    // interception 1 LLM call, excluded
 			{1, "http", "https://api.github.com/a", true},      // window (0,5)
 			{2, "http", "https://api.github.com/b", true},      // window (0,5)
@@ -2500,7 +2503,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			{7, "http", "https://registry.npmjs.org/y", false}, // window (5,+inf), blocked
 		})
 
-		res, err := client.AIBridgeGetSessionThreads(ctx, "multi-net", uuid.Nil, uuid.Nil, 0)
+		res, err := networkClient.AIBridgeGetSessionThreads(ctx, "multi-net", uuid.Nil, uuid.Nil, 0)
 		require.NoError(t, err)
 
 		// Both windows contribute: seqs 1,2,3,6,7. The two LLM calls (0, 5) are
@@ -2547,7 +2550,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		}{{"sess-a", 0}, {"sess-b", 10}} {
 			endedAt := now.Add(time.Minute)
 			dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
-				InitiatorID:                 firstUser.UserID,
+				InitiatorID:                 networkUser.UserID,
 				Provider:                    "anthropic",
 				Model:                       "claude-sonnet-4-20250514",
 				StartedAt:                   now,
@@ -2557,7 +2560,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 			}, &endedAt)
 		}
 
-		seedBoundaryLogs(t, rawDB, fw, firstUser.UserID, now, []boundaryLogSeed{
+		seedBoundaryLogs(t, rawDB, fw, networkUser.UserID, now, []boundaryLogSeed{
 			{0, "http", "https://api.github.com/llm-a", true},    // A's LLM call, excluded
 			{1, "http", "https://api.github.com/a1", true},       // A's window (0,10)
 			{2, "http", "https://registry.npmjs.org/a2", false},  // A's window (0,10), blocked
@@ -2569,7 +2572,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 		// Session A sees only its own two calls (seqs 1, 2), not B's, in both
 		// the summary and the per-call list.
-		resA, err := client.AIBridgeGetSessionThreads(ctx, "sess-a", uuid.Nil, uuid.Nil, 0)
+		resA, err := networkClient.AIBridgeGetSessionThreads(ctx, "sess-a", uuid.Nil, uuid.Nil, 0)
 		require.NoError(t, err)
 		require.NotNil(t, resA.NetworkCalls)
 		require.EqualValues(t, 2, resA.NetworkCalls.Total)
@@ -2581,7 +2584,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		require.Equal(t, []int32{1, 2}, seqsA)
 
 		// Session B sees only its own three calls (seqs 11, 12, 13), not A's.
-		resB, err := client.AIBridgeGetSessionThreads(ctx, "sess-b", uuid.Nil, uuid.Nil, 0)
+		resB, err := networkClient.AIBridgeGetSessionThreads(ctx, "sess-b", uuid.Nil, uuid.Nil, 0)
 		require.NoError(t, err)
 		require.NotNil(t, resB.NetworkCalls)
 		require.EqualValues(t, 3, resB.NetworkCalls.Total)
@@ -2605,7 +2608,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 		endedAt := now.Add(time.Minute)
 		dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
-			InitiatorID:                 firstUser.UserID,
+			InitiatorID:                 networkUser.UserID,
 			Provider:                    "anthropic",
 			Model:                       "claude-sonnet-4-20250514",
 			StartedAt:                   now,
@@ -2622,9 +2625,9 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		for seq := int32(1); seq <= total; seq++ {
 			seeds = append(seeds, boundaryLogSeed{seq, "http", "https://api.github.com/x", true})
 		}
-		seedBoundaryLogs(t, rawDB, fw, firstUser.UserID, now, seeds)
+		seedBoundaryLogs(t, rawDB, fw, networkUser.UserID, now, seeds)
 
-		res, err := client.AIBridgeGetSessionThreads(ctx, "trunc-net", uuid.Nil, uuid.Nil, 0)
+		res, err := networkClient.AIBridgeGetSessionThreads(ctx, "trunc-net", uuid.Nil, uuid.Nil, 0)
 		require.NoError(t, err)
 
 		// The summary reflects every call; the list stops at the cap.
