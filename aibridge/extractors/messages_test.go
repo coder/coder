@@ -64,7 +64,7 @@ func TestMessagesExtractRequest(t *testing.T) {
 			t.Parallel()
 			e := extractors.NewMessages(slog.Make())
 			start := &recorder.InterceptionRecord{}
-			err := e.ExtractRequest([]byte(tc.body), start)
+			err := e.ExtractRequest(t.Context(), []byte(tc.body), start)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 			} else {
@@ -623,7 +623,7 @@ func TestMessagesExtractResponse(t *testing.T) {
 			sink := testutil.NewFakeSink(t)
 			e := extractors.NewMessages(sink.Logger())
 			request := fmt.Sprintf(`{"model":"claude-test","stream":%t,"messages":[{"role":"user","content":"hi"}]}`, tc.streaming)
-			require.NoError(t, e.ExtractRequest([]byte(request), &recorder.InterceptionRecord{}))
+			require.NoError(t, e.ExtractRequest(t.Context(), []byte(request), &recorder.InterceptionRecord{}))
 
 			header := http.Header{}
 			if tc.contentType != "" {

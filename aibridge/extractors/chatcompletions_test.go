@@ -47,7 +47,7 @@ func TestChatCompletionsExtractRequest(t *testing.T) {
 			t.Parallel()
 			e := extractors.NewChatCompletions()
 			start := &recorder.InterceptionRecord{}
-			err := e.ExtractRequest([]byte(tc.body), start)
+			err := e.ExtractRequest(t.Context(), []byte(tc.body), start)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 			} else {
@@ -203,7 +203,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 
 		e := extractors.NewChatCompletions()
 		request := `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`
-		require.NoError(t, e.ExtractRequest([]byte(request), &recorder.InterceptionRecord{}))
+		require.NoError(t, e.ExtractRequest(t.Context(), []byte(request), &recorder.InterceptionRecord{}))
 		header := http.Header{"Content-Type": {"application/json"}}
 		got, err := e.ExtractResponse(t.Context(), http.StatusOK, header, body)
 		for _, wantErr := range []string{
@@ -262,7 +262,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 
 		e := extractors.NewChatCompletions()
 		request := `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`
-		require.NoError(t, e.ExtractRequest([]byte(request), &recorder.InterceptionRecord{}))
+		require.NoError(t, e.ExtractRequest(t.Context(), []byte(request), &recorder.InterceptionRecord{}))
 		header := http.Header{"Content-Type": {"text/event-stream"}}
 		got, err := e.ExtractResponse(t.Context(), http.StatusOK, header, []byte(body))
 		for _, wantErr := range []string{
@@ -622,7 +622,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			t.Parallel()
 			e := extractors.NewChatCompletions()
 			request := fmt.Sprintf(`{"model":"gpt-test","stream":%t,"messages":[{"role":"user","content":"hi"}]}`, tc.streaming)
-			require.NoError(t, e.ExtractRequest([]byte(request), &recorder.InterceptionRecord{}))
+			require.NoError(t, e.ExtractRequest(t.Context(), []byte(request), &recorder.InterceptionRecord{}))
 
 			header := http.Header{}
 			if tc.contentType != "" {

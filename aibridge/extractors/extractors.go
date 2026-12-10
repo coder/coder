@@ -21,7 +21,7 @@ import (
 // It is request-scoped. Each method runs at most once, in declaration order.
 type Extractor interface {
 	// ExtractRequest adds Model and CorrelatingToolCallID to the start record.
-	ExtractRequest(reqBody []byte, start *recorder.InterceptionRecord) error
+	ExtractRequest(ctx context.Context, reqBody []byte, start *recorder.InterceptionRecord) error
 	// RewriteRequest returns the request body to forward upstream. reqBody
 	// must not be modified. On error, the caller forwards reqBody.
 	RewriteRequest(reqBody []byte) ([]byte, error)

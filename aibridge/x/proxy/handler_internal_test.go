@@ -848,6 +848,14 @@ func TestForwardingExtraction(t *testing.T) {
 			wantModel:     "gpt-test",
 		},
 		{
+			name:      "ResponsesRequest",
+			provider:  openAIProvider,
+			route:     "/responses",
+			body:      `{"model":"gpt-test","stream":true,"input":"hi"}`,
+			status:    http.StatusOK,
+			wantModel: "gpt-test",
+		},
+		{
 			name:     "InvalidJSON",
 			provider: anthropicProvider,
 			route:    "/v1/messages",

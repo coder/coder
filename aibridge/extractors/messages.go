@@ -97,7 +97,7 @@ func NewMessages(logger slog.Logger) Extractor {
 	return &messagesExtractor{logger: logger}
 }
 
-func (e *messagesExtractor) ExtractRequest(reqBody []byte, start *recorder.InterceptionRecord) error {
+func (e *messagesExtractor) ExtractRequest(_ context.Context, reqBody []byte, start *recorder.InterceptionRecord) error {
 	payload, err := messages.NewRequestPayload(reqBody)
 	if err != nil {
 		return xerrors.Errorf("parse messages request: %w", err)
