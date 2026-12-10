@@ -883,7 +883,7 @@ jobs:
           # Unpack the image and start Docker while the repository is fetched.
           docker run --rm --network none busybox:latest true > /dev/null 2>&1 < /dev/null &
           [[ "$PUBLIC_GITHUB" == true ]] || exit 0
-          # Go verifies the modules against the checked-out go.sum when building.
+          # The setup step verifies the download with the checked-out module files.
           (
             cd "$(mktemp -d)"
             url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
@@ -910,16 +910,14 @@ jobs:
           database=$!
           ./.github/scripts/install-postgres.sh 13.21 "$RUNNER_TEMP/pubsub-postgres-13" &
           disconnect_server=$!
+          ./.github/scripts/retry.sh --timeout 120 -- go mod download &
+          modules=$!
           if [[ -z "$PG17_TEST_COUNT" ]]; then
-            ./.github/scripts/retry.sh --timeout 120 -- go mod download &
-            modules=$!
             ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
-            wait "$modules"
           else
-            # go test verifies and downloads its dependencies on demand. It can
-            # start building before the module prefetch finishes fetching tools.
             ./.github/scripts/install-gotestsum.sh
           fi
+          wait "$modules"
           wait "$database"
           wait "$disconnect_server"
 
