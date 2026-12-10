@@ -312,7 +312,7 @@ const OverviewListSection = <T,>({
 				<button
 					type="button"
 					onClick={() => setExpanded(!expanded)}
-					className="rounded-md py-1 pl-7.5 pr-1.5 text-left text-xs text-content-secondary hover:bg-surface-tertiary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+					className="rounded-md py-1 pl-7.5 pr-1.5 text-left text-xs text-content-secondary hover:bg-surface-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
 				>
 					{expanded
 						? `Show fewer ${title.toLowerCase()}`
@@ -400,7 +400,7 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 	}
 	const interactiveClassName = cn(
 		className,
-		"no-underline hover:bg-surface-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+		"no-underline hover:bg-surface-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
 	);
 	return (
 		<Tooltip open={isTruncated ? undefined : false}>
