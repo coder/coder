@@ -6,9 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,8 +16,6 @@ import (
 	"charm.land/fantasy/providers/anthropic"
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
-	"go.opentelemetry.io/otel/attribute"
-	"golang.org/x/sync/errgroup"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
@@ -27,12 +23,10 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatsanitize"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	skillspkg "github.com/coder/coder/v2/coderd/x/skills"
@@ -141,951 +135,29 @@ func (p *Server) buildTurnEnvironment(
 	ctx context.Context,
 	input generationPrepareInput,
 ) (env turnEnvironment, err error) {
-	chat := input.Chat
-	logger := p.logger.With(
-		slog.F("chat_id", chat.ID),
-		slog.F("owner_id", chat.OwnerID),
-	)
-
-	prepStart := p.clock.Now()
-	defer func() {
-		if prepDuration := p.clock.Since(prepStart); prepDuration >= slowPrepareThreshold {
-			logger.Warn(ctx, "slow generation preparation",
-				slog.F("duration", prepDuration),
-			)
-		}
-	}()
-
-	var (
-		promptRows       []database.ChatMessage
-		mcpConfigs       []database.MCPServerConfig
-		mcpTokens        []database.MCPServerUserToken
-		inlineMCPServers []mcpclient.Server
-		// mcpLoadFailures are servers that never reached the connect
-		// step. They join the connect summaries so the debug panel shows
-		// them next to connection failures.
-		mcpLoadFailures []mcpclient.ConnectSummary
-	)
-
-	usesMCPServers := turnUsesMCPServers(chat)
-	var g errgroup.Group
-	g.Go(func() error {
-		var err error
-		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-		if err != nil {
-			return xerrors.Errorf("get chat messages for prompt: %w", err)
-		}
-		return nil
-	})
-	g.Go(func() error {
-		var err error
-		mcpConfigs, err = p.effectiveMCPServerConfigs(ctx, chat)
-		return err
-	})
-	if p.inlineMCPServersEnabled() {
-		g.Go(func() error {
-			var err error
-			inlineMCPServers, mcpLoadFailures, err = p.loadInlineMCPServers(ctx, chat)
-			return err
-		})
-	}
-	var internalMCPServers []mcpclient.InProcessServer
-	if usesMCPServers && len(p.internalMCPServers) > 0 {
-		g.Go(func() error {
-			var err error
-			internalMCPServers, err = p.internalMCPServersForChat(ctx, chat)
-			return err
-		})
-	}
-	if err := g.Wait(); err != nil {
-		return turnEnvironment{}, err
-	}
-
-	apiKeyID, err := p.ensureSyntheticAPIKeyID(ctx, chat.OwnerID)
+	promptRows, err := p.db.GetChatMessagesForPromptByChatID(ctx, input.Chat.ID)
 	if err != nil {
-		return turnEnvironment{}, xerrors.Errorf("ensure synthetic API key: %w", err)
+		return turnEnvironment{}, xerrors.Errorf("get chat messages for prompt: %w", err)
 	}
-	modelOpts := modelBuildOptions{ActiveAPIKeyID: apiKeyID}
-
-	isComputerUse := chat.Mode.Valid && chat.Mode.ChatMode == database.ChatModeComputerUse
-	requestedEffort := chatRequestedEffort(chat)
-	resolved, err := p.resolveModelCall(ctx, modelCallSpec{
-		purpose:         "standard_turn",
-		chat:            chat,
-		requestedEffort: requestedEffort,
-		buildOptions:    modelOpts,
-		// The OpenAI computer tool exists only on the Responses API.
-		requireOpenAIResponses: isComputerUse,
-	})
-	if err != nil {
-		return turnEnvironment{}, err
-	}
-	if input.RecordStageModel != nil {
-		input.RecordStageModel(resolved.stageModel())
-	}
-	modelConfig := resolved.dbConfig
-
-	var computerUseProvider codersdk.ChatComputerUseProvider
-	var computerUseToolVersion anthropic.ComputerUseToolVersion
-	if isComputerUse {
-		var ok bool
-		computerUseProvider, ok = chatprovider.ComputerUseProvider(resolved.route.Provider.Type, modelConfig.Model)
-		if !ok {
-			return turnEnvironment{}, xerrors.Errorf(
-				"computer use requires %s, but model %q uses AI provider %q of type %q",
-				chatprovider.ComputerUseModelRequirement, modelConfig.Model, resolved.route.Provider.Name, resolved.route.Provider.Type,
-			)
-		}
-		if computerUseProvider == codersdk.ChatComputerUseProviderAnthropic {
-			computerUseToolVersion = anthropic.ComputerUseToolVersionForModel(modelConfig.Model)
-		}
-	}
-	model := resolved.model
-	callConfig := resolved.callConfig
-	reasoningSource := reasoningProvenance{
-		ProviderIdentity: modelConfig.AIProviderID.UUID.String(),
-		Model:            model.ModelID(),
-		Credential:       reasoningCredential(resolved.route.ProviderAuth),
-	}
-
-	currentPlanMode := chat.PlanMode
-	isPlanModeTurn := currentPlanMode.Valid && currentPlanMode.ChatPlanMode == database.ChatPlanModePlan
-	isExploreSubagent := isExploreSubagentMode(chat.Mode)
-	isRootChat := !chat.ParentChatID.Valid
-
-	mcpConnectConfigs, approvedPlanMCPConfigIDs := filterExternalMCPConfigsForTurn(
-		mcpConfigs,
-		currentPlanMode,
-		chat.ParentChatID,
-	)
-	// Root plan-mode chats allow inline servers selected by the caller
-	// and internal servers selected by coderd.
-	inlineMCPConnectServers, approvedInlineMCPServerIDs := filterMCPServersForTurn(
-		inlineMCPServers,
-		currentPlanMode,
-		chat.ParentChatID,
-		func(srv mcpclient.Server) (uuid.UUID, bool) { return srv.ID, true },
-	)
-	internalMCPConnectServers, approvedInternalMCPServerIDs := filterMCPServersForTurn(
-		internalMCPServers,
-		currentPlanMode,
-		chat.ParentChatID,
-		func(srv mcpclient.InProcessServer) (uuid.UUID, bool) { return srv.ID, true },
-	)
-	// All sets are nil outside plan mode, so this never writes to a nil
-	// map. Every tool source below is filtered against the union.
-	maps.Copy(approvedPlanMCPConfigIDs, approvedInlineMCPServerIDs)
-	maps.Copy(approvedPlanMCPConfigIDs, approvedInternalMCPServerIDs)
-	if !usesMCPServers {
-		mcpConnectConfigs = nil
-		inlineMCPConnectServers = nil
-		approvedPlanMCPConfigIDs = map[uuid.UUID]struct{}{}
-	}
-
-	planModeInstructions, err := p.loadPlanModeInstructions(ctx, currentPlanMode)
-	if err != nil {
-		return turnEnvironment{}, err
-	}
-
-	var advisorRuntime *chatadvisor.Runtime
-	if isRootChat && !isPlanModeTurn && !isExploreSubagent {
-		advisorCfg, cfgErr := p.configCache.AdvisorConfig(ctx)
-		if cfgErr != nil {
-			return turnEnvironment{}, xerrors.Errorf("load advisor config: %w", cfgErr)
-		}
-		advisorUses, advisorErr := currentTurnAdvisorUses(ctx, logger, input.Messages)
-		if advisorErr != nil {
-			return turnEnvironment{}, xerrors.Errorf("count advisor uses: %w", advisorErr)
-		}
-		advisorRuntime, advisorErr = p.newAdvisorRuntime(
-			ctx,
-			chat,
-			advisorCfg,
-			advisorUses,
-			modelOpts,
-			logger,
-		)
-		if advisorErr != nil {
-			return turnEnvironment{}, advisorErr
-		}
-	}
-
-	var advisorPromptSnapshot []fantasy.Message
-	setAdvisorPromptSnapshot := func(msgs []fantasy.Message) {
-		if advisorRuntime == nil {
-			return
-		}
-		// The advisor reads the transcript as text. Replayed OpenAI
-		// reasoning can be foreign to the advisor model, and textualized
-		// tool calls would leave it without its required following item.
-		advisorPromptSnapshot = dropOpenAIReasoningParts(ctx, logger, msgs)
-	}
-
-	currentChat := chat
-	loadChatSnapshot := func(loadCtx context.Context, chatID uuid.UUID) (database.Chat, error) {
-		return p.db.GetChatByID(loadCtx, chatID)
-	}
-	var chatStateMu sync.Mutex
-	var workspaceMu sync.Mutex
-	workspaceCtx := turnWorkspaceContext{
-		server:           p,
-		chatStateMu:      &chatStateMu,
-		currentChat:      &currentChat,
-		loadChatSnapshot: loadChatSnapshot,
-	}
-	// Once g2 starts, cleanup must wait for g2.Wait because its callbacks
-	// are assigned by g2 goroutines.
-	var mcpCleanup, inlineMCPCleanup, internalMCPCleanup func()
-	cleanup := func() {
-		if inlineMCPCleanup != nil {
-			inlineMCPCleanup()
-		}
-		if internalMCPCleanup != nil {
-			internalMCPCleanup()
-		}
-		if mcpCleanup != nil {
-			mcpCleanup()
-		}
-		workspaceCtx.close()
-	}
+	sess := newTurnSession(p, input.Chat)
 	defer func() {
 		if err != nil {
-			cleanup()
+			sess.Close()
 		}
 	}()
-
-	planPathFn := func(ctx context.Context) (string, string, error) {
-		conn, err := workspaceCtx.getWorkspaceConn(ctx)
-		if err != nil {
-			return "", "", err
-		}
-		home, err := chattool.ResolveWorkspaceHome(ctx, conn)
-		if err != nil {
-			return "", "", err
-		}
-		return chattool.PlanPathForChat(home, chat.ID), home, nil
-	}
-	resolvePlanPathForTools := func(ctx context.Context) (string, string, error) {
-		planCtx, cancel := context.WithTimeout(ctx, planPathLookupTimeout)
-		defer cancel()
-		return planPathFn(planCtx)
-	}
-	resolvePlanPathBlock := func(resolveCtx context.Context) string {
-		if chat.ParentChatID.Valid {
-			return ""
-		}
-
-		planCtx, cancel := context.WithTimeout(resolveCtx, planPathLookupTimeout)
-		defer cancel()
-
-		if _, _, err := workspaceCtx.workspaceAgentIDForConn(planCtx); err != nil {
-			logger.Debug(resolveCtx, "plan path instruction: agent not reachable",
-				slog.Error(err),
-				slog.F("chat_id", chat.ID),
-			)
-			return ""
-		}
-
-		planPath, home, err := planPathFn(planCtx)
-		if err != nil {
-			logger.Debug(resolveCtx, "plan path instruction: failed to resolve plan path",
-				slog.Error(err),
-				slog.F("chat_id", chat.ID),
-			)
-			return ""
-		}
-		return formatPlanPathBlock(planPath, home)
-	}
-
-	var (
-		prompt              []fantasy.Message
-		instruction         string
-		mcpTools            []fantasy.AgentTool
-		mcpSummaries        []mcpclient.ConnectSummary
-		inlineMCPTools      []fantasy.AgentTool
-		inlineMCPSummaries  []mcpclient.ConnectSummary
-		workspaceMCPTools   []fantasy.AgentTool
-		workspaceSkills     []chattool.SkillMeta
-		personalSkills      []skillspkg.Skill
-		orgSkills           []skillspkg.Skill
-		orgSkillReader      rbac.Subject
-		projectSkills       []skillspkg.Skill
-		usableProjectID     uuid.NullUUID
-		resolvedUserPrompt  string
-		projectInstructions string
-		planPathBlock       string
-	)
-
-	// Drop provider-executed tool history produced by a different provider,
-	// and OpenAI reasoning state produced by a different provider, model,
-	// or credential, or before the latest rejection of that source's
-	// encrypted reasoning, before building the prompt. A provider
-	// that shares another's wire format (e.g. Bedrock and Anthropic) can
-	// still reject the other's provider-specific blocks, so a mid-chat
-	// provider switch must not replay them.
-	//
-	// The pending-user segment (trailing user rows the assistant has not
-	// answered yet) is handled separately from here through prompt
-	// assembly: it is excluded from the compaction summarizer input and
-	// replayed verbatim after the compaction boundary. It must be located
-	// on the unsanitized rows because sanitization can drop an assistant
-	// row that separates an already-answered user message from the
-	// pending tail; locating it afterwards would pull that answered
-	// message into the tail. Sanitizing only the head is equivalent to
-	// sanitizing everything, since the tail is user-only and the
-	// sanitizer only rewrites assistant rows.
-	pendingRowsStart := pendingUserSegmentStart(promptRows)
-	reasoningSource.Epoch = currentReasoningEpoch(promptRows[:pendingRowsStart], reasoningSource)
-	sanitizedHead, err := p.sanitizeForeignProviderStateRows(ctx, logger, promptRows[:pendingRowsStart], chat.OwnerID, reasoningSource)
-	if err != nil {
-		return turnEnvironment{}, err
-	}
-	promptRows = append(sanitizedHead[:len(sanitizedHead):len(sanitizedHead)], promptRows[pendingRowsStart:]...)
-	pendingRowsStart = len(sanitizedHead)
-
-	if chat.WorkspaceID.Valid {
-		// Resolve the workspace agent so the chat row's AgentID and
-		// BuildID bindings are up to date before the chatworker
-		// decision helper inspects them. ensureWorkspaceAgent does a
-		// DB lookup and lazily calls persistBuildAgentBinding when
-		// the bound agent has changed, so this is a cheap metadata
-		// refresh, not a workspace dial. It must not insert chat
-		// history; only metadata is mutated here.
-		agent, agentErr := workspaceCtx.getWorkspaceAgent(ctx)
-		if agentErr != nil {
-			if !isNoUsableWorkspaceAgent(agentErr) {
-				return turnEnvironment{}, xerrors.Errorf("get workspace agent: %w", agentErr)
-			}
-			logger.Debug(ctx, "workspace agent lookup failed, instruction header stays undecorated", slog.Error(agentErr))
-		}
-
-		// API-created chats bind their agent lazily here, after
-		// hydrateChatContextOnCreate ran with no agent. Pin the chat to the
-		// bound agent's pushed snapshot now if it is still unpinned, so the
-		// first turn reads workspace context instead of waiting for the
-		// agent's next push. Idempotent and snapshot-gated; runs before the
-		// pinned context is read below.
-		p.ensureChatContextPinnedOnFirstTurn(ctx, workspaceCtx.currentChatSnapshot())
-
-		var resolveErr error
-		instruction, workspaceSkills, resolveErr = p.resolveTurnWorkspaceContext(ctx, chat, agent)
-		if resolveErr != nil {
-			return turnEnvironment{}, resolveErr
-		}
-	}
-
-	// Build the debug context before the connect phase so its
-	// outcomes can be recorded with run-creation context even when a
-	// later preparation step fails.
-	triggerMessageID, historyTipMessageID, triggerLabel := deriveChatDebugSeed(promptRows)
-	debugSvc := p.existingDebugService()
-	var debug *generationDebug
-	if resolved.debugEnabled {
-		if debugSvc == nil {
-			return turnEnvironment{}, xerrors.New("chat debug service missing after enablement check")
-		}
-		debug = &generationDebug{
-			Enabled:             true,
-			Service:             debugSvc,
-			Provider:            resolved.resolvedProvider,
-			Model:               resolved.resolvedModel,
-			TriggerMessageID:    triggerMessageID,
-			HistoryTipMessageID: historyTipMessageID,
-			TriggerLabel:        triggerLabel,
-			ModelConfig:         modelConfig,
-		}
-	}
-
-	var pendingPrompt []fantasy.Message
-	var g2 errgroup.Group
-	g2.Go(func() error {
-		var err error
-		acceptsFilePart := model.AcceptsFilePartMediaType
-		fileResolver := p.chatFileResolver(model)
-		prompt, err = chatprompt.ConvertMessagesWithFiles(ctx, promptRows[:pendingRowsStart], fileResolver, logger, acceptsFilePart, chat.WorkspaceID)
-		if err != nil {
-			return xerrors.Errorf("build chat prompt: %w", err)
-		}
-		prompt = replaceUnsupportedMedia(ctx, logger, prompt, model)
-		if pendingRowsStart < len(promptRows) {
-			pendingPrompt, err = chatprompt.ConvertMessagesWithFiles(ctx, promptRows[pendingRowsStart:], fileResolver, logger, acceptsFilePart, chat.WorkspaceID)
-			if err != nil {
-				return xerrors.Errorf("build pending chat prompt tail: %w", err)
-			}
-			pendingPrompt = replaceUnsupportedMedia(ctx, logger, pendingPrompt, model)
-		}
-		return nil
-	})
-	g2.Go(func() error {
-		var err error
-		personalSkills, err = p.fetchPersonalSkillMetadata(ctx, chat.OwnerID)
-		return err
-	})
-	g2.Go(func() error {
-		var err error
-		orgSkillReader, err = p.chatOwnerSubject(ctx, chat.OwnerID)
-		if err != nil {
-			return err
-		}
-		orgSkills, err = p.fetchOrganizationSkillMetadata(ctx, orgSkillReader, chat.OwnerID, chat.OrganizationID)
-		return err
-	})
-	g2.Go(func() error {
-		var err error
-		resolvedUserPrompt, err = p.resolveUserPrompt(ctx, chat.OwnerID)
-		return err
-	})
-	// Project instructions and skills share one access check, so the chat
-	// owner gets both or neither. Both fail open: the turn continues without
-	// them.
-	g2.Go(func() error {
-		usableProjectID = p.resolveUsableChatProjectID(ctx, logger, chat)
-		if !usableProjectID.Valid {
-			return nil
-		}
-		projectInstructions = p.loadProjectInstructions(ctx, logger, usableProjectID.UUID)
-		var err error
-		projectSkills, err = p.fetchProjectSkillMetadata(ctx, usableProjectID.UUID)
-		if err != nil {
-			logger.Warn(ctx, "failed to load chat project skills",
-				slog.F("project_id", usableProjectID.UUID),
-				slog.Error(err),
-			)
-		}
-		return nil
-	})
-	if len(mcpConnectConfigs) > 0 {
-		g2.Go(func() error {
-			var err error
-			mcpTokens, err = p.db.GetMCPServerUserTokensByUserID(ctx, chat.OwnerID)
-			if err != nil {
-				return xerrors.Errorf("get MCP server user tokens: %w", err)
-			}
-			mcpTokens, err = p.refreshExpiredMCPTokens(ctx, logger, mcpConnectConfigs, mcpTokens)
-			if err != nil {
-				return err
-			}
-			mcpServers := make([]mcpclient.Server, 0, len(mcpConnectConfigs))
-			var invalidConfigs []mcpclient.ConnectSummary
-			for _, cfg := range mcpConnectConfigs {
-				if !cfg.Enabled {
-					continue
-				}
-				srv, err := mcpclient.ServerFromConfig(cfg)
-				if err != nil {
-					logger.Warn(ctx, "skipping MCP server with invalid config",
-						slog.F("server_slug", cfg.Slug), slog.Error(err))
-					invalidConfigs = append(invalidConfigs, mcpclient.ConnectSummary{
-						ConfigID: cfg.ID,
-						Slug:     cfg.Slug,
-						Outcome:  mcpclient.ConnectOutcomeError,
-						Error:    "invalid server config",
-					})
-					continue
-				}
-				mcpServers = append(mcpServers, srv)
-			}
-			connectCtx, connectSpan := p.stages.Start(ctx, chatloop.StageMCPConnect)
-			mcpTools, mcpSummaries, mcpCleanup = mcpclient.ConnectAll(
-				connectCtx,
-				logger,
-				mcpServers,
-				mcpTokens,
-				chat.OwnerID,
-				p.oidcTokenSource,
-				chatprovider.CoderHeaders(chat),
-				p.mcpHTTPClient,
-			)
-			mcpSummaries = append(mcpSummaries, invalidConfigs...)
-			connected, failed, connectErr := mcpConnectOutcome(mcpSummaries)
-			connectSpan.SetAttributes(
-				attribute.Int(chatloop.AttrMCPServersConnected, connected),
-				attribute.Int(chatloop.AttrMCPServersFailed, failed),
-			)
-			connectSpan.End(connectErr)
-			return nil
-		})
-	}
-	if len(inlineMCPConnectServers) > 0 {
-		g2.Go(func() error {
-			inlineMCPTools, inlineMCPSummaries, inlineMCPCleanup = mcpclient.ConnectInline(
-				ctx,
-				logger,
-				inlineMCPConnectServers,
-				chatprovider.CoderHeaders(chat),
-				p.mcpHTTPClient,
-			)
-			return nil
-		})
-	}
-	var (
-		internalMCPTools     []fantasy.AgentTool
-		internalMCPSummaries []mcpclient.ConnectSummary
-	)
-	if len(internalMCPConnectServers) > 0 {
-		g2.Go(func() error {
-			internalMCPTools, internalMCPSummaries, internalMCPCleanup = mcpclient.ConnectInProcess(
-				ctx,
-				logger,
-				internalMCPConnectServers,
-			)
-			return nil
-		})
-	}
-	if chat.WorkspaceID.Valid && !isPlanModeTurn && !isExploreSubagent {
-		g2.Go(func() error {
-			var err error
-			workspaceMCPTools, err = p.pinnedWorkspaceMCPTools(ctx, chat, workspaceCtx.getWorkspaceConn)
-			return err
-		})
-	}
-	// Resolve the per-chat plan path block in the parallel phase. It dials
-	// the workspace agent to read the home directory, so running it here lets
-	// the cold dial overlap with the rest of turn preparation instead of
-	// blocking system prompt assembly on a sequential dial. Best-effort:
-	// resolvePlanPathBlock logs and returns an empty block on failure.
-	if chat.WorkspaceID.Valid && !chat.ParentChatID.Valid {
-		g2.Go(func() error {
-			planPathBlock = resolvePlanPathBlock(ctx)
-			return nil
-		})
-	}
-	g2Err := g2.Wait()
-	mcpSummaries = append(mcpSummaries, inlineMCPSummaries...)
-	mcpSummaries = append(mcpSummaries, internalMCPSummaries...)
-	mcpSummaries = append(mcpSummaries, mcpLoadFailures...)
-	// Record connect outcomes before acting on any preparation error:
-	// ConnectAll has already run, so a failure below (or in g2 itself)
-	// would otherwise discard this attempt's outcomes.
-	if debug != nil && input.RecordMCPConnectSummaries != nil && len(mcpSummaries) > 0 {
-		input.RecordMCPConnectSummaries(ctx, chat, debug, mcpSummaries)
-	}
-	if g2Err != nil {
-		return turnEnvironment{}, g2Err
-	}
-
-	prompt, sanitizeStats := chatsanitize.SanitizeAnthropicProviderToolHistory(model.Provider(), prompt)
-	chatsanitize.LogAnthropicProviderToolSanitization(
+	env, err = sess.prepareModelStep(
 		ctx,
-		logger,
-		"persisted_history_replay",
-		model.Provider(),
-		model.ModelID(),
-		sanitizeStats,
+		input.Chat,
+		input.Messages,
+		promptRows,
+		input.RecordMCPConnectSummaries,
+		input.RecordStageModel,
 	)
-
-	subagentInstruction := ""
-	if !isRootChat {
-		subagentInstruction = defaultSubagentInstruction
-	}
-	resolvedSkillsFor := func(workspaceSkills []chattool.SkillMeta) []skillspkg.ResolvedSkill {
-		return mergeTurnSkills(personalSkills, orgSkills, projectSkills, workspaceSkills)
-	}
-	resolveSkillAlias := func(alias string) (skillspkg.ResolvedSkill, error) {
-		return skillspkg.Lookup(resolvedSkillsFor(workspaceSkills), alias)
-	}
-	initialResolvedSkills := resolvedSkillsFor(workspaceSkills)
-	memoryStore, memoryProjectName, hasMemory := p.resolveProjectMemory(ctx, chat)
-	memoryIndex := ""
-	if hasMemory {
-		memoryIndex = chattool.FormatMemoryGuidance(memoryProjectName)
-	}
-
-	storeChatAttachment := p.newStoreChatAttachmentFunc(&workspaceCtx)
-	tools := []fantasy.AgentTool{
-		chattool.ReadFile(chattool.ReadFileOptions{GetWorkspaceConn: workspaceCtx.getWorkspaceConn}),
-		chattool.WriteFile(chattool.WriteFileOptions{
-			GetWorkspaceConn: workspaceCtx.getWorkspaceConn,
-			ResolvePlanPath:  resolvePlanPathForTools,
-			IsPlanTurn:       isPlanModeTurn,
-		}),
-		chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: workspaceCtx.getWorkspaceConn,
-			ResolvePlanPath:  resolvePlanPathForTools,
-			IsPlanTurn:       isPlanModeTurn,
-		}),
-		chattool.AttachFile(chattool.AttachFileOptions{
-			GetWorkspaceConn: workspaceCtx.getWorkspaceConn,
-			StoreFile:        storeChatAttachment,
-		}),
-		chattool.Execute(chattool.ExecuteOptions{
-			GetWorkspaceConn:    workspaceCtx.getWorkspaceConn,
-			AgentBrowserSession: chat.ID.String(),
-		}),
-		chattool.ProcessOutput(chattool.ProcessToolOptions{GetWorkspaceConn: workspaceCtx.getWorkspaceConn}),
-		chattool.ProcessList(chattool.ProcessToolOptions{GetWorkspaceConn: workspaceCtx.getWorkspaceConn}),
-		chattool.ProcessSignal(chattool.ProcessToolOptions{GetWorkspaceConn: workspaceCtx.getWorkspaceConn}),
-	}
-	if isPlanModeTurn && isRootChat {
-		tools = append(tools, chattool.NewAskUserQuestionTool())
-	}
-	if isRootChat {
-		tools, err = p.appendRootChatTools(ctx, tools, rootChatToolsOptions{
-			chat:            chat,
-			modelConfigID:   modelConfig.ID,
-			workspaceCtx:    &workspaceCtx,
-			workspaceMu:     &workspaceMu,
-			resolvePlanPath: resolvePlanPathForTools,
-			storeFile:       storeChatAttachment,
-			isPlanModeTurn:  isPlanModeTurn,
-		})
-		if err != nil {
-			return turnEnvironment{}, err
-		}
-	}
-
-	acpSubagentsAvailable := !isExploreSubagent && slices.ContainsFunc(tools, func(tool fantasy.AgentTool) bool {
-		_, ok := tool.(acpSpawnTool)
-		return ok
-	})
-	prompt = buildSystemPrompt(
-		prompt,
-		subagentInstruction,
-		instruction,
-		initialResolvedSkills,
-		memoryIndex,
-		projectInstructions,
-		resolvedUserPrompt,
-		systemPromptBehaviorContext{
-			planMode:              currentPlanMode,
-			chatMode:              chat.Mode,
-			planModeInstructions:  planModeInstructions,
-			isRootChat:            isRootChat,
-			acpSubagentsAvailable: acpSubagentsAvailable,
-		},
-	)
-	if advisorRuntime != nil {
-		prompt = chatprompt.InsertSystem(prompt, chatadvisor.ParentGuidanceBlock)
-	}
-	prompt = renderPlanPathPrompt(prompt, planPathBlock)
-	compactionPromptMessages := prompt
-	pendingUserRows := promptRows[pendingRowsStart:]
-	if len(pendingUserRows) == 0 || len(pendingPrompt) == 0 {
-		pendingUserRows = nil
-	}
-	// Full slice expression: appending the tail must not share the
-	// head's backing array with the summarizer input.
-	prompt = append(prompt[:len(prompt):len(prompt)], pendingPrompt...)
-	if pendingUserRows == nil {
-		compactionPromptMessages = prompt
-	}
-	setAdvisorPromptSnapshot(prompt)
-
-	skillOpts := chattool.ReadSkillOptions{
-		GetWorkspaceConn: workspaceCtx.getWorkspaceConn,
-		GetSkills: func() []chattool.SkillMeta {
-			return workspaceSkills
-		},
-		ResolveAlias: resolveSkillAlias,
-		LoadStoredSkillBody: func(ctx context.Context, skill skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-			switch skill.Source {
-			case skillspkg.SourceOrganization:
-				return p.loadOrganizationSkillBody(ctx, orgSkillReader, chat.OwnerID, chat.OrganizationID, skill.Name, skillLoaderModel)
-			case skillspkg.SourceProject:
-				return p.loadProjectSkillBody(ctx, usableProjectID.UUID, skill.Name, skillLoaderModel)
-			default:
-				return p.loadPersonalSkillBody(ctx, chat.OwnerID, skill.Name, skillLoaderModel)
-			}
-		},
-	}
-	appendCurrentSkillTools := func(current []fantasy.AgentTool) ([]fantasy.AgentTool, bool) {
-		if len(personalSkills) == 0 && len(orgSkills) == 0 && len(projectSkills) == 0 && len(workspaceSkills) == 0 {
-			return current, false
-		}
-		updated := current
-		changed := false
-		appendTool := func(tool fantasy.AgentTool) {
-			name := tool.Info().Name
-			if slices.ContainsFunc(current, func(existing fantasy.AgentTool) bool {
-				return existing.Info().Name == name
-			}) {
-				return
-			}
-			if !changed {
-				updated = slices.Clone(current)
-				changed = true
-			}
-			updated = append(updated, tool)
-		}
-		appendTool(chattool.ReadSkill(skillOpts))
-		if len(workspaceSkills) > 0 {
-			appendTool(chattool.ReadSkillFile(skillOpts))
-		}
-		return updated, changed
-	}
-	tools, _ = appendCurrentSkillTools(tools)
-	if hasMemory {
-		tools = append(tools, chattool.ReadMemory(memoryStore), chattool.SaveMemory(memoryStore, memoryProjectName), chattool.DeleteMemory(memoryStore, memoryProjectName), chattool.ConsolidateMemory(memoryStore, memoryProjectName))
-	}
-	if advisorRuntime != nil {
-		tools = append(tools, chatadvisor.Tool(chatadvisor.ToolOptions{
-			Runtime: advisorRuntime,
-			GetConversationSnapshot: func() []fantasy.Message {
-				return stripAdvisorGuidanceBlock(slices.Clone(advisorPromptSnapshot))
-			},
-		}))
-	}
-
-	var exclusiveToolNames map[string]bool
-	if advisorRuntime != nil {
-		exclusiveToolNames = map[string]bool{chatadvisor.ToolName: true}
-	}
-
-	builtinToolNames := make(map[string]bool, len(tools))
-	for _, t := range tools {
-		builtinToolNames[t.Info().Name] = true
-	}
-
-	// Append sources in trust order so less trusted tools cannot replace
-	// trusted tools: built-in, internal, admin, workspace, then inline.
-	// Apply the plan-mode filter after all sources join.
-	tools = mcpclient.AppendTools(ctx, logger, tools, internalMCPTools)
-	// Exclude rejected tools from deferral so a name collision cannot
-	// hide the winning tool through the rejected tool's deferral policy.
-	numTools := len(tools)
-	tools = mcpclient.AppendTools(ctx, logger, tools, mcpTools)
-	mcpTools = tools[numTools:]
-	if !isExploreSubagent {
-		numTools = len(tools)
-		tools = mcpclient.AppendTools(ctx, logger, tools, workspaceMCPTools)
-		workspaceMCPTools = tools[numTools:]
-	}
-	mcpConfigByID := make(map[uuid.UUID]database.MCPServerConfig, len(mcpConnectConfigs))
-	for _, config := range mcpConnectConfigs {
-		mcpConfigByID[config.ID] = config
-	}
-	deferredCandidates := collectDeferredMCPCandidates(deferredMCPCandidateInput{
-		mcpTools:              mcpTools,
-		workspaceMCPTools:     workspaceMCPTools,
-		mcpConfigByID:         mcpConfigByID,
-		planMode:              currentPlanMode,
-		parentChatID:          chat.ParentChatID,
-		approvedMCPConfigIDs:  approvedPlanMCPConfigIDs,
-		includeWorkspaceTools: !isExploreSubagent,
-	})
-	tools = mcpclient.AppendTools(ctx, logger, tools, inlineMCPTools)
-	tools = filterToolsForTurn(tools, currentPlanMode, chat.ParentChatID, approvedPlanMCPConfigIDs)
-	// chatloop reads an empty active tool list as every tool, so Explore
-	// children also drop the tools their allowlist blocks.
-	if isExploreSubagent && !isRootChat {
-		tools = slices.DeleteFunc(tools, func(tool fantasy.AgentTool) bool {
-			return !exploreToolAllowed(tool)
-		})
-	}
-
-	var dynamicToolNames map[string]bool
-	if p.disableCallerSuppliedTools {
-		if chat.DynamicTools.Valid {
-			logger.Debug(ctx, "skipping dynamic tools: caller-supplied tools are disabled on this deployment")
-		}
-	} else {
-		tools, dynamicToolNames, err = appendDynamicTools(ctx, logger, tools, chat.DynamicTools, currentPlanMode, chat.Mode, p.reservedDynamicToolNames())
-		if err != nil {
-			return turnEnvironment{}, err
-		}
-	}
-
-	var providerTools []chatloop.ProviderTool
-	if !isPlanModeTurn && callConfig.ProviderOptions != nil {
-		providerTools = buildProviderTools(callConfig.ProviderOptions)
-		if isExploreSubagent {
-			if !chat.ParentChatID.Valid {
-				providerTools = nil
-			} else {
-				providerTools = slices.DeleteFunc(providerTools, func(tool chatloop.ProviderTool) bool {
-					return tool.Definition.GetName() != "web_search"
-				})
-			}
-		}
-	}
-
-	if isComputerUse {
-		providerTools, err = appendComputerUseProviderTool(providerTools, computerUseProviderToolOptions{
-			provider:         computerUseProvider,
-			toolVersion:      computerUseToolVersion,
-			isPlanModeTurn:   isPlanModeTurn,
-			isComputerUse:    isComputerUse,
-			getWorkspaceConn: workspaceCtx.getWorkspaceConn,
-			storeFile:        storeChatAttachment,
-			clock:            p.clock,
-			logger:           p.logger.Named("computer_use"),
-		})
-		if err != nil {
-			return turnEnvironment{}, xerrors.Errorf("register computer use provider tool for provider %q: %w", computerUseProvider, err)
-		}
-	} else {
-		providerTools, err = appendComputerUseProviderTool(providerTools, computerUseProviderToolOptions{
-			isPlanModeTurn: isPlanModeTurn,
-			isComputerUse:  false,
-		})
-		if err != nil {
-			return turnEnvironment{}, err
-		}
-	}
-
-	activeToolNames := activeToolNamesForTurn(tools, currentPlanMode, chat.ParentChatID, approvedPlanMCPConfigIDs)
-	if isExploreSubagent {
-		activeToolNames = allowedExploreToolNames(tools)
-	}
-	var allowInactiveTools map[string]bool
-	if decideMCPToolSearch(mcpToolSearchInput{
-		candidates:       deferredCandidates,
-		dynamicToolNames: dynamicToolNames,
-	}) {
-		activationTokenBudget := float64(modelConfig.ContextLimit) / mcpToolSearchBudgetDivisor
-		findTools := chattool.FindTools(chattool.FindToolsOptions{
-			Entries:            deferredMCPToolEntries(deferredCandidates),
-			SchemaTokenBudget:  activationTokenBudget,
-			CatalogTokenBudget: activationTokenBudget,
-			// Calls total is counted in executeLocalTools, which also
-			// sees calls rejected before the tool runs; OnCall covers
-			// only calls that reach the handler or its decode.
-			OnCall: func(callCtx context.Context, call chattool.FindToolsCall) {
-				if call.Rejection == "" {
-					p.metrics.FindToolsMatchCount.Observe(float64(call.MatchCount))
-					p.metrics.FindToolsActivationsTotal.Add(float64(len(call.Activated)))
-					if call.MatchCount == 0 {
-						p.metrics.FindToolsEmptyTotal.Inc()
-					}
-				}
-				// Queries and names are model output that can echo
-				// prompt content, so standard logs carry only
-				// aggregate fields; raw values are visible through
-				// the opt-in chat debug logging path.
-				logger.Info(callCtx, "deferred MCP tool search",
-					slog.F("query_count", len(call.Queries)),
-					slog.F("name_count", len(call.Names)),
-					slog.F("match_count", call.MatchCount),
-					slog.F("activated_count", len(call.Activated)),
-					slog.F("total_deferred", call.TotalDeferred),
-					slog.F("rejection", call.Rejection),
-				)
-			},
-		})
-		tools, activeToolNames, allowInactiveTools = configureDeferredMCPToolSearch(
-			tools,
-			activeToolNames,
-			deferredCandidates,
-			findTools,
-			deriveDeferredMCPActivations(promptRows, deferredCandidates, activationTokenBudget),
-		)
-		builtinToolNames[chattool.FindToolsName] = true
-	}
-
-	toolDefinitions := chatloop.BuildToolDefinitions(tools, activeToolNames, providerTools)
-	toolNameToConfigID := make(map[string]uuid.UUID)
-	for _, t := range tools {
-		if mcpTool, ok := t.(mcpclient.MCPToolIdentifier); ok {
-			toolNameToConfigID[t.Info().Name] = mcpTool.MCPServerConfigID()
-		}
-	}
-
-	compactionToolCallID := "chat_summarized_" + uuid.NewString()
-	effectiveThreshold := modelConfig.CompressionThreshold
-	thresholdOverride, ok, err := p.resolveUserCompactionThreshold(ctx, chat.OwnerID, modelConfig.ID)
 	if err != nil {
 		return turnEnvironment{}, err
 	}
-	if ok {
-		effectiveThreshold = thresholdOverride
-	}
-	chatTrigger := compactionTrigger{
-		thresholdPercent: effectiveThreshold,
-		contextLimit:     modelConfig.ContextLimit,
-	}
-	resolvedCompactionOverride, err := p.resolveModelOverride(ctx, modelOverrideSpec{
-		context:        compactionOverrideContext,
-		ownerID:        chat.OwnerID,
-		organizationID: chat.OrganizationID,
-	})
-	if err != nil {
-		return turnEnvironment{}, err
-	}
-	binding := chatTrigger
-	bindingSource := compactionTriggerSourceChat
-	var compactionOverride *resolvedModelOverride
-	var otherTrigger compactionTrigger
-	if resolvedCompactionOverride.Set {
-		overrideTrigger := compactionTrigger{
-			thresholdPercent: compactionOverrideWindowPercent,
-			contextLimit:     resolvedCompactionOverride.Config.ContextLimit,
-		}
-		compactionOverride = &resolvedCompactionOverride
-		otherTrigger = overrideTrigger
-		bindingSource = bindingCompactionTriggerSource(chatTrigger, overrideTrigger)
-		if bindingSource == compactionTriggerSourceOrganization {
-			binding = overrideTrigger
-			otherTrigger = chatTrigger
-		}
-	}
-	compactionStepUsage := latestPromptUsage(promptRows)
-	compactionNeeded := shouldCompactPromptUsage(compactionStepUsage, binding.contextLimit, binding.thresholdPercent)
-	// The options carry the chat model; generateCompaction swaps in the
-	// override client when one is configured.
-	compactionOptions := chatloop.GenerateCompactionOptions{
-		Model:                model.LanguageModel(),
-		Messages:             compactionPromptMessages,
-		ThresholdPercent:     binding.thresholdPercent,
-		ContextLimit:         binding.contextLimit,
-		ContextLimitFallback: binding.contextLimit,
-		ChatContextLimit:     modelConfig.ContextLimit,
-		ToolCallID:           compactionToolCallID,
-		ToolName:             "chat_summarized",
-		DebugSvc:             debugSvc,
-		ChatID:               chat.ID,
-		HistoryTipMessageID:  historyTipMessageID,
-		ResolvedProvider:     resolved.resolvedProvider,
-		ResolvedModel:        resolved.resolvedModel,
-		ModelConfigID:        modelConfig.ID,
-		StepUsage:            compactionStepUsage,
-		SummaryCall:          compactionSummaryCall(resolved),
-		ToolDefinitions:      toolDefinitions,
-	}
-
-	// workspaceCtx.currentChatSnapshot may carry a freshly persisted
-	// AgentID/BuildID binding from the getWorkspaceAgent call above.
-	// Return that snapshot so downstream consumers see the up-to-date
-	// metadata.
-	refreshedChat := workspaceCtx.currentChatSnapshot()
-	if refreshedChat.ID == uuid.Nil {
-		refreshedChat = chat
-	}
-
-	return turnEnvironment{
-		Chat:                 refreshedChat,
-		Messages:             input.Messages,
-		Model:                model,
-		Prompt:               prompt,
-		Tools:                tools,
-		ActiveTools:          activeToolNames,
-		AllowInactiveTools:   allowInactiveTools,
-		ProviderTools:        providerTools,
-		ModelBuildOptions:    modelOpts,
-		ResolvedProvider:     resolved.resolvedProvider,
-		ReasoningProvenance:  reasoningSource,
-		ReasoningRejected:    resolved.reasoningRejected,
-		StageModel:           resolved.stageModel(),
-		ModelConfigID:        modelConfig.ID,
-		CallTemplate:         resolved.newCall(),
-		ContextLimitFallback: modelConfig.ContextLimit,
-		DynamicToolNames:     dynamicToolNames,
-		StopAfterTools:       stopAfterBehaviorTools(currentPlanMode, chat.Mode, chat.ParentChatID),
-		ExclusiveToolNames:   exclusiveToolNames,
-		BuiltinToolNames:     builtinToolNames,
-		ToolNameToConfigID:   toolNameToConfigID,
-		MaxSteps:             p.chatLimits.MaxStepsPerTurn,
-		Compaction: &generationCompaction{
-			Override:        compactionOverride,
-			TriggerSource:   bindingSource,
-			OtherTrigger:    otherTrigger,
-			ChatModelConfig: modelConfig,
-			Required:        compactionNeeded,
-			Options:         compactionOptions,
-			PendingUserRows: pendingUserRows,
-		},
-		Debug:   debug,
-		cleanup: cleanup,
-	}, nil
+	env.cleanup = sess.Close
+	return env, nil
 }
 
 // mcpConnectOutcome returns an error only when no server connected.
@@ -1215,7 +287,7 @@ func (p *Server) afterGenerationOutcome(
 	switch outcome.Kind {
 	case runnerActionKindFinishTurn:
 		finalizeCtx := context.WithoutCancel(ctx)
-		runResult := p.deriveFinalTurnRunResult(finalizeCtx, chat, logger)
+		runResult := p.deriveFinalTurnRunResultFromOutcome(finalizeCtx, outcome, logger)
 		p.maybeFinalizeTurnStatusLabelAndPush(finalizeCtx, chat, chat.Status, "", runResult, logger)
 	case runnerActionKindFinishError:
 		p.maybeFinalizeTurnStatusLabelAndPush(context.WithoutCancel(ctx), chat, chat.Status, outcome.LastError, runChatResult{}, logger)
@@ -1232,17 +304,30 @@ func (p *Server) deriveFinalTurnRunResult(
 	chat database.Chat,
 	logger slog.Logger,
 ) runChatResult {
+	return p.deriveFinalTurnRunResultFromOutcome(ctx, generationOutcome{Chat: chat}, logger)
+}
+
+func (p *Server) deriveFinalTurnRunResultFromOutcome(
+	ctx context.Context,
+	outcome generationOutcome,
+	logger slog.Logger,
+) runChatResult {
+	chat := outcome.Chat
 	// generateFinalTurnStatusLabel only produces a model-generated label
-	// for a finished turn, so skip the model resolution and history read
-	// otherwise.
-	if !turnFinished(chat.Status) {
+	// for a finished root chat turn, so skip the model resolution and history
+	// read otherwise.
+	if !turnFinished(chat.Status) || chat.ParentChatID.Valid {
 		return runChatResult{}
 	}
 
-	promptRows, err := p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-	if err != nil {
-		logger.Warn(ctx, "derive final turn status label: load prompt rows", slog.Error(err))
-		return runChatResult{}
+	promptRows := outcome.PromptRows
+	if !outcome.HasPromptRows {
+		var err error
+		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
+		if err != nil {
+			logger.Warn(ctx, "derive final turn status label: load prompt rows", slog.Error(err))
+			return runChatResult{}
+		}
 	}
 	triggerMessageID, historyTipMessageID, _ := deriveChatDebugSeed(promptRows)
 	finalAssistantText := latestAssistantText(promptRows)
@@ -1250,10 +335,14 @@ func (p *Server) deriveFinalTurnRunResult(
 		return runChatResult{}
 	}
 
-	apiKeyID, err := p.ensureSyntheticAPIKeyID(ctx, chat.OwnerID)
-	if err != nil {
-		logger.Warn(ctx, "derive final turn status label: ensure synthetic API key", slog.Error(err))
-		return runChatResult{FinalAssistantText: finalAssistantText, TriggerMessageID: triggerMessageID, HistoryTipMessageID: historyTipMessageID}
+	apiKeyID := outcome.APIKeyID
+	if apiKeyID == "" {
+		var err error
+		apiKeyID, err = p.ensureSyntheticAPIKeyID(ctx, chat.OwnerID)
+		if err != nil {
+			logger.Warn(ctx, "derive final turn status label: ensure synthetic API key", slog.Error(err))
+			return runChatResult{FinalAssistantText: finalAssistantText, TriggerMessageID: triggerMessageID, HistoryTipMessageID: historyTipMessageID}
+		}
 	}
 	modelOpts := modelBuildOptions{ActiveAPIKeyID: apiKeyID}
 	resolved, err := p.resolveQuickgenModel(ctx, "turn_status_label", chat, modelOpts)
@@ -2271,13 +1360,18 @@ func buildSystemPrompt(
 }
 
 type rootChatToolsOptions struct {
-	chat            database.Chat
-	modelConfigID   uuid.UUID
-	workspaceCtx    *turnWorkspaceContext
-	workspaceMu     *sync.Mutex
-	resolvePlanPath func(context.Context) (string, string, error)
-	storeFile       chattool.StoreFileFunc
-	isPlanModeTurn  bool
+	chat                         database.Chat
+	modelConfigID                uuid.UUID
+	workspaceCtx                 *turnWorkspaceContext
+	workspaceMu                  *sync.Mutex
+	resolvePlanPath              func(context.Context) (string, string, error)
+	storeFile                    chattool.StoreFileFunc
+	isPlanModeTurn               bool
+	pinnedContextResources       []database.ChatContextResource
+	pinnedContextResourcesLoaded bool
+	automationsChecked           bool
+	automationsAvailable         bool
+	spawnAgentDescription        string
 }
 
 func (p *Server) loadPlanModeInstructions(
@@ -2626,7 +1720,11 @@ func (p *Server) appendRootChatTools(
 			Logger:        p.logger,
 		}),
 	)
-	if p.manageAutomationsAvailable(ctx, opts.chat) {
+	automationsOK := opts.automationsAvailable
+	if !opts.automationsChecked {
+		automationsOK = p.manageAutomationsAvailable(ctx, opts.chat)
+	}
+	if automationsOK {
 		tools = append(tools, p.manageAutomationsTool(opts.chat))
 	}
 	if opts.isPlanModeTurn {
@@ -2640,7 +1738,7 @@ func (p *Server) appendRootChatTools(
 
 	subagentTools, err := p.subagentTools(ctx, func() database.Chat {
 		return opts.chat
-	}, opts.modelConfigID)
+	}, opts.modelConfigID, opts.spawnAgentDescription)
 	if err != nil {
 		return nil, err
 	}

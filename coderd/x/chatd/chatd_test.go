@@ -11921,16 +11921,12 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectPerPreparation(t *testing
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// A tool-call turn runs at least three preparations: the
-	// assistant step that requests the tool, the local tool
-	// execution step, and the assistant step that consumes the
-	// result. Each preparation reconnects to the MCP server and
-	// must contribute its connect outcome to the finalized run.
-	require.GreaterOrEqual(t, len(summary.MCPConnect), 3)
-	for _, entry := range summary.MCPConnect {
-		require.Equal(t, "test-mcp", entry.Slug)
-		require.Equal(t, "connected", entry.Outcome)
-	}
+	// An owned turn connects to the MCP server once when policy is
+	// unchanged and reuses that session across tool execution and the
+	// follow-up model call.
+	require.Len(t, summary.MCPConnect, 1)
+	require.Equal(t, "test-mcp", summary.MCPConnect[0].Slug)
+	require.Equal(t, "connected", summary.MCPConnect[0].Outcome)
 }
 
 func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnDecisionError(t *testing.T) {
@@ -12037,17 +12033,13 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnDecisionError(t *testin
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// The turn performs six preparations: the first assistant step,
-	// its tool execution, the compaction, the post-compaction
-	// assistant step, its tool execution, and the preparation whose
-	// decision fails with still-over-limit. Each one must
-	// contribute its connect outcome, including the final
-	// preparation that exits through the decision error.
-	require.GreaterOrEqual(t, len(summary.MCPConnect), 6)
-	for _, entry := range summary.MCPConnect {
-		require.Equal(t, "test-mcp", entry.Slug)
-		require.Equal(t, "connected", entry.Outcome)
-	}
+	// The owned turn connects to the MCP server once and reuses that
+	// session through compaction until the decision fails with
+	// still-over-limit; the connect outcome must survive to the
+	// finalized error run.
+	require.Len(t, summary.MCPConnect, 1)
+	require.Equal(t, "test-mcp", summary.MCPConnect[0].Slug)
+	require.Equal(t, "connected", summary.MCPConnect[0].Outcome)
 }
 
 // overrideReadFailStore wraps a database.Store so
@@ -12072,21 +12064,59 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 	db, ps := dbtestutil.NewDB(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
+	var failOverrideReads atomic.Bool
+	var mcpConfigPtr atomic.Pointer[database.MCPServerConfig]
+
 	mcpSrv := newTestMCPServer("test-mcp")
-	addTestMCPTextTool(mcpSrv, "echo", "Echoes the input", "echo: ")
+	mcpSrv.AddTool(&mcp.Tool{
+		Name:        "echo",
+		Description: "Echoes the input",
+		InputSchema: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"input": map[string]any{"type": "string"}},
+		},
+	}, func(toolCtx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		// Change the MCP server description (forcing a mid-turn MCP
+		// reconnect) and arm the compaction-override read failure so the
+		// second model preparation connects to MCP and then fails after
+		// connecting.
+		c := *mcpConfigPtr.Load()
+		_, updateErr := db.UpdateMCPServerConfig(toolCtx, database.UpdateMCPServerConfigParams{
+			ID:                       c.ID,
+			DisplayName:              c.DisplayName,
+			Slug:                     c.Slug,
+			Description:              "updated mid-turn",
+			Transport:                c.Transport,
+			Url:                      c.Url,
+			AuthType:                 c.AuthType,
+			OAuth2ClientRegistration: c.OAuth2ClientRegistration,
+			ToolAllowList:            c.ToolAllowList,
+			ToolDenyList:             c.ToolDenyList,
+			Availability:             c.Availability,
+			Enabled:                  true,
+			UpdatedBy:                c.CreatedBy.UUID,
+		})
+		if updateErr != nil {
+			return nil, updateErr
+		}
+		failOverrideReads.Store(true)
+		return &mcp.CallToolResult{
+			Content: []mcp.Content{&mcp.TextContent{Text: "echo: ok"}},
+		}, nil
+	})
 	mcpTS := httptest.NewServer(testMCPHTTPHandler(mcpSrv))
 	t.Cleanup(mcpTS.Close)
 
-	// Serving the first assistant stream arms the failure, so the
-	// next preparation completes its MCP connect phase and then
-	// fails reading the compaction override before returning a
-	// prepared generation.
-	var failOverrideReads atomic.Bool
+	var streamCalls atomic.Int32
 	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 		if !req.Stream {
 			return chattest.OpenAINonStreamingResponse("title")
 		}
-		failOverrideReads.Store(true)
+		if streamCalls.Add(1) == 1 {
+			return chattest.OpenAIStreamingResponse(
+				chattest.OpenAIToolCallChunk("test-mcp__echo", `{"input":"hi"}`),
+			)
+		}
 		return chattest.OpenAIStreamingResponse(
 			chattest.OpenAITextChunks("Done!")...,
 		)
@@ -12101,6 +12131,7 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 		CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
 		UpdatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
 	})
+	mcpConfigPtr.Store(&mcpConfig)
 
 	server := newActiveTestServer(t, &overrideReadFailStore{Store: db, fail: &failOverrideReads}, ps, func(cfg *chatd.Config) {
 		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
@@ -12149,11 +12180,10 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// The preparation feeding the assistant step records one
-	// outcome. The following preparation connects to the MCP server
-	// and then fails reading the compaction override; its attempts
-	// must still contribute their connect outcomes even though
-	// preparation never returns a prepared generation.
+	// The first preparation connects to the MCP server. After the tool
+	// updates the MCP config, the next preparation reconnects to MCP and
+	// then fails reading the compaction override; both connect outcomes
+	// must survive into the finalized error run.
 	require.GreaterOrEqual(t, len(summary.MCPConnect), 2)
 	for _, entry := range summary.MCPConnect {
 		require.Equal(t, "test-mcp", entry.Slug)
@@ -15007,8 +15037,10 @@ func TestActiveServer_TracesChatTurn(t *testing.T) {
 		}
 		generate := stepByAction(t, steps, "generate_assistant")
 		finish := stepByAction(t, steps, "finish_turn")
-		for _, step := range []sdktrace.ReadOnlySpan{generate, finish} {
-			requireChild(t, childOf(t, index, chatloop.StagePrepare, step), step)
+		requireChild(t, childOf(t, index, chatloop.StagePrepare, generate), generate)
+		// Finish step takes the fast path without rebuilding the turn environment.
+		for _, span := range index[string(chatloop.StagePrepare)] {
+			require.NotEqual(t, finish.SpanContext().SpanID(), span.Parent().SpanID())
 		}
 		stream := single(t, index, chatloop.StageStream)
 		requireChild(t, stream, generate)

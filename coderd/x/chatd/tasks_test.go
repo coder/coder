@@ -1114,10 +1114,15 @@ func TestStartGeneration_CancelsDeletedToolCallsOnAgent(t *testing.T) {
 			} else {
 				require.Empty(t, cancelWarnings)
 			}
-			// The generation went on to the model step.
+			// The generation either finished (for a completed step) or went on
+			// to the model step.
 			final, err := f.db.GetChatByID(ctx, chat.ID)
 			require.NoError(t, err)
-			require.Contains(t, string(final.LastError.RawMessage), "create model")
+			if tc.name == "SecondStep" {
+				require.Equal(t, database.ChatStatusWaiting, final.Status)
+			} else {
+				require.Contains(t, string(final.LastError.RawMessage), "create model")
+			}
 		})
 	}
 }

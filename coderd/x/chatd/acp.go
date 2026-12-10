@@ -56,10 +56,14 @@ func (p *Server) acpTools(ctx context.Context, opts rootChatToolsOptions) []fant
 	if opts.isPlanModeTurn || opts.chat.ParentChatID.Valid || !p.experiments.Enabled(codersdk.ExperimentChatACPSubagents) {
 		return nil
 	}
-	resources, err := p.db.ListChatContextResourcesByChatID(ctx, opts.chat.ID)
-	if err != nil {
-		p.logger.Warn(ctx, "read ACP harness context", slog.Error(err))
-		return nil
+	resources := opts.pinnedContextResources
+	if !opts.pinnedContextResourcesLoaded {
+		var err error
+		resources, err = p.db.ListChatContextResourcesByChatID(ctx, opts.chat.ID)
+		if err != nil {
+			p.logger.Warn(ctx, "read ACP harness context", slog.Error(err))
+			return nil
+		}
 	}
 	harnesses := acpHarnessesFromResources(resources)
 	if len(harnesses) == 0 {

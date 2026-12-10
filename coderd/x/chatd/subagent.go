@@ -410,18 +410,27 @@ func (p *Server) listSpawnableModelConfigs(
 	return models, nil
 }
 
+// subagentTools builds the root-chat subagent orchestration tools. When
+// prebuiltSpawnDesc is non-empty, it skips recomputing buildSpawnAgentDescription.
 func (p *Server) subagentTools(
 	ctx context.Context,
 	currentChat func() database.Chat,
 	currentModelConfigID uuid.UUID,
+	prebuiltSpawnDesc ...string,
 ) ([]fantasy.AgentTool, error) {
 	currentChatSnapshot := database.Chat{}
 	if currentChat != nil {
 		currentChatSnapshot = currentChat()
 	}
-	spawnAgentDescription, err := buildSpawnAgentDescription(ctx, p, currentChatSnapshot)
-	if err != nil {
-		return nil, xerrors.Errorf("build spawn agent description: %w", err)
+	var spawnAgentDescription string
+	if len(prebuiltSpawnDesc) > 0 && prebuiltSpawnDesc[0] != "" {
+		spawnAgentDescription = prebuiltSpawnDesc[0]
+	} else {
+		var err error
+		spawnAgentDescription, err = buildSpawnAgentDescription(ctx, p, currentChatSnapshot)
+		if err != nil {
+			return nil, xerrors.Errorf("build spawn agent description: %w", err)
+		}
 	}
 	return []fantasy.AgentTool{
 		fantasy.NewAgentTool(

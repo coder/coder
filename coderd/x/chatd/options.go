@@ -64,11 +64,41 @@ type chatWorkerTaskStartInput struct {
 	GenerationAttempt        int64
 	Status                   database.ChatStatus
 	RequiresActionDeadlineAt sql.NullTime
-	DebugTurn                *runnerDebugTurn
-	TurnSpan                 *runnerTurnSpan
-	TurnToken                turnToken
-	SessionStart             *sessionStartTracker
-	StopNudges               *stopNudgeTracker
+	// ClaimedHistory tracks the highest history_version claimed before a
+	// generation self-commit inside an owned turn loop so the runner keeps
+	// the task alive across self-commits while still canceling on external
+	// mutations.
+	ClaimedHistory *atomic.Int64
+	// OnCommitted records the latest committed state for the runner's
+	// single task-completion reconciliation path.
+	OnCommitted  func(runnerStateUpdate)
+	DebugTurn    *runnerDebugTurn
+	TurnSpan     *runnerTurnSpan
+	TurnToken    turnToken
+	SessionStart *sessionStartTracker
+	StopNudges   *stopNudgeTracker
+}
+
+func (i chatWorkerTaskStartInput) claimHistoryVersion(version int64) {
+	if i.ClaimedHistory == nil {
+		return
+	}
+	for {
+		cur := i.ClaimedHistory.Load()
+		if version <= cur {
+			return
+		}
+		if i.ClaimedHistory.CompareAndSwap(cur, version) {
+			return
+		}
+	}
+}
+
+func (i chatWorkerTaskStartInput) recordCommitted(chat database.Chat) {
+	if i.OnCommitted == nil || chat.ID == uuid.Nil {
+		return
+	}
+	i.OnCommitted(stateUpdateFromChat(chat))
 }
 
 func (i chatWorkerTaskStartInput) hookTurnID() *uuid.UUID {
@@ -113,6 +143,12 @@ func (t *stopNudgeTracker) claim(turnKey int64) bool {
 	t.claimed = true
 	t.pending = true
 	return true
+}
+
+func (t *stopNudgeTracker) isPending(turnKey int64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.turnKey == turnKey && t.pending
 }
 
 func (t *stopNudgeTracker) consume(turnKey int64) bool {

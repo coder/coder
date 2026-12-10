@@ -188,8 +188,18 @@ func (server *Server) pinnedWorkspaceContext(
 	if err != nil {
 		return "", nil, xerrors.Errorf("list chat context resources: %w", err)
 	}
+	instruction, skills = server.pinnedWorkspaceContextFromResources(ctx, chat, agent, resources)
+	return instruction, skills, nil
+}
+
+func (server *Server) pinnedWorkspaceContextFromResources(
+	ctx context.Context,
+	chat database.Chat,
+	agent database.WorkspaceAgent,
+	resources []database.ChatContextResource,
+) (instruction string, skills []chattool.SkillMeta) {
 	if len(resources) == 0 {
-		return "", nil, nil
+		return "", nil
 	}
 
 	directory := agent.ExpandedDirectory
@@ -213,7 +223,7 @@ func (server *Server) pinnedWorkspaceContext(
 		slog.F("skill_count", len(skills)),
 		slog.F("has_instruction", instruction != ""),
 	)
-	return instruction, skills, nil
+	return instruction, skills
 }
 
 // resolveTurnWorkspaceContext selects the instruction block and workspace

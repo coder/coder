@@ -299,7 +299,12 @@ func (p *Server) newAdvisorRuntime(
 	priorUses int,
 	modelOpts modelBuildOptions,
 	logger slog.Logger,
+	fallback ...*resolvedModelCall,
 ) (*chatadvisor.Runtime, error) {
+	var chatFallback *resolvedModelCall
+	if len(fallback) > 0 {
+		chatFallback = fallback[0]
+	}
 	maxUsesPerRun := advisorCfg.MaxUsesPerRun
 	switch {
 	case maxUsesPerRun == 0:
@@ -337,12 +342,21 @@ func (p *Server) newAdvisorRuntime(
 		// resolved with the advisor's output cap and the config's default
 		// reasoning effort. The configured advisor effort applies only to
 		// the override model it was tuned for.
-		advisor, err = p.resolveModelCall(ctx, modelCallSpec{
+		spec := modelCallSpec{
 			purpose:         "advisor",
 			chat:            chat,
 			maxOutputTokens: &maxOutputTokens,
 			buildOptions:    modelOpts,
-		})
+		}
+		if chatFallback != nil {
+			advisor, err = p.resolveModelCallWithSource(ctx, spec, resolvedModelSource{
+				dbConfig:     chatFallback.dbConfig,
+				route:        chatFallback.route,
+				debugEnabled: chatFallback.debugEnabled,
+			})
+		} else {
+			advisor, err = p.resolveModelCall(ctx, spec)
+		}
 		if err != nil {
 			logger.Warn(
 				ctx,
@@ -387,8 +401,15 @@ func (p *Server) pinnedWorkspaceMCPTools(
 	if err != nil {
 		return nil, xerrors.Errorf("list chat context resources: %w", err)
 	}
+	return pinnedWorkspaceMCPToolsFromResources(resources, getConn), nil
+}
+
+func pinnedWorkspaceMCPToolsFromResources(
+	resources []database.ChatContextResource,
+	getConn func(context.Context) (workspacesdk.AgentConn, error),
+) []fantasy.AgentTool {
 	infos := workspaceMCPToolInfosFromResources(resources)
-	return chattool.NewWorkspaceMCPTools(infos, getConn), nil
+	return chattool.NewWorkspaceMCPTools(infos, getConn)
 }
 
 // AgentConnFunc provides access to workspace agent connections.
@@ -547,9 +568,13 @@ type PromoteQueuedOptions struct {
 // forcedMCPServerConfigsForOwner filters enabled Force On configs
 // through the chat owner's ACL so availability cannot widen access.
 func forcedMCPServerConfigsForOwner(ctx context.Context, store database.Store, organizationID, ownerID uuid.UUID) ([]database.MCPServerConfig, error) {
-	owner, _, err := httpmw.UserRBACSubject(ctx, store, ownerID, rbac.ScopeAll)
-	if err != nil {
-		return nil, xerrors.Errorf("load chat owner authorization: %w", err)
+	owner, ok := cachedChatOwner(ctx, ownerID)
+	if !ok {
+		var err error
+		owner, _, err = httpmw.UserRBACSubject(ctx, store, ownerID, rbac.ScopeAll)
+		if err != nil {
+			return nil, xerrors.Errorf("load chat owner authorization: %w", err)
+		}
 	}
 	forced, err := store.GetForcedMCPServerConfigsByOrganization(dbauthz.As(ctx, owner), organizationID)
 	if err != nil {
@@ -825,7 +850,56 @@ func (p *Server) CreateChat(ctx context.Context, opts CreateOptions) (database.C
 	return chat, nil
 }
 
+type chatOwnerContextKey struct{}
+
+type chatOwnerCacheEntry struct {
+	ownerID uuid.UUID
+	subject rbac.Subject
+}
+
+func withChatOwner(ctx context.Context, ownerID uuid.UUID, subject rbac.Subject) context.Context {
+	return context.WithValue(ctx, chatOwnerContextKey{}, chatOwnerCacheEntry{
+		ownerID: ownerID,
+		subject: subject,
+	})
+}
+
+func cachedChatOwner(ctx context.Context, ownerID uuid.UUID) (rbac.Subject, bool) {
+	if ownerID == uuid.Nil {
+		return rbac.Subject{}, false
+	}
+	entry, ok := ctx.Value(chatOwnerContextKey{}).(chatOwnerCacheEntry)
+	if !ok || entry.ownerID != ownerID {
+		return rbac.Subject{}, false
+	}
+	return entry.subject, true
+}
+
+// loadChatOwner loads the chat owner's RBAC subject fresh from the database
+// and binds it to ctx for one policy refresh cycle so downstream owner-scoped
+// reads share a single role lookup without caching across model calls.
+func (p *Server) loadChatOwner(ctx context.Context, ownerID uuid.UUID) (context.Context, rbac.Subject, error) {
+	if ownerID == uuid.Nil {
+		return ctx, rbac.Subject{}, nil
+	}
+	// Strip any prior cached owner so every policy refresh fetches fresh roles.
+	freshCtx := context.WithValue(ctx, chatOwnerContextKey{}, nil)
+	ownerCtx, err := p.callerModelConfigContext(freshCtx, ownerID)
+	if err != nil {
+		return ctx, rbac.Subject{}, err
+	}
+	actor, ok := dbauthz.ActorFromContext(ownerCtx)
+	if !ok || actor.Type != rbac.SubjectTypeUser || actor.ID != ownerID.String() {
+		return ctx, rbac.Subject{}, nil
+	}
+	return withChatOwner(ctx, ownerID, actor), actor, nil
+}
+
 func (p *Server) callerModelConfigContext(ctx context.Context, ownerID uuid.UUID) (context.Context, error) {
+	if owner, ok := cachedChatOwner(ctx, ownerID); ok {
+		//nolint:gocritic // Background Chatd work must use the chat owner's model ACLs.
+		return dbauthz.As(ctx, owner), nil
+	}
 	if p.modelConfigContext == nil {
 		return ctx, nil
 	}

@@ -153,3 +153,37 @@ func TestWorker_CleanupStopsRoutingAndCancelsTasks(t *testing.T) {
 	publishChatUpdate(t, f, latest)
 	starter.assertNoCall(t)
 }
+
+// TestRunner_SingleRetirementNoStrand verifies the runner's single
+// task-retirement path: even when a chat:update event carrying a new
+// running HistoryVersion arrives BEFORE the finishing generation task exits
+// cleanly (for example, FinishTurn promoting a queued prompt), the runner
+// does not strand the chat and immediately spawns the next generation task.
+func TestRunner_SingleRetirementNoStrand(t *testing.T) {
+	t.Parallel()
+	f := newWorkerTestFixture(t)
+	chat := f.createRunningChat(t)
+	starter := newBlockingTaskStarter(false)
+	defer starter.releaseAll()
+	startWorker(t, testOptions(t, f, starter))
+	first := starter.waitCall(t, taskKindGeneration, chat.ID)
+
+	// Simulate FinishTurn promoting a queued prompt on the same runner:
+	// the DB advances HistoryVersion while remaining StatusRunning, and the
+	// first task records the committed state then exits cleanly.
+	updated := commitAssistantStep(t, f, chat.ID, "promoted queued prompt")
+	// Even if the task had claimed this HistoryVersion (suppressing processState
+	// cancellation), handleTaskDone sees the newer committed running state and
+	// spawns a fresh generation task instead of stranding the chat.
+	if first.input.ClaimedHistory != nil {
+		first.input.ClaimedHistory.Store(updated.HistoryVersion)
+	}
+	if first.input.OnCommitted != nil {
+		first.input.OnCommitted(stateUpdateFromChat(updated))
+	}
+	publishChatUpdate(t, f, updated)
+	starter.release(t, 0)
+
+	second := starter.waitCall(t, taskKindGeneration, chat.ID)
+	require.Equal(t, updated.HistoryVersion, second.input.HistoryVersion)
+}

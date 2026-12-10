@@ -93,6 +93,18 @@ func toolAuditor[T audit.Auditable](p *Server, chat database.Chat) func(ctx cont
 // so it reads the prompt only at a turn start, which history (the chat's
 // user-visible messages) shows without a query.
 func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, history []database.ChatMessage) (chatstate.Message, bool, error) {
+	return p.memoryIndexMessageWithPromptRows(ctx, chat, history, nil)
+}
+
+// memoryIndexMessageWithPromptRows builds the model-only memory index message.
+// When promptRows is non-nil it reuses the caller's prompt projection; a nil
+// slice triggers a fresh DB read.
+func (p *Server) memoryIndexMessageWithPromptRows(
+	ctx context.Context,
+	chat database.Chat,
+	history []database.ChatMessage,
+	promptRows []database.ChatMessage,
+) (chatstate.Message, bool, error) {
 	if chat.ParentChatID.Valid {
 		return chatstate.Message{}, false, nil
 	}
@@ -106,11 +118,14 @@ func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, his
 	} else if currentTurnStepCount(history) > 0 {
 		return chatstate.Message{}, false, nil
 	}
-	// Prompt rows include the model-only rows this sends, and exclude rows
-	// compaction has replaced.
-	promptRows, err := p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-	if err != nil {
-		return chatstate.Message{}, false, xerrors.Errorf("load prompt messages: %w", err)
+	if promptRows == nil {
+		// Prompt rows include the model-only rows this sends, and exclude rows
+		// compaction has replaced.
+		var err error
+		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
+		if err != nil {
+			return chatstate.Message{}, false, xerrors.Errorf("load prompt messages: %w", err)
+		}
 	}
 	turnStart := currentTurnStepCount(promptRows) == 0
 	if !turnStart {
@@ -133,6 +148,7 @@ func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, his
 	snapshotOnly := !turnStart
 	var current []chattool.MemoryIndexEntry
 	if store != nil {
+		var err error
 		current, err = store.List(ctx)
 		if err != nil {
 			return chatstate.Message{}, false, xerrors.Errorf("list project memories: %w", err)

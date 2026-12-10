@@ -207,6 +207,7 @@ func (server *Server) sanitizeForeignProviderStateRows(
 	rows []database.ChatMessage,
 	ownerID uuid.UUID,
 	target reasoningProvenance,
+	knownOrigins ...map[uuid.UUID]reasoningProvenance,
 ) ([]database.ChatMessage, error) {
 	if target.ProviderIdentity == "" {
 		return rows, nil
@@ -215,6 +216,11 @@ func (server *Server) sanitizeForeignProviderStateRows(
 	// An unavailable origin config maps to the zero provenance, so its rows
 	// are foreign.
 	origins := make(map[uuid.UUID]reasoningProvenance)
+	for _, known := range knownOrigins {
+		for id, prov := range known {
+			origins[id] = prov
+		}
+	}
 	for _, row := range rows {
 		id := row.ModelConfigID
 		if row.Role != database.ChatMessageRoleAssistant || !id.Valid {

@@ -89,47 +89,41 @@ func (r resolvedModelCall) stageModel() chatloop.StageModel {
 	return stageModel
 }
 
-// resolveModelCall is the single pipeline from a spec to a ready model
-// client plus the call metadata flows need.
-func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (resolvedModelCall, error) {
-	out := resolvedModelCall{}
+type resolvedModelSource struct {
+	dbConfig           database.ChatModelConfig
+	route              aiGatewayModelRoute
+	debugEnabled       bool
+	parsedClientConfig *codersdk.ChatModelCallConfig
+}
 
-	var modelName string
-	var configOptions []byte
-	switch {
-	case spec.explicitConfig != nil:
-		out.dbConfig = *spec.explicitConfig
-		modelName = out.dbConfig.Model
-		configOptions = out.dbConfig.Options
-	default:
-		dbConfig, err := p.resolveModelConfig(ctx, spec.chat)
-		if err != nil {
-			return resolvedModelCall{}, xerrors.Errorf("resolve model config: %w", err)
-		}
-		if !dbConfig.Enabled {
-			return resolvedModelCall{}, xerrors.Errorf("chat model config %s is disabled", dbConfig.ID)
-		}
-		out.dbConfig = dbConfig
-		modelName = dbConfig.Model
-		configOptions = dbConfig.Options
+// resolveModelCallWithSource builds a model client from an already-resolved
+// config and route, skipping duplicate DB queries when the caller already
+// resolved the chat's model (for example the advisor fallback).
+func (p *Server) resolveModelCallWithSource(
+	ctx context.Context,
+	spec modelCallSpec,
+	src resolvedModelSource,
+) (resolvedModelCall, error) {
+	out := resolvedModelCall{
+		dbConfig:     src.dbConfig,
+		route:        src.route,
+		debugEnabled: src.debugEnabled,
 	}
+	modelName := src.dbConfig.Model
 
 	// clientCallConfig drives client construction; out.callConfig drives
 	// per-call option derivation.
-	clientCallConfig, err := parseModelConfigOptions(configOptions)
-	if err != nil {
-		return resolvedModelCall{}, modelCallConfigParseError{err: err}
+	var clientCallConfig codersdk.ChatModelCallConfig
+	var err error
+	if src.parsedClientConfig != nil {
+		clientCallConfig = *src.parsedClientConfig
+	} else {
+		clientCallConfig, err = parseModelConfigOptions(src.dbConfig.Options)
+		if err != nil {
+			return resolvedModelCall{}, modelCallConfigParseError{err: err}
+		}
 	}
 
-	routeCtx := ctx
-	if spec.chatdScopedRoute {
-		//nolint:gocritic // Chatd reads the chat owner's provider key.
-		routeCtx = dbauthz.AsChatd(ctx)
-	}
-	out.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, out.dbConfig)
-	if err != nil {
-		return resolvedModelCall{}, err
-	}
 	clientCallConfig = chatprovider.MoveReasoningModelOverride(clientCallConfig, out.route.Provider.Type, modelName)
 	clientCallConfig = chatprovider.DropReasoningSettingsWhenOff(clientCallConfig)
 	out.callConfig = clientCallConfig
@@ -158,9 +152,6 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	if err != nil {
 		return resolvedModelCall{}, xerrors.Errorf("resolve model metadata: %w", err)
 	}
-
-	debugSvc := p.debugService()
-	out.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
 
 	// Coder-scale effort, before provider mapping can change or drop it.
 	if effectiveEffort := chatprovider.ResolveReasoningEffort(spec.requestedEffort, out.callConfig.ReasoningEffort); effectiveEffort != nil {
@@ -197,10 +188,12 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	model = p.withEncryptedReasoningFallback(model, spec.chat.ID, out.reasoningRejected)
 
 	if out.debugEnabled {
-		model = model.WithLanguageModel(chatdebug.WrapModel(model.LanguageModel(), debugSvc, chatdebug.RecorderOptions{
-			ChatID:  spec.chat.ID,
-			OwnerID: spec.chat.OwnerID,
-		}))
+		if debugSvc := p.debugService(); debugSvc != nil {
+			model = model.WithLanguageModel(chatdebug.WrapModel(model.LanguageModel(), debugSvc, chatdebug.RecorderOptions{
+				ChatID:  spec.chat.ID,
+				OwnerID: spec.chat.OwnerID,
+			}))
+		}
 	}
 	out.model = model
 
@@ -221,6 +214,51 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 		slog.F("debug_enabled", out.debugEnabled),
 	)
 	return out, nil
+}
+
+// resolveModelCall is the single pipeline from a spec to a ready model
+// client plus the call metadata flows need.
+func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (resolvedModelCall, error) {
+	var dbConfig database.ChatModelConfig
+	switch {
+	case spec.explicitConfig != nil:
+		dbConfig = *spec.explicitConfig
+	default:
+		var err error
+		dbConfig, err = p.resolveModelConfig(ctx, spec.chat)
+		if err != nil {
+			return resolvedModelCall{}, xerrors.Errorf("resolve model config: %w", err)
+		}
+		if !dbConfig.Enabled {
+			return resolvedModelCall{}, xerrors.Errorf("chat model config %s is disabled", dbConfig.ID)
+		}
+	}
+
+	// Parse options before resolving the route so callers can distinguish
+	// malformed config options from route/provider errors.
+	parsedClientConfig, err := parseModelConfigOptions(dbConfig.Options)
+	if err != nil {
+		return resolvedModelCall{}, modelCallConfigParseError{err: err}
+	}
+
+	routeCtx := ctx
+	if spec.chatdScopedRoute {
+		//nolint:gocritic // Chatd reads the chat owner's provider key.
+		routeCtx = dbauthz.AsChatd(ctx)
+	}
+	route, err := p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, dbConfig)
+	if err != nil {
+		return resolvedModelCall{}, err
+	}
+
+	debugSvc := p.debugService()
+	debugEnabled := debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
+	return p.resolveModelCallWithSource(ctx, spec, resolvedModelSource{
+		dbConfig:           dbConfig,
+		route:              route,
+		debugEnabled:       debugEnabled,
+		parsedClientConfig: &parsedClientConfig,
+	})
 }
 
 // requireResponsesAPI returns an OpenAI config that selects the Responses API.
