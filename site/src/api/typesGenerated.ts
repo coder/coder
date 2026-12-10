@@ -12947,9 +12947,10 @@ export interface UserDefaultWorkspaceSchedule {
 	 */
 	readonly ttl_ms?: number;
 	/**
-	 * ApplyToExistingWorkspaces keeps the user's existing workspaces on this
-	 * schedule: every save copies it onto them, except those in
-	 * ExcludedWorkspaceIDs.
+	 * ApplyToExistingWorkspaces, while true, makes each save of the default
+	 * also copy it onto the user's existing workspaces, except those in
+	 * ExcludedWorkspaceIDs. A workspace's own schedule can still change between
+	 * saves.
 	 */
 	readonly apply_to_existing_workspaces?: boolean;
 	readonly excluded_workspace_ids?: readonly string[];

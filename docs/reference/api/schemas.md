@@ -19523,12 +19523,12 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ### Properties
 
-| Name                           | Type            | Required | Restrictions | Description                                                                                                                                               |
-|--------------------------------|-----------------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `apply_to_existing_workspaces` | boolean         | false    |              | Apply to existing workspaces keeps the user's existing workspaces on this schedule: every save copies it onto them, except those in ExcludedWorkspaceIDs. |
-| `autostart_schedule`           | string          | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                                                       |
-| `excluded_workspace_ids`       | array of string | false    |              |                                                                                                                                                           |
-| `ttl_ms`                       | integer         | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL.                                     |
+| Name                           | Type            | Required | Restrictions | Description                                                                                                                                                                                                                |
+|--------------------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apply_to_existing_workspaces` | boolean         | false    |              | Apply to existing workspaces while true, makes each save of the default also copy it onto the user's existing workspaces, except those in ExcludedWorkspaceIDs. A workspace's own schedule can still change between saves. |
+| `autostart_schedule`           | string          | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                                                                                                                        |
+| `excluded_workspace_ids`       | array of string | false    |              |                                                                                                                                                                                                                            |
+| `ttl_ms`                       | integer         | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL.                                                                                                      |
 
 ## codersdk.UserLatency
 

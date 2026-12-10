@@ -36460,7 +36460,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "apply_to_existing_workspaces": {
-                    "description": "ApplyToExistingWorkspaces keeps the user's existing workspaces on this\nschedule: every save copies it onto them, except those in\nExcludedWorkspaceIDs.",
+                    "description": "ApplyToExistingWorkspaces, while true, makes each save of the default\nalso copy it onto the user's existing workspaces, except those in\nExcludedWorkspaceIDs. A workspace's own schedule can still change between\nsaves.",
                     "type": "boolean"
                 },
                 "autostart_schedule": {
