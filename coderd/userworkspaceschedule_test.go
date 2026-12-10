@@ -42,10 +42,10 @@ func TestUserDefaultWorkspaceSchedule(t *testing.T) {
 		const cron = "CRON_TZ=America/Chicago 0 9 * * 1-5"
 		// Sub-minute precision is truncated, like a workspace TTL.
 		ttl := (8*time.Hour + 30*time.Second).Milliseconds()
-		sched, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		sched, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{
 			AutostartSchedule: cron,
 			TTLMillis:         &ttl,
-		})
+		}})
 		require.NoError(t, err)
 		require.Equal(t, cron, sched.AutostartSchedule)
 		require.Equal(t, ptr.Ref((8 * time.Hour).Milliseconds()), sched.TTLMillis)
@@ -59,8 +59,8 @@ func TestUserDefaultWorkspaceSchedule(t *testing.T) {
 		require.Equal(t, codersdk.UserDefaultWorkspaceSchedule{}, sched)
 
 		for field, req := range map[string]codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
-			"autostart_schedule": {AutostartSchedule: "not a cron"},
-			"ttl_ms":             {TTLMillis: ptr.Ref(time.Second.Milliseconds())},
+			"autostart_schedule": {UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{AutostartSchedule: "not a cron"}},
+			"ttl_ms":             {UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{TTLMillis: ptr.Ref(time.Second.Milliseconds())}},
 		} {
 			_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, req)
 			var apiErr *codersdk.Error
@@ -101,10 +101,10 @@ func TestCreateWorkspaceUsesDefaultSchedule(t *testing.T) {
 
 	cron := "CRON_TZ=UTC 0 9 * * 1-5"
 	ttl := ptr.Ref(2 * time.Hour.Milliseconds())
-	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{
 		AutostartSchedule: cron,
 		TTLMillis:         ttl,
-	})
+	}})
 	require.NoError(t, err)
 
 	// No schedule in the request: the workspace gets the default, also when
@@ -147,7 +147,7 @@ func TestApplyDefaultScheduleToExistingWorkspaces(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	cron := "CRON_TZ=UTC 0 7 * * 1-5"
-	req := codersdk.UpdateUserDefaultWorkspaceScheduleRequest{AutostartSchedule: cron, TTLMillis: ptr.Ref(2 * time.Hour.Milliseconds())}
+	req := codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{AutostartSchedule: cron, TTLMillis: ptr.Ref(2 * time.Hour.Milliseconds())}}
 	// Without the flag, existing workspaces keep their schedule.
 	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, req)
 	require.NoError(t, err)

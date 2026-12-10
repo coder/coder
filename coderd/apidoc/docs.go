@@ -35813,9 +35813,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "apply_to_existing_workspaces": {
+                    "description": "ApplyToExistingWorkspaces, while true, makes each save of the default\nalso copy it onto the user's existing workspaces, except those in\nExcludedWorkspaceIDs. A workspace's own schedule can still change between\nsaves.",
                     "type": "boolean"
                 },
                 "autostart_schedule": {
+                    "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
                     "type": "string"
                 },
                 "excluded_workspace_ids": {
@@ -35826,6 +35828,7 @@ const docTemplate = `{
                     }
                 },
                 "ttl_ms": {
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
                     "type": "integer"
                 }
             }

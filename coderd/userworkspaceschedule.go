@@ -106,11 +106,8 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		})
 		return
 	}
-	sched := codersdk.UserDefaultWorkspaceSchedule{
-		AutostartSchedule:         req.AutostartSchedule,
-		ApplyToExistingWorkspaces: req.ApplyToExistingWorkspaces,
-		ExcludedWorkspaceIDs:      req.ExcludedWorkspaceIDs,
-	}
+	sched := req.UserDefaultWorkspaceSchedule
+	sched.TTLMillis = nil
 	if ttl.Valid {
 		millis := time.Duration(ttl.Int64).Milliseconds()
 		sched.TTLMillis = &millis

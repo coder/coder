@@ -1996,10 +1996,10 @@ func TestTemplateDoesNotAllowUserAutostop(t *testing.T) {
 		})
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 		ctx := testutil.Context(t, testutil.WaitShort)
-		_, err := client.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		_, err := client.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{
 			AutostartSchedule: "CRON_TZ=UTC 0 9 * * 1-5",
 			TTLMillis:         ptr.Ref(time.Hour.Milliseconds()),
-		})
+		}})
 		require.NoError(t, err)
 
 		// No schedule in the request, so the default would apply.
@@ -2034,9 +2034,9 @@ func TestCreateWorkspaceDefaultScheduleOutsideAllowedDays(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitShort)
 	member, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
 	const weekdays = "CRON_TZ=UTC 0 9 * * 1-5"
-	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{
 		AutostartSchedule: weekdays,
-	})
+	}})
 	require.NoError(t, err)
 
 	// The default keeps its schedule but never starts, like an explicit one.

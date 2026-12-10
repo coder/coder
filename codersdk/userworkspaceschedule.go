@@ -27,12 +27,9 @@ type UserDefaultWorkspaceSchedule struct {
 }
 
 // UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
-// schedule. All fields follow UserDefaultWorkspaceSchedule, and all are saved.
+// schedule.
 type UpdateUserDefaultWorkspaceScheduleRequest struct {
-	AutostartSchedule         string      `json:"autostart_schedule"`
-	TTLMillis                 *int64      `json:"ttl_ms,omitempty"`
-	ApplyToExistingWorkspaces bool        `json:"apply_to_existing_workspaces,omitempty"`
-	ExcludedWorkspaceIDs      []uuid.UUID `json:"excluded_workspace_ids,omitempty" format:"uuid"`
+	UserDefaultWorkspaceSchedule
 }
 
 // UserDefaultWorkspaceSchedule fetches the default workspace schedule of a

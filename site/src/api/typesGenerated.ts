@@ -12429,14 +12429,10 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 // From codersdk/userworkspaceschedule.go
 /**
  * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
- * schedule. All fields follow UserDefaultWorkspaceSchedule, and all are saved.
+ * schedule.
  */
-export interface UpdateUserDefaultWorkspaceScheduleRequest {
-	readonly autostart_schedule: string;
-	readonly ttl_ms?: number;
-	readonly apply_to_existing_workspaces?: boolean;
-	readonly excluded_workspace_ids?: readonly string[];
-}
+export interface UpdateUserDefaultWorkspaceScheduleRequest
+	extends UserDefaultWorkspaceSchedule {}
 
 // From codersdk/users.go
 /**
