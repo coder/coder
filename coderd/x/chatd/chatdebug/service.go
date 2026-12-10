@@ -124,6 +124,40 @@ func chatdContext(ctx context.Context) context.Context {
 	return dbauthz.AsChatd(ctx)
 }
 
+// EnablementFlags carries pre-loaded runtime admin and user opt-in settings
+// for chat debug logging.
+type EnablementFlags struct {
+	AllowUsers  bool
+	UserEnabled bool
+}
+
+// IsEnabledWithFlags returns whether debug logging is enabled using
+// pre-loaded runtime admin and user opt-in flags, preserving the
+// deployment-level alwaysEnable override and nil-owner check.
+func (s *Service) IsEnabledWithFlags(
+	ctx context.Context,
+	chatID uuid.UUID,
+	ownerID uuid.UUID,
+	flags EnablementFlags,
+) bool {
+	if s == nil {
+		return false
+	}
+	if s.alwaysEnable {
+		return true
+	}
+	if !flags.AllowUsers {
+		return false
+	}
+	if ownerID == uuid.Nil {
+		s.log.Warn(ctx, "missing chat owner for debug logging enablement check",
+			slog.F("chat_id", chatID),
+		)
+		return false
+	}
+	return flags.UserEnabled
+}
+
 // IsEnabled returns whether debug logging is enabled for the given chat.
 func (s *Service) IsEnabled(
 	ctx context.Context,

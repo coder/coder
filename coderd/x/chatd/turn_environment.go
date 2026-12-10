@@ -28,6 +28,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
@@ -165,7 +166,14 @@ func (p *Server) buildTurnEnvironment(
 		// step. They join the connect summaries so the debug panel shows
 		// them next to connection failures.
 		mcpLoadFailures []mcpclient.ConnectSummary
+		policyScalars   database.GetChatTurnPolicyScalarsRow
 	)
+
+	policyThresholdModelConfigID := chat.LastModelConfigID
+	var policyThresholdKey string
+	if policyThresholdModelConfigID != uuid.Nil {
+		policyThresholdKey = codersdk.CompactionThresholdKey(policyThresholdModelConfigID)
+	}
 
 	usesMCPServers := turnUsesMCPServers(chat)
 	var g errgroup.Group
@@ -174,6 +182,19 @@ func (p *Server) buildTurnEnvironment(
 		promptRows, err = p.db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
 		if err != nil {
 			return xerrors.Errorf("get chat messages for prompt: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		//nolint:gocritic // Chatd reads turn-scoped scalar policy settings for the chat owner and organization.
+		policyScalars, err = p.db.GetChatTurnPolicyScalars(dbauthz.AsChatd(ctx), database.GetChatTurnPolicyScalarsParams{
+			UserID:                 chat.OwnerID,
+			CompactionThresholdKey: policyThresholdKey,
+			OrganizationID:         chat.OrganizationID,
+		})
+		if err != nil {
+			return xerrors.Errorf("get chat turn policy scalars: %w", err)
 		}
 		return nil
 	})
@@ -207,13 +228,25 @@ func (p *Server) buildTurnEnvironment(
 	}
 	modelOpts := modelBuildOptions{ActiveAPIKeyID: apiKeyID}
 
+	debugSvc := p.debugService()
+	preloadedDebugEnabled := debugSvc != nil && debugSvc.IsEnabledWithFlags(
+		ctx,
+		chat.ID,
+		chat.OwnerID,
+		chatdebug.EnablementFlags{
+			AllowUsers:  policyScalars.DebugLoggingAllowUsers,
+			UserEnabled: policyScalars.UserDebugLoggingEnabled,
+		},
+	)
+
 	isComputerUse := chat.Mode.Valid && chat.Mode.ChatMode == database.ChatModeComputerUse
 	requestedEffort := chatRequestedEffort(chat)
 	resolved, err := p.resolveModelCall(ctx, modelCallSpec{
-		purpose:         "standard_turn",
-		chat:            chat,
-		requestedEffort: requestedEffort,
-		buildOptions:    modelOpts,
+		purpose:               "standard_turn",
+		chat:                  chat,
+		requestedEffort:       requestedEffort,
+		preloadedDebugEnabled: &preloadedDebugEnabled,
+		buildOptions:          modelOpts,
 		// The OpenAI computer tool exists only on the Responses API.
 		requireOpenAIResponses: isComputerUse,
 	})
@@ -303,6 +336,11 @@ func (p *Server) buildTurnEnvironment(
 			advisorCfg,
 			advisorUses,
 			modelOpts,
+			preloadedModelOverride{
+				modelConfigID:   policyScalars.AdvisorOverrideModelConfigID,
+				reasoningEffort: policyScalars.AdvisorOverrideReasoningEffort,
+			},
+			preloadedDebugEnabled,
 			logger,
 		)
 		if advisorErr != nil {
@@ -478,7 +516,6 @@ func (p *Server) buildTurnEnvironment(
 	// outcomes can be recorded with run-creation context even when a
 	// later preparation step fails.
 	triggerMessageID, historyTipMessageID, triggerLabel := deriveChatDebugSeed(promptRows)
-	debugSvc := p.existingDebugService()
 	var debug *generationDebug
 	if resolved.debugEnabled {
 		if debugSvc == nil {
@@ -982,12 +1019,18 @@ func (p *Server) buildTurnEnvironment(
 
 	compactionToolCallID := "chat_summarized_" + uuid.NewString()
 	effectiveThreshold := modelConfig.CompressionThreshold
-	thresholdOverride, ok, err := p.resolveUserCompactionThreshold(ctx, chat.OwnerID, modelConfig.ID)
-	if err != nil {
-		return turnEnvironment{}, err
-	}
-	if ok {
-		effectiveThreshold = thresholdOverride
+	if modelConfig.ID == policyThresholdModelConfigID {
+		if thresholdOverride, ok := parseUserCompactionThreshold(policyScalars.UserCompactionThreshold); ok {
+			effectiveThreshold = thresholdOverride
+		}
+	} else {
+		thresholdOverride, ok, err := p.resolveUserCompactionThreshold(ctx, chat.OwnerID, modelConfig.ID)
+		if err != nil {
+			return turnEnvironment{}, err
+		}
+		if ok {
+			effectiveThreshold = thresholdOverride
+		}
 	}
 	chatTrigger := compactionTrigger{
 		thresholdPercent: effectiveThreshold,
@@ -997,6 +1040,10 @@ func (p *Server) buildTurnEnvironment(
 		context:        compactionOverrideContext,
 		ownerID:        chat.OwnerID,
 		organizationID: chat.OrganizationID,
+		preloaded: &preloadedModelOverride{
+			modelConfigID:   policyScalars.CompactionOverrideModelConfigID,
+			reasoningEffort: policyScalars.CompactionOverrideReasoningEffort,
+		},
 	})
 	if err != nil {
 		return turnEnvironment{}, err

@@ -4154,6 +4154,26 @@ func (q *querier) GetChatSystemPromptConfig(ctx context.Context) (database.GetCh
 	return q.db.GetChatSystemPromptConfig(ctx)
 }
 
+func (q *querier) GetChatTurnPolicyScalars(ctx context.Context, arg database.GetChatTurnPolicyScalarsParams) (database.GetChatTurnPolicyScalarsRow, error) {
+	// This query combines three read domains:
+	// 1. User personal settings (debug logging opt-in, compaction threshold):
+	//    matches GetUserChatDebugLoggingEnabled and GetUserChatCompactionThreshold.
+	// 2. Organization model overrides (advisor, compaction):
+	//    matches GetChatOrganizationModelOverride.
+	// 3. Deployment debug-logging allow-users flag: only requires an explicit
+	//    actor, already enforced by authorizeContext.
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(arg.UserID)); err != nil {
+		return database.GetChatTurnPolicyScalarsRow{}, err
+	}
+	overrideObject := rbac.ResourceChatModelConfig.InOrg(arg.OrganizationID).WithGroupACL(map[string][]policy.Action{
+		arg.OrganizationID.String(): {policy.ActionRead},
+	})
+	if err := q.authorizeContext(ctx, policy.ActionRead, overrideObject); err != nil {
+		return database.GetChatTurnPolicyScalarsRow{}, err
+	}
+	return q.db.GetChatTurnPolicyScalars(ctx, arg)
+}
+
 func (q *querier) GetChatTurnStartID(ctx context.Context, arg database.GetChatTurnStartIDParams) (int64, error) {
 	// Authorize read on the parent chat.
 	_, err := q.GetChatByID(ctx, arg.ChatID)

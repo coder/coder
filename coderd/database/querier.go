@@ -650,6 +650,11 @@ type sqlcQuerier interface {
 	// non-empty custom prompt implied opting out before the explicit toggle
 	// existed.
 	GetChatSystemPromptConfig(ctx context.Context) (GetChatSystemPromptConfigRow, error)
+	// GetChatTurnPolicyScalars loads the scalar runtime policy settings needed
+	// per chat turn step in a single round trip: deployment and user debug
+	// logging flags, the user's compaction threshold override for a model config,
+	// and the organization's advisor and compaction model overrides.
+	GetChatTurnPolicyScalars(ctx context.Context, arg GetChatTurnPolicyScalarsParams) (GetChatTurnPolicyScalarsRow, error)
 	GetChatTurnStartID(ctx context.Context, arg GetChatTurnStartIDParams) (int64, error)
 	GetChatUserModelOverride(ctx context.Context, arg GetChatUserModelOverrideParams) (ChatUserModelOverride, error)
 	GetChatUserModelOverrides(ctx context.Context, arg GetChatUserModelOverridesParams) ([]ChatUserModelOverride, error)

@@ -4058,6 +4058,21 @@ func (mr *MockStoreMockRecorder) GetChatSystemPromptConfig(ctx any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatSystemPromptConfig", reflect.TypeOf((*MockStore)(nil).GetChatSystemPromptConfig), ctx)
 }
 
+// GetChatTurnPolicyScalars mocks base method.
+func (m *MockStore) GetChatTurnPolicyScalars(ctx context.Context, arg database.GetChatTurnPolicyScalarsParams) (database.GetChatTurnPolicyScalarsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatTurnPolicyScalars", ctx, arg)
+	ret0, _ := ret[0].(database.GetChatTurnPolicyScalarsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatTurnPolicyScalars indicates an expected call of GetChatTurnPolicyScalars.
+func (mr *MockStoreMockRecorder) GetChatTurnPolicyScalars(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatTurnPolicyScalars", reflect.TypeOf((*MockStore)(nil).GetChatTurnPolicyScalars), ctx, arg)
+}
+
 // GetChatTurnStartID mocks base method.
 func (m *MockStore) GetChatTurnStartID(ctx context.Context, arg database.GetChatTurnStartIDParams) (int64, error) {
 	m.ctrl.T.Helper()

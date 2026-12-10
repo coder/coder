@@ -12050,20 +12050,21 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnDecisionError(t *testin
 	}
 }
 
-// overrideReadFailStore wraps a database.Store so
-// GetChatOrganizationModelOverride fails once the test arms it,
-// making a later generation preparation fail after its MCP connect
+// prepareErrorInjectStore wraps a database.Store so the first
+// GetChatModelConfigByID lookup for a configured compaction override fails once
+// the test arms it, making generation preparation fail after its MCP connect
 // phase has already completed.
-type overrideReadFailStore struct {
+type prepareErrorInjectStore struct {
 	database.Store
-	fail *atomic.Bool
+	fail          *atomic.Bool
+	modelConfigID uuid.UUID
 }
 
-func (s *overrideReadFailStore) GetChatOrganizationModelOverride(ctx context.Context, arg database.GetChatOrganizationModelOverrideParams) (database.ChatOrganizationModelOverride, error) {
-	if s.fail.Load() && arg.Context == "compaction" {
-		return database.ChatOrganizationModelOverride{}, xerrors.New("injected compaction override read failure")
+func (s *prepareErrorInjectStore) GetChatModelConfigByID(ctx context.Context, id uuid.UUID) (database.ChatModelConfig, error) {
+	if s.fail.Load() && id == s.modelConfigID {
+		return database.ChatModelConfig{}, xerrors.New("injected compaction override model config read failure")
 	}
-	return s.Store.GetChatOrganizationModelOverride(ctx, arg)
+	return s.Store.GetChatModelConfigByID(ctx, id)
 }
 
 func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing.T) {
@@ -12079,8 +12080,8 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 
 	// Serving the first assistant stream arms the failure, so the
 	// next preparation completes its MCP connect phase and then
-	// fails reading the compaction override before returning a
-	// prepared generation.
+	// fails resolving the compaction override model config before
+	// returning a prepared generation.
 	var failOverrideReads atomic.Bool
 	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 		if !req.Stream {
@@ -12093,6 +12094,19 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 	})
 
 	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+	compactionModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		OrganizationID: org.ID,
+		AIProviderID:   model.AIProviderID,
+		Model:          model.Model,
+		DisplayName:    "Compaction Override",
+	}, func(p *database.InsertChatModelConfigParams) {
+		p.Enabled = true
+	})
+	require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+		OrganizationID: org.ID,
+		Context:        "compaction",
+		ModelConfigID:  compactionModel.ID,
+	}))
 	mcpConfig := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
 		OrganizationID: org.ID,
 		DisplayName:    "Test MCP",
@@ -12102,7 +12116,7 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 		UpdatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
 	})
 
-	server := newActiveTestServer(t, &overrideReadFailStore{Store: db, fail: &failOverrideReads}, ps, func(cfg *chatd.Config) {
+	server := newActiveTestServer(t, &prepareErrorInjectStore{Store: db, fail: &failOverrideReads, modelConfigID: compactionModel.ID}, ps, func(cfg *chatd.Config) {
 		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
 		cfg.AlwaysEnableDebugLogs = true
 	})
@@ -12182,6 +12196,19 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnFirstPrepareError(t *te
 	})
 
 	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+	compactionModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		OrganizationID: org.ID,
+		AIProviderID:   model.AIProviderID,
+		Model:          model.Model,
+		DisplayName:    "Compaction Override",
+	}, func(p *database.InsertChatModelConfigParams) {
+		p.Enabled = true
+	})
+	require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+		OrganizationID: org.ID,
+		Context:        "compaction",
+		ModelConfigID:  compactionModel.ID,
+	}))
 	mcpConfig := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
 		OrganizationID: org.ID,
 		DisplayName:    "Test MCP",
@@ -12192,12 +12219,12 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnFirstPrepareError(t *te
 	})
 
 	// Armed from the start: the very first preparation connects to
-	// the MCP server and then fails reading the compaction override,
-	// so no model or compaction action ever creates the debug run
-	// through Ensure.
+	// the MCP server and then fails resolving the compaction override
+	// model config, so no model or compaction action ever creates the
+	// debug run through Ensure.
 	var failOverrideReads atomic.Bool
 	failOverrideReads.Store(true)
-	server := newActiveTestServer(t, &overrideReadFailStore{Store: db, fail: &failOverrideReads}, ps, func(cfg *chatd.Config) {
+	server := newActiveTestServer(t, &prepareErrorInjectStore{Store: db, fail: &failOverrideReads, modelConfigID: compactionModel.ID}, ps, func(cfg *chatd.Config) {
 		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
 		cfg.AlwaysEnableDebugLogs = true
 	})

@@ -2152,6 +2152,14 @@ func (m queryMetricsStore) GetChatSystemPromptConfig(ctx context.Context) (datab
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetChatTurnPolicyScalars(ctx context.Context, arg database.GetChatTurnPolicyScalarsParams) (database.GetChatTurnPolicyScalarsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatTurnPolicyScalars(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetChatTurnPolicyScalars").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatTurnPolicyScalars").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetChatTurnStartID(ctx context.Context, arg database.GetChatTurnStartIDParams) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatTurnStartID(ctx, arg)

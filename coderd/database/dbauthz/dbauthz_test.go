@@ -1818,6 +1818,28 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().GetChatOrganizationModelOverridesByContext(gomock.Any(), "advisor").Return([]database.GetChatOrganizationModelOverridesByContextRow{}, nil).AnyTimes()
 		check.Args("advisor").Asserts(rbac.ResourceChatModelConfig, policy.ActionRead)
 	}))
+	s.Run("GetChatTurnPolicyScalars", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		userID := uuid.New()
+		orgID := uuid.New()
+		arg := database.GetChatTurnPolicyScalarsParams{
+			UserID:                 userID,
+			CompactionThresholdKey: codersdk.CompactionThresholdKey(uuid.New()),
+			OrganizationID:         orgID,
+		}
+		row := database.GetChatTurnPolicyScalarsRow{
+			DebugLoggingAllowUsers:  true,
+			UserDebugLoggingEnabled: true,
+			UserCompactionThreshold: "75",
+		}
+		dbm.EXPECT().GetChatTurnPolicyScalars(gomock.Any(), arg).Return(row, nil).AnyTimes()
+		overrideObject := rbac.ResourceChatModelConfig.InOrg(orgID).WithGroupACL(map[string][]policy.Action{
+			orgID.String(): {policy.ActionRead},
+		})
+		check.Args(arg).Asserts(
+			rbac.ResourceUserObject(userID), policy.ActionReadPersonal,
+			overrideObject, policy.ActionRead,
+		).Returns(row)
+	}))
 	s.Run("DeleteChatOrganizationModelOverride", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		orgID := uuid.New()
 		arg := database.DeleteChatOrganizationModelOverrideParams{OrganizationID: orgID, Context: "general"}
@@ -8918,5 +8940,98 @@ func TestAsExternalAuthChecker(t *testing.T) {
 			err := auth.Authorize(ctx, actor, policy.ActionRead, res)
 			require.Error(t, err, "%s read should be denied", res.Type)
 		}
+	})
+}
+
+func TestGetChatTurnPolicyScalarsRBAC(t *testing.T) {
+	t.Parallel()
+
+	userID := uuid.New()
+	otherUserID := uuid.New()
+	orgID := uuid.New()
+	otherOrgID := uuid.New()
+	arg := database.GetChatTurnPolicyScalarsParams{
+		UserID:                 userID,
+		CompactionThresholdKey: codersdk.CompactionThresholdKey(uuid.New()),
+		OrganizationID:         orgID,
+	}
+	want := database.GetChatTurnPolicyScalarsRow{
+		DebugLoggingAllowUsers:  true,
+		UserDebugLoggingEnabled: true,
+		UserCompactionThreshold: "75",
+	}
+
+	newAuthorizedQuerier := func(t *testing.T, expectQuery bool) database.Store {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		dbm := dbmock.NewMockStore(ctrl)
+		dbm.EXPECT().Wrappers().Return(nil)
+		if expectQuery {
+			dbm.EXPECT().GetChatTurnPolicyScalars(gomock.Any(), arg).Return(want, nil)
+		}
+		return dbauthz.New(dbm, rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+	}
+
+	memberRoles := func(uid uuid.UUID, orgs ...uuid.UUID) rbac.Subject {
+		memberRole, err := rbac.RoleByName(rbac.RoleMember())
+		require.NoError(t, err)
+		roles := rbac.Roles{memberRole}
+		groups := make([]string, 0, len(orgs))
+		for _, oid := range orgs {
+			perms := rbac.OrgMemberPermissions(rbac.OrgSettings{})
+			roles = append(roles, rbac.Role{
+				Identifier: rbac.ScopedRoleOrgMember(oid),
+				ByOrgID: map[string]rbac.OrgPermissions{
+					oid.String(): {Org: perms.Org, Member: perms.Member},
+				},
+			})
+			groups = append(groups, oid.String())
+		}
+		return rbac.Subject{
+			ID:     uid.String(),
+			Roles:  roles,
+			Groups: groups,
+			Scope:  rbac.ScopeAll,
+		}
+	}
+
+	t.Run("OwnerOrgMemberAllowed", func(t *testing.T) {
+		t.Parallel()
+		q := newAuthorizedQuerier(t, true)
+		ctx := dbauthz.As(context.Background(), memberRoles(userID, orgID))
+		got, err := q.GetChatTurnPolicyScalars(ctx, arg)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	})
+
+	t.Run("ChatdAllowed", func(t *testing.T) {
+		t.Parallel()
+		q := newAuthorizedQuerier(t, true)
+		got, err := q.GetChatTurnPolicyScalars(dbauthz.AsChatd(context.Background()), arg)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	})
+
+	t.Run("DifferentUserInSameOrgDenied", func(t *testing.T) {
+		t.Parallel()
+		q := newAuthorizedQuerier(t, false)
+		ctx := dbauthz.As(context.Background(), memberRoles(otherUserID, orgID))
+		_, err := q.GetChatTurnPolicyScalars(ctx, arg)
+		require.True(t, dbauthz.IsNotAuthorizedError(err), "expected not authorized, got %v", err)
+	})
+
+	t.Run("SameUserNotInOrgDenied", func(t *testing.T) {
+		t.Parallel()
+		q := newAuthorizedQuerier(t, false)
+		ctx := dbauthz.As(context.Background(), memberRoles(userID, otherOrgID))
+		_, err := q.GetChatTurnPolicyScalars(ctx, arg)
+		require.True(t, dbauthz.IsNotAuthorizedError(err), "expected not authorized, got %v", err)
+	})
+
+	t.Run("NoActorDenied", func(t *testing.T) {
+		t.Parallel()
+		q := newAuthorizedQuerier(t, false)
+		_, err := q.GetChatTurnPolicyScalars(context.Background(), arg)
+		require.ErrorIs(t, err, dbauthz.ErrNoActor)
 	})
 }
