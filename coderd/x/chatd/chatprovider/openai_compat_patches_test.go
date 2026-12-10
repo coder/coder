@@ -166,6 +166,20 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 		}, google["thinking_config"])
 	})
 
+	t.Run("A level the model refuses moves up in both forms", func(t *testing.T) {
+		t.Parallel()
+
+		body := generateOpenAICompatRequest(t, "gemini-3-pro-preview", effortConfig)
+
+		require.Equal(t, "high", body["reasoning_effort"])
+		extraBody := body["extra_body"].(map[string]any)
+		google := extraBody["google"].(map[string]any)
+		require.Equal(t, map[string]any{
+			"include_thoughts": true,
+			"thinking_level":   "high",
+		}, google["thinking_config"])
+	})
+
 	t.Run("Gemini 2.5 states the effort as a thinking budget too", func(t *testing.T) {
 		t.Parallel()
 
@@ -316,7 +330,7 @@ func TestModelFromConfig_GeminiOpenAICompatPinnedThinkingConfig(t *testing.T) {
 	requestedEffort := "low"
 	providerOptions := chatprovider.ProviderOptionsForCall(model, codersdk.ChatModelCallConfig{
 		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-			Default: &requestedEffort,
+			Default: ptr.Ref("medium"),
 			Max:     ptr.Ref("max"),
 		},
 		ProviderOptions: &codersdk.ChatModelProviderOptions{

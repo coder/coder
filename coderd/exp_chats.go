@@ -764,19 +764,10 @@ func validateChatPlanMode(mode codersdk.ChatPlanMode) bool {
 	}
 }
 
-func parseChatModelCallConfig(options json.RawMessage) (*codersdk.ChatModelCallConfig, error) {
-	callConfig := &codersdk.ChatModelCallConfig{}
-	if len(options) == 0 {
-		return callConfig, nil
-	}
-	if err := json.Unmarshal(options, callConfig); err != nil {
-		return nil, err
-	}
-	return callConfig, nil
-}
-
+// validateChatModelOverrideEffort accepts the levels the model's
+// reasoning_efforts field offers.
 func validateChatModelOverrideEffort(
-	modelConfig database.ChatModelConfig,
+	model codersdk.ChatModel,
 	effort *string,
 ) (int, *codersdk.Response) {
 	if effort == nil {
@@ -788,14 +779,7 @@ func validateChatModelOverrideEffort(
 			Detail:  "Must be one of none, minimal, low, medium, high, xhigh, max.",
 		}
 	}
-	callConfig, err := parseChatModelCallConfig(modelConfig.Options)
-	if err != nil {
-		return http.StatusInternalServerError, &codersdk.Response{
-			Message: "Internal error validating reasoning effort.",
-			Detail:  err.Error(),
-		}
-	}
-	selectableEfforts := chatprovider.SelectableReasoningEfforts(*callConfig)
+	selectableEfforts := model.ReasoningEfforts
 	if len(selectableEfforts) == 0 {
 		return http.StatusBadRequest, &codersdk.Response{
 			Message: "Invalid reasoning_effort value.",
@@ -811,9 +795,8 @@ func validateChatModelOverrideEffort(
 	return 0, nil
 }
 
-func validateChatModelOverride(
+func (api *API) validateChatModelOverride(
 	ctx context.Context,
-	db database.Store,
 	organizationID uuid.UUID,
 	overrideContext codersdk.ChatModelOverrideContext,
 	id *uuid.UUID,
@@ -832,7 +815,7 @@ func validateChatModelOverride(
 			Message: "Invalid model_config_id.",
 		}
 	}
-	modelConfig, err := db.GetEnabledChatModelConfigByID(ctx, *id)
+	modelConfig, err := api.Database.GetEnabledChatModelConfigByID(ctx, *id)
 	if err == nil && modelConfig.OrganizationID != organizationID {
 		err = sql.ErrNoRows
 	}
@@ -848,11 +831,12 @@ func validateChatModelOverride(
 		}
 	}
 	if overrideContext == codersdk.ChatModelOverrideContextComputerUse {
-		if status, resp := validateComputerUseModelProvider(ctx, db, modelConfig); resp != nil {
+		if status, resp := validateComputerUseModelProvider(ctx, api.Database, modelConfig); resp != nil {
 			return status, resp
 		}
 	}
-	return validateChatModelOverrideEffort(modelConfig, effort)
+	model := convertChatModelConfig(modelConfig, api.chatModelConfigProviderType(ctx, modelConfig))
+	return validateChatModelOverrideEffort(model, effort)
 }
 
 // validateComputerUseModelProvider rejects models that cannot run computer
@@ -5859,9 +5843,8 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 	// grants update without read can still use the endpoint; organization
 	// ownership is enforced inside the validation.
 	//nolint:gocritic // See above.
-	status, validationResponse := validateChatModelOverride(
+	status, validationResponse := api.validateChatModelOverride(
 		dbauthz.AsSystemRestricted(ctx),
-		api.Database,
 		organization.ID,
 		overrideContext,
 		&modelConfigID,
@@ -6299,7 +6282,8 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 			httpapi.Write(ctx, rw, status, *validationResponse)
 			return
 		}
-		status, validationResponse = validateChatModelOverrideEffort(modelConfig, reasoningEffort)
+		model := convertChatModelConfig(modelConfig, api.chatModelConfigProviderType(ctx, modelConfig))
+		status, validationResponse = validateChatModelOverrideEffort(model, reasoningEffort)
 		if validationResponse != nil {
 			httpapi.Write(ctx, rw, status, *validationResponse)
 			return
@@ -9199,24 +9183,26 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
 	modelConfig := unmarshalChatModelCallConfig(config.Options, providerType, config.Model)
 	computerUseProvider, _ := chatprovider.ComputerUseProvider(providerType, config.Model)
+	efforts := chatprovider.ReasoningEffortsForModel(providerType, config.Model, ptr.NilToEmpty(modelConfig))
 
 	// Active configs always carry a non-null ai_provider_id (CHECK
 	// chat_model_configs_ai_provider_required_when_active).
 	return codersdk.ChatModel{
-		ID:                   config.ID,
-		OrganizationID:       config.OrganizationID,
-		AIProviderID:         config.AIProviderID.UUID,
-		Model:                config.Model,
-		DisplayName:          config.DisplayName,
-		Enabled:              config.Enabled,
-		IsDefault:            config.IsDefault,
-		ContextLimit:         config.ContextLimit,
-		CompressionThreshold: config.CompressionThreshold,
-		ModelConfig:          modelConfig,
-		ReasoningEfforts:     chatprovider.SelectableReasoningEfforts(ptr.NilToEmpty(modelConfig)),
-		ComputerUseProvider:  computerUseProvider,
-		CreatedAt:            config.CreatedAt,
-		UpdatedAt:            config.UpdatedAt,
+		ID:                     config.ID,
+		OrganizationID:         config.OrganizationID,
+		AIProviderID:           config.AIProviderID.UUID,
+		Model:                  config.Model,
+		DisplayName:            config.DisplayName,
+		Enabled:                config.Enabled,
+		IsDefault:              config.IsDefault,
+		ContextLimit:           config.ContextLimit,
+		CompressionThreshold:   config.CompressionThreshold,
+		ModelConfig:            modelConfig,
+		ReasoningEfforts:       efforts.Selectable,
+		DefaultReasoningEffort: efforts.Default,
+		ComputerUseProvider:    computerUseProvider,
+		CreatedAt:              config.CreatedAt,
+		UpdatedAt:              config.UpdatedAt,
 	}
 }
 
