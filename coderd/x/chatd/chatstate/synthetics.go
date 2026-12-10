@@ -6,55 +6,246 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
+	"charm.land/fantasy"
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// synthesizePendingToolCancellations builds [Message] inserts that
-// satisfy every outstanding tool call on the chat's last assistant
-// message with a synthetic cancellation tool-result message.
+// AgentCancelResult carries the workspace agent's cancel response and whether
+// that response is authoritative. Authoritative is true when the response
+// reflects the call's real outcome on the agent, and false when it is the
+// "canceled before it ran" fallback.
+type AgentCancelResult struct {
+	Response      fantasy.ToolResponse
+	Authoritative bool
+}
+
+// ClosePendingToolCallsInput configures [Tx.ClosePendingToolCalls].
+type ClosePendingToolCallsInput struct {
+	Chat      database.Chat
+	MessageID int64
+	Calls     []fantasy.ToolCallContent
+	// Reason is the fallback error text for unresolved calls without a
+	// completed journal receipt, an AgentCanceled response, or a dispatched
+	// at_most_once row.
+	Reason string
+	// ClosedAt is the timestamp stamped on fallback result CreatedAt fields
+	// and open InFlightIntervals windows. Defaults to time.Now().UTC() when
+	// zero.
+	ClosedAt time.Time
+	// AgentCanceled optionally maps provider tool-call ID to the workspace
+	// agent's cancel result. When Authoritative is false for an already-dispatched
+	// journal row (e.g., agent restarted or expired its entry), ClosePendingToolCalls
+	// does not trust "canceled before it ran" and falls back to an indeterminate
+	// in-progress error instead.
+	AgentCanceled map[string]AgentCancelResult
+	// InFlightIntervals optionally provides current-attempt execution timings
+	// keyed by index into Calls for calls actually started by the active
+	// runner. Unclaimed calls are billed only when present in InFlightIntervals
+	// so dead-runner dispatched windows are never billed.
+	InFlightIntervals map[int]chatprompt.BilledInterval
+	// TruncateText optionally caps fallback and agent-canceled text content to
+	// the model context byte budget.
+	TruncateText func(string) string
+}
+
+// ClosePendingToolCalls atomically closes open journal rows for input.Calls
+// inside the active transaction (claiming completed rows as 'committed' and
+// canceling dispatched rows), projects the ordered chat_messages rows
+// (including promoted attachments and dual user/model visibility), and appends
+// a single model-only tool-batch-usage row when billable runtime is non-zero.
+func (tx *Tx) ClosePendingToolCalls(input ClosePendingToolCallsInput) ([]Message, error) {
+	if len(input.Calls) == 0 {
+		return nil, nil
+	}
+
+	closedAt := input.ClosedAt
+	if closedAt.IsZero() {
+		closedAt = time.Now().UTC()
+	}
+
+	toolCallIDs := chattool.ToolCallIDs(tx.chatID, input.MessageID, input.Calls)
+	rowByID := make(map[uuid.UUID]database.CloseChatToolCallsByMessageRow)
+	if input.MessageID > 0 {
+		// CloseChatToolCallsByMessage locks all open rows (dispatched and
+		// completed) FOR UPDATE under the chat lock, serializing strictly
+		// against any concurrent CompleteChatToolCall, and transitions
+		// completed -> committed and dispatched -> canceled in one query.
+		closedRows, err := tx.store.CloseChatToolCallsByMessage(tx.ctx, database.CloseChatToolCallsByMessageParams{
+			ChatID:    tx.chatID,
+			MessageID: input.MessageID,
+		})
+		if err != nil {
+			return nil, xerrors.Errorf("close chat tool calls: %w", err)
+		}
+		for _, row := range closedRows {
+			rowByID[row.ID] = row
+		}
+	}
+
+	projectedInputs := make([]chatprompt.ProjectedToolResultInput, 0, len(input.Calls))
+	var billedWindows []chatprompt.BilledInterval
+	for i, call := range input.Calls {
+		callID, hasID := toolCallIDs[call.ToolCallID]
+		row, hasRow := rowByID[callID]
+		if hasID && hasRow && row.Status == database.ChatToolCallStatusCompleted {
+			completedAt := closedAt
+			if row.CompletedAt.Valid && !row.CompletedAt.Time.IsZero() {
+				completedAt = row.CompletedAt.Time
+			}
+			projectedInputs = append(projectedInputs, chatprompt.ProjectedToolResultFromJournalRow(
+				tx.ctx, tx.logger, call.ToolCallID, call.ToolName, row.Result, completedAt,
+			))
+			if iv, billed := chatprompt.BilledIntervalForJournalRow(
+				call.ToolName,
+				row.StartedAt,
+				row.CompletedAt,
+			); billed {
+				billedWindows = append(billedWindows, iv)
+			}
+			continue
+		}
+
+		isDispatched := hasID && hasRow && row.Status == database.ChatToolCallStatusDispatched
+		cancelRes, hasCancelResp := input.AgentCanceled[call.ToolCallID]
+		var resp fantasy.ToolResponse
+		switch {
+		case hasCancelResp && (cancelRes.Authoritative || !isDispatched):
+			// Trust Authoritative == true unconditionally. Trust Authoritative == false
+			// ("canceled before it ran; no changes were made") only when no
+			// dispatched journal row exists; if the call was dispatched, the
+			// agent may have restarted or evicted its record after running it.
+			resp = cancelRes.Response
+		case hasCancelResp && isDispatched:
+			resp = fantasy.NewTextErrorResponse(chatprompt.InterruptedAtMostOnceToolMessage)
+		case isDispatched && row.RecoveryClass == chatprompt.ToolCallRecoveryClassAtMostOnce:
+			resp = fantasy.NewTextErrorResponse(chatprompt.InterruptedAtMostOnceToolMessage)
+		default:
+			resp = fantasy.NewTextErrorResponse(input.Reason)
+		}
+		if input.TruncateText != nil {
+			resp.Content = input.TruncateText(resp.Content)
+		}
+		projectedInputs = append(projectedInputs, chatprompt.ProjectedToolResultInput{
+			Content:   chatprompt.ToolResultContentFromResponse(call.ToolCallID, call.ToolName, resp, nil),
+			CreatedAt: closedAt,
+		})
+
+		if chatprompt.UnbilledSubagentToolNames[call.ToolName] {
+			continue
+		}
+		if iv, ok := input.InFlightIntervals[i]; ok && !iv.Start.IsZero() {
+			end := iv.End
+			if end.IsZero() {
+				end = closedAt
+			}
+			if !end.Before(iv.Start) {
+				billedWindows = append(billedWindows, chatprompt.BilledInterval{Start: iv.Start, End: end})
+			}
+		}
+	}
+
+	projected, err := chatprompt.ProjectToolResultMessages(tx.ctx, tx.logger, projectedInputs, chatprompt.ProjectToolResultMessagesOptions{PromoteAttachments: true})
+	if err != nil {
+		return nil, err
+	}
+	modelConfigID := uuid.NullUUID{
+		UUID:  input.Chat.LastModelConfigID,
+		Valid: input.Chat.LastModelConfigID != uuid.Nil,
+	}
+	out := make([]Message, 0, len(projected)+1)
+	for _, pm := range projected {
+		out = append(out, Message{
+			Role:           pm.Role,
+			Content:        pm.Content,
+			Visibility:     pm.Visibility,
+			ContentVersion: chatprompt.CurrentContentVersion,
+			ModelConfigID:  modelConfigID,
+		})
+	}
+	if content, runtimeMs, ok, err := chatprompt.ToolBatchUsageMessage(
+		chatprompt.BilledIntervalsDuration(billedWindows),
+		len(billedWindows),
+	); err != nil {
+		return nil, err
+	} else if ok {
+		out = append(out, Message{
+			Role:           database.ChatMessageRoleTool,
+			Content:        content,
+			Visibility:     database.ChatMessageVisibilityModel,
+			ContentVersion: chatprompt.CurrentContentVersion,
+			ModelConfigID:  modelConfigID,
+			RuntimeMs:      sql.NullInt64{Int64: runtimeMs, Valid: true},
+		})
+	}
+	return out, nil
+}
+
+// synthesizePendingToolCancellations builds [Message] inserts that satisfy
+// every outstanding tool call on the chat's last assistant message.
 //
-// The caller controls whether to limit to dynamic-tool calls (true) or
-// close every outstanding tool call regardless of source (false). The
-// dynamic-only variant is used by requires-action interrupts; the
-// all-tool variant is used by any transition that needs to insert a
-// new user message into history.
+// When dynamicOnly is true, only dynamic tool calls receive synthetic
+// cancellation results. When false, completed receipts in chat_tool_calls for
+// that assistant message are claimed and projected faithfully while open
+// dispatched calls are canceled.
 //
-// The synthetic results use the supplied chat's last_model_config_id.
-// Returns (nil, nil) when there is nothing to synthesize.
-func synthesizePendingToolCancellations(
-	ctx context.Context,
-	store database.Store,
+// Returns (nil, nil) when there is nothing to close.
+//
+//nolint:revive // dynamicOnly is a domain flag, not a control flag.
+func (tx *Tx) synthesizePendingToolCancellations(
 	chat database.Chat,
 	reason string,
 	dynamicOnly bool,
 ) ([]Message, error) {
-	calls, err := outstandingToolCalls(ctx, store, chat, dynamicOnly)
+	calls, messageID, err := outstandingToolCallsWithMessageID(tx.ctx, tx.store, chat, dynamicOnly)
 	if err != nil {
 		return nil, err
 	}
-	var out []Message
-	for _, call := range calls {
-		result := codersdk.ChatMessageToolResult(call.ToolCallID, call.ToolName, json.RawMessage(fmt.Sprintf("%q", reason)), true, false)
-		raw, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{result})
-		if err != nil {
-			return nil, xerrors.Errorf("marshal synthetic tool result: %w", err)
-		}
-		out = append(out, Message{
-			Role:           database.ChatMessageRoleTool,
-			Content:        raw,
-			Visibility:     database.ChatMessageVisibilityBoth,
-			ContentVersion: chatprompt.CurrentContentVersion,
-			ModelConfigID:  uuid.NullUUID{UUID: chat.LastModelConfigID, Valid: true},
-		})
+	if len(calls) == 0 {
+		return nil, nil
 	}
-	return out, nil
+
+	if dynamicOnly {
+		var out []Message
+		for _, call := range calls {
+			result := codersdk.ChatMessageToolResult(call.ToolCallID, call.ToolName, json.RawMessage(fmt.Sprintf("%q", reason)), true, false)
+			raw, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{result})
+			if err != nil {
+				return nil, xerrors.Errorf("marshal synthetic tool result: %w", err)
+			}
+			out = append(out, Message{
+				Role:           database.ChatMessageRoleTool,
+				Content:        raw,
+				Visibility:     database.ChatMessageVisibilityBoth,
+				ContentVersion: chatprompt.CurrentContentVersion,
+				ModelConfigID:  uuid.NullUUID{UUID: chat.LastModelConfigID, Valid: true},
+			})
+		}
+		return out, nil
+	}
+
+	fantasyCalls := make([]fantasy.ToolCallContent, len(calls))
+	for i, call := range calls {
+		fantasyCalls[i] = fantasy.ToolCallContent{
+			ToolCallID: call.ToolCallID,
+			ToolName:   call.ToolName,
+		}
+	}
+	return tx.ClosePendingToolCalls(ClosePendingToolCallsInput{
+		Chat:      chat,
+		MessageID: messageID,
+		Calls:     fantasyCalls,
+		Reason:    reason,
+		ClosedAt:  time.Now().UTC(),
+	})
 }
 
 // pendingDynamicToolCallIDs returns the dynamic tool-call IDs on the
@@ -63,7 +254,7 @@ func synthesizePendingToolCancellations(
 // tool-call ID and valued by tool name so callers can build matching
 // result messages without re-parsing the assistant content.
 func pendingDynamicToolCallIDs(ctx context.Context, store database.Store, chat database.Chat) (map[string]string, error) {
-	calls, err := outstandingToolCalls(ctx, store, chat, true)
+	calls, _, err := outstandingToolCallsWithMessageID(ctx, store, chat, true)
 	if err != nil {
 		return nil, err
 	}
@@ -74,26 +265,36 @@ func pendingDynamicToolCallIDs(ctx context.Context, store database.Store, chat d
 	return pending, nil
 }
 
-// outstandingToolCalls returns, in assistant-part order, the tool calls
-// on the chat's last assistant message that have no matching tool
-// result in that message or in a tool message after it.
+// outstandingToolCalls returns, in assistant-part order, the tool calls on the
+// chat's last assistant message that have no matching tool result.
 //
 //nolint:revive // dynamicOnly is a domain flag, not a control flag.
 func outstandingToolCalls(ctx context.Context, store database.Store, chat database.Chat, dynamicOnly bool) ([]codersdk.ChatMessagePart, error) {
+	calls, _, err := outstandingToolCallsWithMessageID(ctx, store, chat, dynamicOnly)
+	return calls, err
+}
+
+// outstandingToolCallsWithMessageID returns, in assistant-part order, the tool
+// calls on the chat's last assistant message that have no matching tool result
+// in that message or in a tool message after it, along with the assistant
+// message ID.
+//
+//nolint:revive // dynamicOnly is a domain flag, not a control flag.
+func outstandingToolCallsWithMessageID(ctx context.Context, store database.Store, chat database.Chat, dynamicOnly bool) ([]codersdk.ChatMessagePart, int64, error) {
 	var dynamicToolNames map[string]bool
 	if dynamicOnly {
 		var err error
 		dynamicToolNames, err = parseDynamicToolNamesFromRaw(chat.DynamicTools)
 		if err != nil {
-			return nil, xerrors.Errorf("parse dynamic tool names: %w", err)
+			return nil, 0, xerrors.Errorf("parse dynamic tool names: %w", err)
 		}
 		if len(dynamicToolNames) == 0 {
-			return nil, nil
+			return nil, 0, nil
 		}
 	}
-	parts, answered, err := lastAssistantTurn(ctx, store, chat.ID)
+	parts, answered, messageID, err := lastAssistantTurn(ctx, store, chat.ID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var out []codersdk.ChatMessagePart
 	for _, p := range parts {
@@ -109,34 +310,35 @@ func outstandingToolCalls(ctx context.Context, store database.Store, chat databa
 		}
 		out = append(out, p)
 	}
-	return out, nil
+	return out, messageID, nil
 }
 
 // lastAssistantTurn returns the parts of the chat's last assistant
-// message and the IDs of the tool calls answered in that message or by
-// a tool message after it. Provider-executed tool results (e.g.
-// web_search) are persisted inside the assistant message itself.
-func lastAssistantTurn(ctx context.Context, store database.Store, chatID uuid.UUID) ([]codersdk.ChatMessagePart, map[string]bool, error) {
+// message, the IDs of the tool calls answered in that message or by
+// a tool message after it, and the last assistant message ID.
+// Provider-executed tool results (e.g. web_search) are persisted inside
+// the assistant message itself.
+func lastAssistantTurn(ctx context.Context, store database.Store, chatID uuid.UUID) ([]codersdk.ChatMessagePart, map[string]bool, int64, error) {
 	lastAssistant, err := store.GetLastChatMessageByRole(ctx, database.GetLastChatMessageByRoleParams{
 		ChatID: chatID,
 		Role:   database.ChatMessageRoleAssistant,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, nil
+		return nil, nil, 0, nil
 	}
 	if err != nil {
-		return nil, nil, xerrors.Errorf("get last assistant message: %w", err)
+		return nil, nil, 0, xerrors.Errorf("get last assistant message: %w", err)
 	}
 	parts, err := chatprompt.ParseContent(lastAssistant)
 	if err != nil {
-		return nil, nil, xerrors.Errorf("parse assistant message: %w", err)
+		return nil, nil, 0, xerrors.Errorf("parse assistant message: %w", err)
 	}
 	afterMsgs, err := store.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{
 		ChatID:  chatID,
 		AfterID: lastAssistant.ID,
 	})
 	if err != nil {
-		return nil, nil, xerrors.Errorf("get messages after assistant: %w", err)
+		return nil, nil, 0, xerrors.Errorf("get messages after assistant: %w", err)
 	}
 	answered := make(map[string]bool)
 	markAnswered := func(msgParts []codersdk.ChatMessagePart) {
@@ -159,7 +361,7 @@ func lastAssistantTurn(ctx context.Context, store database.Store, chatID uuid.UU
 		}
 		markAnswered(messageParts)
 	}
-	return parts, answered, nil
+	return parts, answered, lastAssistant.ID, nil
 }
 
 // parseDynamicToolNamesFromRaw is a private mirror of

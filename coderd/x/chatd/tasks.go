@@ -259,7 +259,7 @@ func (o chatWorkerOptions) retryOptions() retryWrapperOptions {
 }
 
 func (s *taskStarter) StartInterrupt(ctx context.Context, input chatWorkerTaskStartInput) error {
-	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID)
+	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID).WithLogger(s.opts.Logger)
 	var (
 		chat        database.Chat
 		cancelable  []fantasy.ToolCallContent
@@ -326,7 +326,7 @@ func (s *taskStarter) StartInterrupt(ctx context.Context, input chatWorkerTaskSt
 	canceled := s.cancelUnresolvedToolCalls(ctx, chat, cancelable, toolCallIDs)
 
 	var promotedQueuedAt time.Time
-	committed, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, snapshot *chatstate.ChatSnapshot) error {
+	committed, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
 		chat, err := verifyLockedTaskFence(snapshot, input, database.ChatStatusInterrupting, taskFenceOptions{requireHistory: true})
 		if err != nil {
 			return xerrors.Errorf("verify task fence: %w", err)
@@ -334,12 +334,21 @@ func (s *taskStarter) StartInterrupt(ctx context.Context, input chatWorkerTaskSt
 		messages := partialMessages
 		// Reuse the captured interrupt instant so database delay does not
 		// inflate billing.
-		committedCancels, err := committedPendingLocalToolCancellationMessages(ctx, store, chat, interruptedAt, toolCompletions, canceled)
+		committedCancels, err := committedPendingLocalToolCancellationMessages(tx, chat, interruptedAt, toolCompletions, canceled)
 		if err != nil {
 			return xerrors.Errorf("committed pending local tool cancellation messages: %w", err)
 		}
 		if len(committedCancels) > 0 {
-			messages = append(append([]chatstate.Message{}, partialMessages...), committedCancels...)
+			filteredPartial := partialMessages
+			if promoted := promotedFileIDs(committedCancels); len(promoted) > 0 {
+				// ExecuteLocalTools publishes promoted attachment file parts to
+				// the episode buffer after the batch finishes and before
+				// CommitStep. Drop buffered file parts already re-emitted by
+				// ClosePendingToolCalls so attachments are neither lost nor
+				// duplicated.
+				filteredPartial = dropPromotedBufferedFiles(partialMessages, promoted)
+			}
+			messages = append(slices.Clone(filteredPartial), committedCancels...)
 		}
 		finishResult, err := tx.FinishInterruption(chatstate.FinishInterruptionInput{
 			Snapshot:        snapshot,
@@ -386,7 +395,7 @@ func (s *taskStarter) runAfterInterruptionOutcome(ctx context.Context, outcome i
 }
 
 func (s *taskStarter) StartRequiresActionTimeout(ctx context.Context, input chatWorkerTaskStartInput) error {
-	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID)
+	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID).WithLogger(s.opts.Logger)
 	if s.server.disableCallerSuppliedTools {
 		return s.cancelRequiresAction(ctx, machine, input, "Tool execution canceled because caller-supplied tools are disabled")
 	}
@@ -497,7 +506,7 @@ func (s *taskStarter) cancelRequiresAction(
 }
 
 func (s *taskStarter) StartAbandon(ctx context.Context, input chatWorkerTaskStartInput) error {
-	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID)
+	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID).WithLogger(s.opts.Logger)
 	mismatch := false
 	_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
 		chat := snapshot.Chat
@@ -734,14 +743,35 @@ func (s *taskStarter) cancelableToolCalls(ctx context.Context, store database.St
 	if err != nil {
 		return nil, nil, xerrors.Errorf("load messages to cancel tool calls on agent: %w", err)
 	}
-	calls, ids := s.cancelableToolCallsFromHistory(ctx, chat, messages)
+	calls, ids, messageID := s.cancelableToolCallsFromHistory(ctx, chat, messages)
+	if len(calls) == 0 || messageID <= 0 {
+		return calls, ids, nil
+	}
+	journalRows, err := store.GetChatToolCallsByMessage(ctx, database.GetChatToolCallsByMessageParams{
+		ChatID:    chat.ID,
+		MessageID: messageID,
+	})
+	if err != nil {
+		return nil, nil, xerrors.Errorf("load tool call journal for interrupt cancel: %w", err)
+	}
+	finished := make(map[uuid.UUID]bool, len(journalRows))
+	for _, row := range journalRows {
+		if row.Status == database.ChatToolCallStatusCompleted {
+			finished[row.ID] = true
+		}
+	}
+	if len(finished) > 0 {
+		calls = slices.DeleteFunc(calls, func(call fantasy.ToolCallContent) bool {
+			return finished[ids[call.ToolCallID]]
+		})
+	}
 	return calls, ids, nil
 }
 
 // cancelableToolCallsFromHistory returns the unresolved tool calls of the
 // last assistant message in messages that can be canceled on the chat's
 // agent, and their tool call IDs. Unparsable history yields no calls.
-func (s *taskStarter) cancelableToolCallsFromHistory(ctx context.Context, chat database.Chat, messages []database.ChatMessage) ([]fantasy.ToolCallContent, map[string]uuid.UUID) {
+func (s *taskStarter) cancelableToolCallsFromHistory(ctx context.Context, chat database.Chat, messages []database.ChatMessage) ([]fantasy.ToolCallContent, map[string]uuid.UUID, int64) {
 	// Every turn that offers dynamic tools also offers the cancelable
 	// built-ins, and a built-in takes precedence over a dynamic tool with
 	// the same name. So a call to a cancelable tool ran as the built-in even
@@ -749,7 +779,7 @@ func (s *taskStarter) cancelableToolCallsFromHistory(ctx context.Context, chat d
 	calls, _, messageID, err := unresolvedToolCallsFromHistory(messages, nil)
 	if err != nil {
 		s.opts.Logger.Warn(ctx, "find tool calls to cancel on agent", slog.F("chat_id", chat.ID), slog.Error(err))
-		return nil, nil
+		return nil, nil, 0
 	}
 	// Keep only cancelable calls with an ID, so the agent is not dialed
 	// without them.
@@ -758,14 +788,17 @@ func (s *taskStarter) cancelableToolCallsFromHistory(ctx context.Context, chat d
 		_, ok := ids[call.ToolCallID]
 		return !ok || !chattool.CanCancelToolCall(call.ToolName)
 	})
-	return calls, ids
+	return calls, ids, messageID
 }
 
 // cancelUnresolvedToolCalls sends the chat's agent a cancel request for each
 // call and returns the calls' results by provider tool call ID. It logs a
 // warning for each call without a result.
-func (s *taskStarter) cancelUnresolvedToolCalls(ctx context.Context, chat database.Chat, calls []fantasy.ToolCallContent, ids map[string]uuid.UUID) map[string]fantasy.ToolResponse {
+func (s *taskStarter) cancelUnresolvedToolCalls(ctx context.Context, chat database.Chat, calls []fantasy.ToolCallContent, ids map[string]uuid.UUID) map[string]chatstate.AgentCancelResult {
 	if len(calls) == 0 {
+		return nil
+	}
+	if s.server.agentConnFn == nil || !chat.AgentID.Valid {
 		return nil
 	}
 	logger := s.opts.Logger.With(slog.F("chat_id", chat.ID))
@@ -781,7 +814,7 @@ func (s *taskStarter) cancelUnresolvedToolCalls(ctx context.Context, chat databa
 	conn.SetExtraHeaders(http.Header{workspacesdk.CoderChatIDHeader: {chat.ID.String()}})
 	// Send the cancels concurrently so a slow call does not use up the
 	// timeout of the others.
-	responses := make([]fantasy.ToolResponse, len(calls))
+	responses := make([]chatstate.AgentCancelResult, len(calls))
 	errs := make([]error, len(calls))
 	var wg sync.WaitGroup
 	for i, call := range calls {
@@ -793,11 +826,13 @@ func (s *taskStarter) cancelUnresolvedToolCalls(ctx context.Context, chat databa
 					errs[i] = xerrors.Errorf("cancel panicked: %v", r)
 				}
 			}()
-			responses[i], errs[i] = chattool.CancelToolCall(ctx, conn, ids[call.ToolCallID], call.ToolName)
+			resp, authoritative, err := chattool.CancelToolCallWithStatus(ctx, conn, ids[call.ToolCallID], call.ToolName)
+			responses[i] = chatstate.AgentCancelResult{Response: resp, Authoritative: authoritative}
+			errs[i] = err
 		})
 	}
 	wg.Wait()
-	results := make(map[string]fantasy.ToolResponse, len(calls))
+	results := make(map[string]chatstate.AgentCancelResult, len(calls))
 	for i, call := range calls {
 		if errs[i] != nil {
 			logger.Warn(ctx, "cancel tool call on agent",
@@ -813,90 +848,125 @@ func (s *taskStarter) cancelUnresolvedToolCalls(ctx context.Context, chat databa
 }
 
 func committedPendingLocalToolCancellationMessages(
-	ctx context.Context,
-	store database.Store,
+	tx *chatstate.Tx,
 	chat database.Chat,
 	interruptedAt time.Time,
 	toolCompletions map[int]messagepartbuffer.ToolCompletion,
-	canceled map[string]fantasy.ToolResponse,
+	canceled map[string]chatstate.AgentCancelResult,
 ) ([]chatstate.Message, error) {
-	messages, err := store.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{
+	messages, err := tx.Store().GetChatMessagesByChatID(tx.Ctx(), database.GetChatMessagesByChatIDParams{
 		ChatID:  chat.ID,
 		AfterID: 0,
 	})
 	if err != nil {
 		return nil, xerrors.Errorf("load committed messages for interruption: %w", err)
 	}
-	localCalls, _, _, err := unresolvedToolCallsFromHistory(messages, dynamicToolNamesFromChat(chat))
+	// Pass nil for dynamicToolNames so Stop closes all unresolved tool calls
+	// (both local and dynamic) on the last assistant message; otherwise a
+	// promoted file-only assistant row could mask a surviving dynamic call.
+	allCalls, _, messageID, err := unresolvedToolCallsFromHistory(messages, nil)
 	if err != nil {
 		return nil, err
 	}
-	if len(localCalls) == 0 {
+	if len(allCalls) == 0 {
 		return nil, nil
 	}
-	var intervals []chatloop.BilledInterval
-	result := make([]chatstate.Message, 0, len(localCalls))
-	for i, call := range localCalls {
-		resp, ok := canceled[call.ToolCallID]
-		if !ok {
-			resp = fantasy.NewTextErrorResponse(interruptedToolResultErrorMessage)
+
+	// toolCompletions is indexed by localToolCalls (excluding dynamic calls),
+	// so map each local index onto its position in allCalls without collapsing
+	// duplicate provider tool-call IDs.
+	var inFlightIntervals map[int]chatprompt.BilledInterval
+	if len(toolCompletions) > 0 {
+		dynamicNames := dynamicToolNamesFromChat(chat)
+		inFlightIntervals = make(map[int]chatprompt.BilledInterval, len(toolCompletions))
+		localIdx := 0
+		for allIdx, call := range allCalls {
+			if dynamicNames[call.ToolName] {
+				continue
+			}
+			if occurrence, ok := toolCompletions[localIdx]; ok {
+				inFlightIntervals[allIdx] = chatprompt.BilledInterval{
+					Start: occurrence.StartedAt,
+					End:   occurrence.CompletedAt,
+				}
+			}
+			localIdx++
 		}
-		// Cap the result as chatloop caps tool results. The default budget
-		// fits an execute result, whose output the agent already caps.
-		text, _ := chatloop.TruncateToolResultText(resp.Content, chatloop.ToolResultByteBudget(0))
-		var output fantasy.ToolResultOutputContent = fantasy.ToolResultOutputContentText{Text: text}
-		if resp.IsError {
-			output = fantasy.ToolResultOutputContentError{Error: xerrors.New(text)}
+	}
+
+	return tx.ClosePendingToolCalls(chatstate.ClosePendingToolCallsInput{
+		Chat:              chat,
+		MessageID:         messageID,
+		Calls:             allCalls,
+		Reason:            interruptedToolResultErrorMessage,
+		ClosedAt:          interruptedAt,
+		AgentCanceled:     canceled,
+		InFlightIntervals: inFlightIntervals,
+		TruncateText: func(text string) string {
+			truncated, _ := chatloop.TruncateToolResultText(text, chatloop.ToolResultByteBudget(0))
+			return truncated
+		},
+	})
+}
+
+func promotedFileIDs(messages []chatstate.Message) map[uuid.UUID]bool {
+	var ids map[uuid.UUID]bool
+	for _, msg := range messages {
+		if msg.Role != database.ChatMessageRoleAssistant || !msg.Content.Valid || len(msg.Content.RawMessage) == 0 {
+			continue
 		}
-		// PartFromContent wraps text that is not valid JSON, such as a
-		// truncated JSON result.
-		part := chatprompt.PartFromContent(fantasy.ToolResultContent{ToolCallID: call.ToolCallID, ToolName: call.ToolName, Result: output})
-		if !interruptedAt.IsZero() {
-			part.CreatedAt = &interruptedAt
-		}
-		content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{part})
-		if err != nil {
-			return nil, xerrors.Errorf("marshal interrupted tool result part: %w", err)
-		}
-		result = append(result, chatstate.Message{
-			Role:           database.ChatMessageRoleTool,
-			Content:        content,
-			Visibility:     database.ChatMessageVisibilityBoth,
-			ModelConfigID:  uuid.NullUUID{UUID: chat.LastModelConfigID, Valid: chat.LastModelConfigID != uuid.Nil},
-			ContentVersion: chatprompt.CurrentContentVersion,
+		parts, err := chatprompt.ParseContent(database.ChatMessage{
+			Content:        msg.Content,
+			ContentVersion: msg.ContentVersion,
 		})
-		if unbilledSubagentToolNames[call.ToolName] {
+		if err != nil {
 			continue
 		}
-		// Bill only started calls. Completed calls end at completion and
-		// running calls end at the interrupt.
-		occurrence, ok := toolCompletions[i]
-		if !ok {
+		for _, p := range parts {
+			if p.Type == codersdk.ChatMessagePartTypeFile && p.FileID.Valid {
+				if ids == nil {
+					ids = make(map[uuid.UUID]bool)
+				}
+				ids[p.FileID.UUID] = true
+			}
+		}
+	}
+	return ids
+}
+
+// dropPromotedBufferedFiles removes buffered file-only assistant messages
+// whose file IDs were already re-emitted by ClosePendingToolCalls from
+// completed journal receipts, preserving buffered attachments that have no
+// matching journal receipt.
+func dropPromotedBufferedFiles(messages []chatstate.Message, promoted map[uuid.UUID]bool) []chatstate.Message {
+	if len(messages) == 0 {
+		return nil
+	}
+	out := make([]chatstate.Message, 0, len(messages))
+	for _, msg := range messages {
+		if msg.Role == database.ChatMessageRoleAssistant && isPromotedFileOnlyMessage(msg, promoted) {
 			continue
 		}
-		start := occurrence.StartedAt
-		if start.IsZero() {
-			continue
+		out = append(out, msg)
+	}
+	return out
+}
+
+func isPromotedFileOnlyMessage(msg chatstate.Message, promoted map[uuid.UUID]bool) bool {
+	if !msg.Content.Valid || len(msg.Content.RawMessage) == 0 {
+		return false
+	}
+	parts, err := chatprompt.ParseContent(database.ChatMessage{
+		Content:        msg.Content,
+		ContentVersion: msg.ContentVersion,
+	})
+	if err != nil || len(parts) == 0 {
+		return false
+	}
+	for _, p := range parts {
+		if p.Type != codersdk.ChatMessagePartTypeFile || !p.FileID.Valid || !promoted[p.FileID.UUID] {
+			return false
 		}
-		end := occurrence.CompletedAt
-		if end.IsZero() {
-			end = interruptedAt
-		}
-		intervals = append(intervals, chatloop.BilledInterval{Start: start, End: end})
 	}
-	// Bill the interval union once on a dedicated usage record so
-	// cancellation rows stay free of batch-level runtime.
-	stamp, ok, err := batchUsageMessage(
-		chat.LastModelConfigID,
-		chatprompt.CurrentContentVersion,
-		chatloop.BilledIntervalsDuration(intervals),
-		len(intervals),
-	)
-	if err != nil {
-		return nil, err
-	}
-	if ok {
-		result = append(result, stamp)
-	}
-	return result, nil
+	return true
 }
