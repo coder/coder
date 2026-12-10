@@ -407,7 +407,7 @@ func Test_diff(t *testing.T) {
 				TemplateID:        uuid.UUID{3},
 				Name:              "rust workspace",
 				AutostartSchedule: sql.NullString{String: "0 12 * * 1-5", Valid: true},
-				Ttl:               sql.NullInt64{Int64: int64(8 * time.Hour), Valid: true},
+				TTL:               sql.NullInt64{Int64: int64(8 * time.Hour), Valid: true},
 			},
 			exp: audit.Map{
 				"id":                 audit.OldNew{Old: "", New: uuid.UUID{1}.String()},
@@ -429,7 +429,7 @@ func Test_diff(t *testing.T) {
 				TemplateID:        uuid.UUID{3},
 				Name:              "rust workspace",
 				AutostartSchedule: sql.NullString{},
-				Ttl:               sql.NullInt64{},
+				TTL:               sql.NullInt64{},
 			},
 			exp: audit.Map{
 				"id":          audit.OldNew{Old: "", New: uuid.UUID{1}.String()},

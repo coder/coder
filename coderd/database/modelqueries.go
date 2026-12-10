@@ -370,7 +370,7 @@ func (q *sqlQuerier) GetAuthorizedWorkspaces(ctx context.Context, arg GetWorkspa
 			&i.Deleted,
 			&i.Name,
 			&i.AutostartSchedule,
-			&i.Ttl,
+			&i.TTL,
 			&i.LastUsedAt,
 			&i.DormantAt,
 			&i.DeletingAt,

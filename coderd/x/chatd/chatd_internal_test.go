@@ -3628,7 +3628,7 @@ func TestGetWorkspaceConnBumpsWorkspaceUsage(t *testing.T) {
 		OwnerID:        user.ID,
 		OrganizationID: org.ID,
 		TemplateID:     tmpl.ID,
-		Ttl:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
+		TTL:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
 	})
 	pj := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
 		OrganizationID: org.ID,
