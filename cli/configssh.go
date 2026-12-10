@@ -1097,7 +1097,7 @@ func noWildcardHostNames(stderr io.Writer, workspaces []codersdk.Workspace, work
 			cliui.Warnf(stderr, "Skipping workspace %q: invalid name: %v", ws.Name, err)
 			continue
 		}
-		if err := legacyNameValid(ws.OwnerName); err != nil {
+		if err := codersdk.NameValid(ws.OwnerName); err != nil {
 			cliui.Warnf(stderr, "Skipping workspace %q: invalid owner name %q: %v", ws.Name, ws.OwnerName, err)
 			continue
 		}

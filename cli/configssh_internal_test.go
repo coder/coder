@@ -793,6 +793,7 @@ func Test_noWildcardHostNames(t *testing.T) {
 		// Invalid workspace and owner names are ignored.
 		workspace("d\n\tProxyCommand pwned'\nHost x", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
 		workspace("foo", "a\n\tProxyCommand pwnd'\nHost x", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("bar", "alice_bob", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
 	}
 
 	t.Run("OK", func(t *testing.T) {
