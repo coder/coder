@@ -7835,6 +7835,12 @@ func (q *querier) SetChatContextSnapshot(ctx context.Context, arg database.SetCh
 	return q.db.SetChatContextSnapshot(ctx, arg)
 }
 
+// SetTransactionIdleTimeout changes a session setting of the current
+// transaction and reads no data, like AcquireLock.
+func (q *querier) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	return q.db.SetTransactionIdleTimeout(ctx, idleTimeoutMs)
+}
+
 // SetTransactionLockTimeout changes a session setting of the current
 // transaction and reads no data, like AcquireLock.
 func (q *querier) SetTransactionLockTimeout(ctx context.Context, lockTimeoutMs int64) error {

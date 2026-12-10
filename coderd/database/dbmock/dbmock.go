@@ -10558,6 +10558,20 @@ func (mr *MockStoreMockRecorder) SetChatContextSnapshot(ctx, arg any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetChatContextSnapshot", reflect.TypeOf((*MockStore)(nil).SetChatContextSnapshot), ctx, arg)
 }
 
+// SetTransactionIdleTimeout mocks base method.
+func (m *MockStore) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetTransactionIdleTimeout", ctx, idleTimeoutMs)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetTransactionIdleTimeout indicates an expected call of SetTransactionIdleTimeout.
+func (mr *MockStoreMockRecorder) SetTransactionIdleTimeout(ctx, idleTimeoutMs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetTransactionIdleTimeout", reflect.TypeOf((*MockStore)(nil).SetTransactionIdleTimeout), ctx, idleTimeoutMs)
+}
+
 // SetTransactionLockTimeout mocks base method.
 func (m *MockStore) SetTransactionLockTimeout(ctx context.Context, lockTimeoutMs int64) error {
 	m.ctrl.T.Helper()
