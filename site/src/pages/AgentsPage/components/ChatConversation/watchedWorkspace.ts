@@ -1,5 +1,6 @@
 import type * as TypesGen from "#/api/typesGenerated";
 import { getWorkspaceAgents } from "#/utils/workspace";
+import { isAwaitingAgentConnection } from "../../utils/overviewWorkspace";
 import { getWorkspaceAgent } from "./chatHelpers";
 
 // Keep this list in sync with app fields consumed by the chat UI, or live
@@ -34,6 +35,7 @@ export const isWatchedWorkspaceViewUnchanged = (
 		prev.latest_build.job.logs_overflowed ===
 			next.latest_build.job.logs_overflowed &&
 		prev.health.healthy === next.health.healthy &&
+		isAwaitingAgentConnection(prev) === isAwaitingAgentConnection(next) &&
 		prev.name === next.name &&
 		prev.owner_name === next.owner_name &&
 		prevAgent?.id === nextAgent?.id &&
