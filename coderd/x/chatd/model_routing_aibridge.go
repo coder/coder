@@ -171,11 +171,11 @@ func (t *aiGatewayRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 // UserProviderAvailability reports whether AI Gateway has credentials for a
 // user's requests to provider: the user's own key when the deployment allows
 // user keys, else the credentials AI Gateway holds.
-func UserProviderAvailability(provider database.AIProviderSummary, userHasKey, allowUserKeys bool) chatprovider.ProviderAvailability {
+func UserProviderAvailability(provider database.AIProviderSummary, userHasKey, allowBYOK bool) chatprovider.ProviderAvailability {
 	switch {
-	case allowUserKeys && userHasKey, provider.HasKey, provider.KeylessAuth:
+	case allowBYOK && userHasKey, provider.HasKey, provider.KeylessAuth:
 		return chatprovider.ProviderAvailability{Available: true}
-	case allowUserKeys:
+	case allowBYOK:
 		return chatprovider.ProviderAvailability{UnavailableReason: codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired}
 	default:
 		return chatprovider.ProviderAvailability{UnavailableReason: codersdk.ChatModelProviderUnavailableMissingAPIKey}

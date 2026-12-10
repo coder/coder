@@ -1043,9 +1043,9 @@ func (api *API) getUserChatProviderAvailability(
 	if err != nil {
 		return userChatModelAvailability{}, err
 	}
-	allowUserKeys := api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value()
+	byokEnabled := api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value()
 	userHasKey := map[uuid.UUID]bool{}
-	if allowUserKeys {
+	if byokEnabled {
 		userHasKey, err = api.userAIProviderKeyStatusByProviderID(ctx, userID)
 		if err != nil {
 			return userChatModelAvailability{}, err
@@ -1056,7 +1056,7 @@ func (api *API) getUserChatProviderAvailability(
 		if !provider.Enabled || chatprovider.NormalizeProvider(string(provider.Type)) == "" {
 			continue
 		}
-		statusByProviderID[provider.ID] = chatd.UserProviderAvailability(provider, userHasKey[provider.ID], allowUserKeys)
+		statusByProviderID[provider.ID] = chatd.UserProviderAvailability(provider, userHasKey[provider.ID], byokEnabled)
 	}
 	return userChatModelAvailability{
 		providers:          providers,

@@ -2623,6 +2623,30 @@ func TestAIProvidersClaudePlatformAWS(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("PatchSettingsOntoPlainProvider", func(t *testing.T) {
+		t.Parallel()
+		client, db := coderdtest.NewWithDatabase(t, nil)
+		_ = coderdtest.CreateFirstUser(t, client)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		//nolint:gocritic // Owner role is the audience for this endpoint.
+		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+			Type: codersdk.AIProviderTypeAnthropic, Name: "anthropic-to-claude-platform", Enabled: true,
+			BaseURL: "https://aws-external-anthropic.us-east-1.api.aws/",
+		})
+		require.NoError(t, err)
+		summary, err := db.GetAIProviderSummaryByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+		require.NoError(t, err)
+		require.False(t, summary.KeylessAuth)
+
+		settings := claudePlatformSettings()
+		_, err = client.UpdateAIProvider(ctx, created.Name, codersdk.UpdateAIProviderRequest{Settings: &settings})
+		require.NoError(t, err)
+		summary, err = db.GetAIProviderSummaryByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+		require.NoError(t, err)
+		require.True(t, summary.KeylessAuth)
+	})
+
 	t.Run("PatchAllowsNoKeys", func(t *testing.T) {
 		t.Parallel()
 		client, _ := coderdtest.NewWithDatabase(t, nil)

@@ -13419,7 +13419,7 @@ func TestAIProviderSummaries(t *testing.T) {
 				Name:                "anthropic-keyless-settings",
 				Type:                database.AIProviderTypeAnthropic,
 				Settings:            settings,
-				SettingsKeylessAuth: true,
+				SupportsKeylessAuth: true,
 			},
 			keylessAuth: true,
 		},

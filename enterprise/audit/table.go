@@ -440,7 +440,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"base_url":              ActionTrack,
 		"settings":              ActionSecret, // Encrypted JSON blob may contain provider secrets (e.g. Bedrock access key + secret).
 		"settings_key_id":       ActionIgnore, // dbcrypt key reference, derivable.
-		"settings_keyless_auth": ActionTrack,
+		"supports_keyless_auth": ActionTrack,
 		"created_at":            ActionIgnore, // Implicit; not useful in a diff.
 		"updated_at":            ActionIgnore, // Changes; not useful in a diff.
 	},

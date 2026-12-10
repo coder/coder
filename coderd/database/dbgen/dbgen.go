@@ -332,7 +332,7 @@ func AIProvider(t testing.TB, db database.Store, seed database.AIProvider, munge
 		BaseUrl:             takeFirst(seed.BaseUrl, "invalid://test.invalid/"),
 		Settings:            seed.Settings,
 		SettingsKeyID:       seed.SettingsKeyID,
-		SettingsKeylessAuth: seed.SettingsKeylessAuth,
+		SupportsKeylessAuth: seed.SupportsKeylessAuth,
 	}
 	for _, fn := range munge {
 		fn(&params)

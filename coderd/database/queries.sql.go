@@ -536,7 +536,7 @@ func (q *sqlQuerier) DeleteAIProviderByID(ctx context.Context, id uuid.UUID) err
 
 const getAIProviderByID = `-- name: GetAIProviderByID :one
 SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, settings_keyless_auth
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 FROM
     ai_providers
 WHERE
@@ -559,14 +559,14 @@ func (q *sqlQuerier) GetAIProviderByID(ctx context.Context, id uuid.UUID) (AIPro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
-		&i.SettingsKeylessAuth,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
 
 const getAIProviderByIDForReferenceLock = `-- name: GetAIProviderByIDForReferenceLock :one
 SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, settings_keyless_auth
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 FROM
     ai_providers
 WHERE
@@ -593,14 +593,14 @@ func (q *sqlQuerier) GetAIProviderByIDForReferenceLock(ctx context.Context, id u
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
-		&i.SettingsKeylessAuth,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
 
 const getAIProviderByName = `-- name: GetAIProviderByName :one
 SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, settings_keyless_auth
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 FROM
     ai_providers
 WHERE
@@ -623,7 +623,7 @@ func (q *sqlQuerier) GetAIProviderByName(ctx context.Context, name string) (AIPr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
-		&i.SettingsKeylessAuth,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
@@ -706,7 +706,7 @@ func (q *sqlQuerier) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID)
 
 const getAIProviders = `-- name: GetAIProviders :many
 SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, settings_keyless_auth
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 FROM
     ai_providers
 WHERE
@@ -745,7 +745,7 @@ func (q *sqlQuerier) GetAIProviders(ctx context.Context, arg GetAIProvidersParam
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Icon,
-			&i.SettingsKeylessAuth,
+			&i.SupportsKeylessAuth,
 		); err != nil {
 			return nil, err
 		}
@@ -771,7 +771,7 @@ INSERT INTO ai_providers (
     base_url,
     settings,
     settings_key_id,
-    settings_keyless_auth
+    supports_keyless_auth
 ) VALUES (
     $1::uuid,
     $2::ai_provider_type,
@@ -785,7 +785,7 @@ INSERT INTO ai_providers (
     $10::boolean
 )
 RETURNING
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, settings_keyless_auth
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 `
 
 type InsertAIProviderParams struct {
@@ -798,7 +798,7 @@ type InsertAIProviderParams struct {
 	BaseUrl             string         `db:"base_url" json:"base_url"`
 	Settings            sql.NullString `db:"settings" json:"settings"`
 	SettingsKeyID       sql.NullString `db:"settings_key_id" json:"settings_key_id"`
-	SettingsKeylessAuth bool           `db:"settings_keyless_auth" json:"settings_keyless_auth"`
+	SupportsKeylessAuth bool           `db:"supports_keyless_auth" json:"supports_keyless_auth"`
 }
 
 func (q *sqlQuerier) InsertAIProvider(ctx context.Context, arg InsertAIProviderParams) (AIProvider, error) {
@@ -812,7 +812,7 @@ func (q *sqlQuerier) InsertAIProvider(ctx context.Context, arg InsertAIProviderP
 		arg.BaseUrl,
 		arg.Settings,
 		arg.SettingsKeyID,
-		arg.SettingsKeylessAuth,
+		arg.SupportsKeylessAuth,
 	)
 	var i AIProvider
 	err := row.Scan(
@@ -828,7 +828,7 @@ func (q *sqlQuerier) InsertAIProvider(ctx context.Context, arg InsertAIProviderP
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
-		&i.SettingsKeylessAuth,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
@@ -844,12 +844,12 @@ SET
     base_url = $5::text,
     settings = $6::text,
     settings_key_id = $7::text,
-    settings_keyless_auth = $8::boolean,
+    supports_keyless_auth = $8::boolean,
     updated_at = NOW()
 WHERE
     id = $9::uuid AND deleted = FALSE
 RETURNING
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, settings_keyless_auth
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 `
 
 type UpdateAIProviderParams struct {
@@ -860,7 +860,7 @@ type UpdateAIProviderParams struct {
 	BaseUrl             string         `db:"base_url" json:"base_url"`
 	Settings            sql.NullString `db:"settings" json:"settings"`
 	SettingsKeyID       sql.NullString `db:"settings_key_id" json:"settings_key_id"`
-	SettingsKeylessAuth bool           `db:"settings_keyless_auth" json:"settings_keyless_auth"`
+	SupportsKeylessAuth bool           `db:"supports_keyless_auth" json:"supports_keyless_auth"`
 	ID                  uuid.UUID      `db:"id" json:"id"`
 }
 
@@ -873,7 +873,7 @@ func (q *sqlQuerier) UpdateAIProvider(ctx context.Context, arg UpdateAIProviderP
 		arg.BaseUrl,
 		arg.Settings,
 		arg.SettingsKeyID,
-		arg.SettingsKeylessAuth,
+		arg.SupportsKeylessAuth,
 		arg.ID,
 	)
 	var i AIProvider
@@ -890,7 +890,7 @@ func (q *sqlQuerier) UpdateAIProvider(ctx context.Context, arg UpdateAIProviderP
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
-		&i.SettingsKeylessAuth,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
@@ -905,7 +905,7 @@ SET
 WHERE
     id = $3::uuid
 RETURNING
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, settings_keyless_auth
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 `
 
 type UpdateEncryptedAIProviderSettingsParams struct {
@@ -934,7 +934,7 @@ func (q *sqlQuerier) UpdateEncryptedAIProviderSettings(ctx context.Context, arg 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
-		&i.SettingsKeylessAuth,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }

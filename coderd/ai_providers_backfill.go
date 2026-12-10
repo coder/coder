@@ -50,7 +50,7 @@ func BackfillBedrockProviderType(ctx context.Context, db database.Store, logger 
 			Settings:    provider.Settings,
 			// SettingsKeyID is re-set by the dbcrypt wrapper on write.
 			SettingsKeyID:       sql.NullString{},
-			SettingsKeylessAuth: settings.KeylessAuth(),
+			SupportsKeylessAuth: settings.KeylessAuth(),
 		})
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {

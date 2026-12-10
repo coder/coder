@@ -70,7 +70,7 @@ INSERT INTO ai_providers (
     base_url,
     settings,
     settings_key_id,
-    settings_keyless_auth
+    supports_keyless_auth
 ) VALUES (
     @id::uuid,
     @type::ai_provider_type,
@@ -81,7 +81,7 @@ INSERT INTO ai_providers (
     @base_url::text,
     sqlc.narg('settings')::text,
     sqlc.narg('settings_key_id')::text,
-    @settings_keyless_auth::boolean
+    @supports_keyless_auth::boolean
 )
 RETURNING
     *;
@@ -97,7 +97,7 @@ SET
     base_url = @base_url::text,
     settings = sqlc.narg('settings')::text,
     settings_key_id = sqlc.narg('settings_key_id')::text,
-    settings_keyless_auth = @settings_keyless_auth::boolean,
+    supports_keyless_auth = @supports_keyless_auth::boolean,
     updated_at = NOW()
 WHERE
     id = @id::uuid AND deleted = FALSE

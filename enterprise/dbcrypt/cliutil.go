@@ -613,7 +613,7 @@ UPDATE gitsshkeys
 UPDATE ai_providers
 	SET settings = NULL,
 		settings_key_id = NULL,
-		settings_keyless_auth = FALSE
+		supports_keyless_auth = FALSE
 	WHERE settings_key_id IS NOT NULL;
 DELETE FROM ai_provider_keys
 	WHERE api_key_key_id IS NOT NULL;
