@@ -130,7 +130,7 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
-              - ".github/scripts/pg-test-shards.py"
+              - ".github/scripts/pg-test-shards/**"
               - ".github/scripts/start-postgres.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
