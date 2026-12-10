@@ -1297,7 +1297,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		tipID := rows[len(rows)-1].ID
 
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := server.deriveFinalTurnRunResult(ctx, chat, nil, logger)
 
 		require.Equal(t, "the answer is 42", result.FinalAssistantText)
 		require.Equal(t, lastUserID, result.TriggerMessageID)
@@ -1318,7 +1318,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		commitAssistant(t, server, chat, "the answer is 42")
 
 		chat.Status = database.ChatStatusPaused
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := server.deriveFinalTurnRunResult(ctx, chat, nil, logger)
 
 		require.Equal(t, "the answer is 42", result.FinalAssistantText)
 		require.NotNil(t, result.StatusLabelCall)
@@ -1334,7 +1334,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		commitAssistant(t, server, chat, "the answer is 42")
 
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := server.deriveFinalTurnRunResult(ctx, chat, nil, logger)
 
 		require.NotNil(t, result.StatusLabelCall)
 		require.Equal(t, extra["gpt-4o-mini"].ID, result.StatusLabelCall.dbConfig.ID)
@@ -1353,7 +1353,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		)
 
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := server.deriveFinalTurnRunResult(ctx, chat, nil, logger)
 
 		require.NotNil(t, result.StatusLabelCall)
 		require.Equal(t, extra["gpt-4.1-nano"].ID, result.StatusLabelCall.dbConfig.ID)
@@ -1367,7 +1367,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		commitAssistant(t, server, chat, "the answer is 42")
 
 		chat.Status = database.ChatStatusError
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := server.deriveFinalTurnRunResult(ctx, chat, nil, logger)
 		require.Equal(t, runChatResult{}, result)
 	})
 
@@ -1378,7 +1378,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 
 		// No assistant message was committed, so there is nothing to label.
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := server.deriveFinalTurnRunResult(ctx, chat, nil, logger)
 		require.Equal(t, runChatResult{}, result)
 	})
 
@@ -1426,7 +1426,7 @@ func TestDeriveFinalTurnRunResult(t *testing.T) {
 		commitAssistant(t, server, chat, "the answer is 42")
 
 		chat.Status = database.ChatStatusWaiting
-		result := server.deriveFinalTurnRunResult(ctx, chat, logger)
+		result := server.deriveFinalTurnRunResult(ctx, chat, nil, logger)
 
 		require.Equal(t, "the answer is 42", result.FinalAssistantText)
 		require.NotZero(t, result.TriggerMessageID)
