@@ -5,6 +5,7 @@ import {
 	chatCostIdToInvalidate,
 	shouldEvaluateChime,
 	shouldInvalidateFilteredChatList,
+	startsNewTurn,
 } from "./AgentsPageLayout";
 import {
 	emptyInputStorageKey,
@@ -981,6 +982,31 @@ describe("shouldInvalidateFilteredChatList", () => {
 			shouldInvalidateFilteredChatList(updatedChat, eventKind, filters),
 		).toBe(expected);
 	});
+});
+
+describe("startsNewTurn", () => {
+	it.each<{
+		prevStatus: TypesGen.ChatStatus | undefined;
+		status: TypesGen.ChatStatus;
+		expected: boolean;
+	}>([
+		{ prevStatus: "waiting", status: "running", expected: true },
+		{ prevStatus: "error", status: "running", expected: true },
+		{ prevStatus: "paused", status: "running", expected: true },
+		{ prevStatus: "waiting", status: "requires_action", expected: true },
+		{ prevStatus: "running", status: "requires_action", expected: false },
+		{ prevStatus: "requires_action", status: "running", expected: false },
+		{ prevStatus: "running", status: "interrupting", expected: false },
+		{ prevStatus: "running", status: "waiting", expected: false },
+		{ prevStatus: "waiting", status: "paused", expected: false },
+		{ prevStatus: undefined, status: "running", expected: true },
+		{ prevStatus: undefined, status: "requires_action", expected: false },
+	])(
+		"$prevStatus to $status: $expected",
+		({ prevStatus, status, expected }) => {
+			expect(startsNewTurn(prevStatus, status)).toBe(expected);
+		},
+	);
 });
 
 describe("shouldEvaluateChime", () => {

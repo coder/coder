@@ -35,6 +35,7 @@ import {
 	invalidateChatsByWorkspace,
 	invalidateStatusFilteredChatLists,
 	mergeWatchedChatIntoCaches,
+	moveChatToTopOfChatLists,
 	prependToInfiniteChatsCache,
 	proposeChatTitle,
 	resetUnloadedChatEntity,
@@ -160,20 +161,78 @@ const shouldInvalidateProjectSummaries = (
 	// A move out of a project leaves no project_id, but changes its counts.
 	(Boolean(chat.project_id) || eventKind === "project_change");
 
+const IDLE_CHAT_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
+	"waiting",
+	"error",
+	// A paused chat holds a queued message under edit and runs no turn.
+	"paused",
+]);
+
+/**
+ * Reports whether a status change starts a turn: an idle status gives way
+ * to an active one. With no known previous status, only running counts.
+ */
+export const startsNewTurn = (
+	prevStatus: TypesGen.ChatStatus | undefined,
+	status: TypesGen.ChatStatus,
+): boolean => {
+	if (!isActiveChatStatus(status)) {
+		return false;
+	}
+	return prevStatus === undefined
+		? status === "running"
+		: IDLE_CHAT_STATUSES.has(prevStatus);
+};
+
 // The sidebar's chat list leaves out the user's own unpinned chats in
 // projects the user can use, which the summaries list; project folders fetch
-// those. Without cached summaries, the list refetch decides.
+// those. Without cached summaries it reports whenSummariesUnknown.
 const isOwnProjectChat = (
 	queryClient: QueryClient,
 	chat: TypesGen.Chat,
 	currentUserId: string,
-): boolean =>
-	canManageChat(chat, currentUserId) &&
-	Boolean(chat.project_id) &&
-	chat.pin_order === 0 &&
-	queryClient
-		.getQueryData<TypesGen.ChatProjectSummary[]>(chatProjectSummariesKey)
-		?.some((summary) => summary.project_id === chat.project_id) === true;
+	{ whenSummariesUnknown = false }: { whenSummariesUnknown?: boolean } = {},
+): boolean => {
+	if (
+		!canManageChat(chat, currentUserId) ||
+		!chat.project_id ||
+		chat.pin_order !== 0
+	) {
+		return false;
+	}
+	const summaries = queryClient.getQueryData<TypesGen.ChatProjectSummary[]>(
+		chatProjectSummariesKey,
+	);
+	return summaries === undefined
+		? whenSummariesUnknown
+		: summaries.some((summary) => summary.project_id === chat.project_id);
+};
+
+/**
+ * Most status changes do not refetch the chat lists, so a chat that starts
+ * a turn moves to the top of them here, even from a page not loaded yet.
+ * Call it before the watch merge writes the new status.
+ */
+const moveChatUpOnNewTurn = (
+	queryClient: QueryClient,
+	chat: TypesGen.Chat,
+	currentUserId: string,
+) => {
+	// An open chat that no list has loaded is still in the entity cache.
+	const prevStatus = (
+		findChatInListCaches(queryClient, chat.id) ??
+		queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chat.id))
+	)?.status;
+	if (!startsNewTurn(prevStatus, chat.status)) {
+		return;
+	}
+	moveChatToTopOfChatLists(queryClient, chat, {
+		currentUserId,
+		isOwnProjectChat: isOwnProjectChat(queryClient, chat, currentUserId, {
+			whenSummariesUnknown: true,
+		}),
+	});
+};
 
 // The status in other event kinds may be older than the cached status.
 export const shouldEvaluateChime = (
@@ -509,6 +568,9 @@ const AgentsPageLayout: React.FC = () => {
 							});
 						}
 					} else {
+						if (chatEvent.kind === "status_change") {
+							moveChatUpOnNewTurn(queryClient, updatedChat, user.id);
+						}
 						mergeWatchedChatIntoCaches(queryClient, updatedChat, {
 							eventKind: chatEvent.kind,
 							activeChatId: activeChatIdForWatch(),

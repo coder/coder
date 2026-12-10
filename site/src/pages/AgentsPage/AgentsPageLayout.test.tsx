@@ -1421,3 +1421,63 @@ describe("AgentsPageLayout project chats", () => {
 		expect(getSummaries).toHaveBeenCalledTimes(1);
 	});
 });
+
+describe("AgentsPageLayout new turns", () => {
+	it("moves a chat up when it starts a turn, but not when an active chat changes status", async () => {
+		const mockRunningChat: Chat = {
+			...MockChat,
+			id: "running-chat",
+			status: "running",
+			updated_at: "2026-01-02T00:00:00.000Z",
+		};
+		const mockWaitingChat: Chat = {
+			...MockChat,
+			id: "waiting-chat",
+			status: "waiting",
+			updated_at: "2026-01-01T00:00:00.000Z",
+		};
+		const getChats = vi
+			.spyOn(API.experimental, "getChats")
+			.mockResolvedValueOnce([mockRunningChat, mockWaitingChat])
+			// Keeps a refetch from replacing the cache this test reads.
+			.mockReturnValue(new Promise(() => {}));
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		const { queryClient } = renderLayout();
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		const listedIds = () =>
+			queryClient
+				.getQueryData<InfiniteData<Chat[]>>(
+					infiniteChats({
+						sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+						excludeOwnProjectChats: true,
+					}).queryKey,
+				)
+				?.pages.flat()
+				.map((chat) => chat.id);
+		await waitFor(() =>
+			expect(listedIds()).toEqual(["running-chat", "waiting-chat"]),
+		);
+
+		publishChatWatchEvent({
+			kind: "status_change",
+			chat: {
+				...mockWaitingChat,
+				status: "running",
+				updated_at: "2026-01-03T00:00:00.000Z",
+			},
+		});
+		expect(listedIds()).toEqual(["waiting-chat", "running-chat"]);
+
+		publishChatWatchEvent({
+			kind: "status_change",
+			chat: {
+				...mockRunningChat,
+				status: "requires_action",
+				updated_at: "2026-01-04T00:00:00.000Z",
+			},
+		});
+		expect(listedIds()).toEqual(["waiting-chat", "running-chat"]);
+		expect(getChats).toHaveBeenCalledTimes(1);
+	});
+});

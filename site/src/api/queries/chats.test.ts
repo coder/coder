@@ -103,6 +103,7 @@ import {
 	mergeWatchedChatIntoCaches,
 	mergeWatchedChatSummary,
 	moveChatToProject,
+	moveChatToTopOfChatLists,
 	openChat,
 	organizationChatModelsKey,
 	patchChatEntity,
@@ -764,6 +765,180 @@ describe("invalidateStatusFilteredChatLists", () => {
 			.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
 			.map(([name]) => name);
 		expect(invalidated).toEqual(["running", "unread", "runningFolder"]);
+	});
+});
+
+describe("moveChatToTopOfChatLists", () => {
+	const currentUserId = "owner-1";
+	const sidebarKey = chatListKey(
+		toChatListParams({
+			sources: ["created_by_me"],
+			excludeOwnProjectChats: true,
+		}),
+	);
+	const listedIds = (queryClient: QueryClient, key: readonly unknown[]) =>
+		queryClient
+			.getQueryData<{ pages: TypesGen.Chat[][] }>(key)
+			?.pages.map((page) => page.map((chat) => chat.id));
+
+	it("puts a chat that no page has loaded at the top, below the pinned chats", () => {
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(sidebarKey, {
+			pages: [[makeChat("pinned", { pin_order: 1 }), makeChat("a")]],
+			pageParams: [0],
+		});
+
+		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+			currentUserId,
+			isOwnProjectChat: false,
+		});
+
+		expect(listedIds(queryClient, sidebarKey)).toEqual([
+			["pinned", "started", "a"],
+		]);
+	});
+
+	it("moves a chat from a later page to the top, keeping each page's length", () => {
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(sidebarKey, {
+			pages: [
+				[makeChat("a"), makeChat("b")],
+				[makeChat("started", { title: "Cached title" }), makeChat("c")],
+			],
+			pageParams: [0, 2],
+		});
+
+		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+			currentUserId,
+			isOwnProjectChat: false,
+		});
+
+		// Page lengths decide whether another page follows.
+		expect(listedIds(queryClient, sidebarKey)).toEqual([
+			["started", "a"],
+			["b", "c"],
+		]);
+		// The cached row moves, not the event's copy of it.
+		expect(
+			queryClient.getQueryData<{ pages: TypesGen.Chat[][] }>(sidebarKey)
+				?.pages[0][0].title,
+		).toBe("Cached title");
+	});
+
+	it("leaves the row pushed off a full last page to the next page fetch", () => {
+		const queryClient = createTestQueryClient();
+		const mockFullPage = Array.from({ length: 50 }, (_, i) =>
+			makeChat(`chat-${i}`),
+		);
+		queryClient.setQueryData(sidebarKey, {
+			pages: [mockFullPage],
+			pageParams: [0],
+		});
+
+		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+			currentUserId,
+			isOwnProjectChat: false,
+		});
+
+		const [firstPage] = listedIds(queryClient, sidebarKey) ?? [];
+		expect(firstPage).toEqual([
+			"started",
+			...mockFullPage.slice(0, 49).map((chat) => chat.id),
+		]);
+	});
+
+	it.each<{
+		name: string;
+		queryKey: readonly unknown[];
+		chat?: Partial<TypesGen.Chat>;
+		isOwnProjectChat?: boolean;
+		admitted: boolean;
+	}>([
+		{
+			name: "a running-only list admits a running chat",
+			queryKey: chatListKey(toChatListParams({ statuses: ["running"] })),
+			admitted: true,
+		},
+		{
+			name: "a waiting-only list leaves out a running chat",
+			queryKey: chatListKey(toChatListParams({ statuses: ["waiting"] })),
+			admitted: false,
+		},
+		{
+			name: "an archived list leaves out an unarchived chat",
+			queryKey: chatListKey(toChatListParams({ archived: true })),
+			admitted: false,
+		},
+		{
+			name: "a PR status list leaves out a chat it cannot match",
+			queryKey: chatListKey(toChatListParams({ prStatuses: ["open"] })),
+			admitted: false,
+		},
+		{
+			name: "a shared-with-me list leaves out the user's own chat",
+			queryKey: chatListKey(toChatListParams({ sources: ["shared_with_me"] })),
+			admitted: false,
+		},
+		{
+			name: "the sidebar list leaves out the user's own project chat",
+			queryKey: sidebarKey,
+			chat: { project_id: "project-1" },
+			isOwnProjectChat: true,
+			admitted: false,
+		},
+		{
+			name: "the project's folder admits the user's own project chat",
+			queryKey: projectFolderChatsKey(
+				"project-1",
+				toChatListParams({ excludeOwnProjectChats: true }),
+			),
+			chat: { project_id: "project-1" },
+			isOwnProjectChat: true,
+			admitted: true,
+		},
+		{
+			name: "another project's folder leaves out the chat",
+			queryKey: projectFolderChatsKey("project-2", toChatListParams()),
+			chat: { project_id: "project-1" },
+			admitted: false,
+		},
+		{
+			name: "the project page admits the project's chat",
+			queryKey: projectChatsKey("project-1"),
+			chat: { project_id: "project-1" },
+			admitted: true,
+		},
+	])("$name", ({ queryKey, chat, isOwnProjectChat = false, admitted }) => {
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(queryKey, {
+			pages: [[makeChat("a")]],
+			pageParams: [0],
+		});
+
+		moveChatToTopOfChatLists(queryClient, makeChat("started", chat), {
+			currentUserId,
+			isOwnProjectChat,
+		});
+
+		expect(listedIds(queryClient, queryKey)).toEqual(
+			admitted ? [["started", "a"]] : [["a"]],
+		);
+	});
+
+	it("leaves a listed chat in place when the list's status filter now leaves it out", () => {
+		const queryClient = createTestQueryClient();
+		const waitingKey = chatListKey(toChatListParams({ statuses: ["waiting"] }));
+		queryClient.setQueryData(waitingKey, {
+			pages: [[makeChat("a"), makeChat("started")]],
+			pageParams: [0],
+		});
+
+		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
+			currentUserId,
+			isOwnProjectChat: false,
+		});
+
+		expect(listedIds(queryClient, waitingKey)).toEqual([["a", "started"]]);
 	});
 });
 

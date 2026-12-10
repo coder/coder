@@ -224,31 +224,11 @@ export const prependToInfiniteChatsCache = (
 		if (archivedFilter !== undefined && archivedFilter !== chat.archived) {
 			continue;
 		}
-		const params = queryKey[chatListFamilyKey.length];
-		const statuses =
-			queryKey.length === chatListFamilyKey.length + 1 &&
-			params !== null &&
-			typeof params === "object" &&
-			"statuses" in params &&
-			Array.isArray(params.statuses)
-				? canonicalizeChatListStatuses(params.statuses)
-				: [];
-		if (
-			statuses.length > 0 &&
-			statuses.length < CHAT_STATUS_FILTER_ORDER.length &&
-			!statuses.includes(
-				chat.status === "interrupting" ? "running" : chat.status,
-			)
-		) {
+		const params = chatListMembershipOf(queryKey)?.params;
+		if (params && !statusFilterAdmits(params.statuses, chat.status)) {
 			continue;
 		}
-		if (
-			isOwnProjectChat &&
-			params !== null &&
-			typeof params === "object" &&
-			"excludeOwnProjectChats" in params &&
-			params.excludeOwnProjectChats === true
-		) {
+		if (isOwnProjectChat && params?.excludeOwnProjectChats) {
 			continue;
 		}
 		queryClient.setQueryData<InfiniteChatsCacheData>(queryKey, (prev) => {
@@ -270,6 +250,205 @@ export const prependToInfiniteChatsCache = (
 	if (chat.project_id && !chat.archived && !chat.parent_chat_id) {
 		void queryClient.invalidateQueries({
 			queryKey: projectChatsKey(chat.project_id),
+		});
+	}
+};
+
+/**
+ * A list's filters, read from its cache key. Project page lists have none
+ * but their project.
+ */
+type ChatListMembership = {
+	readonly params: ChatListParams | undefined;
+	readonly projectId: string | undefined;
+};
+
+const isChatListParams = (params: unknown): params is ChatListParams =>
+	params !== null &&
+	typeof params === "object" &&
+	"archived" in params &&
+	typeof params.archived === "boolean" &&
+	"status" in params &&
+	typeof params.status === "string" &&
+	"statuses" in params &&
+	Array.isArray(params.statuses) &&
+	"prStatuses" in params &&
+	Array.isArray(params.prStatuses) &&
+	"sources" in params &&
+	Array.isArray(params.sources) &&
+	"excludeOwnProjectChats" in params &&
+	typeof params.excludeOwnProjectChats === "boolean";
+
+// Inverse of chatListKey, projectChatsKey and projectFolderChatsKey.
+const chatListMembershipOf = (
+	queryKey: readonly unknown[],
+): ChatListMembership | undefined => {
+	if (
+		queryKey.length === chatListFamilyKey.length + 1 &&
+		chatListFamilyKey.every((part, i) => queryKey[i] === part)
+	) {
+		const params = queryKey[chatListFamilyKey.length];
+		return isChatListParams(params)
+			? { params, projectId: undefined }
+			: undefined;
+	}
+	if (!chatProjectListFamilyKey.every((part, i) => queryKey[i] === part)) {
+		return undefined;
+	}
+	const projectId = queryKey[chatProjectListFamilyKey.length];
+	if (typeof projectId !== "string") {
+		return undefined;
+	}
+	if (queryKey.length === chatProjectListFamilyKey.length + 1) {
+		return { params: undefined, projectId };
+	}
+	const params = queryKey[chatProjectListFamilyKey.length + 1];
+	return queryKey.length === chatProjectListFamilyKey.length + 2 &&
+		isChatListParams(params)
+		? { params, projectId }
+		: undefined;
+};
+
+/**
+ * Reports whether a chat status filter admits a status. Running includes
+ * interrupting, as in getChatListQueryString.
+ */
+const statusFilterAdmits = (
+	filterStatuses: readonly TypesGen.ChatStatus[],
+	status: TypesGen.ChatStatus,
+): boolean => {
+	const statuses = canonicalizeChatListStatuses(filterStatuses);
+	return (
+		statuses.length === 0 ||
+		statuses.length === CHAT_STATUS_FILTER_ORDER.length ||
+		statuses.includes(status === "interrupting" ? "running" : status)
+	);
+};
+
+const statusAndReadFiltersAdmit = (
+	params: ChatListParams,
+	chat: TypesGen.Chat,
+): boolean =>
+	statusFilterAdmits(params.statuses, chat.status) &&
+	(params.status === "all" || chat.has_unread === (params.status === "unread"));
+
+type MoveChatToTopOptions = {
+	readonly currentUserId: string;
+	/**
+	 * Whether the sidebar list leaves the chat out as one of the user's own
+	 * project chats. Pass true when unknown, so the list is not given a chat
+	 * it would not fetch.
+	 */
+	readonly isOwnProjectChat: boolean;
+};
+
+/**
+ * Reports whether a list that has not loaded a chat would list it. Returns
+ * false when the client cannot tell, as for a PR status filter.
+ */
+const chatListAdmits = (
+	{ params, projectId }: ChatListMembership,
+	chat: TypesGen.Chat,
+	{ currentUserId, isOwnProjectChat }: MoveChatToTopOptions,
+): boolean => {
+	if (projectId !== undefined && chat.project_id !== projectId) {
+		return false;
+	}
+	if (params === undefined) {
+		return !chat.archived;
+	}
+	if (params.archived !== chat.archived || params.prStatuses.length > 0) {
+		return false;
+	}
+	const sources = new Set(params.sources);
+	if (
+		sources.size === 1 &&
+		!sources.has(
+			chat.owner_id === currentUserId ? "created_by_me" : "shared_with_me",
+		)
+	) {
+		return false;
+	}
+	// Folders list their own project's chats, so only the sidebar list
+	// leaves them out.
+	if (
+		projectId === undefined &&
+		params.excludeOwnProjectChats &&
+		isOwnProjectChat
+	) {
+		return false;
+	}
+	return statusAndReadFiltersAdmit(params, chat);
+};
+
+/**
+ * Moves a chat that started a turn to the top of every cached chat list
+ * whose filters admit it, below the user's pinned chats, where the server
+ * now lists it. A list that has not loaded the chat gets the given copy.
+ * The rows in between shift one place across page boundaries, so pages
+ * before the last keep their length and the next offset fetch lines up; a
+ * full last page drops the row pushed off its end.
+ */
+export const moveChatToTopOfChatLists = (
+	queryClient: QueryClient,
+	chat: TypesGen.Chat,
+	options: MoveChatToTopOptions,
+) => {
+	if (chat.parent_chat_id) {
+		return;
+	}
+	const isOwnPinned = (c: TypesGen.Chat) =>
+		c.owner_id === options.currentUserId && c.pin_order > 0;
+	const queries = [chatListFamilyKey, chatProjectListFamilyKey].flatMap(
+		(queryKey) =>
+			queryClient.getQueriesData<InfiniteChatsCacheData>({ queryKey }),
+	);
+	for (const [queryKey, data] of queries) {
+		const membership = chatListMembershipOf(queryKey);
+		if (
+			!membership ||
+			!isInfiniteChatsCacheData(data) ||
+			data.pages.length === 0
+		) {
+			continue;
+		}
+		const rows = data.pages.flat();
+		const cachedIndex = rows.findIndex((c) => c.id === chat.id);
+		const listedChat = cachedIndex === -1 ? chat : rows[cachedIndex];
+		if (isOwnPinned(listedChat)) {
+			continue;
+		}
+		const isListed =
+			cachedIndex === -1
+				? chatListAdmits(membership, chat, options)
+				: membership.params === undefined ||
+					statusAndReadFiltersAdmit(membership.params, chat);
+		if (!isListed) {
+			continue;
+		}
+		const topIndex = data.pages[0].findIndex((c) => !isOwnPinned(c));
+		const insertAt = topIndex === -1 ? data.pages[0].length : topIndex;
+		if (cachedIndex === insertAt) {
+			continue;
+		}
+		const nextRows = rows.filter((c) => c.id !== chat.id);
+		nextRows.splice(insertAt, 0, listedChat);
+		let start = 0;
+		const pages = data.pages.map((page, i) => {
+			const isLastPage = i === data.pages.length - 1;
+			// A full last page means more pages follow, and the row pushed off
+			// its end now starts the next one.
+			const end =
+				isLastPage && page.length < DEFAULT_CHAT_PAGE_LIMIT
+					? nextRows.length
+					: start + page.length;
+			const nextPage = nextRows.slice(start, end);
+			start = end;
+			return nextPage;
+		});
+		queryClient.setQueryData<InfiniteChatsCacheData>(queryKey, {
+			...data,
+			pages,
 		});
 	}
 };
