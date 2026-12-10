@@ -767,7 +767,7 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 		return nil
 	}
 	if isPreview {
-		wrapPreviewConnectionRefusedErrorHandler(proxy, port)
+		proxy.ErrorHandler = previewConnectionRefusedErrorHandler(port, proxy.ErrorHandler)
 		s.PreviewHosts.WrapProxy(proxy)
 	}
 
@@ -814,13 +814,14 @@ func removeCoderdAgentHeaders(h http.Header) {
 	h.Del(workspacesdk.CoderAncestorChatIDsHeader)
 }
 
-// wrapPreviewConnectionRefusedErrorHandler replaces proxy's ErrorHandler for
-// TCP connection-refused errors on preview hosts with a clearer message that
-// nothing is listening on the target port, leaving all other errors to proxy's
-// existing ErrorHandler.
-func wrapPreviewConnectionRefusedErrorHandler(proxy *httputil.ReverseProxy, port string) {
-	prev := proxy.ErrorHandler
-	proxy.ErrorHandler = func(rw http.ResponseWriter, r *http.Request, err error) {
+// previewConnectionRefusedErrorHandler returns a reverse proxy ErrorHandler
+// that renders a clearer 502 page for TCP connection-refused errors on preview
+// hosts, delegating all other errors to fallback.
+func previewConnectionRefusedErrorHandler(
+	port string,
+	fallback func(http.ResponseWriter, *http.Request, error),
+) func(http.ResponseWriter, *http.Request, error) {
+	return func(rw http.ResponseWriter, r *http.Request, err error) {
 		// gVisor netstack reports "connection was refused" rather than syscall.ECONNREFUSED.
 		msg := strings.ToLower(err.Error())
 		if errors.Is(err, syscall.ECONNREFUSED) ||
@@ -838,8 +839,8 @@ func wrapPreviewConnectionRefusedErrorHandler(proxy *httputil.ReverseProxy, port
 			})
 			return
 		}
-		if prev != nil {
-			prev(rw, r, err)
+		if fallback != nil {
+			fallback(rw, r, err)
 			return
 		}
 		rw.WriteHeader(http.StatusBadGateway)

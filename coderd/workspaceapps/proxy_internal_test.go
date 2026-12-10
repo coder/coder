@@ -269,7 +269,7 @@ func Test_stripQueryParam(t *testing.T) {
 	}
 }
 
-func Test_wrapPreviewConnectionRefusedErrorHandler(t *testing.T) {
+func Test_previewConnectionRefusedErrorHandler(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
@@ -298,7 +298,7 @@ func Test_wrapPreviewConnectionRefusedErrorHandler(t *testing.T) {
 			wantBodyContain: "Nothing is listening on the application port in the workspace.",
 		},
 		{
-			name:         "OtherErrorDelegatesToPreviousHandler",
+			name:         "OtherErrorDelegatesToFallback",
 			err:          errors.New("agent is unreachable"),
 			port:         "3000",
 			wantFallback: true,
@@ -310,17 +310,14 @@ func Test_wrapPreviewConnectionRefusedErrorHandler(t *testing.T) {
 			t.Parallel()
 
 			var fallbackCalled bool
-			proxy := &httputil.ReverseProxy{
-				ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, _ error) {
-					fallbackCalled = true
-					rw.WriteHeader(http.StatusBadGateway)
-				},
-			}
-			wrapPreviewConnectionRefusedErrorHandler(proxy, tc.port)
+			handler := previewConnectionRefusedErrorHandler(tc.port, func(rw http.ResponseWriter, _ *http.Request, _ error) {
+				fallbackCalled = true
+				rw.WriteHeader(http.StatusBadGateway)
+			})
 
 			rw := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "https://preview.example.com/", nil)
-			proxy.ErrorHandler(rw, req, tc.err)
+			handler(rw, req, tc.err)
 
 			require.Equal(t, http.StatusBadGateway, rw.Code)
 			require.Equal(t, tc.wantFallback, fallbackCalled)
