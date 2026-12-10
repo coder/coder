@@ -65,15 +65,17 @@ describe("mcpServerFormLogic", () => {
 		expect(
 			canSubmitMCPServerForm({ ...manual, oauth2TokenURL: "" }, false),
 		).toBe(false);
-		expect(
-			canSubmitMCPServerForm(
-				validValues({
-					authType: "oauth2",
-					oauth2ClientRegistration: "dynamic",
-				}),
-				false,
-			),
-		).toBe(true);
+		for (const automatic of ["dynamic", "metadata_document"] as const) {
+			expect(
+				canSubmitMCPServerForm(
+					validValues({
+						authType: "oauth2",
+						oauth2ClientRegistration: automatic,
+					}),
+					false,
+				),
+			).toBe(true);
+		}
 	});
 
 	it.each([
@@ -114,7 +116,7 @@ describe("mcpServerFormLogic", () => {
 		},
 	);
 
-	it.each(["manual", "dynamic"] as const)(
+	it.each(["manual", "dynamic", "metadata_document"] as const)(
 		"keeps the stored %s registration on update",
 		(mode) => {
 			const values = buildInitialMCPServerFormValues({

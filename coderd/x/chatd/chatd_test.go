@@ -7256,6 +7256,161 @@ func TestActiveServer_ToolExecutionAndPolicy(t *testing.T) {
 			}
 		}
 	})
+
+	// Models Google's OpenAI-compatible stream: each parallel tool call
+	// arrives whole in its own chunk with tool_calls[].index omitted via
+	// OmitIndex, ending in finish_reason "stop".
+	t.Run("parallel tool calls without stream index", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, ps := dbtestutil.NewDB(t)
+		calls := []struct {
+			id     string
+			path   string
+			output string
+		}{
+			{id: "call_6886726613787760133", path: "/tmp/paris.txt", output: "paris contents"},
+			{id: "call_6886726613787759528", path: "/tmp/tokyo.txt", output: "tokyo contents"},
+			{id: "call_6886726613787761809", path: "/tmp/lima.txt", output: "lima contents"},
+		}
+		callIDs := make([]string, 0, len(calls))
+		wantArgs := make(map[string]string, len(calls))
+		wantOutputs := make(map[string]string, len(calls))
+		chunks := make([]chattest.OpenAIChunk, 0, len(calls)+1)
+		for _, call := range calls {
+			callIDs = append(callIDs, call.id)
+			wantArgs[call.id] = `{"path":"` + call.path + `"}`
+			wantOutputs[call.id] = call.output
+			chunk := chattest.OpenAIToolCallChunk("read_file", wantArgs[call.id])
+			chunk.ID = "gemini-parallel"
+			chunk.Choices[0].ToolCalls[0].ID = call.id
+			chunk.Choices[0].ToolCalls[0].OmitIndex = true
+			// Confirm OmitIndex keeps the index field off the wire, since
+			// chattest encodes index 0 by default.
+			wireToolCalls, err := json.Marshal(chunk.Choices[0].ToolCalls)
+			require.NoError(t, err)
+			require.NotContains(t, string(wireToolCalls), `"index"`)
+			chunks = append(chunks, chunk)
+		}
+		chunks = append(chunks, chattest.OpenAIChunk{
+			ID:      "gemini-parallel",
+			Object:  "chat.completion.chunk",
+			Created: chunks[0].Created,
+			Model:   chunks[0].Model,
+			Choices: []chattest.OpenAIChunkChoice{{Index: 0, FinishReason: "stop"}},
+		})
+		var streamedCallCount atomic.Int32
+		var secondRawBody []byte
+		var callsMu sync.Mutex
+		openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+			if !req.Stream {
+				return chattest.OpenAINonStreamingResponse("title")
+			}
+			if streamedCallCount.Add(1) == 1 {
+				return chattest.OpenAIStreamingResponse(chunks...)
+			}
+			callsMu.Lock()
+			if secondRawBody == nil {
+				secondRawBody = append([]byte(nil), req.RawBody...)
+			}
+			callsMu.Unlock()
+			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
+		})
+		user, org, model := seedChatDependenciesWithProvider(t, db, "google", openAIURL)
+		ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+
+		ctrl := gomock.NewController(t)
+		mockConn := agentconnmock.NewMockAgentConn(ctrl)
+		setupToolExecutionAgentConn(t, mockConn)
+		for _, call := range calls {
+			mockConn.EXPECT().ReadFileLines(gomock.Any(), call.path, int64(1), int64(0), gomock.Any()).
+				Return(workspacesdk.ReadFileLinesResponse{Success: true, Content: call.output, FileSize: int64(len(call.output)), TotalLines: 1, LinesRead: 1}, nil).
+				Times(1)
+		}
+
+		server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+			cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				if agentID != dbAgent.ID {
+					return nil, nil, xerrors.Errorf("agent id: got %s, want %s", agentID, dbAgent.ID)
+				}
+				return mockConn, func() {}, nil
+			}
+		})
+		chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+			OrganizationID: org.ID,
+			OwnerID:        user.ID,
+			WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+			AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
+			Title:          "parallel-unindexed",
+			ModelConfigID:  model.ID,
+			InitialUserContent: []codersdk.ChatMessagePart{
+				codersdk.ChatMessageText("read three files"),
+			},
+		})
+		require.NoError(t, err)
+		waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+		gotCalls := map[string]string{}
+		var gotResults []string
+		for _, part := range chatToolParts(ctx, t, db, chat.ID) {
+			switch part.Type {
+			case codersdk.ChatMessagePartTypeToolCall:
+				gotCalls[part.ToolCallID] = string(part.Args)
+			case codersdk.ChatMessagePartTypeToolResult:
+				require.False(t, part.IsError, "tool result for %s: %s", part.ToolCallID, part.Result)
+				gotResults = append(gotResults, part.ToolCallID)
+			}
+		}
+		require.Len(t, gotCalls, len(callIDs))
+		for id, args := range wantArgs {
+			require.JSONEq(t, args, gotCalls[id], id)
+		}
+		require.ElementsMatch(t, callIDs, gotResults)
+
+		callsMu.Lock()
+		body := secondRawBody
+		callsMu.Unlock()
+		require.NotNil(t, body, "the model must be called again with the tool results")
+		require.NotContains(t, string(body), "not valid JSON")
+		var replay struct {
+			Messages []struct {
+				Role       string `json:"role"`
+				Content    string `json:"content"`
+				ToolCallID string `json:"tool_call_id"`
+				ToolCalls  []struct {
+					ID       string `json:"id"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"messages"`
+		}
+		require.NoError(t, json.Unmarshal(body, &replay))
+		replayedCalls := map[string]string{}
+		var replayedResults []string
+		for _, msg := range replay.Messages {
+			for _, call := range msg.ToolCalls {
+				require.Equal(t, "read_file", call.Function.Name)
+				replayedCalls[call.ID] = call.Function.Arguments
+			}
+			if msg.Role == "tool" {
+				var output struct {
+					Content string `json:"content"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(msg.Content), &output), msg.ToolCallID)
+				require.Equal(t, wantOutputs[msg.ToolCallID], output.Content, msg.ToolCallID)
+				replayedResults = append(replayedResults, msg.ToolCallID)
+			}
+		}
+		require.Len(t, replayedCalls, len(callIDs))
+		for id, args := range wantArgs {
+			require.JSONEq(t, args, replayedCalls[id], id)
+		}
+		require.ElementsMatch(t, callIDs, replayedResults)
+	})
 }
 
 func TestActiveServer_RecordsGenerationMetrics(t *testing.T) {

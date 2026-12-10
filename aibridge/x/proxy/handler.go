@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -219,9 +220,14 @@ func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r 
 	// facts it would add.
 	if extractor := fr.handler.provider.CreateExtractor(r.URL.Path); extractor != nil {
 		// Extraction failures only lose recording facts, the request is still
-		// forwarded unchanged.
+		// forwarded.
 		if err := extractor.ExtractRequest(fr.requestBody.Bytes(), record); err != nil {
 			logger.Warn(ctx, "failed to extract request facts", slog.Error(err))
+		}
+		if body, err := extractor.RewriteRequest(fr.requestBody.Bytes()); err != nil {
+			logger.Warn(ctx, "failed to rewrite request", slog.Error(err))
+		} else {
+			fr.setOutboundBody(body)
 		}
 		fr.extractor = extractor
 	}
@@ -280,6 +286,26 @@ func (fr *forwardedRequest) readRequest(ctx context.Context, w http.ResponseWrit
 	fr.outbound = outbound
 	fr.requestBody = capture
 	return true
+}
+
+// setOutboundBody replaces the body forwarded upstream. GetBody replays it for
+// key failover retries.
+func (fr *forwardedRequest) setOutboundBody(body []byte) {
+	_ = fr.outbound.Body.Close()
+	// An empty body stays http.NoBody, so it is not sent chunked.
+	if len(body) == 0 {
+		fr.outbound.Body = http.NoBody
+		fr.outbound.GetBody = func() (io.ReadCloser, error) { return http.NoBody, nil }
+		fr.outbound.ContentLength = 0
+		return
+	}
+	fr.outbound.Body = io.NopCloser(bytes.NewReader(body))
+	fr.outbound.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(body)), nil
+	}
+	// prepareForwardingHeaders drops the client's Content-Length header, so the
+	// transport sends this length.
+	fr.outbound.ContentLength = int64(len(body))
 }
 
 // finish records the response facts and how the interception ended, then

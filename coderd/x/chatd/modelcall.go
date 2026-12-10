@@ -10,7 +10,6 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
@@ -87,10 +86,6 @@ func (r resolvedModelCall) stageModel() chatloop.StageModel {
 	if r.model.Valid() {
 		stageModel.Provider = r.model.Provider()
 	}
-	// Settings were validated when the provider was configured.
-	if settings, err := db2sdk.AIProviderSettings(r.route.Provider.Settings); err == nil {
-		stageModel.Bedrock = settings.Bedrock != nil
-	}
 	return stageModel
 }
 
@@ -125,22 +120,24 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	if err != nil {
 		return resolvedModelCall{}, modelCallConfigParseError{err: err}
 	}
+
+	routeCtx := ctx
+	if spec.chatdScopedRoute {
+		//nolint:gocritic // Chatd reads the chat owner's provider key.
+		routeCtx = dbauthz.AsChatd(ctx)
+	}
+	out.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, out.dbConfig)
+	if err != nil {
+		return resolvedModelCall{}, err
+	}
+	clientCallConfig = chatprovider.MoveReasoningModelOverride(clientCallConfig, out.route.Provider.Type, modelName)
+	clientCallConfig = chatprovider.DropReasoningSettingsWhenOff(clientCallConfig)
 	out.callConfig = clientCallConfig
 	switch {
 	case spec.maxOutputTokens != nil:
 		out.callConfig.MaxOutputTokens = spec.maxOutputTokens
 	case out.callConfig.MaxOutputTokens == nil:
 		out.callConfig.MaxOutputTokens = ptr.Ref(defaultChatMaxOutputTokens)
-	}
-
-	routeCtx := ctx
-	if spec.chatdScopedRoute {
-		//nolint:gocritic // Deployment-wide override models need chatd-scoped provider reads for user-owned chats.
-		routeCtx = dbauthz.AsChatd(ctx)
-	}
-	out.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, out.dbConfig)
-	if err != nil {
-		return resolvedModelCall{}, err
 	}
 	if spec.requireOpenAIResponses &&
 		chatprovider.NormalizeProvider(string(out.route.Provider.Type)) == fantasyopenai.Name {

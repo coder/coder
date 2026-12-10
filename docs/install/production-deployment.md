@@ -1,5 +1,7 @@
 ---
 title: Production deployment process
+description: Follow the five phases of a production deployment, see which phases an evaluation can skip, and find out who takes part in each.
+icon_path: ./images/icons/stairs.svg
 ---
 
 This page is for a Coder deployment administrator who prepares a deployment that other people will depend on.

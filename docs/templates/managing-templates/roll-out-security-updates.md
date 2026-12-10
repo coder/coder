@@ -1,5 +1,6 @@
 ---
 title: Roll out a security update to every workspace
+description: Roll out a patched image to every new and existing workspace by publishing a template version and updating outdated workspaces.
 ---
 
 This guide is for template admins and Coder deployment administrators who need to patch a package inside every workspace, such as an updated `ca-certificates` package after a certificate authority is compromised.

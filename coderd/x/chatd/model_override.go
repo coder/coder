@@ -69,7 +69,7 @@ func (p *Server) resolveModelOverride(ctx context.Context, spec modelOverrideSpe
 		ReasoningEffort: ptr.FromNullString(override.ReasoningEffort),
 		Set:             true,
 	}
-	modelConfig, providerName, err := p.resolveModelConfigAndNormalizedProvider(
+	modelConfig, provider, err := p.resolveModelConfigAndProvider(
 		ctx,
 		spec.ownerID,
 		override.ModelConfigID,
@@ -98,11 +98,12 @@ func (p *Server) resolveModelOverride(ctx context.Context, spec modelOverrideSpe
 		}
 	}
 
-	providerKeys, err := p.resolveUserProviderAPIKeys(ctx, spec.ownerID, modelConfigAIProviderID(modelConfig))
+	providerName := chatprovider.NormalizeProvider(string(provider.Type))
+	usable, err := p.providerAuthAvailable(ctx, spec.ownerID, provider)
 	if err != nil {
-		return resolvedModelOverride{}, xerrors.Errorf("resolve provider API keys: %w", err)
+		return resolvedModelOverride{}, xerrors.Errorf("check provider credentials: %w", err)
 	}
-	if !userCanUseProviderKeys(providerKeys, providerName) {
+	if !usable {
 		if spec.failIfNoProviderKey {
 			return resolved, xerrors.Errorf(
 				"%s model override credentials are unavailable for provider %q",
@@ -141,60 +142,42 @@ func modelOverrideErrorLabel(overrideContext string) string {
 	return strings.ReplaceAll(overrideContext, "_", " ")
 }
 
-func userCanUseProviderKeys(providerKeys chatprovider.ProviderAPIKeys, providerName string) bool {
-	return providerKeys.APIKey(providerName) != "" || providerKeys.HasProvider(providerName)
-}
-
-func modelConfigAIProviderID(modelConfig database.ChatModelConfig) uuid.UUID {
-	if !modelConfig.AIProviderID.Valid {
-		return uuid.Nil
-	}
-	return modelConfig.AIProviderID.UUID
-}
-
-func (p *Server) resolveModelConfigAndNormalizedProvider(
+// resolveModelConfigAndProvider returns an enabled model config that the owner
+// may read, with its enabled provider. The provider's type is one that
+// chatprovider.NormalizeProvider knows.
+func (p *Server) resolveModelConfigAndProvider(
 	ctx context.Context,
 	ownerID uuid.UUID,
 	modelConfigID uuid.UUID,
-) (database.ChatModelConfig, string, error) {
+) (database.ChatModelConfig, database.AIProviderSummary, error) {
 	if modelConfigID == uuid.Nil {
-		return database.ChatModelConfig{}, "", sql.ErrNoRows
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, sql.ErrNoRows
 	}
 	modelCtx, err := p.callerModelConfigContext(ctx, ownerID)
 	if err != nil {
-		return database.ChatModelConfig{}, "", err
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, err
 	}
 	modelConfig, err := p.db.GetChatModelConfigByID(modelCtx, modelConfigID)
 	if err != nil {
-		return database.ChatModelConfig{}, "", err
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, err
 	}
-	return p.resolveNormalizedProviderForModelConfig(ctx, modelConfig)
-}
-
-func (p *Server) resolveNormalizedProviderForModelConfig(
-	ctx context.Context,
-	modelConfig database.ChatModelConfig,
-) (database.ChatModelConfig, string, error) {
-	if !modelConfig.Enabled {
-		return database.ChatModelConfig{}, "", sql.ErrNoRows
+	if !modelConfig.Enabled || !modelConfig.AIProviderID.Valid {
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, sql.ErrNoRows
 	}
-	if modelConfig.AIProviderID.Valid {
-		//nolint:gocritic // Provider configuration remains a privileged Chatd read.
-		provider, err := p.db.GetAIProviderByID(dbauthz.AsChatd(ctx), modelConfig.AIProviderID.UUID)
-		if err != nil {
-			return database.ChatModelConfig{}, "", err
-		}
-		if !provider.Enabled {
-			return database.ChatModelConfig{}, "", sql.ErrNoRows
-		}
-		providerName := chatprovider.NormalizeProvider(string(provider.Type))
-		if providerName == "" {
-			return database.ChatModelConfig{}, "", errInvalidModelOverrideMetadata
-		}
-		if _, _, err := chatprovider.ResolveModelWithProviderHint(modelConfig.Model, providerName); err != nil {
-			return database.ChatModelConfig{}, "", errInvalidModelOverrideMetadata
-		}
-		return modelConfig, providerName, nil
+	//nolint:gocritic // Provider summaries hold no secret.
+	provider, err := p.db.GetAIProviderSummaryByID(dbauthz.AsAIProviderMetadataReader(ctx), modelConfig.AIProviderID.UUID)
+	if err != nil {
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, err
 	}
-	return database.ChatModelConfig{}, "", sql.ErrNoRows
+	if !provider.Enabled {
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, sql.ErrNoRows
+	}
+	providerName := chatprovider.NormalizeProvider(string(provider.Type))
+	if providerName == "" {
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, errInvalidModelOverrideMetadata
+	}
+	if _, _, err := chatprovider.ResolveModelWithProviderHint(modelConfig.Model, providerName); err != nil {
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, errInvalidModelOverrideMetadata
+	}
+	return modelConfig, provider, nil
 }

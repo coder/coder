@@ -294,6 +294,11 @@ type OrganizationFieldProps = {
 	disabled?: boolean;
 	label?: string;
 	showLabel?: boolean;
+	/**
+	 * `above` renders a `<Label>` above the field. `inline` renders the label
+	 * inside the trigger as `Label: value`, for toolbar filters.
+	 */
+	labelPosition?: "above" | "inline";
 	showSingleOrganization?: boolean;
 	readOnly?: boolean;
 	triggerClassName?: string;
@@ -311,6 +316,7 @@ export const OrganizationField: React.FC<OrganizationFieldProps> = ({
 	disabled,
 	label = "Organization",
 	showLabel = true,
+	labelPosition = "above",
 	showSingleOrganization = false,
 	readOnly = false,
 	triggerClassName,
@@ -337,7 +343,7 @@ export const OrganizationField: React.FC<OrganizationFieldProps> = ({
 
 	return (
 		<div className={cn("flex w-72 flex-col gap-1.5", className)}>
-			{showLabel && (
+			{showLabel && labelPosition === "above" && (
 				<Label
 					htmlFor={id}
 					className="flex items-center gap-1 leading-6 text-content-primary"
@@ -354,7 +360,13 @@ export const OrganizationField: React.FC<OrganizationFieldProps> = ({
 			) : (
 				<OrganizationAutocomplete
 					id={id}
-					ariaLabel={`${label} ${organizationLabel}`}
+					ariaLabel={
+						// Inline mode lets OrganizationAutocomplete name it "Label: value".
+						labelPosition === "inline"
+							? undefined
+							: `${label} ${organizationLabel}`
+					}
+					label={labelPosition === "inline" ? label : undefined}
 					value={organization}
 					onChange={(org) => {
 						if (org) {

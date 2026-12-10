@@ -480,6 +480,7 @@ func buildVSCodeWorkspaceLink(
 	if token != "" {
 		qp.Add("token", token)
 	}
+	qp.Add("windowId", "_blank")
 
 	return &url.URL{
 		Scheme:   "vscode",
@@ -518,6 +519,7 @@ func buildVSCodeWorkspaceDevContainerLink(
 	if token != "" {
 		qp.Add("token", token)
 	}
+	qp.Add("windowId", "_blank")
 
 	return &url.URL{
 		Scheme:   "vscode",

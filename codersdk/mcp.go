@@ -53,7 +53,7 @@ func (c *Client) MCPServerOAuth2DisconnectWithResponse(ctx context.Context, id u
 	return resp, ReadBodyAsJSON(res, &resp)
 }
 
-// MCPServerOAuth2ClientRegistration is how Coder got the OAuth2 client of
+// MCPServerOAuth2ClientRegistration is how Coder gets the OAuth2 client of
 // an MCP server config.
 type MCPServerOAuth2ClientRegistration string
 
@@ -61,10 +61,18 @@ const (
 	// MCPServerOAuth2ClientRegistrationManual means an admin registered the
 	// client and entered its credentials and endpoints.
 	MCPServerOAuth2ClientRegistrationManual MCPServerOAuth2ClientRegistration = "manual"
-	// MCPServerOAuth2ClientRegistrationDynamic means Coder discovered the
-	// endpoints and registered the client with RFC 7591 Dynamic Client
-	// Registration.
+	// MCPServerOAuth2ClientRegistrationDynamic means Coder discovers the
+	// endpoints and registers a client with RFC 7591 Dynamic Client
+	// Registration, or uses an OAuth Client ID Metadata Document when the
+	// authorization server offers no registration endpoint.
 	MCPServerOAuth2ClientRegistrationDynamic MCPServerOAuth2ClientRegistration = "dynamic"
+	// MCPServerOAuth2ClientRegistrationMetadataDocument means Coder
+	// discovers the endpoints and identifies itself with an OAuth Client
+	// ID Metadata Document that it serves at the client ID URL, also when
+	// the authorization server offers registration. It needs a public
+	// https access URL and an authorization server that advertises
+	// client_id_metadata_document_supported.
+	MCPServerOAuth2ClientRegistrationMetadataDocument MCPServerOAuth2ClientRegistration = "metadata_document"
 )
 
 // MCPServerConfig represents an admin-configured MCP server.
@@ -102,18 +110,17 @@ type MCPServerConfig struct {
 	ToolAllowList []string `json:"tool_allow_list"`
 	ToolDenyList  []string `json:"tool_deny_list"`
 
-	// Availability policy set by admin.
+	// The availability policy set by admin.
 	Availability string `json:"availability"` // "force_on", "default_on", "default_off"
 
 	Enabled         bool `json:"enabled"`
 	ModelIntent     bool `json:"model_intent"`
 	AllowInPlanMode bool `json:"allow_in_plan_mode"`
 
-	// ForwardCoderHeaders forwards the same Coder identity headers we
-	// send to LLM providers (X-Coder-Owner-Id, X-Coder-Chat-Id, and the
-	// optional X-Coder-Subchat-Id and X-Coder-Workspace-Id) to this
-	// MCP server on every request. Off by default to avoid leaking
-	// chat identity to third-party servers.
+	// Forwards the same Coder identity headers we send to LLM providers
+	// (X-Coder-Owner-Id, X-Coder-Chat-Id, and the optional X-Coder-Subchat-Id and
+	// X-Coder-Workspace-Id) to this MCP server on every request. Off by default to
+	// avoid leaking chat identity to third-party servers.
 	ForwardCoderHeaders bool      `json:"forward_coder_headers"`
 	HasSigningSecret    bool      `json:"has_signing_secret"`
 	CreatedAt           time.Time `json:"created_at" format:"date-time"`
@@ -176,23 +183,21 @@ type CreateMCPServerConfigRequest struct {
 	OAuth2ClientSecret string `json:"oauth2_client_secret,omitempty"`
 	OAuth2AuthURL      string `json:"oauth2_auth_url,omitempty" validate:"omitempty,url"`
 	OAuth2TokenURL     string `json:"oauth2_token_url,omitempty" validate:"omitempty,url"`
-	// OAuth2RevocationURL is the provider's RFC 7009 revocation
-	// endpoint; auto-populated by OAuth2 discovery when omitted.
+	// The provider's RFC 7009 revocation endpoint. Auto-populated by OAuth2
+	// discovery when omitted.
 	OAuth2RevocationURL string `json:"oauth2_revocation_url,omitempty" validate:"omitempty,url"`
-	// OAuth2Resource is the RFC 8707 resource indicator sent on OAuth2
-	// requests when set. Auto-discovery fills it if empty.
+	// The RFC 8707 resource indicator sent on OAuth2 requests when set.
+	// Auto-discovery fills it if empty.
 	OAuth2Resource string            `json:"oauth2_resource,omitempty"`
 	OAuth2Scopes   string            `json:"oauth2_scopes,omitempty"`
 	APIKeyHeader   string            `json:"api_key_header,omitempty"`
 	APIKeyValue    string            `json:"api_key_value,omitempty"`
 	CustomHeaders  map[string]string `json:"custom_headers,omitempty"`
 	// OAuth2ClientRegistration selects how Coder gets the OAuth2 client.
-	// With "dynamic", Coder discovers the authorization server of URL and
-	// registers a client (RFC 7591), so the client ID, client secret, auth
-	// URL, and token URL must be empty. With "manual", the client ID, auth
-	// URL, and token URL are required. When empty, Coder uses "dynamic" if
-	// those three fields are empty, and "manual" otherwise.
-	OAuth2ClientRegistration MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic"`
+	// "manual" requires the client ID, auth URL, and token URL; the other
+	// methods require all client fields empty. When empty, Coder uses
+	// "dynamic" if those three fields are empty, and "manual" otherwise.
+	OAuth2ClientRegistration MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic metadata_document"`
 
 	ToolAllowList []string `json:"tool_allow_list,omitempty"`
 	ToolDenyList  []string `json:"tool_deny_list,omitempty"`
@@ -202,11 +207,11 @@ type CreateMCPServerConfigRequest struct {
 	ModelIntent     bool   `json:"model_intent"`
 	AllowInPlanMode bool   `json:"allow_in_plan_mode"`
 
-	// ForwardCoderHeaders, when true, forwards Coder identity
-	// headers on every outgoing MCP request. See MCPServerConfig.
+	// When true, forwards Coder identity headers on every outgoing MCP request.
+	// See MCPServerConfig.
 	ForwardCoderHeaders bool `json:"forward_coder_headers"`
-	// SigningSecret signs forwarded identity headers and request bodies.
-	// Configure the same secret on the MCP server. It is never returned.
+	// Signs forwarded identity headers and request bodies. Configure the same
+	// secret on the MCP server. It is never returned.
 	SigningSecret string `json:"signing_secret,omitempty"`
 }
 
@@ -225,26 +230,25 @@ type UpdateMCPServerConfigRequest struct {
 	OAuth2ClientSecret *string `json:"oauth2_client_secret,omitempty"`
 	OAuth2AuthURL      *string `json:"oauth2_auth_url,omitempty" validate:"omitempty,url"`
 	OAuth2TokenURL     *string `json:"oauth2_token_url,omitempty" validate:"omitempty,url"`
-	// OAuth2RevocationURL is validated in the handler because a
-	// validate tag would reject the pointer to "" that clears it.
+	// Validated in the handler because a validate tag would reject the pointer to
+	// "" that clears it.
 	OAuth2RevocationURL *string `json:"oauth2_revocation_url,omitempty"`
-	// OAuth2Resource is the RFC 8707 resource indicator. Omit it to keep
-	// the stored value; send "" to clear it.
+	// The RFC 8707 resource indicator. Omit it to keep the stored value. Send ""
+	// to clear it.
 	OAuth2Resource *string            `json:"oauth2_resource,omitempty"`
 	OAuth2Scopes   *string            `json:"oauth2_scopes,omitempty"`
 	APIKeyHeader   *string            `json:"api_key_header,omitempty"`
 	APIKeyValue    *string            `json:"api_key_value,omitempty"`
 	CustomHeaders  *map[string]string `json:"custom_headers,omitempty"`
 	// OAuth2ClientRegistration changes how Coder gets the OAuth2 client.
-	// When a request that sets the URL or an auth field omits it, Coder
-	// uses "dynamic" if the resulting config has no client ID, auth URL,
-	// and token URL, and keeps the stored value otherwise. Coder registers
-	// a new client when the config becomes "dynamic" or when the URL of a
-	// "dynamic" config changes. A new client deletes the stored user
-	// tokens. A "dynamic" config ignores empty and unchanged values for
-	// the client ID, client secret, auth URL, and token URL. Other values
-	// fail unless the request also sets "manual".
-	OAuth2ClientRegistration *MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic"`
+	// When omitted, the stored value stays, except that "manual" with no
+	// client ID, auth URL, and token URL becomes "dynamic". A change to
+	// "dynamic" or "metadata_document", or a new URL for such a config,
+	// gets a new client and deletes the stored user tokens, unless the
+	// new client ID is the same as the old one. Such a config
+	// ignores empty and unchanged client fields and rejects other values
+	// unless the request also sets "manual".
+	OAuth2ClientRegistration *MCPServerOAuth2ClientRegistration `json:"oauth2_client_registration,omitempty" validate:"omitempty,oneof=manual dynamic metadata_document"`
 
 	ToolAllowList *[]string `json:"tool_allow_list,omitempty"`
 	ToolDenyList  *[]string `json:"tool_deny_list,omitempty"`
@@ -254,11 +258,11 @@ type UpdateMCPServerConfigRequest struct {
 	ModelIntent     *bool   `json:"model_intent,omitempty"`
 	AllowInPlanMode *bool   `json:"allow_in_plan_mode,omitempty"`
 
-	// ForwardCoderHeaders, when set, updates whether Coder identity
-	// headers are forwarded on every outgoing MCP request.
+	// When set, updates whether Coder identity headers are forwarded on every
+	// outgoing MCP request.
 	ForwardCoderHeaders *bool `json:"forward_coder_headers,omitempty"`
-	// SigningSecret replaces the shared signing key. Omit to preserve it;
-	// an empty string clears it. It is never returned.
+	// Replaces the shared signing key. Omit to preserve it. An empty string clears
+	// it. It is never returned.
 	SigningSecret *string `json:"signing_secret,omitempty"`
 }
 

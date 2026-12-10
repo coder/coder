@@ -59,6 +59,7 @@ import AgentsPageLayout, {
 } from "./AgentsPageLayout";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
 import { ChatTopBar } from "./components/ChatTopBar";
+import ProjectsPage from "./ProjectsPage/ProjectsPage";
 import { DEFAULT_AGENT_SIDEBAR_FILTERS } from "./utils/agentSidebarFilters";
 
 const ChatPage = () => {
@@ -79,6 +80,7 @@ const renderLayout = (route = "/agents", projectPage: React.ReactNode = null) =>
 		route,
 		children: [
 			{ index: true, element: null },
+			{ path: "projects", element: projectPage },
 			{ path: "projects/:projectId", element: projectPage },
 			{ path: ":agentId", element: <ChatPage /> },
 		],
@@ -173,21 +175,32 @@ describe("AgentsPageLayout New chat", () => {
 	);
 });
 
-describe("AgentsPageLayout project page", () => {
-	it("links back to the chat list, keeping the sidebar filters", async () => {
-		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
-		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
-		const user = userEvent.setup();
+describe("AgentsPageLayout project pages", () => {
+	it.each([
+		["a project page", "/agents/projects/project-1", AgentCreatePage],
+		["the Projects page", "/agents/projects", ProjectsPage],
+	])(
+		"links back from %s to the chat list, keeping the sidebar filters",
+		async (_, pathname, Page) => {
+			vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+			vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+			vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue(
+				[],
+			);
+			const user = userEvent.setup();
 
-		const { router } = renderLayout(
-			"/agents/projects/project-1?archived=archived",
-			<AgentCreatePage />,
-		);
-		await user.click(await screen.findByRole("link", { name: "Back" }));
+			const { router } = renderLayout(
+				`${pathname}?archived=archived`,
+				<Page />,
+			);
+			await user.click(await screen.findByRole("link", { name: "Back" }));
 
-		await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
-		expect(router.state.location.search).toBe("?archived=archived");
-	});
+			await waitFor(() =>
+				expect(router.state.location.pathname).toBe("/agents"),
+			);
+			expect(router.state.location.search).toBe("?archived=archived");
+		},
+	);
 });
 
 describe("AgentsPageLayout chat watch reconnect", () => {

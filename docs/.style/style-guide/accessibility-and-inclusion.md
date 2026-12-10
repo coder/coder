@@ -488,7 +488,7 @@ A page's H1 and its sidebar title serve different jobs and may diverge.
   Refer to [Declare audience and scope up front](./audience-and-scope.md#declare-audience-and-scope-up-front) for how the H1 names the outcome.
 - The **sidebar title** is a navigation label.
   It fits the limited horizontal space of the sidebar and reads fast when the reader is scanning a tree of dozens of pages.
-  The Coder docs site reads the sidebar title from the `title` field of the page's route in the sidebar sources under [`docs/manifest/`](../../manifest/index.yml).
+  The Coder docs site reads the sidebar title from the `title` field of the page's route in the `sidebar.yml` files under [`docs/`](../../sidebar.yml).
 
 The two must each stand alone, but they don't need to be identical.
 Breadcrumb depth already supplies one layer of context.
@@ -531,13 +531,15 @@ No Vale rule.*
 ## Page descriptions
 
 Each page declares a description that appears in search engine results, in social-media previews, and in screen-reader page summaries.
-The Coder docs site reads descriptions from `docs/manifest.json`, not from YAML front matter inside the Markdown file.
-That file is compiled from the sidebar sources under [`docs/manifest/`](../../manifest/index.yml), where each route maps a page to a `title` and a `description`:
+Each page declares its description in its YAML front matter, the block at the top of the Markdown file.
+The build copies that description into [`docs/manifest.json`](../../manifest.json), which the site reads.
+The `sidebar.yml` in the page's folder, such as [`docs/sidebar.yml`](../../sidebar.yml) at the root, maps the page to its `title` and `path`, and does not set a description:
 
-```yaml
-- title: Configure your workspace
-  description: Configure SSH access, environment variables, and autostart for a Coder workspace.
-  path: ./admin/workspaces/configure.md
+```markdown
+---
+title: Configure your workspace
+description: Configure SSH access, environment variables, and autostart for a Coder workspace.
+---
 ```
 
 A good description:
@@ -550,24 +552,30 @@ A good description:
 
 **Do**:
 
-```yaml
+```markdown
+---
 description: Configure SSH access, environment variables, and autostart for a Coder workspace.
+---
 ```
 
 **Don't**:
 
-```yaml
+```markdown
+---
 description: Workspace configuration
+---
 ```
 
-```yaml
+```markdown
+---
 description: The best, fastest, most reliable way to configure everything you need to know about Coder workspaces.
+---
 ```
 
 The short description tells the reader nothing.
 The marketing description doesn't survive truncation and adds no information.
 
-If a page doesn't yet have a description in the sidebar sources, add one in the same PR that touches the page.
+If a page doesn't yet have a description in its front matter, add one in the same PR that touches the page.
 
 *Enforced by `scripts/docsmanifestgen` (`make lint/docs-manifest`) for the trailing period only.
 No Vale rule.*
