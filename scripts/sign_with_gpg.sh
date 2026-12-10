@@ -36,8 +36,7 @@ if [[ ! -f "$FILE_TO_SIGN" ]]; then
 fi
 
 # Never leave a signature from an earlier build next to a newly built file.
-# That includes <file>.asc, which is no longer written.
-rm -f "${FILE_TO_SIGN}.asc" "${FILE_TO_SIGN}.v2.asc"
+rm -f "${FILE_TO_SIGN}.v2.asc"
 
 gnupg_home_temp="$(mktemp -d)"
 trap 'rm -rf "$gnupg_home_temp"' EXIT
@@ -80,14 +79,11 @@ assert_signer() {
 
 gpgkms public-key -key "$CODER_GPG_KMS_KEY" | gpg --homedir "$gnupg_home_temp" --batch --import 1>&2
 
-signature="$gnupg_home_temp/signature.asc"
+signature="$gnupg_home_temp/signature.v2.asc"
 gpgkms sign -key "$CODER_GPG_KMS_KEY" -out "$signature" "$FILE_TO_SIGN" 1>&2
 assert_signer "$signature"
 
-cp "$signature" "${FILE_TO_SIGN}.v2.asc"
-if ! (assert_signer "${FILE_TO_SIGN}.v2.asc"); then
-	rm -f "${FILE_TO_SIGN}.v2.asc"
-	error "Signature verification failed!"
-fi
+# Install the signature only after it has been verified.
+mv "$signature" "${FILE_TO_SIGN}.v2.asc"
 
 echo "${FILE_TO_SIGN}.v2.asc"

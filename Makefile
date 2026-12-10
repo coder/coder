@@ -484,9 +484,6 @@ $(CODER_ALL_BINARIES): go.mod go.sum \
 
 		if [[ "$${CODER_SIGN_GPG:-0}" == "1" ]]; then
 			cp "$@.v2.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
-			# Don't embed a .asc signature left by a build from before
-			# .asc files stopped being made.
-			rm -f "./site/out/bin/coder-$$os-$$arch$$dot_ext.asc"
 		fi
 	fi
 

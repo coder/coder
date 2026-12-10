@@ -79,12 +79,10 @@ The Coder release key signs the checksum file and the standalone CLI binaries.
 Coder holds the key in Google Cloud Key Management Service (KMS).
 Its signatures are the files that end in `.v2.asc`.
 
-Earlier releases also have signature files that end in `.asc` without `.v2`.
-An earlier release key made those signatures, and `release.key` doesn't hold that key, so GPG can't check them with it.
-Releases no longer include `.asc` files.
+An earlier release key made the signature files that end in `.asc` without `.v2`.
+`release.key` doesn't hold that key, so a keyring that you import from `release.key` can't check those signatures.
 
-If you imported `release.key` before it held the Cloud KMS key, repeat the following steps.
-Without the Cloud KMS key in your keyring, `gpg --verify` prints `Can't check signature: No public key` for a `.v2.asc` file.
+If you imported `release.key` earlier and `gpg --verify` prints `Can't check signature: No public key` for a `.v2.asc` file, repeat the following steps.
 
 1. Download the Coder release key:
 
@@ -137,6 +135,8 @@ The `coder_<version>_checksums.txt.v2.asc` file is its detached GPG signature.
 
 If the GitHub release has no `coder_<version>_checksums.txt.v2.asc` file, the Coder release key can't verify its checksum file.
 For that release, [verify build provenance](#verify-build-provenance-with-the-github-cli) instead.
+Build provenance doesn't cover the SBOM file or the offline docs.
+For the SBOM, verify the [SBOM attestation](#verify-the-container-image-sbom-with-cosign) on the container image instead.
 
 1. Import the Coder release key, as [Import the Coder release key](#import-the-coder-release-key) describes.
 2. Download the checksum file, its signature, and the artifact you want to verify.
@@ -275,7 +275,7 @@ A Helm chart that you pull from `oci://ghcr.io/coder/chart` with `helm pull` has
 Run the same command on that file.
 
 If GitHub has no attestation for the file's digest, the command fails with `HTTP 404: Not Found`.
-For a file on the GitHub release, verify it with the [signed checksum file](#verify-a-release-file-with-gpg) instead.
+If the GitHub release has a `coder_<version>_checksums.txt.v2.asc` file, verify the file with the [signed checksum file](#verify-a-release-file-with-gpg) instead.
 
 ### Verify the container image
 
