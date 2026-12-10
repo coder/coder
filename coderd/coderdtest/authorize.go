@@ -154,9 +154,10 @@ var _ rbac.Authorizer = (*RecordingAuthorizer)(nil)
 // calls made. This is useful for testing as these calls can later be asserted.
 type RecordingAuthorizer struct {
 	sync.RWMutex
-	Called   []AuthCall
-	Prepared []PrepareCall
-	Wrapped  rbac.Authorizer
+	Called      []AuthCall
+	Prepared    []PrepareCall
+	Wrapped     rbac.Authorizer
+	callersByPC map[[4]uintptr][]string
 }
 
 type ActionObjectPair struct {
@@ -274,39 +275,48 @@ func (r *RecordingAuthorizer) AssertActorID(t *testing.T, id string, did ...Acti
 
 // recordAuthorize is the internal method that records the Authorize() call.
 func (r *RecordingAuthorizer) recordAuthorize(subject rbac.Subject, action policy.Action, object rbac.Object, authzErr error) {
+	// Skip Callers, recordAuthorize and the Authorize wrapper.
+	var pcs [4]uintptr
+	n := runtime.Callers(3, pcs[:])
+
 	r.Lock()
 	defer r.Unlock()
 
+	callers, ok := r.callersByPC[pcs]
+	if !ok {
+		callers = formatCallers(pcs, n)
+		if r.callersByPC == nil {
+			r.callersByPC = make(map[[4]uintptr][]string)
+		}
+		r.callersByPC[pcs] = callers
+	}
 	r.Called = append(r.Called, AuthCall{
 		AuthCall: rbac.AuthCall{
 			Actor:  subject,
 			Action: action,
 			Object: object,
 		},
-		Err: authzErr,
-		callers: []string{
-			// This is a decent stack trace for debugging.
-			// Some dbauthz calls are a bit nested, so we skip a few.
-			caller(2),
-			caller(3),
-			caller(4),
-			caller(5),
-		},
+		Err:     authzErr,
+		callers: callers,
 	})
 }
 
-func caller(skip int) string {
-	pc, file, line, ok := runtime.Caller(skip + 1)
-	i := strings.Index(file, "coder")
-	if i >= 0 {
-		file = file[i:]
+func formatCallers(pcs [4]uintptr, n int) []string {
+	frames := runtime.CallersFrames(pcs[:n])
+	callers := make([]string, len(pcs))
+	for i := range callers {
+		frame, _ := frames.Next()
+		if frame.PC == 0 {
+			callers[i] = ":0"
+			continue
+		}
+		file := frame.File
+		if j := strings.Index(file, "coder"); j >= 0 {
+			file = file[j:]
+		}
+		callers[i] = fmt.Sprintf("%s:%d | %s", file, frame.Line, filepath.Base(frame.Function))
 	}
-	str := fmt.Sprintf("%s:%d", file, line)
-	if ok {
-		f := runtime.FuncForPC(pc)
-		str += " | " + filepath.Base(f.Name())
-	}
-	return str
+	return callers
 }
 
 func (r *RecordingAuthorizer) Authorize(ctx context.Context, subject rbac.Subject, action policy.Action, object rbac.Object) error {
