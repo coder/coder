@@ -880,8 +880,8 @@ jobs:
         env:
           PUBLIC_GITHUB: ${{ github.server_url == 'https://github.com' && github.event.repository.visibility == 'public' }}
         run: |
-          # The CLI container tests start this image on demand.
-          docker pull --quiet busybox:latest > /dev/null 2>&1 < /dev/null &
+          # Unpack the image and start Docker while the repository is fetched.
+          docker run --rm --network none busybox:latest true > /dev/null 2>&1 < /dev/null &
           [[ "$PUBLIC_GITHUB" == true ]] || exit 0
           # The setup step verifies the download with the checked-out module files.
           (
@@ -912,11 +912,11 @@ jobs:
           disconnect_server=$!
           ./.github/scripts/retry.sh --timeout 120 -- go mod download &
           modules=$!
-          tools=(go:gotest.tools/gotestsum)
           if [[ -z "$PG17_TEST_COUNT" ]]; then
-            tools+=(go:github.com/slsyy/mtimehash/cmd/mtimehash)
+            ./.github/scripts/retry.sh -- mise install --locked go:gotest.tools/gotestsum go:github.com/slsyy/mtimehash/cmd/mtimehash
+          else
+            ./.github/scripts/install-gotestsum.sh
           fi
-          ./.github/scripts/retry.sh -- mise install --locked "${tools[@]}"
           wait "$modules"
           wait "$database"
           wait "$disconnect_server"

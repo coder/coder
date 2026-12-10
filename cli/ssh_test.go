@@ -2196,6 +2196,31 @@ Expire-Date: 0
 	<-cmdDone
 }
 
+// startShellContainer starts a shell target for the agent's Docker exec transport.
+func startShellContainer(t *testing.T, labels map[string]string) *dockertest.Resource {
+	t.Helper()
+	pool, err := dockertest.NewPool("")
+	require.NoError(t, err)
+	ct, err := pool.RunWithOptions(&dockertest.RunOptions{
+		Repository: "busybox",
+		Tag:        "latest",
+		Cmd:        []string{"sleep", "infinity"},
+		Labels:     labels,
+	}, func(config *docker.HostConfig) {
+		config.AutoRemove = true
+		config.RestartPolicy = docker.RestartPolicy{Name: "no"}
+		// The shell uses Docker exec. It needs no network interface or published ports.
+		config.NetworkMode = "none"
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, pool.Purge(ct))
+	})
+	// RunWithOptions inspects the container after StartContainer returns.
+	require.True(t, ct.Container.State.Running, "shell container did not start")
+	return ct
+}
+
 func TestSSH_Container(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
@@ -2207,26 +2232,7 @@ func TestSSH_Container(t *testing.T) {
 
 		logger := testutil.Logger(t)
 		client, workspace, agentToken := setupWorkspaceForAgent(t)
-		pool, err := dockertest.NewPool("")
-		require.NoError(t, err, "Could not connect to docker")
-		ct, err := pool.RunWithOptions(&dockertest.RunOptions{
-			Repository: "busybox",
-			Tag:        "latest",
-			Cmd:        []string{"sleep", "infnity"},
-		}, func(config *docker.HostConfig) {
-			config.AutoRemove = true
-			config.RestartPolicy = docker.RestartPolicy{Name: "no"}
-		})
-		require.NoError(t, err, "Could not start container")
-		// Wait for container to start
-		require.Eventually(t, func() bool {
-			ct, ok := pool.ContainerByName(ct.Container.Name)
-			return ok && ct.Container.State.Running
-		}, testutil.WaitShort, testutil.IntervalSlow, "Container did not start in time")
-		t.Cleanup(func() {
-			err := pool.Purge(ct)
-			require.NoError(t, err, "Could not stop container")
-		})
+		ct := startShellContainer(t, nil)
 
 		_ = agenttest.New(t, client.URL, agentToken, func(o *agent.Options) {
 			o.Devcontainers = true

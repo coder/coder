@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/ory/dockertest/v3"
-	"github.com/ory/dockertest/v3/docker"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -112,29 +110,7 @@ func TestExpRpty(t *testing.T) {
 		wantLabel := "coder.devcontainers.TestExpRpty.Container"
 
 		client, workspace, agentToken := setupWorkspaceForAgent(t)
-		pool, err := dockertest.NewPool("")
-		require.NoError(t, err, "Could not connect to docker")
-		ct, err := pool.RunWithOptions(&dockertest.RunOptions{
-			Repository: "busybox",
-			Tag:        "latest",
-			Cmd:        []string{"sleep", "infinity"},
-			Labels: map[string]string{
-				wantLabel: "true",
-			},
-		}, func(config *docker.HostConfig) {
-			config.AutoRemove = true
-			config.RestartPolicy = docker.RestartPolicy{Name: "no"}
-		})
-		require.NoError(t, err, "Could not start container")
-		// Wait for container to start
-		require.Eventually(t, func() bool {
-			ct, ok := pool.ContainerByName(ct.Container.Name)
-			return ok && ct.Container.State.Running
-		}, testutil.WaitShort, testutil.IntervalSlow, "Container did not start in time")
-		t.Cleanup(func() {
-			err := pool.Purge(ct)
-			require.NoError(t, err, "Could not stop container")
-		})
+		ct := startShellContainer(t, map[string]string{wantLabel: "true"})
 
 		_ = agenttest.New(t, client.URL, agentToken, func(o *agent.Options) {
 			o.Devcontainers = true
