@@ -1,12 +1,14 @@
 package migrations_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -15,7 +17,7 @@ func TestMigration000656ChatTurnStartedAtBackfill(t *testing.T) {
 
 	sqlDB := testSQLDB(t)
 	stepTo(t, sqlDB, 655)
-	ctx := testutil.Context(t, testutil.WaitLong)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
 	createdAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	firstUserMessage := createdAt.Add(time.Hour)
@@ -57,7 +59,44 @@ func TestMigration000656ChatTurnStartedAtBackfill(t *testing.T) {
 	withoutUserMessages := newChat()
 	addMessage(withoutUserMessages, "assistant", assistantMessage, false)
 
-	stepTo(t, sqlDB, 656)
+	// Force a second batch of historical chats.
+	_, err := sqlDB.ExecContext(ctx, `INSERT INTO chats (id, owner_id, organization_id, last_model_config_id, title, status, created_at, updated_at)
+ SELECT gen_random_uuid(), owner_id, organization_id, last_model_config_id, 'batch', 'waiting', $1, $1
+ FROM chats CROSS JOIN generate_series(1, 501) WHERE id = $2`, createdAt, seed)
+	require.NoError(t, err)
+
+	// Hold the message table so the online backfill cannot finish. The schema
+	// transaction must still commit and leave the chat view and rows usable.
+	blocker, err := sqlDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer blocker.Rollback()
+	_, err = blocker.ExecContext(ctx, "LOCK TABLE chat_messages IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+	opts := migrations.WithFS(migrationsThrough(t, 656))
+	done := make(chan error, 1)
+	go func() { done <- migrations.Up(sqlDB, opts) }()
+	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+		var blocked bool
+		err := sqlDB.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT FROM pg_locks WHERE relation = 'chat_messages'::regclass AND NOT granted
+		)`).Scan(&blocked)
+		return err == nil && blocked
+	}, testutil.IntervalFast)
+	var title string
+	require.NoError(t, sqlDB.QueryRowContext(ctx, "SELECT title FROM chats_expanded WHERE id = $1", seed).Scan(&title))
+	liveTurn := createdAt.Add(24 * time.Hour)
+	_, err = sqlDB.ExecContext(ctx, "UPDATE chats SET turn_started_at = $1 WHERE id = $2", liveTurn, seed)
+	require.NoError(t, err)
+	require.NoError(t, blocker.Commit())
+	require.NoError(t, testutil.TryReceive(ctx, t, done))
+	var valid bool
+	err = sqlDB.QueryRowContext(ctx, "SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_chats_owner_root_turn_order'::regclass").Scan(&valid)
+	require.NoError(t, err)
+	require.True(t, valid)
+	var backfilled int
+	err = sqlDB.QueryRowContext(ctx, "SELECT count(*) FROM chats WHERE title = 'batch' AND turn_started_at = $1", createdAt).Scan(&backfilled)
+	require.NoError(t, err)
+	require.Equal(t, 501, backfilled)
 
 	turnStartedAt := func(chatID uuid.UUID) time.Time {
 		t.Helper()
@@ -78,8 +117,21 @@ func TestMigration000656ChatTurnStartedAtBackfill(t *testing.T) {
 
 	// The view exposes the column.
 	var viewValue time.Time
-	err := sqlDB.QueryRowContext(ctx,
+	require.True(t, liveTurn.Equal(turnStartedAt(seed)))
+	err = sqlDB.QueryRowContext(ctx,
 		`SELECT turn_started_at FROM chats_expanded WHERE id = $1`, withMessages).Scan(&viewValue)
 	require.NoError(t, err)
 	require.True(t, newestUserMessage.Equal(viewValue))
+
+	// Model a crash during the concurrent build: the schema version is already
+	// current, but the pending marker and an invalid index survive. Up must
+	// finish the job even when the transactional migrator reports no change.
+	_, err = sqlDB.ExecContext(ctx, "DROP INDEX idx_chats_owner_root_turn_order; CREATE TABLE migration_000656_pending ()")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, "CREATE UNIQUE INDEX CONCURRENTLY idx_chats_owner_root_turn_order ON chats (owner_id)")
+	require.Error(t, err)
+	require.NoError(t, migrations.Up(sqlDB, opts))
+	err = sqlDB.QueryRowContext(ctx, "SELECT indisvalid AND NOT indisunique AND to_regclass('migration_000656_pending') IS NULL FROM pg_index WHERE indexrelid = 'idx_chats_owner_root_turn_order'::regclass").Scan(&valid)
+	require.NoError(t, err)
+	require.True(t, valid)
 }

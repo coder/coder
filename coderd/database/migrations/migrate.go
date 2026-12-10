@@ -179,7 +179,10 @@ func Up(db *sql.DB, opts ...Option) (retErr error) {
 	r.upStart = r.clock.Now()
 	err = m.Up()
 	r.cancel()
-	return r.finish(err)
+	if err := r.finish(err); err != nil {
+		return err
+	}
+	return finishChatTurnOrder(db)
 }
 
 // Down runs all down SQL migrations.
@@ -231,6 +234,13 @@ func EnsureClean(db *sql.DB) error {
 		return xerrors.Errorf("database needs migration: %w", err)
 	}
 
+	pending, err := chatTurnOrderPending(context.Background(), db)
+	if err != nil {
+		return err
+	}
+	if pending {
+		return xerrors.New("chat turn order migration still needs to finish; run migrations up")
+	}
 	return nil
 }
 
@@ -319,6 +329,11 @@ func Stepper(db *sql.DB) (next func() (version uint, more bool, err error), err 
 			return 0, false, err
 		}
 
+		if v == 656 {
+			if err := finishChatTurnOrder(db); err != nil {
+				return 0, false, err
+			}
+		}
 		return v, true, nil
 	}, nil
 }

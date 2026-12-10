@@ -1,5 +1,6 @@
 DROP VIEW chats_expanded;
 
+DROP TABLE IF EXISTS migration_000656_pending;
 DROP INDEX IF EXISTS idx_chats_owner_root_turn_order;
 
 ALTER TABLE chats DROP COLUMN turn_started_at;
