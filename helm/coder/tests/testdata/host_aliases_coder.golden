@@ -208,5 +208,5 @@ spec:
         ip: 10.0.0.5
       restartPolicy: Always
       serviceAccountName: coder
-      terminationGracePeriodSeconds: 60
+      terminationGracePeriodSeconds: 360
       volumes: []

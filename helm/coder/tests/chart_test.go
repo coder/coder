@@ -150,6 +150,10 @@ var testCases = []testCase{
 		expectedError: "",
 	},
 	{
+		name:          "termination_grace_period",
+		expectedError: "",
+	},
+	{
 		name:          "probes_custom",
 		expectedError: "",
 	},

@@ -47,6 +47,7 @@ import (
 	"github.com/coder/coder/v2/cli"
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/cli/config"
+	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -2424,6 +2425,111 @@ func TestServer_GracefulShutdown(t *testing.T) {
 	stdout.ExpectMatch(ctx, "waiting for provisioner jobs to complete")
 	err := <-serverErr
 	require.NoError(t, err)
+}
+
+func TestServer_AIGatewayRequestShutdown(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		// Windows has no stop signals.
+		t.SkipNow()
+	}
+
+	type inFlightRequest struct {
+		// finish lets the handler write the response body.
+		finish func()
+		// canceled is closed if the request context ends before finish.
+		canceled <-chan struct{}
+		body     io.Reader
+		stdout   *expecter.Expecter
+		server   *clitest.ErrorWaiter
+	}
+	// signalWithRequestInFlight runs a server and delivers the signals to it
+	// while its AI Gateway handler holds a request whose response has started.
+	signalWithRequestInFlight := func(t *testing.T, signals []os.Signal) inFlightRequest {
+		ctx := testutil.Context(t, testutil.WaitSuperLong)
+		finish := make(chan struct{})
+		canceled := make(chan struct{})
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_ = http.NewResponseController(w).Flush()
+			select {
+			case <-finish:
+				_, _ = w.Write([]byte("done"))
+			case <-r.Context().Done():
+				close(canceled)
+			}
+		})
+
+		var root cli.RootCmd
+		cmd, err := root.Command([]*serpent.Command{root.Server(func(_ context.Context, o *coderd.Options) (*coderd.API, io.Closer, error) {
+			api := coderd.New(o)
+			api.RegisterInMemoryAIBridgedHTTPHandler(handler)
+			api.APIHandler.Handle("/ai-gateway/*", api.AIGatewayHandler())
+			return api, api, nil
+		})})
+		require.NoError(t, err)
+		inv, cfg := clitest.NewWithCommand(t, cmd,
+			"server",
+			dbArg(t),
+			"--http-address", "127.0.0.1:0",
+			"--access-url", "http://example.com",
+			"--cache-dir", t.TempDir(),
+			// Keep the server from replacing the handler with its own daemon.
+			"--ai-gateway-embedded-enabled=false",
+		)
+		sendSignal := make(chan context.CancelFunc, 1)
+		inv = inv.WithTestSignalNotifyContext(t, func(parent context.Context, got ...os.Signal) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(parent)
+			if reflect.DeepEqual(signals, got) {
+				sendSignal <- cancel
+			}
+			return ctx, cancel
+		})
+		stdout := expecter.NewAttachedToInvocation(t, inv)
+		server := clitest.StartWithWaiter(t, inv.WithContext(ctx))
+
+		accessURL := waitAccessURL(t, cfg)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, accessURL.JoinPath("/api/v2/ai-gateway/").String(), nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = resp.Body.Close() })
+
+		testutil.TryReceive(ctx, t, sendSignal)()
+		return inFlightRequest{
+			finish:   func() { close(finish) },
+			canceled: canceled,
+			body:     resp.Body,
+			stdout:   stdout,
+			server:   server,
+		}
+	}
+
+	t.Run("StopWaits", func(t *testing.T) {
+		t.Parallel()
+
+		req := signalWithRequestInFlight(t, cli.StopSignalsNoInterrupt)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		// The wait starts after the server stops accepting connections.
+		req.stdout.ExpectMatch(ctx, "Shutting down API server")
+		req.stdout.ExpectMatch(ctx, "Waiting for AI Gateway requests to complete")
+		req.finish()
+
+		body, err := io.ReadAll(req.body)
+		require.NoError(t, err)
+		require.Equal(t, "done", string(body))
+		req.server.RequireSuccess()
+	})
+
+	t.Run("InterruptCancels", func(t *testing.T) {
+		t.Parallel()
+
+		req := signalWithRequestInFlight(t, cli.InterruptSignals)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		testutil.TryReceive(ctx, t, req.canceled)
+		req.server.RequireSuccess()
+	})
 }
 
 func BenchmarkServerHelp(b *testing.B) {

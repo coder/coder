@@ -219,7 +219,7 @@ spec:
           readOnly: true
       restartPolicy: Always
       serviceAccountName: coder
-      terminationGracePeriodSeconds: 60
+      terminationGracePeriodSeconds: 360
       volumes:
       - name: tls-coder-tls
         secret:

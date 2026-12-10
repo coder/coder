@@ -205,5 +205,5 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
       serviceAccountName: coder
-      terminationGracePeriodSeconds: 60
+      terminationGracePeriodSeconds: 360
       volumes: []
