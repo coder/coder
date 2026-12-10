@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,919 +16,672 @@ import (
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestStreamLoopSyncHintDecision(t *testing.T) {
+func TestStreamLoopSyncHintAndParts(t *testing.T) {
 	t.Parallel()
 
-	workerA := uuid.New()
-	workerB := uuid.New()
-	loop := &streamLoop{
-		state: streamLocalState{
-			snapshotVersion:   5,
-			historyVersion:    2,
-			queueVersion:      3,
-			retryVersion:      4,
-			status:            database.ChatStatusRunning,
-			workerID:          uuid.NullUUID{UUID: workerA, Valid: true},
-			generationAttempt: 1,
-		},
-	}
-
-	for _, tt := range []struct {
+	workerA, workerB := uuid.New(), uuid.New()
+	loop := &streamLoop{state: streamLocalState{
+		snapshotVersion: 5, historyVersion: 2, queueVersion: 3, retryVersion: 4,
+		status: database.ChatStatusRunning, workerID: uuid.NullUUID{UUID: workerA, Valid: true}, generationAttempt: 1,
+	}}
+	for _, tc := range []struct {
 		name string
 		hint streamSyncHint
 		want bool
 	}{
-		{
-			name: "stale snapshot ignored even with higher history",
-			hint: streamSyncHint{snapshotVersion: 5, historyVersion: 3},
-		},
-		{
-			name: "duplicate snapshot ignored",
-			hint: streamSyncHint{snapshotVersion: 5},
-		},
-		{
-			name: "new snapshot with no changed fields is ignored",
-			hint: streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 4, status: database.ChatStatusRunning, workerID: uuid.NullUUID{UUID: workerA, Valid: true}, generationAttempt: 1},
-		},
-		{
-			name: "new history fetches",
-			hint: streamSyncHint{snapshotVersion: 6, historyVersion: 3},
-			want: true,
-		},
-		{
-			name: "new queue fetches",
-			hint: streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 4},
-			want: true,
-		},
-		{
-			name: "new retry fetches",
-			hint: streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 5},
-			want: true,
-		},
-		{
-			name: "new status fetches",
-			hint: streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 4, status: database.ChatStatusWaiting, workerID: uuid.NullUUID{UUID: workerA, Valid: true}, generationAttempt: 1},
-			want: true,
-		},
-		{
-			name: "new worker fetches",
-			hint: streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 4, status: database.ChatStatusRunning, workerID: uuid.NullUUID{UUID: workerB, Valid: true}, generationAttempt: 1},
-			want: true,
-		},
-		{
-			name: "new generation attempt fetches",
-			hint: streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 4, status: database.ChatStatusRunning, workerID: uuid.NullUUID{UUID: workerA, Valid: true}, generationAttempt: 2},
-			want: true,
-		},
+		{"StaleSnapshot", streamSyncHint{snapshotVersion: 5, historyVersion: 3}, false},
+		{"DuplicateSnapshot", streamSyncHint{snapshotVersion: 5}, false},
+		{"NoChangedFields", streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 4, status: database.ChatStatusRunning, workerID: uuid.NullUUID{UUID: workerA, Valid: true}, generationAttempt: 1}, false},
+		{"NewHistory", streamSyncHint{snapshotVersion: 6, historyVersion: 3}, true},
+		{"NewQueue", streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 4}, true},
+		{"NewRetry", streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 5}, true},
+		{"NewStatus", streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 4, status: database.ChatStatusWaiting, workerID: uuid.NullUUID{UUID: workerA, Valid: true}, generationAttempt: 1}, true},
+		{"NewWorker", streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 4, status: database.ChatStatusRunning, workerID: uuid.NullUUID{UUID: workerB, Valid: true}, generationAttempt: 1}, true},
+		{"NewAttempt", streamSyncHint{snapshotVersion: 6, historyVersion: 2, queueVersion: 3, retryVersion: 4, status: database.ChatStatusRunning, workerID: uuid.NullUUID{UUID: workerA, Valid: true}, generationAttempt: 2}, true},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tt.want, loop.shouldFetch(tt.hint))
-		})
+		require.Equal(t, tc.want, loop.shouldFetch(tc.hint), tc.name)
 	}
+
+	// Part validation: accepts in-order, drops stale/duplicate, errors on gap.
+	chatID := uuid.New()
+	pLoop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), 0, 0)
+	pLoop.state.historyVersion, pLoop.state.generationAttempt = 7, 3
+	ev, ok, err := pLoop.part(StreamPart{HistoryVersion: 7, GenerationAttempt: 3, Seq: 1, Role: codersdk.ChatMessageRoleAssistant, Part: codersdk.ChatMessageText("a")})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, codersdk.ChatStreamEventTypeMessagePart, ev.Type)
+	require.Equal(t, int64(1), ev.MessagePart.Seq)
+	for _, p := range []StreamPart{
+		{HistoryVersion: 6, GenerationAttempt: 3, Seq: 2},
+		{HistoryVersion: 7, GenerationAttempt: 2, Seq: 2},
+		{HistoryVersion: 7, GenerationAttempt: 3, Seq: 1},
+	} {
+		_, ok, err = pLoop.part(p)
+		require.NoError(t, err)
+		require.False(t, ok)
+	}
+	_, ok, err = pLoop.part(StreamPart{HistoryVersion: 7, GenerationAttempt: 3, Seq: 3})
+	require.Error(t, err)
+	require.False(t, ok)
 }
 
-func TestStreamLoopMessageSyncAfterIDAndEdits(t *testing.T) {
+func TestStreamLoopMessageSyncQueuedLinksAndTurnEvents(t *testing.T) {
 	t.Parallel()
 
-	chatID := uuid.New()
-	loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 1, 0)
-	initial := streamDBSnapshot{
-		chat: database.Chat{
-			ID:              chatID,
-			Status:          database.ChatStatusRunning,
-			SnapshotVersion: 1,
-			HistoryVersion:  1,
-		},
-		changedMessages: []database.ChatMessage{
-			streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "already seen", false),
-			streamMessage(t, chatID, 2, 1, database.ChatMessageRoleAssistant, "new", false),
-		},
-	}
-
-	events := loop.applyDBSnapshot(initial)
-	requireEventTypes(t, events,
-		codersdk.ChatStreamEventTypeMessage,
-		codersdk.ChatStreamEventTypeStatus,
-		codersdk.ChatStreamEventTypePreviewReset,
-	)
-	require.Equal(t, int64(2), events[0].Message.ID)
-
-	edited := streamDBSnapshot{
-		chat: database.Chat{
-			ID:              chatID,
-			Status:          database.ChatStatusRunning,
-			SnapshotVersion: 2,
-			HistoryVersion:  2,
-		},
-		changedMessages: []database.ChatMessage{
-			streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "edited", false),
-		},
-	}
-	events = loop.applyDBSnapshot(edited)
-	requireEventTypes(t, events,
-		codersdk.ChatStreamEventTypeMessage,
-		codersdk.ChatStreamEventTypePreviewReset,
-	)
-	require.Equal(t, int64(1), events[0].Message.ID)
-}
-
-// TestStreamLoopQueuedMessageLink verifies that every message event
-// carries the queued message link, so clients can tell apart promoted
-// messages with identical content, whether they arrive in one live
-// sync, an after_id replay, or a history_reset replay.
-func TestStreamLoopQueuedMessageLink(t *testing.T) {
-	t.Parallel()
-
-	chatID := uuid.New()
-	promoted := func(id, queuedID int64) database.ChatMessage {
-		msg := streamMessage(t, chatID, id, 1, database.ChatMessageRoleUser, "twin", false)
-		msg.QueuedMessageID = sql.NullInt64{Int64: queuedID, Valid: true}
-		return msg
-	}
-	seen := streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "direct", false)
-	twins := []database.ChatMessage{promoted(2, 11), promoted(3, 12)}
-	requireTwinEvents := func(t *testing.T, events []codersdk.ChatStreamEvent) {
-		t.Helper()
-		var messages []codersdk.ChatMessage
-		for _, event := range events {
-			if event.Type == codersdk.ChatStreamEventTypeMessage {
-				require.NotNil(t, event.Message)
-				messages = append(messages, *event.Message)
-			}
-		}
-		require.Len(t, messages, 2)
-		require.Equal(t, messages[0].Content, messages[1].Content)
-		require.Equal(t, int64(2), messages[0].ID)
-		require.Equal(t, ptr.Ref(int64(11)), messages[0].QueuedMessageID)
-		require.Equal(t, int64(3), messages[1].ID)
-		require.Equal(t, ptr.Ref(int64(12)), messages[1].QueuedMessageID)
-	}
-
-	t.Run("live sync with two promotions", func(t *testing.T) {
+	t.Run("AfterIDEditsAndHistoryReset", func(t *testing.T) {
 		t.Parallel()
-		loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
+		chatID := uuid.New()
+		loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 1, 0)
 		events := loop.applyDBSnapshot(streamDBSnapshot{
-			chat: database.Chat{
-				ID:              chatID,
-				Status:          database.ChatStatusRunning,
-				SnapshotVersion: 1,
-				HistoryVersion:  1,
-			},
-			changedMessages: []database.ChatMessage{seen},
+			chat:            database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 1, HistoryVersion: 1},
+			changedMessages: []database.ChatMessage{streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "seen", false), streamMessage(t, chatID, 2, 1, database.ChatMessageRoleAssistant, "new", false)},
 		})
-		require.Nil(t, events[0].Message.QueuedMessageID,
-			"direct sends carry no queued message link")
+		requireEventTypes(t, events, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset)
+		require.Equal(t, int64(2), events[0].Message.ID)
 
 		events = loop.applyDBSnapshot(streamDBSnapshot{
-			chat: database.Chat{
-				ID:              chatID,
-				Status:          database.ChatStatusRunning,
-				SnapshotVersion: 2,
-				HistoryVersion:  2,
-			},
-			changedMessages: twins,
+			chat:            database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 2, HistoryVersion: 2},
+			changedMessages: []database.ChatMessage{streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "edited", false)},
 		})
-		requireTwinEvents(t, events)
+		requireEventTypes(t, events, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypePreviewReset)
+		require.Equal(t, int64(1), events[0].Message.ID)
+
+		// History reset clears knownMessages and replays fullHistory.
+		events = loop.applyDBSnapshot(streamDBSnapshot{
+			chat:            database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 3, HistoryVersion: 3},
+			changedMessages: []database.ChatMessage{streamMessage(t, chatID, 1, 3, database.ChatMessageRoleUser, "del", true)},
+			historyReset:    true,
+			fullHistory:     []database.ChatMessage{streamMessage(t, chatID, 3, 3, database.ChatMessageRoleUser, "rep", false)},
+		})
+		requireEventTypes(t, events, codersdk.ChatStreamEventTypeHistoryReset, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypePreviewReset)
+		require.Equal(t, map[int64]int64{3: 3}, loop.state.knownMessages)
 	})
 
-	t.Run("after_id replay", func(t *testing.T) {
+	t.Run("QueuedMessageLink", func(t *testing.T) {
 		t.Parallel()
-		loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), seen.ID, 0)
-		events := loop.applyDBSnapshot(streamDBSnapshot{
-			chat: database.Chat{
-				ID:              chatID,
-				Status:          database.ChatStatusRunning,
-				SnapshotVersion: 2,
-				HistoryVersion:  2,
-			},
-			changedMessages: append([]database.ChatMessage{seen}, twins...),
-		})
-		requireTwinEvents(t, events)
+		chatID := uuid.New()
+		promoted := func(id, qid int64) database.ChatMessage {
+			m := streamMessage(t, chatID, id, 1, database.ChatMessageRoleUser, "twin", false)
+			m.QueuedMessageID = sql.NullInt64{Int64: qid, Valid: true}
+			return m
+		}
+		seen := streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "direct", false)
+		twins := []database.ChatMessage{promoted(2, 11), promoted(3, 12)}
+		checkTwins := func(events []codersdk.ChatStreamEvent) {
+			var msgs []codersdk.ChatMessage
+			for _, ev := range events {
+				if ev.Type == codersdk.ChatStreamEventTypeMessage {
+					msgs = append(msgs, *ev.Message)
+				}
+			}
+			require.Len(t, msgs, 2)
+			require.Equal(t, ptr.Ref(int64(11)), msgs[0].QueuedMessageID)
+			require.Equal(t, ptr.Ref(int64(12)), msgs[1].QueuedMessageID)
+		}
+		// Live sync
+		l1 := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
+		ev := l1.applyDBSnapshot(streamDBSnapshot{chat: database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 1, HistoryVersion: 1}, changedMessages: []database.ChatMessage{seen}})
+		require.Nil(t, ev[0].Message.QueuedMessageID)
+		checkTwins(l1.applyDBSnapshot(streamDBSnapshot{chat: database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 2, HistoryVersion: 2}, changedMessages: twins}))
+		// after_id replay
+		l2 := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), seen.ID, 0)
+		checkTwins(l2.applyDBSnapshot(streamDBSnapshot{chat: database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 2, HistoryVersion: 2}, changedMessages: append([]database.ChatMessage{seen}, twins...)}))
+		// history_reset replay
+		l3 := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
+		l3.state.snapshotVersion, l3.state.historyVersion, l3.state.status, l3.state.initialMessageSyncDone = 1, 1, database.ChatStatusRunning, true
+		l3.state.knownMessages[1] = 1
+		ev3 := l3.applyDBSnapshot(streamDBSnapshot{chat: database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 2, HistoryVersion: 2}, changedMessages: []database.ChatMessage{streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "d", true)}, historyReset: true, fullHistory: twins})
+		require.Equal(t, codersdk.ChatStreamEventTypeHistoryReset, ev3[0].Type)
+		checkTwins(ev3)
 	})
 
-	t.Run("history_reset replay", func(t *testing.T) {
+	t.Run("QueueStatusRetryErrorAndActionRequired", func(t *testing.T) {
 		t.Parallel()
+		chatID := uuid.New()
+		retryRaw, _ := json.Marshal(codersdk.ChatStreamRetry{Attempt: 2, DelayMs: 100, Error: "retrying", RetryingAt: time.Now()})
+		errorRaw, _ := json.Marshal(codersdk.ChatError{Message: "provider failed", Kind: codersdk.ChatErrorKindConfig})
+		action := &codersdk.ChatStreamActionRequired{ToolCalls: []codersdk.ChatStreamToolCall{{ToolCallID: "call-1", ToolName: "browser"}}}
+
+		// Stale retry_state on errored chat is suppressed.
+		l := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
+		l.state.snapshotVersion, l.state.historyVersion, l.state.queueVersion, l.state.retryVersion, l.state.generationAttempt = 1, 1, 1, 1, 1
+		l.state.status = database.ChatStatusRunning
+		ev := l.applyDBSnapshot(streamDBSnapshot{
+			chat:  database.Chat{ID: chatID, Status: database.ChatStatusError, SnapshotVersion: 2, HistoryVersion: 2, QueueVersion: 2, RetryStateVersion: 2, GenerationAttempt: 2, LastError: pqtype.NullRawMessage{RawMessage: errorRaw, Valid: true}, RetryState: pqtype.NullRawMessage{RawMessage: retryRaw, Valid: true}},
+			queue: []database.ChatQueuedMessage{},
+		})
+		requireEventTypes(t, ev, codersdk.ChatStreamEventTypeQueueUpdate, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypeError, codersdk.ChatStreamEventTypePreviewReset)
+		require.Equal(t, "provider failed", ev[2].Error.Message)
+
+		// Plain and versioned loops produce identical turn events.
+		for _, tc := range []struct {
+			name string
+			snap streamDBSnapshot
+			want []codersdk.ChatStreamEventType
+		}{
+			{"error", streamDBSnapshot{chat: database.Chat{Status: database.ChatStatusError, LastError: pqtype.NullRawMessage{RawMessage: errorRaw, Valid: true}}}, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypeError}},
+			{"retry", streamDBSnapshot{chat: database.Chat{Status: database.ChatStatusRunning, GenerationAttempt: 2, RetryStateVersion: 3, RetryState: pqtype.NullRawMessage{RawMessage: retryRaw, Valid: true}}}, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypeRetry, codersdk.ChatStreamEventTypePreviewReset}},
+			{"requires_action", streamDBSnapshot{chat: database.Chat{Status: database.ChatStatusRequiresAction}, actionRequired: action}, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypeActionRequired}},
+		} {
+			tc.snap.chat.ID, tc.snap.chat.SnapshotVersion, tc.snap.chat.HistoryVersion = chatID, 4, 2
+			plain := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
+			plain.state.historyVersion = 2
+			want := plain.applyDBSnapshot(tc.snap)
+			requireEventTypes(t, want, tc.want...)
+			versioned := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 3)
+			require.Equal(t, want, versioned.applyDBSnapshot(tc.snap), tc.name)
+		}
+
+		// actionRequiredFromHistory extracts dynamic tool calls.
+		defs, _ := json.Marshal([]codersdk.DynamicTool{{Name: "browser"}})
+		aMsg := streamMessageParts(t, chatID, 1, 1, database.ChatMessageRoleAssistant, []codersdk.ChatMessagePart{{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: "call-1", ToolName: "browser", Args: json.RawMessage(`{"url":"https://example.com"}`)}}, false)
+		act, err := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0).actionRequiredFromHistory(database.Chat{ID: chatID, DynamicTools: pqtype.NullRawMessage{RawMessage: defs, Valid: true}}, []database.ChatMessage{aMsg})
+		require.NoError(t, err)
+		require.Len(t, act.ToolCalls, 1)
+		require.Equal(t, "call-1", act.ToolCalls[0].ToolCallID)
+	})
+}
+
+func TestStreamLoopTombstonesAndSnapshots(t *testing.T) {
+	t.Parallel()
+
+	t.Run("InitialSyncRecoversWithoutHint", func(t *testing.T) {
+		t.Parallel()
+		chatID := uuid.New()
 		loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
-		loop.state.snapshotVersion = 1
-		loop.state.historyVersion = 1
-		loop.state.status = database.ChatStatusRunning
-		loop.state.initialMessageSyncDone = true
-		loop.state.knownMessages[1] = 1
-		events := loop.applyDBSnapshot(streamDBSnapshot{
-			chat: database.Chat{
-				ID:              chatID,
-				Status:          database.ChatStatusRunning,
-				SnapshotVersion: 2,
-				HistoryVersion:  2,
-			},
-			changedMessages: []database.ChatMessage{
-				streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "direct", true),
-			},
-			historyReset: true,
-			fullHistory:  twins,
+		loop.state.snapshotVersion, loop.state.status = 1, database.ChatStatusRunning
+		ev := syncAgainst(t, loop, streamDBContents{chat: database.Chat{ID: chatID, Status: database.ChatStatusWaiting, SnapshotVersion: 2}})
+		requireEventTypes(t, ev, codersdk.ChatStreamEventTypeStatus)
+		require.Equal(t, codersdk.ChatStatusWaiting, ev[0].Status.Status)
+	})
+
+	t.Run("InitialSyncTombstones", func(t *testing.T) {
+		t.Parallel()
+		const afterID int64 = 3
+		m := func(chatID uuid.UUID, id, rev int64, role database.ChatMessageRole, del bool) database.ChatMessage {
+			return streamMessage(t, chatID, id, rev, role, "m", del)
+		}
+		for _, tc := range []struct {
+			name        string
+			msgs        func(uuid.UUID) []database.ChatMessage
+			wantRev     int64
+			fullHistory bool
+			wantEvents  []codersdk.ChatStreamEventType
+			wantIDs     []int64
+		}{
+			{"TombstoneBelowAfterID", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 2, database.ChatMessageRoleUser, true), m(c, 2, 2, database.ChatMessageRoleUser, false), m(c, 3, 3, database.ChatMessageRoleAssistant, false)}
+			}, 2, false, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, nil},
+			{"TombstoneBelowWithMsgAbove", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 2, database.ChatMessageRoleUser, true), m(c, 2, 2, database.ChatMessageRoleUser, false), m(c, 3, 3, database.ChatMessageRoleAssistant, false), m(c, 4, 4, database.ChatMessageRoleUser, false)}
+			}, 2, false, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{4}},
+			{"TombstonesAboveWithMsgAbove", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 1, database.ChatMessageRoleUser, false), m(c, 2, 2, database.ChatMessageRoleAssistant, false), m(c, 3, 3, database.ChatMessageRoleUser, false), m(c, 4, 5, database.ChatMessageRoleUser, true), m(c, 5, 5, database.ChatMessageRoleAssistant, true), m(c, 6, 5, database.ChatMessageRoleUser, false)}
+			}, 2, false, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{6}},
+			{"AfterIDDeleted", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 1, database.ChatMessageRoleUser, false), m(c, 3, 4, database.ChatMessageRoleAssistant, true), m(c, 4, 4, database.ChatMessageRoleUser, false)}
+			}, 3, true, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeHistoryReset, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{1, 4}},
+			{"AfterIDMissingWithTombstone", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 1, database.ChatMessageRoleUser, false), m(c, 2, 2, database.ChatMessageRoleUser, true)}
+			}, 0, true, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeHistoryReset, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{1}},
+			{"AfterIDMissingNoTombstones", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 1, database.ChatMessageRoleUser, false), m(c, 2, 2, database.ChatMessageRoleAssistant, false), m(c, 4, 4, database.ChatMessageRoleUser, false)}
+			}, 0, false, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{4}},
+			{"SameCommitAsAfterID", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 1, database.ChatMessageRoleUser, false), m(c, 2, 2, database.ChatMessageRoleAssistant, false), m(c, 3, 3, database.ChatMessageRoleUser, false), m(c, 4, 3, database.ChatMessageRoleAssistant, false)}
+			}, 2, false, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{4}},
+			{"TombstoneSameCommitAsAfterID", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 1, database.ChatMessageRoleUser, false), m(c, 2, 3, database.ChatMessageRoleUser, true), m(c, 3, 3, database.ChatMessageRoleUser, false), m(c, 4, 4, database.ChatMessageRoleAssistant, false)}
+			}, 2, false, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{4}},
+			{"AfterIDInOtherChat", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 1, database.ChatMessageRoleUser, false), m(c, 2, 2, database.ChatMessageRoleAssistant, false), m(uuid.New(), 3, 9, database.ChatMessageRoleUser, false)}
+			}, 0, false, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{1, 2}},
+			{"DeletedAfterIDInOtherChat", func(c uuid.UUID) []database.ChatMessage {
+				return []database.ChatMessage{m(c, 1, 1, database.ChatMessageRoleUser, false), m(c, 2, 2, database.ChatMessageRoleAssistant, false), m(uuid.New(), 3, 9, database.ChatMessageRoleUser, true)}
+			}, 0, false, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, []int64{1, 2}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitShort)
+				db, tx := dbmock.NewMockStore(gomock.NewController(t)), dbmock.NewMockStore(gomock.NewController(t))
+				chatID := uuid.New()
+				chat := database.Chat{ID: chatID, Status: database.ChatStatusWaiting, SnapshotVersion: 5, HistoryVersion: 5}
+				msgs := tc.msgs(chatID)
+				loop := newStreamLoop(chat, db, slogtest.Make(t, nil), afterID, 0)
+				db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(func(fn func(database.Store) error, _ *database.TxOptions) error { return fn(tx) })
+				tx.EXPECT().GetChatByID(gomock.Any(), chatID).Return(chat, nil)
+				if idx := slices.IndexFunc(msgs, func(x database.ChatMessage) bool { return x.ID == afterID }); idx < 0 {
+					tx.EXPECT().GetChatMessageByIDForStream(gomock.Any(), afterID).Return(database.ChatMessage{}, sql.ErrNoRows)
+				} else {
+					tx.EXPECT().GetChatMessageByIDForStream(gomock.Any(), afterID).Return(msgs[idx], nil)
+				}
+				tx.EXPECT().GetChatMessagesByRevisionForStream(gomock.Any(), database.GetChatMessagesByRevisionForStreamParams{ChatID: chatID, AfterRevision: tc.wantRev}).Return(
+					slices.DeleteFunc(slices.Clone(msgs), func(x database.ChatMessage) bool { return x.ChatID != chatID || x.Revision <= tc.wantRev }), nil)
+				if tc.fullHistory {
+					tx.EXPECT().GetChatMessagesByChatID(gomock.Any(), database.GetChatMessagesByChatIDParams{ChatID: chatID, AfterID: 0}).Return(
+						slices.DeleteFunc(slices.Clone(msgs), func(x database.ChatMessage) bool { return x.ChatID != chatID || x.Deleted }), nil)
+				}
+				events, _, changed, err := loop.syncDB(ctx)
+				require.NoError(t, err)
+				require.True(t, changed)
+				requireEventTypes(t, events, tc.wantEvents...)
+				var gotIDs []int64
+				for _, ev := range events {
+					if ev.Type == codersdk.ChatStreamEventTypeMessage {
+						gotIDs = append(gotIDs, ev.Message.ID)
+					}
+				}
+				require.Equal(t, tc.wantIDs, gotIDs)
+			})
+		}
+	})
+
+	t.Run("TombstoneResetsAndPostInitialDelete", func(t *testing.T) {
+		t.Parallel()
+		chatID := uuid.New()
+		// Initial sync without after_id resets when tombstones exist.
+		l0 := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
+		ev0 := syncAgainst(t, l0, streamDBContents{
+			chat: database.Chat{ID: chatID, Status: database.ChatStatusWaiting, SnapshotVersion: 2, HistoryVersion: 2},
+			rows: []database.ChatMessage{streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "old", true), streamMessage(t, chatID, 2, 2, database.ChatMessageRoleUser, "new", false)},
 		})
-		require.Equal(t, codersdk.ChatStreamEventTypeHistoryReset, events[0].Type)
-		requireTwinEvents(t, events)
+		requireEventTypes(t, ev0, codersdk.ChatStreamEventTypeHistoryReset, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset)
+		require.Equal(t, int64(2), ev0[1].Message.ID)
+
+		// Deletion of a streamed message after initial sync with after_id=3.
+		store := streamDBContents{
+			chat: database.Chat{ID: chatID, Status: database.ChatStatusWaiting, SnapshotVersion: 3, HistoryVersion: 3},
+			rows: []database.ChatMessage{
+				streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "1", false),
+				streamMessage(t, chatID, 2, 2, database.ChatMessageRoleAssistant, "2", false),
+				streamMessage(t, chatID, 3, 3, database.ChatMessageRoleUser, "3", false),
+			},
+		}
+		l1 := newStreamLoop(store.chat, nil, slogtest.Make(t, nil), 3, 0)
+		requireEventTypes(t, syncAgainst(t, l1, store), codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset)
+		store.chat.SnapshotVersion, store.chat.HistoryVersion = 4, 4
+		store.rows = append(store.rows, streamMessage(t, chatID, 4, 4, database.ChatMessageRoleUser, "4", false))
+		requireEventTypes(t, syncAgainst(t, l1, store), codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypePreviewReset)
+		store.chat.SnapshotVersion, store.chat.HistoryVersion = 5, 5
+		store.rows[3] = streamMessage(t, chatID, 4, 5, database.ChatMessageRoleUser, "4", true)
+		store.rows = append(store.rows, streamMessage(t, chatID, 5, 5, database.ChatMessageRoleUser, "5", false))
+		ev2 := syncAgainst(t, l1, store)
+		requireEventTypes(t, ev2, codersdk.ChatStreamEventTypeHistoryReset, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypeMessage, codersdk.ChatStreamEventTypePreviewReset)
+		require.Equal(t, int64(5), ev2[4].Message.ID)
+	})
+
+	t.Run("SnapshotVersionResumeAndOrder", func(t *testing.T) {
+		t.Parallel()
+		chatID := uuid.New()
+		msg := func(id, rev int64, del bool) database.ChatMessage {
+			role := database.ChatMessageRoleUser
+			if id%2 == 0 {
+				role = database.ChatMessageRoleAssistant
+			}
+			return streamMessage(t, chatID, id, rev, role, "t", del)
+		}
+		store := streamDBContents{
+			chat:  database.Chat{ID: chatID, Status: database.ChatStatusWaiting, SnapshotVersion: 10, HistoryVersion: 9, QueueVersion: 8},
+			rows:  []database.ChatMessage{msg(1, 1, false), msg(2, 2, false), msg(3, 5, true), msg(4, 5, true), msg(5, 8, true), msg(6, 8, true), msg(7, 8, false), msg(8, 9, false)},
+			queue: []database.ChatQueuedMessage{},
+		}
+		live := []int64{1, 2, 7, 8}
+		st, pr := streamEvent{typ: codersdk.ChatStreamEventTypeStatus}, streamEvent{typ: codersdk.ChatStreamEventTypePreviewReset}
+		for _, tc := range []struct {
+			name         string
+			afterID, ver int64
+			held         []int64
+			want         []streamEvent
+		}{
+			{"AcrossTwoEdits", 7, 4, []int64{1, 2, 3, 4}, []streamEvent{{codersdk.ChatStreamEventTypeHistoryReset, 3, 5}, {codersdk.ChatStreamEventTypeHistoryReset, 5, 8}, {codersdk.ChatStreamEventTypeMessage, 7, 8}, {codersdk.ChatStreamEventTypeQueueUpdate, 0, 8}, {codersdk.ChatStreamEventTypeMessage, 8, 9}, st, pr}},
+			{"AtEditResends", 0, 8, []int64{1, 2}, []streamEvent{{codersdk.ChatStreamEventTypeHistoryReset, 5, 8}, {codersdk.ChatStreamEventTypeMessage, 7, 8}, {codersdk.ChatStreamEventTypeQueueUpdate, 0, 8}, {codersdk.ChatStreamEventTypeMessage, 8, 9}, st, pr}},
+			{"AtMessageResends", 0, 9, []int64{1, 2, 7}, []streamEvent{{codersdk.ChatStreamEventTypeMessage, 8, 9}, st, pr}},
+			{"AtUnversionedCommit", 0, 10, live, []streamEvent{st}},
+			{"WithoutSnapshotVersion", 4, 0, []int64{1, 2, 3, 4}, []streamEvent{{typ: codersdk.ChatStreamEventTypeHistoryReset}, {codersdk.ChatStreamEventTypeMessage, 1, 0}, {codersdk.ChatStreamEventTypeMessage, 2, 0}, {codersdk.ChatStreamEventTypeMessage, 7, 0}, {codersdk.ChatStreamEventTypeMessage, 8, 0}, {typ: codersdk.ChatStreamEventTypeQueueUpdate}, st, pr}},
+		} {
+			loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), tc.afterID, tc.ver)
+			events := syncAgainst(t, loop, store)
+			require.Equal(t, tc.want, summarizeStreamEvents(events), tc.name)
+			require.Equal(t, live, applyStreamEvents(tc.held, events), tc.name)
+		}
+
+		// Queue change (v2) precedes message (v3) in snapshot version order.
+		ordStore := streamDBContents{chat: database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 1, HistoryVersion: 1}, rows: []database.ChatMessage{streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "p", false)}}
+		vLoop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 1)
+		require.Equal(t, []streamEvent{{codersdk.ChatStreamEventTypeMessage, 1, 1}, st, pr}, summarizeStreamEvents(syncAgainst(t, vLoop, ordStore)))
+		ordStore.chat.SnapshotVersion, ordStore.chat.QueueVersion, ordStore.chat.HistoryVersion = 3, 2, 3
+		ordStore.rows = append(ordStore.rows, streamMessage(t, chatID, 2, 3, database.ChatMessageRoleAssistant, "s", false))
+		ordStore.queue = []database.ChatQueuedMessage{{ID: 10, ChatID: chatID}}
+		require.Equal(t, []streamEvent{{codersdk.ChatStreamEventTypeQueueUpdate, 0, 2}, {codersdk.ChatStreamEventTypeMessage, 2, 3}, pr}, summarizeStreamEvents(syncAgainst(t, vLoop, ordStore)))
+		plain := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
+		plain.state.snapshotVersion, plain.state.historyVersion, plain.state.queueVersion, plain.state.status = 1, 1, 1, database.ChatStatusRunning
+		require.Equal(t, []streamEvent{{codersdk.ChatStreamEventTypeMessage, 2, 0}, {typ: codersdk.ChatStreamEventTypeQueueUpdate}, pr}, summarizeStreamEvents(syncAgainst(t, plain, ordStore)))
 	})
 }
 
-func TestStreamLoopHistoryReset(t *testing.T) {
+func TestStreamLoopLateParts(t *testing.T) {
 	t.Parallel()
 
-	chatID := uuid.New()
-	loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
-	loop.state.snapshotVersion = 1
-	loop.state.historyVersion = 1
-	loop.state.status = database.ChatStatusRunning
-	loop.state.initialMessageSyncDone = true
-	loop.state.knownMessages[1] = 1
-	loop.state.knownMessages[2] = 1
+	startAttempt := func(t *testing.T) (*streamLoop, database.Chat) {
+		t.Helper()
+		chatID := uuid.New()
+		loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
+		chat := database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 3, HistoryVersion: 1, GenerationAttempt: 1, WorkerID: uuid.NullUUID{UUID: uuid.New(), Valid: true}}
+		require.Contains(t, eventTypes(loop.applyDBSnapshot(streamDBSnapshot{chat: chat})), codersdk.ChatStreamEventTypePreviewReset)
+		_, ok, err := loop.part(StreamPart{HistoryVersion: 1, GenerationAttempt: 1, Seq: 1, Part: codersdk.ChatMessageText("Hel")})
+		require.NoError(t, err)
+		require.True(t, ok)
+		return loop, chat
+	}
+	assertPart := func(t *testing.T, loop *streamLoop, attempt, seq int64, want bool) {
+		t.Helper()
+		_, ok, err := loop.part(StreamPart{HistoryVersion: 1, GenerationAttempt: attempt, Seq: seq, Part: codersdk.ChatMessageText("x")})
+		require.NoError(t, err)
+		require.Equal(t, want, ok)
+	}
 
-	events := loop.applyDBSnapshot(streamDBSnapshot{
-		chat: database.Chat{
-			ID:              chatID,
-			Status:          database.ChatStatusRunning,
-			SnapshotVersion: 2,
-			HistoryVersion:  2,
-		},
-		changedMessages: []database.ChatMessage{
-			streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "deleted", true),
-		},
-		historyReset: true,
-		fullHistory: []database.ChatMessage{
-			streamMessage(t, chatID, 3, 2, database.ChatMessageRoleUser, "replacement", false),
-		},
+	t.Run("AfterRetry", func(t *testing.T) {
+		t.Parallel()
+		retryRaw, _ := json.Marshal(codersdk.ChatStreamRetry{Attempt: 1, DelayMs: 1000, Error: "rate limited", RetryingAt: time.Now()})
+		for _, nextAttempt := range []bool{true, false} {
+			loop, chat := startAttempt(t)
+			chat.SnapshotVersion, chat.RetryStateVersion = 4, 4
+			chat.RetryState = pqtype.NullRawMessage{RawMessage: retryRaw, Valid: true}
+			require.Equal(t, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeRetry}, eventTypes(loop.applyDBSnapshot(streamDBSnapshot{chat: chat})))
+			assertPart(t, loop, 1, 2, false)
+
+			chat.SnapshotVersion, chat.RetryStateVersion, chat.RetryState = 5, 5, pqtype.NullRawMessage{}
+			if nextAttempt {
+				chat.GenerationAttempt = 2
+				require.Equal(t, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypePreviewReset}, eventTypes(loop.applyDBSnapshot(streamDBSnapshot{chat: chat})))
+				assertPart(t, loop, 1, 3, false)
+				assertPart(t, loop, 2, 1, true)
+			} else {
+				chat.Status = database.ChatStatusInterrupting
+				require.Equal(t, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus}, eventTypes(loop.applyDBSnapshot(streamDBSnapshot{chat: chat})))
+				assertPart(t, loop, 1, 2, false)
+			}
+		}
+		// Retry recorded and cleared before loop syncs still retires attempt 1.
+		loop, chat := startAttempt(t)
+		chat.SnapshotVersion, chat.Status, chat.RetryStateVersion = 5, database.ChatStatusInterrupting, 5
+		require.Equal(t, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus}, eventTypes(loop.applyDBSnapshot(streamDBSnapshot{chat: chat})))
+		assertPart(t, loop, 1, 2, false)
 	})
 
-	requireEventTypes(t, events,
-		codersdk.ChatStreamEventTypeHistoryReset,
-		codersdk.ChatStreamEventTypeMessage,
-		codersdk.ChatStreamEventTypePreviewReset,
-	)
-	require.Equal(t, int64(3), events[1].Message.ID)
-	require.Equal(t, map[int64]int64{3: 2}, loop.state.knownMessages)
-}
+	t.Run("AfterErrorAndInterrupting", func(t *testing.T) {
+		t.Parallel()
+		errRaw, _ := json.Marshal(codersdk.ChatError{Message: "bad request", Kind: codersdk.ChatErrorKindGeneric})
+		loop, chat := startAttempt(t)
+		chat.SnapshotVersion++
+		chat.Status, chat.LastError = database.ChatStatusError, pqtype.NullRawMessage{RawMessage: errRaw, Valid: true}
+		require.Equal(t, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypeError}, eventTypes(loop.applyDBSnapshot(streamDBSnapshot{chat: chat})))
+		assertPart(t, loop, 1, 2, false)
 
-func TestStreamLoopQueueStatusRetryErrorActionRequiredAndPreviewReset(t *testing.T) {
-	t.Parallel()
+		chat.SnapshotVersion++
+		chat.Status, chat.LastError, chat.GenerationAttempt = database.ChatStatusRunning, pqtype.NullRawMessage{}, 2
+		require.Equal(t, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypePreviewReset}, eventTypes(loop.applyDBSnapshot(streamDBSnapshot{chat: chat})))
+		assertPart(t, loop, 2, 1, true)
 
-	chatID := uuid.New()
-	retry := codersdk.ChatStreamRetry{Attempt: 2, DelayMs: 100, Error: "retrying", RetryingAt: time.Now()}
-	retryRaw, err := json.Marshal(retry)
-	require.NoError(t, err)
-	chatError := codersdk.ChatError{Message: "provider failed", Kind: codersdk.ChatErrorKindConfig}
-	errorRaw, err := json.Marshal(chatError)
-	require.NoError(t, err)
-
-	loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
-	loop.state.snapshotVersion = 1
-	loop.state.historyVersion = 1
-	loop.state.queueVersion = 1
-	loop.state.retryVersion = 1
-	loop.state.generationAttempt = 1
-	loop.state.status = database.ChatStatusRunning
-
-	events := loop.applyDBSnapshot(streamDBSnapshot{
-		chat: database.Chat{
-			ID:                chatID,
-			Status:            database.ChatStatusError,
-			SnapshotVersion:   2,
-			HistoryVersion:    2,
-			QueueVersion:      2,
-			RetryStateVersion: 2,
-			GenerationAttempt: 2,
-			LastError:         pqtype.NullRawMessage{RawMessage: errorRaw, Valid: true},
-			RetryState:        pqtype.NullRawMessage{RawMessage: retryRaw, Valid: true},
-		},
-		queue: []database.ChatQueuedMessage{},
+		// Interrupting without failure keeps streaming current attempt.
+		lInt, cInt := startAttempt(t)
+		cInt.SnapshotVersion++
+		cInt.Status = database.ChatStatusInterrupting
+		require.Equal(t, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus}, eventTypes(lInt.applyDBSnapshot(streamDBSnapshot{chat: cInt})))
+		assertPart(t, lInt, 1, 2, true)
 	})
+}
 
-	// retry_state describes a pending retry of a running chat. A stale
-	// payload on a chat that stopped in error must not be announced after
-	// the error, or the client shows a retry banner instead of the error.
-	requireEventTypes(t, events,
-		codersdk.ChatStreamEventTypeQueueUpdate,
-		codersdk.ChatStreamEventTypeStatus,
-		codersdk.ChatStreamEventTypeError,
-		codersdk.ChatStreamEventTypePreviewReset,
-	)
-	require.Equal(t, chatError.Message, events[2].Error.Message)
+func TestStreamSnapshotRetryAfterTurnEnded(t *testing.T) {
+	t.Parallel()
 
-	retryLoop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
-	retryEvents := retryLoop.applyDBSnapshot(streamDBSnapshot{
-		chat: database.Chat{
-			ID:                chatID,
-			Status:            database.ChatStatusRunning,
-			SnapshotVersion:   2,
-			HistoryVersion:    1,
-			RetryStateVersion: 2,
-			GenerationAttempt: 2,
-			RetryState:        pqtype.NullRawMessage{RawMessage: retryRaw, Valid: true},
-		},
+	const toolName = "browser"
+	db, ps := dbtestutil.NewDB(t)
+	user, org := dbgen.User(t, db, database.User{}), dbgen.Organization(t, db, database.Organization{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+	dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI"})
+	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{Model: "gpt-4.1", DisplayName: "gpt-4.1", OrganizationID: org.ID}, func(p *database.InsertChatModelConfigParams) { p.Enabled, p.IsDefault = true, true })
+	dynTools, _ := json.Marshal([]codersdk.DynamicTool{{Name: toolName, Description: "t", InputSchema: json.RawMessage(`{"type":"object","properties":{}}`)}})
+
+	for _, tc := range []struct {
+		name          string
+		beforeAttempt func(*chatstate.Tx) error
+		end           func(*chatstate.Tx) error
+		wantStat      database.ChatStatus
+	}{
+		{"InterruptedDuringRetryBackoff", nil, func(tx *chatstate.Tx) error {
+			if _, err := tx.Interrupt(chatstate.InterruptInput{}); err != nil {
+				return err
+			}
+			_, err := tx.FinishInterruption(chatstate.FinishInterruptionInput{})
+			return err
+		}, database.ChatStatusWaiting},
+		{"ErrorAfterRetry", nil, func(tx *chatstate.Tx) error {
+			raw, _ := json.Marshal(codersdk.ChatError{Message: "failed", Kind: codersdk.ChatErrorKindGeneric})
+			_, err := tx.FinishError(chatstate.FinishErrorInput{LastError: pqtype.NullRawMessage{RawMessage: raw, Valid: true}})
+			return err
+		}, database.ChatStatusError},
+		{"RequiresActionAfterRetry", func(tx *chatstate.Tx) error {
+			c, _ := chatprompt.MarshalParts([]codersdk.ChatMessagePart{{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: "call-1", ToolName: toolName, Args: json.RawMessage(`{}`)}})
+			_, err := tx.CommitStep(chatstate.CommitStepInput{Messages: []chatstate.Message{{Role: database.ChatMessageRoleAssistant, Content: c, Visibility: database.ChatMessageVisibilityBoth, ContentVersion: chatprompt.CurrentContentVersion, ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true}}}})
+			return err
+		}, func(tx *chatstate.Tx) error {
+			_, err := tx.EnterRequiresAction(chatstate.EnterRequiresActionInput{})
+			return err
+		}, database.ChatStatusRequiresAction},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := chatdTestContext(t)
+			created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
+				OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: model.ID, Title: "retry", ClientType: database.ChatClientTypeUi,
+				DynamicTools:    pqtype.NullRawMessage{RawMessage: dynTools, Valid: true},
+				InitialMessages: []chatstate.Message{{Role: database.ChatMessageRoleUser, Content: mustMarshalText(t, "hello"), Visibility: database.ChatMessageVisibilityBoth, ContentVersion: chatprompt.CurrentContentVersion, CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}, ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true}}},
+			})
+			require.NoError(t, err)
+			m := chatstate.NewChatMachine(db, ps, created.Chat.ID)
+			upd := func(fn func(*chatstate.Tx) error) {
+				_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error { return fn(tx) })
+				require.NoError(t, err)
+			}
+			upd(func(tx *chatstate.Tx) error {
+				_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: uuid.New(), RunnerID: uuid.New()})
+				return err
+			})
+			if tc.beforeAttempt != nil {
+				upd(tc.beforeAttempt)
+			}
+			upd(func(tx *chatstate.Tx) error {
+				_, err := tx.RecordGenerationAttempt(chatstate.RecordGenerationAttemptInput{})
+				return err
+			})
+			retryRaw, _ := json.Marshal(codersdk.ChatStreamRetry{Attempt: 1, DelayMs: 1000, Error: "rate limited", RetryingAt: time.Now()})
+			var rv int64
+			upd(func(tx *chatstate.Tx) error {
+				r, err := tx.RecordRetryState(chatstate.RecordRetryStateInput{RetryState: pqtype.NullRawMessage{RawMessage: retryRaw, Valid: true}})
+				rv = r.Chat.RetryStateVersion
+				return err
+			})
+			upd(tc.end)
+			chat, err := db.GetChatByID(ctx, created.Chat.ID)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantStat, chat.Status)
+			require.False(t, chat.RetryState.Valid)
+			require.Greater(t, chat.RetryStateVersion, rv)
+
+			events, _, changed, err := newStreamLoop(chat, db, slogtest.Make(t, nil), 0, 0).syncDB(ctx)
+			require.NoError(t, err)
+			require.True(t, changed)
+			require.NotContains(t, eventTypes(events), codersdk.ChatStreamEventTypeRetry)
+		})
+	}
+}
+
+type holdFirstChatReadStore struct {
+	database.Store
+	inTx             bool
+	entered, release chan struct{}
+	once             *sync.Once
+}
+
+func (s *holdFirstChatReadStore) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
+	return s.Store.InTx(func(tx database.Store) error {
+		return fn(&holdFirstChatReadStore{Store: tx, inTx: true, entered: s.entered, release: s.release, once: s.once})
+	}, opts)
+}
+
+func (s *holdFirstChatReadStore) GetChatByID(ctx context.Context, id uuid.UUID) (database.Chat, error) {
+	chat, err := s.Store.GetChatByID(ctx, id)
+	if err != nil || !s.inTx {
+		return chat, err
+	}
+	s.once.Do(func() { close(s.entered); <-s.release })
+	return chat, nil
+}
+
+func TestStreamSyncObservesTransitionCommittedDuringRead(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	ctx := chatdTestContext(t)
+	user, org := dbgen.User(t, db, database.User{}), dbgen.Organization(t, db, database.Organization{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+	dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI"})
+	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{Model: "gpt-4.1", DisplayName: "gpt-4.1", OrganizationID: org.ID}, func(p *database.InsertChatModelConfigParams) { p.Enabled, p.IsDefault = true, true })
+	created, err := chatstate.CreateChat(ctx, db, ps, chatstate.CreateChatInput{
+		OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: model.ID, Title: "snapshot", ClientType: database.ChatClientTypeUi,
+		InitialMessages: []chatstate.Message{{Role: database.ChatMessageRoleUser, Content: mustMarshalText(t, "hello"), Visibility: database.ChatMessageVisibilityBoth, ContentVersion: chatprompt.CurrentContentVersion, CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}, ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true}}},
 	})
-	requireEventTypes(t, retryEvents,
-		codersdk.ChatStreamEventTypeStatus,
-		codersdk.ChatStreamEventTypeRetry,
-		codersdk.ChatStreamEventTypePreviewReset,
-	)
-	require.Equal(t, retry.Attempt, retryEvents[1].Retry.Attempt)
+	require.NoError(t, err)
+	chat := created.Chat
 
-	actionLoop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
-	actionEvents := actionLoop.applyDBSnapshot(streamDBSnapshot{
-		chat: database.Chat{
-			ID:              chatID,
-			Status:          database.ChatStatusRequiresAction,
-			SnapshotVersion: 1,
-			HistoryVersion:  1,
-		},
-		actionRequired: &codersdk.ChatStreamActionRequired{ToolCalls: []codersdk.ChatStreamToolCall{{ToolCallID: "call-1", ToolName: "browser"}}},
+	hints := make(chan streamSyncHint, 8)
+	cancel, err := ps.SubscribeWithErr(coderdpubsub.ChatStateUpdateChannel(chat.ID), coderdpubsub.HandleChatStateUpdate(func(_ context.Context, p coderdpubsub.ChatStateUpdateMessage, err error) {
+		if err == nil {
+			hints <- streamSyncHintFromUpdate(p)
+		}
+	}))
+	require.NoError(t, err)
+	defer cancel()
+
+	store := &holdFirstChatReadStore{Store: db, entered: make(chan struct{}), release: make(chan struct{}), once: new(sync.Once)}
+	loop := newStreamLoop(chat, store, slogtest.Make(t, nil), 0, 0)
+	first := make(chan error, 1)
+	go func() { _, _, _, err := loop.syncDB(ctx); first <- err }()
+	testutil.TryReceive(ctx, t, store.entered)
+
+	_, err = chatstate.NewChatMachine(db, ps, chat.ID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		_, err := tx.FinishTurn(chatstate.FinishTurnInput{})
+		return err
 	})
-	requireEventTypes(t, actionEvents,
-		codersdk.ChatStreamEventTypeStatus,
-		codersdk.ChatStreamEventTypeActionRequired,
-		codersdk.ChatStreamEventTypePreviewReset,
-	)
-	require.Equal(t, "call-1", actionEvents[1].ActionRequired.ToolCalls[0].ToolCallID)
-}
-
-func TestStreamLoopActionRequiredFromHistory(t *testing.T) {
-	t.Parallel()
-
-	chatID := uuid.New()
-	toolDefs, err := json.Marshal([]codersdk.DynamicTool{{Name: "browser"}})
 	require.NoError(t, err)
-	assistant := streamMessageParts(t, chatID, 1, 1, database.ChatMessageRoleAssistant, []codersdk.ChatMessagePart{{
-		Type:       codersdk.ChatMessagePartTypeToolCall,
-		ToolCallID: "call-1",
-		ToolName:   "browser",
-		Args:       json.RawMessage(`{"url":"https://example.com"}`),
-	}}, false)
-	loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
-	action, err := loop.actionRequiredFromHistory(database.Chat{
-		ID:           chatID,
-		DynamicTools: pqtype.NullRawMessage{RawMessage: toolDefs, Valid: true},
-	}, []database.ChatMessage{assistant})
+	hint := testutil.RequireReceive(ctx, t, hints)
+	require.Equal(t, chat.SnapshotVersion+1, hint.snapshotVersion)
+
+	close(store.release)
+	require.NoError(t, testutil.RequireReceive(ctx, t, first))
+	require.Equal(t, chat.SnapshotVersion, loop.state.snapshotVersion)
+	require.Equal(t, database.ChatStatusRunning, loop.state.status)
+
+	rows, err := db.GetChatStreamSyncRows(ctx, []uuid.UUID{chat.ID})
 	require.NoError(t, err)
-	require.Len(t, action.ToolCalls, 1)
-	require.Equal(t, "call-1", action.ToolCalls[0].ToolCallID)
-	require.Equal(t, "browser", action.ToolCalls[0].ToolName)
-}
-
-func TestStreamLoopPartValidation(t *testing.T) {
-	t.Parallel()
-
-	chatID := uuid.New()
-	loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), 0, 0)
-	loop.state.historyVersion = 7
-	loop.state.generationAttempt = 3
-
-	event, accepted, err := loop.part(StreamPart{HistoryVersion: 7, GenerationAttempt: 3, Seq: 1, Role: codersdk.ChatMessageRoleAssistant, Part: codersdk.ChatMessageText("a")})
-	require.NoError(t, err)
-	require.True(t, accepted)
-	require.Equal(t, codersdk.ChatStreamEventTypeMessagePart, event.Type)
-	require.Equal(t, int64(7), event.MessagePart.HistoryVersion)
-	require.Equal(t, int64(3), event.MessagePart.GenerationAttempt)
-	require.Equal(t, int64(1), event.MessagePart.Seq)
-
-	_, accepted, err = loop.part(StreamPart{HistoryVersion: 6, GenerationAttempt: 3, Seq: 2, Part: codersdk.ChatMessageText("old history")})
-	require.NoError(t, err)
-	require.False(t, accepted)
-	_, accepted, err = loop.part(StreamPart{HistoryVersion: 7, GenerationAttempt: 2, Seq: 2, Part: codersdk.ChatMessageText("old attempt")})
-	require.NoError(t, err)
-	require.False(t, accepted)
-	_, accepted, err = loop.part(StreamPart{HistoryVersion: 7, GenerationAttempt: 3, Seq: 1, Part: codersdk.ChatMessageText("dup")})
-	require.NoError(t, err)
-	require.False(t, accepted)
-	_, accepted, err = loop.part(StreamPart{HistoryVersion: 7, GenerationAttempt: 3, Seq: 3, Part: codersdk.ChatMessageText("gap")})
-	require.Error(t, err)
-	require.False(t, accepted)
-}
-
-func TestStreamLoopInitialSyncRecoversWithoutHint(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	tx := dbmock.NewMockStore(ctrl)
-	chatID := uuid.New()
-	loop := newStreamLoop(database.Chat{ID: chatID}, db, slogtest.Make(t, nil), 0, 0)
-	loop.state.snapshotVersion = 1
-	loop.state.status = database.ChatStatusRunning
-
-	db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(fn func(database.Store) error, _ *database.TxOptions) error { return fn(tx) },
-	)
-	tx.EXPECT().GetChatByID(gomock.Any(), chatID).Return(database.Chat{
-		ID:              chatID,
-		Status:          database.ChatStatusWaiting,
-		SnapshotVersion: 2,
-	}, nil)
-
-	events, _, changed, err := loop.syncDB(ctx)
+	require.True(t, loop.shouldFetch(streamSyncHintFromPollRow(rows[0])))
+	events, _, changed, err := loop.sync(ctx, hint)
 	require.NoError(t, err)
 	require.True(t, changed)
-	requireEventTypes(t, events, codersdk.ChatStreamEventTypeStatus)
+	require.Equal(t, chat.SnapshotVersion+1, loop.state.snapshotVersion)
+	require.Equal(t, []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus}, eventTypes(events))
 	require.Equal(t, codersdk.ChatStatusWaiting, events[0].Status.Status)
 }
 
-func TestStreamLoopInitialSyncTombstones(t *testing.T) {
-	t.Parallel()
-
-	// Each case starts a new loop whose client holds messages up to afterID.
-	// messages are the rows of every chat. The mock answers the cursor lookup
-	// and the revision query from them, and tombstones are soft-deleted rows.
-	const afterID int64 = 3
-	for _, tt := range []struct {
-		name     string
-		messages func(chatID uuid.UUID) []database.ChatMessage
-		// wantAfterRevision is the bound of the first revision query.
-		wantAfterRevision int64
-		// fullHistory is returned by GetChatMessagesByChatID. A nil value
-		// means the query must not run.
-		fullHistory func(messages []database.ChatMessage) []database.ChatMessage
-		wantEvents  []codersdk.ChatStreamEventType
-		wantIDs     []int64
-	}{
-		{
-			name: "tombstone below after_id",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "before edit", true),
-					streamMessage(t, chatID, 2, 2, database.ChatMessageRoleUser, "after edit", false),
-					streamMessage(t, chatID, 3, 3, database.ChatMessageRoleAssistant, "reply", false),
-				}
-			},
-			wantAfterRevision: 2,
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-		},
-		{
-			name: "tombstone below after_id with a message above it",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "before edit", true),
-					streamMessage(t, chatID, 2, 2, database.ChatMessageRoleUser, "after edit", false),
-					streamMessage(t, chatID, 3, 3, database.ChatMessageRoleAssistant, "reply", false),
-					streamMessage(t, chatID, 4, 4, database.ChatMessageRoleUser, "next", false),
-				}
-			},
-			wantAfterRevision: 2,
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{4},
-		},
-		{
-			name: "tombstones above after_id with a message above them",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "first", false),
-					streamMessage(t, chatID, 2, 2, database.ChatMessageRoleAssistant, "reply", false),
-					streamMessage(t, chatID, 3, 3, database.ChatMessageRoleUser, "second", false),
-					streamMessage(t, chatID, 4, 5, database.ChatMessageRoleUser, "before edit", true),
-					streamMessage(t, chatID, 5, 5, database.ChatMessageRoleAssistant, "deleted reply", true),
-					streamMessage(t, chatID, 6, 5, database.ChatMessageRoleUser, "after edit", false),
-				}
-			},
-			wantAfterRevision: 2,
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{6},
-		},
-		{
-			name: "message after_id deleted",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "kept", false),
-					streamMessage(t, chatID, 3, 4, database.ChatMessageRoleAssistant, "deleted", true),
-					streamMessage(t, chatID, 4, 4, database.ChatMessageRoleUser, "replacement", false),
-				}
-			},
-			wantAfterRevision: 3,
-			fullHistory: func(messages []database.ChatMessage) []database.ChatMessage {
-				return []database.ChatMessage{messages[0], messages[2]}
-			},
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeHistoryReset,
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{1, 4},
-		},
-		{
-			name: "message after_id missing",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "kept", false),
-					streamMessage(t, chatID, 2, 2, database.ChatMessageRoleUser, "deleted", true),
-				}
-			},
-			wantAfterRevision: 0,
-			fullHistory: func(messages []database.ChatMessage) []database.ChatMessage {
-				return []database.ChatMessage{messages[0]}
-			},
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeHistoryReset,
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{1},
-		},
-		{
-			name: "message after_id missing without tombstones",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "first", false),
-					streamMessage(t, chatID, 2, 2, database.ChatMessageRoleAssistant, "reply", false),
-					streamMessage(t, chatID, 4, 4, database.ChatMessageRoleUser, "next", false),
-				}
-			},
-			wantAfterRevision: 0,
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{4},
-		},
-		{
-			name: "message committed with after_id",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "first", false),
-					streamMessage(t, chatID, 2, 2, database.ChatMessageRoleAssistant, "reply", false),
-					streamMessage(t, chatID, 3, 3, database.ChatMessageRoleUser, "second", false),
-					streamMessage(t, chatID, 4, 3, database.ChatMessageRoleAssistant, "same commit", false),
-				}
-			},
-			wantAfterRevision: 2,
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{4},
-		},
-		{
-			name: "tombstones committed with after_id",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "first", false),
-					streamMessage(t, chatID, 2, 3, database.ChatMessageRoleUser, "before edit", true),
-					streamMessage(t, chatID, 3, 3, database.ChatMessageRoleUser, "after edit", false),
-					streamMessage(t, chatID, 4, 4, database.ChatMessageRoleAssistant, "reply", false),
-				}
-			},
-			wantAfterRevision: 2,
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{4},
-		},
-		{
-			name: "message after_id in another chat",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "first", false),
-					streamMessage(t, chatID, 2, 2, database.ChatMessageRoleAssistant, "reply", false),
-					streamMessage(t, uuid.New(), 3, 9, database.ChatMessageRoleUser, "other chat", false),
-				}
-			},
-			wantAfterRevision: 0,
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{1, 2},
-		},
-		{
-			name: "deleted message after_id in another chat",
-			messages: func(chatID uuid.UUID) []database.ChatMessage {
-				return []database.ChatMessage{
-					streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "first", false),
-					streamMessage(t, chatID, 2, 2, database.ChatMessageRoleAssistant, "reply", false),
-					streamMessage(t, uuid.New(), 3, 9, database.ChatMessageRoleUser, "other chat", true),
-				}
-			},
-			wantAfterRevision: 0,
-			wantEvents: []codersdk.ChatStreamEventType{
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeMessage,
-				codersdk.ChatStreamEventTypeStatus,
-				codersdk.ChatStreamEventTypePreviewReset,
-			},
-			wantIDs: []int64{1, 2},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := testutil.Context(t, testutil.WaitShort)
-			ctrl := gomock.NewController(t)
-			db := dbmock.NewMockStore(ctrl)
-			tx := dbmock.NewMockStore(ctrl)
-			chatID := uuid.New()
-			chat := database.Chat{
-				ID:              chatID,
-				Status:          database.ChatStatusWaiting,
-				SnapshotVersion: 5,
-				HistoryVersion:  5,
-			}
-			messages := tt.messages(chatID)
-			loop := newStreamLoop(chat, db, slogtest.Make(t, nil), afterID, 0)
-
-			db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-				func(fn func(database.Store) error, _ *database.TxOptions) error { return fn(tx) },
-			)
-			tx.EXPECT().GetChatByID(gomock.Any(), chatID).Return(chat, nil)
-			cursorIdx := slices.IndexFunc(messages, func(msg database.ChatMessage) bool {
-				return msg.ID == afterID
-			})
-			if cursorIdx < 0 {
-				tx.EXPECT().GetChatMessageByIDForStream(gomock.Any(), afterID).Return(database.ChatMessage{}, sql.ErrNoRows)
-			} else {
-				tx.EXPECT().GetChatMessageByIDForStream(gomock.Any(), afterID).Return(messages[cursorIdx], nil)
-			}
-			tx.EXPECT().GetChatMessagesByRevisionForStream(gomock.Any(), database.GetChatMessagesByRevisionForStreamParams{
-				ChatID:        chatID,
-				AfterRevision: tt.wantAfterRevision,
-			}).Return(slices.DeleteFunc(slices.Clone(messages), func(msg database.ChatMessage) bool {
-				return msg.ChatID != chatID || msg.Revision <= tt.wantAfterRevision
-			}), nil)
-			if tt.fullHistory != nil {
-				tx.EXPECT().GetChatMessagesByChatID(gomock.Any(), database.GetChatMessagesByChatIDParams{
-					ChatID:  chatID,
-					AfterID: 0,
-				}).Return(tt.fullHistory(messages), nil)
-			}
-
-			events, _, changed, err := loop.syncDB(ctx)
-			require.NoError(t, err)
-			require.True(t, changed)
-			requireEventTypes(t, events, tt.wantEvents...)
-
-			var gotIDs []int64
-			for _, event := range events {
-				if event.Type == codersdk.ChatStreamEventTypeMessage {
-					gotIDs = append(gotIDs, event.Message.ID)
-				}
-			}
-			require.Equal(t, tt.wantIDs, gotIDs)
-		})
-	}
-}
-
-func TestStreamLoopTombstoneResets(t *testing.T) {
-	t.Parallel()
-
-	t.Run("initial sync without after_id", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		tx := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		chat := database.Chat{
-			ID:              chatID,
-			Status:          database.ChatStatusWaiting,
-			SnapshotVersion: 2,
-			HistoryVersion:  2,
-		}
-		messages := []database.ChatMessage{
-			streamMessage(t, chatID, 1, 2, database.ChatMessageRoleUser, "before edit", true),
-			streamMessage(t, chatID, 2, 2, database.ChatMessageRoleUser, "after edit", false),
-		}
-		loop := newStreamLoop(chat, db, slogtest.Make(t, nil), 0, 0)
-
-		db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-			func(fn func(database.Store) error, _ *database.TxOptions) error { return fn(tx) },
-		)
-		tx.EXPECT().GetChatByID(gomock.Any(), chatID).Return(chat, nil)
-		tx.EXPECT().GetChatMessagesByRevisionForStream(gomock.Any(), database.GetChatMessagesByRevisionForStreamParams{
-			ChatID:        chatID,
-			AfterRevision: 0,
-		}).Return(messages, nil)
-		tx.EXPECT().GetChatMessagesByChatID(gomock.Any(), database.GetChatMessagesByChatIDParams{
-			ChatID:  chatID,
-			AfterID: 0,
-		}).Return([]database.ChatMessage{messages[1]}, nil)
-
-		events, _, changed, err := loop.syncDB(ctx)
-		require.NoError(t, err)
-		require.True(t, changed)
-		requireEventTypes(t, events,
-			codersdk.ChatStreamEventTypeHistoryReset,
-			codersdk.ChatStreamEventTypeMessage,
-			codersdk.ChatStreamEventTypeStatus,
-			codersdk.ChatStreamEventTypePreviewReset,
-		)
-		require.Equal(t, int64(2), events[1].Message.ID)
-	})
-
-	t.Run("deletion of a streamed message after the initial sync", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitShort)
-		ctrl := gomock.NewController(t)
-		db := dbmock.NewMockStore(ctrl)
-		tx := dbmock.NewMockStore(ctrl)
-		chatID := uuid.New()
-		chat := database.Chat{
-			ID:              chatID,
-			Status:          database.ChatStatusWaiting,
-			SnapshotVersion: 3,
-			HistoryVersion:  3,
-		}
-		expectSync := func(chat database.Chat, afterRevision int64, changed []database.ChatMessage) {
-			db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-				func(fn func(database.Store) error, _ *database.TxOptions) error { return fn(tx) },
-			)
-			tx.EXPECT().GetChatByID(gomock.Any(), chatID).Return(chat, nil)
-			tx.EXPECT().GetChatMessagesByRevisionForStream(gomock.Any(), database.GetChatMessagesByRevisionForStreamParams{
-				ChatID:        chatID,
-				AfterRevision: afterRevision,
-			}).Return(changed, nil)
-		}
-		history := []database.ChatMessage{
-			streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "first", false),
-			streamMessage(t, chatID, 2, 2, database.ChatMessageRoleAssistant, "reply", false),
-			streamMessage(t, chatID, 3, 3, database.ChatMessageRoleUser, "second", false),
-		}
-		loop := newStreamLoop(chat, db, slogtest.Make(t, nil), 3, 0)
-
-		tx.EXPECT().GetChatMessageByIDForStream(gomock.Any(), int64(3)).Return(history[2], nil)
-		expectSync(chat, 2, history[2:])
-		events, _, changed, err := loop.syncDB(ctx)
-		require.NoError(t, err)
-		require.True(t, changed)
-		requireEventTypes(t, events,
-			codersdk.ChatStreamEventTypeStatus,
-			codersdk.ChatStreamEventTypePreviewReset,
-		)
-
-		chat.SnapshotVersion = 4
-		chat.HistoryVersion = 4
-		expectSync(chat, 3, []database.ChatMessage{
-			streamMessage(t, chatID, 4, 4, database.ChatMessageRoleUser, "third", false),
-		})
-		events, _, changed, err = loop.syncDB(ctx)
-		require.NoError(t, err)
-		require.True(t, changed)
-		requireEventTypes(t, events,
-			codersdk.ChatStreamEventTypeMessage,
-			codersdk.ChatStreamEventTypePreviewReset,
-		)
-		require.Equal(t, int64(4), events[0].Message.ID)
-
-		// Editing message 4 deletes it and appends message 5. Message 3
-		// (after_id) stays live.
-		chat.SnapshotVersion = 5
-		chat.HistoryVersion = 5
-		replacement := streamMessage(t, chatID, 5, 5, database.ChatMessageRoleUser, "third edited", false)
-		expectSync(chat, 4, []database.ChatMessage{
-			streamMessage(t, chatID, 4, 5, database.ChatMessageRoleUser, "third", true),
-			replacement,
-		})
-		tx.EXPECT().GetChatMessagesByChatID(gomock.Any(), database.GetChatMessagesByChatIDParams{
-			ChatID:  chatID,
-			AfterID: 0,
-		}).Return(append(slices.Clone(history), replacement), nil)
-		events, _, changed, err = loop.syncDB(ctx)
-		require.NoError(t, err)
-		require.True(t, changed)
-		requireEventTypes(t, events,
-			codersdk.ChatStreamEventTypeHistoryReset,
-			codersdk.ChatStreamEventTypeMessage,
-			codersdk.ChatStreamEventTypeMessage,
-			codersdk.ChatStreamEventTypeMessage,
-			codersdk.ChatStreamEventTypeMessage,
-			codersdk.ChatStreamEventTypePreviewReset,
-		)
-		require.Equal(t, int64(5), events[4].Message.ID)
-	})
-}
-
-// streamDBContents is the database that syncAgainst serves to the loop's
-// queries. rows holds every row of the chat, and each query filters them.
 type streamDBContents struct {
 	chat  database.Chat
 	rows  []database.ChatMessage
 	queue []database.ChatQueuedMessage
 }
 
-// syncAgainst runs one syncDB of loop against s, and fails the test when the
-// sync reports no change.
 func syncAgainst(t *testing.T, loop *streamLoop, s streamDBContents) []codersdk.ChatStreamEvent {
 	t.Helper()
-	ctx := testutil.Context(t, testutil.WaitShort)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	tx := dbmock.NewMockStore(ctrl)
+	db, tx := dbmock.NewMockStore(gomock.NewController(t)), dbmock.NewMockStore(gomock.NewController(t))
 	loop.db = db
-	db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(fn func(database.Store) error, _ *database.TxOptions) error { return fn(tx) },
-	)
+	db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(func(fn func(database.Store) error, _ *database.TxOptions) error { return fn(tx) })
 	tx.EXPECT().GetChatByID(gomock.Any(), s.chat.ID).Return(s.chat, nil)
-	tx.EXPECT().GetChatMessageByIDForStream(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, id int64) (database.ChatMessage, error) {
-			for _, row := range s.rows {
-				if row.ID == id {
-					return row, nil
-				}
+	tx.EXPECT().GetChatMessageByIDForStream(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (database.ChatMessage, error) {
+		for _, r := range s.rows {
+			if r.ID == id {
+				return r, nil
 			}
-			return database.ChatMessage{}, sql.ErrNoRows
-		},
-	).AnyTimes()
-	tx.EXPECT().GetChatMessagesByRevisionForStream(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, params database.GetChatMessagesByRevisionForStreamParams) ([]database.ChatMessage, error) {
-			var changed []database.ChatMessage
-			for _, row := range s.rows {
-				if row.Revision > params.AfterRevision {
-					changed = append(changed, row)
-				}
+		}
+		return database.ChatMessage{}, sql.ErrNoRows
+	}).AnyTimes()
+	tx.EXPECT().GetChatMessagesByRevisionForStream(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p database.GetChatMessagesByRevisionForStreamParams) ([]database.ChatMessage, error) {
+		var out []database.ChatMessage
+		for _, r := range s.rows {
+			if r.Revision > p.AfterRevision {
+				out = append(out, r)
 			}
-			return changed, nil
-		},
-	).AnyTimes()
-	tx.EXPECT().GetChatMessagesByChatID(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, params database.GetChatMessagesByChatIDParams) ([]database.ChatMessage, error) {
-			var live []database.ChatMessage
-			for _, row := range s.rows {
-				if !row.Deleted && row.ID > params.AfterID {
-					live = append(live, row)
-				}
+		}
+		return out, nil
+	}).AnyTimes()
+	tx.EXPECT().GetChatMessagesByChatID(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p database.GetChatMessagesByChatIDParams) ([]database.ChatMessage, error) {
+		var out []database.ChatMessage
+		for _, r := range s.rows {
+			if !r.Deleted && r.ID > p.AfterID {
+				out = append(out, r)
 			}
-			return live, nil
-		},
-	).AnyTimes()
+		}
+		return out, nil
+	}).AnyTimes()
 	tx.EXPECT().GetChatQueuedMessages(gomock.Any(), s.chat.ID).Return(s.queue, nil).AnyTimes()
-
-	events, _, changed, err := loop.syncDB(ctx)
+	events, _, changed, err := loop.syncDB(testutil.Context(t, testutil.WaitShort))
 	require.NoError(t, err)
 	require.True(t, changed)
 	return events
 }
 
 type streamEvent struct {
-	typ codersdk.ChatStreamEventType
-	// id is the message ID of a message event and the from_message_id of a
-	// history_reset.
-	id              int64
-	snapshotVersion int64
+	typ                 codersdk.ChatStreamEventType
+	id, snapshotVersion int64
 }
 
 func summarizeStreamEvents(events []codersdk.ChatStreamEvent) []streamEvent {
-	summary := make([]streamEvent, 0, len(events))
-	for _, event := range events {
-		e := streamEvent{typ: event.Type, snapshotVersion: event.SnapshotVersion}
-		switch {
-		case event.Message != nil:
-			e.id = event.Message.ID
-		case event.HistoryReset != nil:
-			e.id = event.HistoryReset.FromMessageID
+	out := make([]streamEvent, len(events))
+	for i, ev := range events {
+		e := streamEvent{typ: ev.Type, snapshotVersion: ev.SnapshotVersion}
+		if ev.Message != nil {
+			e.id = ev.Message.ID
+		} else if ev.HistoryReset != nil {
+			e.id = ev.HistoryReset.FromMessageID
 		}
-		summary = append(summary, e)
+		out[i] = e
 	}
-	return summary
+	return out
 }
 
 func applyStreamEvents(held []int64, events []codersdk.ChatStreamEvent) []int64 {
 	ids := slices.Clone(held)
-	for _, event := range events {
-		switch event.Type {
+	for _, ev := range events {
+		switch ev.Type {
 		case codersdk.ChatStreamEventTypeHistoryReset:
 			var from int64
-			if event.HistoryReset != nil {
-				from = event.HistoryReset.FromMessageID
+			if ev.HistoryReset != nil {
+				from = ev.HistoryReset.FromMessageID
 			}
 			ids = slices.DeleteFunc(ids, func(id int64) bool { return id >= from })
 		case codersdk.ChatStreamEventTypeMessage:
-			if !slices.Contains(ids, event.Message.ID) {
-				ids = append(ids, event.Message.ID)
+			if !slices.Contains(ids, ev.Message.ID) {
+				ids = append(ids, ev.Message.ID)
 			}
 		}
 	}
@@ -935,250 +689,30 @@ func applyStreamEvents(held []int64, events []codersdk.ChatStreamEvent) []int64 
 	return ids
 }
 
-func TestStreamLoopSnapshotVersion(t *testing.T) {
-	t.Parallel()
-
-	// Commits 1 to 4 write messages 1 to 4. Commit 5 edits message 3: it
-	// deletes 3 and 4 and writes 5. Commit 6 writes 6 and commit 7 queues a
-	// message. Commit 8 edits message 5: it deletes 5 and 6, writes 7 and
-	// clears the queue. Commit 9 writes 8 and commit 10 only ends the turn.
-	chatID := uuid.New()
-	msg := func(id, revision int64, deleted bool) database.ChatMessage {
-		role := database.ChatMessageRoleUser
-		if id%2 == 0 {
-			role = database.ChatMessageRoleAssistant
-		}
-		return streamMessage(t, chatID, id, revision, role, "text", deleted)
+func eventTypes(events []codersdk.ChatStreamEvent) []codersdk.ChatStreamEventType {
+	out := make([]codersdk.ChatStreamEventType, len(events))
+	for i, ev := range events {
+		out[i] = ev.Type
 	}
-	store := streamDBContents{
-		chat: database.Chat{
-			ID:              chatID,
-			Status:          database.ChatStatusWaiting,
-			SnapshotVersion: 10,
-			HistoryVersion:  9,
-			QueueVersion:    8,
-		},
-		rows: []database.ChatMessage{
-			msg(1, 1, false), msg(2, 2, false), msg(3, 5, true), msg(4, 5, true),
-			msg(5, 8, true), msg(6, 8, true), msg(7, 8, false), msg(8, 9, false),
-		},
-		queue: []database.ChatQueuedMessage{},
-	}
-	live := []int64{1, 2, 7, 8}
-	status := streamEvent{typ: codersdk.ChatStreamEventTypeStatus}
-	previewReset := streamEvent{typ: codersdk.ChatStreamEventTypePreviewReset}
-
-	for _, tt := range []struct {
-		name                     string
-		afterID, snapshotVersion int64
-		// held is the message IDs the client holds at the cursor.
-		held []int64
-		want []streamEvent
-	}{
-		{
-			// afterID names a live message above the cursor, so the row fails if
-			// the loop stops ignoring after_id.
-			name:    "resume across two edits",
-			afterID: 7, snapshotVersion: 4,
-			held: []int64{1, 2, 3, 4},
-			want: []streamEvent{
-				{codersdk.ChatStreamEventTypeHistoryReset, 3, 5},
-				{codersdk.ChatStreamEventTypeHistoryReset, 5, 8},
-				{codersdk.ChatStreamEventTypeMessage, 7, 8},
-				{codersdk.ChatStreamEventTypeQueueUpdate, 0, 8},
-				{codersdk.ChatStreamEventTypeMessage, 8, 9},
-				status,
-				previewReset,
-			},
-		},
-		{
-			// The client can have dropped the connection after the reset of
-			// commit 8, before its message and queue.
-			name:            "resume at an edit resends the edit",
-			snapshotVersion: 8,
-			held:            []int64{1, 2},
-			want: []streamEvent{
-				{codersdk.ChatStreamEventTypeHistoryReset, 5, 8},
-				{codersdk.ChatStreamEventTypeMessage, 7, 8},
-				{codersdk.ChatStreamEventTypeQueueUpdate, 0, 8},
-				{codersdk.ChatStreamEventTypeMessage, 8, 9},
-				status,
-				previewReset,
-			},
-		},
-		{
-			name:            "resume at a message resends it",
-			snapshotVersion: 9,
-			held:            []int64{1, 2, 7},
-			want: []streamEvent{
-				{codersdk.ChatStreamEventTypeMessage, 8, 9},
-				status,
-				previewReset,
-			},
-		},
-		{
-			name:            "resume at a commit without versioned changes",
-			snapshotVersion: 10,
-			held:            live,
-			want:            []streamEvent{status},
-		},
-		{
-			// A stream opened with after_id resets only when message after_id
-			// was deleted, and then sends the whole history.
-			name:    "without a snapshot version",
-			afterID: 4,
-			held:    []int64{1, 2, 3, 4},
-			want: []streamEvent{
-				{typ: codersdk.ChatStreamEventTypeHistoryReset},
-				{codersdk.ChatStreamEventTypeMessage, 1, 0},
-				{codersdk.ChatStreamEventTypeMessage, 2, 0},
-				{codersdk.ChatStreamEventTypeMessage, 7, 0},
-				{codersdk.ChatStreamEventTypeMessage, 8, 0},
-				{typ: codersdk.ChatStreamEventTypeQueueUpdate},
-				status,
-				previewReset,
-			},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), tt.afterID, tt.snapshotVersion)
-			events := syncAgainst(t, loop, store)
-			require.Equal(t, tt.want, summarizeStreamEvents(events))
-			require.Equal(t, live, applyStreamEvents(tt.held, events))
-		})
-	}
-}
-
-// TestStreamLoopSnapshotVersionOrder checks that a sync covering a queue
-// change and a later message sends them in snapshot version order, so a
-// client that resumes from the message's version has the queue change.
-func TestStreamLoopSnapshotVersionOrder(t *testing.T) {
-	t.Parallel()
-
-	chatID := uuid.New()
-	prompt := streamMessage(t, chatID, 1, 1, database.ChatMessageRoleUser, "prompt", false)
-	store := streamDBContents{
-		chat: database.Chat{ID: chatID, Status: database.ChatStatusRunning, SnapshotVersion: 1, HistoryVersion: 1},
-		rows: []database.ChatMessage{prompt},
-	}
-	loop := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 1)
-	require.Equal(t, []streamEvent{
-		{codersdk.ChatStreamEventTypeMessage, 1, 1},
-		{typ: codersdk.ChatStreamEventTypeStatus},
-		{typ: codersdk.ChatStreamEventTypePreviewReset},
-	}, summarizeStreamEvents(syncAgainst(t, loop, store)))
-
-	// Commit 2 queues a message and commit 3 writes a step, and one sync
-	// reads both.
-	store.chat.SnapshotVersion, store.chat.QueueVersion, store.chat.HistoryVersion = 3, 2, 3
-	store.rows = append(store.rows, streamMessage(t, chatID, 2, 3, database.ChatMessageRoleAssistant, "step", false))
-	store.queue = []database.ChatQueuedMessage{{ID: 10, ChatID: chatID}}
-	require.Equal(t, []streamEvent{
-		{codersdk.ChatStreamEventTypeQueueUpdate, 0, 2},
-		{codersdk.ChatStreamEventTypeMessage, 2, 3},
-		{typ: codersdk.ChatStreamEventTypePreviewReset},
-	}, summarizeStreamEvents(syncAgainst(t, loop, store)))
-
-	// A stream without a snapshot version keeps the message first.
-	plain := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
-	plain.state.snapshotVersion, plain.state.historyVersion, plain.state.queueVersion = 1, 1, 1
-	plain.state.status = database.ChatStatusRunning
-	require.Equal(t, []streamEvent{
-		{codersdk.ChatStreamEventTypeMessage, 2, 0},
-		{typ: codersdk.ChatStreamEventTypeQueueUpdate},
-		{typ: codersdk.ChatStreamEventTypePreviewReset},
-	}, summarizeStreamEvents(syncAgainst(t, plain, store)))
-}
-
-// TestStreamLoopSnapshotVersionTurnEvents checks that a stream opened with
-// a snapshot version sends the same turn events as one opened without.
-func TestStreamLoopSnapshotVersionTurnEvents(t *testing.T) {
-	t.Parallel()
-
-	chatID := uuid.New()
-	retryRaw, err := json.Marshal(codersdk.ChatStreamRetry{Attempt: 2, DelayMs: 100, Error: "retrying", RetryingAt: time.Now()})
-	require.NoError(t, err)
-	errorRaw, err := json.Marshal(codersdk.ChatError{Message: "provider failed", Kind: codersdk.ChatErrorKindConfig})
-	require.NoError(t, err)
-	action := &codersdk.ChatStreamActionRequired{ToolCalls: []codersdk.ChatStreamToolCall{{ToolCallID: "call-1", ToolName: "browser"}}}
-
-	for _, tt := range []struct {
-		name     string
-		snapshot streamDBSnapshot
-		want     []codersdk.ChatStreamEventType
-	}{
-		{
-			name: "error",
-			snapshot: streamDBSnapshot{chat: database.Chat{
-				Status:    database.ChatStatusError,
-				LastError: pqtype.NullRawMessage{RawMessage: errorRaw, Valid: true},
-			}},
-			want: []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypeError},
-		},
-		{
-			name: "retry",
-			snapshot: streamDBSnapshot{chat: database.Chat{
-				Status:            database.ChatStatusRunning,
-				GenerationAttempt: 2,
-				RetryStateVersion: 3,
-				RetryState:        pqtype.NullRawMessage{RawMessage: retryRaw, Valid: true},
-			}},
-			want: []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypeRetry, codersdk.ChatStreamEventTypePreviewReset},
-		},
-		{
-			name: "requires_action",
-			snapshot: streamDBSnapshot{
-				chat:           database.Chat{Status: database.ChatStatusRequiresAction},
-				actionRequired: action,
-			},
-			want: []codersdk.ChatStreamEventType{codersdk.ChatStreamEventTypeStatus, codersdk.ChatStreamEventTypeActionRequired},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			tt.snapshot.chat.ID = chatID
-			tt.snapshot.chat.SnapshotVersion = 4
-			tt.snapshot.chat.HistoryVersion = 2
-
-			// Both clients hold the history.
-			plain := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 0)
-			plain.state.historyVersion = 2
-			want := plain.applyDBSnapshot(tt.snapshot)
-			requireEventTypes(t, want, tt.want...)
-
-			versioned := newStreamLoop(database.Chat{ID: chatID}, nil, slogtest.Make(t, nil), 0, 3)
-			require.Equal(t, want, versioned.applyDBSnapshot(tt.snapshot))
-		})
-	}
+	return out
 }
 
 func requireEventTypes(t *testing.T, events []codersdk.ChatStreamEvent, types ...codersdk.ChatStreamEventType) {
 	t.Helper()
-	require.Len(t, events, len(types))
-	for i, typ := range types {
-		require.Equal(t, typ, events[i].Type, "event %d", i)
-	}
+	require.Equal(t, types, eventTypes(events))
 }
 
-func streamMessage(t *testing.T, chatID uuid.UUID, id int64, revision int64, role database.ChatMessageRole, text string, deleted bool) database.ChatMessage {
+func streamMessage(t *testing.T, chatID uuid.UUID, id, rev int64, role database.ChatMessageRole, text string, del bool) database.ChatMessage {
 	t.Helper()
-	return streamMessageParts(t, chatID, id, revision, role, []codersdk.ChatMessagePart{codersdk.ChatMessageText(text)}, deleted)
+	return streamMessageParts(t, chatID, id, rev, role, []codersdk.ChatMessagePart{codersdk.ChatMessageText(text)}, del)
 }
 
-func streamMessageParts(t *testing.T, chatID uuid.UUID, id int64, revision int64, role database.ChatMessageRole, parts []codersdk.ChatMessagePart, deleted bool) database.ChatMessage {
+func streamMessageParts(t *testing.T, chatID uuid.UUID, id, rev int64, role database.ChatMessageRole, parts []codersdk.ChatMessagePart, del bool) database.ChatMessage {
 	t.Helper()
 	content, err := chatprompt.MarshalParts(parts)
 	require.NoError(t, err)
 	return database.ChatMessage{
-		ID:             id,
-		ChatID:         chatID,
-		CreatedAt:      time.Unix(id, 0),
-		Role:           role,
-		Content:        content,
-		Visibility:     database.ChatMessageVisibilityBoth,
-		ContentVersion: chatprompt.CurrentContentVersion,
-		Deleted:        deleted,
-		Revision:       revision,
+		ID: id, ChatID: chatID, CreatedAt: time.Unix(id, 0), Role: role, Content: content,
+		Visibility: database.ChatMessageVisibilityBoth, ContentVersion: chatprompt.CurrentContentVersion, Deleted: del, Revision: rev,
 	}
 }

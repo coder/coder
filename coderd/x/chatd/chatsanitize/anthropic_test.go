@@ -9,1633 +9,405 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatsanitize"
+	"github.com/coder/coder/v2/testutil"
 )
 
-type testSourceMessagePart struct {
-	id string
-}
+type testSourcePart struct{ id string }
 
-func (testSourceMessagePart) GetType() fantasy.ContentType {
-	return fantasy.ContentTypeSource
-}
+func (testSourcePart) GetType() fantasy.ContentType     { return fantasy.ContentTypeSource }
+func (testSourcePart) Options() fantasy.ProviderOptions { return nil }
 
-func (testSourceMessagePart) Options() fantasy.ProviderOptions {
-	return nil
-}
-
-type testToolResultOutput struct {
+type testToolOutput struct {
 	Value string `json:"value"`
 }
 
-func (testToolResultOutput) GetType() fantasy.ToolResultContentType {
-	return "test"
-}
+func (testToolOutput) GetType() fantasy.ToolResultContentType { return "test" }
 
-func validWebSearchProviderOptionsForTest() fantasy.ProviderOptions {
+func wsMetaOpts() fantasy.ProviderOptions {
 	return fantasy.ProviderOptions{
 		fantasyanthropic.Name: &fantasyanthropic.WebSearchResultMetadata{
-			Results: []fantasyanthropic.WebSearchResultItem{
-				{
-					URL:              "https://example.com",
-					Title:            "Example",
-					EncryptedContent: "encrypted",
-				},
-			},
+			Results: []fantasyanthropic.WebSearchResultItem{{URL: "https://example.com", Title: "Example", EncryptedContent: "encrypted"}},
 		},
 	}
 }
 
-func providerToolCallPartForSignedReasoningTest(id string) fantasy.ToolCallPart {
-	return fantasy.ToolCallPart{
-		ToolCallID:       id,
-		ToolName:         "web_search",
-		Input:            `{"query":"coder"}`,
-		ProviderExecuted: true,
-	}
+func pCall(id string) fantasy.ToolCallPart {
+	return fantasy.ToolCallPart{ToolCallID: id, ToolName: "web_search", Input: `{"query":"coder"}`, ProviderExecuted: true}
 }
 
-func signedReasoningPartForTest(signature string) fantasy.ReasoningPart {
-	return fantasy.ReasoningPart{
-		Text: "signed thinking",
-		ProviderOptions: fantasy.ProviderOptions{
-			fantasyanthropic.Name: &fantasyanthropic.ReasoningOptionMetadata{
-				Signature: signature,
-			},
-		},
-	}
+func pRes(id string) fantasy.ToolResultPart {
+	return fantasy.ToolResultPart{ToolCallID: id, Output: fantasy.ToolResultOutputContentText{Text: `{"ok":true}`}, ProviderExecuted: true, ProviderOptions: wsMetaOpts()}
 }
 
-func redactedReasoningPartForTest(redactedData string) fantasy.ReasoningPart {
-	return fantasy.ReasoningPart{
-		Text: "redacted thinking",
-		ProviderOptions: fantasy.ProviderOptions{
-			fantasyanthropic.Name: &fantasyanthropic.ReasoningOptionMetadata{
-				RedactedData: redactedData,
-			},
-		},
-	}
+func txt(s string) fantasy.TextPart { return fantasy.TextPart{Text: s} }
+
+func msg(role fantasy.MessageRole, parts ...fantasy.MessagePart) fantasy.Message {
+	return fantasy.Message{Role: role, Content: parts}
 }
 
-func latestReasoningAssistantForTest(reasoning fantasy.ReasoningPart) fantasy.Message {
-	return fantasy.Message{
-		Role: fantasy.MessageRoleAssistant,
-		Content: []fantasy.MessagePart{
-			reasoning,
-			providerToolCallPartForSignedReasoningTest("srvtoolu_latest_orphan"),
-			fantasy.TextPart{Text: "answer"},
-		},
-	}
+func signedReasoning(sig string) fantasy.ReasoningPart {
+	return fantasy.ReasoningPart{Text: "signed thinking", ProviderOptions: fantasy.ProviderOptions{fantasyanthropic.Name: &fantasyanthropic.ReasoningOptionMetadata{Signature: sig}}}
 }
 
-func priorAssistantWithOrphanForTest() fantasy.Message {
-	return fantasy.Message{
-		Role: fantasy.MessageRoleAssistant,
-		Content: []fantasy.MessagePart{
-			providerToolCallPartForSignedReasoningTest("srvtoolu_prior_orphan"),
-			fantasy.TextPart{Text: "prior"},
-		},
-	}
+func redactedReasoning(data string) fantasy.ReasoningPart {
+	return fantasy.ReasoningPart{Text: "redacted thinking", ProviderOptions: fantasy.ProviderOptions{fantasyanthropic.Name: &fantasyanthropic.ReasoningOptionMetadata{RedactedData: data}}}
 }
 
-func sanitizedPriorAssistantForTest() fantasy.Message {
-	return fantasy.Message{
-		Role: fantasy.MessageRoleAssistant,
-		Content: []fantasy.MessagePart{
-			fantasy.TextPart{Text: "prior"},
-		},
-	}
-}
-
-func TestSanitizeAnthropicProviderToolHistoryDoesNotMergeAcrossLatestReasoningAssistant(t *testing.T) {
+func TestSignedReasoningProtection(t *testing.T) {
 	t.Parallel()
 
-	reasoningVariants := []struct {
+	for _, variant := range []struct {
 		name string
 		part fantasy.ReasoningPart
 	}{
-		{name: "signed", part: signedReasoningPartForTest("sig-latest")},
-		{name: "redacted", part: redactedReasoningPartForTest("redacted-latest")},
-	}
-
-	for _, reasoningVariant := range reasoningVariants {
-		t.Run(reasoningVariant.name, func(t *testing.T) {
+		{"signed", signedReasoning("sig")},
+		{"redacted", redactedReasoning("redacted")},
+	} {
+		t.Run("SanitizePreservesLatestReasoningAssistant/"+variant.name, func(t *testing.T) {
 			t.Parallel()
-
-			sanitized, stats := chatsanitize.SanitizeAnthropicProviderToolHistory(
-				fantasyanthropic.Name,
-				[]fantasy.Message{
-					priorAssistantWithOrphanForTest(),
-					latestReasoningAssistantForTest(reasoningVariant.part),
-				},
-			)
-
+			prior := msg(fantasy.MessageRoleAssistant, pCall("srvtoolu_prior_orphan"), txt("prior"))
+			latest := msg(fantasy.MessageRoleAssistant, variant.part, pCall("srvtoolu_latest_orphan"), txt("answer"))
+			got, stats := chatsanitize.SanitizeAnthropicProviderToolHistory(fantasyanthropic.Name, []fantasy.Message{prior, latest})
 			require.Equal(t, chatsanitize.AnthropicProviderToolSanitizationStats{RemovedToolCalls: 1}, stats)
-			require.Equal(t, []fantasy.Message{
-				sanitizedPriorAssistantForTest(),
-				latestReasoningAssistantForTest(reasoningVariant.part),
-			}, sanitized)
+			require.Equal(t, []fantasy.Message{msg(fantasy.MessageRoleAssistant, txt("prior")), latest}, got)
 		})
-	}
-}
 
-func TestApplyAnthropicProviderToolGuardRepairsOlderSignedAssistantWhenLatestAssistantIsUnsigned(t *testing.T) {
-	t.Parallel()
-
-	reasoningVariants := []struct {
-		name string
-		part fantasy.ReasoningPart
-	}{
-		{name: "signed", part: signedReasoningPartForTest("sig-older")},
-		{name: "redacted", part: redactedReasoningPartForTest("redacted-older")},
-	}
-
-	for _, reasoningVariant := range reasoningVariants {
-		t.Run(reasoningVariant.name, func(t *testing.T) {
+		t.Run("GuardRepairsOlderSignedWhenLatestUnsigned/"+variant.name, func(t *testing.T) {
 			t.Parallel()
-			guarded, err := chatsanitize.ApplyAnthropicProviderToolGuard(
-				context.Background(),
-				slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-				fantasyanthropic.Name,
-				"claude-test",
-				[]fantasy.Message{
-					{
-						Role: fantasy.MessageRoleAssistant,
-						Content: []fantasy.MessagePart{
-							reasoningVariant.part,
-							providerToolCallPartForSignedReasoningTest("srvtoolu_older_orphan"),
-							fantasy.TextPart{Text: "older"},
-						},
-					},
-					{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "continue"}}},
-					{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "latest unsigned"}}},
-					{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "next"}}},
-				},
-			)
+			in := []fantasy.Message{
+				msg(fantasy.MessageRoleAssistant, variant.part, pCall("srvtoolu_older_orphan"), txt("older")),
+				msg(fantasy.MessageRoleUser, txt("continue")),
+				msg(fantasy.MessageRoleAssistant, txt("latest unsigned")),
+				msg(fantasy.MessageRoleUser, txt("next")),
+			}
+			got, err := chatsanitize.ApplyAnthropicProviderToolGuard(context.Background(), slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), fantasyanthropic.Name, "claude-test", in)
 			require.NoError(t, err)
 			require.Equal(t, []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{
-						reasoningVariant.part,
-						fantasy.TextPart{Text: "older"},
-					},
-				},
-				{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "continue"}}},
-				{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "latest unsigned"}}},
-				{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "next"}}},
-			}, guarded)
+				msg(fantasy.MessageRoleAssistant, variant.part, txt("older")),
+				in[1], in[2], in[3],
+			}, got)
 		})
-	}
-}
 
-func TestApplyAnthropicProviderToolGuardDropsOrphanProviderCallsAcrossLatestReasoningAssistant(t *testing.T) {
-	t.Parallel()
-
-	reasoningVariants := []struct {
-		name string
-		part fantasy.ReasoningPart
-	}{
-		{name: "signed", part: signedReasoningPartForTest("sig-latest")},
-		{name: "redacted", part: redactedReasoningPartForTest("redacted-latest")},
-	}
-
-	for _, reasoningVariant := range reasoningVariants {
-		t.Run(reasoningVariant.name, func(t *testing.T) {
+		t.Run("GuardDropsOrphanCallsInLatestReasoningAssistant/"+variant.name, func(t *testing.T) {
 			t.Parallel()
-
-			guarded, err := chatsanitize.ApplyAnthropicProviderToolGuard(
-				context.Background(),
-				slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-				fantasyanthropic.Name,
-				"claude-test",
-				[]fantasy.Message{
-					priorAssistantWithOrphanForTest(),
-					latestReasoningAssistantForTest(reasoningVariant.part),
-				},
-			)
-
+			in := []fantasy.Message{
+				msg(fantasy.MessageRoleAssistant, pCall("srvtoolu_prior_orphan"), txt("prior")),
+				msg(fantasy.MessageRoleAssistant, variant.part, pCall("srvtoolu_latest_orphan"), txt("answer")),
+			}
+			got, err := chatsanitize.ApplyAnthropicProviderToolGuard(context.Background(), slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), fantasyanthropic.Name, "claude-test", in)
 			require.NoError(t, err)
 			require.Equal(t, []fantasy.Message{
-				sanitizedPriorAssistantForTest(),
-				{
-					Role: fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{
-						reasoningVariant.part,
-						fantasy.TextPart{Text: "answer"},
-					},
-				},
-			}, guarded)
-			require.Empty(t, chatsanitize.ValidateAnthropicProviderToolHistory(guarded))
+				msg(fantasy.MessageRoleAssistant, txt("prior")),
+				msg(fantasy.MessageRoleAssistant, variant.part, txt("answer")),
+			}, got)
+			require.Empty(t, chatsanitize.ValidateAnthropicProviderToolHistory(got))
 		})
 	}
+
+	t.Run("SanitizeContentPreservesSignedStep", func(t *testing.T) {
+		t.Parallel()
+		content := []fantasy.Content{
+			fantasy.ReasoningContent{Text: "signed thinking", ProviderMetadata: fantasy.ProviderMetadata{fantasyanthropic.Name: &fantasyanthropic.ReasoningOptionMetadata{Signature: "sig-step"}}},
+			fantasy.ToolCallContent{ToolCallID: "srvtoolu_orphan", ToolName: "web_search", Input: `{"query":"coder"}`, ProviderExecuted: true},
+		}
+		got, stats := chatsanitize.SanitizeAnthropicProviderToolContent(fantasyanthropic.Name, content)
+		require.Equal(t, chatsanitize.AnthropicProviderToolSanitizationStats{}, stats)
+		require.Equal(t, content, got)
+	})
 }
 
-func TestSanitizeAnthropicProviderToolContentPreservesSignedReasoningStep(t *testing.T) {
+func TestAnthropicProviderToolPreRequestGuard(t *testing.T) {
 	t.Parallel()
 
-	content := []fantasy.Content{
-		fantasy.ReasoningContent{
-			Text: "signed thinking",
-			ProviderMetadata: fantasy.ProviderMetadata{
-				fantasyanthropic.Name: &fantasyanthropic.ReasoningOptionMetadata{
-					Signature: "sig-step",
-				},
-			},
-		},
-		fantasy.ToolCallContent{
-			ToolCallID:       "srvtoolu_orphan",
-			ToolName:         "web_search",
-			Input:            `{"query":"coder"}`,
-			ProviderExecuted: true,
-		},
+	logField := func(t *testing.T, e slog.SinkEntry, name string) any {
+		t.Helper()
+		for _, f := range e.Fields {
+			if f.Name == name {
+				return f.Value
+			}
+		}
+		t.Fatalf("missing log field %q", name)
+		return nil
 	}
 
-	sanitized, stats := chatsanitize.SanitizeAnthropicProviderToolContent(fantasyanthropic.Name, content)
+	t.Run("OrphanResultTextified", func(t *testing.T) {
+		t.Parallel()
+		got, err := chatsanitize.ApplyAnthropicProviderToolGuard(context.Background(), slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), fantasyanthropic.Name, "claude-test", []fantasy.Message{
+			msg(fantasy.MessageRoleAssistant, txt("keep"), fantasy.ToolResultPart{ToolCallID: "ws-orphan", Output: fantasy.ToolResultOutputContentText{Text: "search result"}, ProviderExecuted: true}),
+		})
+		require.NoError(t, err)
+		require.Empty(t, chatsanitize.ValidateAnthropicProviderToolHistory(got))
+		require.Equal(t, []fantasy.Message{msg(fantasy.MessageRoleAssistant, txt("keep"), txt("search result"))}, got)
+	})
 
-	require.Equal(t, chatsanitize.AnthropicProviderToolSanitizationStats{}, stats)
-	require.Equal(t, content, sanitized)
+	t.Run("ValidHistoryUnchanged", func(t *testing.T) {
+		t.Parallel()
+		in := []fantasy.Message{msg(fantasy.MessageRoleAssistant, txt("keep"), pCall("ws-1"), pRes("ws-1"), pCall("ws-2"), pRes("ws-2"))}
+		got, err := chatsanitize.ApplyAnthropicProviderToolGuard(context.Background(), slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), fantasyanthropic.Name, "claude-test", in)
+		require.NoError(t, err)
+		require.Equal(t, in, got)
+	})
+
+	t.Run("NonAnthropicUnchanged", func(t *testing.T) {
+		t.Parallel()
+		in := []fantasy.Message{msg(fantasy.MessageRoleAssistant, pCall("ws-other"), pRes("ws-other"))}
+		got, err := chatsanitize.ApplyAnthropicProviderToolGuard(context.Background(), slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), "fake", "fake-model", in)
+		require.NoError(t, err)
+		require.Equal(t, in, got)
+	})
+
+	t.Run("LogsRemovals", func(t *testing.T) {
+		t.Parallel()
+		sink := testutil.NewFakeSink(t)
+		got, err := chatsanitize.ApplyAnthropicProviderToolGuard(context.Background(), sink.Logger(), fantasyanthropic.Name, "claude-test", []fantasy.Message{
+			msg(fantasy.MessageRoleAssistant, pRes("ws-log"), pCall("ws-log")),
+		})
+		require.NoError(t, err)
+		require.Equal(t, []fantasy.Message{msg(fantasy.MessageRoleAssistant, txt(`{"ok":true}`))}, got)
+		entries := sink.Entries(func(e slog.SinkEntry) bool {
+			return e.Level == slog.LevelWarn && e.Message == "removed provider-executed tool history"
+		})
+		require.Len(t, entries, 1)
+		require.Equal(t, "pre_request_guard", logField(t, entries[0], "phase"))
+		require.Equal(t, 1, logField(t, entries[0], "removed_tool_calls"))
+		require.Equal(t, 1, logField(t, entries[0], "removed_tool_results"))
+	})
+
+	t.Run("InvalidPairInLatestSignedFailsClosed", func(t *testing.T) {
+		t.Parallel()
+		sink := testutil.NewFakeSink(t)
+		got, err := chatsanitize.ApplyAnthropicProviderToolGuard(context.Background(), sink.Logger(), fantasyanthropic.Name, "claude-test", []fantasy.Message{
+			msg(fantasy.MessageRoleAssistant, signedReasoning("sig-latest"), pCall("ws-signed"), fantasy.ToolResultPart{ToolCallID: "ws-signed", Output: fantasy.ToolResultOutputContentText{Text: "ok"}, ProviderExecuted: true}),
+		})
+		require.ErrorIs(t, err, chatsanitize.ErrAnthropicProviderToolPromptUnsafe)
+		require.Nil(t, got)
+		entries := sink.Entries()
+		require.Len(t, entries, 1)
+		require.Equal(t, slog.LevelError, entries[0].Level)
+		require.Equal(t, "pre_request_guard_postcondition_failed", logField(t, entries[0], "phase"))
+		require.Equal(t, 2, logField(t, entries[0], "validation_violations"))
+		require.Equal(t, false, logField(t, entries[0], "truncated_violations"))
+		require.Equal(t, []map[string]any{
+			{"message_index": 0, "part_index": 1, "id": "ws-signed", "reason": "invalid_provider_executed_tool_result"},
+			{"message_index": 0, "part_index": 2, "id": "ws-signed", "reason": "invalid_provider_executed_tool_result"},
+		}, logField(t, entries[0], "validation_violation_details"))
+	})
 }
 
 func TestSanitizeAnthropicProviderToolHistory(t *testing.T) {
 	t.Parallel()
 
-	textPart := fantasy.TextPart{Text: "Here is a summary."}
-	sourcePart := testSourceMessagePart{id: "source-1"}
-	reasoningPart := fantasy.ReasoningPart{Text: "Need to search first."}
-	filePart := fantasy.FilePart{Data: []byte("notes"), MediaType: "text/plain"}
-	providerCall := func(id string) fantasy.ToolCallPart {
-		return fantasy.ToolCallPart{
-			ToolCallID:       id,
-			ToolName:         "web_search",
-			Input:            `{"query":"coder"}`,
-			ProviderExecuted: true,
-		}
-	}
-	providerResult := func(id string) fantasy.ToolResultPart {
-		return fantasy.ToolResultPart{
-			ToolCallID:       id,
-			Output:           fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-			ProviderExecuted: true,
-			ProviderOptions:  validWebSearchProviderOptionsForTest(),
-		}
-	}
-	resultText := fantasy.TextPart{Text: `{"ok":true}`}
-	localCall := fantasy.ToolCallPart{
-		ToolCallID: "srvtoolu_local",
-		ToolName:   "read_file",
-		Input:      `{"path":"main.go"}`,
-	}
-	localResult := fantasy.ToolResultPart{
-		ToolCallID: "srvtoolu_local",
-		Output:     fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-	}
-	disableParallelToolUse := true
-	providerOptions := fantasy.ProviderOptions{
-		fantasyanthropic.Name: &fantasyanthropic.ProviderOptions{
-			DisableParallelToolUse: &disableParallelToolUse,
-		},
-	}
-	enableParallelToolUse := false
-	providerOptionsAllowParallel := fantasy.ProviderOptions{
-		fantasyanthropic.Name: &fantasyanthropic.ProviderOptions{
-			DisableParallelToolUse: &enableParallelToolUse,
-		},
-	}
-	pointerCall := providerCall("srvtoolu_pointer")
-	pointerResult := providerResult("srvtoolu_pointer")
+	textP := txt("Here is a summary.")
+	resTxt := txt(`{"ok":true}`)
+	srcP := testSourcePart{id: "source-1"}
+	reasP := fantasy.ReasoningPart{Text: "Need to search first."}
+	fileP := fantasy.FilePart{Data: []byte("notes"), MediaType: "text/plain"}
+	localCall := fantasy.ToolCallPart{ToolCallID: "srvtoolu_local", ToolName: "read_file", Input: `{"path":"main.go"}`}
+	localRes := fantasy.ToolResultPart{ToolCallID: "srvtoolu_local", Output: fantasy.ToolResultOutputContentText{Text: `{"ok":true}`}}
+	disablePar, enablePar := true, false
+	optsDisable := fantasy.ProviderOptions{fantasyanthropic.Name: &fantasyanthropic.ProviderOptions{DisableParallelToolUse: &disablePar}}
+	optsEnable := fantasy.ProviderOptions{fantasyanthropic.Name: &fantasyanthropic.ProviderOptions{DisableParallelToolUse: &enablePar}}
+	ptrCall, ptrRes := pCall("srvtoolu_ptr"), pRes("srvtoolu_ptr")
+	asst := func(parts ...fantasy.MessagePart) fantasy.Message { return msg(fantasy.MessageRoleAssistant, parts...) }
+	user := func(parts ...fantasy.MessagePart) fantasy.Message { return msg(fantasy.MessageRoleUser, parts...) }
+	tool := func(parts ...fantasy.MessagePart) fantasy.Message { return msg(fantasy.MessageRoleTool, parts...) }
 
-	testCases := []struct {
-		name               string
-		provider           string
-		messages           []fantasy.Message
-		want               []fantasy.Message
-		wantRemovedCalls   int
-		wantRemovedResults int
-		wantDropped        int
+	tests := []struct {
+		name                             string
+		provider                         string
+		in, want                         []fantasy.Message
+		remCalls, remResults, droppedMsg int
 	}{
-		{
-			name:     "removes unpaired call and keeps text",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					providerCall("srvtoolu_orphan_call"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role:    fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{textPart},
-			}},
-			wantRemovedCalls: 1,
-		},
-		{
-			name:     "textifies result-only assistant message",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role:    fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{providerResult("srvtoolu_orphan_result")},
-			}},
-			want: []fantasy.Message{{
-				Role:    fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{resultText},
-			}},
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "textifies orphan result and keeps text",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					providerResult("srvtoolu_orphan_result"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-				},
-			}},
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "textifies result before matching call",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					providerResult("srvtoolu_search"),
-					providerCall("srvtoolu_search"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   1,
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "keeps valid web search call and result",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					providerCall("srvtoolu_search"),
-					providerResult("srvtoolu_search"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					providerCall("srvtoolu_search"),
-					providerResult("srvtoolu_search"),
-				},
-			}},
-		},
-		{
-			name:     "keeps valid pair and textifies orphan result",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					providerCall("srvtoolu_search"),
-					providerResult("srvtoolu_search"),
-					providerResult("srvtoolu_orphan_result"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					providerCall("srvtoolu_search"),
-					providerResult("srvtoolu_search"),
-					resultText,
-				},
-			}},
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "removes invalid json call and dependent result",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					fantasy.ToolCallPart{
-						ToolCallID:       "srvtoolu_bad_json",
-						ToolName:         "web_search",
-						Input:            `{"query":`,
-						ProviderExecuted: true,
-					},
-					providerResult("srvtoolu_bad_json"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   1,
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "textifies result with missing provider metadata",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					providerCall("srvtoolu_missing_meta"),
-					fantasy.ToolResultPart{
-						ToolCallID:       "srvtoolu_missing_meta",
-						Output:           fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-						ProviderExecuted: true,
-					},
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   1,
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "removes empty call ID and dependent result",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					providerCall(""),
-					providerResult(""),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   1,
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "removes empty tool name and dependent result",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					fantasy.ToolCallPart{
-						ToolCallID:       "srvtoolu_empty_name",
-						Input:            `{"query":"coder"}`,
-						ProviderExecuted: true,
-					},
-					providerResult("srvtoolu_empty_name"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   1,
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "removes unsupported provider tool and result",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					fantasy.ToolCallPart{
-						ToolCallID:       "srvtoolu_code",
-						ToolName:         "code_execution",
-						Input:            `{"code":"print(1)"}`,
-						ProviderExecuted: true,
-					},
-					providerResult("srvtoolu_code"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   1,
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "removes duplicate ID with two calls and one result",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					providerCall("srvtoolu_duplicate"),
-					providerCall("srvtoolu_duplicate"),
-					providerResult("srvtoolu_duplicate"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   2,
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "removes duplicate ID with one call and two results",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					providerCall("srvtoolu_duplicate"),
-					providerResult("srvtoolu_duplicate"),
-					providerResult("srvtoolu_duplicate"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					resultText,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   1,
-			wantRemovedResults: 2,
-		},
-		{
-			name:     "textifies repeated valid-looking pairs",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					providerCall("srvtoolu_duplicate"),
-					providerResult("srvtoolu_duplicate"),
-					providerCall("srvtoolu_duplicate"),
-					providerResult("srvtoolu_duplicate"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					resultText,
-					resultText,
-				},
-			}},
-			wantRemovedCalls:   2,
-			wantRemovedResults: 2,
-		},
-		{
-			name:     "provider call plus local result removes provider call only",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					providerCall("srvtoolu_mismatch"),
-					fantasy.ToolResultPart{
-						ToolCallID: "srvtoolu_mismatch",
-						Output:     fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-					},
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					fantasy.ToolResultPart{
-						ToolCallID: "srvtoolu_mismatch",
-						Output:     fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-					},
-				},
-			}},
-			wantRemovedCalls: 1,
-		},
-		{
-			name:     "local call plus provider result textifies provider result",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					fantasy.ToolCallPart{
-						ToolCallID: "srvtoolu_mismatch",
-						ToolName:   "read_file",
-						Input:      `{"path":"main.go"}`,
-					},
-					providerResult("srvtoolu_mismatch"),
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					fantasy.ToolCallPart{
-						ToolCallID: "srvtoolu_mismatch",
-						ToolName:   "read_file",
-						Input:      `{"path":"main.go"}`,
-					},
-					resultText,
-				},
-			}},
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "textifies provider results outside assistant",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{
-						fantasy.TextPart{Text: "Please summarize."},
-						providerCall("srvtoolu_user_call"),
-						providerResult("srvtoolu_user_result"),
-						localResult,
-					},
-				},
-				{
-					Role: fantasy.MessageRoleTool,
-					Content: []fantasy.MessagePart{
-						providerResult("srvtoolu_tool"),
-						fantasy.TextPart{Text: "local text"},
-					},
-				},
-			},
-			want: []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{
-						fantasy.TextPart{Text: "Please summarize."},
-						resultText,
-						localResult,
-					},
-				},
-				{
-					Role: fantasy.MessageRoleTool,
-					Content: []fantasy.MessagePart{
-						resultText,
-						fantasy.TextPart{Text: "local text"},
-					},
-				},
-			},
-			wantRemovedCalls:   1,
-			wantRemovedResults: 2,
-		},
-		{
-			name:     "textifies non-assistant provider result message",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role:    fantasy.MessageRoleTool,
-				Content: []fantasy.MessagePart{providerResult("srvtoolu_tool")},
-			}},
-			want: []fantasy.Message{{
-				Role:    fantasy.MessageRoleTool,
-				Content: []fantasy.MessagePart{resultText},
-			}},
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "drops provider result without output text",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleUser,
-				Content: []fantasy.MessagePart{
-					textPart,
-					fantasy.ToolResultPart{ToolCallID: "srvtoolu_empty", ProviderExecuted: true},
-				},
-			}},
-			want: []fantasy.Message{{
-				Role:    fantasy.MessageRoleUser,
-				Content: []fantasy.MessagePart{textPart},
-			}},
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "handles pointer tool parts",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					&pointerCall,
-					&pointerResult,
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					&pointerCall,
-					&pointerResult,
-				},
-			}},
-		},
-		{
-			name:     "preserves surrounding source text reasoning and file parts",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					sourcePart,
-					reasoningPart,
-					providerCall("srvtoolu_search"),
-					providerResult("srvtoolu_search"),
-					filePart,
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					textPart,
-					sourcePart,
-					reasoningPart,
-					providerCall("srvtoolu_search"),
-					providerResult("srvtoolu_search"),
-					filePart,
-				},
-			}},
-		},
-		{
-			name:     "textified orphan prevents duplicate coalescing",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{
-						providerCall("srvtoolu_search"),
-						providerResult("srvtoolu_search"),
-					},
-				},
-				{
-					Role:    fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{providerResult("srvtoolu_orphan")},
-				},
-				{
-					Role: fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{
-						providerCall("srvtoolu_search"),
-						providerResult("srvtoolu_search"),
-					},
-				},
-			},
-			want: []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{
-						providerCall("srvtoolu_search"),
-						providerResult("srvtoolu_search"),
-					},
-				},
-				{
-					Role:    fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{resultText},
-				},
-				{
-					Role: fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{
-						providerCall("srvtoolu_search"),
-						providerResult("srvtoolu_search"),
-					},
-				},
-			},
-			wantRemovedResults: 1,
-		},
-		{
-			name:     "keeps local srvtoolu-like IDs untouched",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					localCall,
-					localResult,
-				},
-			}},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					localCall,
-					localResult,
-				},
-			}},
-		},
-		{
-			name:     "coalesces adjacent roles after dropping empty message",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{
-						fantasy.TextPart{Text: "search for coder"},
-					},
-				},
-				{
-					Role:    fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{providerCall("srvtoolu_orphan_call")},
-				},
-				{
-					Role: fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{
-						fantasy.TextPart{Text: "now summarize"},
-					},
-					ProviderOptions: providerOptions,
-				},
-			},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleUser,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{Text: "search for coder"},
-					fantasy.TextPart{
-						Text:            "now summarize",
-						ProviderOptions: providerOptions,
-					},
-				},
-			}},
-			wantRemovedCalls: 1,
-			wantDropped:      1,
-		},
-		{
-			name:     "coalesces adjacent provider options without flattening boundaries",
-			provider: fantasyanthropic.Name,
-			messages: []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{
-						fantasy.TextPart{Text: "search for coder"},
-					},
-					ProviderOptions: providerOptionsAllowParallel,
-				},
-				{
-					Role:    fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{providerCall("srvtoolu_orphan_call")},
-				},
-				{
-					Role: fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{
-						fantasy.TextPart{Text: "now summarize"},
-					},
-					ProviderOptions: providerOptions,
-				},
-			},
-			want: []fantasy.Message{{
-				Role: fantasy.MessageRoleUser,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{
-						Text:            "search for coder",
-						ProviderOptions: providerOptionsAllowParallel,
-					},
-					fantasy.TextPart{
-						Text:            "now summarize",
-						ProviderOptions: providerOptions,
-					},
-				},
-			}},
-			wantRemovedCalls: 1,
-			wantDropped:      1,
-		},
-		{
-			name:     "leaves other providers unchanged",
-			provider: "fake",
-			messages: []fantasy.Message{{
-				Role:    fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{providerResult("srvtoolu_orphan_result")},
-			}},
-			want: []fantasy.Message{{
-				Role:    fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{providerResult("srvtoolu_orphan_result")},
-			}},
-		},
+		{"removes unpaired call", fantasyanthropic.Name, []fantasy.Message{asst(textP, pCall("a"))}, []fantasy.Message{asst(textP)}, 1, 0, 0},
+		{"textifies result-only assistant", fantasyanthropic.Name, []fantasy.Message{asst(pRes("a"))}, []fantasy.Message{asst(resTxt)}, 0, 1, 0},
+		{"textifies orphan result keeps text", fantasyanthropic.Name, []fantasy.Message{asst(textP, pRes("a"))}, []fantasy.Message{asst(textP, resTxt)}, 0, 1, 0},
+		{"textifies result before call", fantasyanthropic.Name, []fantasy.Message{asst(textP, pRes("s"), pCall("s"))}, []fantasy.Message{asst(textP, resTxt)}, 1, 1, 0},
+		{"keeps valid pair", fantasyanthropic.Name, []fantasy.Message{asst(pCall("s"), pRes("s"))}, []fantasy.Message{asst(pCall("s"), pRes("s"))}, 0, 0, 0},
+		{"keeps valid pair textifies orphan", fantasyanthropic.Name, []fantasy.Message{asst(pCall("s"), pRes("s"), pRes("o"))}, []fantasy.Message{asst(pCall("s"), pRes("s"), resTxt)}, 0, 1, 0},
+		{"removes bad json call and result", fantasyanthropic.Name, []fantasy.Message{asst(textP, fantasy.ToolCallPart{ToolCallID: "b", ToolName: "web_search", Input: `{"query":`, ProviderExecuted: true}, pRes("b"))}, []fantasy.Message{asst(textP, resTxt)}, 1, 1, 0},
+		{"textifies missing metadata result", fantasyanthropic.Name, []fantasy.Message{asst(textP, pCall("m"), fantasy.ToolResultPart{ToolCallID: "m", Output: fantasy.ToolResultOutputContentText{Text: `{"ok":true}`}, ProviderExecuted: true})}, []fantasy.Message{asst(textP, resTxt)}, 1, 1, 0},
+		{"removes empty call ID", fantasyanthropic.Name, []fantasy.Message{asst(textP, pCall(""), pRes(""))}, []fantasy.Message{asst(textP, resTxt)}, 1, 1, 0},
+		{"removes empty tool name", fantasyanthropic.Name, []fantasy.Message{asst(textP, fantasy.ToolCallPart{ToolCallID: "e", Input: `{"query":"coder"}`, ProviderExecuted: true}, pRes("e"))}, []fantasy.Message{asst(textP, resTxt)}, 1, 1, 0},
+		{"removes unsupported provider tool", fantasyanthropic.Name, []fantasy.Message{asst(textP, fantasy.ToolCallPart{ToolCallID: "c", ToolName: "code_execution", Input: `{"code":"1"}`, ProviderExecuted: true}, pRes("c"))}, []fantasy.Message{asst(textP, resTxt)}, 1, 1, 0},
+		{"removes dup ID two calls one result", fantasyanthropic.Name, []fantasy.Message{asst(textP, pCall("d"), pCall("d"), pRes("d"))}, []fantasy.Message{asst(textP, resTxt)}, 2, 1, 0},
+		{"removes dup ID one call two results", fantasyanthropic.Name, []fantasy.Message{asst(textP, pCall("d"), pRes("d"), pRes("d"))}, []fantasy.Message{asst(textP, resTxt, resTxt)}, 1, 2, 0},
+		{"textifies repeated valid pairs", fantasyanthropic.Name, []fantasy.Message{asst(pCall("d"), pRes("d"), pCall("d"), pRes("d"))}, []fantasy.Message{asst(resTxt, resTxt)}, 2, 2, 0},
+		{"provider call plus local result", fantasyanthropic.Name, []fantasy.Message{asst(pCall("x"), fantasy.ToolResultPart{ToolCallID: "x", Output: fantasy.ToolResultOutputContentText{Text: `{"ok":true}`}})}, []fantasy.Message{asst(fantasy.ToolResultPart{ToolCallID: "x", Output: fantasy.ToolResultOutputContentText{Text: `{"ok":true}`}})}, 1, 0, 0},
+		{"local call plus provider result", fantasyanthropic.Name, []fantasy.Message{asst(fantasy.ToolCallPart{ToolCallID: "x", ToolName: "read_file", Input: `{"path":"main.go"}`}, pRes("x"))}, []fantasy.Message{asst(fantasy.ToolCallPart{ToolCallID: "x", ToolName: "read_file", Input: `{"path":"main.go"}`}, resTxt)}, 0, 1, 0},
+		{"textifies provider blocks outside assistant", fantasyanthropic.Name, []fantasy.Message{user(txt("Please"), pCall("u1"), pRes("u2"), localRes), tool(pRes("t1"), txt("local"))}, []fantasy.Message{user(txt("Please"), resTxt, localRes), tool(resTxt, txt("local"))}, 1, 2, 0},
+		{"textifies tool-only provider result msg", fantasyanthropic.Name, []fantasy.Message{tool(pRes("t1"))}, []fantasy.Message{tool(resTxt)}, 0, 1, 0},
+		{"drops provider result without text", fantasyanthropic.Name, []fantasy.Message{user(textP, fantasy.ToolResultPart{ToolCallID: "e", ProviderExecuted: true})}, []fantasy.Message{user(textP)}, 0, 1, 0},
+		{"handles pointer tool parts", fantasyanthropic.Name, []fantasy.Message{asst(&ptrCall, &ptrRes)}, []fantasy.Message{asst(&ptrCall, &ptrRes)}, 0, 0, 0},
+		{"preserves surrounding parts", fantasyanthropic.Name, []fantasy.Message{asst(textP, srcP, reasP, pCall("s"), pRes("s"), fileP)}, []fantasy.Message{asst(textP, srcP, reasP, pCall("s"), pRes("s"), fileP)}, 0, 0, 0},
+		{"textified orphan prevents coalescing", fantasyanthropic.Name, []fantasy.Message{asst(pCall("s"), pRes("s")), user(pRes("o")), asst(pCall("s"), pRes("s"))}, []fantasy.Message{asst(pCall("s"), pRes("s")), user(resTxt), asst(pCall("s"), pRes("s"))}, 0, 1, 0},
+		{"keeps local srvtoolu IDs", fantasyanthropic.Name, []fantasy.Message{asst(localCall, localRes)}, []fantasy.Message{asst(localCall, localRes)}, 0, 0, 0},
+		{"coalesces adjacent roles after drop", fantasyanthropic.Name, []fantasy.Message{user(txt("search")), asst(pCall("o")), {Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{txt("sum")}, ProviderOptions: optsDisable}}, []fantasy.Message{user(txt("search"), fantasy.TextPart{Text: "sum", ProviderOptions: optsDisable})}, 1, 0, 1},
+		{"coalesces preserving both provider options", fantasyanthropic.Name, []fantasy.Message{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{txt("search")}, ProviderOptions: optsEnable}, asst(pCall("o")), {Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{txt("sum")}, ProviderOptions: optsDisable}}, []fantasy.Message{user(fantasy.TextPart{Text: "search", ProviderOptions: optsEnable}, fantasy.TextPart{Text: "sum", ProviderOptions: optsDisable})}, 1, 0, 1},
+		{"leaves other providers unchanged", "fake", []fantasy.Message{asst(pRes("o"))}, []fantasy.Message{asst(pRes("o"))}, 0, 0, 0},
 	}
 
-	for _, tc := range testCases {
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-
-			sanitized, stats := chatsanitize.SanitizeAnthropicProviderToolHistory(
-				tc.provider,
-				tc.messages,
-			)
-			require.Equal(t, tc.wantRemovedCalls, stats.RemovedToolCalls)
-			require.Equal(t, tc.wantRemovedResults, stats.RemovedToolResults)
-			require.Equal(t, tc.wantDropped, stats.DroppedMessages)
-			require.Equal(t, tc.want, sanitized)
+			got, stats := chatsanitize.SanitizeAnthropicProviderToolHistory(tc.provider, tc.in)
+			require.Equal(t, chatsanitize.AnthropicProviderToolSanitizationStats{
+				RemovedToolCalls: tc.remCalls, RemovedToolResults: tc.remResults, DroppedMessages: tc.droppedMsg,
+			}, stats)
+			require.Equal(t, tc.want, got)
 			if tc.provider == fantasyanthropic.Name {
-				require.Empty(t, chatsanitize.ValidateAnthropicProviderToolHistory(sanitized))
+				require.Empty(t, chatsanitize.ValidateAnthropicProviderToolHistory(got))
 			}
 		})
 	}
 }
 
-func TestAnthropicProviderToolPartsToRemove(t *testing.T) {
+func TestPartsToRemoveAndValidate(t *testing.T) {
 	t.Parallel()
 
-	providerCall := func(id string) fantasy.ToolCallPart {
-		return fantasy.ToolCallPart{
-			ToolCallID:       id,
-			ToolName:         "web_search",
-			Input:            `{"query":"coder"}`,
-			ProviderExecuted: true,
-		}
-	}
-	providerResult := func(id string) fantasy.ToolResultPart {
-		return fantasy.ToolResultPart{
-			ToolCallID:       id,
-			Output:           fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-			ProviderExecuted: true,
-			ProviderOptions:  validWebSearchProviderOptionsForTest(),
-		}
+	v := func(mi, pi int, id, reason string) chatsanitize.AnthropicProviderToolHistoryViolation {
+		return chatsanitize.AnthropicProviderToolHistoryViolation{MessageIndex: mi, PartIndex: pi, ID: id, Reason: reason}
 	}
 
-	testCases := []struct {
-		name           string
-		provider       string
-		parts          []fantasy.MessagePart
-		wantRemove     []int
-		wantViolations []chatsanitize.AnthropicProviderToolHistoryViolation
-	}{
-		{
-			name:           "empty input",
-			provider:       fantasyanthropic.Name,
-			wantRemove:     []int{},
-			wantViolations: []chatsanitize.AnthropicProviderToolHistoryViolation{},
-		},
-		{
-			name:     "valid provider call and result",
-			provider: fantasyanthropic.Name,
-			parts: []fantasy.MessagePart{
-				providerCall("srvtoolu_search"),
-				providerResult("srvtoolu_search"),
-			},
-			wantRemove:     []int{},
-			wantViolations: []chatsanitize.AnthropicProviderToolHistoryViolation{},
-		},
-		{
-			name:     "orphan provider call",
-			provider: fantasyanthropic.Name,
-			parts: []fantasy.MessagePart{
-				fantasy.TextPart{Text: "keep"},
-				providerCall("srvtoolu_orphan_call"),
-			},
-			wantRemove: []int{1},
-			wantViolations: []chatsanitize.AnthropicProviderToolHistoryViolation{{
-				MessageIndex: 0,
-				PartIndex:    1,
-				ID:           "srvtoolu_orphan_call",
-				Reason:       "provider_executed_call_without_result",
-			}},
-		},
-		{
-			name:     "orphan provider result",
-			provider: fantasyanthropic.Name,
-			parts: []fantasy.MessagePart{
-				fantasy.TextPart{Text: "keep"},
-				providerResult("srvtoolu_orphan_result"),
-			},
-			wantRemove: []int{1},
-			wantViolations: []chatsanitize.AnthropicProviderToolHistoryViolation{{
-				MessageIndex: 0,
-				PartIndex:    1,
-				ID:           "srvtoolu_orphan_result",
-				Reason:       "provider_executed_result_without_call",
-			}},
-		},
-		{
-			name:     "provider result before call",
-			provider: fantasyanthropic.Name,
-			parts: []fantasy.MessagePart{
-				providerResult("srvtoolu_search"),
-				providerCall("srvtoolu_search"),
-			},
-			wantRemove: []int{0, 1},
-			wantViolations: []chatsanitize.AnthropicProviderToolHistoryViolation{
-				{
-					MessageIndex: 0,
-					PartIndex:    0,
-					ID:           "srvtoolu_search",
-					Reason:       "provider_executed_result_before_call",
-				},
-				{
-					MessageIndex: 0,
-					PartIndex:    1,
-					ID:           "srvtoolu_search",
-					Reason:       "provider_executed_result_before_call",
-				},
-			},
-		},
-		{
-			name:     "duplicate provider IDs",
-			provider: fantasyanthropic.Name,
-			parts: []fantasy.MessagePart{
-				providerCall("srvtoolu_duplicate"),
-				providerResult("srvtoolu_duplicate"),
-				providerResult("srvtoolu_duplicate"),
-			},
-			wantRemove: []int{0, 1, 2},
-			wantViolations: []chatsanitize.AnthropicProviderToolHistoryViolation{
-				{
-					MessageIndex: 0,
-					PartIndex:    0,
-					ID:           "srvtoolu_duplicate",
-					Reason:       "duplicate_provider_executed_id",
-				},
-				{
-					MessageIndex: 0,
-					PartIndex:    1,
-					ID:           "srvtoolu_duplicate",
-					Reason:       "duplicate_provider_executed_id",
-				},
-				{
-					MessageIndex: 0,
-					PartIndex:    2,
-					ID:           "srvtoolu_duplicate",
-					Reason:       "duplicate_provider_executed_id",
-				},
-			},
-		},
-		{
-			name:     "non Anthropic provider",
-			provider: "fake",
-			parts: []fantasy.MessagePart{
-				providerResult("srvtoolu_orphan_result"),
-			},
-			wantRemove:     []int{},
-			wantViolations: []chatsanitize.AnthropicProviderToolHistoryViolation{},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			remove, violations := chatsanitize.AnthropicProviderToolPartsToRemove(
-				tc.provider,
-				tc.parts,
-			)
-			require.NotNil(t, remove)
-
-			gotRemove := make([]int, 0, len(remove))
-			for partIndex := range remove {
-				gotRemove = append(gotRemove, partIndex)
-			}
-			require.ElementsMatch(t, tc.wantRemove, gotRemove)
-			require.ElementsMatch(t, tc.wantViolations, violations)
-		})
-	}
-}
-
-func TestValidateAnthropicProviderToolHistory(t *testing.T) {
-	t.Parallel()
-
-	providerCall := func(id string) fantasy.ToolCallPart {
-		return fantasy.ToolCallPart{
-			ToolCallID:       id,
-			ToolName:         "web_search",
-			Input:            `{"query":"coder"}`,
-			ProviderExecuted: true,
-		}
-	}
-	providerResult := func(id string) fantasy.ToolResultPart {
-		return fantasy.ToolResultPart{
-			ToolCallID:       id,
-			Output:           fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-			ProviderExecuted: true,
-			ProviderOptions:  validWebSearchProviderOptionsForTest(),
-		}
-	}
-
-	testCases := []struct {
+	for _, tc := range []struct {
 		name     string
-		messages []fantasy.Message
-		want     []chatsanitize.AnthropicProviderToolHistoryViolation
+		provider string
+		parts    []fantasy.MessagePart
+		rem      []int
+		viols    []chatsanitize.AnthropicProviderToolHistoryViolation
 	}{
-		{
-			name: "orphan result",
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{Text: "summary"},
-					providerResult("srvtoolu_orphan"),
-				},
-			}},
-			want: []chatsanitize.AnthropicProviderToolHistoryViolation{{
-				MessageIndex: 0,
-				PartIndex:    1,
-				ID:           "srvtoolu_orphan",
-				Reason:       "provider_executed_result_without_call",
-			}},
-		},
-		{
-			name: "result before call",
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					providerResult("srvtoolu_search"),
-					providerCall("srvtoolu_search"),
-				},
-			}},
-			want: []chatsanitize.AnthropicProviderToolHistoryViolation{
-				{
-					MessageIndex: 0,
-					PartIndex:    0,
-					ID:           "srvtoolu_search",
-					Reason:       "provider_executed_result_before_call",
-				},
-				{
-					MessageIndex: 0,
-					PartIndex:    1,
-					ID:           "srvtoolu_search",
-					Reason:       "provider_executed_result_before_call",
-				},
-			},
-		},
-		{
-			name: "duplicate ID",
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					providerCall("srvtoolu_duplicate"),
-					providerResult("srvtoolu_duplicate"),
-					providerResult("srvtoolu_duplicate"),
-				},
-			}},
-			want: []chatsanitize.AnthropicProviderToolHistoryViolation{
-				{
-					MessageIndex: 0,
-					PartIndex:    0,
-					ID:           "srvtoolu_duplicate",
-					Reason:       "duplicate_provider_executed_id",
-				},
-				{
-					MessageIndex: 0,
-					PartIndex:    1,
-					ID:           "srvtoolu_duplicate",
-					Reason:       "duplicate_provider_executed_id",
-				},
-				{
-					MessageIndex: 0,
-					PartIndex:    2,
-					ID:           "srvtoolu_duplicate",
-					Reason:       "duplicate_provider_executed_id",
-				},
-			},
-		},
-		{
-			name: "invalid call structure",
-			messages: []fantasy.Message{{
-				Role: fantasy.MessageRoleAssistant,
-				Content: []fantasy.MessagePart{
-					fantasy.ToolCallPart{
-						ToolCallID:       "srvtoolu_bad_json",
-						ToolName:         "web_search",
-						Input:            `{"query":`,
-						ProviderExecuted: true,
-					},
-					providerResult("srvtoolu_bad_json"),
-				},
-			}},
-			want: []chatsanitize.AnthropicProviderToolHistoryViolation{
-				{
-					MessageIndex: 0,
-					PartIndex:    0,
-					ID:           "srvtoolu_bad_json",
-					Reason:       "invalid_provider_executed_tool_call",
-				},
-				{
-					MessageIndex: 0,
-					PartIndex:    1,
-					ID:           "srvtoolu_bad_json",
-					Reason:       "invalid_provider_executed_tool_call",
-				},
-			},
-		},
-		{
-			name: "mismatched provider flags",
-			messages: []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{
-						providerCall("srvtoolu_provider_call"),
-						fantasy.ToolResultPart{
-							ToolCallID: "srvtoolu_provider_call",
-							Output:     fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-						},
-					},
-				},
-				{
-					Role: fantasy.MessageRoleAssistant,
-					Content: []fantasy.MessagePart{
-						fantasy.ToolCallPart{
-							ToolCallID: "srvtoolu_provider_result",
-							ToolName:   "read_file",
-							Input:      `{"path":"main.go"}`,
-						},
-						providerResult("srvtoolu_provider_result"),
-					},
-				},
-			},
-			want: []chatsanitize.AnthropicProviderToolHistoryViolation{
-				{
-					MessageIndex: 0,
-					PartIndex:    0,
-					ID:           "srvtoolu_provider_call",
-					Reason:       "provider_executed_call_without_result",
-				},
-				{
-					MessageIndex: 1,
-					PartIndex:    1,
-					ID:           "srvtoolu_provider_result",
-					Reason:       "provider_executed_result_without_call",
-				},
-			},
-		},
-		{
-			name: "provider blocks outside assistant",
-			messages: []fantasy.Message{
-				{
-					Role: fantasy.MessageRoleUser,
-					Content: []fantasy.MessagePart{
-						fantasy.TextPart{Text: "search"},
-						providerCall("srvtoolu_user"),
-					},
-				},
-				{
-					Role: fantasy.MessageRoleTool,
-					Content: []fantasy.MessagePart{
-						providerResult("srvtoolu_tool"),
-					},
-				},
-			},
-			want: []chatsanitize.AnthropicProviderToolHistoryViolation{
-				{
-					MessageIndex: 0,
-					PartIndex:    1,
-					ID:           "srvtoolu_user",
-					Reason:       "provider_executed_block_outside_assistant",
-				},
-				{
-					MessageIndex: 1,
-					PartIndex:    0,
-					ID:           "srvtoolu_tool",
-					Reason:       "provider_executed_block_outside_assistant",
-				},
-			},
-		},
+		{"empty", fantasyanthropic.Name, nil, nil, nil},
+		{"valid", fantasyanthropic.Name, []fantasy.MessagePart{pCall("s"), pRes("s")}, nil, nil},
+		{"orphan call", fantasyanthropic.Name, []fantasy.MessagePart{txt("keep"), pCall("c")}, []int{1}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 1, "c", "provider_executed_call_without_result")}},
+		{"orphan result", fantasyanthropic.Name, []fantasy.MessagePart{txt("keep"), pRes("r")}, []int{1}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 1, "r", "provider_executed_result_without_call")}},
+		{"result before call", fantasyanthropic.Name, []fantasy.MessagePart{pRes("s"), pCall("s")}, []int{0, 1}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 0, "s", "provider_executed_result_before_call"), v(0, 1, "s", "provider_executed_result_before_call")}},
+		{"duplicate IDs", fantasyanthropic.Name, []fantasy.MessagePart{pCall("d"), pRes("d"), pRes("d")}, []int{0, 1, 2}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 0, "d", "duplicate_provider_executed_id"), v(0, 1, "d", "duplicate_provider_executed_id"), v(0, 2, "d", "duplicate_provider_executed_id")}},
+		{"non anthropic", "fake", []fantasy.MessagePart{pRes("r")}, nil, nil},
+	} {
+		t.Run("PartsToRemove/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			rem, viols := chatsanitize.AnthropicProviderToolPartsToRemove(tc.provider, tc.parts)
+			require.NotNil(t, rem)
+			gotRem := make([]int, 0, len(rem))
+			for idx := range rem {
+				gotRem = append(gotRem, idx)
+			}
+			require.ElementsMatch(t, tc.rem, gotRem)
+			require.ElementsMatch(t, tc.viols, viols)
+		})
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		msgs  []fantasy.Message
+		viols []chatsanitize.AnthropicProviderToolHistoryViolation
+	}{
+		{"orphan result", []fantasy.Message{msg(fantasy.MessageRoleAssistant, txt("s"), pRes("o"))}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 1, "o", "provider_executed_result_without_call")}},
+		{"result before call", []fantasy.Message{msg(fantasy.MessageRoleAssistant, pRes("s"), pCall("s"))}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 0, "s", "provider_executed_result_before_call"), v(0, 1, "s", "provider_executed_result_before_call")}},
+		{"duplicate ID", []fantasy.Message{msg(fantasy.MessageRoleAssistant, pCall("d"), pRes("d"), pRes("d"))}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 0, "d", "duplicate_provider_executed_id"), v(0, 1, "d", "duplicate_provider_executed_id"), v(0, 2, "d", "duplicate_provider_executed_id")}},
+		{"invalid call", []fantasy.Message{msg(fantasy.MessageRoleAssistant, fantasy.ToolCallPart{ToolCallID: "b", ToolName: "web_search", Input: `{"q":`, ProviderExecuted: true}, pRes("b"))}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 0, "b", "invalid_provider_executed_tool_call"), v(0, 1, "b", "invalid_provider_executed_tool_call")}},
+		{"mismatched flags", []fantasy.Message{
+			msg(fantasy.MessageRoleAssistant, pCall("pc"), fantasy.ToolResultPart{ToolCallID: "pc", Output: fantasy.ToolResultOutputContentText{Text: `{"ok":true}`}}),
+			msg(fantasy.MessageRoleAssistant, fantasy.ToolCallPart{ToolCallID: "pr", ToolName: "read_file", Input: `{"path":"a"}`}, pRes("pr")),
+		}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 0, "pc", "provider_executed_call_without_result"), v(1, 1, "pr", "provider_executed_result_without_call")}},
+		{"outside assistant", []fantasy.Message{
+			msg(fantasy.MessageRoleUser, txt("s"), pCall("u")),
+			msg(fantasy.MessageRoleTool, pRes("t")),
+		}, []chatsanitize.AnthropicProviderToolHistoryViolation{v(0, 1, "u", "provider_executed_block_outside_assistant"), v(1, 0, "t", "provider_executed_block_outside_assistant")}},
+	} {
+		t.Run("Validate/"+tc.name, func(t *testing.T) {
 			t.Parallel()
-
-			violations := chatsanitize.ValidateAnthropicProviderToolHistory(tc.messages)
-			require.ElementsMatch(t, tc.want, violations)
+			require.ElementsMatch(t, tc.viols, chatsanitize.ValidateAnthropicProviderToolHistory(tc.msgs))
 		})
 	}
 }
 
-func TestAnthropicProviderToolSerializationHelpers(t *testing.T) {
+func TestSerializationAndOutputHelpers(t *testing.T) {
 	t.Parallel()
-
-	validCall := func() fantasy.ToolCallPart {
-		return fantasy.ToolCallPart{
-			ToolCallID:       "srvtoolu_search",
-			ToolName:         "web_search",
-			Input:            `{"query":"coder"}`,
-			ProviderExecuted: true,
-		}
-	}
-	validResult := func() fantasy.ToolResultPart {
-		return fantasy.ToolResultPart{
-			ToolCallID:       "srvtoolu_search",
-			Output:           fantasy.ToolResultOutputContentText{Text: `{"ok":true}`},
-			ProviderExecuted: true,
-			ProviderOptions:  validWebSearchProviderOptionsForTest(),
-		}
-	}
 
 	require.True(t, chatsanitize.IsAllowedAnthropicProviderToolName("web_search"))
 	require.False(t, chatsanitize.IsAllowedAnthropicProviderToolName("code_execution"))
 
-	callPointer := validCall()
+	vc, vr := pCall("s"), pRes("s")
 	var nilCall *fantasy.ToolCallPart
-	callTests := []struct {
+	var nilRes *fantasy.ToolResultPart
+	modCall := func(fn func(*fantasy.ToolCallPart)) fantasy.ToolCallPart { c := pCall("s"); fn(&c); return c }
+	modRes := func(fn func(*fantasy.ToolResultPart)) fantasy.ToolResultPart { r := pRes("s"); fn(&r); return r }
+
+	for _, tc := range []struct {
 		name string
 		part fantasy.MessagePart
 		want bool
 	}{
-		{
-			name: "valid value",
-			part: validCall(),
-			want: true,
-		},
-		{
-			name: "valid pointer",
-			part: &callPointer,
-			want: true,
-		},
-		{
-			name: "nil typed pointer",
-			part: nilCall,
-		},
-		{
-			name: "unrelated concrete message part",
-			part: testSourceMessagePart{id: "source-1"},
-		},
-		{
-			name: "provider executed false",
-			part: func() fantasy.ToolCallPart {
-				call := validCall()
-				call.ProviderExecuted = false
-				return call
-			}(),
-		},
-		{
-			name: "empty ID",
-			part: func() fantasy.ToolCallPart {
-				call := validCall()
-				call.ToolCallID = ""
-				return call
-			}(),
-		},
-		{
-			name: "whitespace ID",
-			part: func() fantasy.ToolCallPart {
-				call := validCall()
-				call.ToolCallID = "   "
-				return call
-			}(),
-		},
-		{
-			name: "empty tool name",
-			part: func() fantasy.ToolCallPart {
-				call := validCall()
-				call.ToolName = ""
-				return call
-			}(),
-		},
-		{
-			name: "unsupported tool name",
-			part: func() fantasy.ToolCallPart {
-				call := validCall()
-				call.ToolName = "code_execution"
-				return call
-			}(),
-		},
-		{
-			name: "invalid JSON input",
-			part: func() fantasy.ToolCallPart {
-				call := validCall()
-				call.Input = `{"query":`
-				return call
-			}(),
-		},
-	}
-	for _, tc := range callTests {
-		t.Run("call "+tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			require.Equal(t, tc.want, chatsanitize.IsSerializableAnthropicProviderToolCall(tc.part))
-		})
+		{"valid", vc, true},
+		{"ptr", &vc, true},
+		{"nil ptr", nilCall, false},
+		{"unrelated", testSourcePart{id: "1"}, false},
+		{"not PE", modCall(func(c *fantasy.ToolCallPart) { c.ProviderExecuted = false }), false},
+		{"empty ID", modCall(func(c *fantasy.ToolCallPart) { c.ToolCallID = "" }), false},
+		{"blank ID", modCall(func(c *fantasy.ToolCallPart) { c.ToolCallID = "   " }), false},
+		{"empty name", modCall(func(c *fantasy.ToolCallPart) { c.ToolName = "" }), false},
+		{"unsupported", modCall(func(c *fantasy.ToolCallPart) { c.ToolName = "code_execution" }), false},
+		{"bad json", modCall(func(c *fantasy.ToolCallPart) { c.Input = `{"q":` }), false},
+	} {
+		require.Equal(t, tc.want, chatsanitize.IsSerializableAnthropicProviderToolCall(tc.part), tc.name)
 	}
 
-	resultPointer := validResult()
-	var nilResult *fantasy.ToolResultPart
-	resultTests := []struct {
-		name        string
-		part        fantasy.MessagePart
-		matchedCall fantasy.MessagePart
-		want        bool
+	for _, tc := range []struct {
+		name    string
+		part    fantasy.MessagePart
+		matched fantasy.MessagePart
+		want    bool
 	}{
-		{
-			name:        "valid value",
-			part:        validResult(),
-			matchedCall: validCall(),
-			want:        true,
-		},
-		{
-			name:        "valid pointer",
-			part:        &resultPointer,
-			matchedCall: &callPointer,
-			want:        true,
-		},
-		{
-			name:        "nil typed pointer",
-			part:        nilResult,
-			matchedCall: validCall(),
-		},
-		{
-			name:        "unrelated concrete message part",
-			part:        testSourceMessagePart{id: "source-1"},
-			matchedCall: validCall(),
-		},
-		{
-			name: "provider executed false",
-			part: func() fantasy.ToolResultPart {
-				result := validResult()
-				result.ProviderExecuted = false
-				return result
-			}(),
-			matchedCall: validCall(),
-		},
-		{
-			name: "empty result ID",
-			part: func() fantasy.ToolResultPart {
-				result := validResult()
-				result.ToolCallID = ""
-				return result
-			}(),
-			matchedCall: validCall(),
-		},
-		{
-			name: "mismatched result ID",
-			part: func() fantasy.ToolResultPart {
-				result := validResult()
-				result.ToolCallID = "srvtoolu_other"
-				return result
-			}(),
-			matchedCall: validCall(),
-		},
-		{
-			name: "nil output with metadata",
-			part: func() fantasy.ToolResultPart {
-				result := validResult()
-				result.Output = nil
-				return result
-			}(),
-			matchedCall: validCall(),
-			want:        true,
-		},
-		{
-			name: "empty text output with metadata",
-			part: func() fantasy.ToolResultPart {
-				result := validResult()
-				result.Output = fantasy.ToolResultOutputContentText{}
-				return result
-			}(),
-			matchedCall: validCall(),
-			want:        true,
-		},
-		{
-			name: "missing metadata",
-			part: func() fantasy.ToolResultPart {
-				result := validResult()
-				result.ProviderOptions = nil
-				return result
-			}(),
-			matchedCall: validCall(),
-		},
-		{
-			name: "nil metadata",
-			part: func() fantasy.ToolResultPart {
-				result := validResult()
-				result.ProviderOptions = fantasy.ProviderOptions{
-					fantasyanthropic.Name: nil,
-				}
-				return result
-			}(),
-			matchedCall: validCall(),
-		},
-		{
-			name: "wrong metadata type",
-			part: func() fantasy.ToolResultPart {
-				result := validResult()
-				result.ProviderOptions = fantasy.ProviderOptions{
-					fantasyanthropic.Name: &fantasyanthropic.ProviderOptions{},
-				}
-				return result
-			}(),
-			matchedCall: validCall(),
-		},
-		{
-			name: "matched call is not serializable",
-			part: validResult(),
-			matchedCall: func() fantasy.ToolCallPart {
-				call := validCall()
-				call.Input = `{"query":`
-				return call
-			}(),
-		},
-		{
-			name:        "matched call is unrelated part",
-			part:        validResult(),
-			matchedCall: testSourceMessagePart{id: "source-1"},
-		},
+		{"valid", vr, vc, true},
+		{"ptr", &vr, &vc, true},
+		{"nil ptr", nilRes, vc, false},
+		{"unrelated", testSourcePart{id: "1"}, vc, false},
+		{"not PE", modRes(func(r *fantasy.ToolResultPart) { r.ProviderExecuted = false }), vc, false},
+		{"empty ID", modRes(func(r *fantasy.ToolResultPart) { r.ToolCallID = "" }), vc, false},
+		{"mismatch ID", modRes(func(r *fantasy.ToolResultPart) { r.ToolCallID = "other" }), vc, false},
+		{"nil output", modRes(func(r *fantasy.ToolResultPart) { r.Output = nil }), vc, true},
+		{"empty text", modRes(func(r *fantasy.ToolResultPart) { r.Output = fantasy.ToolResultOutputContentText{} }), vc, true},
+		{"no meta", modRes(func(r *fantasy.ToolResultPart) { r.ProviderOptions = nil }), vc, false},
+		{"nil meta", modRes(func(r *fantasy.ToolResultPart) {
+			r.ProviderOptions = fantasy.ProviderOptions{fantasyanthropic.Name: nil}
+		}), vc, false},
+		{"wrong meta", modRes(func(r *fantasy.ToolResultPart) {
+			r.ProviderOptions = fantasy.ProviderOptions{fantasyanthropic.Name: &fantasyanthropic.ProviderOptions{}}
+		}), vc, false},
+		{"bad call", vr, modCall(func(c *fantasy.ToolCallPart) { c.Input = `{"q":` }), false},
+		{"unrelated call", vr, testSourcePart{id: "1"}, false},
+	} {
+		require.Equal(t, tc.want, chatsanitize.IsSerializableAnthropicProviderToolResult(tc.part, tc.matched), tc.name)
 	}
-	for _, tc := range resultTests {
-		t.Run("result "+tc.name, func(t *testing.T) {
-			t.Parallel()
 
-			require.Equal(t, tc.want, chatsanitize.IsSerializableAnthropicProviderToolResult(tc.part, tc.matchedCall))
-		})
-	}
-}
-
-func TestAnthropicToolResultOutputText(t *testing.T) {
-	t.Parallel()
-
-	textPointer := fantasy.ToolResultOutputContentText{Text: "pointer text"}
-	errorPointer := fantasy.ToolResultOutputContentError{Error: xerrors.New("pointer error")}
-	mediaPointer := fantasy.ToolResultOutputContentMedia{Text: "pointer media"}
-	var nilTextPointer *fantasy.ToolResultOutputContentText
-	var nilErrorPointer *fantasy.ToolResultOutputContentError
-	var nilMediaPointer *fantasy.ToolResultOutputContentMedia
-
-	testCases := []struct {
-		name   string
-		output fantasy.ToolResultOutputContent
-		want   string
+	tp := fantasy.ToolResultOutputContentText{Text: "ptr text"}
+	ep := fantasy.ToolResultOutputContentError{Error: xerrors.New("ptr err")}
+	mp := fantasy.ToolResultOutputContentMedia{Text: "ptr media"}
+	var nilTP *fantasy.ToolResultOutputContentText
+	var nilEP *fantasy.ToolResultOutputContentError
+	var nilMP *fantasy.ToolResultOutputContentMedia
+	for _, tc := range []struct {
+		name string
+		out  fantasy.ToolResultOutputContent
+		want string
 	}{
-		{
-			name:   "text value",
-			output: fantasy.ToolResultOutputContentText{Text: "text value"},
-			want:   "text value",
-		},
-		{
-			name:   "text pointer",
-			output: &textPointer,
-			want:   "pointer text",
-		},
-		{
-			name:   "nil text pointer",
-			output: nilTextPointer,
-		},
-		{
-			name:   "error value",
-			output: fantasy.ToolResultOutputContentError{Error: xerrors.New("error value")},
-			want:   "error value",
-		},
-		{
-			name:   "error pointer",
-			output: &errorPointer,
-			want:   "pointer error",
-		},
-		{
-			name:   "nil error pointer",
-			output: nilErrorPointer,
-		},
-		{
-			name: "error value with nil error",
-			output: fantasy.ToolResultOutputContentError{
-				Error: nil,
-			},
-		},
-		{
-			name:   "media value",
-			output: fantasy.ToolResultOutputContentMedia{Text: "media value"},
-			want:   "media value",
-		},
-		{
-			name:   "media pointer",
-			output: &mediaPointer,
-			want:   "pointer media",
-		},
-		{
-			name:   "nil media pointer",
-			output: nilMediaPointer,
-		},
-		{
-			name: "media value without text",
-			output: fantasy.ToolResultOutputContentMedia{
-				Data:      "base64",
-				MediaType: "image/png",
-			},
-		},
-		{
-			name:   "nil output",
-			output: nil,
-		},
-		{
-			name:   "json fallback",
-			output: testToolResultOutput{Value: "custom"},
-			want:   `{"value":"custom"}`,
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			require.Equal(t, tc.want, chatsanitize.AnthropicToolResultOutputText(tc.output))
-		})
+		{"text", fantasy.ToolResultOutputContentText{Text: "tv"}, "tv"},
+		{"text ptr", &tp, "ptr text"},
+		{"nil text ptr", nilTP, ""},
+		{"err", fantasy.ToolResultOutputContentError{Error: xerrors.New("ev")}, "ev"},
+		{"err ptr", &ep, "ptr err"},
+		{"nil err ptr", nilEP, ""},
+		{"err nil", fantasy.ToolResultOutputContentError{}, ""},
+		{"media", fantasy.ToolResultOutputContentMedia{Text: "mv"}, "mv"},
+		{"media ptr", &mp, "ptr media"},
+		{"nil media ptr", nilMP, ""},
+		{"media no text", fantasy.ToolResultOutputContentMedia{Data: "b64", MediaType: "image/png"}, ""},
+		{"nil", nil, ""},
+		{"json fallback", testToolOutput{Value: "custom"}, `{"value":"custom"}`},
+	} {
+		require.Equal(t, tc.want, chatsanitize.AnthropicToolResultOutputText(tc.out), tc.name)
 	}
 }

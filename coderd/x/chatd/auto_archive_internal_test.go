@@ -19,6 +19,7 @@ import (
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
@@ -27,162 +28,7 @@ import (
 	"github.com/coder/quartz"
 )
 
-func TestWorker_AutoArchiveDisabled(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, codersdk.DefaultChatAutoArchiveDays))
-
-	pubsub := newRecordingPubsub(f.pubsub)
-	worker := f.newArchiveWorker(t, pubsub, nil, nil)
-	worker.archiveOnce(ctx, now)
-
-	refreshed, err := f.db.GetChatByID(ctx, chat.ID)
-	require.NoError(t, err)
-	require.False(t, refreshed.Archived)
-	require.Empty(t, pubsub.watchEvents(t))
-	require.Empty(t, pubsub.stateUpdateMessages(t, chat.ID))
-}
-
-func TestWorker_AutoArchivesInactiveRoot(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	insertArchiveMessage(t, f, chat.ID, now.Add(-100*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-	require.NoError(t, f.db.UpsertChatRetentionDays(ctx, 30))
-
-	pubsub := newRecordingPubsub(f.pubsub)
-	auditor := audit.NewMock()
-	enqueuer := notificationstest.NewFakeEnqueuer()
-	worker := f.newArchiveWorker(t, pubsub, mockAuditorPtr(auditor), enqueuer)
-	worker.archiveOnce(ctx, now)
-
-	refreshed, err := f.db.GetChatByID(ctx, chat.ID)
-	require.NoError(t, err)
-	require.True(t, refreshed.Archived)
-	require.Greater(t, refreshed.SnapshotVersion, chat.SnapshotVersion)
-
-	updates := pubsub.stateUpdateMessages(t, chat.ID)
-	require.NotEmpty(t, updates)
-	require.True(t, updates[len(updates)-1].Archived)
-	requireWatchEvent(t, pubsub, chat.ID, codersdk.ChatWatchEventKindDeleted)
-
-	logs := auditor.AuditLogs()
-	require.Len(t, logs, 1)
-	require.Equal(t, chat.ID, logs[0].ResourceID)
-	require.Equal(t, database.ResourceTypeChat, logs[0].ResourceType)
-	require.Equal(t, database.AuditActionWrite, logs[0].Action)
-	require.Contains(t, string(logs[0].AdditionalFields), string(audit.BackgroundSubsystemChatAutoArchive))
-
-	sent := enqueuer.Sent()
-	require.Len(t, sent, 1)
-	require.Equal(t, notifications.TemplateChatAutoArchiveDigest, sent[0].TemplateID)
-	require.Equal(t, f.user.ID, sent[0].UserID)
-	require.Equal(t, "90", sent[0].Data["auto_archive_days"])
-	require.Equal(t, "30", sent[0].Data["retention_days"])
-}
-
-func TestWorker_AutoArchiveRejectsActiveChild(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	root := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	child := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	f.linkChild(t, root.ID, child.ID)
-	forceExecutionState(t, f, child.ID, database.ChatStatusRunning, false)
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	pubsub := newRecordingPubsub(f.pubsub)
-	worker := f.newArchiveWorker(t, pubsub, nil, nil)
-	worker.archiveOnce(ctx, now)
-
-	refreshedRoot, err := f.db.GetChatByID(ctx, root.ID)
-	require.NoError(t, err)
-	require.False(t, refreshedRoot.Archived)
-	refreshedChild, err := f.db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.False(t, refreshedChild.Archived)
-	require.Empty(t, pubsub.watchEvents(t))
-}
-
-func TestWorker_AutoArchivePublishesStateUpdatesForFamily(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	root := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	child := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	f.linkChild(t, root.ID, child.ID)
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	pubsub := newRecordingPubsub(f.pubsub)
-	worker := f.newArchiveWorker(t, pubsub, nil, nil)
-	worker.archiveOnce(ctx, now)
-
-	refreshedRoot, err := f.db.GetChatByID(ctx, root.ID)
-	require.NoError(t, err)
-	require.True(t, refreshedRoot.Archived)
-	refreshedChild, err := f.db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.True(t, refreshedChild.Archived)
-	require.NotEmpty(t, pubsub.stateUpdateMessages(t, root.ID))
-	require.NotEmpty(t, pubsub.stateUpdateMessages(t, child.ID))
-	requireWatchEvent(t, pubsub, root.ID, codersdk.ChatWatchEventKindDeleted)
-	requireWatchEvent(t, pubsub, child.ID, codersdk.ChatWatchEventKindDeleted)
-}
-
-func TestWorker_AutoArchiveExpectedTransitionFailureDoesNotAbortTick(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	blockedRoot := f.createArchiveCandidate(t, now.Add(-130*24*time.Hour))
-	blockedChild := f.createArchiveCandidate(t, now.Add(-130*24*time.Hour))
-	f.linkChild(t, blockedRoot.ID, blockedChild.ID)
-	forceExecutionState(t, f, blockedChild.ID, database.ChatStatusRunning, false)
-	valid := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	pubsub := newRecordingPubsub(f.pubsub)
-	worker := f.newArchiveWorker(t, pubsub, nil, nil)
-	worker.archiveOnce(ctx, now)
-
-	blockedAfter, err := f.db.GetChatByID(ctx, blockedRoot.ID)
-	require.NoError(t, err)
-	require.False(t, blockedAfter.Archived)
-	validAfter, err := f.db.GetChatByID(ctx, valid.ID)
-	require.NoError(t, err)
-	require.True(t, validAfter.Archived)
-	requireWatchEvent(t, pubsub, valid.ID, codersdk.ChatWatchEventKindDeleted)
-}
-
-func TestWorker_AutoArchiveDateBoundary(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	onCutoff := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	insertArchiveMessage(t, f, onCutoff.ID, time.Date(2026, 2, 28, 23, 59, 59, 0, time.UTC))
-	beforeCutoff := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	insertArchiveMessage(t, f, beforeCutoff.ID, time.Date(2026, 2, 27, 23, 59, 59, 0, time.UTC))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), nil, nil)
-	worker.archiveOnce(ctx, now)
-
-	refreshedOn, err := f.db.GetChatByID(ctx, onCutoff.ID)
-	require.NoError(t, err)
-	require.False(t, refreshedOn.Archived)
-	refreshedBefore, err := f.db.GetChatByID(ctx, beforeCutoff.ID)
-	require.NoError(t, err)
-	require.True(t, refreshedBefore.Archived)
-}
+var archiveTestNow = time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
 
 func (f *workerTestFixture) createArchiveCandidate(t *testing.T, createdAt time.Time) database.Chat {
 	t.Helper()
@@ -192,16 +38,12 @@ func (f *workerTestFixture) createArchiveCandidate(t *testing.T, createdAt time.
 func (f *workerTestFixture) createArchiveCandidateForOwner(t *testing.T, ownerID uuid.UUID, createdAt time.Time) database.Chat {
 	t.Helper()
 	chat := dbgen.Chat(t, f.db, database.Chat{
-		OrganizationID:    f.org.ID,
-		OwnerID:           ownerID,
-		LastModelConfigID: f.model.ID,
-		Title:             testutil.GetRandomName(t),
-		Status:            database.ChatStatusWaiting,
+		OrganizationID: f.org.ID, OwnerID: ownerID, LastModelConfigID: f.model.ID,
+		Title: testutil.GetRandomName(t), Status: database.ChatStatusWaiting,
 	})
 	_, err := f.sqlDB.ExecContext(testutil.Context(t, testutil.WaitShort), "UPDATE chats SET created_at = $1, updated_at = $1 WHERE id = $2", createdAt, chat.ID)
 	require.NoError(t, err)
-	chat.CreatedAt = createdAt
-	chat.UpdatedAt = createdAt
+	chat.CreatedAt, chat.UpdatedAt = createdAt, createdAt
 	return chat
 }
 
@@ -224,7 +66,7 @@ func (f *workerTestFixture) archived(t *testing.T, chatID uuid.UUID) bool {
 	return chat.Archived
 }
 
-func (f *workerTestFixture) linkChild(t *testing.T, rootID uuid.UUID, childID uuid.UUID) {
+func (f *workerTestFixture) linkChild(t *testing.T, rootID, childID uuid.UUID) {
 	t.Helper()
 	_, err := f.sqlDB.ExecContext(testutil.Context(t, testutil.WaitShort), "UPDATE chats SET parent_chat_id = $1, root_chat_id = $1 WHERE id = $2", rootID, childID)
 	require.NoError(t, err)
@@ -233,55 +75,19 @@ func (f *workerTestFixture) linkChild(t *testing.T, rootID uuid.UUID, childID uu
 func insertArchiveMessage(t *testing.T, f *workerTestFixture, chatID uuid.UUID, createdAt time.Time) {
 	t.Helper()
 	msg := dbgen.ChatMessage(t, f.db, database.ChatMessage{
-		ChatID:        chatID,
-		CreatedBy:     uuid.NullUUID{UUID: f.user.ID, Valid: true},
-		ModelConfigID: uuid.NullUUID{UUID: f.model.ID, Valid: true},
-		Role:          database.ChatMessageRoleUser,
+		ChatID: chatID, CreatedBy: uuid.NullUUID{UUID: f.user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: f.model.ID, Valid: true}, Role: database.ChatMessageRoleUser,
 	})
 	_, err := f.sqlDB.ExecContext(testutil.Context(t, testutil.WaitShort), "UPDATE chat_messages SET created_at = $1 WHERE id = $2", createdAt, msg.ID)
 	require.NoError(t, err)
 }
 
-func (f *workerTestFixture) newArchiveWorker(
-	t *testing.T,
-	pubsub *recordingPubsub,
-	auditor *atomic.Pointer[audit.Auditor],
-	enqueuer *notificationstest.FakeEnqueuer,
-) *chatWorker {
-	t.Helper()
-	if pubsub == nil {
-		pubsub = newRecordingPubsub(f.pubsub)
-	}
-	if enqueuer == nil {
-		enqueuer = notificationstest.NewFakeEnqueuer()
-	}
-	opts := f.archiveWorkerOptions()
-	opts.Pubsub = pubsub
-	opts.NotificationsEnqueuer = enqueuer
-	opts.Auditor = auditor
-	return f.newArchiveWorkerWithOptions(t, opts)
-}
-
-// archiveWorkerOptions returns a baseline chatWorkerOptions with the long
-// intervals and channel sizes the archive tests rely on. Callers override
-// Pubsub, Store, Clock, and the dispatch dependencies as needed.
 func (f *workerTestFixture) archiveWorkerOptions() chatWorkerOptions {
 	return chatWorkerOptions{
-		WorkerID:                   uuid.New(),
-		Store:                      f.db,
-		Logger:                     slog.Make(),
-		TaskStarter:                newRecordingTaskStarter(),
-		AcquisitionInterval:        time.Hour,
-		AcquisitionBatchSize:       10,
-		ArchiveInterval:            time.Hour,
-		ArchiveBatchSize:           10,
-		RunnerSyncInterval:         time.Hour,
-		HeartbeatInterval:          time.Hour,
-		HeartbeatCleanupInterval:   time.Hour,
-		HeartbeatStaleSeconds:      30,
-		StateChannelSize:           16,
-		RunnerManagerChannelSize:   16,
-		AcquisitionWakeChannelSize: 1,
+		WorkerID: uuid.New(), Store: f.db, Logger: slog.Make(), TaskStarter: newRecordingTaskStarter(),
+		AcquisitionInterval: time.Hour, AcquisitionBatchSize: 10, ArchiveInterval: time.Hour, ArchiveBatchSize: 10,
+		RunnerSyncInterval: time.Hour, HeartbeatInterval: time.Hour, HeartbeatCleanupInterval: time.Hour,
+		HeartbeatStaleSeconds: 30, StateChannelSize: 16, RunnerManagerChannelSize: 16, AcquisitionWakeChannelSize: 1,
 	}
 }
 
@@ -293,10 +99,6 @@ func (f *workerTestFixture) newArchiveWorkerWithOptions(t *testing.T, opts chatW
 	if opts.NotificationsEnqueuer == nil {
 		opts.NotificationsEnqueuer = notificationstest.NewFakeEnqueuer()
 	}
-	// The archive tick dereferences the worker's server for debug cleanup
-	// and pubsub events, so give it a real (unstarted) Server. Route the
-	// server through the recording pubsub when one is in use so tests can
-	// observe server-published watch events.
 	serverPS := f.pubsub
 	if recording, ok := opts.Pubsub.(*recordingPubsub); ok {
 		serverPS = recording
@@ -304,6 +106,19 @@ func (f *workerTestFixture) newArchiveWorkerWithOptions(t *testing.T, opts chatW
 	worker, err := newChatWorker(newUnstartedServer(t, serverPS, f.db), opts)
 	require.NoError(t, err)
 	return worker
+}
+
+func (f *workerTestFixture) newArchiveWorker(t *testing.T, pubsub *recordingPubsub, auditor *atomic.Pointer[audit.Auditor], enqueuer *notificationstest.FakeEnqueuer) *chatWorker {
+	t.Helper()
+	opts := f.archiveWorkerOptions()
+	opts.Auditor = auditor
+	if pubsub != nil {
+		opts.Pubsub = pubsub
+	}
+	if enqueuer != nil {
+		opts.NotificationsEnqueuer = enqueuer
+	}
+	return f.newArchiveWorkerWithOptions(t, opts)
 }
 
 func mockAuditorPtr(auditor *audit.MockAuditor) *atomic.Pointer[audit.Auditor] {
@@ -323,342 +138,296 @@ func requireWatchEvent(t *testing.T, pubsub *recordingPubsub, chatID uuid.UUID, 
 	t.Fatalf("missing watch event kind=%s chat_id=%s", kind, chatID)
 }
 
-// Candidate selection (query) semantics.
-
-func TestWorker_AutoArchiveSkipsPinnedRoot(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	f.setPinOrder(t, chat.ID, 1)
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), nil, nil)
-	worker.archiveOnce(ctx, now)
-
-	require.False(t, f.archived(t, chat.ID), "pinned root must not be auto-archived")
+func staleAutoArchiveCandidate(t *testing.T, f *workerTestFixture, now time.Time) (database.GetAutoArchiveInactiveChatCandidatesRow, time.Time) {
+	t.Helper()
+	cutoff := dbtime.StartOfDay(now).Add(-90 * 24 * time.Hour)
+	rows, err := f.db.GetAutoArchiveInactiveChatCandidates(testutil.Context(t, testutil.WaitShort), database.GetAutoArchiveInactiveChatCandidatesParams{
+		ArchiveCutoff: cutoff, LimitCount: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	return rows[0], cutoff
 }
 
-func TestWorker_AutoArchiveSkipsActiveStatusRoot(t *testing.T) {
+func TestWorker_AutoArchive(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	forceExecutionState(t, f, chat.ID, database.ChatStatusRunning, false)
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+	old := archiveTestNow.Add(-120 * 24 * time.Hour)
 
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), nil, nil)
-	worker.archiveOnce(ctx, now)
+	t.Run("DisabledAndNoEligible", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkerTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		oldChat := f.createArchiveCandidate(t, old)
+		recentChat := f.createArchiveCandidate(t, archiveTestNow.Add(-24*time.Hour))
+		require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, codersdk.DefaultChatAutoArchiveDays))
 
-	require.False(t, f.archived(t, chat.ID), "running root must not be auto-archived")
+		ps := newRecordingPubsub(f.pubsub)
+		auditor, enq := audit.NewMock(), notificationstest.NewFakeEnqueuer()
+		w := f.newArchiveWorker(t, ps, mockAuditorPtr(auditor), enq)
+		w.archiveOnce(ctx, archiveTestNow)
+		require.False(t, f.archived(t, oldChat.ID))
+		require.Empty(t, ps.watchEvents(t))
+		require.Empty(t, ps.stateUpdateMessages(t, oldChat.ID))
+
+		// Enable with only recentChat eligible (archive oldChat first via cutoff far back).
+		require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 365))
+		w.archiveOnce(ctx, archiveTestNow)
+		require.False(t, f.archived(t, recentChat.ID))
+		require.Empty(t, auditor.AuditLogs())
+		require.Empty(t, enq.Sent())
+	})
+
+	t.Run("InactiveRootAuditDigestCounterIdempotentAndRearchive", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkerTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		chat := f.createArchiveCandidate(t, old)
+		insertArchiveMessage(t, f, chat.ID, archiveTestNow.Add(-100*24*time.Hour))
+		require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+		require.NoError(t, f.db.UpsertChatRetentionDays(ctx, 30))
+
+		ps := newRecordingPubsub(f.pubsub)
+		auditor, enq := audit.NewMock(), notificationstest.NewFakeEnqueuer()
+		counter := prometheus.NewCounter(prometheus.CounterOpts{Name: "test_chat_auto_archive_records_total"})
+		opts := f.archiveWorkerOptions()
+		opts.Pubsub, opts.Auditor, opts.NotificationsEnqueuer, opts.AutoArchiveRecords = ps, mockAuditorPtr(auditor), enq, counter
+		w := f.newArchiveWorkerWithOptions(t, opts)
+		w.archiveOnce(ctx, archiveTestNow)
+
+		refreshed, err := f.db.GetChatByID(ctx, chat.ID)
+		require.NoError(t, err)
+		require.True(t, refreshed.Archived)
+		require.Greater(t, refreshed.SnapshotVersion, chat.SnapshotVersion)
+		updates := ps.stateUpdateMessages(t, chat.ID)
+		require.NotEmpty(t, updates)
+		require.True(t, updates[len(updates)-1].Archived)
+		requireWatchEvent(t, ps, chat.ID, codersdk.ChatWatchEventKindDeleted)
+		require.InDelta(t, 1.0, promtestutil.ToFloat64(counter), 0.0001)
+
+		logs := auditor.AuditLogs()
+		require.Len(t, logs, 1)
+		require.Equal(t, chat.ID, logs[0].ResourceID)
+		require.Equal(t, database.ResourceTypeChat, logs[0].ResourceType)
+		require.Equal(t, database.AuditActionWrite, logs[0].Action)
+		require.Contains(t, string(logs[0].AdditionalFields), string(audit.BackgroundSubsystemChatAutoArchive))
+
+		sent := enq.Sent()
+		require.Len(t, sent, 1)
+		require.Equal(t, notifications.TemplateChatAutoArchiveDigest, sent[0].TemplateID)
+		require.Equal(t, f.user.ID, sent[0].UserID)
+		require.Equal(t, "90", sent[0].Data["auto_archive_days"])
+		require.Equal(t, "30", sent[0].Data["retention_days"])
+
+		// Second tick is idempotent.
+		w.archiveOnce(ctx, archiveTestNow)
+		require.Len(t, auditor.AuditLogs(), 1)
+		require.Len(t, enq.Sent(), 1)
+
+		// Unarchiving without new messages does not count as activity.
+		_, err = chatstate.SetFamilyArchived(ctx, f.db, f.pubsub, chatstate.SetFamilyArchivedInput{RootID: chat.ID, Archived: false})
+		require.NoError(t, err)
+		require.False(t, f.archived(t, chat.ID))
+		w.archiveOnce(ctx, archiveTestNow)
+		require.True(t, f.archived(t, chat.ID))
+	})
+
+	t.Run("FamilyActiveChildAndTransitionFailureDoesNotAbortTick", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkerTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		blockedRoot := f.createArchiveCandidate(t, archiveTestNow.Add(-130*24*time.Hour))
+		blockedChild := f.createArchiveCandidate(t, archiveTestNow.Add(-130*24*time.Hour))
+		f.linkChild(t, blockedRoot.ID, blockedChild.ID)
+		forceExecutionState(t, f, blockedChild.ID, database.ChatStatusRunning, false)
+
+		idleRoot := f.createArchiveCandidate(t, old)
+		idleChild := f.createArchiveCandidate(t, old)
+		f.linkChild(t, idleRoot.ID, idleChild.ID)
+		require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+
+		ps := newRecordingPubsub(f.pubsub)
+		auditor, enq := audit.NewMock(), notificationstest.NewFakeEnqueuer()
+		w := f.newArchiveWorker(t, ps, mockAuditorPtr(auditor), enq)
+		w.archiveOnce(ctx, archiveTestNow)
+
+		require.False(t, f.archived(t, blockedRoot.ID))
+		require.False(t, f.archived(t, blockedChild.ID))
+		require.True(t, f.archived(t, idleRoot.ID))
+		require.True(t, f.archived(t, idleChild.ID))
+		require.NotEmpty(t, ps.stateUpdateMessages(t, idleRoot.ID))
+		require.NotEmpty(t, ps.stateUpdateMessages(t, idleChild.ID))
+		requireWatchEvent(t, ps, idleRoot.ID, codersdk.ChatWatchEventKindDeleted)
+		requireWatchEvent(t, ps, idleChild.ID, codersdk.ChatWatchEventKindDeleted)
+		require.Len(t, auditor.AuditLogs(), 1)
+		require.Equal(t, idleRoot.ID, auditor.AuditLogs()[0].ResourceID)
+		require.Len(t, enq.Sent(), 1)
+	})
+
+	t.Run("DateBoundaryAndSameDayStability", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkerTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		onCutoff := f.createArchiveCandidate(t, old)
+		insertArchiveMessage(t, f, onCutoff.ID, time.Date(2026, 2, 28, 23, 59, 59, 0, time.UTC))
+		beforeCutoff := f.createArchiveCandidate(t, old)
+		insertArchiveMessage(t, f, beforeCutoff.ID, time.Date(2026, 2, 27, 23, 59, 59, 0, time.UTC))
+		require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+
+		w := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), nil, nil)
+		w.archiveOnce(ctx, time.Date(2026, 5, 29, 23, 49, 0, 0, time.UTC))
+		require.False(t, f.archived(t, onCutoff.ID))
+		require.True(t, f.archived(t, beforeCutoff.ID))
+		w.archiveOnce(ctx, time.Date(2026, 5, 29, 23, 59, 0, 0, time.UTC))
+		require.False(t, f.archived(t, onCutoff.ID))
+		w.archiveOnce(ctx, time.Date(2026, 5, 30, 0, 9, 0, 0, time.UTC))
+		require.True(t, f.archived(t, onCutoff.ID))
+	})
+
+	t.Run("SelectionFiltersAndBatchPagination", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkerTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		pinned := f.createArchiveCandidate(t, old)
+		f.setPinOrder(t, pinned.ID, 1)
+		running := f.createArchiveCandidate(t, old)
+		forceExecutionState(t, f, running.ID, database.ChatStatusRunning, false)
+		childActiveRoot := f.createArchiveCandidate(t, old)
+		childActive := f.createArchiveCandidate(t, old)
+		f.linkChild(t, childActiveRoot.ID, childActive.ID)
+		insertArchiveMessage(t, f, childActive.ID, archiveTestNow.Add(-5*24*time.Hour))
+		softDel := f.createArchiveCandidate(t, old)
+		insertArchiveMessage(t, f, softDel.ID, archiveTestNow.Add(-10*24*time.Hour))
+		oldest := f.createArchiveCandidate(t, archiveTestNow.Add(-122*24*time.Hour))
+		middle := f.createArchiveCandidate(t, archiveTestNow.Add(-121*24*time.Hour))
+		newest := f.createArchiveCandidate(t, old)
+		require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+
+		opts := f.archiveWorkerOptions()
+		opts.Pubsub = newRecordingPubsub(f.pubsub)
+		opts.ArchiveBatchSize = 2
+		w := f.newArchiveWorkerWithOptions(t, opts)
+
+		w.archiveOnce(ctx, archiveTestNow)
+		require.False(t, f.archived(t, pinned.ID))
+		require.False(t, f.archived(t, running.ID))
+		require.False(t, f.archived(t, childActiveRoot.ID))
+		require.False(t, f.archived(t, softDel.ID))
+		require.True(t, f.archived(t, oldest.ID))
+		require.True(t, f.archived(t, middle.ID))
+		require.False(t, f.archived(t, newest.ID))
+
+		// Soft-deleting the only recent message makes softDel eligible; next tick drains newest+softDel.
+		f.softDeleteMessages(t, softDel.ID)
+		w.archiveOnce(ctx, archiveTestNow)
+		require.True(t, f.archived(t, newest.ID))
+		require.True(t, f.archived(t, softDel.ID))
+	})
+
+	t.Run("MultipleOwnersGetSeparateDigests", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkerTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		user2 := dbgen.User(t, f.db, database.User{})
+		c1 := f.createArchiveCandidate(t, old)
+		c2 := f.createArchiveCandidateForOwner(t, user2.ID, old)
+		require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+
+		auditor, enq := audit.NewMock(), notificationstest.NewFakeEnqueuer()
+		f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), mockAuditorPtr(auditor), enq).archiveOnce(ctx, archiveTestNow)
+		require.True(t, f.archived(t, c1.ID))
+		require.True(t, f.archived(t, c2.ID))
+		require.Len(t, enq.Sent(), 2)
+		require.ElementsMatch(t, []uuid.UUID{f.user.ID, user2.ID}, []uuid.UUID{enq.Sent()[0].UserID, enq.Sent()[1].UserID})
+		require.Len(t, auditor.AuditLogs(), 2)
+	})
 }
 
-func TestWorker_AutoArchiveIgnoresDeletedMessages(t *testing.T) {
+func TestWorker_AutoArchiveDispatchErrorsAndHelpers(t *testing.T) {
 	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	insertArchiveMessage(t, f, chat.ID, now.Add(-10*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
 
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), nil, nil)
-	worker.archiveOnce(ctx, now)
-	require.False(t, f.archived(t, chat.ID), "recent message must keep the chat active")
+	t.Run("DigestDispatchResilienceAndCancel", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkerTestFixture(t)
+		o1, o2 := uuid.New(), uuid.New()
+		enq := &recordingEnqueuer{failOwner: o1}
+		opts := f.archiveWorkerOptions()
+		opts.NotificationsEnqueuer = enq
+		w := f.newArchiveWorkerWithOptions(t, opts)
+		roots := []autoArchivedChat{
+			{Chat: database.Chat{OwnerID: o1, OrganizationID: f.org.ID, Title: "a"}, LastActivityAt: time.Now()},
+			{Chat: database.Chat{OwnerID: o2, OrganizationID: f.org.ID, Title: "b"}, LastActivityAt: time.Now()},
+		}
+		w.enqueueAutoArchiveDigests(context.Background(), time.Now(), 90, 30, roots)
+		require.ElementsMatch(t, []uuid.UUID{o1, o2}, enq.enqueuedOwners())
 
-	// Once the only recent message is soft-deleted, activity falls back to
-	// created_at and the chat becomes eligible.
-	f.softDeleteMessages(t, chat.ID)
-	worker.archiveOnce(ctx, now)
-	require.True(t, f.archived(t, chat.ID), "chat with only deleted messages must archive on created_at")
-}
+		enq2 := &recordingEnqueuer{}
+		opts.NotificationsEnqueuer = enq2
+		w2 := f.newArchiveWorkerWithOptions(t, opts)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		w2.enqueueAutoArchiveDigests(ctx, time.Now(), 90, 30, roots)
+		require.Empty(t, enq2.enqueuedOwners())
+	})
 
-func TestWorker_AutoArchiveChildActivityKeepsRootAlive(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	root := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	child := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	f.linkChild(t, root.ID, child.ID)
-	insertArchiveMessage(t, f, child.ID, now.Add(-5*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), nil, nil)
-	worker.archiveOnce(ctx, now)
-
-	require.False(t, f.archived(t, root.ID), "recent child activity must keep the root alive")
-	require.False(t, f.archived(t, child.ID))
-}
-
-func TestWorker_AutoArchiveBatchSizeLimitsAndPaginates(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	oldest := f.createArchiveCandidate(t, now.Add(-122*24*time.Hour))
-	middle := f.createArchiveCandidate(t, now.Add(-121*24*time.Hour))
-	newest := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	opts := f.archiveWorkerOptions()
-	opts.Pubsub = newRecordingPubsub(f.pubsub)
-	opts.ArchiveBatchSize = 2
-	worker := f.newArchiveWorkerWithOptions(t, opts)
-
-	// First tick archives the two oldest roots (created_at ASC, limited).
-	worker.archiveOnce(ctx, now)
-	require.True(t, f.archived(t, oldest.ID), "oldest root should archive in the first batch")
-	require.True(t, f.archived(t, middle.ID), "middle root should archive in the first batch")
-	require.False(t, f.archived(t, newest.ID), "newest root should wait for the next tick")
-
-	// Second tick drains the remaining backlog.
-	worker.archiveOnce(ctx, now)
-	require.True(t, f.archived(t, newest.ID), "newest root should archive on the second tick")
-}
-
-func TestWorker_AutoArchiveNoEligibleChats(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	// A recent chat is well within the inactivity window.
-	chat := f.createArchiveCandidate(t, now.Add(-24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	auditor := audit.NewMock()
-	enqueuer := notificationstest.NewFakeEnqueuer()
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), mockAuditorPtr(auditor), enqueuer)
-	worker.archiveOnce(ctx, now)
-
-	require.False(t, f.archived(t, chat.ID))
-	require.Empty(t, auditor.AuditLogs())
-	require.Empty(t, enqueuer.Sent())
-}
-
-// Dispatch (audit + digest) semantics.
-
-func TestWorker_AutoArchiveMultipleOwnersGetSeparateDigests(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	user2 := dbgen.User(t, f.db, database.User{})
-	chat1 := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	chat2 := f.createArchiveCandidateForOwner(t, user2.ID, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	auditor := audit.NewMock()
-	enqueuer := notificationstest.NewFakeEnqueuer()
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), mockAuditorPtr(auditor), enqueuer)
-	worker.archiveOnce(ctx, now)
-
-	require.True(t, f.archived(t, chat1.ID))
-	require.True(t, f.archived(t, chat2.ID))
-
-	sent := enqueuer.Sent()
-	require.Len(t, sent, 2, "each owner should receive its own digest")
-	require.ElementsMatch(t, []uuid.UUID{f.user.ID, user2.ID}, []uuid.UUID{sent[0].UserID, sent[1].UserID})
-	require.Len(t, auditor.AuditLogs(), 2, "each archived root should be audited")
-}
-
-func TestWorker_AutoArchiveAuditsAndDigestsRootOnlyForFamily(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	root := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	child := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	f.linkChild(t, root.ID, child.ID)
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	auditor := audit.NewMock()
-	enqueuer := notificationstest.NewFakeEnqueuer()
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), mockAuditorPtr(auditor), enqueuer)
-	worker.archiveOnce(ctx, now)
-
-	require.True(t, f.archived(t, root.ID))
-	require.True(t, f.archived(t, child.ID))
-
-	logs := auditor.AuditLogs()
-	require.Len(t, logs, 1, "only the root should be audited; children inherit the decision")
-	require.Equal(t, root.ID, logs[0].ResourceID)
-	require.Len(t, enqueuer.Sent(), 1, "a single-owner family produces one digest")
-}
-
-func TestWorker_AutoArchiveIncrementsRecordsCounter(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	counter := prometheus.NewCounter(prometheus.CounterOpts{Name: "test_chat_auto_archive_records_total"})
-	opts := f.archiveWorkerOptions()
-	opts.Pubsub = newRecordingPubsub(f.pubsub)
-	opts.AutoArchiveRecords = counter
-	worker := f.newArchiveWorkerWithOptions(t, opts)
-
-	worker.archiveOnce(ctx, now)
-	require.True(t, f.archived(t, chat.ID))
-	require.InDelta(t, 1.0, promtestutil.ToFloat64(counter), 0.0001, "counter should reflect one archived root")
-}
-
-func TestWorker_AutoArchiveSecondTickIdempotent(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	auditor := audit.NewMock()
-	enqueuer := notificationstest.NewFakeEnqueuer()
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), mockAuditorPtr(auditor), enqueuer)
-
-	worker.archiveOnce(ctx, now)
-	require.True(t, f.archived(t, chat.ID))
-	require.Len(t, auditor.AuditLogs(), 1)
-	require.Len(t, enqueuer.Sent(), 1)
-
-	// An already-archived chat is no longer a candidate, so a second tick is a
-	// no-op for both audit and digest dispatch.
-	worker.archiveOnce(ctx, now)
-	require.Len(t, auditor.AuditLogs(), 1, "second tick must not re-audit")
-	require.Len(t, enqueuer.Sent(), 1, "second tick must not re-notify")
-}
-
-func TestWorker_AutoArchiveCutoffStableAcrossSameDayTicks(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	// created_at is far in the past so the boundary decision is driven purely
-	// by message activity sitting exactly on the cutoff date.
-	chat := f.createArchiveCandidate(t, time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	// StartOfDay(2026-05-29) - 90d = 2026-02-28; activity on that date is not
-	// strictly before the cutoff.
-	insertArchiveMessage(t, f, chat.ID, time.Date(2026, 2, 28, 12, 0, 0, 0, time.UTC))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	worker := f.newArchiveWorker(t, newRecordingPubsub(f.pubsub), nil, nil)
-
-	// Tick early in the UTC day.
-	worker.archiveOnce(ctx, time.Date(2026, 5, 29, 23, 49, 0, 0, time.UTC))
-	require.False(t, f.archived(t, chat.ID), "activity on the cutoff date must survive")
-
-	// Tick later the same UTC day: advancing wall-clock time within a day must
-	// not change the cutoff ("no trickle").
-	worker.archiveOnce(ctx, time.Date(2026, 5, 29, 23, 59, 0, 0, time.UTC))
-	require.False(t, f.archived(t, chat.ID), "same-day tick must not change the decision")
-
-	// Tick on the next UTC day: the cutoff advances to 2026-03-01 and the chat
-	// becomes eligible.
-	worker.archiveOnce(ctx, time.Date(2026, 5, 30, 0, 9, 0, 0, time.UTC))
-	require.True(t, f.archived(t, chat.ID), "cutoff advances on the next UTC day")
-}
-
-func TestWorker_AutoArchiveDigestDispatchContinuesAfterEnqueueError(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	owner1 := uuid.New()
-	owner2 := uuid.New()
-	enq := &recordingEnqueuer{failOwner: owner1}
-	opts := f.archiveWorkerOptions()
-	opts.NotificationsEnqueuer = enq
-	worker := f.newArchiveWorkerWithOptions(t, opts)
-
-	roots := []autoArchivedChat{
-		{Chat: database.Chat{OwnerID: owner1, OrganizationID: f.org.ID, Title: "a"}, LastActivityAt: time.Now()},
-		{Chat: database.Chat{OwnerID: owner2, OrganizationID: f.org.ID, Title: "b"}, LastActivityAt: time.Now()},
+	for _, tc := range []struct {
+		name string
+		wrap func(database.Store) database.Store
+	}{
+		{"AutoArchiveDaysErr", func(s database.Store) database.Store {
+			return &archiveErrStore{Store: s, autoArchiveDaysErr: xerrors.New("boom")}
+		}},
+		{"RetentionDaysErr", func(s database.Store) database.Store {
+			return &archiveErrStore{Store: s, retentionDaysErr: xerrors.New("boom")}
+		}},
+		{"CandidatesErr", func(s database.Store) database.Store {
+			return &archiveErrStore{Store: s, candidatesErr: xerrors.New("boom")}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkerTestFixture(t)
+			ctx := testutil.Context(t, testutil.WaitShort)
+			chat := f.createArchiveCandidate(t, archiveTestNow.Add(-120*24*time.Hour))
+			require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+			enq := notificationstest.NewFakeEnqueuer()
+			opts := f.archiveWorkerOptions()
+			opts.Store, opts.NotificationsEnqueuer = tc.wrap(f.db), enq
+			f.newArchiveWorkerWithOptions(t, opts).archiveOnce(ctx, archiveTestNow)
+			require.False(t, f.archived(t, chat.ID))
+			require.Empty(t, enq.Sent())
+		})
 	}
-	worker.enqueueAutoArchiveDigests(context.Background(), time.Now(), 90, 30, roots)
 
-	require.ElementsMatch(t, []uuid.UUID{owner1, owner2}, enq.enqueuedOwners(),
-		"a transient enqueue failure must not abort the dispatch loop")
+	t.Run("BuildDigestDataAndExpectedErrors", func(t *testing.T) {
+		t.Parallel()
+		makeRows := func(n int) []autoArchivedChat {
+			rows := make([]autoArchivedChat, n)
+			for i := range n {
+				rows[i] = autoArchivedChat{Chat: database.Chat{Title: fmt.Sprintf("chat-%d", i)}, LastActivityAt: archiveTestNow.Add(-time.Duration(i+1) * 24 * time.Hour)}
+			}
+			return rows
+		}
+		under := buildAutoArchiveDigestData(makeRows(3), 90, 30, archiveTestNow)
+		require.Equal(t, "90", under["auto_archive_days"])
+		require.Equal(t, "30", under["retention_days"])
+		chats := under["archived_chats"].([]map[string]any)
+		require.Len(t, chats, 3)
+		require.Equal(t, "chat-0", chats[0]["title"])
+		require.Contains(t, chats[0]["last_activity_humanized"].(string), "ago")
+		require.NotContains(t, under, "additional_archived_count")
+
+		over := buildAutoArchiveDigestData(makeRows(chatAutoArchiveDigestMaxChats+5), 90, 0, archiveTestNow)
+		require.Len(t, over["archived_chats"].([]map[string]any), chatAutoArchiveDigestMaxChats)
+		require.Equal(t, "5", over["additional_archived_count"])
+		require.Equal(t, "0", over["retention_days"])
+
+		for _, err := range []error{sql.ErrNoRows, chatstate.ErrChatNotFound, chatstate.ErrChatNotRoot, chatstate.ErrInvalidState, chatstate.ErrTransitionNotAllowed, errAutoArchiveCandidateIneligible} {
+			require.True(t, isExpectedAutoArchiveError(err))
+			require.True(t, isExpectedAutoArchiveError(xerrors.Errorf("wrapped: %w", err)))
+		}
+		require.False(t, isExpectedAutoArchiveError(xerrors.New("unexpected")))
+	})
 }
-
-func TestWorker_AutoArchiveDigestDispatchStopsWhenCanceled(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	enq := &recordingEnqueuer{}
-	opts := f.archiveWorkerOptions()
-	opts.NotificationsEnqueuer = enq
-	worker := f.newArchiveWorkerWithOptions(t, opts)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	roots := []autoArchivedChat{
-		{Chat: database.Chat{OwnerID: uuid.New(), OrganizationID: f.org.ID}, LastActivityAt: time.Now()},
-		{Chat: database.Chat{OwnerID: uuid.New(), OrganizationID: f.org.ID}, LastActivityAt: time.Now()},
-	}
-	worker.enqueueAutoArchiveDigests(ctx, time.Now(), 90, 30, roots)
-
-	require.Empty(t, enq.enqueuedOwners(), "canceled dispatch must enqueue nothing")
-}
-
-// Config / query error handling.
-
-func TestWorker_AutoArchiveDaysConfigReadFailureSkipsTick(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	enqueuer := notificationstest.NewFakeEnqueuer()
-	opts := f.archiveWorkerOptions()
-	opts.Store = &archiveErrStore{Store: f.db, autoArchiveDaysErr: xerrors.New("boom")}
-	opts.NotificationsEnqueuer = enqueuer
-	worker := f.newArchiveWorkerWithOptions(t, opts)
-	worker.archiveOnce(ctx, now)
-
-	require.False(t, f.archived(t, chat.ID), "auto-archive config read failure must skip the tick")
-	require.Empty(t, enqueuer.Sent())
-}
-
-func TestWorker_AutoArchiveRetentionConfigReadFailureSkipsTick(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	enqueuer := notificationstest.NewFakeEnqueuer()
-	opts := f.archiveWorkerOptions()
-	opts.Store = &archiveErrStore{Store: f.db, retentionDaysErr: xerrors.New("boom")}
-	opts.NotificationsEnqueuer = enqueuer
-	worker := f.newArchiveWorkerWithOptions(t, opts)
-	worker.archiveOnce(ctx, now)
-
-	require.False(t, f.archived(t, chat.ID), "retention config read failure must skip the tick")
-	require.Empty(t, enqueuer.Sent())
-}
-
-func TestWorker_AutoArchiveCandidateQueryFailureSkipsTick(t *testing.T) {
-	t.Parallel()
-	f := newWorkerTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	chat := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
-
-	enqueuer := notificationstest.NewFakeEnqueuer()
-	opts := f.archiveWorkerOptions()
-	opts.Store = &archiveErrStore{Store: f.db, candidatesErr: xerrors.New("boom")}
-	opts.NotificationsEnqueuer = enqueuer
-	worker := f.newArchiveWorkerWithOptions(t, opts)
-	worker.archiveOnce(ctx, now)
-
-	require.False(t, f.archived(t, chat.ID), "candidate query failure must skip the tick")
-	require.Empty(t, enqueuer.Sent())
-}
-
-// Loop wiring.
 
 func TestWorker_AutoArchiveLoopRunsImmediatelyAndOnTick(t *testing.T) {
 	t.Parallel()
@@ -669,124 +438,201 @@ func TestWorker_AutoArchiveLoopRunsImmediatelyAndOnTick(t *testing.T) {
 	mClock := quartz.NewMock(t)
 	now := mClock.Now().UTC()
 	first := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-
 	opts := f.archiveWorkerOptions()
-	opts.Pubsub = newRecordingPubsub(f.pubsub)
-	opts.Clock = mClock
-	opts.ArchiveInterval = time.Minute
-	worker := f.newArchiveWorkerWithOptions(t, opts)
+	opts.Pubsub, opts.Clock, opts.ArchiveInterval = newRecordingPubsub(f.pubsub), mClock, time.Minute
+	w := f.newArchiveWorkerWithOptions(t, opts)
 
 	nowTrap := mClock.Trap().Now("chatworker", "auto-archive")
 	defer nowTrap.Close()
 	tickerTrap := mClock.Trap().NewTicker("chatworker", "auto-archive")
 	defer tickerTrap.Close()
-	tickerStopTrap := mClock.Trap().TickerStop("chatworker", "auto-archive")
-	defer tickerStopTrap.Close()
-	tickerResetTrap := mClock.Trap().TickerReset("chatworker", "auto-archive")
-	defer tickerResetTrap.Close()
+	stopTrap := mClock.Trap().TickerStop("chatworker", "auto-archive")
+	defer stopTrap.Close()
+	resetTrap := mClock.Trap().TickerReset("chatworker", "auto-archive")
+	defer resetTrap.Close()
 
 	loopCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		worker.archiveLoop(loopCtx)
-	}()
+	go func() { defer close(done); w.archiveLoop(loopCtx) }()
 
 	nowTrap.MustWait(ctx).MustRelease(ctx)
-	testutil.Eventually(ctx, t, func(context.Context) bool {
-		return f.archived(t, first.ID)
-	}, testutil.IntervalFast, "immediate startup tick should archive the first candidate")
+	testutil.Eventually(ctx, t, func(context.Context) bool { return f.archived(t, first.ID) }, testutil.IntervalFast, "startup tick")
 	tickerTrap.MustWait(ctx).MustRelease(ctx)
 
-	// A second candidate is only archived once the interval ticker fires.
 	second := f.createArchiveCandidate(t, now.Add(-120*24*time.Hour))
-	advanced := mClock.Advance(time.Minute)
-	tickerStopTrap.MustWait(ctx).MustRelease(ctx)
-	testutil.Eventually(ctx, t, func(context.Context) bool {
-		return f.archived(t, second.ID)
-	}, testutil.IntervalFast, "interval tick should archive the second candidate")
-	resetCall := tickerResetTrap.MustWait(ctx)
-	require.Equal(t, time.Minute, resetCall.Duration)
-	resetCall.MustRelease(ctx)
-	advanced.MustWait(ctx)
+	adv := mClock.Advance(time.Minute)
+	stopTrap.MustWait(ctx).MustRelease(ctx)
+	testutil.Eventually(ctx, t, func(context.Context) bool { return f.archived(t, second.ID) }, testutil.IntervalFast, "interval tick")
+	rc := resetTrap.MustWait(ctx)
+	require.Equal(t, time.Minute, rc.Duration)
+	rc.MustRelease(ctx)
+	adv.MustWait(ctx)
 
 	cancel()
-	tickerStopTrap.MustWait(ctx).MustRelease(ctx)
+	stopTrap.MustWait(ctx).MustRelease(ctx)
 	select {
 	case <-done:
 	case <-ctx.Done():
-		t.Fatal("archiveLoop did not exit after context cancellation")
+		t.Fatal("archiveLoop did not exit")
 	}
 }
 
-func TestBuildAutoArchiveDigestData(t *testing.T) {
+func TestWorker_AutoArchiveRecheckAndQueryAgreement(t *testing.T) {
 	t.Parallel()
-	tickStart := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
+	old := archiveTestNow.Add(-120 * 24 * time.Hour)
 
-	t.Run("UnderCap", func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(t *testing.T, f *workerTestFixture, chatID uuid.UUID)
+	}{
+		{"FreshMessage", func(t *testing.T, f *workerTestFixture, id uuid.UUID) { insertArchiveMessage(t, f, id, archiveTestNow) }},
+		{"Pinned", func(t *testing.T, f *workerTestFixture, id uuid.UUID) { f.setPinOrder(t, id, 1) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkerTestFixture(t)
+			ctx := testutil.Context(t, testutil.WaitShort)
+			chat := f.createArchiveCandidate(t, old)
+			insertArchiveMessage(t, f, chat.ID, archiveTestNow.Add(-100*24*time.Hour))
+			require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+			w := f.newArchiveWorker(t, nil, nil, nil)
+
+			row, cutoff := staleAutoArchiveCandidate(t, f, archiveTestNow)
+			tc.mutate(t, f, chat.ID)
+			family, err := w.archiveCandidate(ctx, row, cutoff)
+			require.ErrorIs(t, err, errAutoArchiveCandidateIneligible)
+			require.Empty(t, family)
+			require.False(t, f.archived(t, chat.ID))
+		})
+	}
+
+	t.Run("ChildActivityUnderLock", func(t *testing.T) {
 		t.Parallel()
-		rows := make([]autoArchivedChat, 0, 3)
-		for i := range 3 {
-			rows = append(rows, autoArchivedChat{
-				Chat:           database.Chat{Title: fmt.Sprintf("chat-%d", i)},
-				LastActivityAt: tickStart.Add(-time.Duration(i+1) * 24 * time.Hour),
-			})
+		f := newWorkerTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		root := f.createArchiveCandidate(t, old)
+		child := f.createArchiveCandidate(t, old)
+		f.linkChild(t, root.ID, child.ID)
+		insertArchiveMessage(t, f, child.ID, archiveTestNow.Add(-100*24*time.Hour))
+		insertArchiveMessage(t, f, child.ID, archiveTestNow)
+		_, err := f.sqlDB.ExecContext(ctx, "UPDATE chat_messages SET deleted = true WHERE chat_id = $1 AND created_at >= $2", child.ID, archiveTestNow)
+		require.NoError(t, err)
+		require.NoError(t, f.db.UpsertChatAutoArchiveDays(ctx, 90))
+		w := f.newArchiveWorker(t, nil, nil, nil)
+		row, cutoff := staleAutoArchiveCandidate(t, f, archiveTestNow)
+
+		conn, err := f.sqlDB.Conn(ctx)
+		require.NoError(t, err)
+		defer conn.Close()
+		lockTx, err := conn.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = lockTx.Rollback() }()
+		var lockPID int
+		require.NoError(t, lockTx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&lockPID))
+		_, err = lockTx.ExecContext(ctx, "SELECT id FROM chats WHERE id = $1 FOR UPDATE", child.ID)
+		require.NoError(t, err)
+
+		type res struct {
+			family []autoArchivedChat
+			err    error
 		}
-		data := buildAutoArchiveDigestData(rows, 90, 30, tickStart)
-		require.Equal(t, "90", data["auto_archive_days"])
-		require.Equal(t, "30", data["retention_days"])
-		chats, ok := data["archived_chats"].([]map[string]any)
-		require.True(t, ok)
-		require.Len(t, chats, 3)
-		require.Equal(t, "chat-0", chats[0]["title"])
-		require.Contains(t, chats[0]["last_activity_humanized"].(string), "ago")
-		require.NotContains(t, data, "additional_archived_count")
+		done := make(chan res, 1)
+		go func() { fam, err := w.archiveCandidate(ctx, row, cutoff); done <- res{fam, err} }()
+
+		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			var blocked bool
+			return f.sqlDB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid)))", lockPID).Scan(&blocked) == nil && blocked
+		}, testutil.IntervalFast, "archive tx never blocked on child lock")
+
+		_, err = lockTx.ExecContext(ctx, "UPDATE chat_messages SET deleted = false WHERE chat_id = $1", child.ID)
+		require.NoError(t, err)
+		require.NoError(t, lockTx.Commit())
+
+		r := testutil.RequireReceive(ctx, t, done)
+		require.ErrorIs(t, r.err, errAutoArchiveCandidateIneligible)
+		require.Empty(t, r.family)
+		require.False(t, f.archived(t, root.ID))
+		require.False(t, f.archived(t, child.ID))
 	})
 
-	t.Run("OverflowCap", func(t *testing.T) {
+	t.Run("CandidateQueriesAgree", func(t *testing.T) {
 		t.Parallel()
-		total := chatAutoArchiveDigestMaxChats + 5
-		rows := make([]autoArchivedChat, 0, total)
-		for i := range total {
-			rows = append(rows, autoArchivedChat{
-				Chat:           database.Chat{Title: fmt.Sprintf("chat-%d", i)},
-				LastActivityAt: tickStart.Add(-24 * time.Hour),
-			})
+		f := newWorkerTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		cutoff := dbtime.StartOfDay(archiveTestNow).Add(-90 * 24 * time.Hour)
+		type fx struct {
+			name     string
+			chatID   uuid.UUID
+			eligible bool
 		}
-		data := buildAutoArchiveDigestData(rows, 90, 0, tickStart)
-		chats, ok := data["archived_chats"].([]map[string]any)
-		require.True(t, ok)
-		require.Len(t, chats, chatAutoArchiveDigestMaxChats, "titles are capped")
-		require.Equal(t, "5", data["additional_archived_count"])
-		require.Equal(t, "0", data["retention_days"])
+		var fixtures []fx
+		add := func(name string, c database.Chat, eligible bool) {
+			fixtures = append(fixtures, fx{name, c.ID, eligible})
+		}
+
+		add("eligible no msgs", f.createArchiveCandidate(t, old), true)
+		oldMsg := f.createArchiveCandidate(t, old)
+		insertArchiveMessage(t, f, oldMsg.ID, archiveTestNow.Add(-100*24*time.Hour))
+		add("eligible old msg", oldMsg, true)
+		errored := f.createArchiveCandidate(t, old)
+		forceExecutionState(t, f, errored.ID, database.ChatStatusError, false)
+		add("eligible error", errored, true)
+		arch := f.createArchiveCandidate(t, old)
+		forceExecutionState(t, f, arch.ID, database.ChatStatusWaiting, true)
+		add("archived", arch, false)
+		pin := f.createArchiveCandidate(t, old)
+		f.setPinOrder(t, pin.ID, 1)
+		add("pinned", pin, false)
+		parent, child := f.createArchiveCandidate(t, old), f.createArchiveCandidate(t, old)
+		f.linkChild(t, parent.ID, child.ID)
+		add("root of idle child", parent, true)
+		add("non-root child", child, false)
+		add("created after cutoff", f.createArchiveCandidate(t, archiveTestNow.Add(-10*24*time.Hour)), false)
+
+		for _, status := range []database.ChatStatus{database.ChatStatusRunning, database.ChatStatusInterrupting, database.ChatStatusRequiresAction, database.ChatStatusPaused} {
+			c := f.createArchiveCandidate(t, old)
+			forceExecutionState(t, f, c.ID, status, false)
+			add("status "+string(status), c, false)
+			fam, mem := f.createArchiveCandidate(t, old), f.createArchiveCandidate(t, old)
+			f.linkChild(t, fam.ID, mem.ID)
+			forceExecutionState(t, f, mem.ID, status, false)
+			add("root of child "+string(status), fam, false)
+		}
+		rec := f.createArchiveCandidate(t, old)
+		insertArchiveMessage(t, f, rec.ID, archiveTestNow.Add(-5*24*time.Hour))
+		add("recent msg", rec, false)
+		actFam, actChild := f.createArchiveCandidate(t, old), f.createArchiveCandidate(t, old)
+		f.linkChild(t, actFam.ID, actChild.ID)
+		insertArchiveMessage(t, f, actChild.ID, archiveTestNow.Add(-5*24*time.Hour))
+		add("recent child msg", actFam, false)
+		sd := f.createArchiveCandidate(t, old)
+		insertArchiveMessage(t, f, sd.ID, archiveTestNow.Add(-5*24*time.Hour))
+		f.softDeleteMessages(t, sd.ID)
+		add("soft-deleted recent msg", sd, true)
+
+		rows, err := f.db.GetAutoArchiveInactiveChatCandidates(ctx, database.GetAutoArchiveInactiveChatCandidatesParams{ArchiveCutoff: cutoff, LimitCount: 1000})
+		require.NoError(t, err)
+		require.Less(t, len(rows), 1000)
+		inBatch := make(map[uuid.UUID]bool, len(rows))
+		for _, r := range rows {
+			inBatch[r.ID] = true
+		}
+		for _, item := range fixtures {
+			_, err := f.db.GetAutoArchiveInactiveChatCandidateByID(ctx, database.GetAutoArchiveInactiveChatCandidateByIDParams{ID: item.chatID, ArchiveCutoff: cutoff})
+			byID := err == nil
+			if !byID {
+				require.ErrorIs(t, err, sql.ErrNoRows, item.name)
+			}
+			require.Equal(t, inBatch[item.chatID], byID, "%s: batch/byID mismatch", item.name)
+			require.Equal(t, item.eligible, byID, "%s: unexpected eligibility", item.name)
+		}
 	})
 }
 
-func TestIsExpectedAutoArchiveError(t *testing.T) {
-	t.Parallel()
-	expected := []error{
-		sql.ErrNoRows,
-		chatstate.ErrChatNotFound,
-		chatstate.ErrChatNotRoot,
-		chatstate.ErrInvalidState,
-		chatstate.ErrTransitionNotAllowed,
-		errAutoArchiveCandidateIneligible,
-	}
-	for _, err := range expected {
-		require.True(t, isExpectedAutoArchiveError(err), "%v should be classified as expected", err)
-		require.True(t, isExpectedAutoArchiveError(xerrors.Errorf("wrapped: %w", err)),
-			"wrapped %v should still be classified as expected", err)
-	}
-	require.False(t, isExpectedAutoArchiveError(xerrors.New("unexpected")))
-}
-
-// recordingEnqueuer records the owner of every enqueue and can be configured to
-// fail for a specific owner (or all owners) to exercise dispatch resilience.
 type recordingEnqueuer struct {
 	mu        sync.Mutex
 	owners    []uuid.UUID
 	failOwner uuid.UUID
-	failAll   bool
 }
 
 func (e *recordingEnqueuer) Enqueue(ctx context.Context, userID, templateID uuid.UUID, labels map[string]string, createdBy string, targets ...uuid.UUID) ([]uuid.UUID, error) {
@@ -797,7 +643,7 @@ func (e *recordingEnqueuer) EnqueueWithData(_ context.Context, userID, _ uuid.UU
 	e.mu.Lock()
 	e.owners = append(e.owners, userID)
 	e.mu.Unlock()
-	if e.failAll || userID == e.failOwner {
+	if userID == e.failOwner {
 		return nil, xerrors.New("enqueue failed")
 	}
 	return []uuid.UUID{uuid.New()}, nil
@@ -809,20 +655,16 @@ func (e *recordingEnqueuer) enqueuedOwners() []uuid.UUID {
 	return append([]uuid.UUID(nil), e.owners...)
 }
 
-// archiveErrStore wraps a real store and injects errors on the reads performed
-// at the start of an auto-archive tick.
 type archiveErrStore struct {
 	database.Store
-	autoArchiveDaysErr error
-	retentionDaysErr   error
-	candidatesErr      error
+	autoArchiveDaysErr, retentionDaysErr, candidatesErr error
 }
 
-func (s *archiveErrStore) GetChatAutoArchiveDays(ctx context.Context, defaultAutoArchiveDays int32) (int32, error) {
+func (s *archiveErrStore) GetChatAutoArchiveDays(ctx context.Context, d int32) (int32, error) {
 	if s.autoArchiveDaysErr != nil {
 		return 0, s.autoArchiveDaysErr
 	}
-	return s.Store.GetChatAutoArchiveDays(ctx, defaultAutoArchiveDays)
+	return s.Store.GetChatAutoArchiveDays(ctx, d)
 }
 
 func (s *archiveErrStore) GetChatRetentionDays(ctx context.Context) (int32, error) {

@@ -27,7 +27,6 @@ import (
 
 type advisorOverrideStubStore struct {
 	database.Store
-
 	advisorModelConfigID          uuid.UUID
 	advisorReasoningEffort        *string
 	getEnabledChatModelConfigByID func(context.Context, uuid.UUID) (database.ChatModelConfig, error)
@@ -35,121 +34,66 @@ type advisorOverrideStubStore struct {
 	getAIProviderSummaryByID      func(context.Context, uuid.UUID) (database.AIProviderSummary, error)
 }
 
-func (s *advisorOverrideStubStore) GetChatOrganizationModelOverride(
-	ctx context.Context,
-	params database.GetChatOrganizationModelOverrideParams,
-) (database.ChatOrganizationModelOverride, error) {
+func (s *advisorOverrideStubStore) GetChatOrganizationModelOverride(_ context.Context, p database.GetChatOrganizationModelOverrideParams) (database.ChatOrganizationModelOverride, error) {
 	if s.advisorModelConfigID == uuid.Nil {
 		return database.ChatOrganizationModelOverride{}, sql.ErrNoRows
 	}
-	override := database.ChatOrganizationModelOverride{
-		OrganizationID: params.OrganizationID,
-		Context:        params.Context,
-		ModelConfigID:  s.advisorModelConfigID,
-	}
+	o := database.ChatOrganizationModelOverride{OrganizationID: p.OrganizationID, Context: p.Context, ModelConfigID: s.advisorModelConfigID}
 	if s.advisorReasoningEffort != nil {
-		override.ReasoningEffort = sql.NullString{String: *s.advisorReasoningEffort, Valid: true}
+		o.ReasoningEffort = sql.NullString{String: *s.advisorReasoningEffort, Valid: true}
 	}
-	return override, nil
+	return o, nil
 }
 
-func (s *advisorOverrideStubStore) GetEnabledChatModelConfigByID(
-	ctx context.Context,
-	id uuid.UUID,
-) (database.ChatModelConfig, error) {
+func (s *advisorOverrideStubStore) GetEnabledChatModelConfigByID(ctx context.Context, id uuid.UUID) (database.ChatModelConfig, error) {
 	if s.getEnabledChatModelConfigByID == nil {
-		return database.ChatModelConfig{}, xerrors.New("unexpected GetEnabledChatModelConfigByID call")
+		return database.ChatModelConfig{}, xerrors.New("unexpected GetEnabledChatModelConfigByID")
 	}
 	return s.getEnabledChatModelConfigByID(ctx, id)
 }
 
-func (s *advisorOverrideStubStore) GetChatModelConfigByID(
-	ctx context.Context,
-	id uuid.UUID,
-) (database.ChatModelConfig, error) {
-	if s.getChatModelConfigByID != nil {
-		return s.getChatModelConfigByID(ctx, id)
+func (s *advisorOverrideStubStore) GetChatModelConfigByID(ctx context.Context, id uuid.UUID) (database.ChatModelConfig, error) {
+	if s.getChatModelConfigByID == nil {
+		return database.ChatModelConfig{}, xerrors.New("unexpected GetChatModelConfigByID")
 	}
-	return database.ChatModelConfig{}, xerrors.New("unexpected GetChatModelConfigByID call")
+	return s.getChatModelConfigByID(ctx, id)
 }
 
-func (s *advisorOverrideStubStore) GetAIProviderSummaryByID(
-	ctx context.Context,
-	id uuid.UUID,
-) (database.AIProviderSummary, error) {
+func (s *advisorOverrideStubStore) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
 	if s.getAIProviderSummaryByID == nil {
-		return database.AIProviderSummary{}, xerrors.New("unexpected GetAIProviderSummaryByID call")
+		return database.AIProviderSummary{}, xerrors.New("unexpected GetAIProviderSummaryByID")
 	}
 	return s.getAIProviderSummaryByID(ctx, id)
 }
 
-// newAdvisorTestServer builds a Server literal instead of calling New because
-// New wires services (debug logging, BYOK) that query the stub store.
-func newAdvisorTestServer(
-	ctx context.Context,
-	t *testing.T,
-	store database.Store,
-	opts ...internalTestServerOpt,
-) *Server {
+func newAdvisorTestServer(ctx context.Context, t *testing.T, store database.Store, opts ...internalTestServerOpt) *Server {
 	t.Helper()
 	var cfg internalTestServerConfig
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	clock := quartz.NewMock(t)
 	return &Server{
-		db:                       store,
-		logger:                   slog.Make(),
-		configCache:              newChatConfigCache(ctx, store, clock),
-		aibridgeTransportFactory: cfg.transportFactory,
-		chatLimits:               cfg.limits.withDefaults(),
+		db: store, logger: slog.Make(), configCache: newChatConfigCache(ctx, store, quartz.NewMock(t)),
+		aibridgeTransportFactory: cfg.transportFactory, chatLimits: cfg.limits.withDefaults(),
 	}
 }
 
-const advisorTestMaxOutputTokens = int64(16384)
-
-func resolveAdvisorModelOverrideForTest(
-	ctx context.Context,
-	p *Server,
-	chat database.Chat,
-	modelConfigID uuid.UUID,
-	reasoningEffort *string,
-	maxOutputTokens int64,
-	modelOpts modelBuildOptions,
-	logger slog.Logger,
-) (resolvedModelCall, bool, error) {
-	if store, ok := p.db.(*advisorOverrideStubStore); ok {
-		store.advisorModelConfigID = modelConfigID
-		store.advisorReasoningEffort = reasoningEffort
+func advisorChatModelFixture(options json.RawMessage) (database.Chat, *advisorOverrideStubStore) {
+	cfgID, provID, orgID := uuid.New(), uuid.New(), uuid.New()
+	model := database.ChatModelConfig{
+		ID: cfgID, Model: "gpt-5.2", Enabled: true, Options: options, DisplayName: "gpt-5.2",
+		AIProviderID: uuid.NullUUID{UUID: provID, Valid: true}, OrganizationID: orgID,
 	}
-	return p.resolveAdvisorModelOverride(ctx, chat, maxOutputTokens, modelOpts, logger)
-}
-
-// advisorChatModelFixture wires a chat whose LastModelConfigID resolves
-// through the config cache to an enabled, provider-linked model config, so
-// the advisor chat-model path can resolve without an override.
-func advisorChatModelFixture(t *testing.T, options json.RawMessage) (database.Chat, *advisorOverrideStubStore) {
-	t.Helper()
-	configID := uuid.New()
-	providerID := uuid.New()
-	organizationID := uuid.New()
 	store := &advisorOverrideStubStore{
-		getEnabledChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
-			return database.ChatModelConfig{
-				ID:             configID,
-				Model:          "gpt-5.2",
-				Enabled:        true,
-				Options:        options,
-				DisplayName:    "gpt-5.2",
-				AIProviderID:   uuid.NullUUID{UUID: providerID, Valid: true},
-				OrganizationID: organizationID,
-			}, nil
-		},
+		getEnabledChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) { return model, nil },
+		getChatModelConfigByID:        func(context.Context, uuid.UUID) (database.ChatModelConfig, error) { return model, nil },
 		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
-			return aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
+			p := aibridgeTestProvider(provID, "primary-openai", database.AIProviderTypeOpenai)
+			p.HasKey = true
+			return p, nil
 		},
 	}
-	return database.Chat{LastModelConfigID: configID, OrganizationID: organizationID}, store
+	return database.Chat{ID: uuid.New(), LastModelConfigID: cfgID, OrganizationID: orgID}, store
 }
 
 func advisorTestTransportFactory() *aibridgeTestFactory {
@@ -160,249 +104,84 @@ func advisorTestTransportFactory() *aibridgeTestFactory {
 
 func TestResolveAdvisorModelOverride(t *testing.T) {
 	t.Parallel()
+	const maxOut = int64(16384)
 
-	ctx := testutil.Context(t, testutil.WaitShort)
-	configID := uuid.New()
-	providerID := uuid.New()
-	rawOptions, err := json.Marshal(codersdk.ChatModelCallConfig{
-		Temperature: ptr.Ref(0.42),
-		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-			Default: ptr.Ref(codersdk.ChatModelReasoningEffortLow),
-			Max:     ptr.Ref(codersdk.ChatModelReasoningEffortXHigh),
-		},
+	t.Run("ValidOverride", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		rawOpts, err := json.Marshal(codersdk.ChatModelCallConfig{
+			Temperature:     ptr.Ref(0.42),
+			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref(codersdk.ChatModelReasoningEffortLow), Max: ptr.Ref(codersdk.ChatModelReasoningEffortXHigh)},
+		})
+		require.NoError(t, err)
+		chat, store := advisorChatModelFixture(rawOpts)
+		store.advisorModelConfigID, store.advisorReasoningEffort = chat.LastModelConfigID, ptr.Ref(codersdk.ChatModelReasoningEffortHigh)
+		p := newAdvisorTestServer(ctx, t, store, withInternalTestServerTransportFactory(advisorTestTransportFactory()))
+
+		resolved, ok, err := p.resolveAdvisorModelOverride(ctx, chat, maxOut, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()}, slog.Make())
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Equal(t, "openai", resolved.model.Provider())
+		require.Equal(t, "gpt-5.2", resolved.model.ModelID())
+		require.InDelta(t, 0.42, *resolved.callConfig.Temperature, 1e-9)
+		require.Equal(t, ptr.Ref(maxOut), resolved.callConfig.MaxOutputTokens)
+		requireOpenAIReasoningEffort(t, resolved.providerOptions, codersdk.ChatModelReasoningEffortHigh)
 	})
-	require.NoError(t, err)
-	store := &advisorOverrideStubStore{
-		getChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
-			return database.ChatModelConfig{
-				ID:             configID,
-				OrganizationID: uuid.Nil,
-				Model:          "gpt-5.2",
-				Enabled:        true,
-				Options:        rawOptions,
-				AIProviderID:   uuid.NullUUID{UUID: providerID, Valid: true},
-			}, nil
-		},
-		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
-			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
-		},
-	}
-	p := newAdvisorTestServer(ctx, t, store)
-	p.aibridgeTransportFactory = aibridgeTestFactoryPointer(advisorTestTransportFactory())
 
-	resolved, ok, err := resolveAdvisorModelOverrideForTest(
-		ctx,
-		p,
-		database.Chat{},
-		configID,
-		ptr.Ref(codersdk.ChatModelReasoningEffortHigh),
-		advisorTestMaxOutputTokens,
-		modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
-		slog.Make(),
-	)
-	require.NoError(t, err)
-	require.True(t, ok)
-	require.Equal(t, "openai", resolved.model.Provider())
-	require.Equal(t, "gpt-5.2", resolved.model.ModelID())
-	require.InDelta(t, 0.42, *resolved.callConfig.Temperature, 1e-9)
-	require.Equal(t, ptr.Ref(advisorTestMaxOutputTokens), resolved.callConfig.MaxOutputTokens)
-	requireOpenAIReasoningEffort(t, resolved.providerOptions, codersdk.ChatModelReasoningEffortHigh)
+	t.Run("InvalidOptionsFallsBackAndPromotesAIBridgeErr", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		chat, store := advisorChatModelFixture([]byte("not valid json"))
+		store.advisorModelConfigID = chat.LastModelConfigID
+		p := newAdvisorTestServer(ctx, t, store)
+		resolved, ok, err := p.resolveAdvisorModelOverride(ctx, chat, maxOut, modelBuildOptions{}, slog.Make())
+		require.NoError(t, err)
+		require.False(t, ok)
+		require.False(t, resolved.model.Valid())
+
+		chat2, store2 := advisorChatModelFixture(nil)
+		store2.advisorModelConfigID = chat2.LastModelConfigID
+		p2 := newAdvisorTestServer(ctx, t, store2)
+		ctx2 := aibridge.WithDelegatedAPIKeyID(ctx, uuid.NewString())
+		resolved2, ok2, err2 := p2.resolveAdvisorModelOverride(ctx2, chat2, maxOut, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()}, slog.Make())
+		require.ErrorContains(t, err2, "AI Gateway transport factory")
+		require.False(t, ok2)
+		require.False(t, resolved2.model.Valid())
+	})
 }
 
-func TestResolveAdvisorModelOverride_InvalidOptionsUsesChatModel(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	configID := uuid.New()
-	providerID := uuid.New()
-	store := &advisorOverrideStubStore{
-		getChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
-			return database.ChatModelConfig{
-				ID:           configID,
-				Model:        "gpt-5.2",
-				Enabled:      true,
-				Options:      []byte("not valid json"),
-				AIProviderID: uuid.NullUUID{UUID: providerID, Valid: true},
-			}, nil
-		},
-		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
-			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
-		},
-	}
-	p := newAdvisorTestServer(ctx, t, store)
-
-	resolved, ok, err := resolveAdvisorModelOverrideForTest(
-		ctx,
-		p,
-		database.Chat{},
-		configID,
-		nil,
-		advisorTestMaxOutputTokens,
-		modelBuildOptions{},
-		slog.Make(),
-	)
-	require.NoError(t, err)
-	require.False(t, ok)
-	require.False(t, resolved.model.Valid())
-}
-
-func TestResolveAdvisorModelOverridePromotesAIBridgeErrors(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	configID := uuid.New()
-	providerID := uuid.New()
-	store := &advisorOverrideStubStore{
-		getChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
-			return database.ChatModelConfig{
-				ID:           configID,
-				Model:        "gpt-5.2",
-				Enabled:      true,
-				DisplayName:  "gpt-5.2",
-				AIProviderID: uuid.NullUUID{UUID: providerID, Valid: true},
-			}, nil
-		},
-		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
-			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
-		},
-	}
-	p := newAdvisorTestServer(ctx, t, store)
-
-	ctx = aibridge.WithDelegatedAPIKeyID(ctx, uuid.NewString())
-	resolved, ok, err := resolveAdvisorModelOverrideForTest(ctx,
-		p,
-		database.Chat{ID: uuid.New()},
-		configID,
-		nil,
-		advisorTestMaxOutputTokens,
-		modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
-		slog.Make(),
-	)
-	require.ErrorContains(t, err, "AI Gateway transport factory")
-	require.False(t, ok)
-	require.False(t, resolved.model.Valid())
-}
-
-// TestStripAdvisorGuidanceBlock exercises the filter that keeps the advisor
-// from receiving the parent-facing advisor-guidance instruction in its nested
-// context. The block references a tool the advisor cannot use, so forwarding
-// it wastes context tokens and risks steering the advisor's reply.
 func TestStripAdvisorGuidanceBlock(t *testing.T) {
 	t.Parallel()
+	sys := func(s string) fantasy.Message {
+		return fantasy.Message{Role: fantasy.MessageRoleSystem, Content: []fantasy.MessagePart{fantasy.TextPart{Text: s}}}
+	}
+	usr := func(s string) fantasy.Message {
+		return fantasy.Message{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: s}}}
+	}
 
-	t.Run("RemovesGuidanceSystemMessage", func(t *testing.T) {
-		t.Parallel()
-		msgs := []fantasy.Message{
-			{
-				Role: fantasy.MessageRoleSystem,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{Text: "You are a helpful assistant."},
-				},
-			},
-			{
-				Role: fantasy.MessageRoleSystem,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{Text: chatadvisor.ParentGuidanceBlock},
-				},
-			},
-			{
-				Role: fantasy.MessageRoleUser,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{Text: "Help me plan."},
-				},
-			},
-		}
-
-		filtered := stripAdvisorGuidanceBlock(msgs)
-		require.Len(t, filtered, 2)
-		for _, msg := range filtered {
-			for _, part := range msg.Content {
-				if text, ok := part.(fantasy.TextPart); ok {
-					require.NotEqual(t, chatadvisor.ParentGuidanceBlock, text.Text,
-						"guidance block must not survive the filter")
-				}
-			}
-		}
-	})
-
-	t.Run("LeavesOtherSystemMessagesIntact", func(t *testing.T) {
-		t.Parallel()
-		msgs := []fantasy.Message{
-			{
-				Role: fantasy.MessageRoleSystem,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{Text: "instruction file"},
-				},
-			},
-			{
-				Role: fantasy.MessageRoleUser,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{Text: "hi"},
-				},
-			},
-		}
-
-		filtered := stripAdvisorGuidanceBlock(msgs)
-		require.Len(t, filtered, 2)
-	})
-
-	t.Run("IgnoresNonSystemRoleWithMatchingText", func(t *testing.T) {
-		t.Parallel()
-		// A user message echoing the guidance block must not be stripped:
-		// the filter only targets the system-role injection.
-		msgs := []fantasy.Message{
-			{
-				Role: fantasy.MessageRoleUser,
-				Content: []fantasy.MessagePart{
-					fantasy.TextPart{Text: chatadvisor.ParentGuidanceBlock},
-				},
-			},
-		}
-
-		filtered := stripAdvisorGuidanceBlock(msgs)
-		require.Len(t, filtered, 1)
-	})
+	got := stripAdvisorGuidanceBlock([]fantasy.Message{sys("helpful"), sys(chatadvisor.ParentGuidanceBlock), usr("plan")})
+	require.Len(t, got, 2)
+	for _, m := range got {
+		require.NotEqual(t, chatadvisor.ParentGuidanceBlock, m.Content[0].(fantasy.TextPart).Text)
+	}
+	require.Len(t, stripAdvisorGuidanceBlock([]fantasy.Message{sys("instr"), usr("hi")}), 2)
+	require.Len(t, stripAdvisorGuidanceBlock([]fantasy.Message{usr(chatadvisor.ParentGuidanceBlock)}), 1)
 }
 
-// TestNewAdvisorRuntime covers the defensive branches in newAdvisorRuntime
-// that gate whether the runtime is created and with what bounds, plus the
-// chat-model path that resolves the advisor call when no override is
-// configured. Without this coverage a regression in any branch ships
-// silently.
 func TestNewAdvisorRuntime(t *testing.T) {
 	t.Parallel()
-
 	logger := slog.Make()
 
-	newChatModelRuntime := func(
-		t *testing.T,
-		advisorCfg advisorRuntimeConfig,
-		options json.RawMessage,
-		opts ...internalTestServerOpt,
-	) *chatadvisor.Runtime {
+	newRT := func(t *testing.T, cfg advisorRuntimeConfig, options json.RawMessage, opts ...internalTestServerOpt) *chatadvisor.Runtime {
 		t.Helper()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		chat, store := advisorChatModelFixture(t, options)
-		opts = append([]internalTestServerOpt{
-			withInternalTestServerTransportFactory(advisorTestTransportFactory()),
-		}, opts...)
-		p := newAdvisorTestServer(ctx, t, store, opts...)
-
-		rt, err := p.newAdvisorRuntime(
-			ctx,
-			chat,
-			advisorCfg,
-			0,
-			modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
-			logger,
-		)
+		chat, store := advisorChatModelFixture(options)
+		opts = append([]internalTestServerOpt{withInternalTestServerTransportFactory(advisorTestTransportFactory())}, opts...)
+		rt, err := newAdvisorTestServer(ctx, t, store, opts...).newAdvisorRuntime(ctx, chat, cfg, 0, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()}, logger)
 		require.NoError(t, err)
 		return rt
 	}
-
-	// rejectRequests stores each provider request body in body and rejects
-	// the request, so an advisor call ends after one request.
-	rejectRequests := func(body *atomic.Pointer[[]byte]) internalTestServerOpt {
+	rejectAndCapture := func(body *atomic.Pointer[[]byte]) internalTestServerOpt {
 		return withInternalTestServerTransportFactory(&aibridgeTestFactory{
 			rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				raw, err := io.ReadAll(req.Body)
@@ -414,165 +193,74 @@ func TestNewAdvisorRuntime(t *testing.T) {
 			}),
 		})
 	}
-
-	type advisorRequest struct {
+	type advisorReq struct {
 		MaxOutputTokens int64  `json:"max_output_tokens"`
 		User            string `json:"user"`
 		Reasoning       struct {
 			Effort string `json:"effort"`
 		} `json:"reasoning"`
 	}
-
-	sendAdvisorRequest := func(t *testing.T, rt *chatadvisor.Runtime, body *atomic.Pointer[[]byte]) advisorRequest {
+	sendReq := func(t *testing.T, rt *chatadvisor.Runtime, body *atomic.Pointer[[]byte]) advisorReq {
 		t.Helper()
 		_, err := rt.RunAdvisor(testutil.Context(t, testutil.WaitMedium), "advice?", nil, nil)
 		require.NoError(t, err)
-		require.NotNil(t, body.Load(), "the advisor call must reach the provider")
-		var req advisorRequest
+		require.NotNil(t, body.Load())
+		var req advisorReq
 		require.NoError(t, json.Unmarshal(*body.Load(), &req))
 		return req
 	}
 
-	t.Run("ZeroMaxUsesFollowsStepLimit", func(t *testing.T) {
+	t.Run("BoundsAndDefaults", func(t *testing.T) {
 		t.Parallel()
+		require.Equal(t, codersdk.DefaultChatMaxStepsPerTurn, newRT(t, advisorRuntimeConfig{MaxOutputTokens: 16384}, nil).RemainingUses())
+		require.Equal(t, 7, newRT(t, advisorRuntimeConfig{MaxOutputTokens: 16384}, nil, withInternalTestServerLimits(Limits{MaxStepsPerTurn: 7})).RemainingUses())
 
-		tests := []struct {
-			name   string
-			limits Limits
-			want   int
-		}{
-			{name: "Default", want: codersdk.DefaultChatMaxStepsPerTurn},
-			{name: "Configured", limits: Limits{MaxStepsPerTurn: 7}, want: 7},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
+		// Negative max uses returns nil without querying store.
+		ctx := testutil.Context(t, testutil.WaitShort)
+		rt, err := newAdvisorTestServer(ctx, t, &advisorOverrideStubStore{}).newAdvisorRuntime(ctx, database.Chat{}, advisorRuntimeConfig{MaxUsesPerRun: -1, MaxOutputTokens: 16384}, 0, modelBuildOptions{}, logger)
+		require.NoError(t, err)
+		require.Nil(t, rt)
 
-				rt := newChatModelRuntime(t, advisorRuntimeConfig{
-					MaxUsesPerRun:   0,
-					MaxOutputTokens: 16384,
-				}, nil, withInternalTestServerLimits(tt.limits))
-				require.NotNil(t, rt, "zero max uses must default rather than bail out")
-				require.Equal(t, tt.want, rt.RemainingUses())
-			})
-		}
+		// Failed chat-model lookup skips advisor instead of failing turn.
+		rt, err = newAdvisorTestServer(ctx, t, &advisorOverrideStubStore{
+			getEnabledChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
+				return database.ChatModelConfig{}, xerrors.New("fail")
+			},
+		}).newAdvisorRuntime(ctx, database.Chat{LastModelConfigID: uuid.New()}, advisorRuntimeConfig{MaxUsesPerRun: 3, MaxOutputTokens: 16384}, 0, modelBuildOptions{}, logger)
+		require.NoError(t, err)
+		require.Nil(t, rt)
+
+		// Zero max output tokens defaults; chat model effort & provider options propagate.
+		var body atomic.Pointer[[]byte]
+		rtZero := newRT(t, advisorRuntimeConfig{MaxUsesPerRun: 3, MaxOutputTokens: 0}, nil, rejectAndCapture(&body))
+		require.Equal(t, 3, rtZero.RemainingUses())
+		require.EqualValues(t, defaultAdvisorMaxOutputTokens, sendReq(t, rtZero, &body).MaxOutputTokens)
+
+		opts, err := json.Marshal(codersdk.ChatModelCallConfig{
+			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new(codersdk.ChatModelReasoningEffortHigh), Max: new(codersdk.ChatModelReasoningEffortXHigh)},
+			ProviderOptions: &codersdk.ChatModelProviderOptions{OpenAI: &codersdk.ChatModelOpenAIProviderOptions{User: new("advisor-user")}},
+		})
+		require.NoError(t, err)
+		var body2 atomic.Pointer[[]byte]
+		req := sendReq(t, newRT(t, advisorRuntimeConfig{MaxUsesPerRun: 3, MaxOutputTokens: 16384}, opts, rejectAndCapture(&body2)), &body2)
+		require.Equal(t, "advisor-user", req.User)
+		require.Equal(t, codersdk.ChatModelReasoningEffortHigh, req.Reasoning.Effort)
 	})
 
 	t.Run("NestedCallsFollowConfiguredRetries", func(t *testing.T) {
 		t.Parallel()
-
 		var requests atomic.Int32
 		factory := &aibridgeTestFactory{rt: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			requests.Add(1)
 			return &http.Response{
-				StatusCode: http.StatusTooManyRequests,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"rate limited","type":"rate_limit_error"}}`)),
+				StatusCode: http.StatusTooManyRequests, Header: http.Header{"Content-Type": []string{"application/json"}},
+				Body: io.NopCloser(strings.NewReader(`{"error":{"message":"rate limited","type":"rate_limit_error"}}`)),
 			}, nil
 		})}
-		rt := newChatModelRuntime(t, advisorRuntimeConfig{
-			MaxUsesPerRun:   1,
-			MaxOutputTokens: 16384,
-		}, nil,
-			withInternalTestServerTransportFactory(factory),
-			withInternalTestServerLimits(Limits{MaxGenerationRetries: 1}),
-		)
-		require.NotNil(t, rt)
-
-		ctx := testutil.Context(t, testutil.WaitMedium)
-		result, err := rt.RunAdvisor(ctx, "flaky?", nil, nil)
+		rt := newRT(t, advisorRuntimeConfig{MaxUsesPerRun: 1, MaxOutputTokens: 16384}, nil, withInternalTestServerTransportFactory(factory), withInternalTestServerLimits(Limits{MaxGenerationRetries: 1}))
+		res, err := rt.RunAdvisor(testutil.Context(t, testutil.WaitMedium), "flaky?", nil, nil)
 		require.NoError(t, err)
-		require.Equal(t, chatadvisor.ResultTypeError, result.Type)
-		require.EqualValues(t, 2, requests.Load(), "one configured retry allows exactly two provider requests")
-	})
-
-	t.Run("NegativeMaxUsesReturnsNil", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		// Error if any resolution is attempted; the bounds check must
-		// disable the advisor before model resolution starts.
-		store := &advisorOverrideStubStore{}
-		p := newAdvisorTestServer(ctx, t, store)
-
-		rt, err := p.newAdvisorRuntime(
-			ctx,
-			database.Chat{},
-			advisorRuntimeConfig{
-				MaxUsesPerRun:   -1,
-				MaxOutputTokens: 16384,
-			},
-			0,
-			modelBuildOptions{},
-			logger,
-		)
-		require.NoError(t, err)
-		require.Nil(t, rt, "negative max uses must disable the advisor")
-	})
-
-	t.Run("ZeroMaxOutputTokensDefaults", func(t *testing.T) {
-		t.Parallel()
-
-		var body atomic.Pointer[[]byte]
-		rt := newChatModelRuntime(t, advisorRuntimeConfig{
-			MaxUsesPerRun:   3,
-			MaxOutputTokens: 0,
-		}, nil, rejectRequests(&body))
-		require.NotNil(t, rt,
-			"zero max output tokens must default to defaultAdvisorMaxOutputTokens, not disable the advisor")
-		require.Equal(t, 3, rt.RemainingUses())
-		require.EqualValues(t, defaultAdvisorMaxOutputTokens, sendAdvisorRequest(t, rt, &body).MaxOutputTokens,
-			"zero max output tokens must be replaced with defaultAdvisorMaxOutputTokens")
-	})
-
-	t.Run("ChatModelResolutionFailureSkipsAdvisor", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		store := &advisorOverrideStubStore{
-			getEnabledChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
-				return database.ChatModelConfig{}, xerrors.New("lookup failed")
-			},
-		}
-		p := newAdvisorTestServer(ctx, t, store)
-
-		rt, err := p.newAdvisorRuntime(
-			ctx,
-			database.Chat{LastModelConfigID: uuid.New()},
-			advisorRuntimeConfig{
-				MaxUsesPerRun:   3,
-				MaxOutputTokens: 16384,
-			},
-			0,
-			modelBuildOptions{},
-			logger,
-		)
-		require.NoError(t, err, "a failed chat-model resolution must skip the advisor, not fail the turn")
-		require.Nil(t, rt)
-	})
-
-	t.Run("AppliesChatModelEffortToProviderOptions", func(t *testing.T) {
-		t.Parallel()
-
-		options, err := json.Marshal(codersdk.ChatModelCallConfig{
-			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
-				Default: new(codersdk.ChatModelReasoningEffortHigh),
-				Max:     new(codersdk.ChatModelReasoningEffortXHigh),
-			},
-			ProviderOptions: &codersdk.ChatModelProviderOptions{
-				OpenAI: &codersdk.ChatModelOpenAIProviderOptions{
-					User: new("advisor-user"),
-				},
-			},
-		})
-		require.NoError(t, err)
-
-		var body atomic.Pointer[[]byte]
-		rt := newChatModelRuntime(t, advisorRuntimeConfig{
-			MaxUsesPerRun:   3,
-			MaxOutputTokens: 16384,
-		}, options, rejectRequests(&body))
-		require.NotNil(t, rt)
-		req := sendAdvisorRequest(t, rt, &body)
-		require.Equal(t, "advisor-user", req.User)
-		require.Equal(t, codersdk.ChatModelReasoningEffortHigh, req.Reasoning.Effort)
+		require.Equal(t, chatadvisor.ResultTypeError, res.Type)
+		require.EqualValues(t, 2, requests.Load())
 	})
 }

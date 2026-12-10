@@ -2,7 +2,6 @@ package chattool_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"path/filepath"
 	"strings"
@@ -31,624 +30,158 @@ type proposePlanResponse struct {
 
 func TestProposePlan(t *testing.T) {
 	t.Parallel()
+	const maxPlan = int64(32*1024 + 1)
 
-	t.Run("EmptyPathReturnsError", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanTool(t, mockConn, storeFile)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":""}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(t, "path is required (use the chat-specific absolute plan path)", resp.Content)
+	runPlanPathContractTests(t, planPathToolSpec{
+		toolName:            "propose_plan",
+		skipPlanTurnGeneric: true,
+		skipNonShared:       true,
+		makeTool: func(getConn func(context.Context) (workspacesdk.AgentConn, error), resolve func(context.Context) (string, string, error), isPlanTurn bool) fantasy.AgentTool {
+			storeFile, _ := fakeStoreFile(t)
+			return chattool.ProposePlan(chattool.ProposePlanOptions{GetWorkspaceConn: getConn, ResolvePlanPath: resolve, StoreFile: storeFile, IsPlanTurn: isPlanTurn})
+		},
+		makeInput: func(path string) string { return `{"path":"` + path + `"}` },
+		expectSuccess: func(conn *agentconnmock.MockAgentConn, path string) {
+			conn.EXPECT().ReadFile(gomock.Any(), path, int64(0), maxPlan).Return(io.NopCloser(strings.NewReader("# Plan")), "text/markdown", nil)
+		},
 	})
 
-	t.Run("WhitespaceOnlyPathReturnsError", func(t *testing.T) {
+	t.Run("ValidationAndIOErrors", func(t *testing.T) {
 		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanTool(t, mockConn, storeFile)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"  "}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(t, "path is required (use the chat-specific absolute plan path)", resp.Content)
+		for _, tc := range []struct {
+			name     string
+			input    string
+			nilConn  bool
+			nilStore bool
+			connErr  error
+			readPath string
+			reader   io.Reader
+			readErr  error
+			storeErr error
+			wantErr  string
+			exact    bool
+		}{
+			{name: "EmptyPath", input: `{"path":""}`, wantErr: "path is required (use the chat-specific absolute plan path)", exact: true},
+			{name: "WhitespacePath", input: `{"path":"  "}`, wantErr: "path is required (use the chat-specific absolute plan path)", exact: true},
+			{name: "NonMdPath", input: `{"path":"/home/coder/plan.txt"}`, wantErr: "path must end with .md", exact: true},
+			{name: "OversizedFile", input: `{"path":"/home/coder/PLAN.md"}`, readPath: "/home/coder/PLAN.md", reader: strings.NewReader(strings.Repeat("x", 32*1024+1)), wantErr: "plan file exceeds 32 KiB size limit", exact: true},
+			{name: "FileNotFound", input: `{"path":"/home/coder/PLAN.md"}`, readPath: "/home/coder/PLAN.md", readErr: xerrors.New("file not found"), wantErr: "file not found"},
+			{name: "ReadFileError", input: `{"path":"/home/coder/PLAN.md"}`, readPath: "/home/coder/PLAN.md", readErr: xerrors.New("read failed"), wantErr: "read failed", exact: true},
+			{name: "ReadAllError", input: `{"path":"/home/coder/PLAN.md"}`, readPath: "/home/coder/PLAN.md", reader: iotest.ErrReader(xerrors.New("connection reset")), wantErr: "connection reset"},
+			{name: "StoreFileError", input: `{"path":"/home/coder/PLAN.md"}`, readPath: "/home/coder/PLAN.md", reader: strings.NewReader("# Plan"), storeErr: xerrors.New("storage unavailable"), wantErr: "failed to store plan file: storage unavailable", exact: true},
+			{name: "WorkspaceConnError", input: `{"path":"/home/coder/PLAN.md"}`, connErr: xerrors.New("connection failed"), wantErr: "connection failed"},
+			{name: "NilWorkspaceResolver", input: `{"path":"/home/coder/PLAN.md"}`, nilConn: true, wantErr: "workspace connection resolver is not configured"},
+			{name: "NilStoreFile", input: `{"path":"/home/coder/PLAN.md"}`, nilStore: true, wantErr: "file storage is not configured"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				conn := newMockConn(t)
+				if tc.readPath != "" {
+					var rc io.ReadCloser
+					if tc.reader != nil {
+						rc = io.NopCloser(tc.reader)
+					}
+					conn.EXPECT().ReadFile(gomock.Any(), tc.readPath, int64(0), maxPlan).Return(rc, "text/markdown", tc.readErr)
+				}
+				opts := chattool.ProposePlanOptions{}
+				if !tc.nilConn {
+					opts.GetWorkspaceConn = func(context.Context) (workspacesdk.AgentConn, error) {
+						if tc.connErr != nil {
+							return nil, tc.connErr
+						}
+						return conn, nil
+					}
+				}
+				if !tc.nilStore {
+					sf, _ := fakeStoreFile(t)
+					if tc.storeErr != nil {
+						sf = func(context.Context, string, string, []byte) (chattool.AttachmentMetadata, error) {
+							return chattool.AttachmentMetadata{}, tc.storeErr
+						}
+					}
+					opts.StoreFile = sf
+				}
+				resp := runTool(t, chattool.ProposePlan(opts), "propose_plan", tc.input)
+				assert.True(t, resp.IsError)
+				if tc.exact {
+					assert.Equal(t, tc.wantErr, resp.Content)
+				} else {
+					assert.Contains(t, resp.Content, tc.wantErr)
+				}
+			})
+		}
 	})
 
-	t.Run("NonMdPathReturnsError", func(t *testing.T) {
+	t.Run("ValidAndExactBoundaryPlans", func(t *testing.T) {
 		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
+		conn := newMockConn(t)
+		conn.EXPECT().ReadFile(gomock.Any(), "/home/coder/PLAN.md", int64(0), maxPlan).Return(io.NopCloser(strings.NewReader(strings.Repeat("x", 32*1024))), "text/markdown", nil)
+		sf, _ := fakeStoreFile(t)
+		tool := chattool.ProposePlan(chattool.ProposePlanOptions{GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil }, StoreFile: sf})
+		assert.False(t, runTool(t, tool, "propose_plan", `{"path":"/home/coder/PLAN.md"}`).IsError)
 
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanTool(t, mockConn, storeFile)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/plan.txt"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(t, "path must end with .md", resp.Content)
-	})
-
-	t.Run("RelativePlanPathReturnsError", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		storeFile, _ := fakeStoreFile(t)
-		resolvePlanPathCalled := false
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				resolvePlanPathCalled = true
-				return "/home/coder/.coder/plans/PLAN-chat.md", "/home/coder", nil
-			},
-		)
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"plan.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.False(t, resolvePlanPathCalled)
-		assert.Equal(t, relativePlanPathMessage(), resp.Content)
-	})
-
-	t.Run("OversizedFileRejected", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		largeContent := strings.Repeat("x", 32*1024+1)
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/PLAN.md", int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader(largeContent)), "text/markdown", nil)
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanTool(t, mockConn, storeFile)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(t, "plan file exceeds 32 KiB size limit", resp.Content)
-	})
-
-	t.Run("ExactBoundaryFileSucceeds", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		content := strings.Repeat("x", 32*1024)
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/PLAN.md", int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader(content)), "text/markdown", nil)
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanTool(t, mockConn, storeFile)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-	})
-
-	t.Run("ValidPlanReadsFile", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/docs/PLAN.md", int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader("# Plan\n\nContent")), "text/markdown", nil)
-
-		storeFile, stored := fakeStoreFile(t)
-		planPathCalled := false
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				planPathCalled = true
+		conn2 := newMockConn(t)
+		conn2.EXPECT().ReadFile(gomock.Any(), "/home/coder/docs/PLAN.md", int64(0), maxPlan).Return(io.NopCloser(strings.NewReader("# Plan\n\nContent")), "text/markdown", nil)
+		sf2, stored := fakeStoreFile(t)
+		planCalled := false
+		tool2 := chattool.ProposePlan(chattool.ProposePlanOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn2, nil },
+			ResolvePlanPath: func(context.Context) (string, string, error) {
+				planCalled = true
 				return "/home/coder/.coder/plans/PLAN-xxx.md", "/home/coder", nil
 			},
-		)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/docs/PLAN.md"}`,
+			StoreFile: sf2,
 		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-		assert.True(t, planPathCalled)
-
-		result := decodeProposePlanResponse(t, resp)
-		assert.True(t, result.OK)
-		assert.Equal(t, "/home/coder/docs/PLAN.md", result.Path)
-		assert.Equal(t, "plan", result.Kind)
-		assert.Equal(t, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", result.FileID)
-		assert.Equal(t, "text/markdown", result.MediaType)
-		assert.Equal(t, []byte("# Plan\n\nContent"), *stored)
+		resp := runTool(t, tool2, "propose_plan", `{"path":"/home/coder/docs/PLAN.md"}`)
+		require.False(t, resp.IsError, resp.Content)
+		assert.True(t, planCalled)
 		assert.NotContains(t, resp.Content, "content")
+		res := decodeJSON[proposePlanResponse](t, resp)
+		assert.Equal(t, proposePlanResponse{OK: true, Path: "/home/coder/docs/PLAN.md", Kind: "plan", FileID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", MediaType: "text/markdown"}, res)
+		assert.Equal(t, []byte("# Plan\n\nContent"), *stored)
 
-		attachments, err := chattool.AttachmentsFromMetadata(resp.Metadata)
+		atts, err := chattool.AttachmentsFromMetadata(resp.Metadata)
 		require.NoError(t, err)
-		require.Len(t, attachments, 1)
-		assert.Equal(t, uuid.MustParse(result.FileID), attachments[0].FileID)
-		assert.Equal(t, result.MediaType, attachments[0].MediaType)
-		assert.Equal(t, filepath.Base(result.Path), attachments[0].Name)
+		require.Len(t, atts, 1)
+		assert.Equal(t, chattool.AttachmentMetadata{FileID: uuid.MustParse(res.FileID), MediaType: res.MediaType, Name: filepath.Base(res.Path)}, atts[0])
 	})
 
-	t.Run("NestedPlanPathUnderHomeIsAllowed", func(t *testing.T) {
+	t.Run("PlanTurnBehavior", func(t *testing.T) {
 		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
+		const chatPlan = "/home/coder/.coder/plans/PLAN-chat.md"
+		resolve := func(context.Context) (string, string, error) { return chatPlan, "/home/coder", nil }
 
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/myproject/plan.md", int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader("# Nested Plan")), "text/markdown", nil)
-
-		storeFile, stored := fakeStoreFile(t)
-		planPathCalled := false
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				planPathCalled = true
-				return "/home/coder/.coder/plans/PLAN-chat.md", "/home/coder", nil
-			},
-		)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/myproject/plan.md"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-		assert.True(t, planPathCalled)
-
-		result := decodeProposePlanResponse(t, resp)
-		assert.True(t, result.OK)
-		assert.Equal(t, "/home/coder/myproject/plan.md", result.Path)
-		assert.Equal(t, []byte("# Nested Plan"), *stored)
-	})
-
-	t.Run("FileNotFound", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/PLAN.md", int64(0), int64(32*1024+1)).
-			Return(nil, "", xerrors.New("file not found"))
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanTool(t, mockConn, storeFile)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "file not found")
-	})
-
-	t.Run("ReadFileError", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/PLAN.md", int64(0), int64(32*1024+1)).
-			Return(nil, "", xerrors.New("read failed"))
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanTool(t, mockConn, storeFile)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(t, "read failed", resp.Content)
-	})
-
-	t.Run("ReadAllError", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/PLAN.md", int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(iotest.ErrReader(xerrors.New("connection reset"))), "text/markdown", nil)
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanTool(t, mockConn, storeFile)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "connection reset")
-	})
-
-	t.Run("StoreFileError", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/PLAN.md", int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader("# Plan")), "text/markdown", nil)
-
-		tool := newProposePlanTool(t, mockConn, func(_ context.Context, _ string, _ string, _ []byte) (chattool.AttachmentMetadata, error) {
-			return chattool.AttachmentMetadata{}, xerrors.New("storage unavailable")
-		})
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(t, "failed to store plan file: storage unavailable", resp.Content)
-	})
-
-	t.Run("RejectsSharedPlanPathWithResolvedPath", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				return "/home/coder/.coder/plans/PLAN-chat.md", "/home/coder", nil
-			},
-		)
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"` + chattool.LegacySharedPlanPath + `"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(
-			t,
-			sharedPlanPathResolvedMessage(chattool.LegacySharedPlanPath, "/home/coder/.coder/plans/PLAN-chat.md"),
-			resp.Content,
-		)
-	})
-
-	t.Run("RejectsSharedPlanPathWhenResolverFails", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				return "", "", xerrors.New("workspace unavailable")
-			},
-		)
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"` + chattool.LegacySharedPlanPath + `"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(t, planPathVerificationMessage(chattool.LegacySharedPlanPath), resp.Content)
-	})
-
-	t.Run("PerChatPlanPathIsAllowed", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		chatPlanPath := "/home/coder/.coder/plans/PLAN-123e4567-e89b-12d3-a456-426614174000.md"
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), chatPlanPath, int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader("# Per-Chat Plan")), "text/markdown", nil)
-
-		storeFile, stored := fakeStoreFile(t)
-		resolvePlanPathCalled := false
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				resolvePlanPathCalled = true
-				return chatPlanPath, "/home/coder", nil
-			},
-		)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"` + chatPlanPath + `"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-		assert.False(t, resolvePlanPathCalled)
-
-		result := decodeProposePlanResponse(t, resp)
-		assert.True(t, result.OK)
-		assert.Equal(t, chatPlanPath, result.Path)
-		assert.Equal(t, []byte("# Per-Chat Plan"), *stored)
-	})
-
-	t.Run("NestedPlanPathAllowedWhenResolverFails", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), "/home/coder/myproject/plan.md", int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader("# Nested Plan")), "text/markdown", nil)
-
-		storeFile, stored := fakeStoreFile(t)
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				return "", "", xerrors.New("workspace unavailable")
-			},
-		)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/myproject/plan.md"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-
-		result := decodeProposePlanResponse(t, resp)
-		assert.True(t, result.OK)
-		assert.Equal(t, "/home/coder/myproject/plan.md", result.Path)
-		assert.Equal(t, []byte("# Nested Plan"), *stored)
-	})
-
-	t.Run("PlanTurnDefaultsEmptyPathToResolvedPath", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		chatPlanPath := "/home/coder/.coder/plans/PLAN-chat.md"
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), chatPlanPath, int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader("# Plan")), "text/markdown", nil)
-
-		storeFile, stored := fakeStoreFile(t)
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				return chatPlanPath, "/home/coder", nil
-			},
-			true,
-		)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":""}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-
-		result := decodeProposePlanResponse(t, resp)
-		assert.True(t, result.OK)
-		assert.Equal(t, chatPlanPath, result.Path)
-		assert.Equal(t, "plan", result.Kind)
-		assert.Equal(t, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", result.FileID)
-		assert.Equal(t, "text/markdown", result.MediaType)
+		// Defaults empty path to resolved plan path.
+		conn := newMockConn(t)
+		conn.EXPECT().ReadFile(gomock.Any(), chatPlan, int64(0), maxPlan).Return(io.NopCloser(strings.NewReader("# Plan")), "text/markdown", nil)
+		sf, stored := fakeStoreFile(t)
+		tool := chattool.ProposePlan(chattool.ProposePlanOptions{GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil }, ResolvePlanPath: resolve, StoreFile: sf, IsPlanTurn: true})
+		resp := runTool(t, tool, "propose_plan", `{"path":""}`)
+		require.False(t, resp.IsError, resp.Content)
+		assert.Equal(t, chatPlan, decodeJSON[proposePlanResponse](t, resp).Path)
 		assert.Equal(t, "# Plan", string(*stored))
-	})
 
-	t.Run("PlanTurnRejectsWrongPath", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		chatPlanPath := "/home/coder/.coder/plans/PLAN-chat.md"
-
-		storeFile, _ := fakeStoreFile(t)
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			storeFile,
-			func(context.Context) (string, string, error) {
-				return chatPlanPath, "/home/coder", nil
-			},
-			true,
-		)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/README.md"}`,
-		})
-		require.NoError(t, err)
+		// Rejects wrong path.
+		resp = runTool(t, tool, "propose_plan", `{"path":"/home/coder/README.md"}`)
 		assert.True(t, resp.IsError)
-		assert.Equal(t, "during plan turns, propose_plan path must be "+chatPlanPath, resp.Content)
-	})
+		assert.Equal(t, "during plan turns, propose_plan path must be "+chatPlan, resp.Content)
 
-	t.Run("PlanTurnRejectsEmptyPlan", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		chatPlanPath := "/home/coder/.coder/plans/PLAN-chat.md"
-
-		mockConn.EXPECT().
-			ReadFile(gomock.Any(), chatPlanPath, int64(0), int64(32*1024+1)).
-			Return(io.NopCloser(strings.NewReader("")), "text/markdown", nil)
-
-		storeFile, stored := fakeStoreFile(t)
+		// Rejects empty plan without storing.
+		conn.EXPECT().ReadFile(gomock.Any(), chatPlan, int64(0), maxPlan).Return(io.NopCloser(strings.NewReader("")), "text/markdown", nil)
 		storeCalled := false
-		tool := newProposePlanToolWithPlanPath(
-			t,
-			mockConn,
-			func(ctx context.Context, name string, detectName string, data []byte) (chattool.AttachmentMetadata, error) {
+		toolEmpty := chattool.ProposePlan(chattool.ProposePlanOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil },
+			ResolvePlanPath:  resolve,
+			IsPlanTurn:       true,
+			StoreFile: func(ctx context.Context, n, d string, b []byte) (chattool.AttachmentMetadata, error) {
 				storeCalled = true
-				return storeFile(ctx, name, detectName, data)
+				return sf(ctx, n, d, b)
 			},
-			func(context.Context) (string, string, error) {
-				return chatPlanPath, "/home/coder", nil
-			},
-			true,
-		)
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"` + chatPlanPath + `"}`,
 		})
-		require.NoError(t, err)
+		resp = runTool(t, toolEmpty, "propose_plan", `{"path":"`+chatPlan+`"}`)
 		assert.True(t, resp.IsError)
 		assert.Contains(t, resp.Content, "plan file is empty")
-		assert.Contains(t, resp.Content, chatPlanPath)
+		assert.Contains(t, resp.Content, chatPlan)
 		assert.False(t, storeCalled)
-		assert.Nil(t, *stored)
 	})
-
-	t.Run("WorkspaceConnectionError", func(t *testing.T) {
-		t.Parallel()
-		storeFile, _ := fakeStoreFile(t)
-		tool := chattool.ProposePlan(chattool.ProposePlanOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return nil, xerrors.New("connection failed")
-			},
-			StoreFile: storeFile,
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "connection failed")
-	})
-
-	t.Run("NilWorkspaceResolver", func(t *testing.T) {
-		t.Parallel()
-		tool := chattool.ProposePlan(chattool.ProposePlanOptions{})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "workspace connection resolver is not configured")
-	})
-
-	t.Run("NilStoreFile", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		tool := chattool.ProposePlan(chattool.ProposePlanOptions{
-			GetWorkspaceConn: func(_ context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "propose_plan",
-			Input: `{"path":"/home/coder/PLAN.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "file storage is not configured")
-	})
-}
-
-func newProposePlanTool(
-	t *testing.T,
-	mockConn *agentconnmock.MockAgentConn,
-	storeFile chattool.StoreFileFunc,
-) fantasy.AgentTool {
-	t.Helper()
-	return newProposePlanToolWithPlanPath(t, mockConn, storeFile, nil)
-}
-
-func newProposePlanToolWithPlanPath(
-	t *testing.T,
-	mockConn *agentconnmock.MockAgentConn,
-	storeFile chattool.StoreFileFunc,
-	resolvePlanPath func(context.Context) (string, string, error),
-	isPlanTurn ...bool,
-) fantasy.AgentTool {
-	t.Helper()
-	enabled := false
-	if len(isPlanTurn) > 0 {
-		enabled = isPlanTurn[0]
-	}
-	return chattool.ProposePlan(chattool.ProposePlanOptions{
-		GetWorkspaceConn: func(_ context.Context) (workspacesdk.AgentConn, error) {
-			return mockConn, nil
-		},
-		ResolvePlanPath: resolvePlanPath,
-		StoreFile:       storeFile,
-		IsPlanTurn:      enabled,
-	})
-}
-
-func fakeStoreFile(t *testing.T) (chattool.StoreFileFunc, *[]byte) {
-	t.Helper()
-
-	var stored []byte
-	return func(_ context.Context, name string, detectName string, data []byte) (chattool.AttachmentMetadata, error) {
-		assert.NotEmpty(t, name)
-		assert.NotEmpty(t, detectName)
-		stored = append([]byte(nil), data...)
-		return chattool.AttachmentMetadata{
-			FileID:    uuid.MustParse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
-			MediaType: "text/markdown",
-			Name:      name,
-		}, nil
-	}, &stored
-}
-
-func decodeProposePlanResponse(t *testing.T, resp fantasy.ToolResponse) proposePlanResponse {
-	t.Helper()
-
-	var result proposePlanResponse
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	return result
 }

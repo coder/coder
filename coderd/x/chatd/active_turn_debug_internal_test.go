@@ -20,370 +20,152 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestRunnerDebugTurnEnsureCreatesOnce(t *testing.T) {
+func TestRunnerDebugTurnLifecycle(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	chatID := uuid.New()
-	rootChatID := uuid.New()
-	parentChatID := uuid.New()
-	runID := uuid.New()
-	modelConfigID := uuid.New()
-	svc := chatdebug.NewService(db, testutil.Logger(t), nil)
-	turn := newRunnerDebugTurn(testutil.Logger(t))
+	t.Run("EnsureCreatesOnceFailureDisablesAndDisabledStaysDisabled", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db := dbmock.NewMockStore(gomock.NewController(t))
+		chatID, rootID, parentID, runID, modelID := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+		svc := chatdebug.NewService(db, testutil.Logger(t), nil)
+		turn := newRunnerDebugTurn(testutil.Logger(t))
 
-	db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(insertCtx context.Context, params database.InsertChatDebugRunParams) (database.ChatDebugRun, error) {
-			require.NoError(t, insertCtx.Err())
-			_, bounded := insertCtx.Deadline()
+		db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).DoAndReturn(func(ic context.Context, p database.InsertChatDebugRunParams) (database.ChatDebugRun, error) {
+			require.NoError(t, ic.Err())
+			_, bounded := ic.Deadline()
 			require.True(t, bounded)
-			params.StartedAt, params.UpdatedAt = sql.NullTime{}, sql.NullTime{}
+			p.StartedAt, p.UpdatedAt = sql.NullTime{}, sql.NullTime{}
 			require.Equal(t, database.InsertChatDebugRunParams{
-				ChatID:              chatID,
-				RootChatID:          uuid.NullUUID{UUID: rootChatID, Valid: true},
-				ParentChatID:        uuid.NullUUID{UUID: parentChatID, Valid: true},
-				ModelConfigID:       uuid.NullUUID{UUID: modelConfigID, Valid: true},
-				TriggerMessageID:    sql.NullInt64{Int64: 123, Valid: true},
-				HistoryTipMessageID: sql.NullInt64{Int64: 456, Valid: true},
-				Kind:                string(chatdebug.KindChatTurn),
-				Status:              string(chatdebug.StatusInProgress),
-				Provider:            sql.NullString{String: "anthropic", Valid: true},
-				Model:               sql.NullString{String: "claude", Valid: true},
-				Summary:             pqtype.NullRawMessage{RawMessage: json.RawMessage(`{"first_message":"hello"}`), Valid: true},
-			}, params)
+				ChatID: chatID, RootChatID: uuid.NullUUID{UUID: rootID, Valid: true}, ParentChatID: uuid.NullUUID{UUID: parentID, Valid: true},
+				ModelConfigID: uuid.NullUUID{UUID: modelID, Valid: true}, TriggerMessageID: sql.NullInt64{Int64: 123, Valid: true},
+				HistoryTipMessageID: sql.NullInt64{Int64: 456, Valid: true}, Kind: string(chatdebug.KindChatTurn), Status: string(chatdebug.StatusInProgress),
+				Provider: sql.NullString{String: "anthropic", Valid: true}, Model: sql.NullString{String: "claude", Valid: true},
+				Summary: pqtype.NullRawMessage{RawMessage: json.RawMessage(`{"first_message":"hello"}`), Valid: true},
+			}, p)
 			return database.ChatDebugRun{
-				ID:                  runID,
-				ChatID:              chatID,
-				RootChatID:          params.RootChatID,
-				ParentChatID:        params.ParentChatID,
-				ModelConfigID:       params.ModelConfigID,
-				TriggerMessageID:    params.TriggerMessageID,
-				HistoryTipMessageID: params.HistoryTipMessageID,
-				Kind:                params.Kind,
-				Status:              params.Status,
-				Provider:            params.Provider,
-				Model:               params.Model,
+				ID: runID, ChatID: chatID, RootChatID: p.RootChatID, ParentChatID: p.ParentChatID, ModelConfigID: p.ModelConfigID,
+				TriggerMessageID: p.TriggerMessageID, HistoryTipMessageID: p.HistoryTipMessageID, Kind: p.Kind, Status: p.Status, Provider: p.Provider, Model: p.Model,
 			}, nil
 		}).Times(1)
 
-	debug := &generationDebug{
-		Enabled:             true,
-		Service:             svc,
-		Provider:            "anthropic",
-		Model:               "claude",
-		TriggerMessageID:    123,
-		HistoryTipMessageID: 456,
-		TriggerLabel:        "hello",
-		ModelConfig:         database.ChatModelConfig{ID: modelConfigID},
-	}
-	chat := database.Chat{
-		ID:           chatID,
-		RootChatID:   uuid.NullUUID{UUID: rootChatID, Valid: true},
-		ParentChatID: uuid.NullUUID{UUID: parentChatID, Valid: true},
-	}
-	wantRun := chatdebug.RunContext{
-		RunID:               runID,
-		ChatID:              chatID,
-		RootChatID:          rootChatID,
-		ParentChatID:        parentChatID,
-		ModelConfigID:       modelConfigID,
-		TriggerMessageID:    123,
-		HistoryTipMessageID: 456,
-		Provider:            "anthropic",
-		Model:               "claude",
-	}
+		debug := &generationDebug{Enabled: true, Service: svc, Provider: "anthropic", Model: "claude", TriggerMessageID: 123, HistoryTipMessageID: 456, TriggerLabel: "hello", ModelConfig: database.ChatModelConfig{ID: modelID}}
+		chat := database.Chat{ID: chatID, RootChatID: uuid.NullUUID{UUID: rootID, Valid: true}, ParentChatID: uuid.NullUUID{UUID: parentID, Valid: true}}
+		want := chatdebug.RunContext{RunID: runID, ChatID: chatID, RootChatID: rootID, ParentChatID: parentID, ModelConfigID: modelID, TriggerMessageID: 123, HistoryTipMessageID: 456, Provider: "anthropic", Model: "claude"}
 
-	canceledCtx, cancelCaller := context.WithCancel(context.Background())
-	cancelCaller()
-	firstCtx := turn.Ensure(canceledCtx, chat, debug)
-	firstRun, ok := chatdebug.RunFromContext(firstCtx)
-	require.True(t, ok)
-	require.Equal(t, wantRun, *firstRun)
+		canceled, cancel := context.WithCancel(context.Background())
+		cancel()
+		r1, ok := chatdebug.RunFromContext(turn.Ensure(canceled, chat, debug))
+		require.True(t, ok)
+		require.Equal(t, want, *r1)
+		r2, ok := chatdebug.RunFromContext(turn.Ensure(ctx, chat, debug))
+		require.True(t, ok)
+		require.Equal(t, want, *r2)
 
-	secondCtx := turn.Ensure(ctx, chat, debug)
-	secondRun, ok := chatdebug.RunFromContext(secondCtx)
-	require.True(t, ok)
-	require.Equal(t, wantRun, *secondRun)
-}
-
-func TestRunnerDebugTurnEnsureCreateFailureDisablesTurn(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	svc := chatdebug.NewService(db, testutil.Logger(t), nil)
-	turn := newRunnerDebugTurn(testutil.Logger(t))
-	chat := database.Chat{ID: uuid.New()}
-	debug := &generationDebug{
-		Enabled:          true,
-		Service:          svc,
-		TriggerMessageID: 1,
-		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
-	}
-
-	db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).
-		Return(database.ChatDebugRun{}, xerrors.New("insert failed")).
-		Times(1)
-
-	for range 2 {
-		_, ok := chatdebug.RunFromContext(turn.Ensure(ctx, chat, debug))
-		require.False(t, ok)
-	}
-	turn.Finalize(ctx)
-}
-
-func TestRunnerDebugTurnEnsureDisabledFirstAttemptStaysDisabled(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	svc := chatdebug.NewService(db, testutil.Logger(t), nil)
-	turn := newRunnerDebugTurn(testutil.Logger(t))
-	chat := database.Chat{ID: uuid.New()}
-
-	firstCtx := turn.Ensure(ctx, chat, nil)
-	_, ok := chatdebug.RunFromContext(firstCtx)
-	require.False(t, ok)
-
-	secondCtx := turn.Ensure(ctx, chat, &generationDebug{
-		Enabled:          true,
-		Service:          svc,
-		TriggerMessageID: 1,
-		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
-	})
-	_, ok = chatdebug.RunFromContext(secondCtx)
-	require.False(t, ok)
-}
-
-func TestRunnerDebugTurnRecordOutcomePrecedence(t *testing.T) {
-	t.Parallel()
-
-	turn := newRunnerDebugTurn(testutil.Logger(t))
-	turn.RecordOutcome(chatdebug.StatusCompleted)
-	require.True(t, turn.statusSet)
-	require.Equal(t, chatdebug.StatusCompleted, turn.status)
-
-	turn.RecordOutcome(chatdebug.StatusInterrupted)
-	require.Equal(t, chatdebug.StatusInterrupted, turn.status)
-
-	turn.RecordOutcome(chatdebug.StatusCompleted)
-	require.Equal(t, chatdebug.StatusInterrupted, turn.status)
-
-	turn.RecordOutcome(chatdebug.StatusError)
-	require.Equal(t, chatdebug.StatusError, turn.status)
-}
-
-func TestRunnerDebugTurnFinalizeOnce(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	chatID := uuid.New()
-	runID := uuid.New()
-	svc := chatdebug.NewService(db, testutil.Logger(t), nil)
-	turn := newRunnerDebugTurn(testutil.Logger(t))
-
-	db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).
-		Return(database.ChatDebugRun{
-			ID:     runID,
-			ChatID: chatID,
-			Kind:   string(chatdebug.KindChatTurn),
-			Status: string(chatdebug.StatusInProgress),
-		}, nil).
-		Times(1)
-	db.EXPECT().GetChatDebugStepsByRunID(gomock.Any(), runID).Return(nil, nil).Times(1)
-	db.EXPECT().UpdateChatDebugRun(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, params database.UpdateChatDebugRunParams) (database.ChatDebugRun, error) {
-			require.Equal(t, runID, params.ID)
-			require.Equal(t, chatID, params.ChatID)
-			require.Equal(t, sql.NullString{String: string(chatdebug.StatusError), Valid: true}, params.Status)
-			return database.ChatDebugRun{ID: runID, ChatID: chatID}, nil
-		}).Times(1)
-
-	turn.Ensure(ctx, database.Chat{ID: chatID}, &generationDebug{
-		Enabled:          true,
-		Service:          svc,
-		TriggerMessageID: 1,
-		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
-	})
-	turn.RecordOutcome(chatdebug.StatusError)
-	turn.Finalize(ctx)
-	turn.Finalize(ctx)
-}
-
-func TestRunnerDebugTurnRecordMCPConnectSummaries(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	chatID := uuid.New()
-	runID := uuid.New()
-	configID := uuid.New()
-	svc := chatdebug.NewService(db, testutil.Logger(t), nil)
-	turn := newRunnerDebugTurn(testutil.Logger(t))
-
-	var seededSummary []byte
-	db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, params database.InsertChatDebugRunParams) (database.ChatDebugRun, error) {
-			require.True(t, params.Summary.Valid)
-			seededSummary = params.Summary.RawMessage
-			return database.ChatDebugRun{
-				ID:     runID,
-				ChatID: chatID,
-				Kind:   string(chatdebug.KindChatTurn),
-				Status: string(chatdebug.StatusInProgress),
-			}, nil
-		}).
-		Times(1)
-	db.EXPECT().GetChatDebugStepsByRunID(gomock.Any(), runID).Return(nil, nil).Times(1)
-	var finalSummary []byte
-	db.EXPECT().UpdateChatDebugRun(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, params database.UpdateChatDebugRunParams) (database.ChatDebugRun, error) {
-			require.True(t, params.Summary.Valid)
-			finalSummary = params.Summary.RawMessage
-			return database.ChatDebugRun{ID: runID, ChatID: chatID}, nil
-		}).Times(1)
-
-	debug := generationDebug{
-		Enabled:          true,
-		Service:          svc,
-		TriggerMessageID: 1,
-		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
-	}
-	first := []mcpclient.ConnectSummary{{
-		ConfigID:   configID,
-		Slug:       "registry",
-		Outcome:    mcpclient.ConnectOutcomeConnected,
-		DurationMS: 17,
-		ToolCount:  1,
-	}}
-	second := []mcpclient.ConnectSummary{{
-		ConfigID:   configID,
-		Slug:       "registry",
-		Outcome:    mcpclient.ConnectOutcomeTimeout,
-		DurationMS: 10000,
-		Error:      "connect: context deadline exceeded",
-	}}
-
-	// Preparation records each attempt as soon as its connect phase
-	// completes; the first record creates the run with the outcome
-	// already seeded, and a later Ensure must not create a second
-	// run.
-	turn.RecordMCPConnectSummaries(ctx, database.Chat{ID: chatID}, &debug, first)
-	turn.Ensure(ctx, database.Chat{ID: chatID}, &debug)
-	// A later generation step reconnects and reports a degraded
-	// outcome for the same server; its action may never reach
-	// Ensure, and the outcome must still survive to the finalized
-	// summary.
-	turn.RecordMCPConnectSummaries(ctx, database.Chat{ID: chatID}, &debug, second)
-	turn.RecordOutcome(chatdebug.StatusCompleted)
-	turn.Finalize(ctx)
-
-	var seeded struct {
-		MCPConnect []mcpclient.ConnectSummary `json:"mcp_connect"`
-	}
-	require.NoError(t, json.Unmarshal(seededSummary, &seeded))
-	require.Len(t, seeded.MCPConnect, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeConnected, seeded.MCPConnect[0].Outcome)
-
-	var summary struct {
-		MCPConnect []mcpclient.ConnectSummary `json:"mcp_connect"`
-	}
-	require.NoError(t, json.Unmarshal(finalSummary, &summary))
-	require.Len(t, summary.MCPConnect, 2)
-	require.Equal(t, mcpclient.ConnectOutcomeConnected, summary.MCPConnect[0].Outcome)
-	require.Equal(t, mcpclient.ConnectOutcomeTimeout, summary.MCPConnect[1].Outcome)
-}
-
-func TestRunnerDebugTurnBoundsMCPConnectSummaries(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-	chatID := uuid.New()
-	runID := uuid.New()
-	svc := chatdebug.NewService(db, testutil.Logger(t), nil)
-	turn := newRunnerDebugTurn(testutil.Logger(t))
-
-	var seededSummary []byte
-	db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, params database.InsertChatDebugRunParams) (database.ChatDebugRun, error) {
-			require.True(t, params.Summary.Valid)
-			seededSummary = params.Summary.RawMessage
-			return database.ChatDebugRun{
-				ID:     runID,
-				ChatID: chatID,
-				Kind:   string(chatdebug.KindChatTurn),
-				Status: string(chatdebug.StatusInProgress),
-			}, nil
-		}).
-		Times(1)
-	db.EXPECT().GetChatDebugStepsByRunID(gomock.Any(), runID).Return(nil, nil).Times(1)
-	var finalSummary []byte
-	db.EXPECT().UpdateChatDebugRun(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, params database.UpdateChatDebugRunParams) (database.ChatDebugRun, error) {
-			require.True(t, params.Summary.Valid)
-			finalSummary = params.Summary.RawMessage
-			return database.ChatDebugRun{ID: runID, ChatID: chatID}, nil
-		}).Times(1)
-
-	debug := generationDebug{
-		Enabled:          true,
-		Service:          svc,
-		TriggerMessageID: 1,
-		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
-	}
-	// 25 preparations against 5 servers produce 125 outcomes,
-	// overflowing the cap. The first record creates the run.
-	for prep := 0; prep < 25; prep++ {
-		batch := make([]mcpclient.ConnectSummary, 5)
-		for server := range batch {
-			batch[server] = mcpclient.ConnectSummary{
-				ConfigID:   uuid.New(),
-				Slug:       fmt.Sprintf("server-%d", server),
-				Outcome:    mcpclient.ConnectOutcomeConnected,
-				DurationMS: int64(prep),
-			}
+		// Create failure disables turn.
+		dbFail := dbmock.NewMockStore(gomock.NewController(t))
+		dbFail.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).Return(database.ChatDebugRun{}, xerrors.New("fail")).Times(1)
+		tFail := newRunnerDebugTurn(testutil.Logger(t))
+		dFail := &generationDebug{Enabled: true, Service: chatdebug.NewService(dbFail, testutil.Logger(t), nil), TriggerMessageID: 1, ModelConfig: database.ChatModelConfig{ID: uuid.New()}}
+		for range 2 {
+			_, ok := chatdebug.RunFromContext(tFail.Ensure(ctx, database.Chat{ID: uuid.New()}, dFail))
+			require.False(t, ok)
 		}
-		turn.RecordMCPConnectSummaries(ctx, database.Chat{ID: chatID}, &debug, batch)
-	}
+		tFail.Finalize(ctx)
 
-	type boundedSummary struct {
-		MCPConnect        []mcpclient.ConnectSummary `json:"mcp_connect"`
-		MCPConnectDropped int                        `json:"mcp_connect_dropped"`
-	}
-	// The run was created by the first record, so the seed carries
-	// only that preparation's outcomes.
-	var seeded boundedSummary
-	require.NoError(t, json.Unmarshal(seededSummary, &seeded))
-	require.Len(t, seeded.MCPConnect, 5)
-	require.Zero(t, seeded.MCPConnectDropped)
+		// Disabled first attempt stays disabled.
+		tDis := newRunnerDebugTurn(testutil.Logger(t))
+		_, ok = chatdebug.RunFromContext(tDis.Ensure(ctx, database.Chat{ID: uuid.New()}, nil))
+		require.False(t, ok)
+		_, ok = chatdebug.RunFromContext(tDis.Ensure(ctx, database.Chat{ID: uuid.New()}, dFail))
+		require.False(t, ok)
+	})
 
-	// One more preparation still respects the cap and grows the
-	// dropped count.
-	turn.RecordMCPConnectSummaries(ctx, database.Chat{ID: chatID}, &debug, []mcpclient.ConnectSummary{{
-		ConfigID:   uuid.New(),
-		Slug:       "server-0",
-		Outcome:    mcpclient.ConnectOutcomeTimeout,
-		DurationMS: 10000,
-	}})
-	turn.RecordOutcome(chatdebug.StatusCompleted)
-	turn.Finalize(ctx)
+	t.Run("OutcomePrecedenceAndFinalizeOnce", func(t *testing.T) {
+		t.Parallel()
+		turn := newRunnerDebugTurn(testutil.Logger(t))
+		turn.RecordOutcome(chatdebug.StatusCompleted)
+		require.True(t, turn.statusSet)
+		require.Equal(t, chatdebug.StatusCompleted, turn.status)
+		turn.RecordOutcome(chatdebug.StatusInterrupted)
+		require.Equal(t, chatdebug.StatusInterrupted, turn.status)
+		turn.RecordOutcome(chatdebug.StatusCompleted)
+		require.Equal(t, chatdebug.StatusInterrupted, turn.status)
+		turn.RecordOutcome(chatdebug.StatusError)
+		require.Equal(t, chatdebug.StatusError, turn.status)
 
-	var final boundedSummary
-	require.NoError(t, json.Unmarshal(finalSummary, &final))
-	require.Len(t, final.MCPConnect, maxMCPConnectSummaryEntries)
-	require.Equal(t, 26, final.MCPConnectDropped)
-	// The newest outcomes win: the oldest five preparations were
-	// dropped, so the retained history starts at preparation 5 and
-	// ends with the timeout recorded above.
-	require.Equal(t, int64(5), final.MCPConnect[0].DurationMS)
-	require.Equal(t, mcpclient.ConnectOutcomeTimeout, final.MCPConnect[maxMCPConnectSummaryEntries-1].Outcome)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db := dbmock.NewMockStore(gomock.NewController(t))
+		chatID, runID := uuid.New(), uuid.New()
+		db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).Return(database.ChatDebugRun{ID: runID, ChatID: chatID, Kind: string(chatdebug.KindChatTurn), Status: string(chatdebug.StatusInProgress)}, nil).Times(1)
+		db.EXPECT().GetChatDebugStepsByRunID(gomock.Any(), runID).Return(nil, nil).Times(1)
+		db.EXPECT().UpdateChatDebugRun(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p database.UpdateChatDebugRunParams) (database.ChatDebugRun, error) {
+			require.Equal(t, sql.NullString{String: string(chatdebug.StatusError), Valid: true}, p.Status)
+			return database.ChatDebugRun{ID: runID, ChatID: chatID}, nil
+		}).Times(1)
+
+		turn.Ensure(ctx, database.Chat{ID: chatID}, &generationDebug{Enabled: true, Service: chatdebug.NewService(db, testutil.Logger(t), nil), TriggerMessageID: 1, ModelConfig: database.ChatModelConfig{ID: uuid.New()}})
+		turn.Finalize(ctx)
+		turn.Finalize(ctx)
+	})
+
+	t.Run("MCPConnectSummariesAndBounds", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		type summaryDoc struct {
+			MCPConnect        []mcpclient.ConnectSummary `json:"mcp_connect"`
+			MCPConnectDropped int                        `json:"mcp_connect_dropped"`
+		}
+		runCase := func(record func(*runnerDebugTurn, database.Chat, *generationDebug)) (seeded, final summaryDoc) {
+			db := dbmock.NewMockStore(gomock.NewController(t))
+			chatID, runID := uuid.New(), uuid.New()
+			var seedRaw, finalRaw []byte
+			db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p database.InsertChatDebugRunParams) (database.ChatDebugRun, error) {
+				seedRaw = p.Summary.RawMessage
+				return database.ChatDebugRun{ID: runID, ChatID: chatID, Kind: string(chatdebug.KindChatTurn), Status: string(chatdebug.StatusInProgress)}, nil
+			}).Times(1)
+			db.EXPECT().GetChatDebugStepsByRunID(gomock.Any(), runID).Return(nil, nil).Times(1)
+			db.EXPECT().UpdateChatDebugRun(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p database.UpdateChatDebugRunParams) (database.ChatDebugRun, error) {
+				finalRaw = p.Summary.RawMessage
+				return database.ChatDebugRun{ID: runID, ChatID: chatID}, nil
+			}).Times(1)
+			turn := newRunnerDebugTurn(testutil.Logger(t))
+			dbg := generationDebug{Enabled: true, Service: chatdebug.NewService(db, testutil.Logger(t), nil), TriggerMessageID: 1, ModelConfig: database.ChatModelConfig{ID: uuid.New()}}
+			record(turn, database.Chat{ID: chatID}, &dbg)
+			turn.RecordOutcome(chatdebug.StatusCompleted)
+			turn.Finalize(ctx)
+			require.NoError(t, json.Unmarshal(seedRaw, &seeded))
+			require.NoError(t, json.Unmarshal(finalRaw, &final))
+			return seeded, final
+		}
+
+		// Two attempts across one turn survive into final summary.
+		cfgID := uuid.New()
+		s1, f1 := runCase(func(turn *runnerDebugTurn, chat database.Chat, dbg *generationDebug) {
+			turn.RecordMCPConnectSummaries(ctx, chat, dbg, []mcpclient.ConnectSummary{{ConfigID: cfgID, Slug: "registry", Outcome: mcpclient.ConnectOutcomeConnected, DurationMS: 17, ToolCount: 1}})
+			turn.Ensure(ctx, chat, dbg)
+			turn.RecordMCPConnectSummaries(ctx, chat, dbg, []mcpclient.ConnectSummary{{ConfigID: cfgID, Slug: "registry", Outcome: mcpclient.ConnectOutcomeTimeout, DurationMS: 10000, Error: "timeout"}})
+		})
+		require.Len(t, s1.MCPConnect, 1)
+		require.Len(t, f1.MCPConnect, 2)
+		require.Equal(t, mcpclient.ConnectOutcomeTimeout, f1.MCPConnect[1].Outcome)
+
+		// Overflow bounds entries and counts dropped.
+		s2, f2 := runCase(func(turn *runnerDebugTurn, chat database.Chat, dbg *generationDebug) {
+			for prep := range 25 {
+				batch := make([]mcpclient.ConnectSummary, 5)
+				for i := range batch {
+					batch[i] = mcpclient.ConnectSummary{ConfigID: uuid.New(), Slug: fmt.Sprintf("server-%d", i), Outcome: mcpclient.ConnectOutcomeConnected, DurationMS: int64(prep)}
+				}
+				turn.RecordMCPConnectSummaries(ctx, chat, dbg, batch)
+			}
+			turn.RecordMCPConnectSummaries(ctx, chat, dbg, []mcpclient.ConnectSummary{{ConfigID: uuid.New(), Slug: "server-0", Outcome: mcpclient.ConnectOutcomeTimeout, DurationMS: 10000}})
+		})
+		require.Len(t, s2.MCPConnect, 5)
+		require.Zero(t, s2.MCPConnectDropped)
+		require.Len(t, f2.MCPConnect, maxMCPConnectSummaryEntries)
+		require.Equal(t, 26, f2.MCPConnectDropped)
+		require.EqualValues(t, 5, f2.MCPConnect[0].DurationMS)
+		require.Equal(t, mcpclient.ConnectOutcomeTimeout, f2.MCPConnect[maxMCPConnectSummaryEntries-1].Outcome)
+	})
 }

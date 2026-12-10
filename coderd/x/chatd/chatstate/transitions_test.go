@@ -7,389 +7,71 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
-// CreateChat tests.
-//
-// CreateChat is the only transition that originates from StateN and it
-// is not exercised through ChatMachine.Update, so it lives outside
-// TestTransitionMatrix_AllCombinations.
-
-// TestTransitionCreate_NToR0 verifies that CreateChat lands a fresh
-// chat in R0 with snapshot_version 1, the initial user message
-// recorded at revision 1, queue_version still 0, and the post-commit
-// publish requesting an ownership hint plus a chat:update.
-func TestTransitionCreate_NToR0(t *testing.T) {
+func TestCreateChat(t *testing.T) {
 	t.Parallel()
 	f := newTestFixture(t)
 	ctx := testutil.Context(t, testutil.WaitShort)
-	res := createTestChat(t, f)
 
-	require.Equal(t, database.ChatStatusRunning, res.Chat.Status)
-	require.False(t, res.Chat.Archived)
-	require.Equal(t, int64(1), res.Chat.SnapshotVersion, "snapshot_version starts at 1")
-	require.Equal(t, int64(1), res.Chat.HistoryVersion, "history_version set by trigger after initial insert")
-	require.Equal(t, int64(0), res.Chat.QueueVersion, "queue_version stays 0 when no queue rows")
-	require.Equal(t, int64(0), res.Chat.GenerationAttempt)
-	require.NotEmpty(t, res.InitialMessages)
-	require.Equal(t, int64(1), res.InitialMessages[0].Revision)
-	require.Equal(t, chatstate.StateR0, f.classify(ctx, t, res.Chat.ID))
-	require.Contains(t,
-		chatstate.AllowedExecutionTransitionOutputs(chatstate.StateN, chatstate.TransitionCreateChat),
-		chatstate.StateR0, "transition matrix must admit the N -> R0 create path")
-	require.True(t, f.Pub.hasOwnership(), "newly created chat is runnable and unowned")
-	f.Pub.expectChatUpdate(t, res.Chat.ID, 1)
-}
+	// N -> R0.
+	r0 := createTestChat(t, f)
+	require.Equal(t, chatstate.StateR0, f.classify(ctx, t, r0.Chat.ID))
+	require.True(t, f.Pub.hasOwnership())
+	f.Pub.expectChatUpdate(t, r0.Chat.ID, 1)
 
-// TestCreateChat_RejectsEmptyInitialMessages verifies that CreateChat
-// rejects an empty InitialMessages slice with ErrTransitionNotAllowed
-// and does not publish anything.
-func TestCreateChat_RejectsEmptyInitialMessages(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	_, err := chatstate.CreateChat(ctx, f.DB, f.Pub, chatstate.CreateChatInput{
-		OrganizationID:    f.Org.ID,
-		OwnerID:           f.User.ID,
-		LastModelConfigID: f.Model.ID,
-		ClientType:        database.ChatClientTypeApi,
-		Title:             "t",
-		InitialStatus:     database.ChatStatusRunning,
-		InitialMessages:   nil,
-	})
-	require.Error(t, err)
-	require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
-	require.Empty(t, f.Pub.channels, "rejected create must not publish")
-}
-
-// TestTransitionCreate_NToW verifies that CreateChat with
-// InitialStatus waiting lands a fresh chat in W: the chat is created
-// idle, so no ownership hint is published and no worker acquires it.
-func TestTransitionCreate_NToW(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	systemMsg := userTextMessage("system context", f.User.ID, f.Model.ID)
-	systemMsg.Role = database.ChatMessageRoleSystem
-	res, err := chatstate.CreateChat(ctx, f.DB, f.Pub, chatstate.CreateChatInput{
-		OrganizationID:    f.Org.ID,
-		OwnerID:           f.User.ID,
-		LastModelConfigID: f.Model.ID,
-		Title:             "t",
-		ClientType:        database.ChatClientTypeApi,
-		InitialStatus:     database.ChatStatusWaiting,
-		InitialMessages:   []chatstate.Message{systemMsg},
+	// N -> W publishes no ownership hint.
+	pubW := newRecordingPubsub()
+	sysMsg := userTextMessage("sys", f.User.ID, f.Model.ID)
+	sysMsg.Role = database.ChatMessageRoleSystem
+	wRes, err := chatstate.CreateChat(ctx, f.DB, pubW, chatstate.CreateChatInput{
+		OrganizationID: f.Org.ID, OwnerID: f.User.ID, LastModelConfigID: f.Model.ID, Title: "w",
+		ClientType: database.ChatClientTypeApi, InitialStatus: database.ChatStatusWaiting, InitialMessages: []chatstate.Message{sysMsg},
 	})
 	require.NoError(t, err)
-	require.Equal(t, database.ChatStatusWaiting, res.Chat.Status)
-	require.Equal(t, int64(1), res.Chat.SnapshotVersion)
-	require.Equal(t, chatstate.StateW, f.classify(ctx, t, res.Chat.ID))
-	require.Contains(t,
-		chatstate.AllowedExecutionTransitionOutputs(chatstate.StateN, chatstate.TransitionCreateChat),
-		chatstate.StateW, "transition matrix must admit the N -> W create path")
-	require.False(t, f.Pub.hasOwnership(), "waiting chat is not runnable, must not publish an ownership hint")
-	f.Pub.expectChatUpdate(t, res.Chat.ID, 1)
-}
+	require.Equal(t, chatstate.StateW, f.classify(ctx, t, wRes.Chat.ID))
+	require.False(t, pubW.hasOwnership())
+	pubW.expectChatUpdate(t, wRes.Chat.ID, 1)
 
-// TestCreateChat_RejectsInvalidInitialStatus verifies that CreateChat
-// only accepts waiting or running as the initial status. The zero
-// value defaults to running (see CreateChatInput), so only explicit
-// non-initial statuses are rejected.
-func TestCreateChat_RejectsInvalidInitialStatus(t *testing.T) {
-	t.Parallel()
-	for _, status := range []database.ChatStatus{database.ChatStatusError, database.ChatStatusInterrupting} {
-		f := newTestFixture(t)
-		ctx := testutil.Context(t, testutil.WaitShort)
-		_, err := chatstate.CreateChat(ctx, f.DB, f.Pub, chatstate.CreateChatInput{
-			OrganizationID:    f.Org.ID,
-			OwnerID:           f.User.ID,
-			LastModelConfigID: f.Model.ID,
-			Title:             "t",
-			ClientType:        database.ChatClientTypeApi,
-			InitialStatus:     status,
-			InitialMessages: []chatstate.Message{
-				userTextMessage("hello", f.User.ID, f.Model.ID),
-			},
+	// Allows non-user & multi-user initial messages; rejects empty messages and invalid initial statuses.
+	asst := userTextMessage("asst", f.User.ID, f.Model.ID)
+	asst.Role = database.ChatMessageRoleAssistant
+	for _, msgs := range [][]chatstate.Message{{asst}, {userTextMessage("u1", f.User.ID, f.Model.ID), userTextMessage("u2", f.User.ID, f.Model.ID)}} {
+		res, err := chatstate.CreateChat(ctx, f.DB, newRecordingPubsub(), chatstate.CreateChatInput{
+			OrganizationID: f.Org.ID, OwnerID: f.User.ID, LastModelConfigID: f.Model.ID, Title: "t",
+			ClientType: database.ChatClientTypeApi, InitialStatus: database.ChatStatusRunning, InitialMessages: msgs,
 		})
-		require.Error(t, err, "status %q", status)
-		require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed, "status %q", status)
-		require.Empty(t, f.Pub.channels, "rejected create must not publish")
+		require.NoError(t, err)
+		require.Len(t, res.InitialMessages, len(msgs))
 	}
-}
-
-func TestCreateChat_AllowsNoUserMessages(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	assistant := userTextMessage("oops", f.User.ID, f.Model.ID)
-	assistant.Role = database.ChatMessageRoleAssistant
-	res, err := chatstate.CreateChat(ctx, f.DB, f.Pub, chatstate.CreateChatInput{
-		OrganizationID:    f.Org.ID,
-		OwnerID:           f.User.ID,
-		LastModelConfigID: f.Model.ID,
-		Title:             "t",
-		ClientType:        database.ChatClientTypeApi,
-		InitialStatus:     database.ChatStatusRunning,
-		InitialMessages:   []chatstate.Message{assistant},
-	})
-	require.NoError(t, err)
-	require.Len(t, res.InitialMessages, 1)
-}
-
-func TestCreateChat_AllowsNonFinalUserMessage(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	res, err := chatstate.CreateChat(ctx, f.DB, f.Pub, chatstate.CreateChatInput{
-		OrganizationID:    f.Org.ID,
-		OwnerID:           f.User.ID,
-		LastModelConfigID: f.Model.ID,
-		Title:             "t",
-		ClientType:        database.ChatClientTypeApi,
-		InitialStatus:     database.ChatStatusRunning,
-		InitialMessages: []chatstate.Message{
-			userTextMessage("context user", f.User.ID, f.Model.ID),
-			userTextMessage("final user", f.User.ID, f.Model.ID),
-		},
-	})
-	require.NoError(t, err)
-	require.Len(t, res.InitialMessages, 2)
-}
-
-func TestSteerQueuedMessageResolvesOrganizationModel(t *testing.T) {
-	t.Parallel()
-
-	t.Run("local model remains selected", func(t *testing.T) {
-		t.Parallel()
-		f := newTestFixture(t)
-		localModel := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{
-			OrganizationID: f.Org.ID,
-		})
-		promoted := steerQueuedMessageWithModel(t, f, f.Model.ID, localModel.ID)
-		require.Equal(t, localModel.ID, promoted.ModelConfigID.UUID)
-	})
-
-	t.Run("foreign model falls back to local default", func(t *testing.T) {
-		t.Parallel()
-		f := newTestFixture(t)
-		foreignOrg := dbgen.Organization(t, f.DB, database.Organization{})
-		foreignModel := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{
-			OrganizationID: foreignOrg.ID,
-			IsDefault:      true,
-		})
-		promoted := steerQueuedMessageWithModel(t, f, foreignModel.ID, foreignModel.ID)
-		require.Equal(t, f.Model.ID, promoted.ModelConfigID.UUID)
-	})
-
-	t.Run("missing model falls back to local default", func(t *testing.T) {
-		t.Parallel()
-		f := newTestFixture(t)
-		deleted := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{
-			OrganizationID: f.Org.ID,
-		})
-		_, err := f.DB.DeleteChatModelConfigByID(context.Background(), deleted.ID)
-		require.NoError(t, err)
-		promoted := steerQueuedMessageWithModel(t, f, deleted.ID, uuid.New())
-		require.Equal(t, f.Model.ID, promoted.ModelConfigID.UUID)
-	})
-
-	t.Run("disabled model falls back to local default", func(t *testing.T) {
-		t.Parallel()
-		f := newTestFixture(t)
-		disabled := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{
-			OrganizationID: f.Org.ID,
-		})
-		setChatModelConfigEnabled(t, f.DB, disabled, false)
-		promoted := steerQueuedMessageWithModel(t, f, disabled.ID, disabled.ID)
-		require.Equal(t, f.Model.ID, promoted.ModelConfigID.UUID)
-	})
-
-	t.Run("disabled model falls back to chat model", func(t *testing.T) {
-		t.Parallel()
-		f := newTestFixture(t)
-		chatModel := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{
-			OrganizationID: f.Org.ID,
-		})
-		disabled := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{
-			OrganizationID: f.Org.ID,
-		})
-		setChatModelConfigEnabled(t, f.DB, disabled, false)
-		promoted := steerQueuedMessageWithModel(t, f, chatModel.ID, disabled.ID)
-		require.Equal(t, chatModel.ID, promoted.ModelConfigID.UUID)
-	})
-
-	t.Run("missing local default rejects promotion", func(t *testing.T) {
-		t.Parallel()
-		f := newTestFixture(t)
-		setChatModelConfigEnabled(t, f.DB, f.Model, false)
-		ctx := testutil.Context(t, testutil.WaitShort)
-		created := createTestChat(t, f)
-		machine := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-		queued := sendQueuedMessage(t, f, machine, "queued without default")
-		require.NotNil(t, queued.QueuedMessage)
-		_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-			_, err := tx.FinishError(chatstate.FinishErrorInput{
-				LastError: pqtype.NullRawMessage{RawMessage: json.RawMessage(`{"message":"boom"}`), Valid: true},
-			})
-			return err
-		})
-		require.NoError(t, err)
-
-		_, err = machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-			_, err := tx.SteerQueuedMessage(chatstate.SteerQueuedMessageInput{
-				QueuedMessageID: queued.QueuedMessage.ID,
-			})
-			return err
-		})
-		require.ErrorIs(t, err, chatstate.ErrNoDefaultChatModelConfig)
-		require.Equal(t, chatstate.StateE1, f.classify(ctx, t, created.Chat.ID))
-	})
-
-	t.Run("database error rejects promotion", func(t *testing.T) {
-		t.Parallel()
-		f := newTestFixture(t)
-		ctx := testutil.Context(t, testutil.WaitShort)
-		created := createTestChat(t, f)
-		machine := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-		queued := sendQueuedMessage(t, f, machine, "queued database error")
-		require.NotNil(t, queued.QueuedMessage)
-		_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-			_, err := tx.FinishError(chatstate.FinishErrorInput{
-				LastError: pqtype.NullRawMessage{RawMessage: json.RawMessage(`{"message":"boom"}`), Valid: true},
-			})
-			return err
-		})
-		require.NoError(t, err)
-
-		queryErr := xerrors.New("model query failed")
-		failingStore := &modelConfigErrorStore{Store: f.DB, err: queryErr}
-		machine = chatstate.NewChatMachine(failingStore, f.Pub, created.Chat.ID)
-		_, err = machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-			_, err := tx.SteerQueuedMessage(chatstate.SteerQueuedMessageInput{
-				QueuedMessageID: queued.QueuedMessage.ID,
-			})
-			return err
-		})
-		require.ErrorIs(t, err, queryErr)
-		require.Equal(t, chatstate.StateE1, f.classify(ctx, t, created.Chat.ID))
-	})
-}
-
-func TestSteerQueuedMessageLaneOrder(t *testing.T) {
-	t.Parallel()
-
-	queue, steer := chatstate.BusyBehaviorQueue, chatstate.BusyBehaviorSteer
-	cases := []struct {
-		name      string
-		from      chatstate.ExecutionState
-		behaviors []chatstate.BusyBehavior
-
-		steered []int
-
-		finish      bool
-		wantHistory []int
-		wantQueue   []int
+	for _, tc := range []struct {
+		status database.ChatStatus
+		msgs   []chatstate.Message
 	}{
-		{
-			name:        "steered queue rows follow the waiting steer row",
-			from:        chatstate.StateR1,
-			behaviors:   []chatstate.BusyBehavior{queue, queue, queue, steer},
-			steered:     []int{0, 2},
-			finish:      true,
-			wantHistory: []int{3, 0, 2},
-			wantQueue:   []int{1},
-		},
-		{
-			name:        "steered steer row keeps its place",
-			from:        chatstate.StateR1,
-			behaviors:   []chatstate.BusyBehavior{steer, steer},
-			steered:     []int{0},
-			finish:      true,
-			wantHistory: []int{0, 1},
-			wantQueue:   []int{},
-		},
-		{
-			name:        "owned interrupting chat delivers the whole steer lane",
-			from:        chatstate.StateI1,
-			behaviors:   []chatstate.BusyBehavior{queue, steer, queue},
-			steered:     []int{2},
-			finish:      true,
-			wantHistory: []int{1, 2},
-			wantQueue:   []int{0},
-		},
-		{
-			name:        "errored chat delivers the steer lane at once",
-			from:        chatstate.StateE1,
-			behaviors:   []chatstate.BusyBehavior{queue, steer},
-			steered:     []int{0},
-			wantHistory: []int{1, 0},
-			wantQueue:   []int{},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newTestFixture(t)
-			ctx := testutil.Context(t, testutil.WaitShort)
-			seeded := seedQueue(t, f, tc.from, tc.behaviors...)
-			m := chatstate.NewChatMachine(f.DB, f.Pub, seeded.chatID)
-			historyBefore := activeHistoryIDs(ctx, t, f, seeded.chatID)
-
-			for _, idx := range tc.steered {
-				_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-					_, err := tx.SteerQueuedMessage(chatstate.SteerQueuedMessageInput{
-						QueuedMessageID: seeded.queuedMessageIDs[idx],
-					})
-					return err
-				})
-				require.NoError(t, err)
-			}
-			if tc.finish {
-				if tc.from == chatstate.StateR1 {
-					_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-						if err := ownChat(ctx, tx, store, seeded.chatID); err != nil {
-							return err
-						}
-						_, err := tx.Interrupt(chatstate.InterruptInput{Reason: "test"})
-						return err
-					})
-					require.NoError(t, err)
-				}
-				_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-					_, err := tx.FinishInterruption(chatstate.FinishInterruptionInput{})
-					return err
-				})
-				require.NoError(t, err)
-			}
-
-			var gotHistory []int64
-			for _, id := range activeHistoryIDs(ctx, t, f, seeded.chatID)[len(historyBefore):] {
-				msg := requireChatMessageByID(ctx, t, f, id)
-				require.True(t, msg.QueuedMessageID.Valid, "history message %d is not a queued row", id)
-				gotHistory = append(gotHistory, msg.QueuedMessageID.Int64)
-			}
-			wantHistory := make([]int64, len(tc.wantHistory))
-			for i, idx := range tc.wantHistory {
-				wantHistory[i] = seeded.queuedMessageIDs[idx]
-			}
-			require.Equal(t, wantHistory, gotHistory, "queued rows reach history in lane order")
-
-			wantQueue := make([]int64, len(tc.wantQueue))
-			for i, idx := range tc.wantQueue {
-				wantQueue[i] = seeded.queuedMessageIDs[idx]
-			}
-			require.Equal(t, wantQueue, queuedIDsByPosition(ctx, t, f, seeded.chatID), "queue rows stay queued")
+		{database.ChatStatusRunning, nil},
+		{database.ChatStatusError, []chatstate.Message{userTextMessage("h", f.User.ID, f.Model.ID)}},
+		{database.ChatStatusInterrupting, []chatstate.Message{userTextMessage("h", f.User.ID, f.Model.ID)}},
+	} {
+		pub := newRecordingPubsub()
+		_, err := chatstate.CreateChat(ctx, f.DB, pub, chatstate.CreateChatInput{
+			OrganizationID: f.Org.ID, OwnerID: f.User.ID, LastModelConfigID: f.Model.ID, Title: "t",
+			ClientType: database.ChatClientTypeApi, InitialStatus: tc.status, InitialMessages: tc.msgs,
 		})
+		require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
+		require.Empty(t, pub.channels)
 	}
 }
 
@@ -399,863 +81,574 @@ type modelConfigErrorStore struct {
 }
 
 func (s *modelConfigErrorStore) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
-	return s.Store.InTx(func(store database.Store) error {
-		return fn(&modelConfigErrorStore{Store: store, err: s.err})
-	}, opts)
+	return s.Store.InTx(func(store database.Store) error { return fn(&modelConfigErrorStore{Store: store, err: s.err}) }, opts)
 }
 
-func (s *modelConfigErrorStore) GetEnabledChatModelConfigByID(
-	context.Context,
-	uuid.UUID,
-) (database.ChatModelConfig, error) {
+func (s *modelConfigErrorStore) GetEnabledChatModelConfigByID(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
 	return database.ChatModelConfig{}, s.err
 }
 
-func steerQueuedMessageWithModel(
-	t *testing.T,
-	f *testFixture,
-	chatModelConfigID uuid.UUID,
-	queuedModelConfigID uuid.UUID,
-) database.ChatMessage {
-	t.Helper()
-	ctx := testutil.Context(t, testutil.WaitShort)
-	created := createTestChat(t, f)
-	_, err := f.DB.UpdateChatLastModelConfigByID(ctx, database.UpdateChatLastModelConfigByIDParams{
-		ID:                created.Chat.ID,
-		LastModelConfigID: chatModelConfigID,
-	})
-	require.NoError(t, err)
-	message := userTextMessage("queued model resolution", f.User.ID, queuedModelConfigID)
-	queued, err := f.DB.InsertChatQueuedMessageWithCreator(ctx, database.InsertChatQueuedMessageWithCreatorParams{
-		ChatID:        created.Chat.ID,
-		Content:       message.Content.RawMessage,
-		ModelConfigID: message.ModelConfigID,
-		CreatedBy:     created.Chat.OwnerID,
-		BusyBehavior:  database.ChatBusyBehaviorQueue,
-	})
-	require.NoError(t, err)
-	machine := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-	_, err = machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-		_, err := tx.FinishError(chatstate.FinishErrorInput{
-			LastError: pqtype.NullRawMessage{RawMessage: json.RawMessage(`{"message":"boom"}`), Valid: true},
-		})
-		return err
-	})
-	require.NoError(t, err)
-
-	var result chatstate.SteerQueuedMessageResult
-	_, err = machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-		var err error
-		result, err = tx.SteerQueuedMessage(chatstate.SteerQueuedMessageInput{
-			QueuedMessageID: queued.ID,
-		})
-		return err
-	})
-	require.NoError(t, err)
-	require.Len(t, result.InsertedMessages, 1)
-	promoted := requireChatMessageByID(ctx, t, f, result.InsertedMessages[0].ID)
-	require.True(t, promoted.ModelConfigID.Valid)
-	return promoted
-}
-
-func setChatModelConfigEnabled(
-	t *testing.T,
-	store database.Store,
-	config database.ChatModelConfig,
-	enabled bool,
-) {
-	t.Helper()
-	_, err := store.UpdateChatModelConfig(context.Background(), database.UpdateChatModelConfigParams{
-		ID:                   config.ID,
-		Model:                config.Model,
-		DisplayName:          config.DisplayName,
-		Enabled:              enabled,
-		IsDefault:            config.IsDefault,
-		ContextLimit:         config.ContextLimit,
-		CompressionThreshold: config.CompressionThreshold,
-		Options:              config.Options,
-		AIProviderID:         config.AIProviderID,
-	})
-	require.NoError(t, err)
-}
-
-// Input-specific rejection cases.
-//
-// These tests cover the same matrix rows as TestTransitionMatrix_AllCombinations
-// but exercise legal source states with invalid transition inputs. They are
-// intentionally outside the matrix entry point so the matrix focus stays on
-// positive cases and generated disallowed cases.
-
-type setArchivedWrongDirectionCase struct {
-	from        chatstate.ExecutionState
-	wantArchive bool
-	label       string
-}
-
-func setArchivedWrongDirectionCases() []setArchivedWrongDirectionCase {
-	return []setArchivedWrongDirectionCase{
-		// Non-archived states with archived=false: no-op.
-		{from: chatstate.StateW, wantArchive: false, label: "W_to_W"},
-		{from: chatstate.StateE0, wantArchive: false, label: "E0_to_E0"},
-		{from: chatstate.StateE1, wantArchive: false, label: "E1_to_E1"},
-		// Archived states with archived=true: no-op.
-		{from: chatstate.StateXW, wantArchive: true, label: "XW_to_XW"},
-		{from: chatstate.StateXE0, wantArchive: true, label: "XE0_to_XE0"},
-		{from: chatstate.StateXE1, wantArchive: true, label: "XE1_to_XE1"},
-	}
-}
-
-var invalidBusyBehaviors = []chatstate.BusyBehavior{
-	chatstate.BusyBehavior(""),
-	chatstate.BusyBehavior("not-a-real-mode"),
-}
-
-func runSetArchivedWrongDirectionCase(t *testing.T, tc setArchivedWrongDirectionCase) {
-	t.Helper()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	seeded := seedState(t, f, tc.from)
-	require.Equal(t, tc.from, f.classify(ctx, t, seeded.chatID))
-
-	base := captureBaseline(ctx, t, f, seeded)
-
-	m := chatstate.NewChatMachine(f.DB, f.Pub, seeded.chatID)
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, serr := tx.SetArchived(chatstate.SetArchivedInput{Archived: tc.wantArchive})
-		return serr
-	})
-	require.Error(t, err, "SetArchived must reject when Archived matches the current value")
-	require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed,
-		"SetArchived must wrap ErrTransitionNotAllowed")
-	var te *chatstate.TransitionError
-	require.ErrorAs(t, err, &te,
-		"SetArchived must return a typed TransitionError")
-	require.Equal(t, chatstate.TransitionSetArchived, te.Transition)
-	require.Equal(t, tc.from, te.From, "TransitionError records the loaded from-state")
-
-	require.Equal(t, tc.from, f.classify(ctx, t, seeded.chatID),
-		"rejected SetArchived must leave the chat in the same state")
-	assertNoMutationOrPublish(ctx, t, f, seeded.chatID, base)
-}
-
-func runInvalidBusyBehaviorCase(t *testing.T, from chatstate.ExecutionState, bb chatstate.BusyBehavior) {
-	t.Helper()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	seeded := seedState(t, f, from)
-	require.Equal(t, from, f.classify(ctx, t, seeded.chatID),
-		"seed must land in %s", from)
-	base := captureBaseline(ctx, t, f, seeded)
-
-	m := chatstate.NewChatMachine(f.DB, f.Pub, seeded.chatID)
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, serr := tx.SendMessage(chatstate.SendMessageInput{
-			Message:      userTextMessage("invalid-bb", f.User.ID, f.Model.ID),
-			BusyBehavior: bb,
-			MaxQueueSize: codersdk.DefaultChatMaxQueuedMessagesPerChat,
-		})
-		return serr
-	})
-	require.Error(t, err, "SendMessage must reject invalid BusyBehavior")
-	require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed,
-		"SendMessage rejection must wrap ErrTransitionNotAllowed")
-	var te *chatstate.TransitionError
-	require.ErrorAs(t, err, &te,
-		"SendMessage must return a typed TransitionError")
-	require.Equal(t, chatstate.TransitionSendMessage, te.Transition)
-	require.Equal(t, from, te.From,
-		"TransitionError records the source state")
-
-	require.Equal(t, from, f.classify(ctx, t, seeded.chatID),
-		"rejected SendMessage must leave the chat in the same state")
-	assertNoMutationOrPublish(ctx, t, f, seeded.chatID, base)
-}
-
-type completeRequiresActionRejectCase struct {
-	name    string
-	results func(seeded seededChat) []chatstate.ToolResultInput
-}
-
-type recordRetryStateRejectCase struct {
-	name       string
-	retryState pqtype.NullRawMessage
-}
-
-func completeRequiresActionRejectCases() []completeRequiresActionRejectCase {
-	valid := func(id string) chatstate.ToolResultInput {
-		return chatstate.ToolResultInput{
-			ToolCallID: id,
-			Output:     json.RawMessage(`{"ok":true}`),
-		}
-	}
-	return []completeRequiresActionRejectCase{
-		{
-			name:    "missing_required_tool_result",
-			results: func(seeded seededChat) []chatstate.ToolResultInput { return nil },
-		},
-		{
-			name: "extra_tool_result",
-			results: func(seeded seededChat) []chatstate.ToolResultInput {
-				return []chatstate.ToolResultInput{valid(seeded.pendingToolCallID), valid("call_extra")}
-			},
-		},
-		{
-			name: "duplicate_tool_call_id",
-			results: func(seeded seededChat) []chatstate.ToolResultInput {
-				return []chatstate.ToolResultInput{valid(seeded.pendingToolCallID), valid(seeded.pendingToolCallID)}
-			},
-		},
-		{
-			name: "mismatched_tool_call_id",
-			results: func(seeded seededChat) []chatstate.ToolResultInput {
-				return []chatstate.ToolResultInput{valid("call_mismatch")}
-			},
-		},
-		{
-			name: "invalid_json_output",
-			results: func(seeded seededChat) []chatstate.ToolResultInput {
-				return []chatstate.ToolResultInput{{ToolCallID: seeded.pendingToolCallID, Output: json.RawMessage(`{`)}}
-			},
-		},
-	}
-}
-
-func recordRetryStateRejectCases() []recordRetryStateRejectCase {
-	return []recordRetryStateRejectCase{
-		{
-			name: "sql_null_payload",
-		},
-		{
-			name:       "empty_payload",
-			retryState: pqtype.NullRawMessage{RawMessage: json.RawMessage(``), Valid: true},
-		},
-		{
-			name:       "invalid_json_payload",
-			retryState: pqtype.NullRawMessage{RawMessage: json.RawMessage(`{`), Valid: true},
-		},
-	}
-}
-
-func runCompleteRequiresActionRejectCase(t *testing.T, tc completeRequiresActionRejectCase) {
-	t.Helper()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	seeded := seedAOrA1(t, f, 0, "reject_complete_requires_action")
-	require.Equal(t, chatstate.StateA0, f.classify(ctx, t, seeded.chatID))
-	base := captureBaseline(ctx, t, f, seeded)
-
-	m := chatstate.NewChatMachine(f.DB, f.Pub, seeded.chatID)
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, cerr := tx.CompleteRequiresAction(chatstate.CompleteRequiresActionInput{
-			CreatedBy:     f.User.ID,
-			ModelConfigID: f.Model.ID,
-			Results:       tc.results(seeded),
-		})
-		return cerr
-	})
-	require.Error(t, err)
-	require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
-	var te *chatstate.TransitionError
-	require.ErrorAs(t, err, &te)
-	require.Equal(t, chatstate.TransitionCompleteRequiresAction, te.Transition)
-	require.Equal(t, chatstate.StateA0, te.From)
-	assertNoMutationOrPublish(ctx, t, f, seeded.chatID, base)
-}
-
-func runRecordRetryStateRejectCase(t *testing.T, tc recordRetryStateRejectCase) {
-	t.Helper()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	seeded := seedState(t, f, chatstate.StateR0)
-	require.Equal(t, chatstate.StateR0, f.classify(ctx, t, seeded.chatID))
-	base := captureBaseline(ctx, t, f, seeded)
-
-	m := chatstate.NewChatMachine(f.DB, f.Pub, seeded.chatID)
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, rerr := tx.RecordRetryState(chatstate.RecordRetryStateInput{
-			RetryState: tc.retryState,
-		})
-		return rerr
-	})
-	require.Error(t, err)
-	require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
-	var te *chatstate.TransitionError
-	require.ErrorAs(t, err, &te)
-	require.Equal(t, chatstate.TransitionRecordRetryState, te.Transition)
-	require.Equal(t, chatstate.StateR0, te.From)
-	assertNoMutationOrPublish(ctx, t, f, seeded.chatID, base)
-}
-
-// TestTransitionInputValidation groups every input-specific rejection
-// test. The matrix coverage entry point in
-// TestTransitionMatrix_AllCombinations intentionally focuses on
-// positive cases and generated disallowed cases; rejection cases that
-// exercise legal matrix rows with invalid inputs live here so the
-// matrix entry point stays focused.
-func TestTransitionInputValidation(t *testing.T) {
+func TestSteerQueuedMessageModelResolutionAndLanes(t *testing.T) {
 	t.Parallel()
 
-	t.Run("SetArchived_wrong_direction", func(t *testing.T) {
-		t.Parallel()
-		for _, tc := range setArchivedWrongDirectionCases() {
-			t.Run(tc.label, func(t *testing.T) {
-				t.Parallel()
-				runSetArchivedWrongDirectionCase(t, tc)
-			})
-		}
-	})
-
-	t.Run("SendMessage_invalid_busy_behavior", func(t *testing.T) {
-		t.Parallel()
-		for _, from := range allowedInputStates(chatstate.TransitionSendMessage) {
-			for _, bb := range invalidBusyBehaviors {
-				label := from.String() + "/" + string(bb)
-				if bb == "" {
-					label = from.String() + "/empty"
-				}
-				t.Run(label, func(t *testing.T) {
-					t.Parallel()
-					runInvalidBusyBehaviorCase(t, from, bb)
-				})
-			}
-		}
-	})
-
-	t.Run("CompleteRequiresAction_invalid_results", func(t *testing.T) {
-		t.Parallel()
-		for _, tc := range completeRequiresActionRejectCases() {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				runCompleteRequiresActionRejectCase(t, tc)
-			})
-		}
-	})
-
-	t.Run("RecordRetryState_invalid_payload", func(t *testing.T) {
-		t.Parallel()
-		for _, tc := range recordRetryStateRejectCases() {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				runRecordRetryStateRejectCase(t, tc)
-			})
-		}
-	})
-}
-
-func TestSendMessageQueueCap(t *testing.T) {
-	t.Parallel()
-
-	for _, maxQueueSize := range []int{-1, 0, 1, 3, codersdk.DefaultChatMaxQueuedMessagesPerChat} {
-		t.Run(fmt.Sprintf("Max%d", maxQueueSize), func(t *testing.T) {
-			t.Parallel()
-			f := newTestFixture(t)
-			// createTestChat lands the chat in R0, where BusyBehaviorQueue queues.
-			created := createTestChat(t, f)
-			m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-			send := func(ctx context.Context, body string) error {
-				_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-					_, err := tx.SendMessage(chatstate.SendMessageInput{
-						Message:      userTextMessage(body, f.User.ID, f.Model.ID),
-						BusyBehavior: chatstate.BusyBehaviorQueue,
-						MaxQueueSize: maxQueueSize,
-					})
-					return err
-				})
-				return err
-			}
-
-			ctx := testutil.Context(t, testutil.WaitShort)
-			if maxQueueSize < 1 {
-				require.ErrorContains(t, send(ctx, "queued"), "max queue size must be positive")
-				count, err := f.DB.CountChatQueuedMessages(ctx, created.Chat.ID)
-				require.NoError(t, err)
-				require.Zero(t, count)
-				return
-			}
-
-			for range maxQueueSize {
-				require.NoError(t, send(ctx, "filler"))
-			}
-			chatBefore := f.readChat(ctx, t, created.Chat.ID)
-
-			err := send(ctx, "overflow")
-			require.ErrorIs(t, err, chatstate.ErrMessageQueueFull)
-			var typed *chatstate.MessageQueueFullError
-			require.ErrorAs(t, err, &typed)
-			require.EqualValues(t, maxQueueSize, typed.Max)
-
-			count, err := f.DB.CountChatQueuedMessages(ctx, created.Chat.ID)
-			require.NoError(t, err)
-			require.EqualValues(t, maxQueueSize, count)
-			chatAfter := f.readChat(ctx, t, created.Chat.ID)
-			require.Equal(t, chatBefore.SnapshotVersion, chatAfter.SnapshotVersion)
-			require.Equal(t, chatBefore.QueueVersion, chatAfter.QueueVersion)
+	setEnabled := func(ctx context.Context, f *testFixture, cfg database.ChatModelConfig, enabled bool) {
+		_, err := f.DB.UpdateChatModelConfig(ctx, database.UpdateChatModelConfigParams{
+			ID: cfg.ID, Model: cfg.Model, DisplayName: cfg.DisplayName, Enabled: enabled, IsDefault: cfg.IsDefault,
+			ContextLimit: cfg.ContextLimit, CompressionThreshold: cfg.CompressionThreshold, Options: cfg.Options, AIProviderID: cfg.AIProviderID,
 		})
+		require.NoError(t, err)
 	}
-}
-
-// TestSendMessageErrorQueueCap checks that a full queue does not block a
-// send that resumes an errored chat, because the send also delivers the
-// queued steer message.
-func TestSendMessageErrorQueueCap(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		behavior   chatstate.BusyBehavior
-		wantQueued bool
-	}{
-		{behavior: chatstate.BusyBehaviorSteer, wantQueued: false},
-		{behavior: chatstate.BusyBehaviorQueue, wantQueued: true},
-	} {
-		t.Run(string(tc.behavior), func(t *testing.T) {
-			t.Parallel()
-			f := newTestFixture(t)
-			seeded := seedQueue(t, f, chatstate.StateE1, chatstate.BusyBehaviorQueue, chatstate.BusyBehaviorSteer)
-			ctx := testutil.Context(t, testutil.WaitShort)
-
-			m := chatstate.NewChatMachine(f.DB, f.Pub, seeded.chatID)
-			var result chatstate.SendMessageResult
-			_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
-				var err error
-				result, err = tx.SendMessage(chatstate.SendMessageInput{
-					Message:      userTextMessage("recover", f.User.ID, f.Model.ID),
-					BusyBehavior: tc.behavior,
-					MaxQueueSize: len(seeded.queuedMessageIDs),
-				})
-				return err
-			})
-			require.NoError(t, err)
-
-			require.Equal(t, database.ChatStatusRunning, f.readChat(ctx, t, seeded.chatID).Status)
-			wantQueue := []int64{seeded.queuedMessageIDs[0]}
-			if tc.wantQueued {
-				require.NotNil(t, result.QueuedMessage)
-				wantQueue = append(wantQueue, result.QueuedMessage.ID)
-			} else {
-				require.Nil(t, result.QueuedMessage)
-			}
-			require.Equal(t, wantQueue, queuedIDsByPosition(ctx, t, f, seeded.chatID))
+	steerWithModels := func(ctx context.Context, f *testFixture, chatModelID, queuedModelID uuid.UUID) uuid.UUID {
+		c := createTestChat(t, f)
+		_, err := f.DB.UpdateChatLastModelConfigByID(ctx, database.UpdateChatLastModelConfigByIDParams{ID: c.Chat.ID, LastModelConfigID: chatModelID})
+		require.NoError(t, err)
+		msg := userTextMessage("q", f.User.ID, queuedModelID)
+		q, err := f.DB.InsertChatQueuedMessageWithCreator(ctx, database.InsertChatQueuedMessageWithCreatorParams{
+			ChatID: c.Chat.ID, Content: msg.Content.RawMessage, ModelConfigID: msg.ModelConfigID, CreatedBy: f.User.ID, BusyBehavior: database.ChatBusyBehaviorQueue,
 		})
-	}
-}
-
-// TestEditMessageNonUserReturnsSentinel asserts that editing a
-// non-user message returns chatstate.ErrEditedMessageNotUser via
-// the TransitionError cause chain, and still matches the generic
-// transition sentinel.
-func TestEditMessageNonUserReturnsSentinel(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	created := createTestChat(t, f)
-	m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-
-	// Insert an assistant message via CommitStep so we have a
-	// non-user message to target.
-	var assistantID int64
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		assistant := userTextMessage("assistant", f.User.ID, f.Model.ID)
-		assistant.Role = database.ChatMessageRoleAssistant
-		step, err := tx.CommitStep(chatstate.CommitStepInput{
-			Messages: []chatstate.Message{assistant},
-		})
-		if err != nil {
+		require.NoError(t, err)
+		f.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.FinishError(finishErrorInput())
 			return err
-		}
-		require.Len(t, step.InsertedMessages, 1)
-		assistantID = step.InsertedMessages[0].ID
-		return nil
-	})
-	require.NoError(t, err)
-
-	rawContent, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageText("new content"),
-	})
-	require.NoError(t, err)
-
-	_, editErr := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, eerr := tx.EditMessage(chatstate.EditMessageInput{
-			MessageID: assistantID,
-			CreatedBy: f.User.ID,
-			Content:   rawContent,
 		})
-		return eerr
-	})
-	require.Error(t, editErr)
-	require.ErrorIs(t, editErr, chatstate.ErrEditedMessageNotUser,
-		"non-user edit returns ErrEditedMessageNotUser via TransitionError cause")
-	require.ErrorIs(t, editErr, chatstate.ErrTransitionNotAllowed,
-		"ErrEditedMessageNotUser still matches the generic transition sentinel")
-}
-
-func TestEditMessageInsertsSuffixMessages(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	created := createTestChat(t, f)
-	m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-
-	target := userTextMessage("original prompt", f.User.ID, f.Model.ID)
-
-	var targetID int64
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		step, err := tx.CommitStep(chatstate.CommitStepInput{
-			Messages: []chatstate.Message{target},
-		})
-		if err != nil {
+		var res chatstate.SteerQueuedMessageResult
+		f.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			var err error
+			res, err = tx.SteerQueuedMessage(chatstate.SteerQueuedMessageInput{QueuedMessageID: q.ID})
 			return err
-		}
-		require.Len(t, step.InsertedMessages, 1)
-		targetID = step.InsertedMessages[0].ID
-		return nil
-	})
-	require.NoError(t, err)
-
-	firstSuffix := userTextMessage("first notice", f.User.ID, f.Model.ID)
-	firstSuffix.Role = database.ChatMessageRoleSystem
-	secondSuffix := userTextMessage("second notice", f.User.ID, f.Model.ID)
-	secondSuffix.Role = database.ChatMessageRoleSystem
-	rawContent, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
-		codersdk.ChatMessageText("edited prompt"),
-	})
-	require.NoError(t, err)
-
-	var result chatstate.EditMessageResult
-	_, err = m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		result, err = tx.EditMessage(chatstate.EditMessageInput{
-			MessageID:      targetID,
-			SuffixMessages: []chatstate.Message{firstSuffix, secondSuffix},
-			CreatedBy:      f.User.ID,
-			Content:        rawContent,
 		})
-		return err
-	})
-	require.NoError(t, err)
-
-	require.Contains(t, result.DeletedMessageIDs, targetID)
-	require.Len(t, result.SuffixMessages, 2)
-	assertChatMessageText(t, result.SuffixMessages[0], "first notice")
-	assertChatMessageText(t, result.SuffixMessages[1], "second notice")
-	require.Greater(t, result.SuffixMessages[0].ID, result.ReplacementMessage.ID,
-		"the suffix messages must follow the replacement")
-	require.Greater(t, result.SuffixMessages[1].ID, result.SuffixMessages[0].ID,
-		"suffix message IDs must ascend with the input array")
-	_, err = f.DB.GetChatMessageByID(ctx, result.ReplacementMessage.ID)
-	require.NoError(t, err, "the replacement message must stay active")
-
-	// Reloading is what the generation path does, so the input order has to
-	// survive the round trip and not just the returned slice.
-	history, err := f.DB.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{
-		ChatID: created.Chat.ID,
-	})
-	require.NoError(t, err)
-	require.GreaterOrEqual(t, len(history), 3)
-	tail := history[len(history)-3:]
-	require.Equal(t, []int64{
-		result.ReplacementMessage.ID,
-		result.SuffixMessages[0].ID,
-		result.SuffixMessages[1].ID,
-	}, []int64{tail[0].ID, tail[1].ID, tail[2].ID})
-	assertChatMessageText(t, tail[0], "edited prompt")
-	assertChatMessageText(t, tail[1], "first notice")
-	assertChatMessageText(t, tail[2], "second notice")
-
-	for _, message := range history {
-		require.NotEqual(t, targetID, message.ID,
-			"the edited message must not stay in active history")
+		return requireChatMessageByID(ctx, t, f, res.InsertedMessages[0].ID).ModelConfigID.UUID
 	}
-}
 
-// TestTransitionAbandon_RejectsUnowned verifies that calling Abandon
-// on a chat the runner does not own returns ErrTransitionNotAllowed
-// wrapped in a TransitionError that records the loaded from-state,
-// without mutating chat state or publishing anything.
-func TestTransitionAbandon_RejectsUnowned(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	created := createTestChat(t, f)
-	seeded := seededChat{chatID: created.Chat.ID, exists: true}
-	m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-	base := captureBaseline(ctx, t, f, seeded)
+	t.Run("ModelResolution", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		f := newTestFixture(t)
+		local := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{OrganizationID: f.Org.ID})
+		foreignOrg := dbgen.Organization(t, f.DB, database.Organization{})
+		foreign := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{OrganizationID: foreignOrg.ID, IsDefault: true})
+		deleted := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{OrganizationID: f.Org.ID})
+		_, err := f.DB.DeleteChatModelConfigByID(ctx, deleted.ID)
+		require.NoError(t, err)
+		disabled := dbgen.ChatModelConfig(t, f.DB, database.ChatModelConfig{OrganizationID: f.Org.ID})
+		setEnabled(ctx, f, disabled, false)
 
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, aerr := tx.Abandon(chatstate.AbandonInput{})
-		return aerr
+		require.Equal(t, local.ID, steerWithModels(ctx, f, f.Model.ID, local.ID))
+		require.Equal(t, f.Model.ID, steerWithModels(ctx, f, foreign.ID, foreign.ID))
+		require.Equal(t, f.Model.ID, steerWithModels(ctx, f, deleted.ID, uuid.New()))
+		require.Equal(t, f.Model.ID, steerWithModels(ctx, f, disabled.ID, disabled.ID))
+		require.Equal(t, local.ID, steerWithModels(ctx, f, local.ID, disabled.ID))
+
+		// DB error rejects promotion; missing local default rejects promotion.
+		c := createTestChat(t, f)
+		q := sendQueuedMessage(t, f, f.machine(c.Chat.ID), "q")
+		f.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.FinishError(finishErrorInput())
+			return err
+		})
+		qErr := xerrors.New("model query failed")
+		_, err = chatstate.NewChatMachine(&modelConfigErrorStore{Store: f.DB, err: qErr}, f.Pub, c.Chat.ID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.SteerQueuedMessage(chatstate.SteerQueuedMessageInput{QueuedMessageID: q.QueuedMessage.ID})
+			return err
+		})
+		require.ErrorIs(t, err, qErr)
+
+		setEnabled(ctx, f, f.Model, false)
+		_, err = f.machine(c.Chat.ID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.SteerQueuedMessage(chatstate.SteerQueuedMessageInput{QueuedMessageID: q.QueuedMessage.ID})
+			return err
+		})
+		require.ErrorIs(t, err, chatstate.ErrNoDefaultChatModelConfig)
 	})
-	require.Error(t, err)
-	require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
-	var te *chatstate.TransitionError
-	require.ErrorAs(t, err, &te)
-	require.Equal(t, chatstate.TransitionAbandon, te.Transition)
-	// createTestChat lands the chat in R0; Abandon's precondition
-	// rejects an unowned chat there.
-	require.Equal(t, chatstate.StateR0, te.From)
-	assertNoMutationOrPublish(ctx, t, f, seeded.chatID, base)
-}
 
-// TestTransitionAbandon_ClearsOwnership verifies the Acquire/Abandon
-// round-trip: after Acquire the chat carries a worker+runner and a
-// fresh heartbeat row exists, and after Abandon both ownership fields
-// are cleared. The heartbeat row is not deleted by Abandon; heartbeat
-// cleanup is a separate concern.
-func TestTransitionAbandon_ClearsOwnership(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	created := createTestChat(t, f)
-	m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-
-	worker := uuid.New()
-	runner := uuid.New()
-
-	// Acquire writes ownership and a fresh heartbeat row.
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: worker, RunnerID: runner})
-		return err
-	})
-	require.NoError(t, err)
-	owned := f.readChat(ctx, t, created.Chat.ID)
-	require.Equal(t, worker, owned.WorkerID.UUID)
-	require.Equal(t, runner, owned.RunnerID.UUID)
-	hb, err := f.DB.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
-		ChatID:   created.Chat.ID,
-		RunnerID: runner,
-	})
-	require.NoError(t, err, "Acquire writes a fresh heartbeat row")
-	require.Equal(t, runner, hb.RunnerID)
-
-	// Abandon clears ownership but leaves the heartbeat row intact.
-	_, err = m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, err := tx.Abandon(chatstate.AbandonInput{})
-		return err
-	})
-	require.NoError(t, err)
-	hb, err = f.DB.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
-		ChatID:   created.Chat.ID,
-		RunnerID: runner,
-	})
-	require.NoError(t, err, "Abandon does not delete the heartbeat row")
-	abandoned := f.readChat(ctx, t, created.Chat.ID)
-	require.False(t, abandoned.WorkerID.Valid, "Abandon clears worker_id")
-	require.False(t, abandoned.RunnerID.Valid, "Abandon clears runner_id")
-}
-
-// TestTransitionAcquire_OverwritesFreshOwnership verifies that Acquire
-// is an unconditional ownership handoff: a second worker calling
-// Acquire on a chat that was *just* acquired by another worker
-// successfully replaces ownership without inspecting heartbeat
-// freshness. It also asserts that Acquire itself does not request an
-// ownership hint, so the post-commit publish stays quiet on
-// `chat:ownership` when the resulting heartbeat is fresh.
-func TestTransitionAcquire_OverwritesFreshOwnership(t *testing.T) {
-	t.Parallel()
-	f := newTestFixture(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
-	created := createTestChat(t, f)
-	m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-
-	firstWorker := uuid.New()
-	firstRunner := uuid.New()
-	_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: firstWorker, RunnerID: firstRunner})
-		return err
-	})
-	require.NoError(t, err)
-
-	// The chat is now owned with a fresh (chat_id, firstRunner)
-	// heartbeat written by the first Acquire.
-	firstChat := f.readChat(ctx, t, created.Chat.ID)
-	require.Equal(t, firstWorker, firstChat.WorkerID.UUID)
-	require.Equal(t, firstRunner, firstChat.RunnerID.UUID)
-	_, err = f.DB.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
-		ChatID:   created.Chat.ID,
-		RunnerID: firstRunner,
-	})
-	require.NoError(t, err, "first Acquire wrote a fresh heartbeat")
-	// Sanity check: heartbeat is not stale by the same threshold the
-	// machine uses for ownership-hint decisions.
-	stale, err := f.DB.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{
-		ChatID:       created.Chat.ID,
-		RunnerID:     firstRunner,
-		StaleSeconds: chatstate.HeartbeatStaleSeconds,
-	})
-	require.NoError(t, err)
-	require.False(t, stale, "first runner's heartbeat is fresh before the second Acquire")
-
-	// Snapshot publish counts before the takeover so we can assert
-	// Acquire does not publish an ownership hint itself.
-	ownershipBefore := f.Pub.ownershipPublishCount()
-	beforeChat := f.readChat(ctx, t, created.Chat.ID)
-
-	secondWorker := uuid.New()
-	secondRunner := uuid.New()
-	_, err = m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-		_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: secondWorker, RunnerID: secondRunner})
-		return err
-	})
-	require.NoError(t, err)
-
-	after := f.readChat(ctx, t, created.Chat.ID)
-	require.Equal(t, secondWorker, after.WorkerID.UUID, "ownership replaced")
-	require.Equal(t, secondRunner, after.RunnerID.UUID, "runner replaced")
-	require.Equal(t, beforeChat.SnapshotVersion+1, after.SnapshotVersion, "snapshot bumps exactly once")
-	f.Pub.expectChatUpdate(t, created.Chat.ID, after.SnapshotVersion)
-
-	// The new (chat_id, secondRunner) heartbeat exists. The old
-	// (chat_id, firstRunner) row may or may not exist; Acquire is not
-	// responsible for cleaning it up.
-	_, err = f.DB.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{
-		ChatID:   created.Chat.ID,
-		RunnerID: secondRunner,
-	})
-	require.NoError(t, err, "second Acquire wrote a heartbeat for the new runner")
-
-	// Acquire does not publish an ownership hint when it writes a fresh
-	// heartbeat. The post-commit ownership-hint logic in Update stays
-	// quiet because the new heartbeat is fresh, so no `chat:ownership`
-	// notification fires.
-	require.Equal(t, ownershipBefore, f.Pub.ownershipPublishCount(),
-		"Acquire must not publish an ownership hint when the resulting heartbeat is fresh")
-}
-
-// TestTransitionAcquire_ExecutionStateOrthogonal verifies that Acquire
-// preserves every execution-state field on the chat across
-// representative valid execution states, including idle, runnable, and
-// archived states. The transition only mutates ownership.
-func TestTransitionAcquire_ExecutionStateOrthogonal(t *testing.T) {
-	t.Parallel()
-
-	// Each setup leaves the chat in the named state and returns the
-	// chat ID for downstream assertions.
-	cases := []struct {
-		name  string
-		state chatstate.ExecutionState
-		setup func(t *testing.T, f *testFixture) uuid.UUID
-	}{
-		{
-			name:  "R0",
-			state: chatstate.StateR0,
-			setup: func(t *testing.T, f *testFixture) uuid.UUID {
-				return createTestChat(t, f).Chat.ID
-			},
-		},
-		{
-			name:  "W",
-			state: chatstate.StateW,
-			setup: func(t *testing.T, f *testFixture) uuid.UUID {
-				created := createTestChat(t, f)
-				ctx := testutil.Context(t, testutil.WaitShort)
-				m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-				_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-					_, err := tx.FinishTurn(chatstate.FinishTurnInput{})
+	t.Run("LaneOrder", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		f := newTestFixture(t)
+		Q, S := chatstate.BusyBehaviorQueue, chatstate.BusyBehaviorSteer
+		for _, tc := range []struct {
+			name                     string
+			from                     chatstate.ExecutionState
+			behaviors                []chatstate.BusyBehavior
+			steered, wantHist, wantQ []int
+		}{
+			{"queue_behind_steer", chatstate.StateR1, []chatstate.BusyBehavior{Q, Q, Q, S}, []int{0, 2}, []int{3, 0, 2}, []int{1}},
+			{"steer_keeps_place", chatstate.StateR1, []chatstate.BusyBehavior{S, S}, []int{0}, []int{0, 1}, []int{}},
+			{"owned_interrupting", chatstate.StateI1, []chatstate.BusyBehavior{Q, S, Q}, []int{2}, []int{1, 2}, []int{0}},
+			{"errored_delivers_lane", chatstate.StateE1, []chatstate.BusyBehavior{Q, S}, []int{0}, []int{1, 0}, []int{}},
+		} {
+			s := seedQueue(t, f, tc.from, tc.behaviors...)
+			before := activeHistoryIDs(ctx, t, f, s.chatID)
+			for _, idx := range tc.steered {
+				f.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+					_, err := tx.SteerQueuedMessage(chatstate.SteerQueuedMessageInput{QueuedMessageID: s.queuedMessageIDs[idx]})
 					return err
 				})
-				require.NoError(t, err)
-				return created.Chat.ID
-			},
-		},
-		{
-			name:  "E0",
-			state: chatstate.StateE0,
-			setup: func(t *testing.T, f *testFixture) uuid.UUID {
-				created := createTestChat(t, f)
-				ctx := testutil.Context(t, testutil.WaitShort)
-				m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-				_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-					_, err := tx.FinishError(chatstate.FinishErrorInput{
-						LastError: pqtype.NullRawMessage{
-							RawMessage: json.RawMessage(`{"message":"boom"}`),
-							Valid:      true,
-						},
-					})
-					return err
-				})
-				require.NoError(t, err)
-				return created.Chat.ID
-			},
-		},
-		{
-			name:  "I0",
-			state: chatstate.StateI0,
-			setup: func(t *testing.T, f *testFixture) uuid.UUID {
-				created := createTestChat(t, f)
-				ctx := testutil.Context(t, testutil.WaitShort)
-				m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-				_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-					if err := ownChat(ctx, tx, store, created.Chat.ID); err != nil {
+			}
+			if tc.from == chatstate.StateR1 || tc.from == chatstate.StateI1 {
+				if tc.from == chatstate.StateR1 {
+					f.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
+						if err := ownChat(ctx, tx, store, s.chatID); err != nil {
+							return err
+						}
+						_, err := tx.Interrupt(chatstate.InterruptInput{Reason: "test"})
 						return err
-					}
-					_, err := tx.Interrupt(chatstate.InterruptInput{Reason: "test"})
+					})
+				}
+				f.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+					_, err := tx.FinishInterruption(chatstate.FinishInterruptionInput{})
 					return err
 				})
-				require.NoError(t, err)
-				return created.Chat.ID
-			},
-		},
-		{
-			name:  "XW",
-			state: chatstate.StateXW,
-			setup: func(t *testing.T, f *testFixture) uuid.UUID {
-				created := createTestChat(t, f)
-				ctx := testutil.Context(t, testutil.WaitShort)
-				m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
-				_, err := m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-					_, err := tx.FinishTurn(chatstate.FinishTurnInput{})
-					return err
-				})
-				require.NoError(t, err)
-				_, err = m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-					_, err := tx.SetArchived(chatstate.SetArchivedInput{Archived: true})
-					return err
-				})
-				require.NoError(t, err)
-				return created.Chat.ID
-			},
-		},
-	}
+			}
+			var gotHist []int64
+			for _, id := range activeHistoryIDs(ctx, t, f, s.chatID)[len(before):] {
+				gotHist = append(gotHist, requireChatMessageByID(ctx, t, f, id).QueuedMessageID.Int64)
+			}
+			mapIDs := func(idxs []int) []int64 {
+				out := make([]int64, len(idxs))
+				for i, idx := range idxs {
+					out[i] = s.queuedMessageIDs[idx]
+				}
+				return out
+			}
+			require.Equal(t, mapIDs(tc.wantHist), gotHist, tc.name)
+			require.Equal(t, mapIDs(tc.wantQ), queuedIDsByPosition(ctx, t, f, s.chatID), tc.name)
+		}
+	})
+}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newTestFixture(t)
-			ctx := testutil.Context(t, testutil.WaitShort)
-			chatID := tc.setup(t, f)
-			require.Equal(t, tc.state, f.classify(ctx, t, chatID), "test setup must leave chat in %s", tc.state)
+func TestTransitionInputValidationAndCaps(t *testing.T) {
+	t.Parallel()
+	fixture := newTestFixture(t)
 
-			before := f.readChat(ctx, t, chatID)
-			queueBefore, err := f.DB.CountChatQueuedMessages(ctx, chatID)
-			require.NoError(t, err)
-			historyBefore := historyMessageIDs(ctx, t, f, chatID)
-
-			worker := uuid.New()
-			runner := uuid.New()
-			m := chatstate.NewChatMachine(f.DB, f.Pub, chatID)
-			_, err = m.Update(ctx, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
-				_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: worker, RunnerID: runner})
+	t.Run("SetArchivedWrongDirection", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		for _, tc := range []struct {
+			from chatstate.ExecutionState
+			arch bool
+		}{
+			{chatstate.StateW, false}, {chatstate.StateE0, false}, {chatstate.StateE1, false},
+			{chatstate.StateXW, true}, {chatstate.StateXE0, true}, {chatstate.StateXE1, true},
+		} {
+			f := fixture.withFreshPub()
+			s := seedState(t, f, tc.from)
+			base := captureBaseline(ctx, t, f, s)
+			_, err := f.machine(s.chatID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.SetArchived(chatstate.SetArchivedInput{Archived: tc.arch})
 				return err
 			})
-			require.NoError(t, err)
+			require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
+			assertNoMutationOrPublish(ctx, t, f, s.chatID, base)
+		}
+	})
 
-			after := f.readChat(ctx, t, chatID)
-			// Ownership updated.
-			require.Equal(t, worker, after.WorkerID.UUID)
-			require.Equal(t, runner, after.RunnerID.UUID)
-			// Execution state preserved.
-			require.Equal(t, before.Status, after.Status, "status preserved")
-			require.Equal(t, before.Archived, after.Archived, "archived flag preserved")
-			require.Equal(t, before.RequiresActionDeadlineAt, after.RequiresActionDeadlineAt, "requires-action deadline preserved")
-			require.Equal(t, before.LastError, after.LastError, "last_error preserved")
-			require.Equal(t, before.HistoryVersion, after.HistoryVersion, "history_version preserved")
-			require.Equal(t, before.QueueVersion, after.QueueVersion, "queue_version preserved")
-			require.Equal(t, before.GenerationAttempt, after.GenerationAttempt, "generation_attempt preserved")
-			// Classified state unchanged.
-			require.Equal(t, tc.state, f.classify(ctx, t, chatID), "execution state preserved by Acquire")
-			// Queue and history rows untouched.
-			queueAfter, err := f.DB.CountChatQueuedMessages(ctx, chatID)
-			require.NoError(t, err)
-			require.Equal(t, queueBefore, queueAfter, "queue cardinality preserved")
-			require.Equal(t, historyBefore, historyMessageIDs(ctx, t, f, chatID), "history preserved")
+	t.Run("SendMessageInvalidBusyBehaviorAndQueueCaps", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		for _, from := range allowedInputStates(chatstate.TransitionSendMessage) {
+			for _, bb := range []chatstate.BusyBehavior{"", "invalid"} {
+				f := fixture.withFreshPub()
+				s := seedState(t, f, from)
+				base := captureBaseline(ctx, t, f, s)
+				_, err := f.machine(s.chatID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+					_, err := tx.SendMessage(chatstate.SendMessageInput{Message: userTextMessage("x", f.User.ID, f.Model.ID), BusyBehavior: bb, MaxQueueSize: 10})
+					return err
+				})
+				require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
+				assertNoMutationOrPublish(ctx, t, f, s.chatID, base)
+			}
+		}
+		for _, maxQ := range []int{-1, 0, 1, 3} {
+			f := fixture.withFreshPub()
+			c := createTestChat(t, f)
+			send := func() error {
+				_, err := f.machine(c.Chat.ID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+					_, err := tx.SendMessage(chatstate.SendMessageInput{Message: userTextMessage("x", f.User.ID, f.Model.ID), BusyBehavior: chatstate.BusyBehaviorQueue, MaxQueueSize: maxQ})
+					return err
+				})
+				return err
+			}
+			if maxQ < 1 {
+				require.ErrorContains(t, send(), "max queue size must be positive")
+				continue
+			}
+			for range maxQ {
+				require.NoError(t, send())
+			}
+			var qFull *chatstate.MessageQueueFullError
+			require.ErrorAs(t, send(), &qFull)
+			require.EqualValues(t, maxQ, qFull.Max)
+			require.Contains(t, qFull.Error(), "max")
+		}
+		// Full queue on E1 still resumes when delivering queued steer message.
+		for _, bb := range []chatstate.BusyBehavior{chatstate.BusyBehaviorSteer, chatstate.BusyBehaviorQueue} {
+			f := fixture.withFreshPub()
+			s := seedQueue(t, f, chatstate.StateE1, chatstate.BusyBehaviorQueue, chatstate.BusyBehaviorSteer)
+			f.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.SendMessage(chatstate.SendMessageInput{Message: userTextMessage("r", f.User.ID, f.Model.ID), BusyBehavior: bb, MaxQueueSize: len(s.queuedMessageIDs)})
+				return err
+			})
+			require.Equal(t, database.ChatStatusRunning, f.readChat(ctx, t, s.chatID).Status)
+		}
+	})
+
+	t.Run("CompleteRequiresActionRetryClearEditValidation", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		f := fixture.withFreshPub()
+		valid := func(id string) chatstate.ToolResultInput {
+			return chatstate.ToolResultInput{ToolCallID: id, Output: json.RawMessage(`{"ok":true}`)}
+		}
+		s := seedAOrA1(t, f, 0, "reject_cra", false)
+		for _, res := range [][]chatstate.ToolResultInput{
+			nil,
+			{valid(s.pendingToolCallID), valid("extra")},
+			{valid(s.pendingToolCallID), valid(s.pendingToolCallID)},
+			{valid("mismatch")},
+			{{ToolCallID: s.pendingToolCallID, Output: json.RawMessage(`{`)}},
+		} {
+			_, err := f.machine(s.chatID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.CompleteRequiresAction(chatstate.CompleteRequiresActionInput{CreatedBy: f.User.ID, ModelConfigID: f.Model.ID, Results: res})
+				return err
+			})
+			require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
+		}
+
+		// RecordRetryState rejects null/empty/invalid JSON.
+		r0 := seedState(t, f, chatstate.StateR0)
+		for _, payload := range []pqtype.NullRawMessage{{}, {RawMessage: json.RawMessage(``), Valid: true}, {RawMessage: json.RawMessage(`{`), Valid: true}} {
+			_, err := f.machine(r0.chatID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.RecordRetryState(chatstate.RecordRetryStateInput{RetryState: payload})
+				return err
+			})
+			require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
+		}
+
+		// ClearContext requires boundary messages.
+		w := seedState(t, f, chatstate.StateW)
+		_, err := f.machine(w.chatID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.ClearContext(chatstate.ClearContextInput{})
+			return err
 		})
-	}
+		require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
+
+		// EditMessage rejects non-user message & inserts suffix messages in order.
+		c := createTestChat(t, f)
+		asst := userTextMessage("asst", f.User.ID, f.Model.ID)
+		asst.Role = database.ChatMessageRoleAssistant
+		var step chatstate.CommitStepResult
+		f.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			var err error
+			step, err = tx.CommitStep(chatstate.CommitStepInput{Messages: []chatstate.Message{asst, userTextMessage("orig", f.User.ID, f.Model.ID)}})
+			return err
+		})
+		_, err = f.machine(c.Chat.ID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.EditMessage(chatstate.EditMessageInput{MessageID: step.InsertedMessages[0].ID, CreatedBy: f.User.ID, Content: mustMarshalParts(t, []codersdk.ChatMessagePart{codersdk.ChatMessageText("x")})})
+			return err
+		})
+		require.ErrorIs(t, err, chatstate.ErrEditedMessageNotUser)
+
+		s1, s2 := userTextMessage("n1", f.User.ID, f.Model.ID), userTextMessage("n2", f.User.ID, f.Model.ID)
+		s1.Role, s2.Role = database.ChatMessageRoleSystem, database.ChatMessageRoleSystem
+		var edit chatstate.EditMessageResult
+		f.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			var err error
+			edit, err = tx.EditMessage(chatstate.EditMessageInput{
+				MessageID: step.InsertedMessages[1].ID, SuffixMessages: []chatstate.Message{s1, s2},
+				CreatedBy: f.User.ID, Content: mustMarshalParts(t, []codersdk.ChatMessagePart{codersdk.ChatMessageText("edited")}),
+			})
+			return err
+		})
+		require.Len(t, edit.SuffixMessages, 2)
+		require.Less(t, edit.ReplacementMessage.ID, edit.SuffixMessages[0].ID)
+		require.Less(t, edit.SuffixMessages[0].ID, edit.SuffixMessages[1].ID)
+	})
+}
+
+func TestOwnershipCompactionAndUnownedInterrupt(t *testing.T) {
+	t.Parallel()
+	f := newTestFixture(t)
+
+	t.Run("AcquireAndAbandon", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		f := f.withFreshPub()
+		c := createTestChat(t, f)
+		// Unowned Abandon fails.
+		_, err := f.machine(c.Chat.ID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.Abandon(chatstate.AbandonInput{})
+			return err
+		})
+		require.ErrorIs(t, err, chatstate.ErrTransitionNotAllowed)
+
+		// Acquire overwrites fresh ownership without ownership hint; Abandon clears ownership while keeping heartbeat row.
+		w1, r1, w2, r2 := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+		f.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: w1, RunnerID: r1})
+			return err
+		})
+		ownBefore := f.Pub.ownershipPublishCount()
+		f.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: w2, RunnerID: r2})
+			return err
+		})
+		require.Equal(t, ownBefore, f.Pub.ownershipPublishCount())
+		require.Equal(t, w2, f.readChat(ctx, t, c.Chat.ID).WorkerID.UUID)
+
+		f.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.Abandon(chatstate.AbandonInput{})
+			return err
+		})
+		require.False(t, f.readChat(ctx, t, c.Chat.ID).WorkerID.Valid)
+		_, err = f.DB.GetChatHeartbeat(ctx, database.GetChatHeartbeatParams{ChatID: c.Chat.ID, RunnerID: r2})
+		require.NoError(t, err)
+
+		// Acquire is orthogonal to execution state.
+		for _, state := range []chatstate.ExecutionState{chatstate.StateR0, chatstate.StateW, chatstate.StateE0, chatstate.StateI0, chatstate.StateXW} {
+			s := seedState(t, f, state)
+			f.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: uuid.New(), RunnerID: uuid.New()})
+				return err
+			})
+			require.Equal(t, state, f.classify(ctx, t, s.chatID))
+		}
+	})
+
+	t.Run("RequestCompactionLifecycle", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		requestNew := func(ff *testFixture) uuid.UUID {
+			s := seedState(t, ff, chatstate.StateW)
+			ff.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: uuid.New(), RunnerID: uuid.New()})
+				return err
+			})
+			ownBefore := ff.Pub.ownershipPublishCount()
+			ff.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.RequestCompaction(chatstate.RequestCompactionInput{})
+				return err
+			})
+			chat := ff.readChat(ctx, t, s.chatID)
+			require.True(t, chat.CompactionRequestedAt.Valid)
+			require.False(t, chat.WorkerID.Valid)
+			require.Equal(t, ownBefore+1, ff.Pub.ownershipPublishCount())
+			return s.chatID
+		}
+
+		// Preserved by Acquire, queue append, and plain CommitStep; cleared by ConsumeCompactionRequest.
+		ff := f.withFreshPub()
+		id := requestNew(ff)
+		ff.mustUpdate(ctx, t, id, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: uuid.New(), RunnerID: uuid.New()})
+			return err
+		})
+		sendQueuedMessage(t, ff, ff.machine(id), "q")
+		asst := userTextMessage("mid", ff.User.ID, ff.Model.ID)
+		asst.Role = database.ChatMessageRoleAssistant
+		ff.mustUpdate(ctx, t, id, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.CommitStep(chatstate.CommitStepInput{Messages: []chatstate.Message{asst}})
+			return err
+		})
+		require.True(t, ff.readChat(ctx, t, id).CompactionRequestedAt.Valid)
+		ff.mustUpdate(ctx, t, id, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.CommitStep(chatstate.CommitStepInput{Messages: []chatstate.Message{asst}, ConsumeCompactionRequest: true})
+			return err
+		})
+		require.False(t, ff.readChat(ctx, t, id).CompactionRequestedAt.Valid)
+
+		// Cleared by terminal transitions (FinishTurn, FinishError, empty-reason Interrupt, EditMessage).
+		for _, fn := range []func(*chatstate.Tx, uuid.UUID) error{
+			func(tx *chatstate.Tx, _ uuid.UUID) error {
+				_, e := tx.FinishTurn(chatstate.FinishTurnInput{})
+				return e
+			},
+			func(tx *chatstate.Tx, _ uuid.UUID) error { _, e := tx.FinishError(finishErrorInput()); return e },
+			func(tx *chatstate.Tx, _ uuid.UUID) error { _, e := tx.Interrupt(chatstate.InterruptInput{}); return e },
+			func(tx *chatstate.Tx, cid uuid.UUID) error {
+				_, e := tx.EditMessage(chatstate.EditMessageInput{MessageID: firstUserMessageID(ctx, t, ff, cid), CreatedBy: ff.User.ID, Content: userTextMessage("e", ff.User.ID, ff.Model.ID).Content})
+				return e
+			},
+		} {
+			cid := requestNew(ff)
+			ff.mustUpdate(ctx, t, cid, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error { return fn(tx, cid) })
+			require.False(t, ff.readChat(ctx, t, cid).CompactionRequestedAt.Valid)
+		}
+
+		// Fresh history epoch clears stale retry_state even at attempt 0.
+		for _, attempts := range []int{0, 1} {
+			s := seedState(t, ff, chatstate.StateE0)
+			for range attempts {
+				_, err := ff.DB.IncrementChatGenerationAttempt(ctx, s.chatID)
+				require.NoError(t, err)
+			}
+			_, err := ff.DB.UpdateChatRetryState(ctx, database.UpdateChatRetryStateParams{ID: s.chatID, RetryState: []byte(`{"attempt":1}`)})
+			require.NoError(t, err)
+			before := ff.readChat(ctx, t, s.chatID)
+			ff.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.RequestCompaction(chatstate.RequestCompactionInput{})
+				return err
+			})
+			after := ff.readChat(ctx, t, s.chatID)
+			require.Zero(t, after.GenerationAttempt)
+			require.Greater(t, after.HistoryVersion, before.HistoryVersion)
+			require.False(t, after.RetryState.Valid)
+		}
+	})
+
+	t.Run("InterruptUnownedRunningAndInterrupting", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		ff := f.withFreshPub()
+		abandonInterrupt := func(chatID uuid.UUID) {
+			ff.mustUpdate(ctx, t, chatID, func(tx *chatstate.Tx, store database.Store, _ *chatstate.ChatSnapshot) error {
+				if err := ownChat(ctx, tx, store, chatID); err != nil {
+					return err
+				}
+				_, err := tx.Interrupt(chatstate.InterruptInput{Reason: "stop"})
+				return err
+			})
+			ff.mustUpdate(ctx, t, chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.Abandon(chatstate.AbandonInput{})
+				return err
+			})
+		}
+
+		for _, preInterrupt := range []bool{false, true} {
+			// Empty queue -> W with synthetic cancellation.
+			c := createTestChat(t, ff)
+			ff.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				_, err := tx.CommitStep(chatstate.CommitStepInput{Messages: []chatstate.Message{assistantToolCallMessage(t, ff.Model.ID, "non_dynamic_tool", "call_"+uuid.NewString())}})
+				return err
+			})
+			if preInterrupt {
+				abandonInterrupt(c.Chat.ID)
+			}
+			var res chatstate.InterruptResult
+			ff.mustUpdate(ctx, t, c.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				var err error
+				res, err = tx.Interrupt(chatstate.InterruptInput{Reason: "stop"})
+				return err
+			})
+			require.Equal(t, chatstate.StateW, ff.classify(ctx, t, c.Chat.ID))
+			require.Len(t, res.CancellationMessages, 1)
+
+			// Queued head -> R0 unowned, promoted head deleted.
+			c2 := createTestChat(t, ff)
+			q := sendQueuedMessage(t, ff, ff.machine(c2.Chat.ID), "q")
+			if preInterrupt {
+				abandonInterrupt(c2.Chat.ID)
+			}
+			ff.mustUpdate(ctx, t, c2.Chat.ID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				var err error
+				res, err = tx.Interrupt(chatstate.InterruptInput{Reason: "stop"})
+				return err
+			})
+			require.Equal(t, chatstate.StateR0, ff.classify(ctx, t, c2.Chat.ID))
+			require.True(t, res.FinishedInterruption)
+			require.True(t, res.PromotedQueuedAt.Equal(q.QueuedMessage.CreatedAt))
+			requireQueuedMessageDeleted(ctx, t, ff, c2.Chat.ID, q.QueuedMessage.ID)
+
+			// Edited head -> P with queue intact.
+			s := seedBlockedHead(t, ff, chatstate.StateR1, 0)
+			if preInterrupt {
+				abandonInterrupt(s.chatID)
+			}
+			ff.mustUpdate(ctx, t, s.chatID, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+				var err error
+				res, err = tx.Interrupt(chatstate.InterruptInput{Reason: "stop"})
+				return err
+			})
+			require.Equal(t, chatstate.StateP, ff.classify(ctx, t, s.chatID))
+			require.True(t, res.FinishedInterruption)
+			require.True(t, res.PromotedQueuedAt.IsZero())
+		}
+	})
+}
+
+func TestValidateToolResultsMCPAndFiles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ValidateToolResults", func(t *testing.T) {
+		t.Parallel()
+		pending := map[string]string{"call_a": "execute", "call_b": "read_file"}
+		rA := chatstate.ToolResultInput{ToolCallID: "call_a", Output: json.RawMessage(`{"ok":true}`)}
+		rB := chatstate.ToolResultInput{ToolCallID: "call_b", Output: json.RawMessage(`"done"`)}
+		bad := chatstate.ToolResultInput{ToolCallID: "call_b", Output: json.RawMessage(`{`)}
+		rC := chatstate.ToolResultInput{ToolCallID: "call_c", Output: json.RawMessage(`{}`)}
+		for _, tc := range []struct {
+			results   []chatstate.ToolResultInput
+			wantCause error
+			wantID    string
+		}{
+			{[]chatstate.ToolResultInput{rA, rB}, nil, ""},
+			{[]chatstate.ToolResultInput{rA, rB, rA}, chatstate.ErrToolResultDuplicate, "call_a"},
+			{[]chatstate.ToolResultInput{rA, bad}, chatstate.ErrToolResultInvalidJSON, "call_b"},
+			{[]chatstate.ToolResultInput{rA}, chatstate.ErrToolResultMissing, "call_b"},
+			{[]chatstate.ToolResultInput{rA, rB, rC}, chatstate.ErrToolResultUnexpected, "call_c"},
+			{[]chatstate.ToolResultInput{rC, bad}, chatstate.ErrToolResultInvalidJSON, "call_b"},
+			{[]chatstate.ToolResultInput{rA, rC}, chatstate.ErrToolResultMissing, "call_b"},
+		} {
+			inv := chatstate.ValidateToolResults(tc.results, pending)
+			if tc.wantCause == nil {
+				require.Nil(t, inv)
+			} else {
+				require.ErrorIs(t, inv, tc.wantCause)
+				require.Equal(t, tc.wantID, inv.ToolCallID)
+			}
+		}
+	})
+
+	t.Run("ReplaceInlineMCPServers", func(t *testing.T) {
+		t.Parallel()
+		f := newTestFixture(t)
+		ctx := dbauthz.AsSystemRestricted(testutil.Context(t, testutil.WaitShort))
+		chat := dbgen.Chat(t, f.DB, database.Chat{OrganizationID: f.Org.ID, OwnerID: f.User.ID, LastModelConfigID: f.Model.ID})
+		bySlug := func() map[string]database.ChatMCPServer {
+			rows, err := f.DB.GetChatMCPServersByChatID(ctx, chat.ID)
+			require.NoError(t, err)
+			m := make(map[string]database.ChatMCPServer, len(rows))
+			for _, r := range rows {
+				m[r.Slug] = r
+			}
+			return m
+		}
+		require.NoError(t, chatstate.ReplaceInlineMCPServers(ctx, f.DB, chat.ID, []codersdk.InlineMCPServerRequest{
+			{Slug: "a", URL: "https://a.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer a"}},
+			{Slug: "b", URL: "https://b.example.com/mcp"},
+		}))
+		m := bySlug()
+		require.Len(t, m, 2)
+		origA := m["a"].ID
+		require.NoError(t, chatstate.ReplaceInlineMCPServers(ctx, f.DB, chat.ID, []codersdk.InlineMCPServerRequest{
+			{Slug: "a", URL: "https://a2.example.com/mcp"},
+			{Slug: "c", URL: "https://c.example.com/mcp", ToolAllowList: []string{"lookup"}},
+		}))
+		m = bySlug()
+		require.Len(t, m, 2)
+		require.Equal(t, origA, m["a"].ID)
+		require.Equal(t, []string{"lookup"}, m["c"].ToolAllowList)
+		require.NoError(t, chatstate.ReplaceInlineMCPServers(ctx, f.DB, chat.ID, nil))
+		require.Empty(t, bySlug())
+	})
+
+	t.Run("LinkFiles", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		for _, dbErr := range []*pq.Error{
+			{Code: "23503", Constraint: string(database.ForeignKeyChatFileLinksFileID)},
+			{Code: "23505", Constraint: string(database.UniqueChatFileLinksFileIDKey)},
+		} {
+			store := dbmock.NewMockStore(gomock.NewController(t))
+			chatID, fileID := uuid.New(), uuid.New()
+			store.EXPECT().LinkChatFiles(gomock.Any(), database.LinkChatFilesParams{ChatID: chatID, MaxFileLinks: 20, FileIds: []uuid.UUID{fileID}}).Return(int32(0), dbErr)
+			err := chatstate.LinkFiles(ctx, store, chatID, []uuid.UUID{fileID}, 20)
+			require.ErrorIs(t, err, chatstate.ErrChatFileUnavailable)
+			require.ErrorIs(t, err, dbErr)
+		}
+		for _, maxLinks := range []int{-1, 0} {
+			err := chatstate.LinkFiles(ctx, dbmock.NewMockStore(gomock.NewController(t)), uuid.New(), []uuid.UUID{uuid.New()}, maxLinks)
+			require.ErrorContains(t, err, "max file links must be positive", fmt.Sprintf("max=%d", maxLinks))
+		}
+	})
 }

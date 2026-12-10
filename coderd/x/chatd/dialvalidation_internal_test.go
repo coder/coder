@@ -17,630 +17,245 @@ import (
 	"github.com/coder/quartz"
 )
 
-func TestDialWithLazyValidation_FastDial(t *testing.T) {
+func TestDialWithLazyValidation(t *testing.T) {
 	t.Parallel()
 
-	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	ctrl := gomock.NewController(t)
-	agentID := uuid.New()
-	workspaceID := uuid.New()
-	conn := agentconnmock.NewMockAgentConn(ctrl)
-
-	var releaseCalls atomic.Int32
-	var validateCalls atomic.Int32
-
-	result, err := dialWithLazyValidation(
-		context.Background(),
-		clock,
-		agentID,
-		workspaceID,
-		func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			if id != agentID {
-				return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-			}
-			return conn, func() {
-				releaseCalls.Add(1)
-			}, nil
-		},
-		func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-			validateCalls.Add(1)
-			return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-		},
-		time.Minute,
-	)
-	require.NoError(t, err)
-	require.Same(t, conn, result.Conn)
-	require.Equal(t, agentID, result.AgentID)
-	require.False(t, result.WasSwitched)
-	require.EqualValues(t, 0, validateCalls.Load())
-
-	if result.Release != nil {
-		result.Release()
-	}
-	require.EqualValues(t, 1, releaseCalls.Load())
-}
-
-func TestDialWithLazyValidation_SlowDialSameAgent(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	ctrl := gomock.NewController(t)
-	agentID := uuid.New()
-	workspaceID := uuid.New()
-	conn := agentconnmock.NewMockAgentConn(ctrl)
-	unblockDial := make(chan struct{})
-
-	var releaseCalls atomic.Int32
-	var validateCalls atomic.Int32
-
-	result, err := dialWithLazyValidation(
-		context.Background(),
-		clock,
-		agentID,
-		workspaceID,
-		func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			if id != agentID {
-				return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-			}
-			select {
-			case <-unblockDial:
-				return conn, func() {
-					releaseCalls.Add(1)
-				}, nil
-			case <-ctx.Done():
-				return nil, nil, ctx.Err()
-			}
-		},
-		func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-			if id != workspaceID {
-				return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-			}
-			validateCalls.Add(1)
-			close(unblockDial)
-			return agentID, nil
-		},
-		0,
-	)
-	require.NoError(t, err)
-	require.Same(t, conn, result.Conn)
-	require.Equal(t, agentID, result.AgentID)
-	require.False(t, result.WasSwitched)
-	require.EqualValues(t, 1, validateCalls.Load())
-
-	if result.Release != nil {
-		result.Release()
-	}
-	require.EqualValues(t, 1, releaseCalls.Load())
-}
-
-func TestDialWithLazyValidation_SlowDialNoCurrentAgent(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	staleAgentID := uuid.New()
-	workspaceID := uuid.New()
-	dialStarted := make(chan struct{})
-	resultCh := make(chan error, 1)
-	staleCause := make(chan error, 1)
-
-	var dialCalls atomic.Int32
-	var validateCalls atomic.Int32
-
-	go func() {
-		_, err := dialWithLazyValidation(
-			context.Background(),
-			clock,
-			staleAgentID,
-			workspaceID,
-			func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-				if id != staleAgentID {
-					return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-				}
-				dialCalls.Add(1)
-				close(dialStarted)
-				<-ctx.Done()
-				staleCause <- context.Cause(ctx)
-				return nil, nil, ctx.Err()
-			},
-			func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-				if id != workspaceID {
-					return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-				}
-				<-dialStarted
-				validateCalls.Add(1)
-				return uuid.Nil, errChatHasNoWorkspaceAgent
-			},
-			0,
-		)
-		resultCh <- err
-	}()
-
-	select {
-	case err := <-resultCh:
-		require.ErrorIs(t, err, errChatHasNoWorkspaceAgent)
-	case <-time.After(testutil.WaitShort):
-		t.Fatal("dialWithLazyValidation blocked after validation reported no current agent")
-	}
-	select {
-	case cause := <-staleCause:
-		require.ErrorIs(t, cause, workspacesdk.ErrDialAbandoned)
-	case <-time.After(testutil.WaitShort):
-		t.Fatal("stale dial was not canceled")
-	}
-
-	require.EqualValues(t, 1, dialCalls.Load())
-	require.EqualValues(t, 1, validateCalls.Load())
-}
-
-func TestDialWithLazyValidation_SlowDialStaleAgent(t *testing.T) {
-	t.Parallel()
-
-	t.Run("LateSuccessReleasesStaleConn", func(t *testing.T) {
+	t.Run("FastDialAndSlowSameAgentAndValidationErr", func(t *testing.T) {
 		t.Parallel()
-
-		clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-		ctrl := gomock.NewController(t)
-		staleAgentID := uuid.New()
-		currentAgentID := uuid.New()
-		workspaceID := uuid.New()
-		staleConn := agentconnmock.NewMockAgentConn(ctrl)
-		currentConn := agentconnmock.NewMockAgentConn(ctrl)
-
-		var dialCalls atomic.Int32
-		var validateCalls atomic.Int32
-		var staleReleaseCalls atomic.Int32
-		var currentReleaseCalls atomic.Int32
-		staleCause := make(chan error, 1)
-
-		result, err := dialWithLazyValidation(
-			context.Background(),
-			clock,
-			staleAgentID,
-			workspaceID,
-			func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-				dialCalls.Add(1)
-				switch id {
-				case staleAgentID:
-					<-ctx.Done()
-					staleCause <- context.Cause(ctx)
-					return staleConn, func() {
-						staleReleaseCalls.Add(1)
-					}, nil
-				case currentAgentID:
-					return currentConn, func() {
-						currentReleaseCalls.Add(1)
-					}, nil
-				default:
-					return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
+		for _, tc := range []struct {
+			name          string
+			delay         time.Duration
+			valErr        error
+			wantValidates int32
+		}{
+			{"FastDial", time.Minute, nil, 0},
+			{"SlowSameAgent", 0, nil, 1},
+			{"ValidationErrorFallsBack", 0, xerrors.New("db reset"), 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
+				agentID, wsID := uuid.New(), uuid.New()
+				conn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
+				unblock := make(chan struct{})
+				if tc.delay > 0 {
+					close(unblock)
 				}
-			},
-			func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-				if id != workspaceID {
-					return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-				}
-				validateCalls.Add(1)
-				return currentAgentID, nil
-			},
-			0,
-		)
-		require.NoError(t, err)
-		require.Same(t, currentConn, result.Conn)
-		require.Equal(t, currentAgentID, result.AgentID)
-		require.True(t, result.WasSwitched)
-		require.Eventually(t, func() bool {
-			return dialCalls.Load() == 2
-		}, testutil.WaitShort, testutil.IntervalFast)
-		require.EqualValues(t, 1, validateCalls.Load())
-		require.Eventually(t, func() bool {
-			return staleReleaseCalls.Load() == 1
-		}, testutil.WaitShort, testutil.IntervalFast)
-		require.ErrorIs(t, <-staleCause, workspacesdk.ErrDialAbandoned)
+				var releases, validates atomic.Int32
 
-		if result.Release != nil {
-			result.Release()
+				res, err := dialWithLazyValidation(context.Background(), clock, agentID, wsID,
+					func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+						require.Equal(t, agentID, id)
+						select {
+						case <-unblock:
+							return conn, func() { releases.Add(1) }, nil
+						case <-ctx.Done():
+							return nil, nil, ctx.Err()
+						}
+					},
+					func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
+						require.Equal(t, wsID, id)
+						validates.Add(1)
+						if tc.delay == 0 {
+							close(unblock)
+						}
+						if tc.valErr != nil {
+							return uuid.Nil, tc.valErr
+						}
+						return agentID, nil
+					}, tc.delay)
+				require.NoError(t, err)
+				require.Same(t, conn, res.Conn)
+				require.Equal(t, agentID, res.AgentID)
+				require.False(t, res.WasSwitched)
+				require.Equal(t, tc.wantValidates, validates.Load())
+				res.Release()
+				require.EqualValues(t, 1, releases.Load())
+			})
 		}
-		require.EqualValues(t, 1, currentReleaseCalls.Load())
 	})
 
-	t.Run("CanceledFailureDoesNotReleaseStaleConn", func(t *testing.T) {
+	t.Run("SlowDialNoCurrentAgent", func(t *testing.T) {
 		t.Parallel()
-
 		clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-		ctrl := gomock.NewController(t)
-		staleAgentID := uuid.New()
-		currentAgentID := uuid.New()
-		workspaceID := uuid.New()
-		currentConn := agentconnmock.NewMockAgentConn(ctrl)
+		staleID, wsID := uuid.New(), uuid.New()
+		started, errCh, causeCh := make(chan struct{}), make(chan error, 1), make(chan error, 1)
+		var dials, validates atomic.Int32
 
-		var dialCalls atomic.Int32
-		var validateCalls atomic.Int32
-		var staleReleaseCalls atomic.Int32
-		var currentReleaseCalls atomic.Int32
-
-		result, err := dialWithLazyValidation(
-			context.Background(),
-			clock,
-			staleAgentID,
-			workspaceID,
-			func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-				dialCalls.Add(1)
-				switch id {
-				case staleAgentID:
-					<-ctx.Done()
-					return nil, func() {
-						staleReleaseCalls.Add(1)
-					}, ctx.Err()
-				case currentAgentID:
-					return currentConn, func() {
-						currentReleaseCalls.Add(1)
-					}, nil
-				default:
-					return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-				}
-			},
-			func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-				if id != workspaceID {
-					return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-				}
-				validateCalls.Add(1)
-				return currentAgentID, nil
-			},
-			0,
-		)
-		require.NoError(t, err)
-		require.Same(t, currentConn, result.Conn)
-		require.Equal(t, currentAgentID, result.AgentID)
-		require.True(t, result.WasSwitched)
-		require.Eventually(t, func() bool {
-			return dialCalls.Load() == 2
-		}, testutil.WaitShort, testutil.IntervalFast)
-		require.EqualValues(t, 1, validateCalls.Load())
-		require.EqualValues(t, 0, staleReleaseCalls.Load())
-
-		if result.Release != nil {
-			result.Release()
-		}
-		require.EqualValues(t, 1, currentReleaseCalls.Load())
-	})
-
-	t.Run("SwitchDoesNotBlock", func(t *testing.T) {
-		t.Parallel()
-
-		clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-		ctrl := gomock.NewController(t)
-		staleAgentID := uuid.New()
-		currentAgentID := uuid.New()
-		workspaceID := uuid.New()
-		staleConn := agentconnmock.NewMockAgentConn(ctrl)
-		currentConn := agentconnmock.NewMockAgentConn(ctrl)
-		staleDialStarted := make(chan struct{})
-		allowStaleReturn := make(chan struct{})
-
-		var dialCalls atomic.Int32
-		var validateCalls atomic.Int32
-		var staleReleaseCalls atomic.Int32
-		var currentReleaseCalls atomic.Int32
-		var staleReturnReleased atomic.Bool
-		releaseStaleReturn := func() {
-			if staleReturnReleased.CompareAndSwap(false, true) {
-				close(allowStaleReturn)
-			}
-		}
-		defer releaseStaleReturn()
-
-		resultCh := make(chan DialResult, 1)
-		errCh := make(chan error, 1)
 		go func() {
-			result, err := dialWithLazyValidation(
-				context.Background(),
-				clock,
-				staleAgentID,
-				workspaceID,
+			_, err := dialWithLazyValidation(context.Background(), clock, staleID, wsID,
+				func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+					dials.Add(1)
+					close(started)
+					<-ctx.Done()
+					causeCh <- context.Cause(ctx)
+					return nil, nil, ctx.Err()
+				},
+				func(_ context.Context, _ uuid.UUID) (uuid.UUID, error) {
+					<-started
+					validates.Add(1)
+					return uuid.Nil, errChatHasNoWorkspaceAgent
+				}, 0)
+			errCh <- err
+		}()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		require.ErrorIs(t, testutil.RequireReceive(ctx, t, errCh), errChatHasNoWorkspaceAgent)
+		require.ErrorIs(t, testutil.RequireReceive(ctx, t, causeCh), workspacesdk.ErrDialAbandoned)
+		require.EqualValues(t, 1, dials.Load())
+		require.EqualValues(t, 1, validates.Load())
+	})
+
+	for _, tc := range []struct {
+		name              string
+		staleReturnsErr   bool
+		blockStaleReturn  bool
+		wantStaleReleases int32
+	}{
+		{"StaleSwitch/LateSuccessReleasesStaleConn", false, false, 1},
+		{"StaleSwitch/CanceledFailureDoesNotRelease", true, false, 0},
+		{"StaleSwitch/SwitchDoesNotBlockOnStaleCleanup", false, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
+			ctrl := gomock.NewController(t)
+			staleID, curID, wsID := uuid.New(), uuid.New(), uuid.New()
+			staleConn, curConn := agentconnmock.NewMockAgentConn(ctrl), agentconnmock.NewMockAgentConn(ctrl)
+			staleStarted, allowStale := make(chan struct{}), make(chan struct{})
+			staleCause := make(chan error, 1)
+			var dials, validates, staleRel, curRel atomic.Int32
+			var released atomic.Bool
+			releaseStale := func() {
+				if released.CompareAndSwap(false, true) {
+					close(allowStale)
+				}
+			}
+			defer releaseStale()
+
+			type dialOut struct {
+				res DialResult
+				err error
+			}
+			outCh := make(chan dialOut, 1)
+			go func() {
+				res, err := dialWithLazyValidation(context.Background(), clock, staleID, wsID,
+					func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+						dials.Add(1)
+						if id == curID {
+							return curConn, func() { curRel.Add(1) }, nil
+						}
+						if tc.blockStaleReturn {
+							close(staleStarted)
+							<-allowStale
+						} else {
+							<-ctx.Done()
+							staleCause <- context.Cause(ctx)
+						}
+						if tc.staleReturnsErr {
+							return nil, func() { staleRel.Add(1) }, ctx.Err()
+						}
+						return staleConn, func() { staleRel.Add(1) }, nil
+					},
+					func(_ context.Context, _ uuid.UUID) (uuid.UUID, error) {
+						if tc.blockStaleReturn {
+							<-staleStarted
+						}
+						validates.Add(1)
+						return curID, nil
+					}, 0)
+				outCh <- dialOut{res, err}
+			}()
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			out := testutil.RequireReceive(ctx, t, outCh)
+			require.NoError(t, out.err)
+			require.Same(t, curConn, out.res.Conn)
+			require.Equal(t, curID, out.res.AgentID)
+			require.True(t, out.res.WasSwitched)
+			releaseStale()
+			require.Eventually(t, func() bool { return dials.Load() == 2 && staleRel.Load() == tc.wantStaleReleases }, testutil.WaitShort, testutil.IntervalFast)
+			if !tc.blockStaleReturn && !tc.staleReturnsErr {
+				require.ErrorIs(t, <-staleCause, workspacesdk.ErrDialAbandoned)
+			}
+			require.EqualValues(t, 1, validates.Load())
+			out.res.Release()
+			require.EqualValues(t, 1, curRel.Load())
+		})
+	}
+
+	for _, tc := range []struct {
+		name         string
+		switchAgent  bool
+		retryErr     error
+		wantSwitched bool
+	}{
+		{"FastFailure/SwitchesToCurrentAgent", true, nil, true},
+		{"FastFailure/SameAgentRetrySucceeds", false, nil, false},
+		{"FastFailure/SameAgentRetryFails", false, xerrors.New("retry failed"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
+			staleID, curID, wsID := uuid.New(), uuid.New(), uuid.New()
+			if !tc.switchAgent {
+				curID = staleID
+			}
+			curConn := agentconnmock.NewMockAgentConn(gomock.NewController(t))
+			var dials, validates, releases atomic.Int32
+
+			res, err := dialWithLazyValidation(context.Background(), clock, staleID, wsID,
 				func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-					dialCalls.Add(1)
-					switch id {
-					case staleAgentID:
-						close(staleDialStarted)
-						<-allowStaleReturn
-						return staleConn, func() {
-							staleReleaseCalls.Add(1)
-						}, nil
-					case currentAgentID:
-						return currentConn, func() {
-							currentReleaseCalls.Add(1)
-						}, nil
+					switch dials.Add(1) {
+					case 1:
+						require.Equal(t, staleID, id)
+						return nil, nil, xerrors.New("dial failed")
+					case 2:
+						require.Equal(t, curID, id)
+						if tc.retryErr != nil {
+							return nil, nil, tc.retryErr
+						}
+						return curConn, func() { releases.Add(1) }, nil
 					default:
-						return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
+						return nil, nil, xerrors.New("unexpected")
 					}
 				},
-				func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-					if id != workspaceID {
-						return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-					}
-					<-staleDialStarted
-					validateCalls.Add(1)
-					return currentAgentID, nil
-				},
-				0,
-			)
-			if err != nil {
-				errCh <- err
+				func(_ context.Context, _ uuid.UUID) (uuid.UUID, error) {
+					validates.Add(1)
+					return curID, nil
+				}, time.Minute)
+			require.EqualValues(t, 2, dials.Load())
+			require.EqualValues(t, 1, validates.Load())
+			if tc.retryErr != nil {
+				require.EqualError(t, err, "dial with lazy validation: retry failed")
 				return
 			}
-			resultCh <- result
-		}()
-
-		var result DialResult
-		select {
-		case err := <-errCh:
 			require.NoError(t, err)
-		case result = <-resultCh:
-			require.Same(t, currentConn, result.Conn)
-			require.Equal(t, currentAgentID, result.AgentID)
-			require.True(t, result.WasSwitched)
-			releaseStaleReturn()
-		case <-time.After(testutil.WaitShort):
-			t.Fatal("dialWithLazyValidation blocked on stale dial cleanup")
-		}
-
-		require.EqualValues(t, 2, dialCalls.Load())
-		require.EqualValues(t, 1, validateCalls.Load())
-		require.Eventually(t, func() bool {
-			return staleReleaseCalls.Load() == 1
-		}, testutil.WaitShort, testutil.IntervalFast)
-
-		if result.Release != nil {
-			result.Release()
-		}
-		require.EqualValues(t, 1, currentReleaseCalls.Load())
-	})
-}
-
-func TestDialWithLazyValidation_FastFailure(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	ctrl := gomock.NewController(t)
-	staleAgentID := uuid.New()
-	currentAgentID := uuid.New()
-	workspaceID := uuid.New()
-	currentConn := agentconnmock.NewMockAgentConn(ctrl)
-
-	var dialCalls atomic.Int32
-	var validateCalls atomic.Int32
-	var currentReleaseCalls atomic.Int32
-
-	result, err := dialWithLazyValidation(
-		context.Background(),
-		clock,
-		staleAgentID,
-		workspaceID,
-		func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			switch dialCalls.Add(1) {
-			case 1:
-				if id != staleAgentID {
-					return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-				}
-				return nil, nil, xerrors.New("dial failed")
-			case 2:
-				if id != currentAgentID {
-					return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-				}
-				return currentConn, func() {
-					currentReleaseCalls.Add(1)
-				}, nil
-			default:
-				return nil, nil, xerrors.New("unexpected dial call")
-			}
-		},
-		func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-			if id != workspaceID {
-				return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-			}
-			validateCalls.Add(1)
-			return currentAgentID, nil
-		},
-		time.Minute,
-	)
-	require.NoError(t, err)
-	require.Same(t, currentConn, result.Conn)
-	require.Equal(t, currentAgentID, result.AgentID)
-	require.True(t, result.WasSwitched)
-	require.EqualValues(t, 2, dialCalls.Load())
-	require.EqualValues(t, 1, validateCalls.Load())
-
-	if result.Release != nil {
-		result.Release()
+			require.Same(t, curConn, res.Conn)
+			require.Equal(t, curID, res.AgentID)
+			require.Equal(t, tc.wantSwitched, res.WasSwitched)
+			res.Release()
+			require.EqualValues(t, 1, releases.Load())
+		})
 	}
-	require.EqualValues(t, 1, currentReleaseCalls.Load())
-}
 
-func TestDialWithLazyValidation_FastFailureSameAgent(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	ctrl := gomock.NewController(t)
-	agentID := uuid.New()
-	workspaceID := uuid.New()
-	conn := agentconnmock.NewMockAgentConn(ctrl)
-
-	var dialCalls atomic.Int32
-	var releaseCalls atomic.Int32
-	var validateCalls atomic.Int32
-
-	result, err := dialWithLazyValidation(
-		context.Background(),
-		clock,
-		agentID,
-		workspaceID,
-		func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			if id != agentID {
-				return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-			}
-			switch dialCalls.Add(1) {
-			case 1:
-				return nil, nil, xerrors.New("dial failed")
-			case 2:
-				return conn, func() {
-					releaseCalls.Add(1)
-				}, nil
-			default:
-				return nil, nil, xerrors.New("unexpected dial call")
-			}
-		},
-		func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-			if id != workspaceID {
-				return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-			}
-			validateCalls.Add(1)
-			return agentID, nil
-		},
-		time.Minute,
-	)
-	require.NoError(t, err)
-	require.Same(t, conn, result.Conn)
-	require.Equal(t, agentID, result.AgentID)
-	require.False(t, result.WasSwitched)
-	require.EqualValues(t, 2, dialCalls.Load())
-	require.EqualValues(t, 1, validateCalls.Load())
-
-	if result.Release != nil {
-		result.Release()
-	}
-	require.EqualValues(t, 1, releaseCalls.Load())
-}
-
-func TestDialWithLazyValidation_FastFailureSameAgentRetryFails(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	agentID := uuid.New()
-	workspaceID := uuid.New()
-
-	var dialCalls atomic.Int32
-	var validateCalls atomic.Int32
-
-	_, err := dialWithLazyValidation(
-		context.Background(),
-		clock,
-		agentID,
-		workspaceID,
-		func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			if id != agentID {
-				return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-			}
-			switch dialCalls.Add(1) {
-			case 1:
-				return nil, nil, xerrors.New("dial failed")
-			case 2:
-				return nil, nil, xerrors.New("retry failed")
-			default:
-				return nil, nil, xerrors.New("unexpected dial call")
-			}
-		},
-		func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-			if id != workspaceID {
-				return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-			}
-			validateCalls.Add(1)
-			return agentID, nil
-		},
-		time.Minute,
-	)
-	require.EqualError(t, err, "dial with lazy validation: retry failed")
-	require.EqualValues(t, 2, dialCalls.Load())
-	require.EqualValues(t, 1, validateCalls.Load())
-}
-
-func TestDialWithLazyValidation_ValidationError(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	ctrl := gomock.NewController(t)
-	agentID := uuid.New()
-	workspaceID := uuid.New()
-	conn := agentconnmock.NewMockAgentConn(ctrl)
-	unblockDial := make(chan struct{})
-
-	var releaseCalls atomic.Int32
-	var validateCalls atomic.Int32
-
-	result, err := dialWithLazyValidation(
-		context.Background(),
-		clock,
-		agentID,
-		workspaceID,
-		func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			if id != agentID {
-				return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-			}
-			select {
-			case <-unblockDial:
-				return conn, func() {
-					releaseCalls.Add(1)
-				}, nil
-			case <-ctx.Done():
+	t.Run("ContextCanceled", func(t *testing.T) {
+		t.Parallel()
+		clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		agentID, wsID := uuid.New(), uuid.New()
+		var validates atomic.Int32
+		_, err := dialWithLazyValidation(ctx, clock, agentID, wsID,
+			func(ctx context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				<-ctx.Done()
 				return nil, nil, ctx.Err()
-			}
-		},
-		func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-			if id != workspaceID {
-				return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-			}
-			validateCalls.Add(1)
-			// Validation fails — code should fall back to waiting
-			// for the original dial.
-			close(unblockDial)
-			return uuid.Nil, xerrors.New("db connection reset")
-		},
-		0,
-	)
-	require.NoError(t, err)
-	require.Same(t, conn, result.Conn)
-	require.Equal(t, agentID, result.AgentID)
-	require.False(t, result.WasSwitched)
-	require.EqualValues(t, 1, validateCalls.Load())
-
-	if result.Release != nil {
-		result.Release()
-	}
-	require.EqualValues(t, 1, releaseCalls.Load())
-}
-
-func TestDialWithLazyValidation_ContextCanceled(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t).WithLogger(quartz.NoOpLogger)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	agentID := uuid.New()
-	workspaceID := uuid.New()
-
-	var validateCalls atomic.Int32
-
-	_, err := dialWithLazyValidation(
-		ctx,
-		clock,
-		agentID,
-		workspaceID,
-		func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			if id != agentID {
-				return nil, nil, xerrors.Errorf("unexpected agent ID %q", id)
-			}
-			<-ctx.Done()
-			return nil, nil, ctx.Err()
-		},
-		func(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
-			if id != workspaceID {
-				return uuid.Nil, xerrors.Errorf("unexpected workspace ID %q", id)
-			}
-			validateCalls.Add(1)
-			cancel()
-			return agentID, nil
-		},
-		0,
-	)
-	require.ErrorIs(t, err, context.Canceled)
-	require.EqualValues(t, 1, validateCalls.Load())
+			},
+			func(_ context.Context, _ uuid.UUID) (uuid.UUID, error) {
+				validates.Add(1)
+				cancel()
+				return agentID, nil
+			}, 0)
+		require.ErrorIs(t, err, context.Canceled)
+		require.EqualValues(t, 1, validates.Load())
+	})
 }

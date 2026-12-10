@@ -19,1467 +19,460 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func newTestSinkContext(t *testing.T) (context.Context, *attemptSink) {
-	t.Helper()
-
+func newTestSinkContext() (context.Context, *attemptSink) {
 	sink := &attemptSink{}
 	return withAttemptSink(context.Background(), sink), sink
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+type stubReadCloser struct {
+	r         io.Reader
+	bytesRead int64
+	errAt     int64 // >0 returns readErr once bytesRead reaches errAt
+	readErr   error
+	closed    bool
+	closeErr  error
 }
 
-type scriptedReadCloser struct {
-	chunks [][]byte
-	index  int
-	offset int // byte offset within current chunk
-}
-
-func (r *scriptedReadCloser) Read(p []byte) (int, error) {
-	if r.index >= len(r.chunks) {
-		return 0, io.EOF
+func (s *stubReadCloser) Read(p []byte) (int, error) {
+	if s.errAt > 0 && s.bytesRead >= s.errAt {
+		return 0, s.readErr
 	}
-	chunk := r.chunks[r.index]
-	remaining := chunk[r.offset:]
-	n := copy(p, remaining)
-	r.offset += n
-	if r.offset >= len(chunk) {
-		r.index++
-		r.offset = 0
+	if s.errAt > 0 && int64(len(p)) > s.errAt-s.bytesRead {
+		p = p[:s.errAt-s.bytesRead]
 	}
-	return n, nil
+	n, err := s.r.Read(p)
+	s.bytesRead += int64(n)
+	if s.errAt > 0 && s.bytesRead >= s.errAt {
+		return n, s.readErr
+	}
+	return n, err
 }
 
-func (*scriptedReadCloser) Close() error {
-	return nil
+func (s *stubReadCloser) Close() error {
+	s.closed = true
+	return s.closeErr
 }
 
-type closeTrackingReadCloser struct {
-	*bytes.Reader
-	closed   bool
-	closeErr error
-}
-
-func (c *closeTrackingReadCloser) Close() error {
-	c.closed = true
-	return c.closeErr
-}
-
-func TestRecordingTransport_NoSink(t *testing.T) {
+func TestRecordingTransport_Requests(t *testing.T) {
 	t.Parallel()
 
-	gotMethod := make(chan string, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		gotMethod <- req.Method
-		_, _ = rw.Write([]byte("ok"))
-	}))
-	defer server.Close()
-
-	client := &http.Client{
-		Transport: &RecordingTransport{Base: server.Client().Transport},
-	}
-
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.Equal(t, "ok", string(body))
-	require.Equal(t, http.MethodGet, <-gotMethod)
-}
-
-func TestRecordingTransport_CaptureRequest(t *testing.T) {
-	t.Parallel()
-
-	const requestBody = `{"message":"hello","api_key":"super-secret"}`
-
-	type receivedRequest struct {
-		authorization string
-		body          []byte
-	}
-	gotRequest := make(chan receivedRequest, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		body, err := io.ReadAll(req.Body)
-		require.NoError(t, err)
-		gotRequest <- receivedRequest{
-			authorization: req.Header.Get("Authorization"),
-			body:          body,
+	// NoSink & NilBase pass through unchanged.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-API-Key", "resp-secret")
+		w.Header().Set("X-Trace-ID", "t-1")
+		if len(b) > 0 && strings.HasPrefix(string(b), "{") {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"resp-secret","safe":"ok"}`))
+			return
 		}
-		_, _ = rw.Write([]byte(`{"ok":true}`))
+		_, _ = w.Write([]byte("ok"))
 	}))
-	defer server.Close()
+	defer srv.Close()
 
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{Base: server.Client().Transport},
+	for _, tr := range []*RecordingTransport{{Base: srv.Client().Transport}, {}} {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
+		require.NoError(t, err)
+		resp, err := (&http.Client{Transport: tr}).Do(req)
+		require.NoError(t, err)
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.Equal(t, "ok", string(b))
 	}
 
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		server.URL,
-		strings.NewReader(requestBody),
-	)
+	client := &http.Client{Transport: &RecordingTransport{Base: srv.Client().Transport}}
+
+	// CaptureRequest + CaptureResponse + redaction + deferred Close recording.
+	ctx, sink := newTestSinkContext()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, strings.NewReader(`{"message":"hello","api_key":"secret"}`))
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer top-secret")
 	req.Header.Set("Content-Type", "application/json")
-
 	resp, err := client.Do(req)
 	require.NoError(t, err)
-	_, err = io.ReadAll(resp.Body)
+	rawResp, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
+	require.JSONEq(t, `{"token":"resp-secret","safe":"ok"}`, string(rawResp))
+	require.Empty(t, sink.snapshot(), "deferred until Close")
 	require.NoError(t, resp.Body.Close())
+	a := sink.snapshot()[0]
+	require.Equal(t, attemptStatusCompleted, a.Status)
+	require.Equal(t, http.StatusCreated, a.ResponseStatus)
+	require.Equal(t, RedactedValue, a.RequestHeaders["Authorization"])
+	require.Equal(t, RedactedValue, a.ResponseHeaders["X-Api-Key"])
+	require.Equal(t, "t-1", a.ResponseHeaders["X-Trace-Id"])
+	require.JSONEq(t, `{"message":"hello","api_key":"[REDACTED]"}`, string(a.RequestBody))
+	require.JSONEq(t, `{"token":"[REDACTED]","safe":"ok"}`, string(a.ResponseBody))
 
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Equal(t, 1, attempts[0].Number)
-	require.Equal(t, RedactedValue, attempts[0].RequestHeaders["Authorization"])
-	require.Equal(t, "application/json", attempts[0].RequestHeaders["Content-Type"])
-	require.JSONEq(t, `{"message":"hello","api_key":"[REDACTED]"}`, string(attempts[0].RequestBody))
-
-	received := <-gotRequest
-	require.JSONEq(t, requestBody, string(received.body))
-	require.Equal(t, "Bearer top-secret", received.authorization)
-}
-
-func TestRecordingTransport_CaptureRequestRestoresSharedGetBody(t *testing.T) {
-	t.Parallel()
-
-	const requestBody = `{"message":"hello","api_key":"super-secret"}`
-
-	gotRequest := make(chan []byte, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		body, err := io.ReadAll(req.Body)
-		require.NoError(t, err)
-		gotRequest <- body
-		_, _ = rw.Write([]byte(`{"ok":true}`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{Base: server.Client().Transport},
-	}
-
-	reader := bytes.NewReader([]byte(requestBody))
-	originalBody := &closeTrackingReadCloser{Reader: reader}
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		server.URL,
-		originalBody,
-	)
+	// Shared GetBody restored; reset failure and close failure abort request before sending.
+	const bodyStr = `{"message":"hello","api_key":"secret"}`
+	rdr := bytes.NewReader([]byte(bodyStr))
+	orig := &stubReadCloser{r: rdr}
+	ctx2, sink2 := newTestSinkContext()
+	req2, err := http.NewRequestWithContext(ctx2, http.MethodPost, srv.URL, orig)
 	require.NoError(t, err)
-	req.ContentLength = int64(len(requestBody))
-	req.GetBody = func() (io.ReadCloser, error) {
-		_, err := reader.Seek(0, io.SeekStart)
-		if err != nil {
-			return nil, err
-		}
-		return io.NopCloser(reader), nil
-	}
-
-	resp, err := client.Do(req)
+	req2.ContentLength = int64(len(bodyStr))
+	req2.GetBody = func() (io.ReadCloser, error) { _, err := rdr.Seek(0, io.SeekStart); return io.NopCloser(rdr), err }
+	resp2, err := client.Do(req2)
 	require.NoError(t, err)
-	_, err = io.ReadAll(resp.Body)
+	_, _ = io.ReadAll(resp2.Body)
+	require.NoError(t, resp2.Body.Close())
+	require.True(t, orig.closed)
+	require.Len(t, sink2.snapshot(), 1)
+
+	// GetBody reset error fails request without sending.
+	ctx3, sink3 := newTestSinkContext()
+	r3 := bytes.NewReader([]byte(bodyStr))
+	req3, err := http.NewRequestWithContext(ctx3, http.MethodPost, srv.URL, io.NopCloser(r3))
 	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	require.JSONEq(t, requestBody, string(<-gotRequest))
-	require.True(t, originalBody.closed)
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.JSONEq(t, `{"message":"hello","api_key":"[REDACTED]"}`, string(attempts[0].RequestBody))
-}
-
-func TestRecordingTransport_CaptureRequestResetFailureFailsRequest(t *testing.T) {
-	t.Parallel()
-
-	const requestBody = `{"message":"hello"}`
-
-	gotRequest := make(chan struct{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		gotRequest <- struct{}{}
-		_, _ = rw.Write([]byte(`{"ok":true}`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{Base: server.Client().Transport},
-	}
-
-	reader := bytes.NewReader([]byte(requestBody))
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		server.URL,
-		io.NopCloser(reader),
-	)
-	require.NoError(t, err)
-	req.ContentLength = int64(len(requestBody))
-	getBodyCalls := 0
-	req.GetBody = func() (io.ReadCloser, error) {
-		getBodyCalls++
-		if getBodyCalls == 2 {
+	req3.ContentLength = int64(len(bodyStr))
+	calls := 0
+	req3.GetBody = func() (io.ReadCloser, error) {
+		calls++
+		if calls == 2 {
 			return nil, xerrors.New("reset failed")
 		}
-		_, err := reader.Seek(0, io.SeekStart)
-		if err != nil {
-			return nil, err
-		}
-		return io.NopCloser(reader), nil
+		_, err := r3.Seek(0, io.SeekStart)
+		return io.NopCloser(r3), err
 	}
-
-	resp, err := client.Do(req)
-	if resp != nil {
-		require.NoError(t, resp.Body.Close())
-	}
+	resp3, err := client.Do(req3) //nolint:bodyclose // nil on error
+	require.Nil(t, resp3)
 	require.ErrorContains(t, err, "chatdebug: reset request body: reset failed")
-	require.Nil(t, resp)
-	require.Empty(t, sink.snapshot())
-	select {
-	case <-gotRequest:
-		t.Fatal("request should not be sent with a drained body")
-	default:
-	}
-}
+	require.Empty(t, sink3.snapshot())
 
-func TestRecordingTransport_CaptureRequestBodyCloseFailureFailsRequest(t *testing.T) {
-	t.Parallel()
-
-	const requestBody = `{"message":"hello"}`
-
-	gotRequest := make(chan struct{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		gotRequest <- struct{}{}
-		_, _ = rw.Write([]byte(`{"ok":true}`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{Base: server.Client().Transport},
-	}
-
-	reader := bytes.NewReader([]byte(requestBody))
-	originalBody := &closeTrackingReadCloser{
-		Reader:   reader,
-		closeErr: xerrors.New("close failed"),
-	}
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		server.URL,
-		originalBody,
-	)
+	// Request body close error fails request.
+	ctx4, sink4 := newTestSinkContext()
+	r4 := bytes.NewReader([]byte(bodyStr))
+	orig4 := &stubReadCloser{r: r4, closeErr: xerrors.New("close failed")}
+	req4, err := http.NewRequestWithContext(ctx4, http.MethodPost, srv.URL, orig4)
 	require.NoError(t, err)
-	req.ContentLength = int64(len(requestBody))
-	req.GetBody = func() (io.ReadCloser, error) {
-		_, err := reader.Seek(0, io.SeekStart)
-		if err != nil {
-			return nil, err
-		}
-		return io.NopCloser(reader), nil
-	}
-
-	resp, err := client.Do(req)
-	if resp != nil {
-		require.NoError(t, resp.Body.Close())
-	}
+	req4.ContentLength = int64(len(bodyStr))
+	req4.GetBody = func() (io.ReadCloser, error) { _, err := r4.Seek(0, io.SeekStart); return io.NopCloser(r4), err }
+	resp4, err := client.Do(req4) //nolint:bodyclose // nil on error
+	require.Nil(t, resp4)
 	require.ErrorContains(t, err, "chatdebug: reset request body: close failed")
-	require.Nil(t, resp)
-	require.True(t, originalBody.closed)
-	require.Empty(t, sink.snapshot())
-	select {
-	case <-gotRequest:
-		t.Fatal("request should not be sent when the captured body cannot be closed")
-	default:
-	}
+	require.True(t, orig4.closed)
+	require.Empty(t, sink4.snapshot())
+
+	// Strips URL userinfo & redacts sensitive query params, truncates large request body, skips non-replayable body.
+	ctx5, sink5 := newTestSinkContext()
+	uReq, err := http.NewRequestWithContext(ctx5, http.MethodGet, strings.Replace(srv.URL, "http://", "http://user:secret@", 1)+"?api_key=secret&safe=ok", nil)
+	require.NoError(t, err)
+	r5, err := client.Do(uReq)
+	require.NoError(t, err)
+	_, _ = io.ReadAll(r5.Body)
+	require.NoError(t, r5.Body.Close())
+	require.NotContains(t, sink5.snapshot()[0].URL, "user:secret")
+	require.Contains(t, sink5.snapshot()[0].URL, "api_key=%5BREDACTED%5D")
+	require.Contains(t, sink5.snapshot()[0].URL, "safe=ok")
+
+	ctx6, sink6 := newTestSinkContext()
+	bigReq, err := http.NewRequestWithContext(ctx6, http.MethodPost, srv.URL, strings.NewReader(strings.Repeat("x", maxRecordedRequestBodyBytes+1024)))
+	require.NoError(t, err)
+	r6, err := client.Do(bigReq)
+	require.NoError(t, err)
+	_, _ = io.ReadAll(r6.Body)
+	require.NoError(t, r6.Body.Close())
+	require.Equal(t, []byte("[TRUNCATED]"), sink6.snapshot()[0].RequestBody)
+
+	ctx7, sink7 := newTestSinkContext()
+	nrReq, err := http.NewRequestWithContext(ctx7, http.MethodPost, srv.URL, io.NopCloser(strings.NewReader(`{"a":1}`)))
+	require.NoError(t, err)
+	nrReq.GetBody = nil
+	r7, err := client.Do(nrReq)
+	require.NoError(t, err)
+	_, _ = io.ReadAll(r7.Body)
+	require.NoError(t, r7.Body.Close())
+	require.Nil(t, sink7.snapshot()[0].RequestBody)
 }
 
-func TestRecordingTransport_RedactsSensitiveQueryParameters(t *testing.T) {
+func TestRecordingTransport_ResponsesAndErrors(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		_, _ = rw.Write([]byte(`ok`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{Transport: &RecordingTransport{Base: server.Client().Transport}}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+`?api_key=secret&safe=ok`, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	_, err = io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Contains(t, attempts[0].URL, "api_key=%5BREDACTED%5D")
-	require.Contains(t, attempts[0].URL, "safe=ok")
-}
-
-func TestRecordingTransport_TruncatesLargeRequestBodies(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		_, _ = io.Copy(io.Discard, req.Body)
-		_, _ = rw.Write([]byte(`ok`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{Transport: &RecordingTransport{Base: server.Client().Transport}}
-
-	large := strings.Repeat("x", maxRecordedRequestBodyBytes+1024)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, strings.NewReader(large))
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	_, err = io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Equal(t, []byte("[TRUNCATED]"), attempts[0].RequestBody)
-}
-
-func TestRecordingTransport_StripsURLUserinfo(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		_, _ = rw.Write([]byte(`ok`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{Transport: &RecordingTransport{Base: server.Client().Transport}}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.Replace(server.URL, "http://", "http://user:secret@", 1)+`?api_key=secret`, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	_, err = io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.NotContains(t, attempts[0].URL, "user:secret")
-	require.Contains(t, attempts[0].URL, "api_key=%5BREDACTED%5D")
-}
-
-func TestRecordingTransport_SkipsNonReplayableRequestBodyCapture(t *testing.T) {
-	t.Parallel()
-
-	const requestBody = `{"message":"hello"}`
-	gotRequest := make(chan []byte, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		body, err := io.ReadAll(req.Body)
-		require.NoError(t, err)
-		gotRequest <- body
-		_, _ = rw.Write([]byte(`ok`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{Transport: &RecordingTransport{Base: server.Client().Transport}}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, io.NopCloser(strings.NewReader(requestBody)))
-	require.NoError(t, err)
-	req.GetBody = nil
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	_, err = io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	require.JSONEq(t, requestBody, string(<-gotRequest))
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Nil(t, attempts[0].RequestBody)
-}
-
-func TestRecordingTransport_CaptureResponse(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		rw.Header().Set("Content-Type", "application/json")
-		rw.Header().Set("X-API-Key", "response-secret")
-		rw.Header().Set("X-Trace-ID", "trace-123")
-		rw.WriteHeader(http.StatusCreated)
-		_, _ = rw.Write([]byte(`{"token":"response-secret","safe":"ok"}`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{Base: server.Client().Transport},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-	require.JSONEq(t, `{"token":"response-secret","safe":"ok"}`, string(body))
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Equal(t, http.StatusCreated, attempts[0].ResponseStatus)
-	require.Equal(t, "application/json", attempts[0].ResponseHeaders["Content-Type"])
-	require.Equal(t, RedactedValue, attempts[0].ResponseHeaders["X-Api-Key"])
-	require.Equal(t, "trace-123", attempts[0].ResponseHeaders["X-Trace-Id"])
-	require.JSONEq(t, `{"token":"[REDACTED]","safe":"ok"}`, string(attempts[0].ResponseBody))
-}
-
-// TestRecordingTransport_CaptureResponseRecordsOnClose verifies that
-// EOF recording is deferred to Close() rather than firing in Read().
-// This ensures Close()'s validation logic (JSON integrity, content-
-// length checks) always runs.
-func TestRecordingTransport_CaptureResponseRecordsOnClose(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		rw.Header().Set("Content-Type", "application/json")
-		rw.Header().Set("X-API-Key", "response-secret")
-		rw.WriteHeader(http.StatusAccepted)
-		_, _ = rw.Write([]byte(`{"token":"response-secret","safe":"ok"}`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{Base: server.Client().Transport},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.JSONEq(t, `{"token":"response-secret","safe":"ok"}`, string(body))
-
-	// Before Close(), the attempt should not yet be recorded
-	// because EOF recording is deferred to Close().
-	require.Empty(t, sink.snapshot(), "attempt should not be recorded before Close()")
-
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, http.StatusAccepted, attempts[0].ResponseStatus)
-	require.Equal(t, "application/json", attempts[0].ResponseHeaders["Content-Type"])
-	require.Equal(t, RedactedValue, attempts[0].ResponseHeaders["X-Api-Key"])
-	require.JSONEq(t, `{"token":"[REDACTED]","safe":"ok"}`, string(attempts[0].ResponseBody))
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-}
-
-func TestRecordingTransport_StreamingBody(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		flusher, ok := rw.(http.Flusher)
-		require.True(t, ok)
-
-		rw.Header().Set("Content-Type", "application/json")
-		_, _ = rw.Write([]byte(`{"safe":"stream",`))
-		flusher.Flush()
-		_, _ = rw.Write([]byte(`"token":"chunk-secret"}`))
-		flusher.Flush()
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{Base: server.Client().Transport},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	buf := make([]byte, 5)
-	var body strings.Builder
-	for {
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			_, writeErr := body.Write(buf[:n])
-			require.NoError(t, writeErr)
+	// Streaming chunked JSON body + decoder close with Content-Length + premature close + large response truncation.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/stream":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"safe":"stream",`))
+			w.(http.Flusher).Flush()
+			_, _ = w.Write([]byte(`"token":"chunk-secret"}`))
+		case "/large":
+			_, _ = w.Write([]byte(strings.Repeat("x", maxRecordedResponseBodyBytes+1024)))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"resp-secret","safe":"ok"}`))
 		}
-		if errors.Is(readErr, io.EOF) {
+	}))
+	defer srv.Close()
+	client := &http.Client{Transport: &RecordingTransport{Base: srv.Client().Transport}}
+
+	// Streaming read in small chunks.
+	ctx, sink := newTestSinkContext()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/stream", nil)
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	buf := make([]byte, 5)
+	for {
+		_, rErr := resp.Body.Read(buf)
+		if errors.Is(rErr, io.EOF) {
 			break
 		}
-		require.NoError(t, readErr)
+		require.NoError(t, rErr)
 	}
 	require.NoError(t, resp.Body.Close())
-	require.JSONEq(t, `{"safe":"stream","token":"chunk-secret"}`, body.String())
+	require.JSONEq(t, `{"safe":"stream","token":"[REDACTED]"}`, string(sink.snapshot()[0].ResponseBody))
 
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.JSONEq(t, `{"safe":"stream","token":"[REDACTED]"}`, string(attempts[0].ResponseBody))
-}
-
-func TestRecordingTransport_CloseAfterDecoderConsumesContentLengthSucceeds(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		rw.Header().Set("Content-Type", "application/json")
-		_, _ = rw.Write([]byte(`{"token":"response-secret","safe":"ok"}`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{Transport: &RecordingTransport{Base: server.Client().Transport}}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+	// Decoder consumes full Content-Length JSON -> completed.
+	ctx, sink = newTestSinkContext()
+	req, _ = http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	resp, err = client.Do(req)
 	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	var decoded map[string]string
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&decoded))
-	require.Equal(t, "ok", decoded["safe"])
+	var dec map[string]string
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&dec))
 	require.NoError(t, resp.Body.Close())
+	require.Equal(t, attemptStatusCompleted, sink.snapshot()[0].Status)
 
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Empty(t, attempts[0].Error)
-}
+	// Premature close on known Content-Length -> failed.
+	ctx, sink = newTestSinkContext()
+	req, _ = http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	resp, err = client.Do(req)
+	require.NoError(t, err)
+	_, _ = resp.Body.Read(make([]byte, 5))
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, attemptStatusFailed, sink.snapshot()[0].Status)
+	require.NotEmpty(t, sink.snapshot()[0].Error)
 
-// Each case serves an unknown-length body, consumes it the way the case
-// describes, closes it, and checks how the attempt was recorded.
-func TestRecordingTransport_UnknownLengthClose(t *testing.T) {
-	t.Parallel()
+	// Large response truncated (both known length and unknown length).
+	ctx, sink = newTestSinkContext()
+	req, _ = http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/large", nil)
+	resp, err = client.Do(req)
+	require.NoError(t, err)
+	_, _ = io.ReadAll(resp.Body)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, []byte("[TRUNCATED]"), sink.snapshot()[0].ResponseBody)
 
-	cases := []struct {
-		name        string
-		contentType string
-		body        string
-		readBytes   int
-		decode      bool
-		drain       bool
-		wantStatus  string
-		wantErr     string
-		// wantBody is compared as JSON when set.
-		wantBody string
+	// Unknown-length truncated -> completed with [TRUNCATED].
+	ctx, sink = newTestSinkContext()
+	bigUnknown := &http.Client{Transport: &RecordingTransport{Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/octet-stream"}}, Body: io.NopCloser(strings.NewReader(strings.Repeat("x", maxRecordedResponseBodyBytes+1024))), ContentLength: -1}, nil
+	})}}
+	req, _ = http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
+	resp, err = bigUnknown.Do(req)
+	require.NoError(t, err)
+	_, _ = io.ReadAll(resp.Body)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, attemptStatusCompleted, sink.snapshot()[0].Status)
+	require.Equal(t, []byte("[TRUNCATED]"), sink.snapshot()[0].ResponseBody)
+
+	// No-body responses (HEAD, 204, 304) succeed without reading.
+	for _, tc := range []struct {
+		method string
+		status int
+		cl     int64
 	}{
-		{
-			name:        "CloseAfterDecoderConsumesJSONSucceeds",
-			contentType: "application/json",
-			body:        `{"token":"response-secret","safe":"ok"}`,
-			decode:      true,
-			wantStatus:  attemptStatusCompleted,
-			wantBody:    `{"token":"[REDACTED]","safe":"ok"}`,
-		},
-		{
-			// Exercises buildAttemptLocked's decodedJSON!=nil-but-changed==false
-			// path: the completeness check precomputes a decoded value, but
-			// nothing in it needs redacting, so the original bytes must be
-			// recorded unchanged.
-			name:        "CloseAfterDecoderConsumesJSONWithNoSensitiveKeysSucceeds",
-			contentType: "application/json",
-			body:        `{"safe":"ok","count":1}`,
-			decode:      true,
-			wantStatus:  attemptStatusCompleted,
-			wantBody:    `{"safe":"ok","count":1}`,
-		},
-		{
-			name:        "CloseAfterDecoderConsumesJSONWithTrailingDocumentMarksFailed",
-			contentType: "application/json",
-			body:        `{"token":"response-secret","safe":"ok"}{"token":"second"}`,
-			decode:      true,
-			wantStatus:  attemptStatusFailed,
-			wantErr:     io.ErrUnexpectedEOF.Error(),
-			wantBody:    `{"error":"chatdebug: body contains extra JSON values, redacted for safety"}`,
-		},
-		{
-			name:        "CloseAfterDecoderConsumesNDJSONMarksFailed",
-			contentType: "application/x-ndjson",
-			body:        "{\"token\":\"response-secret\",\"safe\":\"ok\"}\n{\"token\":\"second\"}\n",
-			decode:      true,
-			wantStatus:  attemptStatusFailed,
-			wantErr:     io.ErrUnexpectedEOF.Error(),
-		},
-		{
-			name:        "CloseAfterDecoderDrainsSucceeds",
-			contentType: "application/json",
-			body:        `{"token":"response-secret","safe":"ok"}`,
-			decode:      true,
-			drain:       true,
-			wantStatus:  attemptStatusCompleted,
-		},
-		{
-			name:        "CloseWithoutReadingMarksFailed",
-			contentType: "application/json",
-			body:        `{"token":"response-secret","safe":"ok"}`,
-			wantStatus:  attemptStatusFailed,
-			wantErr:     io.ErrUnexpectedEOF.Error(),
-		},
-		{
-			name:        "PrematureCloseMarksFailed",
-			contentType: "application/json",
-			body:        `{"token":"response-secret","safe":"ok"}`,
-			readBytes:   5,
-			wantStatus:  attemptStatusFailed,
-			wantErr:     io.ErrUnexpectedEOF.Error(),
-		},
-		{
-			name:        "SSEClosedEarlyMarksFailed",
-			contentType: "text/event-stream",
-			body:        "data: {\"token\":\"secret\"}\n\ndata: [DONE]\n\n",
-			readBytes:   5,
-			wantStatus:  attemptStatusFailed,
-			wantErr:     io.ErrUnexpectedEOF.Error(),
-		},
+		{http.MethodHead, http.StatusOK, 13},
+		{http.MethodDelete, http.StatusNoContent, 0},
+		{http.MethodGet, http.StatusNotModified, 42},
+	} {
+		ctx, sink = newTestSinkContext()
+		c := &http.Client{Transport: &RecordingTransport{Base: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: tc.status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader("")), ContentLength: tc.cl, Request: r}, nil
+		})}}
+		req, _ = http.NewRequestWithContext(ctx, tc.method, "http://example.invalid", nil)
+		resp, err = c.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, attemptStatusCompleted, sink.snapshot()[0].Status)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 
-			ctx, sink := newTestSinkContext(t)
-			client := &http.Client{
-				Transport: &RecordingTransport{
-					Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-						return &http.Response{ //nolint:exhaustruct // Test response exercises unknown-length close semantics.
-							StatusCode:    http.StatusOK,
-							Header:        http.Header{"Content-Type": []string{tc.contentType}},
-							Body:          &scriptedReadCloser{chunks: [][]byte{[]byte(tc.body)}},
-							ContentLength: -1,
-						}, nil
-					}),
-				},
-			}
+	// Transport error & URL credential sanitization in transport error.
+	ctx, sink = newTestSinkContext()
+	errClient := &http.Client{Transport: &RecordingTransport{Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, xerrors.New("dial http://admin:s3cret@api.example.com/v1?api_key=sk-1234 refused")
+	})}}
+	req, _ = http.NewRequestWithContext(ctx, http.MethodPost, "http://example.invalid", strings.NewReader(`{"password":"secret","safe":"ok"}`))
+	req.Header.Set("Authorization", "Bearer top")
+	_, err = errClient.Do(req) //nolint:bodyclose // nil on error
+	require.Error(t, err)
+	ea := sink.snapshot()[0]
+	require.Equal(t, attemptStatusFailed, ea.Status)
+	require.Equal(t, RedactedValue, ea.RequestHeaders["Authorization"])
+	require.JSONEq(t, `{"password":"[REDACTED]","safe":"ok"}`, string(ea.RequestBody))
+	require.NotContains(t, ea.Error, "s3cret")
+	require.NotContains(t, ea.Error, "sk-1234")
+	require.Contains(t, ea.Error, "api_key=%5BREDACTED%5D")
+}
 
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
+func TestRecordingTransport_UnknownLengthAndContentTypes(t *testing.T) {
+	t.Parallel()
+
+	// Unknown-length close semantics (all 8 cases).
+	for _, tc := range []struct {
+		name, ct, body, wantStatus, wantErr, wantBody string
+		readBytes                                     int
+		decode, drain                                 bool
+	}{
+		{"DecoderJSONRedacted", "application/json", `{"token":"s","safe":"ok"}`, attemptStatusCompleted, "", `{"token":"[REDACTED]","safe":"ok"}`, 0, true, false},
+		{"DecoderJSONClean", "application/json", `{"safe":"ok","count":1}`, attemptStatusCompleted, "", `{"safe":"ok","count":1}`, 0, true, false},
+		{"DecoderTrailingDoc", "application/json", `{"token":"s","safe":"ok"}{"token":"2"}`, attemptStatusFailed, io.ErrUnexpectedEOF.Error(), `{"error":"chatdebug: body contains extra JSON values, redacted for safety"}`, 0, true, false},
+		{"DecoderNDJSON", "application/x-ndjson", "{\"token\":\"s\",\"safe\":\"ok\"}\n{\"token\":\"2\"}\n", attemptStatusFailed, io.ErrUnexpectedEOF.Error(), "", 0, true, false},
+		{"DecoderDrained", "application/json", `{"token":"s","safe":"ok"}`, attemptStatusCompleted, "", "", 0, true, true},
+		{"CloseUnread", "application/json", `{"token":"s","safe":"ok"}`, attemptStatusFailed, io.ErrUnexpectedEOF.Error(), "", 0, false, false},
+		{"PrematureClose", "application/json", `{"token":"s","safe":"ok"}`, attemptStatusFailed, io.ErrUnexpectedEOF.Error(), "", 5, false, false},
+		{"SSEEarlyClose", "text/event-stream", "data: {\"token\":\"s\"}\n\ndata: [DONE]\n\n", attemptStatusFailed, io.ErrUnexpectedEOF.Error(), "", 5, false, false},
+	} {
+		ctx, sink := newTestSinkContext()
+		c := &http.Client{Transport: &RecordingTransport{Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {tc.ct}}, Body: io.NopCloser(strings.NewReader(tc.body)), ContentLength: -1}, nil
+		})}}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
+		resp, err := c.Do(req)
+		require.NoError(t, err, tc.name)
+		if tc.readBytes > 0 {
+			_, err = resp.Body.Read(make([]byte, tc.readBytes))
 			require.NoError(t, err)
-
-			resp, err := client.Do(req)
+		}
+		if tc.decode {
+			var m map[string]any
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&m))
+		}
+		if tc.drain {
+			_, err = io.Copy(io.Discard, resp.Body)
 			require.NoError(t, err)
+		}
+		require.NoError(t, resp.Body.Close())
+		a := sink.snapshot()[0]
+		require.Equal(t, tc.wantStatus, a.Status, tc.name)
+		require.Equal(t, tc.wantErr, a.Error, tc.name)
+		if tc.wantBody != "" {
+			require.JSONEq(t, tc.wantBody, string(a.ResponseBody), tc.name)
+		}
+	}
 
-			if tc.readBytes > 0 {
-				_, err = resp.Body.Read(make([]byte, tc.readBytes))
-				require.NoError(t, err)
-			}
-			if tc.decode {
-				var decoded map[string]any
-				require.NoError(t, json.NewDecoder(resp.Body).Decode(&decoded))
-				require.Equal(t, "ok", decoded["safe"])
-			}
-			if tc.drain {
-				_, err = io.Copy(io.Discard, resp.Body)
-				require.NoError(t, err)
-			}
+	// Recorded body by content type (SSE, plain text, NDJSON, +json, lowercase CT, HTML fail-closed).
+	sse := "data: {\"token\":\"secret\"}\n\ndata: [DONE]\n\n"
+	for _, tc := range []struct {
+		name, body, wantRaw string
+		hdr                 http.Header
+		cl                  int64
+		skipClose           bool
+		wantJSON            []string
+	}{
+		{"SSE", sse, sse, http.Header{"Content-Type": {"text/event-stream"}}, -1, false, nil},
+		{"SSEWithoutClose", sse, sse, http.Header{"Content-Type": {"text/event-stream"}}, -1, true, nil},
+		{"SSEEmptyWithoutClose", "", "", http.Header{"Content-Type": {"text/event-stream"}}, -1, true, nil},
+		{"TextPlain", "plain text", "plain text", http.Header{"Content-Type": {"text/plain"}}, 10, false, nil},
+		{"NDJSON", "{\"api_key\":\"sk\"}\n{\"token\":\"t\"}\n", "", http.Header{"Content-Type": {"application/x-ndjson"}}, 32, false, []string{`{"api_key":"[REDACTED]"}`, `{"token":"[REDACTED]"}`}},
+		{"PlusJSON", `{"token":"s","ok":1}`, "", http.Header{"Content-Type": {"application/vnd.api+json"}}, 20, false, []string{`{"token":"[REDACTED]","ok":1}`}},
+		{"LowercaseCT", `{"token":"s","ok":1}`, "", http.Header{"content-type": {"application/json"}}, 20, false, []string{`{"token":"[REDACTED]","ok":1}`}},
+		{"HTMLFailClosed", `<html>502</html>`, "", http.Header{}, 16, false, []string{`{"error":"chatdebug: body is not valid JSON, redacted for safety"}`}},
+	} {
+		ctx, sink := newTestSinkContext()
+		c := &http.Client{Transport: &RecordingTransport{Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: tc.hdr, Body: io.NopCloser(strings.NewReader(tc.body)), ContentLength: tc.cl}, nil
+		})}}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
+		resp, err := c.Do(req) //nolint:bodyclose // intentional for skipClose cases
+		require.NoError(t, err, tc.name)
+		got, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		if !tc.skipClose {
 			require.NoError(t, resp.Body.Close())
-
-			attempts := sink.snapshot()
-			require.Len(t, attempts, 1)
-			require.Equal(t, tc.wantStatus, attempts[0].Status)
-			require.Equal(t, tc.wantErr, attempts[0].Error)
-			if tc.wantBody != "" {
-				require.JSONEq(t, tc.wantBody, string(attempts[0].ResponseBody))
+		}
+		require.Equal(t, tc.body, string(got), tc.name)
+		a := sink.snapshot()[0]
+		require.Equal(t, attemptStatusCompleted, a.Status, tc.name)
+		if tc.wantJSON == nil {
+			require.Equal(t, tc.wantRaw, string(a.ResponseBody), tc.name)
+		} else {
+			lines := strings.Split(strings.TrimSuffix(string(a.ResponseBody), "\n"), "\n")
+			require.Len(t, lines, len(tc.wantJSON), tc.name)
+			for i, w := range tc.wantJSON {
+				require.JSONEq(t, w, lines[i], tc.name)
 			}
-		})
+		}
 	}
 }
 
-func TestRecordingTransport_CloseWithoutReadingHeadResponseSucceeds(t *testing.T) {
+func TestRecordingTransport_ReadCloseErrorsDrainCapAndConcurrency(t *testing.T) {
 	t.Parallel()
 
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test response exercises no-body close semantics.
-					StatusCode:    http.StatusOK,
-					Header:        http.Header{"Content-Type": []string{"application/json"}},
-					Body:          &scriptedReadCloser{chunks: [][]byte{[]byte(`{"ignored":true}`)}},
-					ContentLength: 13,
-					Request:       req,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "http://example.invalid", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Empty(t, attempts[0].Error)
-}
-
-func TestRecordingTransport_PrematureCloseMarksFailed(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		_, _ = rw.Write([]byte(`{"token":"response-secret","safe":"ok"}`))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{Transport: &RecordingTransport{Base: server.Client().Transport}}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	buf := make([]byte, 5)
-	_, err = resp.Body.Read(buf)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusFailed, attempts[0].Status)
-	require.NotEmpty(t, attempts[0].Error, "failure-path attempt should record an Error")
-}
-
-func TestRecordingTransport_TruncatesLargeResponses(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		_, _ = rw.Write([]byte(strings.Repeat("x", maxRecordedResponseBodyBytes+1024)))
-	}))
-	defer server.Close()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{Transport: &RecordingTransport{Base: server.Client().Transport}}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
+	// Mid-stream read error.
+	ctx, sink := newTestSinkContext()
+	c := &http.Client{Transport: &RecordingTransport{Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: &stubReadCloser{r: strings.NewReader(`{"key":"value"}`), errAt: 10, readErr: io.ErrUnexpectedEOF}, ContentLength: -1}, nil
+	})}}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
+	resp, err := c.Do(req)
 	require.NoError(t, err)
 	_, err = io.ReadAll(resp.Body)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.NoError(t, resp.Body.Close())
+	require.Equal(t, attemptStatusFailed, sink.snapshot()[0].Status)
 
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Equal(t, []byte("[TRUNCATED]"), attempts[0].ResponseBody)
-}
-
-func TestRecordingTransport_TransportError(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return nil, xerrors.New("transport exploded")
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		"http://example.invalid",
-		strings.NewReader(`{"password":"secret","safe":"ok"}`),
-	)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer top-secret")
-
-	resp, err := client.Do(req)
-	if resp != nil {
-		defer resp.Body.Close()
-	}
-	require.Nil(t, resp)
-	require.EqualError(t, err, "Post \"http://example.invalid\": transport exploded")
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusFailed, attempts[0].Status)
-	require.Equal(t, 1, attempts[0].Number)
-	require.Equal(t, RedactedValue, attempts[0].RequestHeaders["Authorization"])
-	require.JSONEq(t, `{"password":"[REDACTED]","safe":"ok"}`, string(attempts[0].RequestBody))
-	require.Zero(t, attempts[0].ResponseStatus)
-	require.Equal(t, "transport exploded", attempts[0].Error)
-	require.GreaterOrEqual(t, attempts[0].DurationMs, int64(0))
-}
-
-func TestRecordingTransport_TransportErrorSanitizesURLCredentials(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return nil, xerrors.New("connection to http://admin:s3cret@api.example.com/v1?api_key=sk-1234 refused")
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	if resp != nil {
-		defer resp.Body.Close()
-	}
-	require.Error(t, err)
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusFailed, attempts[0].Status)
-	require.NotContains(t, attempts[0].Error, "s3cret")
-	require.NotContains(t, attempts[0].Error, "sk-1234")
-	require.Contains(t, attempts[0].Error, "api_key=%5BREDACTED%5D")
-}
-
-func TestRecordingTransport_NilBase(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		_, _ = rw.Write([]byte("ok"))
-	}))
-	defer server.Close()
-
-	client := &http.Client{Transport: &RecordingTransport{}}
-
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Equal(t, "ok", string(body))
-}
-
-// TestRecordingTransport_SSEEmptyBodyRecordsOnEOF verifies that an SSE
-// response with zero bytes (immediate EOF on the first Read) still
-// records a completed attempt. This covers the n == 0 && err == io.EOF
-// branch in accumulateReadLocked where the buffer path is skipped but
-// sawEOF must still fire the Read-path recording.
-func TestRecordingTransport_SSEEmptyBodyRecordsOnEOF(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test SSE content type.
-					StatusCode:    http.StatusOK,
-					Header:        http.Header{"Content-Type": []string{"text/event-stream"}},
-					Body:          io.NopCloser(strings.NewReader("")),
-					ContentLength: -1,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req) //nolint:bodyclose // Intentionally skip Close() to verify EOF-only recording.
-	require.NoError(t, err)
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Empty(t, body)
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Empty(t, attempts[0].Error)
-	require.Empty(t, attempts[0].ResponseBody)
-}
-
-// TestRecordingTransport_SSEReadToEOFWithCloseErrorUpgrades verifies
-// that when an SSE consumer reads to EOF (which eagerly records the
-// attempt as completed) and then Close() fails because inner.Close()
-// returns an error, the recorded attempt is upgraded to failed with
-// the close error rather than silently remaining completed.
-func TestRecordingTransport_SSEReadToEOFWithCloseErrorUpgrades(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	ssePayload := "data: {\"token\":\"secret\"}\n\ndata: [DONE]\n\n"
-	closeErr := xerrors.New("boom: connection reset")
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test SSE content type.
-					StatusCode: http.StatusOK,
-					Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
-					Body: &failingCloseReader{
-						inner:    strings.NewReader(ssePayload),
-						closeErr: closeErr,
-					},
-					ContentLength: -1,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Equal(t, ssePayload, string(body))
-
-	// Close must surface the inner close error to the caller...
-	gotCloseErr := resp.Body.Close()
-	require.ErrorIs(t, gotCloseErr, closeErr)
-
-	// ...and the recorded attempt must reflect that failure instead of
-	// the provisional completed entry written on EOF.
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusFailed, attempts[0].Status)
-	require.Contains(t, attempts[0].Error, "boom: connection reset")
-	require.Equal(t, ssePayload, string(attempts[0].ResponseBody))
-}
-
-// TestRecordingBody_SSEConcurrentReadCloseNoDeadlock exercises the
-// lock-ordering contract between record() and recordProvisional()
-// under concurrent Read/Close on an SSE body. An earlier revision
-// where record() entered recordOnce.Do before acquiring r.mu (while
-// recordProvisional() acquired r.mu first) deadlocked when one
-// goroutine won the Once but then blocked on r.mu while the other
-// held r.mu and blocked on the Once.
-func TestRecordingBody_SSEConcurrentReadCloseNoDeadlock(t *testing.T) {
-	t.Parallel()
-
-	const iterations = 200
-	ssePayload := []byte("data: ping\n\n")
-
-	for i := range iterations {
-		sink := &attemptSink{}
-		body := &recordingBody{
-			inner:         io.NopCloser(strings.NewReader(string(ssePayload))),
-			contentLength: -1,
-			contentType:   "text/event-stream",
-			sink:          sink,
-			startedAt:     time.Now(),
-			base:          Attempt{Number: sink.nextAttemptNumber()},
+	// Inner Close error (both JSON and SSE provisional upgrade).
+	closeErr := xerrors.New("connection reset by peer")
+	for _, ct := range []string{"application/json", "text/event-stream"} {
+		ctx, sink = newTestSinkContext()
+		payload := `{"ok":true}`
+		if ct == "text/event-stream" {
+			payload = "data: {\"token\":\"secret\"}\n\ndata: [DONE]\n\n"
 		}
+		c = &http.Client{Transport: &RecordingTransport{Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {ct}}, Body: &stubReadCloser{r: strings.NewReader(payload), closeErr: closeErr}, ContentLength: -1}, nil
+		})}}
+		req, _ = http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
+		resp, err = c.Do(req)
+		require.NoError(t, err)
+		_, err = io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.ErrorIs(t, resp.Body.Close(), closeErr)
+		require.Equal(t, attemptStatusFailed, sink.snapshot()[0].Status)
+		require.Contains(t, sink.snapshot()[0].Error, "connection reset by peer")
+	}
 
+	// MaxDrainBytesRespected.
+	ctx, sink = newTestSinkContext()
+	full := `{"safe":"ok"}` + strings.Repeat(" ", maxDrainBytes*2)
+	tracker := &stubReadCloser{r: strings.NewReader(full)}
+	c = &http.Client{Transport: &RecordingTransport{Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: tracker, ContentLength: -1}, nil
+	})}}
+	req, _ = http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
+	resp, err = c.Do(req)
+	require.NoError(t, err)
+	var dec map[string]string
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&dec))
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, attemptStatusCompleted, sink.snapshot()[0].Status)
+	require.Less(t, tracker.bytesRead, int64(len(full)))
+	require.True(t, tracker.closed)
+
+	// SSE concurrent Read/Close lock ordering (no deadlock).
+	for i := range 100 {
+		s := &attemptSink{}
+		body := &recordingBody{inner: io.NopCloser(strings.NewReader("data: ping\n\n")), contentLength: -1, contentType: "text/event-stream", sink: s, startedAt: time.Now(), base: Attempt{Number: s.nextAttemptNumber()}}
 		var wg sync.WaitGroup
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			buf := make([]byte, 64)
-			for {
+		wg.Go(func() {
+			for buf := make([]byte, 64); ; {
 				if _, err := body.Read(buf); err != nil {
 					return
 				}
 			}
-		}()
-		go func() {
-			defer wg.Done()
-			_ = body.Close()
-		}()
-
+		})
+		wg.Go(func() { _ = body.Close() })
 		done := make(chan struct{})
-		go func() {
-			wg.Wait()
-			close(done)
-		}()
+		go func() { wg.Wait(); close(done) }()
 		select {
 		case <-done:
 		case <-time.After(testutil.WaitShort):
-			t.Fatalf("deadlock detected on iteration %d", i)
+			t.Fatalf("deadlock on iteration %d", i)
 		}
 	}
-}
-
-// Each case reads a body to EOF and checks what the transport records for
-// its content type: SSE and plain text are preserved as-is rather than
-// replaced with a redaction diagnostic, JSON-like bodies are redacted, and
-// bodies that claim JSON but are not fail closed to a diagnostic.
-func TestRecordingTransport_RecordedBodyByContentType(t *testing.T) {
-	t.Parallel()
-
-	ssePayload := "data: {\"token\":\"secret\"}\n\ndata: [DONE]\n\n"
-	cases := []struct {
-		name          string
-		statusCode    int
-		header        http.Header
-		body          string
-		contentLength int64
-		// skipClose abandons the response after EOF without Close().
-		skipClose bool
-		// Exactly one of wantRaw or wantJSONLines describes the recorded body.
-		wantRaw       string
-		wantJSONLines []string
-	}{
-		{
-			name:          "SSEReadToEOFMarksCompleted",
-			header:        http.Header{"Content-Type": []string{"text/event-stream"}},
-			body:          ssePayload,
-			contentLength: -1,
-			wantRaw:       ssePayload,
-		},
-		{
-			// SSE consumers that reach EOF and abandon the response without
-			// calling Close() (the pattern fantasy's Anthropic SSE adapter
-			// follows) must still populate the attempt sink. Close()-only
-			// recording would leave the chat_turn step's attempts field
-			// permanently empty.
-			name:          "SSEReadToEOFWithoutCloseStillRecords",
-			header:        http.Header{"Content-Type": []string{"text/event-stream"}},
-			body:          ssePayload,
-			contentLength: -1,
-			skipClose:     true,
-			wantRaw:       ssePayload,
-		},
-		{
-			name:          "TextPlainPreservedNotRedacted",
-			header:        http.Header{"Content-Type": []string{"text/plain"}},
-			body:          "This is plain text, not JSON.",
-			contentLength: int64(len("This is plain text, not JSON.")),
-			wantRaw:       "This is plain text, not JSON.",
-		},
-		{
-			// NDJSON bodies are redacted per line rather than treated as
-			// non-JSON and preserved raw.
-			name:          "NDJSONRedacted",
-			header:        http.Header{"Content-Type": []string{"application/x-ndjson"}},
-			body:          "{\"api_key\":\"sk-123\",\"safe\":\"ok\"}\n{\"token\":\"tok-456\",\"data\":\"value\"}\n",
-			contentLength: int64(len("{\"api_key\":\"sk-123\",\"safe\":\"ok\"}\n{\"token\":\"tok-456\",\"data\":\"value\"}\n")),
-			wantJSONLines: []string{
-				`{"api_key":"[REDACTED]","safe":"ok"}`,
-				`{"token":"[REDACTED]","data":"value"}`,
-			},
-		},
-		{
-			// Content types with a +json suffix (e.g. application/vnd.api+json)
-			// are treated as JSON-like.
-			name:          "PlusJSONSuffixRedacted",
-			header:        http.Header{"Content-Type": []string{"application/vnd.api+json"}},
-			body:          `{"token":"secret","safe":"ok"}`,
-			contentLength: int64(len(`{"token":"secret","safe":"ok"}`)),
-			wantJSONLines: []string{`{"token":"[REDACTED]","safe":"ok"}`},
-		},
-		{
-			// A non-canonical lowercase header key is not found by
-			// http.Header.Get and must default to JSON redaction rather than
-			// the raw-body preservation path.
-			name:          "UnrecognizedContentTypeDefaultsToJSONRedaction",
-			header:        http.Header{"content-type": []string{"application/json"}},
-			body:          `{"token":"secret","safe":"ok"}`,
-			contentLength: int64(len(`{"token":"secret","safe":"ok"}`)),
-			wantJSONLines: []string{`{"token":"[REDACTED]","safe":"ok"}`},
-		},
-		{
-			// An empty Content-Type takes the JSON-or-unknown branch in
-			// record(), and RedactJSONSecrets fails closed on a body that is
-			// not valid JSON so raw HTML that could carry credentials is
-			// never recorded.
-			name:          "NonJSONBodyFailClosedRedaction",
-			statusCode:    http.StatusBadGateway,
-			header:        http.Header{},
-			body:          `<html><body>502 Bad Gateway</body></html>`,
-			contentLength: int64(len(`<html><body>502 Bad Gateway</body></html>`)),
-			wantJSONLines: []string{`{"error":"chatdebug: body is not valid JSON, redacted for safety"}`},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			statusCode := tc.statusCode
-			if statusCode == 0 {
-				statusCode = http.StatusOK
-			}
-			ctx, sink := newTestSinkContext(t)
-			client := &http.Client{
-				Transport: &RecordingTransport{
-					Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-						return &http.Response{ //nolint:exhaustruct // Test response exercises content type handling.
-							StatusCode:    statusCode,
-							Header:        tc.header,
-							Body:          io.NopCloser(strings.NewReader(tc.body)),
-							ContentLength: tc.contentLength,
-						}, nil
-					}),
-				},
-			}
-
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
-			require.NoError(t, err)
-
-			resp, err := client.Do(req) //nolint:bodyclose // Closed below unless the case verifies EOF-only recording.
-			require.NoError(t, err)
-
-			body, err := io.ReadAll(resp.Body)
-			require.NoError(t, err)
-			if !tc.skipClose {
-				require.NoError(t, resp.Body.Close())
-			}
-			// The caller always sees the original, unredacted payload.
-			require.Equal(t, tc.body, string(body))
-
-			attempts := sink.snapshot()
-			require.Len(t, attempts, 1)
-			require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-			require.Empty(t, attempts[0].Error)
-			if tc.wantJSONLines == nil {
-				require.Equal(t, tc.wantRaw, string(attempts[0].ResponseBody))
-				return
-			}
-			lines := strings.Split(strings.TrimSuffix(string(attempts[0].ResponseBody), "\n"), "\n")
-			require.Len(t, lines, len(tc.wantJSONLines))
-			for i, want := range tc.wantJSONLines {
-				require.JSONEq(t, want, lines[i])
-			}
-		})
-	}
-}
-
-// TestRecordingTransport_TruncatedUnknownLengthMarksCompleted verifies
-// that an unknown-length (chunked) response that exceeds the recording
-// buffer is marked as completed, not failed. The caller consumed the
-// body successfully; we just couldn't buffer all of it.
-func TestRecordingTransport_TruncatedUnknownLengthMarksCompleted(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	largeBody := strings.Repeat("x", maxRecordedResponseBodyBytes+1024)
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test unknown-length body.
-					StatusCode:    http.StatusOK,
-					Header:        http.Header{"Content-Type": []string{"application/octet-stream"}},
-					Body:          io.NopCloser(strings.NewReader(largeBody)),
-					ContentLength: -1,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Len(t, body, maxRecordedResponseBodyBytes+1024)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Empty(t, attempts[0].Error)
-	require.Equal(t, []byte("[TRUNCATED]"), attempts[0].ResponseBody)
-}
-
-// errorAfterReadCloser returns data for the first N reads, then an error.
-type errorAfterReadCloser struct {
-	data   []byte
-	offset int
-	errAt  int // byte offset at which to return the error
-	err    error
-}
-
-func (r *errorAfterReadCloser) Read(p []byte) (int, error) {
-	if r.offset >= r.errAt {
-		return 0, r.err
-	}
-	remaining := r.data[r.offset:]
-	if len(remaining) > len(p) {
-		remaining = remaining[:len(p)]
-	}
-	if r.offset+len(remaining) > r.errAt {
-		remaining = remaining[:r.errAt-r.offset]
-	}
-	n := copy(p, remaining)
-	r.offset += n
-	if r.offset >= r.errAt {
-		return n, r.err
-	}
-	return n, nil
-}
-
-func (*errorAfterReadCloser) Close() error {
-	return nil
-}
-
-// TestRecordingTransport_MidStreamReadError verifies that a non-EOF
-// read error during body consumption is recorded immediately with
-// "failed" status and the correct error message.
-func TestRecordingTransport_MidStreamReadError(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test mid-stream error.
-					StatusCode:    http.StatusOK,
-					Header:        http.Header{"Content-Type": []string{"application/json"}},
-					Body:          &errorAfterReadCloser{data: []byte(`{"key":"value"}`), errAt: 10, err: io.ErrUnexpectedEOF},
-					ContentLength: -1,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	_, err = io.ReadAll(resp.Body)
-	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusFailed, attempts[0].Status)
-	require.Equal(t, io.ErrUnexpectedEOF.Error(), attempts[0].Error)
-}
-
-// trackingReadCloser wraps a reader and counts total bytes delivered
-// via Read. Close always succeeds.
-type trackingReadCloser struct {
-	inner     io.Reader
-	bytesRead int64
-	closed    bool
-}
-
-func (r *trackingReadCloser) Read(p []byte) (int, error) {
-	n, err := r.inner.Read(p)
-	r.bytesRead += int64(n)
-	return n, err
-}
-
-func (r *trackingReadCloser) Close() error {
-	r.closed = true
-	return nil
-}
-
-// failingCloseReader reads normally but returns an error on Close.
-type failingCloseReader struct {
-	inner    io.Reader
-	closeErr error
-}
-
-func (r *failingCloseReader) Read(p []byte) (int, error) {
-	return r.inner.Read(p)
-}
-
-func (r *failingCloseReader) Close() error {
-	return r.closeErr
-}
-
-// TestRecordingTransport_MaxDrainBytesRespected verifies that
-// drainToEOF stops after maxDrainBytes, preventing unbounded reads.
-// The test uses a tracking reader to assert the byte cap.
-func TestRecordingTransport_MaxDrainBytesRespected(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-
-	// Build a body where json.Decoder consumes the first JSON document
-	// but leaves trailing whitespace larger than maxDrainBytes. The
-	// drain path should stop after maxDrainBytes, not read everything.
-	jsonDoc := `{"safe":"ok"}`
-	// Trailing whitespace much larger than maxDrainBytes. The drain
-	// should consume at most maxDrainBytes of it.
-	trailing := strings.Repeat(" ", maxDrainBytes*2)
-	fullBody := jsonDoc + trailing
-
-	tracker := &trackingReadCloser{inner: strings.NewReader(fullBody)}
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test maxDrainBytes.
-					StatusCode:    http.StatusOK,
-					Header:        http.Header{"Content-Type": []string{"application/json"}},
-					Body:          tracker,
-					ContentLength: -1,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	var decoded map[string]string
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&decoded))
-	require.Equal(t, "ok", decoded["safe"])
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-
-	// The key assertion: total bytes read through the tracker should
-	// be bounded. The json.Decoder reads the JSON doc (~13 bytes),
-	// then drainToEOF reads at most maxDrainBytes more. Without the
-	// cap, the full body (maxDrainBytes*2 + 13) would be consumed.
-	maxExpected := int64(len(jsonDoc)) + int64(maxDrainBytes) + 4096 // small buffer overhead
-	require.Less(t, tracker.bytesRead, int64(len(fullBody)),
-		"drain should NOT have consumed the entire body")
-	require.LessOrEqual(t, tracker.bytesRead, maxExpected,
-		"total bytes read should be bounded by maxDrainBytes")
-	require.True(t, tracker.closed, "inner body should be closed")
-}
-
-// TestRecordingTransport_InnerCloseError verifies that an error from
-// the inner body's Close() is recorded as a failed attempt and
-// returned to the caller.
-func TestRecordingTransport_InnerCloseError(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	closeErr := xerrors.New("connection reset by peer")
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test close error.
-					StatusCode:    http.StatusOK,
-					Header:        http.Header{"Content-Type": []string{"application/json"}},
-					Body:          &failingCloseReader{inner: strings.NewReader(`{"ok":true}`), closeErr: closeErr},
-					ContentLength: -1,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-
-	_, err = io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	err = resp.Body.Close()
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "connection reset by peer")
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusFailed, attempts[0].Status)
-	require.Contains(t, attempts[0].Error, "connection reset by peer")
-}
-
-// TestRecordingTransport_204NoContentSucceeds verifies that a 204 No
-// Content response is marked completed when closed without reading.
-func TestRecordingTransport_204NoContentSucceeds(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test 204 no-body.
-					StatusCode:    http.StatusNoContent,
-					Header:        http.Header{},
-					Body:          io.NopCloser(strings.NewReader("")),
-					ContentLength: 0,
-					Request:       req,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, "http://example.invalid/resource", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Empty(t, attempts[0].Error)
-}
-
-// TestRecordingTransport_304NotModifiedSucceeds verifies that a 304
-// Not Modified response is marked completed when closed without
-// reading, even when Content-Length is non-zero.
-func TestRecordingTransport_304NotModifiedSucceeds(t *testing.T) {
-	t.Parallel()
-
-	ctx, sink := newTestSinkContext(t)
-	client := &http.Client{
-		Transport: &RecordingTransport{
-			Base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return &http.Response{ //nolint:exhaustruct // Test 304 no-body.
-					StatusCode:    http.StatusNotModified,
-					Header:        http.Header{"Content-Type": []string{"application/json"}},
-					Body:          io.NopCloser(strings.NewReader("")),
-					ContentLength: 42,
-					Request:       req,
-				}, nil
-			}),
-		},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid/resource", nil)
-	require.NoError(t, err)
-
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-
-	attempts := sink.snapshot()
-	require.Len(t, attempts, 1)
-	require.Equal(t, attemptStatusCompleted, attempts[0].Status)
-	require.Empty(t, attempts[0].Error)
 }

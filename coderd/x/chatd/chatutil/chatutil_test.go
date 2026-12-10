@@ -8,72 +8,15 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatutil"
 )
 
-func TestNormalizedStringPointer(t *testing.T) {
+func TestChatUtil(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name  string
-		value *string
-		want  *string
-	}{
-		{name: "Nil"},
-		{name: "Empty", value: ptr("")},
-		{name: "WhitespaceOnly", value: ptr(" \t\n ")},
-		{name: "Trimmed", value: ptr(" value "), want: ptr("value")},
-	}
+	s := func(v string) *string { return &v }
+	require.Nil(t, chatutil.NormalizedStringPointer(nil))
+	require.Nil(t, chatutil.NormalizedStringPointer(s("")))
+	require.Nil(t, chatutil.NormalizedStringPointer(s(" \t\n ")))
+	require.Equal(t, s("value"), chatutil.NormalizedStringPointer(s(" value ")))
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := chatutil.NormalizedStringPointer(tt.value)
-			if tt.want == nil {
-				require.Nil(t, got)
-				return
-			}
-			require.NotNil(t, got)
-			require.Equal(t, *tt.want, *got)
-		})
-	}
-}
-
-func TestNormalizedEnumValue(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		value   string
-		allowed []string
-		want    *string
-	}{
-		{
-			name:    "MatchFound",
-			value:   "medium",
-			allowed: []string{"Low", "Medium", "High"},
-			want:    ptr("Medium"),
-		},
-		{
-			name:    "MatchMissing",
-			value:   "maximum",
-			allowed: []string{"Low", "Medium", "High"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := chatutil.NormalizedEnumValue(tt.value, tt.allowed...)
-			if tt.want == nil {
-				require.Nil(t, got)
-				return
-			}
-			require.NotNil(t, got)
-			require.Equal(t, *tt.want, *got)
-		})
-	}
-}
-
-func ptr[T any](value T) *T {
-	return &value
+	require.Equal(t, s("Medium"), chatutil.NormalizedEnumValue("medium", "Low", "Medium", "High"))
+	require.Nil(t, chatutil.NormalizedEnumValue("maximum", "Low", "Medium", "High"))
 }

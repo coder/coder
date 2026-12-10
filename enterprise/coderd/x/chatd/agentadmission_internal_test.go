@@ -12,135 +12,44 @@ import (
 func TestAgentCapacityUnlock(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
+	feat := func(enabled bool, limit, hard, actual *int64) *codersdk.Feature {
+		return &codersdk.Feature{Entitlement: codersdk.EntitlementEntitled, Enabled: enabled, Limit: limit, HardLimit: hard, Actual: actual}
+	}
+	for _, tc := range []struct {
 		name     string
 		feature  *codersdk.Feature
 		unlocked bool
 	}{
-		{
-			name: "EnabledWithoutUsage",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     true,
-			},
-			unlocked: true,
-		},
-		{
-			name: "RemainingHours",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     true,
-				Limit:       new(int64(100)),
-				Actual:      new(int64(40)),
-			},
-			unlocked: true,
-		},
-		{
-			name: "AtAllocationWithoutHardLimit",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     true,
-				Limit:       new(int64(100)),
-				Actual:      new(int64(100)),
-			},
-			unlocked: true,
-		},
-		{
-			name: "OverAllocationWithoutHardLimit",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     true,
-				Limit:       new(int64(100)),
-				Actual:      new(int64(150)),
-			},
-			unlocked: true,
-		},
-		{
-			name: "BelowHardLimit",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     true,
-				Limit:       new(int64(100)),
-				HardLimit:   new(int64(120)),
-				Actual:      new(int64(119)),
-			},
-			unlocked: true,
-		},
-		{
-			name: "AtHardLimit",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     true,
-				Limit:       new(int64(100)),
-				HardLimit:   new(int64(120)),
-				Actual:      new(int64(120)),
-			},
-		},
-		{
-			name: "AboveHardLimit",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     true,
-				Limit:       new(int64(100)),
-				HardLimit:   new(int64(120)),
-				Actual:      new(int64(121)),
-			},
-		},
-		{
-			name: "HardLimitEqualsAllocation",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     true,
-				Limit:       new(int64(100)),
-				HardLimit:   new(int64(100)),
-				Actual:      new(int64(100)),
-			},
-		},
-		{
-			name: "DisabledZeroAllocation",
-			feature: &codersdk.Feature{
-				Entitlement: codersdk.EntitlementEntitled,
-				Enabled:     false,
-				Limit:       new(int64(0)),
-			},
-		},
-		{name: "NoFeature"},
+		{"EnabledNoUsage", feat(true, nil, nil, nil), true},
+		{"RemainingHours", feat(true, new(int64(100)), nil, new(int64(40))), true},
+		{"AtAllocationNoHardLimit", feat(true, new(int64(100)), nil, new(int64(100))), true},
+		{"OverAllocationNoHardLimit", feat(true, new(int64(100)), nil, new(int64(150))), true},
+		{"BelowHardLimit", feat(true, new(int64(100)), new(int64(120)), new(int64(119))), true},
+		{"AtHardLimit", feat(true, new(int64(100)), new(int64(120)), new(int64(120))), false},
+		{"AboveHardLimit", feat(true, new(int64(100)), new(int64(120)), new(int64(121))), false},
+		{"HardLimitEqualsAllocation", feat(true, new(int64(100)), new(int64(100)), new(int64(100))), false},
+		{"DisabledZeroAllocation", feat(false, new(int64(0)), nil, nil), false},
+		{"NoFeature", nil, false},
+	} {
+		set := entitlements.New()
+		if tc.feature != nil {
+			set.Modify(func(e *codersdk.Entitlements) { e.Features[codersdk.FeatureAgentRuntimeHours] = *tc.feature })
+		}
+		require.Equal(t, tc.unlocked, NewAgentCapacityUnlock(set).Unlocked(), tc.name)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			set := entitlements.New()
-			if tc.feature != nil {
-				set.Modify(func(ents *codersdk.Entitlements) {
-					ents.Features[codersdk.FeatureAgentRuntimeHours] = *tc.feature
-				})
-			}
-			require.Equal(t, tc.unlocked, NewAgentCapacityUnlock(set).Unlocked())
-		})
-	}
-}
 
-func TestAgentCapacityUnlockTracksEntitlementUpdates(t *testing.T) {
-	t.Parallel()
-
+	// Tracks live entitlement updates.
 	set := entitlements.New()
 	unlock := NewAgentCapacityUnlock(set)
 	require.False(t, unlock.Unlocked())
-
-	set.Modify(func(ents *codersdk.Entitlements) {
-		ents.Features[codersdk.FeatureAgentRuntimeHours] = codersdk.Feature{
-			Entitlement: codersdk.EntitlementEntitled,
-			Enabled:     true,
-			HardLimit:   new(int64(120)),
-			Actual:      new(int64(119)),
-		}
+	set.Modify(func(e *codersdk.Entitlements) {
+		e.Features[codersdk.FeatureAgentRuntimeHours] = *feat(true, nil, new(int64(120)), new(int64(119)))
 	})
 	require.True(t, unlock.Unlocked())
-
-	set.Modify(func(ents *codersdk.Entitlements) {
-		feature := ents.Features[codersdk.FeatureAgentRuntimeHours]
-		feature.Actual = new(int64(120))
-		ents.Features[codersdk.FeatureAgentRuntimeHours] = feature
+	set.Modify(func(e *codersdk.Entitlements) {
+		f := e.Features[codersdk.FeatureAgentRuntimeHours]
+		f.Actual = new(int64(120))
+		e.Features[codersdk.FeatureAgentRuntimeHours] = f
 	})
 	require.False(t, unlock.Unlocked())
 }

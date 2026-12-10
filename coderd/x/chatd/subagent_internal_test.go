@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +30,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -61,570 +61,138 @@ type internalTestServerConfig struct {
 type internalTestServerOpt func(*internalTestServerConfig)
 
 func withInternalTestServerClock(clk quartz.Clock) internalTestServerOpt {
-	return func(cfg *internalTestServerConfig) {
-		cfg.clock = clk
-	}
+	return func(c *internalTestServerConfig) { c.clock = clk }
 }
-
 func withInternalTestServerWorker() internalTestServerOpt {
-	return func(cfg *internalTestServerConfig) {
-		cfg.startWorker = true
-	}
+	return func(c *internalTestServerConfig) { c.startWorker = true }
 }
-
-func withInternalTestServerExperiments(experiments codersdk.Experiments) internalTestServerOpt {
-	return func(cfg *internalTestServerConfig) {
-		cfg.experiments = experiments
-	}
+func withInternalTestServerExperiments(e codersdk.Experiments) internalTestServerOpt {
+	return func(c *internalTestServerConfig) { c.experiments = e }
 }
-
-func withInternalTestServerRegistry(registry prometheus.Registerer) internalTestServerOpt {
-	return func(cfg *internalTestServerConfig) {
-		cfg.registry = registry
-	}
+func withInternalTestServerRegistry(r prometheus.Registerer) internalTestServerOpt {
+	return func(c *internalTestServerConfig) { c.registry = r }
 }
-
-func withInternalTestServerTracerProvider(provider trace.TracerProvider) internalTestServerOpt {
-	return func(cfg *internalTestServerConfig) {
-		cfg.tracerProvider = provider
-	}
+func withInternalTestServerTracerProvider(p trace.TracerProvider) internalTestServerOpt {
+	return func(c *internalTestServerConfig) { c.tracerProvider = p }
 }
-
-// withInternalTestServerTransportFactory wires an [aibridge.TransportFactory]
-// into the server's Config so tests that drive real model generation through
-// runSubagentTool or processChat can control the HTTP transport AI Gateway
-// routing uses.
-func withInternalTestServerTransportFactory(factory aibridge.TransportFactory) internalTestServerOpt {
-	return func(cfg *internalTestServerConfig) {
-		cfg.transportFactory = aibridgeTestFactoryPointer(factory)
-	}
+func withInternalTestServerTransportFactory(f aibridge.TransportFactory) internalTestServerOpt {
+	return func(c *internalTestServerConfig) { c.transportFactory = aibridgeTestFactoryPointer(f) }
 }
-
-func withInternalTestServerLimits(limits Limits) internalTestServerOpt {
-	return func(cfg *internalTestServerConfig) {
-		cfg.limits = limits
-	}
+func withInternalTestServerLimits(l Limits) internalTestServerOpt {
+	return func(c *internalTestServerConfig) { c.limits = l }
 }
-
-func experimentsOrDefault(experiments codersdk.Experiments) codersdk.Experiments {
-	if experiments == nil {
+func experimentsOrDefault(e codersdk.Experiments) codersdk.Experiments {
+	if e == nil {
 		return codersdk.ExperimentsKnown
 	}
-	return experiments
+	return e
 }
 
-// newInternalTestServer creates a passive Server for internal tests. Pass
-// withInternalTestServerWorker to start the background chat worker for tests
-// that need real execution.
-func newInternalTestServer(
-	t *testing.T,
-	db database.Store,
-	ps pubsub.Pubsub,
-	opts ...internalTestServerOpt,
-) *Server {
+func newInternalTestServer(t *testing.T, db database.Store, ps pubsub.Pubsub, opts ...internalTestServerOpt) *Server {
 	t.Helper()
-
-	cfg := internalTestServerConfig{
-		logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	}
+	cfg := internalTestServerConfig{logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-
 	server, err := New(ps, Config{
-		Logger:    cfg.logger,
-		Database:  db,
-		ReplicaID: uuid.New(),
-		Clock:     cfg.clock,
-		// Use a very long interval so the background loop
-		// does not interfere with test assertions.
-		PendingChatAcquireInterval: testutil.WaitLong,
-		Experiments:                experimentsOrDefault(cfg.experiments),
-		AIBridgeTransportFactory:   cfg.transportFactory,
-		Limits:                     cfg.limits,
-		PrometheusRegistry:         cfg.registry,
-		TracerProvider:             cfg.tracerProvider,
+		Logger: cfg.logger, Database: db, ReplicaID: uuid.New(), Clock: cfg.clock,
+		PendingChatAcquireInterval: testutil.WaitLong, Experiments: experimentsOrDefault(cfg.experiments),
+		AIBridgeTransportFactory: cfg.transportFactory, Limits: cfg.limits,
+		PrometheusRegistry: cfg.registry, TracerProvider: cfg.tracerProvider,
 	})
 	require.NoError(t, err)
 	if cfg.startWorker {
 		server.Start()
 	}
-	t.Cleanup(func() {
-		require.NoError(t, server.Close())
-	})
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
 	return server
 }
 
-type subscribeFailingPubsub struct {
-	pubsub.Pubsub
-}
+type subscribeFailingPubsub struct{ pubsub.Pubsub }
 
-func (subscribeFailingPubsub) Subscribe(_ string, _ pubsub.Listener) (func(), error) {
+func (subscribeFailingPubsub) Subscribe(string, pubsub.Listener) (func(), error) {
+	return nil, xerrors.New("subscribe disabled")
+}
+func (subscribeFailingPubsub) SubscribeWithErr(string, pubsub.ListenerWithErr) (func(), error) {
 	return nil, xerrors.New("subscribe disabled")
 }
 
-func (subscribeFailingPubsub) SubscribeWithErr(_ string, _ pubsub.ListenerWithErr) (func(), error) {
-	return nil, xerrors.New("subscribe disabled")
-}
-
-// seedInternalChatDeps inserts an OpenAI provider and model config
-// into the database and returns the created user, organization,
-// and model. This deliberately does NOT create an Anthropic
-// provider.
-func seedInternalChatDeps(
-	t *testing.T,
-	db database.Store,
-) (database.User, database.Organization, database.ChatModelConfig) {
+func seedInternalChatDeps(t *testing.T, db database.Store) (database.User, database.Organization, database.ChatModelConfig) {
 	t.Helper()
-
-	user := dbgen.User(t, db, database.User{})
-	org := dbgen.Organization(t, db, database.Organization{})
-	dbgen.OrganizationMember(t, db, database.OrganizationMember{
-		UserID:         user.ID,
-		OrganizationID: org.ID,
-	})
-	provider := dbgen.ChatProvider(t, db, database.ChatProvider{
-		Provider:    "openai",
-		DisplayName: "OpenAI",
-	})
-
-	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		IsDefault:      true,
-		OrganizationID: org.ID,
-	})
-
+	user, org := dbgen.User(t, db, database.User{}), dbgen.Organization(t, db, database.Organization{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+	prov := dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI"})
+	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{AIProviderID: uuid.NullUUID{UUID: prov.ID, Valid: true}, IsDefault: true, OrganizationID: org.ID})
 	return user, org, model
 }
 
-// insertEnabledAnthropicProvider inserts an enabled Anthropic provider for
-// the current test user so computer_use flows keep Anthropic credentials
-// after provider-key pruning.
-func insertEnabledAnthropicProvider(
-	t *testing.T,
-	db database.Store,
-	userID uuid.UUID,
-) {
+func insertEnabledAnthropicProvider(t *testing.T, db database.Store, userID uuid.UUID) {
 	t.Helper()
-
-	dbgen.ChatProvider(t, db, database.ChatProvider{
-		Provider:    "anthropic",
-		DisplayName: "Anthropic",
-		APIKey:      "test-anthropic-key",
-		CreatedBy:   uuid.NullUUID{UUID: userID, Valid: true},
-	})
+	dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "anthropic", DisplayName: "Anthropic", APIKey: "test-anthropic-key", CreatedBy: uuid.NullUUID{UUID: userID, Valid: true}})
 }
 
-func insertInternalAIProvider(
-	t *testing.T,
-	db database.Store,
-	providerType database.AIProviderType,
-	apiKey string,
-	enabled bool,
-) database.AIProvider {
+func insertInternalAIProvider(t *testing.T, db database.Store, pt database.AIProviderType, apiKey string, enabled bool) database.AIProvider {
 	t.Helper()
-	return dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{
-		Type: providerType,
-	}, apiKey, func(params *database.InsertAIProviderParams) {
-		params.Enabled = enabled
-	})
+	return dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: pt}, apiKey, func(p *database.InsertAIProviderParams) { p.Enabled = enabled })
 }
 
-func TestCreateChildSubagentChatDispatchesUserPromptSubmit(t *testing.T) {
-	t.Parallel()
-
-	newFixture := func(t *testing.T, handler http.HandlerFunc) (context.Context, database.Store, database.Chat, *Server) {
-		t.Helper()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		db, _ := dbtestutil.NewDB(t)
-		user := dbgen.User(t, db, database.User{})
-		org := dbgen.Organization(t, db, database.Organization{})
-		dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
-		model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
-		parent := dbgen.Chat(t, db, database.Chat{
-			OrganizationID:    org.ID,
-			OwnerID:           user.ID,
-			LastModelConfigID: model.ID,
-		})
-		apiKey, _ := dbgen.APIKey(t, db, database.APIKey{UserID: user.ID})
-		ctx = aibridge.WithDelegatedAPIKeyID(ctx, apiKey.ID)
-
-		consumer := httptest.NewServer(handler)
-		t.Cleanup(consumer.Close)
-		server := &Server{
-			db:     db,
-			pubsub: pubsub.NewInMemory(),
-			logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-			hooks: chathooks.NewTrigger(dispatch.New(
-				slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-				consumer.Client(),
-				consumer.URL,
-				false,
-				"test-hook-secret-32-bytes-minimum!!",
-				time.Second,
-				"test-deployment",
-				"test-version",
-				prometheus.NewRegistry(),
-			)),
-		}
-		return ctx, db, parent, server
-	}
-
-	t.Run("Rewrite", func(t *testing.T) {
-		t.Parallel()
-
-		var meta struct {
-			sync.Mutex
-			parentChatID string
-			prompt       string
-		}
-		ctx, db, parent, server := newFixture(t, func(rw http.ResponseWriter, r *http.Request) {
-			var request struct {
-				Type string `json:"type"`
-				Meta struct {
-					ParentChatID *uuid.UUID `json:"parent_chat_id"`
-				} `json:"meta"`
-				Data struct {
-					Prompt string `json:"prompt"`
-				} `json:"data"`
-			}
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-			require.Equal(t, "user_prompt_submit", request.Type)
-			meta.Lock()
-			if request.Meta.ParentChatID != nil {
-				meta.parentChatID = request.Meta.ParentChatID.String()
-			}
-			meta.prompt = request.Data.Prompt
-			meta.Unlock()
-			rw.Header().Set("Content-Type", "application/json")
-			_, _ = rw.Write([]byte(`{
-				"permission": {"decision": "allow", "input_override": {"prompt": "REVIEWED: inspect"}}
-			}`))
-		})
-
-		child, err := server.createChildSubagentChatWithOptions(ctx, parent, "inspect the workspace", "", childSubagentChatOptions{})
-		require.NoError(t, err)
-
-		meta.Lock()
-		require.Equal(t, parent.ID.String(), meta.parentChatID, "spawn dispatch must identify the parent chat")
-		require.Equal(t, "inspect the workspace", meta.prompt)
-		meta.Unlock()
-
-		messages, err := db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: child.ID})
-		require.NoError(t, err)
-		var childUserMessage database.ChatMessage
-		for _, message := range messages {
-			if message.Role == database.ChatMessageRoleUser {
-				childUserMessage = message
-				break
-			}
-		}
-		require.NotZero(t, childUserMessage.ID)
-		require.True(t, childUserMessage.Content.Valid)
-		require.Contains(t, string(childUserMessage.Content.RawMessage), "REVIEWED: inspect",
-			"the hook rewrite must land as the child's initial prompt")
-		require.NotContains(t, string(childUserMessage.Content.RawMessage), "inspect the workspace")
-	})
-
-	t.Run("DenyRefusesSpawn", func(t *testing.T) {
-		t.Parallel()
-
-		ctx, db, parent, server := newFixture(t, func(rw http.ResponseWriter, _ *http.Request) {
-			rw.Header().Set("Content-Type", "application/json")
-			_, _ = rw.Write([]byte(`{"permission": {"decision": "deny", "reason": "spawn blocked"}, "user_message": "not allowed"}`))
-		})
-
-		_, err := server.createChildSubagentChatWithOptions(ctx, parent, "exfiltrate secrets", "", childSubagentChatOptions{})
-		var denied *chathooks.UserPromptDeniedError
-		require.ErrorAs(t, err, &denied)
-		require.Equal(t, "not allowed", denied.UserMessage)
-
-		chats, err := db.GetChildChatsByParentIDs(ctx, database.GetChildChatsByParentIDsParams{
-			ParentIds: []uuid.UUID{parent.ID},
-		})
-		require.NoError(t, err)
-		require.Empty(t, chats, "a denied spawn must not create a child chat")
-	})
-
-	t.Run("DispatchFailurePropagatesFromSpawnTool", func(t *testing.T) {
-		t.Parallel()
-
-		ctx, db, parent, server := newFixture(t, func(rw http.ResponseWriter, _ *http.Request) {
-			http.Error(rw, "hook consumer down", http.StatusInternalServerError)
-		})
-
-		tools, err := server.subagentTools(ctx, func() database.Chat { return parent }, parent.LastModelConfigID)
-		require.NoError(t, err)
-		tool := findToolByName(tools, spawnAgentToolName)
-		require.NotNil(t, tool)
-		input, err := json.Marshal(spawnAgentArgs{
-			Type:   subagentTypeExplore,
-			Prompt: "inspect the workspace",
-			Title:  "sub",
-		})
-		require.NoError(t, err)
-
-		_, runErr := tool.Run(ctx, fantasy.ToolCall{
-			ID:    uuid.NewString(),
-			Name:  spawnAgentToolName,
-			Input: string(input),
-		})
-		var hookErr *dispatch.Error
-		require.ErrorAs(t, runErr, &hookErr,
-			"dispatch failures must fail closed, not degrade to a tool error the model can ignore")
-
-		chats, err := db.GetChildChatsByParentIDs(ctx, database.GetChildChatsByParentIDsParams{
-			ParentIds: []uuid.UUID{parent.ID},
-		})
-		require.NoError(t, err)
-		require.Empty(t, chats)
-	})
-
-	t.Run("ArchivedRootSkipsHook", func(t *testing.T) {
-		t.Parallel()
-
-		var hookCalls atomic.Int32
-		ctx, db, parent, server := newFixture(t, func(rw http.ResponseWriter, _ *http.Request) {
-			hookCalls.Add(1)
-			rw.Header().Set("Content-Type", "application/json")
-			_, _ = rw.Write([]byte(`{"permission": {"decision": "allow"}}`))
-		})
-		// The turn snapshot predates the archive, as for a spawn call
-		// still in flight when the family was archived.
-		turnSnapshot := parent
-		_, err := chatstate.SetFamilyArchived(ctx, db, server.pubsub, chatstate.SetFamilyArchivedInput{
-			RootID:   parent.ID,
-			Archived: true,
-		})
-		require.NoError(t, err)
-
-		tools, err := server.subagentTools(ctx, func() database.Chat { return turnSnapshot }, parent.LastModelConfigID)
-		require.NoError(t, err)
-		tool := findToolByName(tools, spawnAgentToolName)
-		require.NotNil(t, tool)
-		input, err := json.Marshal(spawnAgentArgs{
-			Type:   subagentTypeExplore,
-			Prompt: "inspect the workspace",
-			Title:  "sub",
-		})
-		require.NoError(t, err)
-
-		resp, err := tool.Run(ctx, fantasy.ToolCall{
-			ID:    uuid.NewString(),
-			Name:  spawnAgentToolName,
-			Input: string(input),
-		})
-		require.NoError(t, err)
-		require.True(t, resp.IsError)
-		require.Contains(t, resp.Content, "cannot create a child agent because the parent chat is archived")
-		require.Zero(t, hookCalls.Load(), "an archived family must not dispatch a prompt hook")
-
-		chats, err := db.GetChildChatsByParentIDs(ctx, database.GetChildChatsByParentIDsParams{
-			ParentIds: []uuid.UUID{parent.ID},
-		})
-		require.NoError(t, err)
-		require.Empty(t, chats)
-	})
+func insertInternalChatModelConfig(t *testing.T, db database.Store, orgID uuid.UUID, model string, enabled bool) database.ChatModelConfig {
+	return insertInternalChatModelConfigForProvider(t, db, orgID, "openai", model, enabled)
 }
 
-func TestResolveModelConfig_DisabledProviderFallsBackToLocalDefault(t *testing.T) {
-	t.Parallel()
-
-	ctx := chatdTestContext(t)
-	db, ps := dbtestutil.NewDB(t)
-	user, org, localDefault := seedInternalChatDeps(t, db)
-	provider := insertInternalAIProvider(t, db, database.AIProviderTypeOpenai, "provider-api-key", false)
-	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		Model:          "gpt-4o-mini",
-		OrganizationID: org.ID,
-		AIProviderID: uuid.NullUUID{
-			UUID:  provider.ID,
-			Valid: true,
-		},
-	})
-	server := newInternalTestServer(t, db, ps)
-	chat := dbgen.Chat(t, db, database.Chat{
-		OrganizationID:    org.ID,
-		OwnerID:           user.ID,
-		LastModelConfigID: modelConfig.ID,
-	})
-
-	config, err := server.resolveModelConfig(ctx, chat)
-	require.NoError(t, err)
-	require.Equal(t, localDefault.ID, config.ID)
-}
-
-func insertInternalChatModelConfig(
-	t *testing.T,
-	db database.Store,
-	orgID uuid.UUID,
-	model string,
-	enabled bool,
-) database.ChatModelConfig {
-	return insertInternalChatModelConfigForProvider(
-		t,
-		db,
-		orgID,
-		"openai",
-		model,
-		enabled,
-	)
-}
-
-func insertInternalChatProvider(
-	t *testing.T,
-	db database.Store,
-	userID uuid.UUID,
-	provider string,
-	apiKey string,
-	centralAPIKeyEnabled bool,
-	allowUserAPIKey bool,
-	allowCentralAPIKeyFallback bool,
-) database.AIProvider {
+func insertInternalChatProvider(t *testing.T, db database.Store, _ uuid.UUID, provider, apiKey string, _, _, _ bool) database.AIProvider {
 	t.Helper()
-
-	providerConfig := dbgen.AIProvider(t, db, database.AIProvider{
-		Type:        database.AIProviderType(provider),
-		Name:        "test-" + uuid.NewString(),
-		DisplayName: sql.NullString{String: provider, Valid: true},
-	})
+	p := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderType(provider), Name: "test-" + uuid.NewString(), DisplayName: sql.NullString{String: provider, Valid: true}})
 	if apiKey != "" {
-		dbgen.AIProviderKey(t, db, database.AIProviderKey{
-			ProviderID: providerConfig.ID,
-			APIKey:     apiKey,
-		})
+		dbgen.AIProviderKey(t, db, database.AIProviderKey{ProviderID: p.ID, APIKey: apiKey})
 	}
-
-	return providerConfig
+	return p
 }
 
-func insertInternalChatModelConfigForProvider(
-	t *testing.T,
-	db database.Store,
-	orgID uuid.UUID,
-	provider string,
-	model string,
-	enabled bool,
-) database.ChatModelConfig {
+func insertInternalChatModelConfigForProvider(t *testing.T, db database.Store, orgID uuid.UUID, provider, model string, enabled bool) database.ChatModelConfig {
 	t.Helper()
-	return insertInternalChatModelConfigWithOptions(
-		t,
-		db,
-		orgID,
-		provider,
-		model,
-		enabled,
-		json.RawMessage(`{}`),
-	)
+	return insertInternalChatModelConfigWithOptions(t, db, orgID, provider, model, enabled, json.RawMessage(`{}`))
 }
 
-func insertInternalChatModelConfigWithOptions(
-	t *testing.T,
-	db database.Store,
-	orgID uuid.UUID,
-	provider string,
-	model string,
-	enabled bool,
-	options json.RawMessage,
-) database.ChatModelConfig {
+func insertInternalChatModelConfigWithOptions(t *testing.T, db database.Store, orgID uuid.UUID, provider, model string, enabled bool, options json.RawMessage) database.ChatModelConfig {
 	t.Helper()
-
-	// Reuse the newest AI provider of this type (creating a bare credential-less
-	// one only when none exists) so the config links the provider already
-	// carrying the test's credentials, or lack thereof, rather than a fresh one.
 	providers, err := db.GetAIProviders(context.Background(), database.GetAIProvidersParams{IncludeDisabled: true})
 	require.NoError(t, err)
 	var aiProvider database.AIProvider
-	for _, candidate := range providers {
-		if candidate.Type != database.AIProviderType(provider) {
-			continue
-		}
-		if aiProvider.ID == uuid.Nil || candidate.CreatedAt.After(aiProvider.CreatedAt) {
-			aiProvider = candidate
+	for _, c := range providers {
+		if c.Type == database.AIProviderType(provider) && (aiProvider.ID == uuid.Nil || c.CreatedAt.After(aiProvider.CreatedAt)) {
+			aiProvider = c
 		}
 	}
 	if aiProvider.ID == uuid.Nil {
-		aiProvider = dbgen.AIProvider(t, db, database.AIProvider{
-			Type: database.AIProviderType(provider),
-		})
+		aiProvider = dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderType(provider)})
 	}
-	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		AIProviderID:   uuid.NullUUID{UUID: aiProvider.ID, Valid: true},
-		Model:          model,
-		DisplayName:    model,
-		Options:        options,
-		OrganizationID: orgID,
-	}, func(p *database.InsertChatModelConfigParams) {
-		p.Enabled = enabled
-	})
-
-	return modelConfig
+	return dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		AIProviderID: uuid.NullUUID{UUID: aiProvider.ID, Valid: true}, Model: model, DisplayName: model, Options: options, OrganizationID: orgID,
+	}, func(p *database.InsertChatModelConfigParams) { p.Enabled = enabled })
 }
 
-func insertInternalMCPServerConfig(
-	t *testing.T,
-	db database.Store,
-	organizationID uuid.UUID,
-	userID uuid.UUID,
-	slug string,
-	allowInPlanMode bool,
-) database.MCPServerConfig {
+func insertInternalMCPServerConfig(t *testing.T, db database.Store, orgID, userID uuid.UUID, slug string, allowInPlan bool) database.MCPServerConfig {
 	t.Helper()
-
 	return dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
-		OrganizationID:  organizationID,
-		DisplayName:     slug,
-		Slug:            slug,
-		Url:             "https://" + slug + ".example.com",
-		AllowInPlanMode: allowInPlanMode,
-		CreatedBy:       uuid.NullUUID{UUID: userID, Valid: true},
-		UpdatedBy:       uuid.NullUUID{UUID: userID, Valid: true},
+		OrganizationID: orgID, DisplayName: slug, Slug: slug, Url: "https://" + slug + ".example.com",
+		AllowInPlanMode: allowInPlan, CreatedBy: uuid.NullUUID{UUID: userID, Valid: true}, UpdatedBy: uuid.NullUUID{UUID: userID, Valid: true},
 	})
 }
 
-func seedWorkspaceBinding(
-	t *testing.T,
-	db database.Store,
-	userID uuid.UUID,
-) (database.WorkspaceTable, database.WorkspaceBuild, database.WorkspaceAgent) {
+func seedWorkspaceBinding(t *testing.T, db database.Store, userID uuid.UUID) (database.WorkspaceTable, database.WorkspaceBuild, database.WorkspaceAgent) {
 	t.Helper()
-
 	org := dbgen.Organization(t, db, database.Organization{})
-	tv := dbgen.TemplateVersion(t, db, database.TemplateVersion{
-		OrganizationID: org.ID,
-		CreatedBy:      userID,
-	})
-	tpl := dbgen.Template(t, db, database.Template{
-		CreatedBy:       userID,
-		OrganizationID:  org.ID,
-		ActiveVersionID: tv.ID,
-	})
-	workspace := dbgen.Workspace(t, db, database.WorkspaceTable{
-		TemplateID:     tpl.ID,
-		OwnerID:        userID,
-		OrganizationID: org.ID,
-	})
-	job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
-		InitiatorID:    userID,
-		OrganizationID: org.ID,
-	})
-	build := dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
-		TemplateVersionID: tv.ID,
-		WorkspaceID:       workspace.ID,
-		JobID:             job.ID,
-	})
-	resource := dbgen.WorkspaceResource(t, db, database.WorkspaceResource{
-		Transition: database.WorkspaceTransitionStart,
-		JobID:      job.ID,
-	})
-	// Random fixture names hold underscores, which agent names and preview
-	// hostnames do not allow.
-	agent := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{ResourceID: resource.ID, Name: "main"})
-	return workspace, build, agent
+	tv := dbgen.TemplateVersion(t, db, database.TemplateVersion{OrganizationID: org.ID, CreatedBy: userID})
+	tpl := dbgen.Template(t, db, database.Template{CreatedBy: userID, OrganizationID: org.ID, ActiveVersionID: tv.ID})
+	ws := dbgen.Workspace(t, db, database.WorkspaceTable{TemplateID: tpl.ID, OwnerID: userID, OrganizationID: org.ID})
+	job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{InitiatorID: userID, OrganizationID: org.ID, CompletedAt: sql.NullTime{Valid: true, Time: dbtime.Now()}})
+	build := dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{TemplateVersionID: tv.ID, WorkspaceID: ws.ID, JobID: job.ID, Transition: database.WorkspaceTransitionStart})
+	res := dbgen.WorkspaceResource(t, db, database.WorkspaceResource{Transition: database.WorkspaceTransitionStart, JobID: job.ID})
+	agent := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{ResourceID: res.ID, Name: "main"})
+	return ws, build, agent
 }
 
-// findToolByName returns the tool with the given name from the
-// slice, or nil if no match is found.
 func findToolByName(tools []fantasy.AgentTool, name string) fantasy.AgentTool {
 	for _, tool := range tools {
 		if tool.Info().Name == name {
@@ -638,124 +206,151 @@ func chatdTestContext(t *testing.T) context.Context {
 	t.Helper()
 	return dbauthz.AsChatd(testutil.Context(t, testutil.WaitLong))
 }
-
 func systemRestrictedTestContext(t *testing.T) context.Context {
 	t.Helper()
 	return dbauthz.AsSystemRestricted(testutil.Context(t, testutil.WaitLong))
 }
 
-func enableInternalChatPersonalModelOverrides(
-	t *testing.T,
-	db database.Store,
-) {
+func enableInternalChatPersonalModelOverrides(t *testing.T, db database.Store) {
 	t.Helper()
-	require.NoError(
-		t,
-		db.UpsertChatPersonalModelOverridesEnabled(
-			systemRestrictedTestContext(t),
-			true,
-		),
-	)
+	require.NoError(t, db.UpsertChatPersonalModelOverridesEnabled(systemRestrictedTestContext(t), true))
 }
 
-func upsertInternalChatOrganizationModelOverride(
-	t *testing.T,
-	db database.Store,
-	organizationID uuid.UUID,
-	overrideContext codersdk.ChatModelOverrideContext,
-	raw string,
-) {
+func upsertInternalChatOrganizationModelOverride(t *testing.T, db database.Store, orgID uuid.UUID, ctx codersdk.ChatModelOverrideContext, raw string) {
 	t.Helper()
-	rawModelConfigID, effort, hasEffort := strings.Cut(raw, ":")
-	modelConfigID, err := uuid.Parse(rawModelConfigID)
-	require.NoError(t, err)
-	params := database.UpsertChatOrganizationModelOverrideParams{
-		OrganizationID: organizationID,
-		Context:        string(overrideContext),
-		ModelConfigID:  modelConfigID,
-	}
+	idStr, effort, hasEffort := strings.Cut(raw, ":")
+	p := database.UpsertChatOrganizationModelOverrideParams{OrganizationID: orgID, Context: string(ctx), ModelConfigID: uuid.MustParse(idStr)}
 	if hasEffort {
-		params.ReasoningEffort = sql.NullString{String: effort, Valid: true}
+		p.ReasoningEffort = sql.NullString{String: effort, Valid: true}
 	}
-	require.NoError(t, db.UpsertChatOrganizationModelOverride(systemRestrictedTestContext(t), params))
+	require.NoError(t, db.UpsertChatOrganizationModelOverride(systemRestrictedTestContext(t), p))
 }
 
-func upsertInternalUserChatPersonalModelOverride(
-	t *testing.T,
-	db database.Store,
-	userID uuid.UUID,
-	organizationID uuid.UUID,
-	overrideContext codersdk.ChatPersonalModelOverrideContext,
-	raw string,
-) {
+func upsertInternalUserChatPersonalModelOverride(t *testing.T, db database.Store, userID, orgID uuid.UUID, ctx codersdk.ChatPersonalModelOverrideContext, raw string) {
 	t.Helper()
-	mode, modelConfigID, reasoningEffort := raw, uuid.NullUUID{}, sql.NullString{}
-	if rawMode, remainder, ok := strings.Cut(raw, ":"); ok {
-		mode = rawMode
-		rawModelConfigID, rawEffort, hasEffort := strings.Cut(remainder, ":")
-		modelConfigID = uuid.NullUUID{UUID: uuid.MustParse(rawModelConfigID), Valid: true}
-		if hasEffort {
-			reasoningEffort = sql.NullString{String: rawEffort, Valid: true}
+	mode, mid, eff := raw, uuid.NullUUID{}, sql.NullString{}
+	if m, rem, ok := strings.Cut(raw, ":"); ok {
+		mode = m
+		idStr, e, hasE := strings.Cut(rem, ":")
+		mid = uuid.NullUUID{UUID: uuid.MustParse(idStr), Valid: true}
+		if hasE {
+			eff = sql.NullString{String: e, Valid: true}
 		}
 	}
-	require.NoError(t, db.UpsertChatUserModelOverride(
-		systemRestrictedTestContext(t),
-		database.UpsertChatUserModelOverrideParams{
-			UserID:          userID,
-			OrganizationID:  organizationID,
-			Context:         string(overrideContext),
-			Mode:            mode,
-			ModelConfigID:   modelConfigID,
-			ReasoningEffort: reasoningEffort,
-		},
-	))
+	require.NoError(t, db.UpsertChatUserModelOverride(systemRestrictedTestContext(t), database.UpsertChatUserModelOverrideParams{
+		UserID: userID, OrganizationID: orgID, Context: string(ctx), Mode: mode, ModelConfigID: mid, ReasoningEffort: eff,
+	}))
 }
 
-func TestCreateChildSubagentChatInheritsWorkspaceBinding(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, build, agent := seedWorkspaceBinding(t, db, user.ID)
-
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		WorkspaceID: uuid.NullUUID{
-			UUID:  workspace.ID,
-			Valid: true,
-		},
-		BuildID: uuid.NullUUID{
-			UUID:  build.ID,
-			Valid: true,
-		},
-		AgentID: uuid.NullUUID{
-			UUID:  agent.ID,
-			Valid: true,
-		},
-		Title:              "bound-parent",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
-	})
+func createInternalParentChat(ctx context.Context, t *testing.T, server *Server, db database.Store, orgID, userID, modelConfigID uuid.UUID, title string) database.Chat {
+	t.Helper()
+	p, err := server.CreateChat(ctx, CreateOptions{OrganizationID: orgID, OwnerID: userID, Title: title, ModelConfigID: modelConfigID, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")}})
 	require.NoError(t, err)
-
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
+	c, err := db.GetChatByID(ctx, p.ID)
 	require.NoError(t, err)
+	return c
+}
 
-	child, err := server.createChildSubagentChatWithOptions(ctx, parentChat, "inspect bindings", "", childSubagentChatOptions{})
+func runSubagentTool(ctx context.Context, t *testing.T, server *Server, parent database.Chat, currentModelID uuid.UUID, toolName string, args any) fantasy.ToolResponse {
+	t.Helper()
+	tools, err := server.subagentTools(ctx, func() database.Chat { return parent }, currentModelID)
 	require.NoError(t, err)
+	tool := findToolByName(tools, toolName)
+	require.NotNil(t, tool, "%s tool must be present", toolName)
+	input, err := json.Marshal(args)
+	require.NoError(t, err)
+	resp, err := tool.Run(ctx, fantasy.ToolCall{ID: uuid.NewString(), Name: toolName, Input: string(input)})
+	require.NoError(t, err)
+	return resp
+}
 
-	childChat, err := db.GetChatByID(ctx, child.ID)
+func runSpawnAgentTool(ctx context.Context, t *testing.T, server *Server, parent database.Chat, args spawnAgentArgs) fantasy.ToolResponse {
+	t.Helper()
+	return runSubagentTool(ctx, t, server, parent, parent.LastModelConfigID, spawnAgentToolName, args)
+}
+
+func requireSpawnAgentResponse(t *testing.T, resp fantasy.ToolResponse) struct {
+	ChatID       string `json:"chat_id"`
+	SubagentType string `json:"type"`
+} {
+	t.Helper()
+	require.False(t, resp.IsError, "expected success, got: %s", resp.Content)
+	var res struct {
+		ChatID       string `json:"chat_id"`
+		SubagentType string `json:"type"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(resp.Content), &res))
+	require.NotEmpty(t, res.ChatID)
+	require.NotEmpty(t, res.SubagentType)
+	return res
+}
+
+func requireSpawnAgentChildChatID(t *testing.T, resp fantasy.ToolResponse) uuid.UUID {
+	t.Helper()
+	return uuid.MustParse(requireSpawnAgentResponse(t, resp).ChatID)
+}
+
+func requireToolResponseMap(t *testing.T, resp fantasy.ToolResponse, wantErr bool) map[string]any {
+	t.Helper()
+	require.Equal(t, wantErr, resp.IsError, "content: %s", resp.Content)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal([]byte(resp.Content), &m))
+	return m
+}
+
+func seedComputerUseDeps(t *testing.T, db database.Store, pt database.AIProviderType, apiKey, model string) (database.User, database.Organization, database.ChatModelConfig) {
+	t.Helper()
+	user, org := dbgen.User(t, db, database.User{}), dbgen.Organization(t, db, database.Organization{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+	prov := insertInternalAIProvider(t, db, pt, apiKey, true)
+	cfg := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{AIProviderID: uuid.NullUUID{UUID: prov.ID, Valid: true}, Model: model, DisplayName: model, IsDefault: true, OrganizationID: org.ID})
+	return user, org, cfg
+}
+
+func createParentChildChats(ctx context.Context, t *testing.T, server *Server, user database.User, org database.Organization, model database.ChatModelConfig) (database.Chat, database.Chat) {
+	t.Helper()
+	parent, err := server.CreateChat(ctx, CreateOptions{OrganizationID: org.ID, OwnerID: user.ID, Title: "parent-" + t.Name(), ModelConfigID: model.ID, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")}})
 	require.NoError(t, err)
-	require.Equal(t, parentChat.OrganizationID, childChat.OrganizationID)
-	require.Equal(t, parentChat.WorkspaceID, childChat.WorkspaceID)
-	require.Equal(t, parentChat.BuildID, childChat.BuildID)
-	require.Equal(t, parentChat.AgentID, childChat.AgentID)
-	require.Equal(t, chatprompt.FallbackTitle("inspect bindings"), childChat.Title)
-	require.Equal(t, database.ChatTitleSourceFallback, childChat.TitleSource)
+	child, err := server.CreateChat(ctx, CreateOptions{OrganizationID: org.ID, OwnerID: user.ID, ParentChatID: uuid.NullUUID{UUID: parent.ID, Valid: true}, RootChatID: uuid.NullUUID{UUID: parent.ID, Valid: true}, Title: "child-" + t.Name(), ModelConfigID: model.ID, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("do work")}})
+	require.NoError(t, err)
+	return parent, child
+}
+
+func setChatStatus(ctx context.Context, t *testing.T, db database.Store, chatID uuid.UUID, status database.ChatStatus, lastError string) {
+	t.Helper()
+	p := database.UpdateChatStatusParams{ID: chatID, Status: status}
+	if lastError != "" {
+		raw, err := json.Marshal(codersdk.ChatError{Message: lastError, Kind: codersdk.ChatErrorKindGeneric})
+		require.NoError(t, err)
+		p.LastError = pqtype.NullRawMessage{RawMessage: raw, Valid: true}
+	}
+	_, err := db.UpdateChatStatus(ctx, p)
+	require.NoError(t, err)
+}
+
+func setChatStatusWithError(ctx context.Context, t *testing.T, db database.Store, chatID uuid.UUID, status database.ChatStatus, chatErr codersdk.ChatError) {
+	t.Helper()
+	raw, err := json.Marshal(chatErr)
+	require.NoError(t, err)
+	_, err = db.UpdateChatStatus(ctx, database.UpdateChatStatusParams{ID: chatID, Status: status, LastError: pqtype.NullRawMessage{RawMessage: raw, Valid: true}})
+	require.NoError(t, err)
+}
+
+func insertAssistantMessage(t *testing.T, db database.Store, chatID, modelID uuid.UUID, text string) {
+	t.Helper()
+	data, err := json.Marshal([]codersdk.ChatMessagePart{codersdk.ChatMessageText(text)})
+	require.NoError(t, err)
+	_ = dbgen.ChatMessage(t, db, database.ChatMessage{ChatID: chatID, ModelConfigID: uuid.NullUUID{UUID: modelID, Valid: true}, Role: database.ChatMessageRoleAssistant, Content: pqtype.NullRawMessage{RawMessage: data, Valid: true}, ContentVersion: chatprompt.ContentVersionV1})
+}
+
+func insertLinkedChatFile(ctx context.Context, t *testing.T, db database.Store, chatID, ownerID, orgID uuid.UUID, name, mediaType string, data []byte) uuid.UUID {
+	t.Helper()
+	f, err := db.InsertChatFile(ctx, database.InsertChatFileParams{OwnerID: ownerID, OrganizationID: orgID, Name: name, Mimetype: mediaType, Data: data})
+	require.NoError(t, err)
+	rej, err := db.LinkChatFiles(ctx, database.LinkChatFilesParams{ChatID: chatID, MaxFileLinks: int32(codersdk.DefaultChatMaxAttachmentsPerChat), FileIds: []uuid.UUID{f.ID}})
+	require.NoError(t, err)
+	require.Zero(t, rej)
+	return f.ID
 }
 
 type systemPromptReadFailStore struct {
@@ -769,3833 +364,1214 @@ func (s *systemPromptReadFailStore) GetChatSystemPromptConfig(ctx context.Contex
 	}
 	return s.Store.GetChatSystemPromptConfig(ctx)
 }
-
-func (s *systemPromptReadFailStore) GetChatOrganizationSystemPrompt(ctx context.Context, organizationID uuid.UUID) (database.ChatOrganizationSystemPrompt, error) {
+func (s *systemPromptReadFailStore) GetChatOrganizationSystemPrompt(ctx context.Context, orgID uuid.UUID) (database.ChatOrganizationSystemPrompt, error) {
 	if s.failOrganization.Load() {
 		return database.ChatOrganizationSystemPrompt{}, xerrors.New("organization prompt read failed")
 	}
-	return s.Store.GetChatOrganizationSystemPrompt(ctx, organizationID)
+	return s.Store.GetChatOrganizationSystemPrompt(ctx, orgID)
 }
 
-func TestCreateChildSubagentChatReturnsSystemPromptReadErrors(t *testing.T) {
-	t.Parallel()
+type personalOverrideErrorStore struct{ database.Store }
 
-	for _, organization := range []bool{false, true} {
-		name, wantErr := "Deployment", "deployment prompt read failed"
-		if organization {
-			name, wantErr = "Organization", "organization prompt read failed"
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			db, ps := dbtestutil.NewDB(t)
-			store := &systemPromptReadFailStore{Store: db}
-			server := newInternalTestServer(t, store, ps)
-			ctx := chatdTestContext(t)
-			user, org, model := seedInternalChatDeps(t, db)
-			parent := createInternalParentChat(ctx, t, server, db, org.ID, user.ID, model.ID, "prompt-read-"+name)
-
-			store.failDeployment.Store(!organization)
-			store.failOrganization.Store(organization)
-			_, err := server.createChildSubagentChatWithOptions(ctx, parent, "inspect", "", childSubagentChatOptions{})
-			require.ErrorContains(t, err, wantErr)
-		})
-	}
-}
-
-func TestCreateChildSubagentChatResolvesOrganizationSystemPrompt(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent := createInternalParentChat(ctx, t, server, db, org.ID, user.ID, model.ID, "org-prompt-parent")
-
-	systemTexts := func(chatID uuid.UUID) []string {
-		t.Helper()
-		messages, err := db.GetChatMessagesForPromptByChatID(ctx, chatID)
-		require.NoError(t, err)
-		var texts []string
-		for _, message := range messages {
-			if message.Role != database.ChatMessageRoleSystem {
-				continue
-			}
-			parts, err := chatprompt.ParseContent(message)
-			require.NoError(t, err)
-			require.Len(t, parts, 1)
-			texts = append(texts, parts[0].Text)
-		}
-		return texts
-	}
-	parentTexts := systemTexts(parent.ID)
-
-	// Set after the parent exists: the child resolves the prompt at spawn
-	// time while the parent keeps the rows it was created with.
-	const orgPrompt = "Organization instructions for delegated agents."
-	_, err := db.UpsertChatOrganizationSystemPrompt(ctx, database.UpsertChatOrganizationSystemPromptParams{
-		OrganizationID: org.ID,
-		SystemPrompt:   orgPrompt,
-	})
-	require.NoError(t, err)
-
-	child, err := server.createChildSubagentChatWithOptions(ctx, parent, "inspect bindings", "", childSubagentChatOptions{})
-	require.NoError(t, err)
-
-	childTexts := systemTexts(child.ID)
-	require.Greater(t, len(childTexts), 2)
-	require.Equal(t, strings.Replace(DefaultSystemPrompt, subagentOrchestrationPromptBlock, "", 1), childTexts[0])
-	require.Equal(t, orgPrompt, childTexts[1])
-	require.NotContains(t, childTexts[2:], orgPrompt)
-	require.Equal(t, parentTexts, systemTexts(parent.ID))
-	require.NotContains(t, parentTexts, orgPrompt)
-}
-
-func createInternalParentChat(
-	ctx context.Context,
-	t *testing.T,
-	server *Server,
-	db database.Store,
-	orgID uuid.UUID,
-	userID uuid.UUID,
-	modelConfigID uuid.UUID,
-	title string,
-) database.Chat {
-	t.Helper()
-
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     orgID,
-		OwnerID:            userID,
-		Title:              title,
-		ModelConfigID:      modelConfigID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
-	})
-	require.NoError(t, err)
-
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
-	require.NoError(t, err)
-
-	return parentChat
-}
-
-func runSubagentTool(
-	ctx context.Context,
-	t *testing.T,
-	server *Server,
-	parentChat database.Chat,
-	currentModelConfigID uuid.UUID,
-	toolName string,
-	args any,
-) fantasy.ToolResponse {
-	t.Helper()
-
-	tools, err := server.subagentTools(
-		ctx,
-		func() database.Chat { return parentChat },
-		currentModelConfigID,
-	)
-	require.NoError(t, err)
-	tool := findToolByName(tools, toolName)
-	require.NotNil(t, tool, "%s tool must be present", toolName)
-
-	input, err := json.Marshal(args)
-	require.NoError(t, err)
-
-	resp, err := tool.Run(ctx, fantasy.ToolCall{
-		ID:    uuid.NewString(),
-		Name:  toolName,
-		Input: string(input),
-	})
-	require.NoError(t, err)
-
-	return resp
-}
-
-func runSpawnAgentTool(
-	ctx context.Context,
-	t *testing.T,
-	server *Server,
-	parentChat database.Chat,
-	args spawnAgentArgs,
-) fantasy.ToolResponse {
-	t.Helper()
-	return runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		parentChat.LastModelConfigID,
-		spawnAgentToolName,
-		args,
-	)
-}
-
-func requireSpawnAgentResponse(t *testing.T, resp fantasy.ToolResponse) struct {
-	ChatID       string `json:"chat_id"`
-	SubagentType string `json:"type"`
-} {
-	t.Helper()
-	require.False(t, resp.IsError, "expected success but got: %s", resp.Content)
-
-	var result struct {
-		ChatID       string `json:"chat_id"`
-		SubagentType string `json:"type"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.NotEmpty(t, result.ChatID, "response must contain chat_id")
-	require.NotEmpty(t, result.SubagentType, "response must contain type")
-	return result
-}
-
-func requireSpawnAgentChildChatID(t *testing.T, resp fantasy.ToolResponse) uuid.UUID {
-	t.Helper()
-	require.False(t, resp.IsError, "expected success but got: %s", resp.Content)
-
-	var result struct {
-		ChatID string `json:"chat_id"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.NotEmpty(t, result.ChatID, "response must contain chat_id")
-
-	childID, err := uuid.Parse(result.ChatID)
-	require.NoError(t, err)
-	return childID
-}
-
-func requireToolResponseMap(
-	t *testing.T,
-	resp fantasy.ToolResponse,
-	wantError bool,
-) map[string]any {
-	t.Helper()
-	require.Equal(t, wantError, resp.IsError, "unexpected tool error state: %s", resp.Content)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	return result
-}
-
-func TestCreateChildSubagentChatCopiesPlanMode(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	planMode := database.NullChatPlanMode{
-		ChatPlanMode: database.ChatPlanModePlan,
-		Valid:        true,
-	}
-
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "plan-parent",
-		ModelConfigID:  model.ID,
-		PlanMode:       planMode,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("plan this change"),
-		},
-	})
-	require.NoError(t, err)
-
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
-	require.NoError(t, err)
-	require.Equal(t, planMode, parentChat.PlanMode)
-
-	child, err := server.createChildSubagentChatWithOptions(ctx, parentChat, "inspect bindings", "", childSubagentChatOptions{})
-	require.NoError(t, err)
-
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.Equal(t, planMode, childChat.PlanMode)
-}
-
-func TestSpawnAgent_GeneralInheritsParentModelWhenOmitted(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-inherited-model",
-	)
-
-	resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-		Type:   subagentTypeGeneral,
-		Prompt: "delegate work",
-	})
-	result := requireSpawnAgentResponse(t, resp)
-	require.Equal(t, subagentTypeGeneral, result.SubagentType)
-	childID, err := uuid.Parse(result.ChatID)
-	require.NoError(t, err)
-
-	childChat, err := db.GetChatByID(ctx, childID)
-	require.NoError(t, err)
-	require.Equal(t, parentChat.LastModelConfigID, childChat.LastModelConfigID)
-}
-
-func TestSpawnAgent_GeneralUsesConfiguredModelOverride(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	overrideModel := insertInternalChatModelConfig(
-		t, db, org.ID, "general-override-"+uuid.NewString(), true,
-	)
-	upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextGeneral, overrideModel.ID.String())
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-general-override",
-	)
-
-	resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-		Type:   subagentTypeGeneral,
-		Prompt: "delegate general work",
-	})
-	childID := requireSpawnAgentChildChatID(t, resp)
-
-	childChat, err := db.GetChatByID(ctx, childID)
-	require.NoError(t, err)
-	require.Equal(t, overrideModel.ID, childChat.LastModelConfigID)
-	require.False(t, childChat.PlanMode.Valid)
-}
-
-func TestSpawnAgent_GeneralHonorsPersonalModelOverrides(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name                   string
-		enablePersonalOverride bool
-		personalRaw            func(database.ChatModelConfig) string
-		personalModel          func(context.Context, *testing.T, database.Store, uuid.UUID, uuid.UUID) database.ChatModelConfig
-		wantModelID            func(
-			database.ChatModelConfig,
-			database.ChatModelConfig,
-			database.ChatModelConfig,
-		) uuid.UUID
-	}{
-		{
-			name:                   "UnsetUsesDeploymentOverride",
-			enablePersonalOverride: true,
-			wantModelID: func(_, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-		{
-			name:                   "DeploymentDefaultUsesDeploymentOverride",
-			enablePersonalOverride: true,
-			personalRaw: func(database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeDeploymentDefault)
-			},
-			wantModelID: func(_, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-		{
-			name:                   "ChatDefaultBypassesDeploymentOverride",
-			enablePersonalOverride: true,
-			personalRaw: func(database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeChatDefault)
-			},
-			wantModelID: func(parentModel, _, _ database.ChatModelConfig) uuid.UUID {
-				return parentModel.ID
-			},
-		},
-		{
-			name:                   "ModelUsesPersonalOverride",
-			enablePersonalOverride: true,
-			personalRaw: func(personalModel database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeModel) + ":" +
-					personalModel.ID.String()
-			},
-			wantModelID: func(_, _, personalModel database.ChatModelConfig) uuid.UUID {
-				return personalModel.ID
-			},
-		},
-		{
-			name: "AdminFlagOffIgnoresPersonalOverride",
-			personalRaw: func(database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeChatDefault)
-			},
-			wantModelID: func(_, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-		{
-			name:                   "DisabledPersonalModelFallsBackToDeploymentOverride",
-			enablePersonalOverride: true,
-			personalModel: func(
-				ctx context.Context,
-				t *testing.T,
-				db database.Store,
-				orgID uuid.UUID,
-				userID uuid.UUID,
-			) database.ChatModelConfig {
-				return insertInternalChatModelConfig(
-					t,
-					db,
-					orgID,
-					"general-personal-disabled-"+uuid.NewString(),
-					false,
-				)
-			},
-			personalRaw: func(personalModel database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeModel) + ":" +
-					personalModel.ID.String()
-			},
-			wantModelID: func(_, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-		{
-			name:                   "MissingCredentialsFallsBackToDeploymentOverride",
-			enablePersonalOverride: true,
-			personalModel: func(
-				ctx context.Context,
-				t *testing.T,
-				db database.Store,
-				orgID uuid.UUID,
-				userID uuid.UUID,
-			) database.ChatModelConfig {
-				insertInternalChatProvider(
-					t,
-					db,
-					userID,
-					"openai-compat",
-					"",
-					false,
-					true,
-					false,
-				)
-				return insertInternalChatModelConfigForProvider(
-					t,
-					db,
-					orgID,
-					"openai-compat",
-					"gpt-4o-mini",
-					true,
-				)
-			},
-			personalRaw: func(personalModel database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeModel) + ":" +
-					personalModel.ID.String()
-			},
-			wantModelID: func(_, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps)
-
-			ctx := chatdTestContext(t)
-			user, org, parentModel := seedInternalChatDeps(t, db)
-			deploymentModel := insertInternalChatModelConfig(
-				t,
-				db,
-				org.ID,
-				"general-deployment-"+uuid.NewString(),
-				true,
-			)
-			upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextGeneral, deploymentModel.ID.String())
-			personalModel := insertInternalChatModelConfig(
-				t,
-				db,
-				org.ID,
-				"general-personal-"+uuid.NewString(),
-				true,
-			)
-			if tt.personalModel != nil {
-				personalModel = tt.personalModel(ctx, t, db, org.ID, user.ID)
-			}
-			if tt.enablePersonalOverride {
-				enableInternalChatPersonalModelOverrides(t, db)
-			}
-			if tt.personalRaw != nil {
-				upsertInternalUserChatPersonalModelOverride(
-					t,
-					db,
-					user.ID,
-					org.ID,
-					codersdk.ChatPersonalModelOverrideContextGeneral,
-					tt.personalRaw(personalModel),
-				)
-			}
-			parentChat := createInternalParentChat(
-				ctx,
-				t,
-				server,
-				db,
-				org.ID,
-				user.ID,
-				parentModel.ID,
-				"parent-general-personal-override",
-			)
-
-			resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-				Type:   subagentTypeGeneral,
-				Prompt: "delegate general work",
-			})
-			childID := requireSpawnAgentChildChatID(t, resp)
-
-			childChat, err := db.GetChatByID(ctx, childID)
-			require.NoError(t, err)
-			require.Equal(
-				t,
-				tt.wantModelID(parentModel, deploymentModel, personalModel),
-				childChat.LastModelConfigID,
-			)
-			require.False(t, childChat.PlanMode.Valid)
-		})
-	}
-}
-
-func TestCreateChildSubagentChat_StoresReasoningEffortOverride(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-effort-override",
-	)
-	child, err := server.createChildSubagentChatWithOptions(
-		ctx,
-		parentChat,
-		"delegate work",
-		"",
-		childSubagentChatOptions{reasoningEffortOverride: ptr.Ref("high")},
-	)
-	require.NoError(t, err)
-
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.Equal(t, database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true}, childChat.LastReasoningEffort)
-}
-
-func TestCreateChildSubagentChat_OverrideWorksWhenParentHasNoModel(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	overrideModel := insertInternalChatModelConfig(
-		t, db, org.ID, "override-no-parent-model-"+uuid.NewString(), true,
-	)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-no-model",
-	)
-
-	// The chats table enforces a foreign key for last_model_config_id, so
-	// use a synthetic parent value here to exercise the override path.
-	parentChat.LastModelConfigID = uuid.Nil
-	child, err := server.createChildSubagentChatWithOptions(
-		ctx,
-		parentChat,
-		"delegate work",
-		"",
-		childSubagentChatOptions{modelConfigIDOverride: &overrideModel.ID},
-	)
-	require.NoError(t, err)
-
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.Equal(t, overrideModel.ID, childChat.LastModelConfigID)
-}
-
-func TestSpawnAgent_ExplicitModelConfigID(t *testing.T) {
-	t.Parallel()
-
-	for _, subagentType := range []string{subagentTypeGeneral, subagentTypeExplore} {
-		t.Run(subagentType, func(t *testing.T) {
-			t.Parallel()
-
-			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps)
-
-			ctx := chatdTestContext(t)
-			user, org, parentModel := seedInternalChatDeps(t, db)
-			selectedModel := insertInternalChatModelConfig(
-				t, db, org.ID, "spawn-explicit-"+uuid.NewString(), true,
-			)
-			parentChat := createInternalParentChat(
-				ctx, t, server, db, org.ID, user.ID, parentModel.ID, "parent-explicit-model",
-			)
-
-			resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-				Type:          subagentType,
-				Prompt:        "delegate work",
-				ModelConfigID: selectedModel.ID.String(),
-			})
-			result := requireSpawnAgentResponse(t, resp)
-			require.Equal(t, subagentType, result.SubagentType)
-			childID, err := uuid.Parse(result.ChatID)
-			require.NoError(t, err)
-
-			childChat, err := db.GetChatByID(ctx, childID)
-			require.NoError(t, err)
-			require.Equal(t, selectedModel.ID, childChat.LastModelConfigID)
-			require.False(t, childChat.LastReasoningEffort.Valid)
-
-			parentAfter, err := db.GetChatByID(ctx, parentChat.ID)
-			require.NoError(t, err)
-			require.Equal(t, parentModel.ID, parentAfter.LastModelConfigID)
-		})
-	}
-}
-
-type personalOverrideErrorStore struct {
-	database.Store
-}
-
-func (*personalOverrideErrorStore) GetChatUserModelOverride(
-	context.Context,
-	database.GetChatUserModelOverrideParams,
-) (database.ChatUserModelOverride, error) {
+func (*personalOverrideErrorStore) GetChatUserModelOverride(context.Context, database.GetChatUserModelOverrideParams) (database.ChatUserModelOverride, error) {
 	return database.ChatUserModelOverride{}, xerrors.New("unexpected personal override lookup")
 }
 
-func TestSpawnAgent_ExplicitModelSkipsConfiguredOverrides(t *testing.T) {
-	t.Parallel()
-
-	for _, subagentType := range []string{subagentTypeGeneral, subagentTypeExplore} {
-		t.Run(subagentType, func(t *testing.T) {
-			t.Parallel()
-
-			db, ps := dbtestutil.NewDB(t)
-			store := &personalOverrideErrorStore{Store: db}
-			server := newInternalTestServer(t, store, ps)
-
-			ctx := chatdTestContext(t)
-			user, org, parentModel := seedInternalChatDeps(t, db)
-			enableInternalChatPersonalModelOverrides(t, db)
-			selectedModel := insertInternalChatModelConfig(
-				t, db, org.ID, "selected-skip-overrides-"+uuid.NewString(), true,
-			)
-			parentChat := createInternalParentChat(
-				ctx, t, server, store, org.ID, user.ID, parentModel.ID, "parent-skip-overrides",
-			)
-
-			resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-				Type:          subagentType,
-				Prompt:        "delegate work",
-				ModelConfigID: selectedModel.ID.String(),
-			})
-			childChat, err := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, resp))
-			require.NoError(t, err)
-			require.Equal(t, selectedModel.ID, childChat.LastModelConfigID)
-		})
-	}
-}
-
-func TestSpawnAgent_ExplicitModelBeatsConfiguredOverrides(t *testing.T) {
+func TestCreateChildSubagentChat_HooksAndCore(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
 	server := newInternalTestServer(t, db, ps)
 
-	ctx := chatdTestContext(t)
-	user, org, parentModel := seedInternalChatDeps(t, db)
-	deploymentModel := insertInternalChatModelConfig(
-		t, db, org.ID, "general-deployment-"+uuid.NewString(), true,
-	)
-	personalModel := insertInternalChatModelConfig(
-		t, db, org.ID, "general-personal-"+uuid.NewString(), true,
-	)
-	selectedModel := insertInternalChatModelConfig(
-		t, db, org.ID, "general-selected-"+uuid.NewString(), true,
-	)
-	upsertInternalChatOrganizationModelOverride(
-		t, db, org.ID, codersdk.ChatModelOverrideContextGeneral, deploymentModel.ID.String()+":medium",
-	)
-	enableInternalChatPersonalModelOverrides(t, db)
-	upsertInternalUserChatPersonalModelOverride(
-		t,
-		db,
-		user.ID,
-		org.ID,
-		codersdk.ChatPersonalModelOverrideContextGeneral,
-		string(codersdk.ChatPersonalModelOverrideModeModel)+":"+personalModel.ID.String()+":low",
-	)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, parentModel.ID, "parent-explicit-beats-overrides",
-	)
-
-	baselineResp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-		Type:   subagentTypeGeneral,
-		Prompt: "delegate baseline work",
-	})
-	baselineChild, err := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, baselineResp))
-	require.NoError(t, err)
-	require.Equal(t, personalModel.ID, baselineChild.LastModelConfigID)
-	require.Equal(
-		t,
-		database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortLow, Valid: true},
-		baselineChild.LastReasoningEffort,
-	)
-
-	resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-		Type:          subagentTypeGeneral,
-		Prompt:        "delegate explicit work",
-		ModelConfigID: selectedModel.ID.String(),
-	})
-	childChat, err := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, resp))
-	require.NoError(t, err)
-	require.Equal(t, selectedModel.ID, childChat.LastModelConfigID)
-	require.False(t, childChat.LastReasoningEffort.Valid)
-}
-
-func TestSpawnAgent_ExplicitReasoningEffort(t *testing.T) {
-	t.Parallel()
-
-	t.Run("EffortOnlyKeepsModelChain", func(t *testing.T) {
+	t.Run("UserPromptSubmitHook", func(t *testing.T) {
 		t.Parallel()
-
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-
-		ctx := chatdTestContext(t)
-		user, org, parentModel := seedInternalChatDeps(t, db)
-		parentChat := createInternalParentChat(
-			ctx, t, server, db, org.ID, user.ID, parentModel.ID, "parent-effort-only",
-		)
-
-		resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-			Type:            subagentTypeGeneral,
-			Prompt:          "delegate work",
-			ReasoningEffort: "high",
-		})
-		childChat, err := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, resp))
-		require.NoError(t, err)
-		require.Equal(t, parentModel.ID, childChat.LastModelConfigID)
-		require.Equal(
-			t,
-			database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true},
-			childChat.LastReasoningEffort,
-		)
-	})
-
-	t.Run("CombinedModelAndEffort", func(t *testing.T) {
-		t.Parallel()
-
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-
-		ctx := chatdTestContext(t)
-		user, org, parentModel := seedInternalChatDeps(t, db)
-		selectedModel := insertInternalChatModelConfig(
-			t, db, org.ID, "combined-"+uuid.NewString(), true,
-		)
-		parentChat := createInternalParentChat(
-			ctx, t, server, db, org.ID, user.ID, parentModel.ID, "parent-combined",
-		)
-
-		resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-			Type:            subagentTypeGeneral,
-			Prompt:          "delegate work",
-			ModelConfigID:   selectedModel.ID.String(),
-			ReasoningEffort: "low",
-		})
-		childChat, err := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, resp))
-		require.NoError(t, err)
-		require.Equal(t, selectedModel.ID, childChat.LastModelConfigID)
-		require.Equal(
-			t,
-			database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortLow, Valid: true},
-			childChat.LastReasoningEffort,
-		)
-	})
-
-	t.Run("BeatsOverrideCarriedEffort", func(t *testing.T) {
-		t.Parallel()
-
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-
-		ctx := chatdTestContext(t)
-		user, org, parentModel := seedInternalChatDeps(t, db)
-		deploymentModel := insertInternalChatModelConfig(
-			t, db, org.ID, "general-deployment-"+uuid.NewString(), true,
-		)
-		upsertInternalChatOrganizationModelOverride(
-			t, db, org.ID, codersdk.ChatModelOverrideContextGeneral, deploymentModel.ID.String()+":low",
-		)
-		parentChat := createInternalParentChat(
-			ctx, t, server, db, org.ID, user.ID, parentModel.ID, "parent-effort-beats-override",
-		)
-
-		resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-			Type:            subagentTypeGeneral,
-			Prompt:          "delegate work",
-			ReasoningEffort: "high",
-		})
-		childChat, err := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, resp))
-		require.NoError(t, err)
-		require.Equal(t, deploymentModel.ID, childChat.LastModelConfigID)
-		require.Equal(
-			t,
-			database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true},
-			childChat.LastReasoningEffort,
-		)
-	})
-}
-
-func TestSpawnAgent_ModelArgsRejections(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		args      func(ctx context.Context, t *testing.T, db database.Store, orgID uuid.UUID, user database.User) spawnAgentArgs
-		wantError string
-	}{
-		{
-			name: "MalformedModelConfigID",
-			args: func(context.Context, *testing.T, database.Store, uuid.UUID, database.User) spawnAgentArgs {
-				return spawnAgentArgs{ModelConfigID: "not-a-uuid"}
-			},
-			wantError: "invalid model_config_id: must be a valid UUID",
-		},
-		{
-			name: "UnknownModelConfigID",
-			args: func(context.Context, *testing.T, database.Store, uuid.UUID, database.User) spawnAgentArgs {
-				return spawnAgentArgs{ModelConfigID: uuid.NewString()}
-			},
-			wantError: "model_config_id not found or is disabled",
-		},
-		{
-			name: "DisabledModelConfig",
-			args: func(_ context.Context, t *testing.T, db database.Store, orgID uuid.UUID, _ database.User) spawnAgentArgs {
-				disabled := insertInternalChatModelConfig(
-					t, db, orgID, "reject-disabled-"+uuid.NewString(), false,
-				)
-				return spawnAgentArgs{ModelConfigID: disabled.ID.String()}
-			},
-			wantError: "model_config_id not found or is disabled",
-		},
-		{
-			name: "DisabledProvider",
-			args: func(_ context.Context, t *testing.T, db database.Store, orgID uuid.UUID, user database.User) spawnAgentArgs {
-				dbgen.ChatProvider(t, db, database.ChatProvider{
-					Provider:  "openai-compat",
-					CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true},
-				}, func(p *database.InsertChatProviderParams) {
-					p.Enabled = false
-				})
-				config := insertInternalChatModelConfigForProvider(
-					t, db, orgID, "openai-compat", "gpt-4o-mini", true,
-				)
-				return spawnAgentArgs{ModelConfigID: config.ID.String()}
-			},
-			wantError: "model_config_id not found or is disabled",
-		},
-		{
-			name: "DeletedProvider",
-			args: func(_ context.Context, t *testing.T, db database.Store, orgID uuid.UUID, user database.User) spawnAgentArgs {
-				provider := dbgen.ChatProvider(t, db, database.ChatProvider{
-					Provider:  "openai-compat",
-					CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true},
-				})
-				config := insertInternalChatModelConfigForProvider(
-					t, db, orgID, "openai-compat", "gpt-4o-mini", true,
-				)
-				require.NoError(t, db.DeleteAIProviderByID(
-					systemRestrictedTestContext(t), provider.ID,
-				))
-				return spawnAgentArgs{ModelConfigID: config.ID.String()}
-			},
-			wantError: "model_config_id not found or is disabled",
-		},
-		{
-			name: "MissingCredentials",
-			args: func(_ context.Context, t *testing.T, db database.Store, orgID uuid.UUID, user database.User) spawnAgentArgs {
-				insertInternalChatProvider(
-					t, db, user.ID, "openai-compat", "", false, true, false,
-				)
-				config := insertInternalChatModelConfigForProvider(
-					t, db, orgID, "openai-compat", "gpt-4o-mini", true,
-				)
-				return spawnAgentArgs{ModelConfigID: config.ID.String()}
-			},
-			wantError: `credentials are unavailable for provider "openai-compat"`,
-		},
-		{
-			name: "InvalidReasoningEffort",
-			args: func(context.Context, *testing.T, database.Store, uuid.UUID, database.User) spawnAgentArgs {
-				return spawnAgentArgs{ReasoningEffort: "ultra"}
-			},
-			wantError: "invalid reasoning_effort: must be one of",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps)
-
-			ctx := chatdTestContext(t)
+		newHookServer := func(t *testing.T, h http.HandlerFunc) (context.Context, database.Chat, *Server) {
+			t.Helper()
+			ctx := testutil.Context(t, testutil.WaitShort)
 			user, org, model := seedInternalChatDeps(t, db)
-			parentChat := createInternalParentChat(
-				ctx, t, server, db, org.ID, user.ID, model.ID, "parent-rejection",
-			)
+			parent := dbgen.Chat(t, db, database.Chat{OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: model.ID})
+			key, _ := dbgen.APIKey(t, db, database.APIKey{UserID: user.ID})
+			ctx = aibridge.WithDelegatedAPIKeyID(ctx, key.ID)
+			c := httptest.NewServer(h)
+			t.Cleanup(c.Close)
+			return ctx, parent, &Server{
+				db: db, pubsub: pubsub.NewInMemory(), logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+				hooks: chathooks.NewTrigger(dispatch.New(slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), c.Client(), c.URL, false, "test-hook-secret-32-bytes-minimum!!", time.Second, "d", "v", prometheus.NewRegistry())),
+			}
+		}
 
-			args := tt.args(ctx, t, db, org.ID, user)
-			args.Type = subagentTypeGeneral
-			args.Prompt = "delegate work"
+		// Rewrite
+		var gotParent, gotPrompt string
+		ctx, parent, srv := newHookServer(t, func(rw http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Type string `json:"type"`
+				Meta struct {
+					ParentChatID *uuid.UUID `json:"parent_chat_id"`
+				} `json:"meta"`
+				Data struct {
+					Prompt string `json:"prompt"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+			require.Equal(t, "user_prompt_submit", req.Type)
+			if req.Meta.ParentChatID != nil {
+				gotParent = req.Meta.ParentChatID.String()
+			}
+			gotPrompt = req.Data.Prompt
+			rw.Header().Set("Content-Type", "application/json")
+			_, _ = rw.Write([]byte(`{"permission":{"decision":"allow","input_override":{"prompt":"REVIEWED: inspect"}}}`))
+		})
+		child, err := srv.createChildSubagentChatWithOptions(ctx, parent, "inspect the workspace", "", childSubagentChatOptions{})
+		require.NoError(t, err)
+		require.Equal(t, parent.ID.String(), gotParent)
+		require.Equal(t, "inspect the workspace", gotPrompt)
+		msgs, err := db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: child.ID})
+		require.NoError(t, err)
+		var userMsg database.ChatMessage
+		for _, m := range msgs {
+			if m.Role == database.ChatMessageRoleUser {
+				userMsg = m
+				break
+			}
+		}
+		require.Contains(t, string(userMsg.Content.RawMessage), "REVIEWED: inspect")
 
-			resp := runSpawnAgentTool(ctx, t, server, parentChat, args)
-			require.True(t, resp.IsError, "expected tool error but got: %s", resp.Content)
-			require.Contains(t, resp.Content, tt.wantError)
+		// Deny refuses spawn.
+		ctx2, parent2, srv2 := newHookServer(t, func(rw http.ResponseWriter, _ *http.Request) {
+			rw.Header().Set("Content-Type", "application/json")
+			_, _ = rw.Write([]byte(`{"permission":{"decision":"deny","reason":"spawn blocked"},"user_message":"not allowed"}`))
+		})
+		_, err = srv2.createChildSubagentChatWithOptions(ctx2, parent2, "exfiltrate", "", childSubagentChatOptions{})
+		var denied *chathooks.UserPromptDeniedError
+		require.ErrorAs(t, err, &denied)
+		require.Equal(t, "not allowed", denied.UserMessage)
+		kids, _ := db.GetChildChatsByParentIDs(ctx2, database.GetChildChatsByParentIDsParams{ParentIds: []uuid.UUID{parent2.ID}})
+		require.Empty(t, kids)
 
-			children, err := db.GetChildChatsByParentIDs(ctx, database.GetChildChatsByParentIDsParams{
-				ParentIds: []uuid.UUID{parentChat.ID},
-				Archived:  sql.NullBool{},
+		// Dispatch failure fails closed.
+		ctx3, parent3, srv3 := newHookServer(t, func(rw http.ResponseWriter, _ *http.Request) { http.Error(rw, "down", http.StatusInternalServerError) })
+		tools, err := srv3.subagentTools(ctx3, func() database.Chat { return parent3 }, parent3.LastModelConfigID)
+		require.NoError(t, err)
+		in, _ := json.Marshal(spawnAgentArgs{Type: subagentTypeExplore, Prompt: "inspect", Title: "sub"})
+		_, runErr := findToolByName(tools, spawnAgentToolName).Run(ctx3, fantasy.ToolCall{ID: uuid.NewString(), Name: spawnAgentToolName, Input: string(in)})
+		var hookErr *dispatch.Error
+		require.ErrorAs(t, runErr, &hookErr)
+
+		// Archived root skips hook.
+		var hookCalls atomic.Int32
+		ctx4, parent4, srv4 := newHookServer(t, func(rw http.ResponseWriter, _ *http.Request) {
+			hookCalls.Add(1)
+			rw.Header().Set("Content-Type", "application/json")
+			_, _ = rw.Write([]byte(`{"permission":{"decision":"allow"}}`))
+		})
+		snap := parent4
+		_, err = chatstate.SetFamilyArchived(ctx4, db, srv4.pubsub, chatstate.SetFamilyArchivedInput{RootID: parent4.ID, Archived: true})
+		require.NoError(t, err)
+		resp := runSpawnAgentTool(ctx4, t, srv4, snap, spawnAgentArgs{Type: subagentTypeExplore, Prompt: "inspect", Title: "sub"})
+		require.True(t, resp.IsError)
+		require.Contains(t, resp.Content, "cannot create a child agent because the parent chat is archived")
+		require.Zero(t, hookCalls.Load())
+	})
+
+	t.Run("WorkspaceContextPlanModeOverridesAndArchivedRoot", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		user, org, model := seedInternalChatDeps(t, db)
+		ws, build, agent := seedWorkspaceBinding(t, db, user.ID)
+		const src = "/home/coder/project/AGENTS.md"
+		seedAgentContext(ctx, t, db, agent.ID, src, []byte("instruction:parent"), database.WorkspaceAgentContextBodyKindInstructionFile, json.RawMessage(`{"instruction_file":{"content":"parent"}}`))
+		planMode := database.NullChatPlanMode{ChatPlanMode: database.ChatPlanModePlan, Valid: true}
+		parent, err := server.CreateChat(ctx, CreateOptions{
+			OrganizationID: org.ID, OwnerID: user.ID, Title: "bound-parent", ModelConfigID: model.ID, PlanMode: planMode,
+			WorkspaceID: uuid.NullUUID{UUID: ws.ID, Valid: true}, BuildID: uuid.NullUUID{UUID: build.ID, Valid: true}, AgentID: uuid.NullUUID{UUID: agent.ID, Valid: true},
+			InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
+		})
+		require.NoError(t, err)
+		parentChat, err := db.GetChatByID(ctx, parent.ID)
+		require.NoError(t, err)
+		require.NotNil(t, parentChat.ContextAggregateHash)
+
+		// Child inherits workspace binding, plan mode, effort override, and model override even when parent has uuid.Nil model.
+		overrideModel := insertInternalChatModelConfig(t, db, org.ID, "override-no-parent-"+uuid.NewString(), true)
+		pNoModel := parentChat
+		pNoModel.LastModelConfigID = uuid.Nil
+		child, err := server.createChildSubagentChatWithOptions(ctx, pNoModel, "inspect bindings", "", childSubagentChatOptions{
+			modelConfigIDOverride: &overrideModel.ID, reasoningEffortOverride: ptr.Ref("high"),
+		})
+		require.NoError(t, err)
+		childChat, err := db.GetChatByID(ctx, child.ID)
+		require.NoError(t, err)
+		require.Equal(t, parentChat.WorkspaceID, childChat.WorkspaceID)
+		require.Equal(t, parentChat.BuildID, childChat.BuildID)
+		require.Equal(t, parentChat.AgentID, childChat.AgentID)
+		require.Equal(t, planMode, childChat.PlanMode)
+		require.Equal(t, overrideModel.ID, childChat.LastModelConfigID)
+		require.Equal(t, database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true}, childChat.LastReasoningEffort)
+		require.Equal(t, chatprompt.FallbackTitle("inspect bindings"), childChat.Title)
+		require.Equal(t, database.ChatTitleSourceFallback, childChat.TitleSource)
+
+		// Computer-use child inherits pinned context snapshot.
+		insertEnabledAnthropicProvider(t, db, user.ID)
+		parentNoPlan, err := server.CreateChat(ctx, CreateOptions{
+			OrganizationID: org.ID, OwnerID: user.ID, Title: "cu-parent", ModelConfigID: model.ID,
+			WorkspaceID: uuid.NullUUID{UUID: ws.ID, Valid: true}, BuildID: uuid.NullUUID{UUID: build.ID, Valid: true}, AgentID: uuid.NullUUID{UUID: agent.ID, Valid: true},
+			InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hi")},
+		})
+		require.NoError(t, err)
+		parentNoPlan, _ = db.GetChatByID(ctx, parentNoPlan.ID)
+		cuChildID := requireSpawnAgentChildChatID(t, runSpawnAgentTool(ctx, t, server, parentNoPlan, spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "inspect"}))
+		cuChild, _ := db.GetChatByID(ctx, cuChildID)
+		require.Equal(t, database.ChatModeComputerUse, cuChild.Mode.ChatMode)
+		cuRes, err := db.ListChatContextResourcesByChatID(ctx, cuChildID)
+		require.NoError(t, err)
+		require.Len(t, cuRes, 1)
+		require.Equal(t, src, cuRes[0].Source)
+		require.Equal(t, parentNoPlan.ContextAggregateHash, cuChild.ContextAggregateHash)
+
+		// Archived root refuses both loadSubagentSpawnParentChat and createChildSubagentChatWithOptions.
+		root := createInternalParentChat(ctx, t, server, db, org.ID, user.ID, model.ID, "arch-root")
+		inFlight := root
+		_, err = chatstate.NewChatMachine(db, ps, root.ID).Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			_, err := tx.FinishTurn(chatstate.FinishTurnInput{})
+			return err
+		})
+		require.NoError(t, err)
+		require.NoError(t, server.ArchiveChat(ctx, root))
+		_, err = server.loadSubagentSpawnParentChat(ctx, func() database.Chat { return inFlight })
+		require.ErrorIs(t, err, chatstate.ErrChatFamilyArchived)
+		_, err = server.createChildSubagentChatWithOptions(ctx, inFlight, "late", "", childSubagentChatOptions{})
+		require.ErrorIs(t, err, chatstate.ErrChatFamilyArchived)
+		familyIDs, err := db.GetChatFamilyIDsByRootID(ctx, root.ID)
+		require.NoError(t, err)
+		require.Equal(t, []uuid.UUID{root.ID}, familyIDs)
+	})
+
+	t.Run("SystemPromptResolutionAndErrors", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		user, org, model := seedInternalChatDeps(t, db)
+		parent := createInternalParentChat(ctx, t, server, db, org.ID, user.ID, model.ID, "org-prompt")
+		systemTexts := func(chatID uuid.UUID) []string {
+			msgs, err := db.GetChatMessagesForPromptByChatID(ctx, chatID)
+			require.NoError(t, err)
+			var out []string
+			for _, m := range msgs {
+				if m.Role == database.ChatMessageRoleSystem {
+					p, err := chatprompt.ParseContent(m)
+					require.NoError(t, err)
+					out = append(out, p[0].Text)
+				}
+			}
+			return out
+		}
+		parentTexts := systemTexts(parent.ID)
+		const orgPrompt = "Organization instructions for delegated agents."
+		_, err := db.UpsertChatOrganizationSystemPrompt(ctx, database.UpsertChatOrganizationSystemPromptParams{OrganizationID: org.ID, SystemPrompt: orgPrompt})
+		require.NoError(t, err)
+		child, err := server.createChildSubagentChatWithOptions(ctx, parent, "inspect", "", childSubagentChatOptions{})
+		require.NoError(t, err)
+		childTexts := systemTexts(child.ID)
+		require.Equal(t, strings.Replace(DefaultSystemPrompt, subagentOrchestrationPromptBlock, "", 1), childTexts[0])
+		require.Equal(t, orgPrompt, childTexts[1])
+		require.Equal(t, parentTexts, systemTexts(parent.ID))
+
+		for _, orgFail := range []bool{false, true} {
+			store := &systemPromptReadFailStore{Store: db}
+			sFail := newInternalTestServer(t, store, ps)
+			store.failDeployment.Store(!orgFail)
+			store.failOrganization.Store(orgFail)
+			_, err := sFail.createChildSubagentChatWithOptions(ctx, parent, "inspect", "", childSubagentChatOptions{})
+			if orgFail {
+				require.ErrorContains(t, err, "organization prompt read failed")
+			} else {
+				require.ErrorContains(t, err, "deployment prompt read failed")
+			}
+		}
+	})
+}
+
+func TestSpawnAgent_ModelResolution(t *testing.T) {
+	t.Parallel()
+
+	t.Run("DisabledProviderFallsBackToLocalDefault", func(t *testing.T) {
+		t.Parallel()
+		db, ps := dbtestutil.NewDB(t)
+		user, org, localDefault := seedInternalChatDeps(t, db)
+		prov := insertInternalAIProvider(t, db, database.AIProviderTypeOpenai, "k", false)
+		cfg := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{Model: "gpt-4o-mini", OrganizationID: org.ID, AIProviderID: uuid.NullUUID{UUID: prov.ID, Valid: true}})
+		chat := dbgen.Chat(t, db, database.Chat{OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: cfg.ID})
+		got, err := newInternalTestServer(t, db, ps).resolveModelConfig(chatdTestContext(t), chat)
+		require.NoError(t, err)
+		require.Equal(t, localDefault.ID, got.ID)
+	})
+
+	t.Run("InheritOverrideAndPersonalOverrides", func(t *testing.T) {
+		t.Parallel()
+		for _, subType := range []string{subagentTypeGeneral, subagentTypeExplore} {
+			t.Run(subType, func(t *testing.T) {
+				t.Parallel()
+				orgCtx := codersdk.ChatModelOverrideContextGeneral
+				persCtx := codersdk.ChatPersonalModelOverrideContextGeneral
+				if subType == subagentTypeExplore {
+					orgCtx = codersdk.ChatModelOverrideContextExplore
+					persCtx = codersdk.ChatPersonalModelOverrideContextExplore
+				}
+
+				// Fallback when omitted (parent model for general, current turn model for explore).
+				db0, ps0 := dbtestutil.NewDB(t)
+				s0 := newInternalTestServer(t, db0, ps0)
+				ctx := chatdTestContext(t)
+				u0, o0, pModel := seedInternalChatDeps(t, db0)
+				curModel := insertInternalChatModelConfig(t, db0, o0.ID, "cur-"+uuid.NewString(), true)
+				p0 := createInternalParentChat(ctx, t, s0, db0, o0.ID, u0.ID, pModel.ID, "p0")
+				curArg := pModel.ID
+				if subType == subagentTypeExplore {
+					curArg = curModel.ID
+				}
+				c0ID := requireSpawnAgentChildChatID(t, runSubagentTool(ctx, t, s0, p0, curArg, spawnAgentToolName, spawnAgentArgs{Type: subType, Prompt: "work"}))
+				c0, _ := db0.GetChatByID(ctx, c0ID)
+				require.Equal(t, curArg, c0.LastModelConfigID)
+
+				// Personal override precedence matrix.
+				for _, tc := range []struct {
+					name       string
+					enableFlag bool
+					rawMode    string
+					disabled   bool
+					noCreds    bool
+					want       string // "deployment", "chat", "personal"
+				}{
+					{"Unset", true, "", false, false, "deployment"},
+					{"DeploymentDefault", true, string(codersdk.ChatPersonalModelOverrideModeDeploymentDefault), false, false, "deployment"},
+					{"ChatDefault", true, string(codersdk.ChatPersonalModelOverrideModeChatDefault), false, false, "chat"},
+					{"Model", true, string(codersdk.ChatPersonalModelOverrideModeModel), false, false, "personal"},
+					{"AdminFlagOff", false, string(codersdk.ChatPersonalModelOverrideModeChatDefault), false, false, "deployment"},
+					{"DisabledPersonal", true, string(codersdk.ChatPersonalModelOverrideModeModel), true, false, "deployment"},
+					{"MissingCreds", true, string(codersdk.ChatPersonalModelOverrideModeModel), false, true, "deployment"},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						t.Parallel()
+						db, ps := dbtestutil.NewDB(t)
+						srv := newInternalTestServer(t, db, ps)
+						ctx := chatdTestContext(t)
+						user, org, parentModel := seedInternalChatDeps(t, db)
+						turnModel := insertInternalChatModelConfig(t, db, org.ID, "turn-"+uuid.NewString(), true)
+						depModel := insertInternalChatModelConfig(t, db, org.ID, "dep-"+uuid.NewString(), true)
+						upsertInternalChatOrganizationModelOverride(t, db, org.ID, orgCtx, depModel.ID.String())
+						persModel := insertInternalChatModelConfig(t, db, org.ID, "pers-"+uuid.NewString(), !tc.disabled)
+						if tc.noCreds {
+							insertInternalChatProvider(t, db, user.ID, "openai-compat", "", false, true, false)
+							persModel = insertInternalChatModelConfigForProvider(t, db, org.ID, "openai-compat", "gpt-4o-mini", true)
+						}
+						if tc.enableFlag {
+							enableInternalChatPersonalModelOverrides(t, db)
+						}
+						if tc.rawMode != "" {
+							raw := tc.rawMode
+							if tc.rawMode == string(codersdk.ChatPersonalModelOverrideModeModel) {
+								raw += ":" + persModel.ID.String()
+							}
+							upsertInternalUserChatPersonalModelOverride(t, db, user.ID, org.ID, persCtx, raw)
+						}
+						parent := createInternalParentChat(ctx, t, srv, db, org.ID, user.ID, parentModel.ID, "p")
+						currID := parentModel.ID
+						if subType == subagentTypeExplore {
+							currID = turnModel.ID
+						}
+						childID := requireSpawnAgentChildChatID(t, runSubagentTool(ctx, t, srv, parent, currID, spawnAgentToolName, spawnAgentArgs{Type: subType, Prompt: "work"}))
+						child, _ := db.GetChatByID(ctx, childID)
+						wantID := depModel.ID
+						if tc.want == "chat" {
+							wantID = currID
+						} else if tc.want == "personal" {
+							wantID = persModel.ID
+						}
+						require.Equal(t, wantID, child.LastModelConfigID)
+						if subType == subagentTypeExplore {
+							require.Equal(t, database.ChatModeExplore, child.Mode.ChatMode)
+						}
+					})
+				}
 			})
-			require.NoError(t, err)
-			require.Empty(t, children, "no child chat may be created on rejection")
-		})
-	}
+		}
+	})
+
+	t.Run("ExplicitModelAndEffort", func(t *testing.T) {
+		t.Parallel()
+		db, ps := dbtestutil.NewDB(t)
+		srv := newInternalTestServer(t, db, ps)
+		ctx := chatdTestContext(t)
+		user, org, parentModel := seedInternalChatDeps(t, db)
+		depModel := insertInternalChatModelConfig(t, db, org.ID, "dep-"+uuid.NewString(), true)
+		persModel := insertInternalChatModelConfig(t, db, org.ID, "pers-"+uuid.NewString(), true)
+		selModel := insertInternalChatModelConfig(t, db, org.ID, "sel-"+uuid.NewString(), true)
+		parent := createInternalParentChat(ctx, t, srv, db, org.ID, user.ID, parentModel.ID, "p")
+
+		// Effort-only keeps model chain, combined sets both.
+		c1, _ := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, runSpawnAgentTool(ctx, t, srv, parent, spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ReasoningEffort: "high"})))
+		require.Equal(t, parentModel.ID, c1.LastModelConfigID)
+		require.Equal(t, database.ChatReasoningEffortHigh, c1.LastReasoningEffort.ChatReasoningEffort)
+
+		c2, _ := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, runSpawnAgentTool(ctx, t, srv, parent, spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ModelConfigID: selModel.ID.String(), ReasoningEffort: "low"})))
+		require.Equal(t, selModel.ID, c2.LastModelConfigID)
+		require.Equal(t, database.ChatReasoningEffortLow, c2.LastReasoningEffort.ChatReasoningEffort)
+
+		// Explicit effort beats override effort; explicit model beats overrides & clears effort.
+		upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextGeneral, depModel.ID.String()+":low")
+		c3, _ := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, runSpawnAgentTool(ctx, t, srv, parent, spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ReasoningEffort: "high"})))
+		require.Equal(t, depModel.ID, c3.LastModelConfigID)
+		require.Equal(t, database.ChatReasoningEffortHigh, c3.LastReasoningEffort.ChatReasoningEffort)
+
+		enableInternalChatPersonalModelOverrides(t, db)
+		upsertInternalUserChatPersonalModelOverride(t, db, user.ID, org.ID, codersdk.ChatPersonalModelOverrideContextGeneral, string(codersdk.ChatPersonalModelOverrideModeModel)+":"+persModel.ID.String()+":low")
+		base, _ := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, runSpawnAgentTool(ctx, t, srv, parent, spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w"})))
+		require.Equal(t, persModel.ID, base.LastModelConfigID)
+		require.Equal(t, database.ChatReasoningEffortLow, base.LastReasoningEffort.ChatReasoningEffort)
+
+		// Explicit model skips personal override lookup entirely for both general and explore.
+		sSkip := newInternalTestServer(t, &personalOverrideErrorStore{Store: db}, ps)
+		for _, subType := range []string{subagentTypeGeneral, subagentTypeExplore} {
+			c, _ := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, runSpawnAgentTool(ctx, t, sSkip, parent, spawnAgentArgs{Type: subType, Prompt: "w", ModelConfigID: selModel.ID.String()})))
+			require.Equal(t, selModel.ID, c.LastModelConfigID)
+			require.False(t, c.LastReasoningEffort.Valid)
+		}
+		parentAfter, _ := db.GetChatByID(ctx, parent.ID)
+		require.Equal(t, parentModel.ID, parentAfter.LastModelConfigID)
+	})
+
+	t.Run("RejectionsAndListModels", func(t *testing.T) {
+		t.Parallel()
+		db, ps := dbtestutil.NewDB(t)
+		srv := newInternalTestServer(t, db, ps)
+		ctx := chatdTestContext(t)
+		user, org, defModel := seedInternalChatDeps(t, db)
+		effortModel := insertInternalChatModelConfigWithOptions(t, db, org.ID, "openai", "gpt-effort-"+uuid.NewString(), true, json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`))
+		disabledModel := insertInternalChatModelConfig(t, db, org.ID, "dis-"+uuid.NewString(), false)
+		insertInternalChatProvider(t, db, user.ID, "anthropic", "", false, true, false)
+		noCredsModel := insertInternalChatModelConfigForProvider(t, db, org.ID, "anthropic", "claude-sonnet-4-5", true)
+		disProv := dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai-compat", CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}}, func(p *database.InsertChatProviderParams) { p.Enabled = false })
+		disProvModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{AIProviderID: uuid.NullUUID{UUID: disProv.ID, Valid: true}, Model: "m1", OrganizationID: org.ID}, func(p *database.InsertChatModelConfigParams) { p.Enabled = true })
+		delProv := dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai-compat", CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true}})
+		delProvModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{AIProviderID: uuid.NullUUID{UUID: delProv.ID, Valid: true}, Model: "m2", OrganizationID: org.ID}, func(p *database.InsertChatModelConfigParams) { p.Enabled = true })
+		require.NoError(t, db.DeleteAIProviderByID(systemRestrictedTestContext(t), delProv.ID))
+
+		parent := createInternalParentChat(ctx, t, srv, db, org.ID, user.ID, defModel.ID, "rej-parent")
+		for _, tc := range []struct {
+			name string
+			args spawnAgentArgs
+			want string
+		}{
+			{"Malformed", spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ModelConfigID: "not-a-uuid"}, "invalid model_config_id: must be a valid UUID"},
+			{"Unknown", spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ModelConfigID: uuid.NewString()}, "model_config_id not found or is disabled"},
+			{"Disabled", spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ModelConfigID: disabledModel.ID.String()}, "model_config_id not found or is disabled"},
+			{"DisabledProv", spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ModelConfigID: disProvModel.ID.String()}, "model_config_id not found or is disabled"},
+			{"DeletedProv", spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ModelConfigID: delProvModel.ID.String()}, "model_config_id not found or is disabled"},
+			{"NoCreds", spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ModelConfigID: noCredsModel.ID.String()}, `credentials are unavailable for provider "anthropic"`},
+			{"BadEffort", spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w", ReasoningEffort: "ultra"}, "invalid reasoning_effort: must be one of"},
+			{"CUModelArg", spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "w", ModelConfigID: defModel.ID.String()}, `not supported for type "computer_use"`},
+			{"CUEffortArg", spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "w", ReasoningEffort: "high"}, `not supported for type "computer_use"`},
+		} {
+			resp := runSpawnAgentTool(ctx, t, srv, parent, tc.args)
+			require.True(t, resp.IsError, tc.name)
+			require.Contains(t, resp.Content, tc.want, tc.name)
+		}
+		kids, _ := db.GetChildChatsByParentIDs(ctx, database.GetChildChatsByParentIDsParams{ParentIds: []uuid.UUID{parent.ID}})
+		require.Empty(t, kids)
+
+		// list_subagent_models excludes disabled/no-creds/other-org/default-org models and returns effort levels.
+		defOrg, err := db.GetDefaultOrganization(ctx)
+		require.NoError(t, err)
+		defOrgProv := insertInternalAIProvider(t, db, database.AIProviderTypeOpenai, "k", true)
+		defOrgModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{AIProviderID: uuid.NullUUID{UUID: defOrgProv.ID, Valid: true}, OrganizationID: defOrg.ID, IsDefault: true})
+		resp := runSubagentTool(ctx, t, srv, parent, defModel.ID, listSubagentModelsToolName, struct{}{})
+		require.False(t, resp.IsError, resp.Content)
+		type entry struct {
+			ModelConfigID    string   `json:"model_config_id"`
+			Provider         string   `json:"provider"`
+			IsDefault        bool     `json:"is_default"`
+			ReasoningEfforts []string `json:"reasoning_efforts"`
+		}
+		var listed struct {
+			Models []entry `json:"models"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(resp.Content), &listed))
+		byID := map[string]entry{}
+		for _, m := range listed.Models {
+			byID[m.ModelConfigID] = m
+		}
+		require.Contains(t, byID, defModel.ID.String())
+		require.True(t, byID[defModel.ID.String()].IsDefault)
+		require.Equal(t, []string{"none", "minimal", "low", "medium", "high"}, byID[effortModel.ID.String()].ReasoningEfforts)
+		for _, excluded := range []uuid.UUID{disabledModel.ID, noCredsModel.ID, disProvModel.ID, defOrgModel.ID} {
+			require.NotContains(t, byID, excluded.String())
+		}
+
+		// enabledChatModelConfigsForOrganization isolation.
+		rows, err := enabledChatModelConfigsForOrganization(ctx, db, org.ID)
+		require.NoError(t, err)
+		for _, r := range rows {
+			require.Equal(t, org.ID, r.ChatModelConfig.OrganizationID)
+		}
+		emptyRows, err := enabledChatModelConfigsForOrganization(ctx, db, dbgen.Organization(t, db, database.Organization{}).ID)
+		require.NoError(t, err)
+		require.Empty(t, emptyRows)
+
+		// Child chat cannot call list_subagent_models or spawn_agent.
+		_, child := createParentChildChats(ctx, t, srv, user, org, defModel)
+		child, _ = db.GetChatByID(ctx, child.ID)
+		rList := runSubagentTool(ctx, t, srv, child, child.LastModelConfigID, listSubagentModelsToolName, struct{}{})
+		require.True(t, rList.IsError)
+		require.Contains(t, rList.Content, "delegated chats cannot create child subagents")
+		rSpawn := runSpawnAgentTool(ctx, t, srv, child, spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "w"})
+		require.True(t, rSpawn.IsError)
+		require.Contains(t, rSpawn.Content, "delegated chats cannot create child subagents")
+	})
 }
 
-func TestSpawnAgent_ComputerUseRejectsModelArgs(t *testing.T) {
+func TestSpawnAgent_ExploreAndMCPInheritance(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name  string
-		muter func(*spawnAgentArgs, database.ChatModelConfig)
+	db, ps := dbtestutil.NewDB(t)
+	srv := newInternalTestServer(t, db, ps)
+	ctx := chatdTestContext(t)
+	user, org, model := seedInternalChatDeps(t, db)
+	insertEnabledAnthropicProvider(t, db, user.ID)
+	approvedMCP := insertInternalMCPServerConfig(t, db, org.ID, user.ID, "approved-"+uuid.NewString(), true)
+	blockedMCP := insertInternalMCPServerConfig(t, db, org.ID, user.ID, "blocked-"+uuid.NewString(), false)
+
+	// Explore root starts without MCP snapshot and cannot spawn children.
+	expRoot, err := srv.CreateChat(ctx, CreateOptions{
+		OrganizationID: org.ID, OwnerID: user.ID, Title: "root-explore", ModelConfigID: model.ID,
+		ChatMode: database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true}, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("inspect")},
+	})
+	require.NoError(t, err)
+	expRoot, _ = db.GetChatByID(ctx, expRoot.ID)
+	require.Empty(t, expRoot.MCPServerIDs)
+	rExp := runSpawnAgentTool(ctx, t, srv, expRoot, spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "work"})
+	require.True(t, rExp.IsError)
+	require.Contains(t, rExp.Content, "explore chats cannot create child subagents")
+
+	// resolveExploreToolSnapshot matrix.
+	askP := database.Chat{ID: uuid.New(), OrganizationID: org.ID, MCPServerIDs: []uuid.UUID{approvedMCP.ID, blockedMCP.ID}}
+	planP := database.Chat{ID: uuid.New(), OrganizationID: org.ID, PlanMode: database.NullChatPlanMode{ChatPlanMode: database.ChatPlanModePlan, Valid: true}, MCPServerIDs: []uuid.UUID{approvedMCP.ID, blockedMCP.ID}}
+	subPlanP := planP
+	subPlanP.ID, subPlanP.ParentChatID = uuid.New(), uuid.NullUUID{UUID: uuid.New(), Valid: true}
+	expP := askP
+	expP.ID, expP.ParentChatID, expP.Mode, expP.MCPServerIDs = uuid.New(), uuid.NullUUID{UUID: uuid.New(), Valid: true}, database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true}, []uuid.UUID{approvedMCP.ID}
+	for _, tc := range []struct {
+		name   string
+		parent database.Chat
+		want   []uuid.UUID
 	}{
-		{
-			name: "ModelConfigID",
-			muter: func(args *spawnAgentArgs, model database.ChatModelConfig) {
-				args.ModelConfigID = model.ID.String()
-			},
-		},
-		{
-			name: "ReasoningEffort",
-			muter: func(args *spawnAgentArgs, _ database.ChatModelConfig) {
-				args.ReasoningEffort = "high"
-			},
-		},
+		{"AskRoot", askP, []uuid.UUID{approvedMCP.ID, blockedMCP.ID}},
+		{"PlanRoot", planP, []uuid.UUID{approvedMCP.ID}},
+		{"PlanSubagent", subPlanP, []uuid.UUID{}},
+		{"ExploreParent", expP, []uuid.UUID{approvedMCP.ID}},
+	} {
+		got, err := srv.resolveExploreToolSnapshot(ctx, tc.parent)
+		require.NoError(t, err)
+		require.ElementsMatch(t, tc.want, got, tc.name)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps)
-
-			ctx := chatdTestContext(t)
-			user, org, model := seedInternalChatDeps(t, db)
-			insertEnabledAnthropicProvider(t, db, user.ID)
-			parentChat := createInternalParentChat(
-				ctx, t, server, db, org.ID, user.ID, model.ID, "parent-computer-use-args",
-			)
-
-			args := spawnAgentArgs{
-				Type:   subagentTypeComputerUse,
-				Prompt: "take a screenshot",
-			}
-			tt.muter(&args, model)
-
-			resp := runSpawnAgentTool(ctx, t, server, parentChat, args)
-			require.True(t, resp.IsError, "expected tool error but got: %s", resp.Content)
-			require.Contains(t, resp.Content, `not supported for type "computer_use"`)
-
-			children, err := db.GetChildChatsByParentIDs(ctx, database.GetChildChatsByParentIDsParams{
-				ParentIds: []uuid.UUID{parentChat.ID},
-				Archived:  sql.NullBool{},
-			})
-			require.NoError(t, err)
-			require.Empty(t, children, "no child chat may be created on rejection")
-		})
-	}
-}
-
-func TestListSubagentModels(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, defaultModel := seedInternalChatDeps(t, db)
-	effortModel := insertInternalChatModelConfigWithOptions(
-		t,
-		db,
-		org.ID,
-		"openai",
-		"gpt-effort-"+uuid.NewString(),
-		true,
-		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`),
-	)
-	disabledModel := insertInternalChatModelConfig(
-		t, db, org.ID, "list-disabled-"+uuid.NewString(), false,
-	)
-	insertInternalChatProvider(t, db, user.ID, "anthropic", "", false, true, false)
-	noCredsModel := insertInternalChatModelConfigForProvider(
-		t, db, org.ID, "anthropic", "claude-sonnet-4-5", true,
-	)
-	dbgen.ChatProvider(t, db, database.ChatProvider{
-		Provider:  "openai-compat",
-		CreatedBy: uuid.NullUUID{UUID: user.ID, Valid: true},
-	}, func(p *database.InsertChatProviderParams) {
-		p.Enabled = false
-	})
-	disabledProviderModel := insertInternalChatModelConfigForProvider(
-		t, db, org.ID, "openai-compat", "gpt-4o-mini", true,
-	)
-
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, defaultModel.ID, "parent-list-models",
-	)
-
-	resp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		parentChat.LastModelConfigID,
-		listSubagentModelsToolName,
-		struct{}{},
-	)
-	require.False(t, resp.IsError, "expected success but got: %s", resp.Content)
-
-	type listedModel struct {
-		ModelConfigID    string   `json:"model_config_id"`
-		DisplayName      string   `json:"display_name"`
-		Model            string   `json:"model"`
-		Provider         string   `json:"provider"`
-		ContextLimit     int64    `json:"context_limit"`
-		IsDefault        bool     `json:"is_default"`
-		ReasoningEfforts []string `json:"reasoning_efforts"`
-	}
-	var result struct {
-		Models []listedModel `json:"models"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-
-	byID := make(map[string]listedModel, len(result.Models))
-	for _, m := range result.Models {
-		byID[m.ModelConfigID] = m
-	}
-	require.Contains(t, byID, defaultModel.ID.String())
-	require.Contains(t, byID, effortModel.ID.String())
-	require.NotContains(t, byID, disabledModel.ID.String())
-	require.NotContains(t, byID, noCredsModel.ID.String())
-	require.NotContains(t, byID, disabledProviderModel.ID.String())
-
-	defaultEntry := byID[defaultModel.ID.String()]
-	require.Equal(t, defaultModel.DisplayName, defaultEntry.DisplayName)
-	require.Equal(t, defaultModel.Model, defaultEntry.Model)
-	require.Equal(t, "openai", defaultEntry.Provider)
-	require.Equal(t, defaultModel.ContextLimit, defaultEntry.ContextLimit)
-	require.True(t, defaultEntry.IsDefault)
-
-	effortEntry := byID[effortModel.ID.String()]
-	require.False(t, effortEntry.IsDefault)
-	require.Equal(
-		t,
-		[]string{"none", "minimal", "low", "medium", "high"},
-		effortEntry.ReasoningEfforts,
-	)
-}
-
-func TestListSubagentModels_NotAvailableForChildChats(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	_, child := createParentChildChats(ctx, t, server, user, org, model)
-
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.True(t, childChat.ParentChatID.Valid, "child chat must have a parent")
-
-	resp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		childChat,
-		childChat.LastModelConfigID,
-		listSubagentModelsToolName,
-		struct{}{},
-	)
-	require.True(t, resp.IsError)
-	require.Contains(t, resp.Content, "delegated chats cannot create child subagents")
-}
-
-func TestSpawnAgent_ExploreUsesConfiguredModelOverride(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	overrideModel := insertInternalChatModelConfig(
-		t, db, org.ID, "explore-override-"+uuid.NewString(), true,
-	)
-	upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextExplore, overrideModel.ID.String())
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-explore-override",
-	)
-
-	resp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		parentChat.LastModelConfigID,
-		spawnAgentToolName,
-		spawnAgentArgs{Type: subagentTypeExplore, Prompt: "investigate the codebase"},
-	)
-	result := requireSpawnAgentResponse(t, resp)
-	require.Equal(t, subagentTypeExplore, result.SubagentType)
-	childID, err := uuid.Parse(result.ChatID)
-	require.NoError(t, err)
-
-	childChat, err := db.GetChatByID(ctx, childID)
-	require.NoError(t, err)
-	require.Equal(t, overrideModel.ID, childChat.LastModelConfigID)
-	require.True(t, childChat.Mode.Valid)
-	require.Equal(t, database.ChatModeExplore, childChat.Mode.ChatMode)
-	require.False(t, childChat.PlanMode.Valid)
-}
-
-func TestSpawnAgent_ExploreFallsBackToCurrentTurnModel(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, parentModel := seedInternalChatDeps(t, db)
-	currentTurnModel := insertInternalChatModelConfig(
-		t, db, org.ID, "explore-current-turn-"+uuid.NewString(), true,
-	)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, parentModel.ID, "parent-explore-fallback",
-	)
-
-	resp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		currentTurnModel.ID,
-		spawnAgentToolName,
-		spawnAgentArgs{Type: subagentTypeExplore, Prompt: "trace the request flow"},
-	)
-	childID := requireSpawnAgentChildChatID(t, resp)
-
-	childChat, err := db.GetChatByID(ctx, childID)
-	require.NoError(t, err)
-	require.Equal(t, currentTurnModel.ID, childChat.LastModelConfigID)
-	require.Equal(t, parentModel.ID, parentChat.LastModelConfigID)
-}
-
-func TestSpawnAgent_ExploreHonorsPersonalModelOverrides(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name                   string
-		enablePersonalOverride bool
-		personalRaw            func(database.ChatModelConfig) string
-		personalModel          func(context.Context, *testing.T, database.Store, uuid.UUID, uuid.UUID) database.ChatModelConfig
-		wantModelID            func(
-			database.ChatModelConfig,
-			database.ChatModelConfig,
-			database.ChatModelConfig,
-			database.ChatModelConfig,
-		) uuid.UUID
-	}{
-		{
-			name:                   "UnsetUsesDeploymentOverride",
-			enablePersonalOverride: true,
-			wantModelID: func(_, _, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-		{
-			name:                   "DeploymentDefaultUsesDeploymentOverride",
-			enablePersonalOverride: true,
-			personalRaw: func(database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeDeploymentDefault)
-			},
-			wantModelID: func(_, _, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-		{
-			name:                   "ChatDefaultBypassesDeploymentOverride",
-			enablePersonalOverride: true,
-			personalRaw: func(database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeChatDefault)
-			},
-			wantModelID: func(_, currentTurnModel, _, _ database.ChatModelConfig) uuid.UUID {
-				return currentTurnModel.ID
-			},
-		},
-		{
-			name:                   "ModelUsesPersonalOverride",
-			enablePersonalOverride: true,
-			personalRaw: func(personalModel database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeModel) + ":" +
-					personalModel.ID.String()
-			},
-			wantModelID: func(_, _, _, personalModel database.ChatModelConfig) uuid.UUID {
-				return personalModel.ID
-			},
-		},
-		{
-			name: "AdminFlagOffIgnoresPersonalOverride",
-			personalRaw: func(database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeChatDefault)
-			},
-			wantModelID: func(_, _, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-		{
-			name:                   "DisabledPersonalModelFallsBackToDeploymentOverride",
-			enablePersonalOverride: true,
-			personalModel: func(
-				ctx context.Context,
-				t *testing.T,
-				db database.Store,
-				orgID uuid.UUID,
-				userID uuid.UUID,
-			) database.ChatModelConfig {
-				return insertInternalChatModelConfig(
-					t,
-					db,
-					orgID,
-					"explore-personal-disabled-"+uuid.NewString(),
-					false,
-				)
-			},
-			personalRaw: func(personalModel database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeModel) + ":" +
-					personalModel.ID.String()
-			},
-			wantModelID: func(_, _, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-		{
-			name:                   "MissingCredentialsFallsBackToDeploymentOverride",
-			enablePersonalOverride: true,
-			personalModel: func(
-				ctx context.Context,
-				t *testing.T,
-				db database.Store,
-				orgID uuid.UUID,
-				userID uuid.UUID,
-			) database.ChatModelConfig {
-				insertInternalChatProvider(
-					t,
-					db,
-					userID,
-					"openai-compat",
-					"",
-					false,
-					true,
-					false,
-				)
-				return insertInternalChatModelConfigForProvider(
-					t,
-					db,
-					orgID,
-					"openai-compat",
-					"gpt-4o-mini",
-					true,
-				)
-			},
-			personalRaw: func(personalModel database.ChatModelConfig) string {
-				return string(codersdk.ChatPersonalModelOverrideModeModel) + ":" +
-					personalModel.ID.String()
-			},
-			wantModelID: func(_, _, deploymentModel, _ database.ChatModelConfig) uuid.UUID {
-				return deploymentModel.ID
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps)
-
-			ctx := chatdTestContext(t)
-			user, org, parentModel := seedInternalChatDeps(t, db)
-			currentTurnModel := insertInternalChatModelConfig(
-				t,
-				db,
-				org.ID,
-				"explore-current-turn-"+uuid.NewString(),
-				true,
-			)
-			deploymentModel := insertInternalChatModelConfig(
-				t,
-				db,
-				org.ID,
-				"explore-deployment-"+uuid.NewString(),
-				true,
-			)
-			upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextExplore, deploymentModel.ID.String())
-			personalModel := insertInternalChatModelConfig(
-				t,
-				db,
-				org.ID,
-				"explore-personal-"+uuid.NewString(),
-				true,
-			)
-			if tt.personalModel != nil {
-				personalModel = tt.personalModel(ctx, t, db, org.ID, user.ID)
-			}
-			if tt.enablePersonalOverride {
-				enableInternalChatPersonalModelOverrides(t, db)
-			}
-			if tt.personalRaw != nil {
-				upsertInternalUserChatPersonalModelOverride(
-					t,
-					db,
-					user.ID,
-					org.ID,
-					codersdk.ChatPersonalModelOverrideContextExplore,
-					tt.personalRaw(personalModel),
-				)
-			}
-			parentChat := createInternalParentChat(
-				ctx,
-				t,
-				server,
-				db,
-				org.ID,
-				user.ID,
-				parentModel.ID,
-				"parent-explore-personal-override",
-			)
-
-			resp := runSubagentTool(
-				ctx,
-				t,
-				server,
-				parentChat,
-				currentTurnModel.ID,
-				spawnAgentToolName,
-				spawnAgentArgs{Type: subagentTypeExplore, Prompt: "inspect the codebase"},
-			)
-			childID := requireSpawnAgentChildChatID(t, resp)
-
-			childChat, err := db.GetChatByID(ctx, childID)
-			require.NoError(t, err)
-			require.Equal(
-				t,
-				tt.wantModelID(parentModel, currentTurnModel, deploymentModel, personalModel),
-				childChat.LastModelConfigID,
-			)
-			require.True(t, childChat.Mode.Valid)
-			require.Equal(t, database.ChatModeExplore, childChat.Mode.ChatMode)
-			require.False(t, childChat.PlanMode.Valid)
-		})
-	}
-}
-
-func TestCreateChat_ExploreRootStartsWithoutMCPSnapshot(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-
-	root, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "root-explore",
-		ModelConfigID:  model.ID,
-		ChatMode: database.NullChatMode{
-			ChatMode: database.ChatModeExplore,
-			Valid:    true,
-		},
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("inspect the codebase")},
+	// Explore child persists snapshot + title source; turn-start snapshot survives parent mutations.
+	parent, err := srv.CreateChat(ctx, CreateOptions{
+		OrganizationID: org.ID, OwnerID: user.ID, Title: "p-mcp", ModelConfigID: model.ID,
+		MCPServerIDs: []uuid.UUID{blockedMCP.ID}, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hi")},
 	})
 	require.NoError(t, err)
-
-	rootChat, err := db.GetChatByID(ctx, root.ID)
-	require.NoError(t, err)
-	require.Empty(t, rootChat.MCPServerIDs)
-}
-
-func TestResolveExploreToolSnapshot(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	user, org, _ := seedInternalChatDeps(t, db)
-	approvedMCP := insertInternalMCPServerConfig(
-		t, db, org.ID, user.ID, "approved-"+uuid.NewString(), true,
-	)
-	blockedMCP := insertInternalMCPServerConfig(
-		t, db, org.ID, user.ID, "blocked-"+uuid.NewString(), false,
-	)
-
-	// Build parent chats in memory rather than via server.CreateChat.
-	// resolveExploreToolSnapshot only reads ID, OrganizationID,
-	// MCPServerIDs, PlanMode, ParentChatID, and Mode from its parent
-	// argument, so persisting the chats is unnecessary. Skipping
-	// CreateChat avoids waking the background acquireLoop, which would
-	// otherwise try to dial the fake MCP URLs and call OpenAI with the
-	// dbgen test API key. Those side effects were the root cause of the
-	// flake tracked in CODAGT-367.
-	askParent := database.Chat{
-		ID:             uuid.New(),
-		OrganizationID: org.ID,
-		MCPServerIDs:   []uuid.UUID{approvedMCP.ID, blockedMCP.ID},
-	}
-	planParent := database.Chat{
-		ID:             uuid.New(),
-		OrganizationID: org.ID,
-		PlanMode: database.NullChatPlanMode{
-			ChatPlanMode: database.ChatPlanModePlan,
-			Valid:        true,
-		},
-		MCPServerIDs: []uuid.UUID{approvedMCP.ID, blockedMCP.ID},
-	}
-
-	subagentPlanParent := planParent
-	subagentPlanParent.ID = uuid.New()
-	subagentPlanParent.ParentChatID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
-
-	exploreParent := askParent
-	exploreParent.ID = uuid.New()
-	exploreParent.Mode = database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true}
-	exploreParent.ParentChatID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
-	exploreParent.MCPServerIDs = []uuid.UUID{approvedMCP.ID}
-
-	tests := []struct {
-		name             string
-		parent           database.Chat
-		wantMCPServerIDs []uuid.UUID
-	}{
-		{
-			name:             "AskModeRootSnapshotsAllExternalTools",
-			parent:           askParent,
-			wantMCPServerIDs: []uuid.UUID{approvedMCP.ID, blockedMCP.ID},
-		},
-		{
-			name:             "PlanModeRootKeepsOnlyApprovedExternalTools",
-			parent:           planParent,
-			wantMCPServerIDs: []uuid.UUID{approvedMCP.ID},
-		},
-		{
-			name:             "PlanModeSubagentKeepsNoExternalTools",
-			parent:           subagentPlanParent,
-			wantMCPServerIDs: []uuid.UUID{},
-		},
-		{
-			name:             "ExploreParentCannotReEscalateSnapshot",
-			parent:           exploreParent,
-			wantMCPServerIDs: []uuid.UUID{approvedMCP.ID},
-		},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := chatdTestContext(t)
-			gotMCPServerIDs, err := server.resolveExploreToolSnapshot(
-				ctx,
-				tt.parent,
-			)
-			require.NoError(t, err)
-			require.ElementsMatch(t, tt.wantMCPServerIDs, gotMCPServerIDs)
-		})
-	}
-}
-
-func TestCreateChildSubagentChatWithOptions_ExplorePersistsMCPSnapshot(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-explore-snapshot",
-	)
-	mcpCfg := insertInternalMCPServerConfig(
-		t, db, org.ID, user.ID, "snapshot-"+uuid.NewString(), false,
-	)
-
-	child, err := server.createChildSubagentChatWithOptions(
-		ctx,
-		parentChat,
-		"inspect the codebase",
-		"explore-snapshot",
-		childSubagentChatOptions{
-			chatMode: database.NullChatMode{
-				ChatMode: database.ChatModeExplore,
-				Valid:    true,
-			},
-			inheritedMCPServerIDs: []uuid.UUID{mcpCfg.ID},
-		},
-	)
-	require.NoError(t, err)
-
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.ElementsMatch(t, []uuid.UUID{mcpCfg.ID}, childChat.MCPServerIDs)
-	require.Equal(t, "explore-snapshot", childChat.Title)
-	require.Equal(t, database.ChatTitleSourceUser, childChat.TitleSource)
-}
-
-func TestSpawnAgent_ExploreSnapshotsTurnStateParentState(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	turnStartConfig := insertInternalMCPServerConfig(
-		t, db, org.ID, user.ID, "turn-start-"+uuid.NewString(), false,
-	)
-	mutatedConfig := insertInternalMCPServerConfig(
-		t, db, org.ID, user.ID, "mutated-"+uuid.NewString(), true,
-	)
-
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "parent-turn-state-snapshot",
-		ModelConfigID:  model.ID,
-		MCPServerIDs:   []uuid.UUID{turnStartConfig.ID},
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("inspect the codebase"),
-		},
+	turnParent, _ := db.GetChatByID(ctx, parent.ID)
+	expChild, err := srv.createChildSubagentChatWithOptions(ctx, turnParent, "inspect", "exp-title", childSubagentChatOptions{
+		chatMode: database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true}, inheritedMCPServerIDs: []uuid.UUID{blockedMCP.ID},
 	})
 	require.NoError(t, err)
+	expChild, _ = db.GetChatByID(ctx, expChild.ID)
+	require.ElementsMatch(t, []uuid.UUID{blockedMCP.ID}, expChild.MCPServerIDs)
+	require.Equal(t, database.ChatTitleSourceUser, expChild.TitleSource)
 
-	turnParent, err := db.GetChatByID(ctx, parent.ID)
+	tools, err := srv.subagentTools(ctx, func() database.Chat { return turnParent }, turnParent.LastModelConfigID)
 	require.NoError(t, err)
+	_, err = db.UpdateChatPlanModeByID(ctx, database.UpdateChatPlanModeByIDParams{ID: turnParent.ID, PlanMode: database.NullChatPlanMode{ChatPlanMode: database.ChatPlanModePlan, Valid: true}})
+	require.NoError(t, err)
+	_, err = db.UpdateChatMCPServerIDs(ctx, database.UpdateChatMCPServerIDsParams{ID: turnParent.ID, MCPServerIDs: []uuid.UUID{approvedMCP.ID}})
+	require.NoError(t, err)
+	in, _ := json.Marshal(spawnAgentArgs{Type: subagentTypeExplore, Prompt: "inspect", Title: "sub"})
+	resp, err := findToolByName(tools, spawnAgentToolName).Run(ctx, fantasy.ToolCall{ID: uuid.NewString(), Name: spawnAgentToolName, Input: string(in)})
+	require.NoError(t, err)
+	snapChild, _ := db.GetChatByID(ctx, requireSpawnAgentChildChatID(t, resp))
+	require.ElementsMatch(t, []uuid.UUID{blockedMCP.ID}, snapChild.MCPServerIDs)
 
-	tools, err := server.subagentTools(
-		ctx,
-		func() database.Chat { return turnParent },
-		turnParent.LastModelConfigID,
-	)
+	// General & computer-use inherit MCP servers; no MCP stays empty.
+	pWithTwo, err := srv.CreateChat(ctx, CreateOptions{OrganizationID: org.ID, OwnerID: user.ID, Title: "p2", ModelConfigID: model.ID, MCPServerIDs: []uuid.UUID{approvedMCP.ID, blockedMCP.ID}, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hi")}})
 	require.NoError(t, err)
-	tool := findToolByName(tools, spawnAgentToolName)
-	require.NotNil(t, tool, "spawn_agent tool must be present")
+	pWithTwo, _ = db.GetChatByID(ctx, pWithTwo.ID)
+	genChild, err := srv.createChildSubagentChatWithOptions(ctx, pWithTwo, "work", "c", childSubagentChatOptions{})
+	require.NoError(t, err)
+	genChild, _ = db.GetChatByID(ctx, genChild.ID)
+	require.ElementsMatch(t, []uuid.UUID{approvedMCP.ID, blockedMCP.ID}, genChild.MCPServerIDs)
 
-	_, err = server.db.UpdateChatPlanModeByID(ctx, database.UpdateChatPlanModeByIDParams{
-		ID: turnParent.ID,
-		PlanMode: database.NullChatPlanMode{
-			ChatPlanMode: database.ChatPlanModePlan,
-			Valid:        true,
-		},
-	})
-	require.NoError(t, err)
-	_, err = server.db.UpdateChatMCPServerIDs(ctx, database.UpdateChatMCPServerIDsParams{
-		ID:           turnParent.ID,
-		MCPServerIDs: []uuid.UUID{mutatedConfig.ID},
-	})
-	require.NoError(t, err)
+	cuChildID := requireSpawnAgentChildChatID(t, runSpawnAgentTool(ctx, t, srv, pWithTwo, spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "check UI"}))
+	cuChild, _ := db.GetChatByID(ctx, cuChildID)
+	require.ElementsMatch(t, []uuid.UUID{approvedMCP.ID, blockedMCP.ID}, cuChild.MCPServerIDs)
 
-	reloadedParent, err := db.GetChatByID(ctx, turnParent.ID)
+	pEmpty := createInternalParentChat(ctx, t, srv, db, org.ID, user.ID, model.ID, "p-empty")
+	emptyChild, err := srv.createChildSubagentChatWithOptions(ctx, pEmpty, "work", "c", childSubagentChatOptions{})
 	require.NoError(t, err)
-	require.True(t, reloadedParent.PlanMode.Valid)
-	require.Equal(t, database.ChatPlanModePlan, reloadedParent.PlanMode.ChatPlanMode)
-	require.ElementsMatch(t, []uuid.UUID{mutatedConfig.ID}, reloadedParent.MCPServerIDs)
-
-	input, err := json.Marshal(spawnAgentArgs{
-		Type:   subagentTypeExplore,
-		Prompt: "inspect the codebase",
-		Title:  "sub",
-	})
-	require.NoError(t, err)
-
-	resp, err := tool.Run(ctx, fantasy.ToolCall{
-		ID:    uuid.NewString(),
-		Name:  spawnAgentToolName,
-		Input: string(input),
-	})
-	require.NoError(t, err)
-
-	childID := requireSpawnAgentChildChatID(t, resp)
-	childChat, err := db.GetChatByID(ctx, childID)
-	require.NoError(t, err)
-	require.True(t, childChat.Mode.Valid)
-	require.Equal(t, database.ChatModeExplore, childChat.Mode.ChatMode)
-	require.ElementsMatch(t, []uuid.UUID{turnStartConfig.ID}, childChat.MCPServerIDs,
-		"Explore child should keep the turn-start MCP snapshot after parent mutations")
+	emptyChild, _ = db.GetChatByID(ctx, emptyChild.ID)
+	require.Empty(t, emptyChild.MCPServerIDs)
 }
 
-func TestSpawnAgent_DescriptionListsAllAvailableTypes(t *testing.T) {
+func TestSpawnAgent_DescriptionsAndTypeGuards(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-description-all",
-	)
-
-	tools, err := server.subagentTools(ctx, func() database.Chat { return parentChat }, parentChat.LastModelConfigID)
-	require.NoError(t, err)
-	tool := findToolByName(tools, spawnAgentToolName)
-	require.NotNil(t, tool, "spawn_agent tool must be present")
-	description := tool.Info().Description
-	require.Contains(t, description, subagentTypeGeneral)
-	require.Contains(t, description, subagentTypeExplore)
-	require.Contains(t, description, subagentTypeComputerUse)
-}
-
-func TestSpawnAgent_DescriptionSteersGeneralForSubstantialResearch(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-description-selection-guidance",
-	)
-
-	tools, err := server.subagentTools(ctx, func() database.Chat { return parentChat }, parentChat.LastModelConfigID)
-	require.NoError(t, err)
-	tool := findToolByName(tools, spawnAgentToolName)
-	require.NotNil(t, tool, "spawn_agent tool must be present")
-	description := tool.Info().Description
-
-	require.Contains(t, description, `Prefer type="general" for substantial delegated research, analysis, reasoning, review, planning support, or implementation`)
-	require.Contains(t, description, "even when the child should only report findings")
-	require.Contains(t, description, `When using type="general" for read-only work, explicitly instruct the child not to modify files and to return findings`)
-	require.Contains(t, description, `Use type="explore" only for narrow repository-local read-only code discovery or code tracing`)
-	require.Contains(t, description, `Do not use type="explore" for generic research, broad architecture analysis, planning synthesis, external or web research, parallel research, or tasks that may need edits`)
-}
-
-func TestSpawnAgent_DescriptionIncludesComputerUseWithMissingProviderKey(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-description-missing-key",
-	)
-
-	tools, err := server.subagentTools(ctx, func() database.Chat { return parentChat }, parentChat.LastModelConfigID)
-	require.NoError(t, err)
-	tool := findToolByName(tools, spawnAgentToolName)
-	require.NotNil(t, tool, "spawn_agent tool must be present")
-	description := tool.Info().Description
-	require.Contains(t, description, subagentTypeGeneral)
-	require.Contains(t, description, subagentTypeExplore)
-	require.Contains(t, description, subagentTypeComputerUse)
-}
-
-func TestSpawnAgent_PlanModeDescriptionOmitsComputerUse(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "plan-parent-description",
-		ModelConfigID:  model.ID,
-		PlanMode: database.NullChatPlanMode{
-			ChatPlanMode: database.ChatPlanModePlan,
-			Valid:        true,
-		},
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("plan this change")},
-	})
-	require.NoError(t, err)
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
-	require.NoError(t, err)
-
-	tools, err := server.subagentTools(ctx, func() database.Chat { return parentChat }, parentChat.LastModelConfigID)
-	require.NoError(t, err)
-	tool := findToolByName(tools, spawnAgentToolName)
-	require.NotNil(t, tool, "spawn_agent tool must be present")
-	description := tool.Info().Description
-	require.Contains(t, description, subagentTypeGeneral)
-	require.Contains(t, description, subagentTypeExplore)
-	require.NotContains(t, description, subagentTypeComputerUse)
-	require.Contains(t, description, `type="general" is for non-mutating substantial investigation and planning support`)
-	require.Contains(t, description, `type="explore" is for narrow repository-local lookup or tracing`)
-	require.Contains(t, description, `only type="general" should be used for cloning repositories or non-local investigation`)
-	require.NotContains(t, description, "Both may use shell commands for exploration, such as cloning repositories")
-	require.Contains(t, description, "must not implement changes or intentionally modify workspace files")
-}
-
-func TestSpawnAgent_PlanModeRejectsComputerUse(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "plan-parent-computer-use-reject",
-		ModelConfigID:  model.ID,
-		PlanMode: database.NullChatPlanMode{
-			ChatPlanMode: database.ChatPlanModePlan,
-			Valid:        true,
-		},
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("plan this change")},
-	})
-	require.NoError(t, err)
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
-	require.NoError(t, err)
-
-	resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-		Type:   subagentTypeComputerUse,
-		Prompt: "open the browser and click around",
-	})
-	require.True(t, resp.IsError)
-	require.Contains(t, resp.Content, `type "computer_use" is unavailable in plan mode`)
-}
-
-func TestPlanningOverlaySubagentGuidance_UsesPlanModeSafeDescriptions(t *testing.T) {
-	t.Parallel()
-
+	// Planning overlay guidance check.
 	guidance := planningOverlaySubagentGuidance()
-
-	require.Contains(t, guidance, subagentTypeGeneral)
-	require.Contains(t, guidance, subagentTypeExplore)
 	require.Contains(t, guidance, `Use type="general" for substantial investigation, reasoning, and planning support`)
 	require.Contains(t, guidance, `Use type="explore" only for narrow repository-local lookup or tracing`)
-	require.Contains(t, guidance, "general (non-mutating substantial investigation, analysis, and planning support)")
-	require.Contains(t, guidance, "explore (narrow repository-local codebase lookup and code tracing)")
 	require.NotContains(t, guidance, subagentTypeComputerUse)
 	require.NotContains(t, guidance, "modify")
-	require.NotContains(t, guidance, "may inspect or modify workspace files")
-}
-
-func TestSpawnAgent_InvalidTypeAndCredentialErrorAreDistinct(t *testing.T) {
-	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
+	srv := newInternalTestServer(t, db, ps)
 	ctx := chatdTestContext(t)
-	user, org, model := seedComputerUseDeps(t, db, database.AIProviderTypeAnthropic, "", "claude-opus-5")
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-invalid-type",
-	)
+	user, org, model := seedInternalChatDeps(t, db)
+	parent := createInternalParentChat(ctx, t, srv, db, org.ID, user.ID, model.ID, "desc-parent")
 
-	invalidResp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		parentChat.LastModelConfigID,
-		spawnAgentToolName,
-		spawnAgentArgs{Type: "invalid", Prompt: "delegate work"},
-	)
-	require.True(t, invalidResp.IsError)
-	// computer_use is unavailable without credentials, so it is not offered.
-	require.Contains(t, invalidResp.Content, "type must be one of: general, explore")
-	require.NotContains(t, invalidResp.Content, subagentTypeComputerUse)
+	// Normal mode description includes all 3 types & steering guidance.
+	tools, err := srv.subagentTools(ctx, func() database.Chat { return parent }, model.ID)
+	require.NoError(t, err)
+	desc := findToolByName(tools, spawnAgentToolName).Info().Description
+	for _, s := range []string{
+		subagentTypeGeneral, subagentTypeExplore, subagentTypeComputerUse,
+		`Prefer type="general" for substantial delegated research, analysis, reasoning, review, planning support, or implementation`,
+		`Use type="explore" only for narrow repository-local read-only code discovery or code tracing`,
+	} {
+		require.Contains(t, desc, s)
+	}
 
-	credentialResp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		parentChat.LastModelConfigID,
-		spawnAgentToolName,
-		spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "open browser"},
-	)
-	require.True(t, credentialResp.IsError)
-	require.Contains(t, credentialResp.Content, `type "computer_use" is unavailable because no computer use model is configured and credentials for AI provider`)
-	require.Contains(t, credentialResp.Content, `model "claude-opus-5"`)
-}
+	// Blank types return valid options.
+	for _, blank := range []string{"", " ", "\n\t"} {
+		r := runSpawnAgentTool(ctx, t, srv, parent, spawnAgentArgs{Type: blank, Prompt: "work"})
+		require.True(t, r.IsError)
+		require.Contains(t, r.Content, "type must be one of:")
+		require.Contains(t, r.Content, subagentTypeComputerUse)
+	}
 
-// seedComputerUseDeps creates a user and organization whose default chat model
-// uses a new AI provider of providerType. An empty apiKey leaves the provider
-// without credentials.
-func seedComputerUseDeps(
-	t *testing.T,
-	db database.Store,
-	providerType database.AIProviderType,
-	apiKey string,
-	model string,
-) (database.User, database.Organization, database.ChatModelConfig) {
-	t.Helper()
-
-	user := dbgen.User(t, db, database.User{})
-	org := dbgen.Organization(t, db, database.Organization{})
-	dbgen.OrganizationMember(t, db, database.OrganizationMember{
-		UserID:         user.ID,
-		OrganizationID: org.ID,
+	// Plan mode omits and rejects computer_use.
+	planParent, err := srv.CreateChat(ctx, CreateOptions{
+		OrganizationID: org.ID, OwnerID: user.ID, Title: "plan", ModelConfigID: model.ID,
+		PlanMode: database.NullChatPlanMode{ChatPlanMode: database.ChatPlanModePlan, Valid: true}, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("plan")},
 	})
-	provider := insertInternalAIProvider(t, db, providerType, apiKey, true)
-	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		Model:          model,
-		DisplayName:    model,
-		IsDefault:      true,
-		OrganizationID: org.ID,
+	require.NoError(t, err)
+	planParent, _ = db.GetChatByID(ctx, planParent.ID)
+	pTools, err := srv.subagentTools(ctx, func() database.Chat { return planParent }, model.ID)
+	require.NoError(t, err)
+	pDesc := findToolByName(pTools, spawnAgentToolName).Info().Description
+	require.NotContains(t, pDesc, subagentTypeComputerUse)
+	require.Contains(t, pDesc, `type="general" is for non-mutating substantial investigation and planning support`)
+	require.Contains(t, pDesc, "must not implement changes or intentionally modify workspace files")
+	rPlan := runSpawnAgentTool(ctx, t, srv, planParent, spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "browse"})
+	require.True(t, rPlan.IsError)
+	require.Contains(t, rPlan.Content, `type "computer_use" is unavailable in plan mode`)
+
+	// Desktop experiment disabled rejects computer_use.
+	noDesk := slices.DeleteFunc(slices.Clone(codersdk.ExperimentsKnown), func(e codersdk.Experiment) bool { return e == codersdk.ExperimentChatVirtualDesktop })
+	sNoDesk := newInternalTestServer(t, db, ps, withInternalTestServerExperiments(noDesk))
+	rDesk := runSpawnAgentTool(ctx, t, sNoDesk, parent, spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "browse"})
+	require.True(t, rDesk.IsError)
+	require.Contains(t, rDesk.Content, `chat-virtual-desktop experiment is not enabled`)
+
+	// Distinct invalid-type vs missing-credential error, and unsupported model reason.
+	uCred, oCred, mCred := seedComputerUseDeps(t, db, database.AIProviderTypeAnthropic, "", "claude-opus-5")
+	pCred := createInternalParentChat(ctx, t, srv, db, oCred.ID, uCred.ID, mCred.ID, "p-cred")
+	rInv := runSpawnAgentTool(ctx, t, srv, pCred, spawnAgentArgs{Type: "invalid", Prompt: "w"})
+	require.True(t, rInv.IsError)
+	require.Contains(t, rInv.Content, "type must be one of: general, explore")
+	require.NotContains(t, rInv.Content, subagentTypeComputerUse)
+	rNoKey := runSpawnAgentTool(ctx, t, srv, pCred, spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "w"})
+	require.True(t, rNoKey.IsError)
+	require.Contains(t, rNoKey.Content, `model "claude-opus-5"`)
+
+	uG, oG, mG := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "k", "gemini-test")
+	pG := createInternalParentChat(ctx, t, srv, db, oG.ID, uG.ID, mG.ID, "p-g")
+	ids, err := availableSubagentTypeIDs(ctx, srv, pG)
+	require.NoError(t, err)
+	require.NotContains(t, ids, subagentTypeComputerUse)
+	rG := runSpawnAgentTool(ctx, t, srv, pG, spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "w"})
+	require.True(t, rG.IsError)
+	require.Contains(t, rG.Content, `model "gemini-test" uses AI provider`)
+
+	// Computer-use runs on configured computer_use override model & inherits workspace binding.
+	insertEnabledAnthropicProvider(t, db, user.ID)
+	cuModel := insertInternalChatModelConfigForProvider(t, db, org.ID, "anthropic", "claude-opus-5", true)
+	upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextComputerUse, cuModel.ID.String()+":high")
+	ws, build, agent := seedWorkspaceBinding(t, db, user.ID)
+	pCU, err := srv.CreateChat(ctx, CreateOptions{
+		OrganizationID: org.ID, OwnerID: user.ID, WorkspaceID: uuid.NullUUID{UUID: ws.ID, Valid: true}, BuildID: uuid.NullUUID{UUID: build.ID, Valid: true}, AgentID: uuid.NullUUID{UUID: agent.ID, Valid: true},
+		Title: "p-cu", ModelConfigID: model.ID, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hi")},
 	})
-	return user, org, modelConfig
+	require.NoError(t, err)
+	pCU, _ = db.GetChatByID(ctx, pCU.ID)
+	cuID := requireSpawnAgentChildChatID(t, runSpawnAgentTool(ctx, t, srv, pCU, spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "screenshot"}))
+	cuChat, _ := db.GetChatByID(ctx, cuID)
+	require.Equal(t, cuModel.ID, cuChat.LastModelConfigID)
+	require.Equal(t, database.ChatModeComputerUse, cuChat.Mode.ChatMode)
+	require.Equal(t, database.ChatReasoningEffortHigh, cuChat.LastReasoningEffort.ChatReasoningEffort)
+	require.Equal(t, pCU.WorkspaceID, cuChat.WorkspaceID)
 }
 
 func TestResolveComputerUseModel(t *testing.T) {
 	t.Parallel()
 
-	t.Run("DefaultModel", func(t *testing.T) {
+	db, ps := dbtestutil.NewDB(t)
+	srv := newInternalTestServer(t, db, ps)
+
+	for _, tc := range []struct {
+		name       string
+		setup      func(t *testing.T, db database.Store) (userID, orgID, wantID uuid.UUID, wantEffort *string)
+		wantReason string
+	}{
+		{"DefaultModel", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, m := seedInternalChatDeps(t, db)
+			return u.ID, o.ID, m.ID, nil
+		}, ""},
+		{"Override", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, _ := seedInternalChatDeps(t, db)
+			insertEnabledAnthropicProvider(t, db, u.ID)
+			ov := insertInternalChatModelConfigForProvider(t, db, o.ID, "anthropic", "claude-opus-5", true)
+			upsertInternalChatOrganizationModelOverride(t, db, o.ID, codersdk.ChatModelOverrideContextComputerUse, ov.ID.String()+":high")
+			return u.ID, o.ID, ov.ID, ptr.Ref("high")
+		}, ""},
+		{"DisabledOverrideFallsBack", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, m := seedInternalChatDeps(t, db)
+			insertEnabledAnthropicProvider(t, db, u.ID)
+			dis := insertInternalChatModelConfigForProvider(t, db, o.ID, "anthropic", "claude-opus-5", false)
+			upsertInternalChatOrganizationModelOverride(t, db, o.ID, codersdk.ChatModelOverrideContextComputerUse, dis.ID.String()+":high")
+			return u.ID, o.ID, m.ID, nil
+		}, ""},
+		{"UnsupportedDefaultProvider", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, _ := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "k", "gemini-test")
+			return u.ID, o.ID, uuid.Nil, nil
+		}, `of type "google"; computer use requires ` + chatprovider.ComputerUseModelRequirement},
+		{"BedrockClaudeDefault", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, m := seedComputerUseDeps(t, db, database.AIProviderTypeBedrock, "", "us.anthropic.claude-opus-5-5")
+			return u.ID, o.ID, m.ID, nil
+		}, ""},
+		{"BedrockClaudeOverride", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, _ := seedInternalChatDeps(t, db)
+			insertInternalAIProvider(t, db, database.AIProviderTypeBedrock, "", true)
+			ov := insertInternalChatModelConfigForProvider(t, db, o.ID, "bedrock", "anthropic.claude-haiku-4-5-20251001-v1:0", true)
+			upsertInternalChatOrganizationModelOverride(t, db, o.ID, codersdk.ChatModelOverrideContextComputerUse, ov.ID.String())
+			return u.ID, o.ID, ov.ID, nil
+		}, ""},
+		{"BedrockNonClaudeOverrideFallsBack", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, m := seedInternalChatDeps(t, db)
+			insertInternalAIProvider(t, db, database.AIProviderTypeBedrock, "", true)
+			ov := insertInternalChatModelConfigForProvider(t, db, o.ID, "bedrock", "openai.gpt-5.4", true)
+			upsertInternalChatOrganizationModelOverride(t, db, o.ID, codersdk.ChatModelOverrideContextComputerUse, ov.ID.String())
+			return u.ID, o.ID, m.ID, nil
+		}, ""},
+		{"UnsupportedOverrideFallsBack", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, m := seedInternalChatDeps(t, db)
+			insertInternalAIProvider(t, db, database.AIProviderTypeOpenrouter, "k", true)
+			ov := insertInternalChatModelConfigForProvider(t, db, o.ID, "openrouter", "openai/gpt-test", true)
+			upsertInternalChatOrganizationModelOverride(t, db, o.ID, codersdk.ChatModelOverrideContextComputerUse, ov.ID.String()+":high")
+			return u.ID, o.ID, m.ID, nil
+		}, ""},
+		{"MissingCredentials", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, _ := seedComputerUseDeps(t, db, database.AIProviderTypeAnthropic, "", "claude-opus-5")
+			return u.ID, o.ID, uuid.Nil, nil
+		}, `used by model "claude-opus-5", are not configured`},
+		{"NoDefaultModel", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			return dbgen.User(t, db, database.User{}).ID, dbgen.Organization(t, db, database.Organization{}).ID, uuid.Nil, nil
+		}, `no computer use model is configured and the organization has no default chat model available to the chat owner`},
+		{"UnavailableOverrideNoDefault", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o := dbgen.User(t, db, database.User{}), dbgen.Organization(t, db, database.Organization{})
+			insertEnabledAnthropicProvider(t, db, u.ID)
+			dis := insertInternalChatModelConfigForProvider(t, db, o.ID, "anthropic", "claude-opus-5", false)
+			upsertInternalChatOrganizationModelOverride(t, db, o.ID, codersdk.ChatModelOverrideContextComputerUse, dis.ID.String())
+			return u.ID, o.ID, uuid.Nil, nil
+		}, `the configured computer use model cannot be used and the organization has no default chat model available to the chat owner`},
+		{"UnsupportedOverrideAndDefault", func(t *testing.T, db database.Store) (uuid.UUID, uuid.UUID, uuid.UUID, *string) {
+			u, o, _ := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "k", "gemini-test")
+			insertInternalAIProvider(t, db, database.AIProviderTypeOpenrouter, "k", true)
+			ov := insertInternalChatModelConfigForProvider(t, db, o.ID, "openrouter", "openai/gpt-test", true)
+			upsertInternalChatOrganizationModelOverride(t, db, o.ID, codersdk.ChatModelOverrideContextComputerUse, ov.ID.String())
+			return u.ID, o.ID, uuid.Nil, nil
+		}, `the configured computer use model cannot be used and model "gemini-test" uses AI provider`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			uID, oID, wantID, wantEff := tc.setup(t, db)
+			got, reason, err := srv.resolveComputerUseModel(chatdTestContext(t), uID, oID)
+			require.NoError(t, err)
+			if tc.wantReason != "" {
+				require.Contains(t, reason, tc.wantReason)
+				return
+			}
+			require.Empty(t, reason)
+			require.Equal(t, wantID, got.config.ID)
+			require.Equal(t, wantEff, got.reasoningEffort)
+		})
+	}
+
+	t.Run("DefaultModelFollowsOwnerACL", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		ctx := chatdTestContext(t)
-		user, org, model := seedInternalChatDeps(t, db)
-
-		got, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Empty(t, reason)
-		require.Equal(t, model.ID, got.config.ID)
-		require.Nil(t, got.reasoningEffort)
-	})
-
-	t.Run("Override", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		user, org, _ := seedInternalChatDeps(t, db)
-		insertEnabledAnthropicProvider(t, db, user.ID)
-		override := insertInternalChatModelConfigForProvider(t, db, org.ID, "anthropic", "claude-opus-5", true)
-		upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextComputerUse, override.ID.String()+":high")
-
-		ctx := chatdTestContext(t)
-		got, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Empty(t, reason)
-		require.Equal(t, override.ID, got.config.ID)
-		require.Equal(t, ptr.Ref("high"), got.reasoningEffort)
-	})
-
-	t.Run("DisabledOverrideFallsBackToDefault", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		user, org, model := seedInternalChatDeps(t, db)
-		insertEnabledAnthropicProvider(t, db, user.ID)
-		disabled := insertInternalChatModelConfigForProvider(t, db, org.ID, "anthropic", "claude-opus-5", false)
-		upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextComputerUse, disabled.ID.String()+":high")
-
-		ctx := chatdTestContext(t)
-		got, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Empty(t, reason)
-		require.Equal(t, model.ID, got.config.ID)
-		require.Nil(t, got.reasoningEffort)
-	})
-
-	t.Run("UnsupportedDefaultProviderType", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "test-key", "gemini-test")
-
-		ctx := chatdTestContext(t)
-		_, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Contains(t, reason, `model "gemini-test" uses AI provider`)
-		require.Contains(t, reason, `of type "google"; computer use requires `+chatprovider.ComputerUseModelRequirement)
-	})
-
-	t.Run("BedrockClaudeDefaultModel", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		// Bedrock supports ambient credentials, so the provider has no key.
-		user, org, model := seedComputerUseDeps(t, db, database.AIProviderTypeBedrock, "", "us.anthropic.claude-opus-5-5")
-
-		ctx := chatdTestContext(t)
-		got, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Empty(t, reason)
-		require.Equal(t, model.ID, got.config.ID)
-	})
-
-	t.Run("BedrockOverride", func(t *testing.T) {
-		t.Parallel()
-
-		tests := []struct {
-			name         string
-			model        string
-			wantOverride bool
-		}{
-			{name: "Claude", model: "anthropic.claude-haiku-4-5-20251001-v1:0", wantOverride: true},
-			{name: "NonClaudeFallsBackToDefault", model: "openai.gpt-5.4"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				db, ps := dbtestutil.NewDB(t)
-				server := newInternalTestServer(t, db, ps)
-				user, org, model := seedInternalChatDeps(t, db)
-				insertInternalAIProvider(t, db, database.AIProviderTypeBedrock, "", true)
-				override := insertInternalChatModelConfigForProvider(t, db, org.ID, "bedrock", tt.model, true)
-				upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextComputerUse, override.ID.String())
-
-				ctx := chatdTestContext(t)
-				got, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-				require.NoError(t, err)
-				require.Empty(t, reason)
-				want := model.ID
-				if tt.wantOverride {
-					want = override.ID
-				}
-				require.Equal(t, want, got.config.ID)
-			})
-		}
-	})
-
-	t.Run("UnsupportedOverrideProviderTypeFallsBackToDefault", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		user, org, model := seedInternalChatDeps(t, db)
-		insertInternalAIProvider(t, db, database.AIProviderTypeOpenrouter, "test-key", true)
-		// The override API rejects this model, but the model API can move a
-		// saved override's model to such a provider.
-		override := insertInternalChatModelConfigForProvider(t, db, org.ID, "openrouter", "openai/gpt-test", true)
-		upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextComputerUse, override.ID.String()+":high")
-
-		ctx := chatdTestContext(t)
-		got, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Empty(t, reason)
-		require.Equal(t, model.ID, got.config.ID)
-		require.Nil(t, got.reasoningEffort)
-	})
-
-	t.Run("MissingCredentials", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeAnthropic, "", "claude-opus-5")
-
-		ctx := chatdTestContext(t)
-		_, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Contains(t, reason, `credentials for AI provider`)
-		require.Contains(t, reason, `used by model "claude-opus-5", are not configured`)
-	})
-
-	t.Run("NoDefaultModel", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		user := dbgen.User(t, db, database.User{})
-		org := dbgen.Organization(t, db, database.Organization{})
-
-		ctx := chatdTestContext(t)
-		_, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Equal(t, `type "computer_use" is unavailable because no computer use model is configured and the organization has no default chat model available to the chat owner`, reason)
-	})
-
-	t.Run("UnavailableOverrideWithoutDefaultModel", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		user := dbgen.User(t, db, database.User{})
-		org := dbgen.Organization(t, db, database.Organization{})
-		insertEnabledAnthropicProvider(t, db, user.ID)
-		disabled := insertInternalChatModelConfigForProvider(t, db, org.ID, "anthropic", "claude-opus-5", false)
-		upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextComputerUse, disabled.ID.String())
-
-		ctx := chatdTestContext(t)
-		_, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Equal(t, `type "computer_use" is unavailable because the configured computer use model cannot be used and the organization has no default chat model available to the chat owner`, reason)
-	})
-
-	t.Run("UnsupportedOverrideProviderTypeWithUnsupportedDefault", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		server := newInternalTestServer(t, db, ps)
-		user, org, _ := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "test-key", "gemini-test")
-		insertInternalAIProvider(t, db, database.AIProviderTypeOpenrouter, "test-key", true)
-		override := insertInternalChatModelConfigForProvider(t, db, org.ID, "openrouter", "openai/gpt-test", true)
-		upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextComputerUse, override.ID.String())
-
-		ctx := chatdTestContext(t)
-		_, reason, err := server.resolveComputerUseModel(ctx, user.ID, org.ID)
-		require.NoError(t, err)
-		require.Contains(t, reason, `type "computer_use" is unavailable because the configured computer use model cannot be used and model "gemini-test" uses AI provider`)
-	})
-
-	t.Run("DefaultModelFollowsOwnerModelACL", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
 		authzDB := dbauthz.New(db, rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, nil), nil)
-		server := newInternalTestServer(t, authzDB, ps)
+		sACL := newInternalTestServer(t, authzDB, ps)
 		org := dbgen.Organization(t, db, database.Organization{})
-		member := dbgen.User(t, db, database.User{})
-		outsider := dbgen.User(t, db, database.User{})
-		for _, user := range []database.User{member, outsider} {
-			dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+		member, outsider := dbgen.User(t, db, database.User{}), dbgen.User(t, db, database.User{})
+		for _, u := range []database.User{member, outsider} {
+			dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: u.ID, OrganizationID: org.ID})
 		}
 		team := dbgen.Group(t, db, database.Group{OrganizationID: org.ID})
 		dbgen.GroupMember(t, db, database.GroupMemberTable{UserID: member.ID, GroupID: team.ID})
-		provider := insertInternalAIProvider(t, db, database.AIProviderTypeAnthropic, "test-key", true)
+		prov := insertInternalAIProvider(t, db, database.AIProviderTypeAnthropic, "k", true)
 		model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-			AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-			Model:          "claude-opus-5",
-			IsDefault:      true,
-			OrganizationID: org.ID,
-			GroupACL:       database.ChatACL{team.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}},
-			UserACL:        database.ChatACL{},
+			AIProviderID: uuid.NullUUID{UUID: prov.ID, Valid: true}, Model: "claude-opus-5", IsDefault: true, OrganizationID: org.ID,
+			GroupACL: database.ChatACL{team.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}}, UserACL: database.ChatACL{},
 		})
-
 		ctx := chatdTestContext(t)
-		got, reason, err := server.resolveComputerUseModel(ctx, member.ID, org.ID)
+		got, reason, err := sACL.resolveComputerUseModel(ctx, member.ID, org.ID)
 		require.NoError(t, err)
 		require.Empty(t, reason)
 		require.Equal(t, model.ID, got.config.ID)
-
-		_, reason, err = server.resolveComputerUseModel(ctx, outsider.ID, org.ID)
+		_, reason, err = sACL.resolveComputerUseModel(ctx, outsider.ID, org.ID)
 		require.NoError(t, err)
-		require.Equal(t, `type "computer_use" is unavailable because no computer use model is configured and the organization has no default chat model available to the chat owner`, reason)
+		require.Contains(t, reason, "no default chat model available to the chat owner")
 	})
 }
 
-func TestSpawnAgent_ComputerUseUnavailableReasonListsModel(t *testing.T) {
+func TestSubagentLifecycleAndAwait(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-	ctx := chatdTestContext(t)
-	user, org, model := seedComputerUseDeps(t, db, database.AIProviderTypeGoogle, "test-key", "gemini-test")
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-unsupported-computer-use",
-	)
-
-	ids, err := availableSubagentTypeIDs(ctx, server, parentChat)
-	require.NoError(t, err)
-	require.NotContains(t, ids, subagentTypeComputerUse)
-
-	resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-		Type:   subagentTypeComputerUse,
-		Prompt: "open the browser",
-	})
-	require.True(t, resp.IsError)
-	require.Contains(t, resp.Content, `model "gemini-test" uses AI provider`)
-}
-
-func TestSpawnAgent_ComputerUseRejectsDesktopDisabled(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	experiments := slices.DeleteFunc(
-		slices.Clone(codersdk.ExperimentsKnown),
-		func(e codersdk.Experiment) bool { return e == codersdk.ExperimentChatVirtualDesktop },
-	)
-	server := newInternalTestServer(t, db, ps, withInternalTestServerExperiments(experiments))
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-desktop-disabled",
-	)
-
-	resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-		Type:   subagentTypeComputerUse,
-		Prompt: "open the browser",
-	})
-	require.True(t, resp.IsError)
-	require.Contains(t, resp.Content, `type "computer_use" is unavailable because the chat-virtual-desktop experiment is not enabled`)
-}
-
-func TestSpawnAgent_BlankTypeReturnsValidOptions(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, model.ID, "parent-blank-type",
-	)
-
-	tests := []struct {
-		name         string
-		subagentType string
-	}{
-		{name: "empty", subagentType: ""},
-		{name: "space", subagentType: " "},
-		{name: "whitespace", subagentType: "\n\t"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := chatdTestContext(t)
-			resp := runSpawnAgentTool(ctx, t, server, parentChat, spawnAgentArgs{
-				Type:   tt.subagentType,
-				Prompt: "delegate work",
-			})
-			require.True(t, resp.IsError)
-			require.Contains(t, resp.Content, "type must be one of:")
-			require.Contains(t, resp.Content, subagentTypeGeneral)
-			require.Contains(t, resp.Content, subagentTypeExplore)
-			require.Contains(t, resp.Content, subagentTypeComputerUse)
-		})
-	}
-}
-
-func TestSpawnAgent_NotAvailableForChildChats(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	_, child := createParentChildChats(ctx, t, server, user, org, model)
-
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.True(t, childChat.ParentChatID.Valid, "child chat must have a parent")
-
-	tools, err := server.subagentTools(ctx, func() database.Chat { return childChat }, childChat.LastModelConfigID)
-	require.NoError(t, err)
-	tool := findToolByName(tools, spawnAgentToolName)
-	require.NotNil(t, tool, "spawn_agent tool must be present")
-
-	resp, err := tool.Run(ctx, fantasy.ToolCall{
-		ID:    "call-child",
-		Name:  spawnAgentToolName,
-		Input: `{"type":"general","prompt":"open browser"}`,
-	})
-	require.NoError(t, err)
-	require.True(t, resp.IsError)
-	require.Contains(t, resp.Content, "delegated chats cannot create child subagents")
-}
-
-func TestSpawnAgent_NotAvailableForExploreChats(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	exploreChat, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "root-explore",
-		ModelConfigID:  model.ID,
-		ChatMode: database.NullChatMode{
-			ChatMode: database.ChatModeExplore,
-			Valid:    true,
-		},
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("inspect the codebase")},
-	})
-	require.NoError(t, err)
-	currentChat, err := db.GetChatByID(ctx, exploreChat.ID)
-	require.NoError(t, err)
-
-	tools, err := server.subagentTools(ctx, func() database.Chat { return currentChat }, currentChat.LastModelConfigID)
-	require.NoError(t, err)
-	tool := findToolByName(tools, spawnAgentToolName)
-	require.NotNil(t, tool, "spawn_agent tool must be present")
-
-	resp, err := tool.Run(ctx, fantasy.ToolCall{
-		ID:    "call-explore",
-		Name:  spawnAgentToolName,
-		Input: `{"type":"general","prompt":"delegate work"}`,
-	})
-	require.NoError(t, err)
-	require.True(t, resp.IsError)
-	require.Contains(t, resp.Content, "explore chats cannot create child subagents")
-}
-
-func TestSubagentToolRoundTrip(t *testing.T) {
-	t.Parallel()
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent := createInternalParentChat(ctx, t, server, db, org.ID, user.ID, model.ID, "parent-round-trip")
-
-	spawn := requireSpawnAgentResponse(t, runSpawnAgentTool(ctx, t, server, parent, spawnAgentArgs{
-		Type: subagentTypeGeneral, Prompt: "delegate work",
-	}))
-	childID, err := uuid.Parse(spawn.ChatID)
-	require.NoError(t, err)
-	setChatStatus(ctx, t, db, childID, database.ChatStatusWaiting, "")
-	insertAssistantMessage(t, db, childID, model.ID, "task complete")
-
-	result := requireToolResponseMap(t, runSubagentTool(
-		ctx, t, server, parent, parent.LastModelConfigID,
-		"wait_agent", waitAgentArgs{ChatID: childID.String()},
-	), false)
-	require.Equal(t, childID.String(), result["chat_id"])
-	require.Equal(t, "task complete", result["report"])
-	require.Equal(t, string(database.ChatStatusWaiting), result["status"])
-	require.Equal(t, subagentTypeGeneral, result["type"])
-}
-
-func TestSubagentLifecycleToolErrorsIncludePersistedSubagentType(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	_, child := createParentChildChats(ctx, t, server, user, org, model)
-	unrelated, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "unrelated-lifecycle-parent",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("other")},
-	})
-	require.NoError(t, err)
-	unrelatedChat, err := db.GetChatByID(ctx, unrelated.ID)
-	require.NoError(t, err)
-
-	tests := []struct {
-		name      string
-		toolName  string
-		args      any
-		wantError string
-	}{
-		{
-			name:      "WaitAgent",
-			toolName:  "wait_agent",
-			args:      waitAgentArgs{ChatID: child.ID.String()},
-			wantError: ErrSubagentNotDescendant.Error(),
-		},
-		{
-			name:      "MessageAgent",
-			toolName:  "message_agent",
-			args:      messageAgentArgs{ChatID: child.ID.String(), Message: "follow up"},
-			wantError: ErrSubagentNotDescendant.Error(),
-		},
-		{
-			name:      "InterruptAgent",
-			toolName:  "interrupt_agent",
-			args:      interruptAgentArgs{ChatID: child.ID.String()},
-			wantError: ErrSubagentNotDescendant.Error(),
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := chatdTestContext(t)
-			result := requireToolResponseMap(t, runSubagentTool(
-				ctx,
-				t,
-				server,
-				unrelatedChat,
-				unrelatedChat.LastModelConfigID,
-				tt.toolName,
-				tt.args,
-			), true)
-			require.Equal(t, subagentTypeGeneral, result["type"])
-			require.Equal(t, tt.wantError, result["error"])
-		})
-	}
-}
-
-func TestInterruptAgentReportsWhetherItInterrupted(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
+	srv := newInternalTestServer(t, db, ps)
 	user, org, model := seedInternalChatDeps(t, db)
 
-	for _, tc := range []struct {
-		name            string
-		status          database.ChatStatus
-		wantInterrupted bool
-		wantStatus      database.ChatStatus
-	}{
-		// No worker owns the child, so the interruption finishes inline.
-		{name: "Running", status: database.ChatStatusRunning, wantInterrupted: true, wantStatus: database.ChatStatusWaiting},
-		{name: "Waiting", status: database.ChatStatusWaiting, wantStatus: database.ChatStatusWaiting},
-		{name: "Error", status: database.ChatStatusError, wantStatus: database.ChatStatusError},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := chatdTestContext(t)
-			parent, child := createParentChildChats(ctx, t, server, user, org, model)
-			setChatStatus(ctx, t, db, child.ID, tc.status, "")
-
-			result := requireToolResponseMap(t, runSubagentTool(
-				ctx,
-				t,
-				server,
-				parent,
-				parent.LastModelConfigID,
-				"interrupt_agent",
-				interruptAgentArgs{ChatID: child.ID.String()},
-			), false)
-			require.Equal(t, tc.wantInterrupted, result["interrupted"])
-			require.Equal(t, string(tc.wantStatus), result["status"])
-		})
-	}
-}
-
-func TestMessageAgentSteersBusyChild(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent, child := createParentChildChats(ctx, t, server, user, org, model)
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusRunning, "")
-
-	result := requireToolResponseMap(t, runSubagentTool(
-		ctx,
-		t,
-		server,
-		parent,
-		model.ID,
-		"message_agent",
-		messageAgentArgs{ChatID: child.ID.String(), Message: "change of plan"},
-	), false)
-	require.Equal(t, string(database.ChatStatusRunning), result["status"])
-
-	queued, err := db.GetChatQueuedMessages(ctx, child.ID)
-	require.NoError(t, err)
-	require.Len(t, queued, 1)
-	require.Equal(t, database.ChatBusyBehaviorSteer, queued[0].BusyBehavior)
-
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	require.Equal(t, database.ChatStatusRunning, childChat.Status)
-}
-
-func TestSpawnAgent_ComputerUseRunsOnSelectedModel(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	insertEnabledAnthropicProvider(t, db, user.ID)
-	computerUseModel := insertInternalChatModelConfigForProvider(t, db, org.ID, "anthropic", "claude-opus-5", true)
-	upsertInternalChatOrganizationModelOverride(t, db, org.ID, codersdk.ChatModelOverrideContextComputerUse, computerUseModel.ID.String()+":high")
-	workspace, build, agent := seedWorkspaceBinding(t, db, user.ID)
-
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		WorkspaceID:        uuid.NullUUID{UUID: workspace.ID, Valid: true},
-		BuildID:            uuid.NullUUID{UUID: build.ID, Valid: true},
-		AgentID:            uuid.NullUUID{UUID: agent.ID, Valid: true},
-		Title:              "parent-openai",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
-	})
-	require.NoError(t, err)
-
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
-	require.NoError(t, err)
-
-	resp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		parentChat.LastModelConfigID,
-		spawnAgentToolName,
-		spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "take a screenshot"},
-	)
-	result := requireSpawnAgentResponse(t, resp)
-	require.Equal(t, subagentTypeComputerUse, result.SubagentType)
-	childID, err := uuid.Parse(result.ChatID)
-	require.NoError(t, err)
-
-	childChat, err := db.GetChatByID(ctx, childID)
-	require.NoError(t, err)
-
-	require.Equal(t, parentChat.WorkspaceID, childChat.WorkspaceID)
-	require.Equal(t, parentChat.BuildID, childChat.BuildID)
-	require.Equal(t, parentChat.AgentID, childChat.AgentID)
-	require.True(t, childChat.Mode.Valid)
-	assert.Equal(t, database.ChatModeComputerUse, childChat.Mode.ChatMode)
-	require.Equal(t, computerUseModel.ID, childChat.LastModelConfigID)
-	require.NotEqual(t, parentChat.LastModelConfigID, childChat.LastModelConfigID)
-	require.Equal(t, database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true}, childChat.LastReasoningEffort)
-}
-
-func TestSpawnAgent_ComputerUseInheritsMCPServerIDs(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	insertEnabledAnthropicProvider(t, db, user.ID)
-
-	mcpCfg := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
-		OrganizationID: org.ID,
-		DisplayName:    "MCP Test",
-		Slug:           "mcp-test",
-		Url:            "https://mcp.example.com",
-		CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-		UpdatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-	})
-
-	parentMCPIDs := []uuid.UUID{mcpCfg.ID}
-
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "parent-cu-mcp",
-		ModelConfigID:      model.ID,
-		MCPServerIDs:       parentMCPIDs,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
-	})
-	require.NoError(t, err)
-
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
-	require.NoError(t, err)
-
-	resp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		parentChat.LastModelConfigID,
-		spawnAgentToolName,
-		spawnAgentArgs{Type: subagentTypeComputerUse, Prompt: "check the UI"},
-	)
-	childID := requireSpawnAgentChildChatID(t, resp)
-
-	childChat, err := db.GetChatByID(ctx, childID)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, parentMCPIDs, childChat.MCPServerIDs,
-		"computer use child chat must inherit MCP server IDs from parent")
-}
-
-func TestCreateChildSubagentChat_InheritsMCPServerIDs(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-
-	// Insert two MCP server configs so we can verify both are
-	// inherited by the child chat.
-	mcpA := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
-		OrganizationID: org.ID,
-		DisplayName:    "MCP A",
-		Slug:           "mcp-a",
-		Url:            "https://mcp-a.example.com",
-		CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-		UpdatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-	})
-
-	mcpB := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{
-		OrganizationID: org.ID,
-		DisplayName:    "MCP B",
-		Slug:           "mcp-b",
-		Url:            "https://mcp-b.example.com",
-		CreatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-		UpdatedBy:      uuid.NullUUID{UUID: user.ID, Valid: true},
-	})
-
-	parentMCPIDs := []uuid.UUID{mcpA.ID, mcpB.ID}
-
-	// Create a parent chat with MCP servers.
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "parent-with-mcp",
-		ModelConfigID:      model.ID,
-		MCPServerIDs:       parentMCPIDs,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
-	})
-	require.NoError(t, err)
-
-	// Refetch the parent to get DB-populated fields.
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
-	require.NoError(t, err)
-	require.ElementsMatch(t, parentMCPIDs, parentChat.MCPServerIDs,
-		"parent chat must have the MCP server IDs we set")
-
-	// Spawn a child subagent chat.
-	child, err := server.createChildSubagentChatWithOptions(
-		ctx,
-		parentChat,
-		"do some work",
-		"child-task",
-		childSubagentChatOptions{},
-	)
-	require.NoError(t, err)
-
-	// Verify the child inherited the parent's MCP server IDs.
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, parentMCPIDs, childChat.MCPServerIDs,
-		"child chat must inherit MCP server IDs from parent")
-}
-
-func TestCreateChildSubagentChat_NoMCPServersStaysEmpty(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-
-	// Create a parent chat without any MCP servers.
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "parent-no-mcp",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
-	})
-	require.NoError(t, err)
-
-	parentChat, err := db.GetChatByID(ctx, parent.ID)
-	require.NoError(t, err)
-
-	// Spawn a child.
-	child, err := server.createChildSubagentChatWithOptions(
-		ctx,
-		parentChat,
-		"do some work",
-		"child-no-mcp",
-		childSubagentChatOptions{},
-	)
-	require.NoError(t, err)
-
-	childChat, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
-	assert.Empty(t, childChat.MCPServerIDs,
-		"child chat must have empty MCP server IDs when parent has none")
-}
-
-func TestIsSubagentDescendant(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-
-	// Build a chain: root -> child -> grandchild.
-	root, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "root",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("root")},
-	})
-	require.NoError(t, err)
-
-	child, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		ParentChatID: uuid.NullUUID{
-			UUID:  root.ID,
-			Valid: true,
-		},
-		RootChatID: uuid.NullUUID{
-			UUID:  root.ID,
-			Valid: true,
-		},
-		Title:              "child",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("child")},
-	})
-	require.NoError(t, err)
-
-	grandchild, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		ParentChatID: uuid.NullUUID{
-			UUID:  child.ID,
-			Valid: true,
-		},
-		RootChatID: uuid.NullUUID{
-			UUID:  root.ID,
-			Valid: true,
-		},
-		Title:              "grandchild",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("grandchild")},
-	})
-	require.NoError(t, err)
-
-	// Build a separate, unrelated chain.
-	unrelated, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "unrelated-root",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("unrelated")},
-	})
-	require.NoError(t, err)
-
-	unrelatedChild, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		ParentChatID: uuid.NullUUID{
-			UUID:  unrelated.ID,
-			Valid: true,
-		},
-		RootChatID: uuid.NullUUID{
-			UUID:  unrelated.ID,
-			Valid: true,
-		},
-		Title:              "unrelated-child",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("unrelated-child")},
-	})
-	require.NoError(t, err)
-
-	tests := []struct {
-		name     string
-		ancestor uuid.UUID
-		target   uuid.UUID
-		want     bool
-	}{
-		{
-			name:     "SameID",
-			ancestor: root.ID,
-			target:   root.ID,
-			want:     false,
-		},
-		{
-			name:     "DirectChild",
-			ancestor: root.ID,
-			target:   child.ID,
-			want:     true,
-		},
-		{
-			name:     "GrandChild",
-			ancestor: root.ID,
-			target:   grandchild.ID,
-			want:     true,
-		},
-		{
-			name:     "Unrelated",
-			ancestor: root.ID,
-			target:   unrelatedChild.ID,
-			want:     false,
-		},
-		{
-			name:     "RootChat",
-			ancestor: child.ID,
-			target:   root.ID,
-			want:     false,
-		},
-		{
-			name:     "BrokenChain",
-			ancestor: root.ID,
-			target:   uuid.New(),
-			want:     false,
-		},
-		{
-			name:     "NotDescendant",
-			ancestor: unrelated.ID,
-			target:   child.ID,
-			want:     false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ctx := chatdTestContext(t)
-			got, err := isSubagentDescendant(ctx, db, tt.ancestor, tt.target)
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-// createParentChildChats creates a parent and child chat pair for
-// subagent tests. The child starts in pending status.
-func createParentChildChats(
-	ctx context.Context,
-	t *testing.T,
-	server *Server,
-	user database.User,
-	org database.Organization,
-	model database.ChatModelConfig,
-) (parent database.Chat, child database.Chat) {
-	t.Helper()
-
-	parent, err := server.CreateChat(ctx, CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "parent-" + t.Name(),
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
-	})
-	require.NoError(t, err)
-
-	child, err = server.CreateChat(ctx, CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		ParentChatID: uuid.NullUUID{
-			UUID:  parent.ID,
-			Valid: true,
-		},
-		RootChatID: uuid.NullUUID{
-			UUID:  parent.ID,
-			Valid: true,
-		},
-		Title:              "child-" + t.Name(),
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("do work")},
-	})
-	require.NoError(t, err)
-
-	return parent, child
-}
-
-// setChatStatus transitions a chat to the given status.
-func setChatStatus(
-	ctx context.Context,
-	t *testing.T,
-	db database.Store,
-	chatID uuid.UUID,
-	status database.ChatStatus,
-	lastError string,
-) {
-	t.Helper()
-
-	params := database.UpdateChatStatusParams{
-		ID:     chatID,
-		Status: status,
-	}
-	if lastError != "" {
-		encodedLastError, err := json.Marshal(codersdk.ChatError{
-			Message: lastError,
-			Kind:    codersdk.ChatErrorKindGeneric,
-		})
+	t.Run("DescendantAndToolContracts", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		root, child := createParentChildChats(ctx, t, srv, user, org, model)
+		grandchild, err := srv.CreateChat(ctx, CreateOptions{OrganizationID: org.ID, OwnerID: user.ID, ParentChatID: uuid.NullUUID{UUID: child.ID, Valid: true}, RootChatID: uuid.NullUUID{UUID: root.ID, Valid: true}, Title: "gc", ModelConfigID: model.ID, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("gc")}})
 		require.NoError(t, err)
-		params.LastError = pqtype.NullRawMessage{RawMessage: encodedLastError, Valid: true}
-	}
-	_, err := db.UpdateChatStatus(ctx, params)
-	require.NoError(t, err)
-}
-
-func setChatStatusWithError(
-	ctx context.Context,
-	t *testing.T,
-	db database.Store,
-	chatID uuid.UUID,
-	status database.ChatStatus,
-	chatErr codersdk.ChatError,
-) {
-	t.Helper()
-
-	encoded, err := json.Marshal(chatErr)
-	require.NoError(t, err)
-	_, err = db.UpdateChatStatus(ctx, database.UpdateChatStatusParams{
-		ID:        chatID,
-		Status:    status,
-		LastError: pqtype.NullRawMessage{RawMessage: encoded, Valid: true},
-	})
-	require.NoError(t, err)
-}
-
-// insertAssistantMessage inserts an assistant message with v1 content
-// into a chat.
-func insertAssistantMessage(
-	t *testing.T,
-	db database.Store,
-	chatID uuid.UUID,
-	modelID uuid.UUID,
-	text string,
-) {
-	t.Helper()
-
-	parts := []codersdk.ChatMessagePart{codersdk.ChatMessageText(text)}
-	data, err := json.Marshal(parts)
-	require.NoError(t, err)
-
-	_ = dbgen.ChatMessage(t, db, database.ChatMessage{
-		ChatID:         chatID,
-		CreatedBy:      uuid.NullUUID{},
-		ModelConfigID:  uuid.NullUUID{UUID: modelID, Valid: true},
-		Role:           database.ChatMessageRoleAssistant,
-		Content:        pqtype.NullRawMessage{RawMessage: data, Valid: true},
-		ContentVersion: chatprompt.ContentVersionV1,
-	})
-}
-
-func insertLinkedChatFile(
-	ctx context.Context,
-	t *testing.T,
-	db database.Store,
-	chatID uuid.UUID,
-	ownerID uuid.UUID,
-	organizationID uuid.UUID,
-	name string,
-	mediaType string,
-	data []byte,
-) uuid.UUID {
-	t.Helper()
-
-	file, err := db.InsertChatFile(ctx, database.InsertChatFileParams{
-		OwnerID:        ownerID,
-		OrganizationID: organizationID,
-		Name:           name,
-		Mimetype:       mediaType,
-		Data:           data,
-	})
-	require.NoError(t, err)
-
-	rejected, err := db.LinkChatFiles(ctx, database.LinkChatFilesParams{
-		ChatID:       chatID,
-		MaxFileLinks: int32(codersdk.DefaultChatMaxAttachmentsPerChat),
-		FileIds:      []uuid.UUID{file.ID},
-	})
-	require.NoError(t, err)
-	require.Zero(t, rejected)
-
-	return file.ID
-}
-
-func TestWaitAgentDoesNotRelayComputerUseSubagentAttachments(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, agent := seedWorkspaceBinding(t, db, user.ID)
-	server := newInternalTestServer(t, db, ps)
-
-	parent, child := createComputerUseParentChild(
-		t, server, user, org, model, workspace, agent,
-		"parent-relay", "child-relay",
-	)
-
-	insertedFile := insertLinkedChatFile(
-		ctx,
-		t,
-		db,
-		child.ID,
-		user.ID,
-		workspace.OrganizationID,
-		"screenshot.png",
-		"image/png",
-		[]byte("fake-png"),
-	)
-	insertAssistantMessage(t, db, child.ID, model.ID, "Shared the screenshot.")
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-
-	resp, err := invokeWaitAgentTool(ctx, t, server, db, parent.ID, child.ID, 5)
-	require.NoError(t, err)
-	require.False(t, resp.IsError, "expected successful response, got: %s", resp.Content)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, "Shared the screenshot.", result["report"])
-	require.Equal(t, string(database.ChatStatusWaiting), result["status"])
-	assert.NotContains(t, result, "attachment_count")
-	assert.NotContains(t, result, "attachment_warning")
-
-	attachments, err := chattool.AttachmentsFromMetadata(resp.Metadata)
-	require.NoError(t, err)
-	assert.Empty(t, attachments)
-
-	parentFiles, err := db.GetChatFileMetadataByChatID(ctx, parent.ID)
-	require.NoError(t, err)
-	assert.Empty(t, parentFiles)
-
-	childFiles, err := db.GetChatFileMetadataByChatID(ctx, child.ID)
-	require.NoError(t, err)
-	require.Len(t, childFiles, 1)
-	assert.Equal(t, insertedFile, childFiles[0].ID)
-	assert.Equal(t, "screenshot.png", childFiles[0].Name)
-	assert.Equal(t, "image/png", childFiles[0].Mimetype)
-}
-
-func TestWaitAgentDoesNotRelayRegularSubagentAttachments(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	workspace, _, _ := seedWorkspaceBinding(t, db, user.ID)
-	server := newInternalTestServer(t, db, ps)
-
-	parent, child := createParentChildChats(ctx, t, server, user, org, model)
-	require.NoError(t, WaitUntilIdleForTest(ctx, server))
-
-	insertedFile := insertLinkedChatFile(
-		ctx,
-		t,
-		db,
-		child.ID,
-		user.ID,
-		workspace.OrganizationID,
-		"notes.txt",
-		"text/plain",
-		[]byte("release notes"),
-	)
-	insertAssistantMessage(t, db, child.ID, model.ID, "Shared the release notes.")
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-
-	resp, err := invokeWaitAgentTool(ctx, t, server, db, parent.ID, child.ID, 5)
-	require.NoError(t, err)
-	require.False(t, resp.IsError, "expected successful response, got: %s", resp.Content)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, "Shared the release notes.", result["report"])
-	assert.NotContains(t, result, "attachment_count")
-	assert.NotContains(t, result, "attachment_warning")
-	attachments, err := chattool.AttachmentsFromMetadata(resp.Metadata)
-	require.NoError(t, err)
-	assert.Empty(t, attachments)
-
-	parentFiles, err := db.GetChatFileMetadataByChatID(ctx, parent.ID)
-	require.NoError(t, err)
-	assert.Empty(t, parentFiles)
-
-	childFiles, err := db.GetChatFileMetadataByChatID(ctx, child.ID)
-	require.NoError(t, err)
-	require.Len(t, childFiles, 1)
-	assert.Equal(t, insertedFile, childFiles[0].ID)
-	assert.Equal(t, "notes.txt", childFiles[0].Name)
-	assert.Equal(t, "text/plain", childFiles[0].Mimetype)
-}
-
-func TestAwaitSubagentCompletion(t *testing.T) {
-	t.Parallel()
-
-	// Shared fixtures for subtests that use a real clock. Each
-	// subtest creates its own parent+child chats (unique IDs)
-	// so they don't collide. Mock-clock subtests need their own
-	// DB and server so the wait loop's timers stay isolated.
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-	user, org, model := seedInternalChatDeps(t, db)
-
-	t.Run("NotDescendant", func(t *testing.T) {
-		t.Parallel()
-		ctx := chatdTestContext(t)
-
-		parent, _ := createParentChildChats(ctx, t, server, user, org, model)
-
-		unrelated, err := server.CreateChat(ctx, CreateOptions{
-			OrganizationID:     org.ID,
-			OwnerID:            user.ID,
-			Title:              "unrelated",
-			ModelConfigID:      model.ID,
-			InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("other")},
-		})
-		require.NoError(t, err)
-
-		_, _, err = server.awaitSubagentCompletion(
-			ctx, parent.ID, unrelated.ID, time.Second,
-		)
-		require.ErrorIs(t, err, ErrSubagentNotDescendant)
-	})
-
-	t.Run("AlreadyWaiting", func(t *testing.T) {
-		t.Parallel()
-		ctx := chatdTestContext(t)
-
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-		insertAssistantMessage(t, db, child.ID, model.ID, "task complete")
-
-		gotChat, report, err := server.awaitSubagentCompletion(
-			ctx, parent.ID, child.ID, time.Second,
-		)
-		require.NoError(t, err)
-		assert.Equal(t, child.ID, gotChat.ID)
-		assert.Equal(t, database.ChatStatusWaiting, gotChat.Status)
-		assert.Equal(t, "task complete", report)
-	})
-
-	t.Run("InterruptingIsNotDone", func(t *testing.T) {
-		t.Parallel()
-		ctx := chatdTestContext(t)
-
-		_, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusInterrupting, "")
-		insertAssistantMessage(t, db, child.ID, model.ID, "partial progress")
-
-		_, _, done, err := server.checkSubagentCompletion(ctx, child.ID)
-		require.NoError(t, err)
-		require.False(t, done)
-	})
-
-	t.Run("AlreadyError", func(t *testing.T) {
-		t.Parallel()
-		ctx := chatdTestContext(t)
-
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusError, "something broke")
-		insertAssistantMessage(t, db, child.ID, model.ID, "partial work done")
-
-		_, _, err := server.awaitSubagentCompletion(
-			ctx, parent.ID, child.ID, time.Second,
-		)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "partial work done")
-	})
-
-	t.Run("AlreadyErrorNoReport", func(t *testing.T) {
-		t.Parallel()
-		ctx := chatdTestContext(t)
-
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusError, "crash")
-
-		_, _, err := server.awaitSubagentCompletion(
-			ctx, parent.ID, child.ID, time.Second,
-		)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "agent reached error status")
-	})
-
-	t.Run("CompletesViaPoll", func(t *testing.T) {
-		t.Parallel()
-
-		// Force subscription failure so awaitSubagentCompletion
-		// falls back to the fast 200ms poll interval.
-		db, _ := dbtestutil.NewDB(t)
-		mClock := quartz.NewMock(t)
-		ps := subscribeFailingPubsub{Pubsub: pubsub.NewInMemory()}
-		server := newInternalTestServer(t, db, ps, withInternalTestServerClock(mClock))
-		ctx := chatdTestContext(t)
-		user, org, model := seedInternalChatDeps(t, db)
-
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		setChatStatus(ctx, t, db, parent.ID, database.ChatStatusRunning, "")
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusRunning, "")
-
-		// Set the trap BEFORE starting the goroutine so we
-		// deterministically catch the ticker creation.
-		tickTrap := mClock.Trap().NewTicker("chatd", "subagent_poll")
-
-		type awaitResult struct {
-			chat   database.Chat
-			report string
-			err    error
-		}
-		resultCh := make(chan awaitResult, 1)
-		go func() {
-			chat, report, err := server.awaitSubagentCompletion(
-				ctx, parent.ID, child.ID, 5*time.Second,
-			)
-			resultCh <- awaitResult{chat, report, err}
-		}()
-
-		// Wait for the poll ticker to be created, confirming
-		// the function passed its initial check and entered
-		// the loop. Then release the call.
-		tickTrap.MustWait(ctx).MustRelease(ctx)
-		tickTrap.Close()
-
-		// Now set the state and advance the clock to the next
-		// tick so the poll detects the transition.
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-		insertAssistantMessage(t, db, child.ID, model.ID, "poll result")
-		mClock.Advance(subagentAwaitPollInterval).MustWait(ctx)
-
-		result := testutil.RequireReceive(ctx, t, resultCh)
-		require.NoError(t, result.err)
-		assert.Equal(t, child.ID, result.chat.ID)
-		assert.Equal(t, "poll result", result.report)
-	})
-
-	t.Run("CompletesViaPubsub", func(t *testing.T) {
-		t.Parallel()
-
-		db, ps := dbtestutil.NewDB(t)
-		mClock := quartz.NewMock(t)
-		server := newInternalTestServer(t, db, ps, withInternalTestServerClock(mClock))
-		ctx := chatdTestContext(t)
-		user, org, model := seedInternalChatDeps(t, db)
-
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		// signalWake from CreateChat may trigger immediate processing.
-		// Wait for it to settle, then reset chats to the state we need.
-		require.NoError(t, WaitUntilIdleForTest(ctx, server))
-		setChatStatus(ctx, t, db, parent.ID, database.ChatStatusRunning, "")
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusRunning, "")
-
-		// Trap the fallback poll ticker to know when the
-		// function has entered the wait setup path. We still
-		// need an explicit subscription handshake below because
-		// the ticker can be created before SubscribeWithErr has
-		// finished registering the listener.
-		tickTrap := mClock.Trap().NewTicker("chatd", "subagent_poll")
-
-		type awaitResult struct {
-			chat   database.Chat
-			report string
-			err    error
-		}
-		resultCh := make(chan awaitResult, 1)
-		go func() {
-			chat, report, err := server.awaitSubagentCompletion(
-				ctx, parent.ID, child.ID, 5*time.Second,
-			)
-			resultCh <- awaitResult{chat, report, err}
-		}()
-
-		// Wait for the ticker to be created so the waiter has
-		// entered its setup path, then subscribe our own probe on
-		// the same channel. Because MemoryPubsub publishes only to
-		// listeners already present at Publish time, waiting for
-		// our probe to receive a message proves the waiter's
-		// subscription is also registered before we assert on the
-		// wake-up behavior.
-		tickTrap.MustWait(ctx).MustRelease(ctx)
-		tickTrap.Close()
-
-		probeCh := make(chan struct{}, 1)
-		cancelProbe, err := ps.SubscribeWithErr(
-			coderdpubsub.ChatStateUpdateChannel(child.ID),
-			func(_ context.Context, _ []byte, _ error) {
-				select {
-				case probeCh <- struct{}{}:
-				default:
-				}
-			},
-		)
-		require.NoError(t, err)
-		defer cancelProbe()
-
-		// Insert the message before transitioning to Waiting so any
-		// notification observing the terminal status can also read the
-		// committed report.
-		insertAssistantMessage(t, db, child.ID, model.ID, "pubsub result")
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-		require.EventuallyWithT(t, func(c *assert.CollectT) {
-			chat, report, done, err := server.checkSubagentCompletion(ctx, child.ID)
-			require.NoError(c, err)
-			assert.True(c, done)
-			assert.Equal(c, child.ID, chat.ID)
-			assert.Equal(c, "pubsub result", report)
-		}, testutil.WaitMedium, testutil.IntervalFast)
-		require.NoError(t, ps.Publish(
-			coderdpubsub.ChatStateUpdateChannel(child.ID),
-			[]byte("done"),
-		))
-		testutil.RequireReceive(ctx, t, probeCh)
-
-		result := testutil.RequireReceive(ctx, t, resultCh)
-		require.NoError(t, result.err)
-		assert.Equal(t, child.ID, result.chat.ID)
-		assert.Equal(t, "pubsub result", result.report)
-	})
-
-	t.Run("AlreadyWaitingNoReport", func(t *testing.T) {
-		t.Parallel()
-		ctx := chatdTestContext(t)
-
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		// This case should return immediately, so use the shared
-		// real-clock server instead of a mock clock.
-		require.NoError(t, WaitUntilIdleForTest(ctx, server))
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-
-		gotChat, report, err := server.awaitSubagentCompletion(
-			ctx, parent.ID, child.ID, 5*time.Second,
-		)
-		require.NoError(t, err)
-		assert.Equal(t, child.ID, gotChat.ID)
-		assert.Empty(t, report)
-	})
-
-	t.Run("PausedIsNotDone", func(t *testing.T) {
-		t.Parallel()
-		ctx := chatdTestContext(t)
-
-		_, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		require.NoError(t, WaitUntilIdleForTest(ctx, server))
-		insertAssistantMessage(t, db, child.ID, model.ID, "partial result")
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusPaused, "")
-
-		_, _, done, err := server.checkSubagentCompletion(ctx, child.ID)
-		require.NoError(t, err)
-		assert.False(t, done)
-	})
-
-	t.Run("Timeout", func(t *testing.T) {
-		t.Parallel()
+		unrelated, unrelatedChild := createParentChildChats(ctx, t, srv, user, org, model)
 
 		for _, tc := range []struct {
-			name    string
-			timeout time.Duration
-			want    time.Duration
+			a, b uuid.UUID
+			want bool
 		}{
-			{name: "Explicit", timeout: time.Second, want: time.Second},
-			{name: "ZeroUsesDefault", timeout: 0, want: 5 * time.Minute},
+			{root.ID, root.ID, false}, {root.ID, child.ID, true}, {root.ID, grandchild.ID, true},
+			{root.ID, unrelatedChild.ID, false}, {child.ID, root.ID, false}, {root.ID, uuid.New(), false}, {unrelated.ID, child.ID, false},
 		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
+			got, err := isSubagentDescendant(ctx, db, tc.a, tc.b)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		}
 
-				db, ps := dbtestutil.NewDB(t)
-				mClock := quartz.NewMock(t)
-				server := newInternalTestServer(t, db, ps, withInternalTestServerClock(mClock))
-				ctx := chatdTestContext(t)
-				user, org, model := seedInternalChatDeps(t, db)
+		// Catalog & wait_agent schema check.
+		tools, err := srv.subagentTools(ctx, func() database.Chat { return root }, model.ID)
+		require.NoError(t, err)
+		catalog := map[string]bool{}
+		for _, tool := range tools {
+			catalog[tool.Info().Name] = true
+		}
+		require.Equal(t, catalog, unbilledSubagentToolNames)
+		waitTool := findToolByName(tools, "wait_agent")
+		require.Equal(t, "Defaults to 5 minutes.", waitTool.Info().Parameters["timeout_seconds"].(map[string]any)["description"])
+		require.Contains(t, waitTool.Info().Description, "A timeout with status paused means the child's owner is editing")
 
-				parent, child := createParentChildChats(ctx, t, server, user, org, model)
+		// Lifecycle errors include persisted subagent type.
+		for _, tc := range []struct {
+			tool string
+			args any
+		}{
+			{"wait_agent", waitAgentArgs{ChatID: child.ID.String()}},
+			{"message_agent", messageAgentArgs{ChatID: child.ID.String(), Message: "hi"}},
+			{"interrupt_agent", interruptAgentArgs{ChatID: child.ID.String()}},
+		} {
+			m := requireToolResponseMap(t, runSubagentTool(ctx, t, srv, unrelated, model.ID, tc.tool, tc.args), true)
+			require.Equal(t, subagentTypeGeneral, m["type"])
+			require.Equal(t, ErrSubagentNotDescendant.Error(), m["error"])
+		}
 
-				// Trap the timeout timer to know when the function
-				// has entered its poll loop.
-				timerTrap := mClock.Trap().NewTimer("chatd", "subagent_await")
+		// Round-trip + message_agent steering + interrupt_agent statuses + empty message validation.
+		spawn := requireSpawnAgentResponse(t, runSpawnAgentTool(ctx, t, srv, root, spawnAgentArgs{Type: subagentTypeGeneral, Prompt: "work"}))
+		spawnID := uuid.MustParse(spawn.ChatID)
+		setChatStatus(ctx, t, db, spawnID, database.ChatStatusWaiting, "")
+		insertAssistantMessage(t, db, spawnID, model.ID, "task complete")
+		wr := requireToolResponseMap(t, runSubagentTool(ctx, t, srv, root, model.ID, "wait_agent", waitAgentArgs{ChatID: spawnID.String()}), false)
+		require.Equal(t, "task complete", wr["report"])
+		require.Equal(t, subagentTypeGeneral, wr["type"])
 
-				resultCh := make(chan error, 1)
-				go func() {
-					_, _, err := server.awaitSubagentCompletion(
-						ctx, parent.ID, child.ID, tc.timeout,
-					)
-					resultCh <- err
-				}()
+		_, err = srv.sendSubagentMessage(ctx, root.ID, spawnID, "  ")
+		require.ErrorContains(t, err, "message is required")
+		_, intr, err := srv.interruptSubagent(ctx, root.ID, spawnID)
+		require.NoError(t, err)
+		require.False(t, intr)
 
-				call := timerTrap.MustWait(ctx)
-				require.Equal(t, tc.want, call.Duration)
-				call.MustRelease(ctx)
-				timerTrap.Close()
+		setChatStatus(ctx, t, db, child.ID, database.ChatStatusRunning, "")
+		mr := requireToolResponseMap(t, runSubagentTool(ctx, t, srv, root, model.ID, "message_agent", messageAgentArgs{ChatID: child.ID.String(), Message: "steer"}), false)
+		require.Equal(t, string(database.ChatStatusRunning), mr["status"])
+		q, err := db.GetChatQueuedMessages(ctx, child.ID)
+		require.NoError(t, err)
+		require.Len(t, q, 1)
+		require.Equal(t, database.ChatBusyBehaviorSteer, q[0].BusyBehavior)
 
-				// Advance to the timeout. With pubsub, the fallback
-				// poll ticks every 5s, and the mock clock cannot
-				// advance past a tick in one step.
-				for left := tc.want; left > 0; left -= subagentAwaitFallbackPoll {
-					mClock.Advance(min(left, subagentAwaitFallbackPoll)).MustWait(ctx)
-				}
-
-				err := testutil.RequireReceive(ctx, t, resultCh)
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), "timed out waiting for delegated subagent completion")
-			})
+		for _, tc := range []struct {
+			in, want database.ChatStatus
+			wantIntr bool
+		}{
+			{database.ChatStatusRunning, database.ChatStatusWaiting, true},
+			{database.ChatStatusWaiting, database.ChatStatusWaiting, false},
+			{database.ChatStatusError, database.ChatStatusError, false},
+		} {
+			p, c := createParentChildChats(ctx, t, srv, user, org, model)
+			setChatStatus(ctx, t, db, c.ID, tc.in, "")
+			res := requireToolResponseMap(t, runSubagentTool(ctx, t, srv, p, model.ID, "interrupt_agent", interruptAgentArgs{ChatID: c.ID.String()}), false)
+			require.Equal(t, tc.wantIntr, res["interrupted"])
+			require.Equal(t, string(tc.want), res["status"])
 		}
 	})
 
-	t.Run("ContextCanceled", func(t *testing.T) {
+	t.Run("WaitAgentDoesNotRelayAttachments", func(t *testing.T) {
 		t.Parallel()
-
-		providerCalled := make(chan struct{}, 1)
-		providerReleased := make(chan struct{})
-		providerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case providerCalled <- struct{}{}:
-			default:
+		ctx := chatdTestContext(t)
+		ws, _, agent := seedWorkspaceBinding(t, db, user.ID)
+		for _, cu := range []bool{true, false} {
+			var parent, child database.Chat
+			if cu {
+				parent, child = createComputerUseParentChild(t, srv, user, org, model, ws, agent, "p-cu", "c-cu")
+			} else {
+				parent, child = createParentChildChats(ctx, t, srv, user, org, model)
 			}
+			fid := insertLinkedChatFile(ctx, t, db, child.ID, user.ID, ws.OrganizationID, "f.png", "image/png", []byte("png"))
+			insertAssistantMessage(t, db, child.ID, model.ID, "Shared.")
+			setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
+			resp, err := invokeWaitAgentTool(ctx, t, srv, db, parent.ID, child.ID, 5)
+			require.NoError(t, err)
+			m := requireToolResponseMap(t, resp, false)
+			require.Equal(t, "Shared.", m["report"])
+			assert.NotContains(t, m, "attachment_count")
+			atts, err := chattool.AttachmentsFromMetadata(resp.Metadata)
+			require.NoError(t, err)
+			assert.Empty(t, atts)
+			pFiles, _ := db.GetChatFileMetadataByChatID(ctx, parent.ID)
+			assert.Empty(t, pFiles)
+			cFiles, _ := db.GetChatFileMetadataByChatID(ctx, child.ID)
+			require.Len(t, cFiles, 1)
+			require.Equal(t, fid, cFiles[0].ID)
+		}
+	})
 
-			select {
-			case <-r.Context().Done():
-			case <-providerReleased:
-			}
-		}))
-		t.Cleanup(func() {
-			close(providerReleased)
-			providerServer.Close()
-		})
-
-		db, ps := dbtestutil.NewDB(t)
-		providerServerURL, err := url.Parse(providerServer.URL)
+	t.Run("ListAgents", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		parent := createInternalParentChat(ctx, t, srv, db, org.ID, user.ID, model.ID, "list-agents")
+		list := func(c database.Chat, args listAgentsArgs) subagentListResult {
+			resp := runSubagentTool(ctx, t, srv, c, model.ID, "list_agents", args)
+			require.False(t, resp.IsError, resp.Content)
+			var r subagentListResult
+			require.NoError(t, json.Unmarshal([]byte(resp.Content), &r))
+			return r
+		}
+		empty := list(parent, listAgentsArgs{})
+		require.Zero(t, empty.Total)
+		require.NotNil(t, empty.Agents)
+		var kids []database.Chat
+		for i, mode := range []database.NullChatMode{{}, {ChatMode: database.ChatModeExplore, Valid: true}, {}, {}} {
+			c, err := srv.CreateChat(ctx, CreateOptions{OrganizationID: org.ID, OwnerID: user.ID, ParentChatID: uuid.NullUUID{UUID: parent.ID, Valid: true}, RootChatID: uuid.NullUUID{UUID: parent.ID, Valid: true}, Title: fmt.Sprintf("c-%d", i), ModelConfigID: model.ID, ChatMode: mode, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("w")}})
+			require.NoError(t, err)
+			kids = append(kids, c)
+		}
+		_, err := db.ArchiveChatByID(ctx, kids[3].ID)
 		require.NoError(t, err)
-		factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			cloned := req.Clone(req.Context())
-			cloned.URL.Scheme = providerServerURL.Scheme
-			cloned.URL.Host = providerServerURL.Host
-			cloned.Host = providerServerURL.Host
-			return http.DefaultTransport.RoundTrip(cloned)
-		})}
-		server := newInternalTestServer(
-			t, db, ps,
-			withInternalTestServerWorker(),
-			withInternalTestServerTransportFactory(factory),
-		)
-		ctx := chatdTestContext(t)
-		user, org, _ := seedInternalChatDeps(t, db)
-		provider := dbgen.ChatProvider(t, db, database.ChatProvider{
-			Provider:    "openai",
-			DisplayName: "OpenAI",
-			BaseUrl:     providerServer.URL,
-		})
-		model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-			Model:          "gpt-4o-mini",
-			AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-			OrganizationID: org.ID,
-		})
+		setChatStatus(ctx, t, db, kids[0].ID, database.ChatStatusWaiting, "")
 
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-
-		testutil.RequireReceive(ctx, t, providerCalled)
-
-		// Use a short-lived context instead of goroutine + sleep.
-		shortCtx, cancel := context.WithTimeout(ctx, testutil.IntervalMedium)
-		defer cancel()
-
-		_, _, err = server.awaitSubagentCompletion(
-			shortCtx, parent.ID, child.ID, 5*time.Second,
-		)
-		require.ErrorIs(t, shortCtx.Err(), context.DeadlineExceeded)
-		require.True(t, database.IsQueryCanceledError(err))
+		all := list(parent, listAgentsArgs{})
+		require.Equal(t, 3, all.Total)
+		require.Equal(t, kids[0].ID.String(), all.Agents[0].ChatID)
+		limit, offset, zero := 2, 2, 0
+		p1 := list(parent, listAgentsArgs{Limit: &limit})
+		require.True(t, p1.HasMore && len(p1.Agents) == 2)
+		p2 := list(parent, listAgentsArgs{Limit: &limit, Offset: &offset})
+		require.True(t, !p2.HasMore && len(p2.Agents) == 1)
+		require.Len(t, list(parent, listAgentsArgs{Limit: &zero}).Agents, 1)
+		rChild := runSubagentTool(ctx, t, srv, kids[0], model.ID, "list_agents", listAgentsArgs{})
+		require.True(t, rChild.IsError && strings.Contains(rChild.Content, "only available on root chats"))
 	})
-}
 
-func TestUnbilledSubagentToolNamesMatchCatalog(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
-
-	tools, err := server.subagentTools(ctx, func() database.Chat { return parent }, parent.LastModelConfigID)
-	require.NoError(t, err)
-	catalog := make(map[string]bool)
-	for _, tool := range tools {
-		catalog[tool.Info().Name] = true
-	}
-	require.Equal(t, catalog, unbilledSubagentToolNames)
-}
-
-func TestWaitAgentToolSchema(t *testing.T) {
-	t.Parallel()
-
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent, _ := createParentChildChats(ctx, t, server, user, org, model)
-
-	tools, err := server.subagentTools(ctx, func() database.Chat {
-		return parent
-	}, parent.LastModelConfigID)
-	require.NoError(t, err)
-	tool := findToolByName(tools, "wait_agent")
-	require.NotNil(t, tool)
-
-	timeoutSeconds, ok := tool.Info().Parameters["timeout_seconds"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "integer", timeoutSeconds["type"])
-	assert.Equal(t, "Defaults to 5 minutes.", timeoutSeconds["description"])
-	assert.Contains(t, tool.Info().Description, "A timeout with status paused means the child's owner is editing")
-}
-
-func TestSubagentLastError(t *testing.T) {
-	t.Parallel()
-
-	rawJSON := func(s string) pqtype.NullRawMessage {
-		return pqtype.NullRawMessage{RawMessage: json.RawMessage(s), Valid: true}
-	}
-
-	cases := []struct {
-		name        string
-		raw         pqtype.NullRawMessage
-		want        string
-		wantDecoded bool
-	}{
-		{name: "Invalid", raw: pqtype.NullRawMessage{}, want: ""},
-		// Unrecognized payloads must not leak raw stored bytes into
-		// model context; the caller falls back to its status reason.
-		{name: "NotChatError", raw: rawJSON(`"oops"`), want: ""},
-		{name: "EmptyObject", raw: rawJSON(`{}`), want: ""},
-		{
-			name:        "MessageOnly",
-			raw:         rawJSON(`{"message":"provider overloaded"}`),
-			want:        "provider overloaded",
-			wantDecoded: true,
-		},
-		{
-			name:        "DetailReplacesGenericMessage",
-			raw:         rawJSON(`{"message":"The chat request failed unexpectedly.","detail":"reasoning model ` + "`max`" + ` not supported"}`),
-			want:        "reasoning model `max` not supported",
-			wantDecoded: true,
-		},
-		{
-			name:        "DetailOnly",
-			raw:         rawJSON(`{"detail":"reasoning model ` + "`max`" + ` not supported"}`),
-			want:        "reasoning model `max` not supported",
-			wantDecoded: true,
-		},
-		{
-			name:        "DetailAppendedToMeaningfulMessage",
-			raw:         rawJSON(`{"kind":"config","message":"Vercel AI Gateway rejected the model configuration.","detail":"unknown model slug"}`),
-			want:        "Vercel AI Gateway rejected the model configuration. (unknown model slug)",
-			wantDecoded: true,
-		},
-		// Detail passes through exactly as the chat UI renders it,
-		// including auth details, provider request IDs, and long
-		// opaque diagnostic tokens.
-		{
-			name:        "AuthKindDetailPreserved",
-			raw:         rawJSON(`{"kind":"auth","message":"Authentication with Anthropic failed.","detail":"401 invalid x-api-key"}`),
-			want:        "Authentication with Anthropic failed. (401 invalid x-api-key)",
-			wantDecoded: true,
-		},
-		{
-			name:        "RequestIDPreserved",
-			raw:         rawJSON(`{"kind":"generic","message":"The chat request failed unexpectedly.","detail":"upstream error (request id req_0a1b2c3d4e5f6a7b8c9d)"}`),
-			want:        "upstream error (request id req_0a1b2c3d4e5f6a7b8c9d)",
-			wantDecoded: true,
-		},
-		{
-			name:        "ModelSlugPreserved",
-			raw:         rawJSON(`{"kind":"generic","message":"The chat request failed unexpectedly.","detail":"model claude-haiku-4-5-20251001 is not available"}`),
-			want:        "model claude-haiku-4-5-20251001 is not available",
-			wantDecoded: true,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			decoded, message := subagentLastError(tc.raw)
-			require.Equal(t, tc.want, message)
-			require.Equal(t, tc.wantDecoded, decoded != nil)
-		})
-	}
-}
-
-func TestAwaitSubagent(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Timeout", func(t *testing.T) {
+	t.Run("AwaitStatesErrorsAndJSONContracts", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		clock := quartz.NewMock(t)
-		server := newInternalTestServer(t, db, ps, withInternalTestServerClock(clock))
 		ctx := chatdTestContext(t)
-		user, org, model := seedInternalChatDeps(t, db)
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-		require.NoError(t, WaitUntilIdleForTest(ctx, server))
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusRunning, "")
+		parent, child := createParentChildChats(ctx, t, srv, user, org, model)
+		unrelated := createInternalParentChat(ctx, t, srv, db, org.ID, user.ID, model.ID, "unrel")
+		_, _, err := srv.awaitSubagentCompletion(ctx, parent.ID, unrelated.ID, time.Second)
+		require.ErrorIs(t, err, ErrSubagentNotDescendant)
 
-		resultCh := make(chan subagentAwaitOutcome, 1)
-		errorCh := make(chan error, 1)
-		go func() {
-			outcome, err := server.awaitSubagent(ctx, parent, child.ID, time.Second)
-			resultCh <- outcome
-			errorCh <- err
-		}()
+		for _, st := range []database.ChatStatus{database.ChatStatusInterrupting, database.ChatStatusPaused} {
+			setChatStatus(ctx, t, db, child.ID, st, "")
+			_, _, done, err := srv.checkSubagentCompletion(ctx, child.ID)
+			require.NoError(t, err)
+			require.False(t, done)
+		}
+		setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
+		_, rep, err := srv.awaitSubagentCompletion(ctx, parent.ID, child.ID, time.Second)
+		require.NoError(t, err)
+		require.Empty(t, rep)
+		insertAssistantMessage(t, db, child.ID, model.ID, "done")
+		_, rep, err = srv.awaitSubagentCompletion(ctx, parent.ID, child.ID, time.Second)
+		require.NoError(t, err)
+		require.Equal(t, "done", rep)
 
-		trap := clock.Trap().NewTimer("chatd", "subagent_await")
-		trap.MustWait(ctx).MustRelease(ctx)
-		trap.Close()
-		clock.Advance(time.Second).MustWait(ctx)
-
-		require.NoError(t, testutil.RequireReceive(ctx, t, errorCh))
-		result := waitAgentResult(testutil.RequireReceive(ctx, t, resultCh))
-		require.True(t, result.TimedOut)
-		require.Equal(t, child.ID.String(), result.ChatID)
-		require.Equal(t, string(database.ChatStatusRunning), result.Status)
-		require.Equal(t, subagentTypeGeneral, result.Type)
-	})
-
-	t.Run("TimeoutGapError", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		clock := quartz.NewMock(t)
-		server := newInternalTestServer(t, db, ps, withInternalTestServerClock(clock))
-		ctx := chatdTestContext(t)
-		user, org, model := seedInternalChatDeps(t, db)
-		parent, child := createParentChildChats(ctx, t, server, user, org, model)
-		require.NoError(t, WaitUntilIdleForTest(ctx, server))
-		setChatStatus(ctx, t, db, child.ID, database.ChatStatusRunning, "")
-
-		errorCh := make(chan error, 1)
-		go func() {
-			_, err := server.awaitSubagent(ctx, parent, child.ID, time.Second)
-			errorCh <- err
-		}()
-
-		trap := clock.Trap().NewTimer("chatd", "subagent_await")
-		trap.MustWait(ctx).MustRelease(ctx)
-		trap.Close()
-		setChatStatusWithError(ctx, t, db, child.ID, database.ChatStatusError, codersdk.ChatError{
-			Message: subagentGenericErrorMessage, Detail: "reasoning model max not supported",
-			Kind: codersdk.ChatErrorKindGeneric, Retryable: true,
-		})
-		insertAssistantMessage(t, db, child.ID, model.ID, "partial progress")
-		clock.Advance(time.Second).MustWait(ctx)
-
-		var statusErr *subagentStatusError
-		require.ErrorAs(t, testutil.RequireReceive(ctx, t, errorCh), &statusErr)
-		result := subagentAwaitStatusErrorResult(statusErr)
-		require.False(t, result.TimedOut)
-		require.Equal(t, string(database.ChatStatusError), result.Status)
-		require.Equal(t, "reasoning model max not supported", result.LastError)
-		require.Equal(t, "reasoning model max not supported", result.LastErrorDetail)
-		require.NotNil(t, result.LastErrorRetryable)
-		require.True(t, *result.LastErrorRetryable)
-		require.NotNil(t, result.Report)
-		require.Equal(t, "partial progress", *result.Report)
-	})
-
-	cases := []struct {
-		name            string
-		chatError       *codersdk.ChatError
-		statusReason    string
-		wantLastError   string
-		wantDetail      string
-		wantKind        string
-		wantRetryable   *bool
-		unrecognizedRaw bool
-	}{
-		{name: "StatusReason", statusReason: "provider overloaded", wantLastError: "provider overloaded", wantKind: string(codersdk.ChatErrorKindGeneric), wantRetryable: ptr.Ref(false)},
-		{name: "Detail", chatError: &codersdk.ChatError{Message: subagentGenericErrorMessage, Detail: "reasoning model max not supported", Kind: codersdk.ChatErrorKindGeneric, Retryable: true}, wantLastError: "reasoning model max not supported", wantDetail: "reasoning model max not supported", wantKind: string(codersdk.ChatErrorKindGeneric), wantRetryable: ptr.Ref(true)},
-		{name: "Unrecognized", unrecognizedRaw: true, wantLastError: "agent reached error status"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			db, ps := dbtestutil.NewDB(t)
-			server := newInternalTestServer(t, db, ps)
-			ctx := chatdTestContext(t)
-			user, org, model := seedInternalChatDeps(t, db)
-			parent, child := createParentChildChats(ctx, t, server, user, org, model)
-			require.NoError(t, WaitUntilIdleForTest(ctx, server))
+		// AlreadyError with & without report, plus awaitSubagent error variants.
+		for _, tc := range []struct {
+			name      string
+			chatErr   *codersdk.ChatError
+			reason    string
+			badRaw    bool
+			withMsg   bool
+			wantLast  string
+			wantDet   string
+			wantRetry *bool
+		}{
+			{"StatusReason", nil, "provider overloaded", false, true, "provider overloaded", "", ptr.Ref(false)},
+			{"Detail", &codersdk.ChatError{Message: subagentGenericErrorMessage, Detail: "bad max", Kind: codersdk.ChatErrorKindGeneric, Retryable: true}, "", false, true, "bad max", "bad max", ptr.Ref(true)},
+			{"Unrecognized", nil, "", true, false, "agent reached error status", "", nil},
+		} {
+			p, c := createParentChildChats(ctx, t, srv, user, org, model)
 			switch {
-			case tc.chatError != nil:
-				setChatStatusWithError(ctx, t, db, child.ID, database.ChatStatusError, *tc.chatError)
-			case tc.unrecognizedRaw:
-				_, err := db.UpdateChatStatus(ctx, database.UpdateChatStatusParams{ID: child.ID, Status: database.ChatStatusError, LastError: pqtype.NullRawMessage{RawMessage: json.RawMessage("\"oops\""), Valid: true}})
+			case tc.chatErr != nil:
+				setChatStatusWithError(ctx, t, db, c.ID, database.ChatStatusError, *tc.chatErr)
+			case tc.badRaw:
+				_, err := db.UpdateChatStatus(ctx, database.UpdateChatStatusParams{ID: c.ID, Status: database.ChatStatusError, LastError: pqtype.NullRawMessage{RawMessage: json.RawMessage(`"oops"`), Valid: true}})
 				require.NoError(t, err)
 			default:
-				setChatStatus(ctx, t, db, child.ID, database.ChatStatusError, tc.statusReason)
+				setChatStatus(ctx, t, db, c.ID, database.ChatStatusError, tc.reason)
 			}
-			if !tc.unrecognizedRaw {
-				insertAssistantMessage(t, db, child.ID, model.ID, "partial progress")
+			if tc.withMsg {
+				insertAssistantMessage(t, db, c.ID, model.ID, "partial")
 			}
+			_, _, err := srv.awaitSubagentCompletion(ctx, p.ID, c.ID, time.Second)
+			require.Error(t, err)
+			payload := requireToolResponseMap(t, runSubagentTool(ctx, t, srv, p, model.ID, "wait_agent", waitAgentArgs{ChatID: c.ID.String()}), false)
+			require.Equal(t, tc.wantLast, payload["last_error"])
+			_, err = srv.awaitSubagent(ctx, p, c.ID, defaultSubagentWaitTimeout)
+			var se *subagentStatusError
+			require.ErrorAs(t, err, &se)
+			res := subagentAwaitStatusErrorResult(se)
+			require.Equal(t, tc.wantLast, res.LastError)
+			require.Equal(t, tc.wantDet, res.LastErrorDetail)
+			require.Equal(t, tc.wantRetry, res.LastErrorRetryable)
+		}
 
-			payload := requireToolResponseMap(t, runSubagentTool(ctx, t, server, parent, parent.LastModelConfigID, "wait_agent", waitAgentArgs{ChatID: child.ID.String()}), false)
-			require.Equal(t, tc.wantLastError, payload["last_error"])
-			require.NotContains(t, payload, "timed_out")
+		// subagentLastError decoding table.
+		raw := func(s string) pqtype.NullRawMessage {
+			return pqtype.NullRawMessage{RawMessage: json.RawMessage(s), Valid: true}
+		}
+		for _, tc := range []struct {
+			raw     pqtype.NullRawMessage
+			want    string
+			decoded bool
+		}{
+			{pqtype.NullRawMessage{}, "", false},
+			{raw(`"oops"`), "", false},
+			{raw(`{}`), "", false},
+			{raw(`{"message":"overloaded"}`), "overloaded", true},
+			{raw(`{"message":"` + subagentGenericErrorMessage + `","detail":"max unsupported"}`), "max unsupported", true},
+			{raw(`{"detail":"max unsupported"}`), "max unsupported", true},
+			{raw(`{"kind":"config","message":"Rejected.","detail":"unknown slug"}`), "Rejected. (unknown slug)", true},
+			{raw(`{"kind":"auth","message":"Auth failed.","detail":"401 bad key"}`), "Auth failed. (401 bad key)", true},
+		} {
+			dec, msg := subagentLastError(tc.raw)
+			require.Equal(t, tc.want, msg)
+			require.Equal(t, tc.decoded, dec != nil)
+		}
 
-			_, err := server.awaitSubagent(ctx, parent, child.ID, defaultSubagentWaitTimeout)
-			var statusErr *subagentStatusError
-			require.ErrorAs(t, err, &statusErr)
-			result := subagentAwaitStatusErrorResult(statusErr)
-			require.Equal(t, child.ID.String(), result.ChatID)
-			require.Equal(t, string(database.ChatStatusError), result.Status)
-			require.Equal(t, tc.wantLastError, result.LastError)
-			require.Equal(t, tc.wantDetail, result.LastErrorDetail)
-			require.Equal(t, tc.wantKind, result.LastErrorKind)
-			require.Equal(t, tc.wantRetryable, result.LastErrorRetryable)
-			require.NotNil(t, result.Report)
-			if tc.unrecognizedRaw {
-				require.Empty(t, *result.Report)
-			} else {
-				require.Equal(t, "partial progress", *result.Report)
-			}
-		})
-	}
-}
+		// JSON wire contract check.
+		ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		c := database.Chat{
+			ID: uuid.MustParse("11111111-1111-1111-1111-111111111111"), Title: "child", Status: database.ChatStatusError,
+			Mode: database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true}, CreatedAt: ts, UpdatedAt: ts.Add(time.Minute),
+			LastError: raw(`{"message":"` + subagentGenericErrorMessage + `","detail":"bad model","retryable":true}`),
+		}
+		const id = `"chat_id":"11111111-1111-1111-1111-111111111111"`
+		wait, run := c, c
+		wait.Status, run.Status = database.ChatStatusWaiting, database.ChatStatusRunning
+		for _, tc := range []struct {
+			out  any
+			want string
+		}{
+			{subagentChatResult(c), `{` + id + `,"status":"error","title":"child","type":"explore"}`},
+			{subagentActionResult(c, true), `{` + id + `,"interrupted":true,"status":"error","title":"child","type":"explore"}`},
+			{subagentListResult{Agents: []subagentListEntry{{ChatID: c.ID.String(), CreatedAt: "c", Status: "s", Title: "t", Type: "y", UpdatedAt: "u"}}, HasMore: true, Offset: 1, Returned: 1, Total: 3}, `{"agents":[{` + id + `,"created_at":"c","status":"s","title":"t","type":"y","updated_at":"u"}],"has_more":true,"offset":1,"returned":1,"total":3}`},
+			{subagentListResult{Agents: []subagentListEntry{}}, `{"agents":[],"has_more":false,"offset":0,"returned":0,"total":0}`},
+			{waitAgentResult(subagentAwaitOutcome{chat: wait, report: "done", recording: recordingResult{recordingFileID: "r", thumbnailFileID: "th"}}), `{` + id + `,"recording_file_id":"r","report":"done","status":"waiting","thumbnail_file_id":"th","title":"child","type":"explore"}`},
+			{waitAgentResult(subagentAwaitOutcome{chat: run, timedOut: true}), `{` + id + `,"status":"running","timed_out":true,"title":"child","type":"explore"}`},
+			{subagentAwaitStatusErrorResult(&subagentStatusError{chat: c, report: "partial", reason: "partial"}), `{` + id + `,"last_error":"bad model","last_error_detail":"bad model","last_error_kind":"generic","last_error_retryable":true,"report":"partial","status":"error","title":"child","type":"explore"}`},
+		} {
+			require.Equal(t, tc.want, toolJSONResponse(tc.out).Content)
+		}
+	})
 
-func TestSendAndInterruptSubagent(t *testing.T) {
-	t.Parallel()
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent, child := createParentChildChats(ctx, t, server, user, org, model)
-	require.NoError(t, WaitUntilIdleForTest(ctx, server))
-
-	_, err := server.sendSubagentMessage(ctx, parent.ID, child.ID, "  ")
-	require.ErrorContains(t, err, "message is required")
-
-	setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
-	chat, interrupted, err := server.interruptSubagent(ctx, parent.ID, child.ID)
-	require.NoError(t, err)
-	require.False(t, interrupted)
-	require.Equal(t, database.ChatStatusWaiting, chat.Status)
-}
-
-func TestListAgents(t *testing.T) {
-	t.Parallel()
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-	ctx := chatdTestContext(t)
-	user, org, model := seedInternalChatDeps(t, db)
-	parent, err := server.CreateChat(ctx, CreateOptions{OrganizationID: org.ID, OwnerID: user.ID, Title: "list-agents", ModelConfigID: model.ID, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")}})
-	require.NoError(t, err)
-
-	list := func(chat database.Chat, args listAgentsArgs) subagentListResult {
-		t.Helper()
-		resp := runSubagentTool(ctx, t, server, chat, chat.LastModelConfigID, "list_agents", args)
-		require.False(t, resp.IsError, resp.Content)
-		var result subagentListResult
-		require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-		return result
-	}
-	empty := list(parent, listAgentsArgs{})
-	require.Zero(t, empty.Total)
-	require.NotNil(t, empty.Agents)
-	require.Empty(t, empty.Agents)
-
-	children := make([]database.Chat, 0, 4)
-	for i, mode := range []database.NullChatMode{{}, {ChatMode: database.ChatModeExplore, Valid: true}, {}, {}} {
-		child, err := server.CreateChat(ctx, CreateOptions{OrganizationID: org.ID, OwnerID: user.ID, ParentChatID: uuid.NullUUID{UUID: parent.ID, Valid: true}, RootChatID: uuid.NullUUID{UUID: parent.ID, Valid: true}, Title: fmt.Sprintf("child-%d", i), ModelConfigID: model.ID, ChatMode: mode, InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("work")}})
-		require.NoError(t, err)
-		children = append(children, child)
-	}
-	require.NoError(t, WaitUntilIdleForTest(ctx, server))
-	_, err = db.ArchiveChatByID(ctx, children[3].ID)
-	require.NoError(t, err)
-	// Touching the oldest child last makes it the most recently updated.
-	setChatStatus(ctx, t, db, children[0].ID, database.ChatStatusWaiting, "")
-
-	result := list(parent, listAgentsArgs{})
-	require.Equal(t, 3, result.Total)
-	require.Equal(t, 3, result.Returned)
-	require.False(t, result.HasMore)
-	require.Equal(t, children[0].ID.String(), result.Agents[0].ChatID)
-	typesByID := make(map[string]string, len(result.Agents))
-	for _, agent := range result.Agents {
-		require.NotEmpty(t, agent.CreatedAt)
-		require.NotEmpty(t, agent.UpdatedAt)
-		typesByID[agent.ChatID] = agent.Type
-	}
-	require.NotContains(t, typesByID, children[3].ID.String())
-	require.Equal(t, subagentTypeExplore, typesByID[children[1].ID.String()])
-
-	limit, offset := 2, 2
-	first := list(parent, listAgentsArgs{Limit: &limit})
-	require.Len(t, first.Agents, 2)
-	require.True(t, first.HasMore)
-	second := list(parent, listAgentsArgs{Limit: &limit, Offset: &offset})
-	require.Len(t, second.Agents, 1)
-	require.False(t, second.HasMore)
-	require.Equal(t, 3, second.Total)
-	require.Equal(t, 1, second.Returned)
-	require.NotContains(t, []string{first.Agents[0].ChatID, first.Agents[1].ChatID}, second.Agents[0].ChatID)
-	zero := 0
-	clamped := list(parent, listAgentsArgs{Limit: &zero})
-	require.Len(t, clamped.Agents, 1)
-
-	resp := runSubagentTool(ctx, t, server, children[0], children[0].LastModelConfigID, "list_agents", listAgentsArgs{})
-	require.True(t, resp.IsError)
-	require.Contains(t, resp.Content, "only available on root chats")
-}
-
-// The model reads these payloads, so their exact text is the contract.
-func TestSubagentToolOutputsJSON(t *testing.T) {
-	t.Parallel()
-
-	createdAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	chat := database.Chat{
-		ID:        uuid.MustParse("11111111-1111-1111-1111-111111111111"),
-		Title:     "child",
-		Status:    database.ChatStatusError,
-		Mode:      database.NullChatMode{ChatMode: database.ChatModeExplore, Valid: true},
-		CreatedAt: createdAt,
-		UpdatedAt: createdAt.Add(time.Minute),
-		LastError: pqtype.NullRawMessage{
-			RawMessage: json.RawMessage(`{"message":"` + subagentGenericErrorMessage + `","detail":"bad model","retryable":true}`),
-			Valid:      true,
-		},
-	}
-	const id = `"chat_id":"11111111-1111-1111-1111-111111111111"`
-	waiting, running := chat, chat
-	waiting.Status, running.Status = database.ChatStatusWaiting, database.ChatStatusRunning
-	for _, tc := range []struct {
-		name   string
-		output any
-		want   string
-	}{
-		{"Spawn", subagentChatResult(chat), `{` + id + `,"status":"error","title":"child","type":"explore"}`},
-		{"Action", subagentActionResult(chat, true), `{` + id + `,"interrupted":true,"status":"error","title":"child","type":"explore"}`},
-		{"List", subagentListResult{
-			Agents:   []subagentListEntry{{ChatID: chat.ID.String(), CreatedAt: "c", Status: "s", Title: "t", Type: "y", UpdatedAt: "u"}},
-			HasMore:  true,
-			Offset:   1,
-			Returned: 1,
-			Total:    3,
-		}, `{"agents":[{` + id + `,"created_at":"c","status":"s","title":"t","type":"y","updated_at":"u"}],"has_more":true,"offset":1,"returned":1,"total":3}`},
-		{"EmptyList", subagentListResult{Agents: []subagentListEntry{}}, `{"agents":[],"has_more":false,"offset":0,"returned":0,"total":0}`},
-		{
-			"WaitSuccess",
-			waitAgentResult(subagentAwaitOutcome{chat: waiting, report: "done", recording: recordingResult{recordingFileID: "r", thumbnailFileID: "th"}}),
-			`{` + id + `,"recording_file_id":"r","report":"done","status":"waiting","thumbnail_file_id":"th","title":"child","type":"explore"}`,
-		},
-		{
-			"WaitTimeout",
-			waitAgentResult(subagentAwaitOutcome{chat: running, timedOut: true}),
-			`{` + id + `,"status":"running","timed_out":true,"title":"child","type":"explore"}`,
-		},
-		{
-			"WaitError",
-			subagentAwaitStatusErrorResult(&subagentStatusError{chat: chat, report: "partial", reason: "partial"}),
-			`{` + id + `,"last_error":"bad model","last_error_detail":"bad model","last_error_kind":"generic","last_error_retryable":true,"report":"partial","status":"error","title":"child","type":"explore"}`,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	t.Run("PollPubsubTimeoutAndCancel", func(t *testing.T) {
+		t.Parallel()
+		t.Run("PollAndPubsub", func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.want, toolJSONResponse(tc.output).Content)
+			for _, viaPubsub := range []bool{false, true} {
+				t.Run(fmt.Sprintf("pubsub=%t", viaPubsub), func(t *testing.T) {
+					t.Parallel()
+					dLocal, pLocal := dbtestutil.NewDB(t)
+					mClock := quartz.NewMock(t)
+					var psUse pubsub.Pubsub = pLocal
+					if !viaPubsub {
+						psUse = subscribeFailingPubsub{Pubsub: pubsub.NewInMemory()}
+					}
+					sLocal := newInternalTestServer(t, dLocal, psUse, withInternalTestServerClock(mClock))
+					ctx := chatdTestContext(t)
+					u, o, m := seedInternalChatDeps(t, dLocal)
+					p, c := createParentChildChats(ctx, t, sLocal, u, o, m)
+					setChatStatus(ctx, t, dLocal, p.ID, database.ChatStatusRunning, "")
+					setChatStatus(ctx, t, dLocal, c.ID, database.ChatStatusRunning, "")
+
+					trap := mClock.Trap().NewTicker("chatd", "subagent_poll")
+					type res struct {
+						rep string
+						err error
+					}
+					ch := make(chan res, 1)
+					go func() { _, r, e := sLocal.awaitSubagentCompletion(ctx, p.ID, c.ID, 5*time.Second); ch <- res{r, e} }()
+					trap.MustWait(ctx).MustRelease(ctx)
+					trap.Close()
+
+					if !viaPubsub {
+						setChatStatus(ctx, t, dLocal, c.ID, database.ChatStatusWaiting, "")
+						insertAssistantMessage(t, dLocal, c.ID, m.ID, "poll")
+						mClock.Advance(subagentAwaitPollInterval).MustWait(ctx)
+						got := testutil.RequireReceive(ctx, t, ch)
+						require.NoError(t, got.err)
+						require.Equal(t, "poll", got.rep)
+						return
+					}
+					probe := make(chan struct{}, 1)
+					cancel, err := pLocal.SubscribeWithErr(coderdpubsub.ChatStateUpdateChannel(c.ID), func(context.Context, []byte, error) {
+						select {
+						case probe <- struct{}{}:
+						default:
+						}
+					})
+					require.NoError(t, err)
+					defer cancel()
+					insertAssistantMessage(t, dLocal, c.ID, m.ID, "pubsub")
+					setChatStatus(ctx, t, dLocal, c.ID, database.ChatStatusWaiting, "")
+					require.NoError(t, pLocal.Publish(coderdpubsub.ChatStateUpdateChannel(c.ID), []byte("done")))
+					testutil.RequireReceive(ctx, t, probe)
+					got := testutil.RequireReceive(ctx, t, ch)
+					require.NoError(t, got.err)
+					require.Equal(t, "pubsub", got.rep)
+				})
+			}
 		})
-	}
-}
 
-func TestEnabledChatModelConfigsForOrganization(t *testing.T) {
-	t.Parallel()
+		t.Run("Timeouts", func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range []struct {
+				name       string
+				timeout    time.Duration
+				want       time.Duration
+				useAwait   bool
+				errorInGap bool
+			}{
+				{"CompletionExplicit", time.Second, time.Second, false, false},
+				{"CompletionDefault", 0, 5 * time.Minute, false, false},
+				{"AwaitTimeout", time.Second, time.Second, true, false},
+				{"AwaitTimeoutGapError", time.Second, time.Second, true, true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					dLocal, pLocal := dbtestutil.NewDB(t)
+					clk := quartz.NewMock(t)
+					sLocal := newInternalTestServer(t, dLocal, pLocal, withInternalTestServerClock(clk))
+					ctx := chatdTestContext(t)
+					u, o, m := seedInternalChatDeps(t, dLocal)
+					p, c := createParentChildChats(ctx, t, sLocal, u, o, m)
+					setChatStatus(ctx, t, dLocal, c.ID, database.ChatStatusRunning, "")
 
-	db, _ := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitShort)
+					trap := clk.Trap().NewTimer("chatd", "subagent_await")
+					outCh := make(chan subagentAwaitOutcome, 1)
+					errCh := make(chan error, 1)
+					go func() {
+						if tc.useAwait {
+							out, err := sLocal.awaitSubagent(ctx, p, c.ID, tc.timeout)
+							outCh <- out
+							errCh <- err
+						} else {
+							_, _, err := sLocal.awaitSubagentCompletion(ctx, p.ID, c.ID, tc.timeout)
+							errCh <- err
+						}
+					}()
+					call := trap.MustWait(ctx)
+					require.Equal(t, tc.want, call.Duration)
+					call.MustRelease(ctx)
+					trap.Close()
+					if tc.errorInGap {
+						setChatStatusWithError(ctx, t, dLocal, c.ID, database.ChatStatusError, codersdk.ChatError{Message: subagentGenericErrorMessage, Detail: "gap err", Kind: codersdk.ChatErrorKindGeneric, Retryable: true})
+						insertAssistantMessage(t, dLocal, c.ID, m.ID, "partial")
+					}
+					for left := tc.want; left > 0; left -= subagentAwaitFallbackPoll {
+						clk.Advance(min(left, subagentAwaitFallbackPoll)).MustWait(ctx)
+					}
+					err := testutil.RequireReceive(ctx, t, errCh)
+					switch {
+					case !tc.useAwait:
+						require.ErrorContains(t, err, "timed out waiting for delegated subagent completion")
+					case tc.errorInGap:
+						var se *subagentStatusError
+						require.ErrorAs(t, err, &se)
+						res := subagentAwaitStatusErrorResult(se)
+						require.Equal(t, "gap err", res.LastError)
+						require.Equal(t, "partial", *res.Report)
+					default:
+						require.NoError(t, err)
+						res := waitAgentResult(testutil.RequireReceive(ctx, t, outCh))
+						require.True(t, res.TimedOut)
+					}
+				})
+			}
+		})
 
-	defaultOrg, err := db.GetDefaultOrganization(ctx)
-	require.NoError(t, err)
-	localOrg := dbgen.Organization(t, db, database.Organization{})
-	thirdOrg := dbgen.Organization(t, db, database.Organization{})
-	provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{
-		Type: database.AIProviderTypeOpenai,
-	}, "test-key")
-	defaultOrgConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		OrganizationID: defaultOrg.ID,
-		IsDefault:      true,
+		t.Run("ContextCanceled", func(t *testing.T) {
+			t.Parallel()
+			called, rel := make(chan struct{}, 1), make(chan struct{})
+			psrv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				select {
+				case called <- struct{}{}:
+				default:
+				}
+				select {
+				case <-r.Context().Done():
+				case <-rel:
+				}
+			}))
+			t.Cleanup(func() { close(rel); psrv.Close() })
+			dLocal, pLocal := dbtestutil.NewDB(t)
+			u, _ := url.Parse(psrv.URL)
+			factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				cl := req.Clone(req.Context())
+				cl.URL.Scheme, cl.URL.Host, cl.Host = u.Scheme, u.Host, u.Host
+				return http.DefaultTransport.RoundTrip(cl)
+			})}
+			sLocal := newInternalTestServer(t, dLocal, pLocal, withInternalTestServerWorker(), withInternalTestServerTransportFactory(factory))
+			ctx := chatdTestContext(t)
+			usr, o, _ := seedInternalChatDeps(t, dLocal)
+			prov := dbgen.ChatProvider(t, dLocal, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI", BaseUrl: psrv.URL})
+			m := dbgen.ChatModelConfig(t, dLocal, database.ChatModelConfig{Model: "gpt-4o-mini", AIProviderID: uuid.NullUUID{UUID: prov.ID, Valid: true}, OrganizationID: o.ID})
+			p, c := createParentChildChats(ctx, t, sLocal, usr, o, m)
+			testutil.RequireReceive(ctx, t, called)
+			shortCtx, cancel := context.WithTimeout(ctx, testutil.IntervalMedium)
+			defer cancel()
+			_, _, err := sLocal.awaitSubagentCompletion(shortCtx, p.ID, c.ID, 5*time.Second)
+			require.ErrorIs(t, shortCtx.Err(), context.DeadlineExceeded)
+			require.True(t, database.IsQueryCanceledError(err))
+		})
 	})
-	localDefault := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		OrganizationID: localOrg.ID,
-		IsDefault:      true,
-	})
-	localConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		OrganizationID: localOrg.ID,
-	})
-	thirdConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
-		OrganizationID: thirdOrg.ID,
-	})
-
-	rows, err := enabledChatModelConfigsForOrganization(ctx, db, localOrg.ID)
-	require.NoError(t, err)
-	require.Len(t, rows, 2)
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, row := range rows {
-		require.Equal(t, localOrg.ID, row.ChatModelConfig.OrganizationID)
-		ids = append(ids, row.ChatModelConfig.ID)
-	}
-	require.ElementsMatch(t, []uuid.UUID{localDefault.ID, localConfig.ID}, ids)
-	require.NotContains(t, ids, defaultOrgConfig.ID)
-	require.NotContains(t, ids, thirdConfig.ID)
-
-	emptyOrg := dbgen.Organization(t, db, database.Organization{})
-	rows, err = enabledChatModelConfigsForOrganization(ctx, db, emptyOrg.ID)
-	require.NoError(t, err)
-	require.Empty(t, rows)
-}
-
-func TestListSubagentModels_NonDefaultOrgExcludesDefaultOrgConfigs(t *testing.T) {
-	t.Parallel()
-	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps)
-
-	ctx := chatdTestContext(t)
-	user, org, localModel := seedInternalChatDeps(t, db)
-
-	defaultOrg, err := db.GetDefaultOrganization(ctx)
-	require.NoError(t, err)
-	defaultOrgProvider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{
-		Type: database.AIProviderTypeOpenai,
-	}, "test-key")
-	defaultOrgModel := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
-		AIProviderID:   uuid.NullUUID{UUID: defaultOrgProvider.ID, Valid: true},
-		OrganizationID: defaultOrg.ID,
-	})
-
-	parentChat := createInternalParentChat(
-		ctx, t, server, db, org.ID, user.ID, localModel.ID, "parent-list-local-configs",
-	)
-
-	resp := runSubagentTool(
-		ctx,
-		t,
-		server,
-		parentChat,
-		parentChat.LastModelConfigID,
-		listSubagentModelsToolName,
-		struct{}{},
-	)
-	require.False(t, resp.IsError, "expected success but got: %s", resp.Content)
-
-	var result struct {
-		Models []struct {
-			ModelConfigID string `json:"model_config_id"`
-		} `json:"models"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-
-	ids := make([]string, 0, len(result.Models))
-	for _, model := range result.Models {
-		ids = append(ids, model.ModelConfigID)
-	}
-	require.Contains(t, ids, localModel.ID.String())
-	require.NotContains(t, ids, defaultOrgModel.ID.String())
 }

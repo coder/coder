@@ -13,479 +13,142 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-func summaryTestMessage(
-	t *testing.T,
-	id int64,
-	role database.ChatMessageRole,
-	visibility database.ChatMessageVisibility,
-	parts []codersdk.ChatMessagePart,
-	compressed bool,
-	createdAt time.Time,
-) database.ChatMessage {
-	t.Helper()
-	content, err := chatprompt.MarshalParts(parts)
-	require.NoError(t, err)
-	return database.ChatMessage{
-		ID:             id,
-		Role:           role,
-		Visibility:     visibility,
-		Content:        content,
-		ContentVersion: chatprompt.CurrentContentVersion,
-		Compressed:     compressed,
-		CreatedAt:      createdAt,
-	}
-}
-
-func summaryTextMessage(
-	t *testing.T,
-	id int64,
-	role database.ChatMessageRole,
-	visibility database.ChatMessageVisibility,
-	text string,
-	compressed bool,
-	createdAt time.Time,
-) database.ChatMessage {
-	t.Helper()
-	return summaryTestMessage(t, id, role, visibility,
-		[]codersdk.ChatMessagePart{codersdk.ChatMessageText(text)},
-		compressed, createdAt)
-}
-
-func TestRenderChatSummaryTranscript(t *testing.T) {
+func TestRenderChatSummaryTranscriptAndBound(t *testing.T) {
 	t.Parallel()
-
 	base := time.Date(2026, 6, 24, 0, 0, 0, 0, time.UTC)
-	messages := []database.ChatMessage{
-		summaryTextMessage(t, 1, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel, "you are a helpful agent", false, base),
-		// Compaction summary (model-only but compressed) is kept.
-		summaryTextMessage(t, 2, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel, "earlier work compaction summary", true, base.Add(time.Minute)),
-		// Injected context (model-only, not compressed) is skipped as noise.
-		summaryTextMessage(t, 3, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel, "AGENTS.md injected context", false, base.Add(2*time.Minute)),
-		summaryTextMessage(t, 4, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth, "fix the bug in foo.go", false, base.Add(3*time.Minute)),
-		summaryTextMessage(t, 8, database.ChatMessageRoleUser, database.ChatMessageVisibilityUser, "and please keep it simple", false, base.Add(3*time.Minute+30*time.Second)),
-		summaryTestMessage(t, 5, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth,
-			[]codersdk.ChatMessagePart{codersdk.ChatMessageToolCall("call-1", "bash", []byte(`{"cmd":"go test"}`))},
-			false, base.Add(4*time.Minute)),
-		summaryTextMessage(t, 6, database.ChatMessageRoleTool, database.ChatMessageVisibilityBoth, "tests passed", false, base.Add(5*time.Minute)),
-		summaryTextMessage(t, 7, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth, "fixed the bug and added a test", false, base.Add(6*time.Minute)),
+	mk := func(id int64, role database.ChatMessageRole, vis database.ChatMessageVisibility, parts []codersdk.ChatMessagePart, comp bool, at time.Time) database.ChatMessage {
+		c, err := chatprompt.MarshalParts(parts)
+		require.NoError(t, err)
+		return database.ChatMessage{ID: id, Role: role, Visibility: vis, Content: c, ContentVersion: chatprompt.CurrentContentVersion, Compressed: comp, CreatedAt: at}
+	}
+	txt := func(id int64, role database.ChatMessageRole, vis database.ChatMessageVisibility, s string, comp bool, at time.Time) database.ChatMessage {
+		return mk(id, role, vis, []codersdk.ChatMessagePart{codersdk.ChatMessageText(s)}, comp, at)
 	}
 
-	transcript := renderChatSummaryTranscript(messages)
-
-	require.Contains(t, transcript, "earlier work compaction summary")
-	require.Contains(t, transcript, "[user]: fix the bug in foo.go")
-	require.Contains(t, transcript, "[user]: and please keep it simple")
-	require.Contains(t, transcript, "[assistant]: fixed the bug and added a test")
-	// System prompt, injected context, tool-call, and tool result are excluded.
-	require.NotContains(t, transcript, "you are a helpful agent")
-	require.NotContains(t, transcript, "AGENTS.md injected context")
-	require.NotContains(t, transcript, "tests passed")
-	require.NotContains(t, transcript, "go test")
-}
-
-func TestBoundTranscriptHeadTail(t *testing.T) {
-	t.Parallel()
-
-	t.Run("UnderBudgetReturnsAll", func(t *testing.T) {
-		t.Parallel()
-		lines := []string{"a", "b", "c"}
-		require.Equal(t, "a\nb\nc", boundTranscriptHeadTail(lines, 1000))
+	transcript := renderChatSummaryTranscript([]database.ChatMessage{
+		txt(1, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel, "you are a helpful agent", false, base),
+		txt(2, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel, "earlier work compaction summary", true, base.Add(time.Minute)),
+		txt(3, database.ChatMessageRoleUser, database.ChatMessageVisibilityModel, "AGENTS.md injected context", false, base.Add(2*time.Minute)),
+		txt(4, database.ChatMessageRoleUser, database.ChatMessageVisibilityBoth, "fix the bug in foo.go", false, base.Add(3*time.Minute)),
+		txt(8, database.ChatMessageRoleUser, database.ChatMessageVisibilityUser, "and please keep it simple", false, base.Add(3*time.Minute+30*time.Second)),
+		mk(5, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth, []codersdk.ChatMessagePart{codersdk.ChatMessageToolCall("call-1", "bash", []byte(`{"cmd":"go test"}`))}, false, base.Add(4*time.Minute)),
+		txt(6, database.ChatMessageRoleTool, database.ChatMessageVisibilityBoth, "tests passed", false, base.Add(5*time.Minute)),
+		txt(7, database.ChatMessageRoleAssistant, database.ChatMessageVisibilityBoth, "fixed the bug and added a test", false, base.Add(6*time.Minute)),
 	})
+	for _, want := range []string{"earlier work compaction summary", "[user]: fix the bug in foo.go", "[user]: and please keep it simple", "[assistant]: fixed the bug and added a test"} {
+		require.Contains(t, transcript, want)
+	}
+	for _, omit := range []string{"you are a helpful agent", "AGENTS.md injected context", "tests passed", "go test"} {
+		require.NotContains(t, transcript, omit)
+	}
 
-	t.Run("OverBudgetKeepsHeadAndTail", func(t *testing.T) {
-		t.Parallel()
-		lines := []string{
-			"HEAD-FIRST " + strings.Repeat("x", 40),
-			strings.Repeat("m", 200),
-			strings.Repeat("n", 200),
-			strings.Repeat("o", 200),
-			"TAIL-LAST " + strings.Repeat("y", 40),
-		}
-		out := boundTranscriptHeadTail(lines, 160)
-		require.Contains(t, out, "HEAD-FIRST")
-		require.Contains(t, out, "TAIL-LAST")
-		require.Contains(t, out, "[... earlier turns omitted ...]")
-	})
+	require.Equal(t, "a\nb\nc", boundTranscriptHeadTail([]string{"a", "b", "c"}, 1000))
+	out := boundTranscriptHeadTail([]string{
+		"HEAD-FIRST " + strings.Repeat("x", 40),
+		strings.Repeat("m", 200), strings.Repeat("n", 200), strings.Repeat("o", 200),
+		"TAIL-LAST " + strings.Repeat("y", 40),
+	}, 160)
+	require.Contains(t, out, "HEAD-FIRST")
+	require.Contains(t, out, "TAIL-LAST")
+	require.Contains(t, out, "[... earlier turns omitted ...]")
 }
 
 func TestShouldGenerateChatSummary(t *testing.T) {
 	t.Parallel()
-
 	base := time.Date(2026, 6, 24, 0, 0, 0, 0, time.UTC)
-	userMsg := func(id int64, at time.Time) database.ChatMessage {
-		return database.ChatMessage{
-			ID:         id,
-			Role:       database.ChatMessageRoleUser,
-			Visibility: database.ChatMessageVisibilityBoth,
-			CreatedAt:  at,
-		}
+	u := func(id int64, d time.Duration) database.ChatMessage {
+		return database.ChatMessage{ID: id, Role: database.ChatMessageRoleUser, Visibility: database.ChatMessageVisibilityBoth, CreatedAt: base.Add(d)}
 	}
-	assistantMsg := func(id int64, at time.Time) database.ChatMessage {
-		return database.ChatMessage{
-			ID:         id,
-			Role:       database.ChatMessageRoleAssistant,
-			Visibility: database.ChatMessageVisibilityBoth,
-			CreatedAt:  at,
-		}
+	a := func(id int64, d time.Duration) database.ChatMessage {
+		return database.ChatMessage{ID: id, Role: database.ChatMessageRoleAssistant, Visibility: database.ChatMessageVisibilityBoth, CreatedAt: base.Add(d)}
 	}
+	um := func(id int64, d time.Duration) database.ChatMessage {
+		return database.ChatMessage{ID: id, Role: database.ChatMessageRoleUser, Visibility: database.ChatMessageVisibilityModel, CreatedAt: base.Add(d)}
+	}
+	existing := database.Chat{Summary: sql.NullString{String: "existing", Valid: true}, SummaryGeneratedAt: sql.NullTime{Time: base, Valid: true}}
 
-	t.Run("FirstSummaryAtFirstTurn", func(t *testing.T) {
-		t.Parallel()
-		chat := database.Chat{}
-		msgs := []database.ChatMessage{
-			userMsg(1, base),
-			assistantMsg(2, base.Add(time.Minute)),
-		}
-		require.True(t, shouldGenerateChatSummary(chat, msgs))
-	})
-
-	t.Run("FirstSummarySkippedWithNoTurns", func(t *testing.T) {
-		t.Parallel()
-		chat := database.Chat{}
-		require.False(t, shouldGenerateChatSummary(chat, nil))
-	})
-
-	t.Run("MultiStepTurnDoesNotInflateCount", func(t *testing.T) {
-		t.Parallel()
-		marker := base
-		chat := database.Chat{
-			Summary:            sql.NullString{String: "existing", Valid: true},
-			SummaryGeneratedAt: sql.NullTime{Time: marker, Valid: true},
-		}
-		// One user turn plus many assistant steps stays below the threshold.
-		msgs := []database.ChatMessage{
-			userMsg(1, marker.Add(time.Minute)),
-			assistantMsg(2, marker.Add(2*time.Minute)),
-			assistantMsg(3, marker.Add(3*time.Minute)),
-			assistantMsg(4, marker.Add(4*time.Minute)),
-		}
-		require.False(t, shouldGenerateChatSummary(chat, msgs))
-	})
-
-	t.Run("ModelOnlyUserMessagesAreNotTurns", func(t *testing.T) {
-		t.Parallel()
-		marker := base
-		chat := database.Chat{
-			Summary:            sql.NullString{String: "existing", Valid: true},
-			SummaryGeneratedAt: sql.NullTime{Time: marker, Valid: true},
-		}
-		modelOnlyUserMsg := func(id int64, at time.Time) database.ChatMessage {
-			return database.ChatMessage{
-				ID:         id,
-				Role:       database.ChatMessageRoleUser,
-				Visibility: database.ChatMessageVisibilityModel,
-				CreatedAt:  at,
-			}
-		}
-		// The model-only user message must not count as a turn, else these
-		// three messages would trip the threshold of 3.
-		msgs := []database.ChatMessage{
-			userMsg(1, marker.Add(time.Minute)),
-			modelOnlyUserMsg(2, marker.Add(2*time.Minute)),
-			userMsg(3, marker.Add(3*time.Minute)),
-		}
-		require.False(t, shouldGenerateChatSummary(chat, msgs))
-	})
-
-	t.Run("RefreshAfterThresholdTurns", func(t *testing.T) {
-		t.Parallel()
-		marker := base
-		chat := database.Chat{
-			Summary:            sql.NullString{String: "existing", Valid: true},
-			SummaryGeneratedAt: sql.NullTime{Time: marker, Valid: true},
-		}
-		msgs := []database.ChatMessage{
-			// Pre-marker turn is not counted.
-			userMsg(1, marker.Add(-time.Minute)),
-			userMsg(2, marker.Add(time.Minute)),
-			userMsg(3, marker.Add(2*time.Minute)),
-			userMsg(4, marker.Add(3*time.Minute)),
-		}
-		require.True(t, shouldGenerateChatSummary(chat, msgs))
-	})
-
-	t.Run("PreMarkerTurnsAreNotCounted", func(t *testing.T) {
-		t.Parallel()
-		marker := base
-		chat := database.Chat{
-			Summary:            sql.NullString{String: "existing", Valid: true},
-			SummaryGeneratedAt: sql.NullTime{Time: marker, Valid: true},
-		}
-		// The pre-marker turn would tip the total to the threshold; this stays
-		// false only because countCompletedTurnsSince excludes pre-marker turns.
-		msgs := []database.ChatMessage{
-			userMsg(1, marker.Add(-time.Minute)),
-			userMsg(2, marker.Add(time.Minute)),
-			userMsg(3, marker.Add(2*time.Minute)),
-		}
-		require.False(t, shouldGenerateChatSummary(chat, msgs))
-	})
+	for _, tc := range []struct {
+		name string
+		chat database.Chat
+		msgs []database.ChatMessage
+		want bool
+	}{
+		{"FirstTurn", database.Chat{}, []database.ChatMessage{u(1, 0), a(2, time.Minute)}, true},
+		{"NoTurns", database.Chat{}, nil, false},
+		{"MultiStepNoInflate", existing, []database.ChatMessage{u(1, time.Minute), a(2, 2*time.Minute), a(3, 3*time.Minute), a(4, 4*time.Minute)}, false},
+		{"ModelOnlyIgnored", existing, []database.ChatMessage{u(1, time.Minute), um(2, 2*time.Minute), u(3, 3*time.Minute)}, false},
+		{"RefreshAfterThreshold", existing, []database.ChatMessage{u(1, -time.Minute), u(2, time.Minute), u(3, 2*time.Minute), u(4, 3*time.Minute)}, true},
+		{"PreMarkerNotCounted", existing, []database.ChatMessage{u(1, -time.Minute), u(2, time.Minute), u(3, 2*time.Minute)}, false},
+	} {
+		require.Equal(t, tc.want, shouldGenerateChatSummary(tc.chat, tc.msgs), tc.name)
+	}
 }
 
-func TestValidateGeneratedChatSummary(t *testing.T) {
+func TestValidateAndFormatChatSummary(t *testing.T) {
 	t.Parallel()
+	vb := []string{"Traces the race in `cache.go:212`", "Adds a regression test"}
 
-	validBullets := []string{"Traces the race in `cache.go:212`", "Adds a regression test"}
-
-	tests := []struct {
+	for _, tc := range []struct {
 		name    string
 		summary generatedChatSummary
 		wantErr bool
 	}{
-		{
-			name:    "Valid",
-			summary: generatedChatSummary{Headline: "Defines how chat summaries render.", Bullets: validBullets},
-		},
-		{
-			name:    "EmptyHeadline",
-			summary: generatedChatSummary{Bullets: validBullets},
-			wantErr: true,
-		},
-		{
-			name: "HeadlineTooLong",
-			summary: generatedChatSummary{
-				Headline: strings.Repeat("a", summaryHeadlineMaxRunes+1),
-				Bullets:  validBullets,
-			},
-			wantErr: true,
-		},
-		{
-			name: "HeadlineTooManyWords",
-			summary: generatedChatSummary{
-				Headline: strings.TrimSpace(strings.Repeat("word ", summaryHeadlineMaxWords+1)),
-				Bullets:  validBullets,
-			},
-			wantErr: true,
-		},
-		{
-			name: "HeadlineTooManySentences",
-			summary: generatedChatSummary{
-				Headline: "One. Two. Three.",
-				Bullets:  validBullets,
-			},
-			wantErr: true,
-		},
-		{
-			name:    "SingleBullet",
-			summary: generatedChatSummary{Headline: "Controls summary rendering.", Bullets: []string{"Only one"}},
-		},
-		{
-			// A trivial chat is fully described by its headline.
-			name:    "NoBullets",
-			summary: generatedChatSummary{Headline: "Fixes a typo in `README.md`."},
-		},
-		{
-			name: "TooManyBullets",
-			summary: generatedChatSummary{
-				Headline: "Controls summary rendering.",
-				Bullets:  []string{"One", "Two", "Three", "Four", "Five"},
-			},
-			wantErr: true,
-		},
-		{
-			name: "BulletTooLong",
-			summary: generatedChatSummary{
-				Headline: "Controls summary rendering.",
-				Bullets:  []string{"Fine", strings.Repeat("b", summaryBulletMaxRunes+1)},
-			},
-			wantErr: true,
-		},
-		{
-			name: "SerializedTooLong",
-			summary: generatedChatSummary{
-				Headline: strings.Repeat("a", summaryHeadlineMaxRunes),
-				Bullets: []string{
-					strings.Repeat("b", summaryBulletMaxRunes),
-					strings.Repeat("c", summaryBulletMaxRunes),
-					strings.Repeat("d", summaryBulletMaxRunes),
-					strings.Repeat("e", summaryBulletMaxRunes),
-				},
-			},
-			wantErr: true,
-		},
+		{"Valid", generatedChatSummary{Headline: "Defines how chat summaries render.", Bullets: vb}, false},
+		{"DottedIdentifiers", generatedChatSummary{Headline: "Refactors pkg.cmd.server and auth.rbac.Policy in main.go.", Bullets: []string{"Updates call sites", "Adds foo_test.go"}}, false},
+		{"SingleBullet", generatedChatSummary{Headline: "Controls rendering.", Bullets: []string{"Only one"}}, false},
+		{"NoBullets", generatedChatSummary{Headline: "Fixes a typo in `README.md`."}, false},
+		{"EmptyHeadline", generatedChatSummary{Bullets: vb}, true},
+		{"HeadlineTooLong", generatedChatSummary{Headline: strings.Repeat("a", summaryHeadlineMaxRunes+1), Bullets: vb}, true},
+		{"HeadlineTooManyWords", generatedChatSummary{Headline: strings.TrimSpace(strings.Repeat("word ", summaryHeadlineMaxWords+1)), Bullets: vb}, true},
+		{"HeadlineTooManySentences", generatedChatSummary{Headline: "One. Two. Three.", Bullets: vb}, true},
+		{"TooManyBullets", generatedChatSummary{Headline: "Controls rendering.", Bullets: []string{"1", "2", "3", "4", "5"}}, true},
+		{"BulletTooLong", generatedChatSummary{Headline: "Controls rendering.", Bullets: []string{"Fine", strings.Repeat("b", summaryBulletMaxRunes+1)}}, true},
+		{"SerializedTooLong", generatedChatSummary{Headline: strings.Repeat("a", summaryHeadlineMaxRunes), Bullets: []string{strings.Repeat("b", summaryBulletMaxRunes), strings.Repeat("c", summaryBulletMaxRunes), strings.Repeat("d", summaryBulletMaxRunes), strings.Repeat("e", summaryBulletMaxRunes)}}, true},
+	} {
+		err := validateGeneratedChatSummary(tc.summary)
+		if tc.wantErr {
+			require.Error(t, err, tc.name)
+		} else {
+			require.NoError(t, err, tc.name)
+		}
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := validateGeneratedChatSummary(tt.summary)
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-		})
-	}
-}
-
-func TestCountSentenceTerminators(t *testing.T) {
-	t.Parallel()
-
-	// Periods inside dotted identifiers (pkg.cmd.server) are not boundaries.
 	require.Equal(t, 2, countSentenceTerminators("Fixed pkg.cmd.server in file.go. Added a test."))
 	require.Equal(t, 3, countSentenceTerminators("One. Two! Three?"))
 	require.Equal(t, 0, countSentenceTerminators("auth.rbac.Policy"))
 
-	// Dotted identifiers must not push a valid headline over the sentence cap.
-	require.NoError(t, validateGeneratedChatSummary(generatedChatSummary{
-		Headline: "Refactors pkg.cmd.server and auth.rbac.Policy in main.go.",
-		Bullets:  []string{"Updates call sites", "Adds coverage in foo_test.go"},
-	}))
-}
-
-func TestNormalizeSummaryField(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		text string
-		want string
-	}{
-		{name: "Empty", text: "   ", want: ""},
-		{name: "CollapsesNewlines", text: "Defines how summaries\nrender", want: "Defines how summaries render"},
-		{name: "CollapsesRuns", text: "Defines   how\t\tsummaries render", want: "Defines how summaries render"},
-		{name: "StripsSurroundingQuotes", text: `"Defines how summaries render"`, want: "Defines how summaries render"},
-		{
-			// normalizeShortTextOutput would strip this and unbalance the span.
-			name: "PreservesTrailingBacktick",
-			text: "Traces the race in `cache.go:212`",
-			want: "Traces the race in `cache.go:212`",
-		},
+	for _, tc := range []struct{ in, want string }{
+		{"   ", ""},
+		{"Defines how summaries\nrender", "Defines how summaries render"},
+		{"Defines   how\t\tsummaries render", "Defines how summaries render"},
+		{`"Defines how summaries render"`, "Defines how summaries render"},
+		{"Traces the race in `cache.go:212`", "Traces the race in `cache.go:212`"},
+	} {
+		require.Equal(t, tc.want, normalizeSummaryField(tc.in))
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			require.Equal(t, tt.want, normalizeSummaryField(tt.text))
-		})
-	}
-}
-
-func TestNormalizeSummaryBullets(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t,
-		[]string{"First bullet", "Second bullet"},
-		normalizeSummaryBullets([]string{" First\nbullet ", "   ", "Second bullet", ""}),
-	)
+	require.Equal(t, []string{"First bullet", "Second bullet"}, normalizeSummaryBullets([]string{" First\nbullet ", "   ", "Second bullet", ""}))
 	require.Empty(t, normalizeSummaryBullets(nil))
-}
-
-func TestFormatChatSummaryMarkdown(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		headline string
-		bullets  []string
-		want     string
-	}{
-		{
-			name:     "HeadlineOnly",
-			headline: "Defines how chat summaries render.",
-			want:     "Defines how chat summaries render.",
-		},
-		{
-			// Without the blank line, CommonMark folds the first bullet
-			// into the headline paragraph.
-			name:     "HeadlineAndBullets",
-			headline: "Defines how chat summaries render.",
-			bullets:  []string{"Traces the race", "Adds a test"},
-			want:     "Defines how chat summaries render.\n\n- Traces the race\n- Adds a test",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			require.Equal(t, tt.want, formatChatSummaryMarkdown(tt.headline, tt.bullets))
-		})
-	}
+	require.Equal(t, "Headline.", formatChatSummaryMarkdown("Headline.", nil))
+	require.Equal(t, "Headline.\n\n- A\n- B", formatChatSummaryMarkdown("Headline.", []string{"A", "B"}))
 }
 
 func TestSubagentReportSummarySnippet(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name   string
-		report string
-		want   string
-	}{
-		{
-			name:   "ProseLeadKeepsFirstSentences",
-			report: "Done. Both fixes are pushed as separate commits. Validation passed. Extra detail here.\n\nMore paragraphs follow.",
-			want:   "Done. Both fixes are pushed as separate commits. Validation passed.",
-		},
-		{
-			name:   "SkipsLeadingHeading",
-			report: "## Summary\n\nFixed the flaky test by pinning the clock.",
-			want:   "Fixed the flaky test by pinning the clock.",
-		},
-		{
-			name:   "StripsInlineMarkdown",
-			report: "Fixed **the race** in `cache.go`; see [the PR](https://example.com) for details.",
-			want:   "Fixed the race in cache.go; see the PR for details.",
-		},
-		{
-			name:   "JoinsWrappedLines",
-			report: "Fixed the race\nin the cache layer.\n\nDetails below.",
-			want:   "Fixed the race in the cache layer.",
-		},
-		{
-			name:   "BulletLeadReport",
-			report: "- Fixed A.\n- Fixed B.\n- Fixed C.\n- Fixed D.",
-			want:   "Fixed A. Fixed B. Fixed C.",
-		},
-		{
-			name:   "SkipsLeadingCodeFence",
-			report: "```\ngo test ./...\n```\n\nAll tests passed.",
-			want:   "All tests passed.",
-		},
-		{
-			name:   "FenceEndsParagraph",
-			report: "Ran the suite:\n```\nok 12 packages\n```\nThen more prose.",
-			want:   "Ran the suite:",
-		},
-		{
-			name:   "SkipsTableAndRule",
-			report: "| a | b |\n|---|---|\n\n---\n\nRolled out the migration.",
-			want:   "Rolled out the migration.",
-		},
-		{
-			name:   "PreservesSnakeCaseIdentifiers",
-			report: "Renamed parent_chat_id to root_chat_id in the query.",
-			want:   "Renamed parent_chat_id to root_chat_id in the query.",
-		},
-		{
-			name:   "TruncatesUnterminatedText",
-			report: strings.Repeat("a", subagentReportSummaryMaxRunes+100),
-			want:   strings.Repeat("a", subagentReportSummaryMaxRunes-1) + "…",
-		},
-		{
-			name: "DropsSentencesPastRuneCap",
-			report: "Short lead sentence. " +
-				strings.Repeat("b", subagentReportSummaryMaxRunes) + ".",
-			want: "Short lead sentence.",
-		},
-		{
-			name:   "EmptyReport",
-			report: "  \n\t\n",
-			want:   "",
-		},
-		{
-			name:   "OnlyCodeAndHeadings",
-			report: "## Log\n```\nstack trace\n```\n",
-			want:   "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tt.want, subagentReportSummarySnippet(tt.report))
-		})
+	for _, tc := range []struct{ name, report, want string }{
+		{"ProseLead", "Done. Both fixes are pushed as separate commits. Validation passed. Extra detail here.\n\nMore paragraphs follow.", "Done. Both fixes are pushed as separate commits. Validation passed."},
+		{"SkipsHeading", "## Summary\n\nFixed the flaky test by pinning the clock.", "Fixed the flaky test by pinning the clock."},
+		{"StripsInlineMD", "Fixed **the race** in `cache.go`; see [the PR](https://example.com) for details.", "Fixed the race in cache.go; see the PR for details."},
+		{"JoinsWrapped", "Fixed the race\nin the cache layer.\n\nDetails below.", "Fixed the race in the cache layer."},
+		{"BulletLead", "- Fixed A.\n- Fixed B.\n- Fixed C.\n- Fixed D.", "Fixed A. Fixed B. Fixed C."},
+		{"SkipsLeadingFence", "```\ngo test ./...\n```\n\nAll tests passed.", "All tests passed."},
+		{"FenceEndsPara", "Ran the suite:\n```\nok 12 packages\n```\nThen more prose.", "Ran the suite:"},
+		{"SkipsTableRule", "| a | b |\n|---|---|\n\n---\n\nRolled out the migration.", "Rolled out the migration."},
+		{"PreservesSnakeCase", "Renamed parent_chat_id to root_chat_id in the query.", "Renamed parent_chat_id to root_chat_id in the query."},
+		{"TruncatesUnterminated", strings.Repeat("a", subagentReportSummaryMaxRunes+100), strings.Repeat("a", subagentReportSummaryMaxRunes-1) + "…"},
+		{"DropsPastCap", "Short lead sentence. " + strings.Repeat("b", subagentReportSummaryMaxRunes) + ".", "Short lead sentence."},
+		{"Empty", "  \n\t\n", ""},
+		{"OnlyCodeAndHeadings", "## Log\n```\nstack trace\n```\n", ""},
+	} {
+		require.Equal(t, tc.want, subagentReportSummarySnippet(tc.report), tc.name)
 	}
 }

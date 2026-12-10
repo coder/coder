@@ -2,7 +2,6 @@ package chattool_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -21,102 +20,65 @@ import (
 func TestEditFiles(t *testing.T) {
 	t.Parallel()
 
-	// Verify the generated tool schema exposes old_text/new_text
-	// (not the deprecated search/replace) so the rename is
-	// auditable without running a separate program.
+	editReq := func(path string) workspacesdk.FileEditRequest {
+		return workspacesdk.FileEditRequest{
+			Files:       []workspacesdk.FileEdits{{Path: path, Edits: []workspacesdk.FileEdit{{OldText: "old", NewText: "new"}}}},
+			IncludeDiff: true,
+		}
+	}
+
+	runPlanPathContractTests(t, planPathToolSpec{
+		toolName:       "edit_files",
+		hasResolvePath: true,
+		wrapBatchErr:   editFilesBatchRejectedMessage,
+		makeTool: func(getConn func(context.Context) (workspacesdk.AgentConn, error), resolve func(context.Context) (string, string, error), isPlanTurn bool) fantasy.AgentTool {
+			return chattool.EditFiles(chattool.EditFilesOptions{GetWorkspaceConn: getConn, ResolvePlanPath: resolve, IsPlanTurn: isPlanTurn})
+		},
+		makeInput: func(path string) string {
+			return `{"files":[{"path":"` + path + `","edits":[{"old_text":"old","new_text":"new"}]}]}`
+		},
+		expectSuccess: func(conn *agentconnmock.MockAgentConn, path string) {
+			conn.EXPECT().EditFiles(gomock.Any(), editReq(path)).Return(workspacesdk.FileEditResponse{}, nil)
+		},
+	})
+
 	t.Run("SchemaUsesOldTextNewText", func(t *testing.T) {
 		t.Parallel()
-		tool := chattool.EditFiles(chattool.EditFilesOptions{})
-		info := tool.Info()
+		info := chattool.EditFiles(chattool.EditFilesOptions{}).Info()
+		items := info.Parameters["files"].(map[string]any)["items"].(map[string]any)
+		props := items["properties"].(map[string]any)
+		editItems := props["edits"].(map[string]any)["items"].(map[string]any)
+		editProps := editItems["properties"].(map[string]any)
 
-		// Dig into: files -> items -> properties -> edits -> items -> properties
-		filesSchema := info.Parameters["files"]
-		require.NotNil(t, filesSchema, "missing files parameter")
-		filesMap, ok := filesSchema.(map[string]any)
-		require.True(t, ok)
-		items, ok := filesMap["items"].(map[string]any)
-		require.True(t, ok)
-		props, ok := items["properties"].(map[string]any)
-		require.True(t, ok)
-		editsSchema, ok := props["edits"].(map[string]any)
-		require.True(t, ok)
-		editItems, ok := editsSchema["items"].(map[string]any)
-		require.True(t, ok)
-		editProps, ok := editItems["properties"].(map[string]any)
-		require.True(t, ok)
+		for _, k := range []string{"old_text", "new_text", "replace_all"} {
+			assert.Contains(t, editProps, k)
+		}
+		assert.NotContains(t, editProps, "search")
+		assert.NotContains(t, editProps, "replace")
+		assert.Contains(t, editProps["old_text"].(map[string]any)["description"], "fuzzy")
+		assert.Contains(t, editProps["new_text"].(map[string]any)["description"], "replaces old_text")
+		assert.Contains(t, editProps["replace_all"].(map[string]any)["description"], "every match")
+		assert.Contains(t, props["path"].(map[string]any)["description"], "absolute path")
 
-		assert.Contains(t, editProps, "old_text", "schema should expose old_text")
-		assert.Contains(t, editProps, "new_text", "schema should expose new_text")
-		assert.Contains(t, editProps, "replace_all", "schema should expose replace_all")
-		assert.NotContains(t, editProps, "search", "schema should not expose deprecated search")
-		assert.NotContains(t, editProps, "replace", "schema should not expose deprecated replace")
-
-		// The model relies on per-field guidance; the descriptions
-		// live on workspacesdk.FileEdit and must survive into the
-		// generated schema.
-		oldTextProps, ok := editProps["old_text"].(map[string]any)
-		require.True(t, ok)
-		assert.Contains(t, oldTextProps["description"], "fuzzy")
-		newTextProps, ok := editProps["new_text"].(map[string]any)
-		require.True(t, ok)
-		assert.Contains(t, newTextProps["description"], "replaces old_text")
-		replaceAllProps, ok := editProps["replace_all"].(map[string]any)
-		require.True(t, ok)
-		assert.Contains(t, replaceAllProps["description"], "every match")
-
-		// Requiredness alone did not stop models from omitting path,
-		// so the schema must also describe it.
-		pathSchema, ok := props["path"].(map[string]any)
-		require.True(t, ok)
-		pathDesc, _ := pathSchema["description"].(string)
-		assert.Contains(t, pathDesc, "absolute path")
-
-		// Verify required fields.
-		editRequired, ok := editItems["required"].([]string)
-		require.True(t, ok)
-		assert.Contains(t, editRequired, "old_text")
-		assert.Contains(t, editRequired, "new_text")
-		assert.NotContains(t, editRequired, "replace_all", "replace_all should be optional")
+		reqFields := editItems["required"].([]string)
+		assert.Contains(t, reqFields, "old_text")
+		assert.Contains(t, reqFields, "new_text")
+		assert.NotContains(t, reqFields, "replace_all")
 	})
 
 	t.Run("MalformedEntriesReturnEntryIndexedErrors", func(t *testing.T) {
 		t.Parallel()
-		cases := []struct {
-			name    string
-			input   string
-			wantErr string
+		for _, tc := range []struct {
+			name, input, wantErr string
 		}{
-			{
-				name: "MissingPath",
-				input: `{"files":[` +
-					`{"path":"/home/coder/a.txt","edits":[{"old_text":"old","new_text":"new"}]},` +
-					`{"edits":[{"old_text":"old","new_text":"new"}]}` +
-					`]}`,
-				wantErr: "files[1].path is required; provide the absolute path of the file to edit; no files in this batch were applied",
-			},
-			{
-				name:    "EmptyEdits",
-				input:   `{"files":[{"path":"/home/coder/a.txt","edits":[]}]}`,
-				wantErr: "files[0].edits must contain at least one edit; no files in this batch were applied",
-			},
-		}
-		for _, tc := range cases {
+			{"MissingPath", `{"files":[{"path":"/home/coder/a.txt","edits":[{"old_text":"old","new_text":"new"}]},{"edits":[{"old_text":"old","new_text":"new"}]}]}`, "files[1].path is required; provide the absolute path of the file to edit; no files in this batch were applied"},
+			{"EmptyEdits", `{"files":[{"path":"/home/coder/a.txt","edits":[]}]}`, "files[0].edits must contain at least one edit; no files in this batch were applied"},
+		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				ctrl := gomock.NewController(t)
-				mockConn := agentconnmock.NewMockAgentConn(ctrl)
-				tool := chattool.EditFiles(chattool.EditFilesOptions{
-					GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-						return mockConn, nil
-					},
-				})
-
-				resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-					ID:    "call-1",
-					Name:  "edit_files",
-					Input: tc.input,
-				})
-				require.NoError(t, err)
+				conn := newMockConn(t)
+				tool := chattool.EditFiles(chattool.EditFilesOptions{GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil }})
+				resp := runTool(t, tool, "edit_files", tc.input)
 				assert.True(t, resp.IsError)
 				assert.Equal(t, tc.wantErr, resp.Content)
 			})
@@ -125,544 +87,68 @@ func TestEditFiles(t *testing.T) {
 
 	t.Run("AgentAPIErrorOmitsTransportNoise", func(t *testing.T) {
 		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
+		conn := newMockConn(t)
 		sdkErr := codersdk.NewTestError(http.StatusBadRequest, "POST", "http://[fd7a::1]:4/api/v0/edit-files")
 		sdkErr.Message = `file path must be absolute: "a.txt"`
 		sdkErr.Helper = "Use an absolute path."
 		sdkErr.Detail = "some detail"
 		sdkErr.Validations = []codersdk.ValidationError{{Field: "path", Detail: "must be absolute"}}
-		mockConn.EXPECT().EditFiles(gomock.Any(), gomock.Any()).
-			Return(workspacesdk.FileEditResponse{}, xerrors.Errorf("do request: %w", sdkErr))
+		conn.EXPECT().EditFiles(gomock.Any(), gomock.Any()).Return(workspacesdk.FileEditResponse{}, xerrors.Errorf("do request: %w", sdkErr))
 
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"a.txt","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
+		tool := chattool.EditFiles(chattool.EditFilesOptions{GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil }})
+		resp := runTool(t, tool, "edit_files", `{"files":[{"path":"a.txt","edits":[{"old_text":"old","new_text":"new"}]}]}`)
 		assert.True(t, resp.IsError)
 		assert.Equal(t, "file path must be absolute: \"a.txt\": Use an absolute path.: some detail\n- path: must be absolute", resp.Content)
 	})
 
-	t.Run("PlanTurnRejectsNonPlanPath", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		planPath := "/home/coder/.coder/plans/PLAN-test-uuid.md"
-		getWorkspaceConnCalled := false
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				getWorkspaceConnCalled = true
-				return mockConn, nil
-			},
-			ResolvePlanPath: func(context.Context) (string, string, error) {
-				return planPath, "/home/coder", nil
-			},
-			IsPlanTurn: true,
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"/home/coder/README.md","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Equal(t, "during plan turns, edit_files is restricted to "+planPath, resp.Content)
-		assert.False(t, getWorkspaceConnCalled)
-	})
-
 	t.Run("PlanTurnRejectsMixedPaths", func(t *testing.T) {
 		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		planPath := "/home/coder/.coder/plans/PLAN-test-uuid.md"
-		getWorkspaceConnCalled := false
+		const planPath = "/home/coder/.coder/plans/PLAN-test-uuid.md"
+		connCalled := false
 		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				getWorkspaceConnCalled = true
-				return mockConn, nil
-			},
-			ResolvePlanPath: func(context.Context) (string, string, error) {
-				return planPath, "/home/coder", nil
-			},
-			IsPlanTurn: true,
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { connCalled = true; return newMockConn(t), nil },
+			ResolvePlanPath:  func(context.Context) (string, string, error) { return planPath, "/home/coder", nil },
+			IsPlanTurn:       true,
 		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:   "call-1",
-			Name: "edit_files",
-			Input: `{"files":[` +
-				`{"path":"` + planPath + `","edits":[{"old_text":"old","new_text":"new"}]},` +
-				`{"path":"/home/coder/README.md","edits":[{"old_text":"old","new_text":"new"}]}` +
-				`]}`,
-		})
-		require.NoError(t, err)
+		resp := runTool(t, tool, "edit_files", `{"files":[{"path":"`+planPath+`","edits":[{"old_text":"old","new_text":"new"}]},{"path":"/home/coder/README.md","edits":[{"old_text":"old","new_text":"new"}]}]}`)
 		assert.True(t, resp.IsError)
 		assert.Equal(t, "during plan turns, edit_files is restricted to "+planPath, resp.Content)
-		assert.False(t, getWorkspaceConnCalled)
+		assert.False(t, connCalled)
 	})
 
-	t.Run("PlanTurnAllowsResolvedPlanPath", func(t *testing.T) {
+	t.Run("MultiFileBatchWithHomeRootPlanPath", func(t *testing.T) {
 		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		planPath := "/home/coder/.coder/plans/PLAN-test-uuid.md"
-		resolvePlanPathCalls := 0
-		mockConn.EXPECT().ResolvePath(gomock.Any(), planPath).Return(planPath, nil)
-		request := workspacesdk.FileEditRequest{
-			Files: []workspacesdk.FileEdits{{
-				Path: planPath,
-				Edits: []workspacesdk.FileEdit{{
-					OldText: "old",
-					NewText: "new",
-				}},
-			}},
-			IncludeDiff: true,
-		}
-		mockConn.EXPECT().EditFiles(gomock.Any(), request).Return(workspacesdk.FileEditResponse{}, nil)
-
+		conn := newMockConn(t)
+		resolveCalls := 0
 		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil },
 			ResolvePlanPath: func(context.Context) (string, string, error) {
-				resolvePlanPathCalls++
-				return planPath, "/home/coder", nil
-			},
-			IsPlanTurn: true,
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"` + planPath + `","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-		assert.Equal(t, 1, resolvePlanPathCalls)
-	})
-
-	t.Run("PlanTurnRejectsPlanPathNotResolvingToItself", func(t *testing.T) {
-		t.Parallel()
-		planPath := "/home/coder/.coder/plans/PLAN-test-uuid.md"
-		notFound := codersdk.NewError(http.StatusNotFound, codersdk.Response{Message: "Route not found."})
-		internal := codersdk.NewError(http.StatusInternalServerError, codersdk.Response{Message: "Internal error."})
-		tests := []struct {
-			name     string
-			resolved string
-			err      error
-			want     string
-		}{
-			{name: "Symlinked", resolved: "/home/coder/README.md", want: "the chat-specific plan path /home/coder/.coder/plans/PLAN-test-uuid.md resolves to /home/coder/README.md; symlinked plan paths are not allowed during plan turns"},
-			{name: "ResolvePathNotFound", err: notFound, want: "resolve plan path: " + notFound.Error()},
-			{name: "ResolvePathError", err: internal, want: "resolve plan path: " + internal.Error()},
-			{name: "ResolvePathTransportError", err: xerrors.New("do request: connection refused"), want: "resolve plan path: do request: connection refused"},
-		}
-		for _, tc := range tests {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				ctrl := gomock.NewController(t)
-				mockConn := agentconnmock.NewMockAgentConn(ctrl)
-				mockConn.EXPECT().ResolvePath(gomock.Any(), planPath).Return(tc.resolved, tc.err)
-				tool := chattool.EditFiles(chattool.EditFilesOptions{
-					GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-						return mockConn, nil
-					},
-					ResolvePlanPath: func(context.Context) (string, string, error) {
-						return planPath, "/home/coder", nil
-					},
-					IsPlanTurn: true,
-				})
-
-				resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-					ID:    "call-1",
-					Name:  "edit_files",
-					Input: `{"files":[{"path":"` + planPath + `","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-				})
-				require.NoError(t, err)
-				assert.True(t, resp.IsError)
-				assert.Equal(t, tc.want, resp.Content)
-			})
-		}
-	})
-
-	t.Run("RejectsPlanPathsWhenResolvePlanPathIsConfigured", func(t *testing.T) {
-		t.Parallel()
-
-		tests := []struct {
-			name                 string
-			input                string
-			expectedRejectedPath string
-		}{
-			{
-				name:                 "SingleHomeRootPlanPath",
-				input:                `{"files":[{"path":"/Users/dev/plan.md","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-				expectedRejectedPath: "/Users/dev/plan.md",
-			},
-			{
-				name: "MultiFileBatchWithHomeRootPlanPath",
-				input: `{"files":[` +
-					`{"path":"/Users/dev/subdir/plan.md","edits":[{"old_text":"old","new_text":"new"}]},` +
-					`{"path":"/Users/dev/plan.md","edits":[{"old_text":"old","new_text":"new"}]}` +
-					`]}`,
-				expectedRejectedPath: "/Users/dev/plan.md",
-			},
-		}
-
-		for _, testCase := range tests {
-			t.Run(testCase.name, func(t *testing.T) {
-				t.Parallel()
-				ctrl := gomock.NewController(t)
-				mockConn := agentconnmock.NewMockAgentConn(ctrl)
-				resolvePlanPathCalls := 0
-				tool := chattool.EditFiles(chattool.EditFilesOptions{
-					GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-						return mockConn, nil
-					},
-					ResolvePlanPath: func(context.Context) (string, string, error) {
-						resolvePlanPathCalls++
-						return "/Users/dev/.coder/plans/PLAN-chat.md", "/Users/dev", nil
-					},
-				})
-
-				resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-					ID:    "call-1",
-					Name:  "edit_files",
-					Input: testCase.input,
-				})
-				require.NoError(t, err)
-				assert.True(t, resp.IsError)
-				assert.Equal(t, 1, resolvePlanPathCalls)
-				assert.Equal(
-					t,
-					editFilesBatchRejectedMessage(sharedPlanPathResolvedMessage(
-						testCase.expectedRejectedPath,
-						"/Users/dev/.coder/plans/PLAN-chat.md",
-					)),
-					resp.Content,
-				)
-			})
-		}
-	})
-
-	t.Run("RejectsSharedPlanPathWhenResolverFails", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-			ResolvePlanPath: func(context.Context) (string, string, error) {
-				return "", "", xerrors.New("workspace unavailable")
+				resolveCalls++
+				return "/Users/dev/.coder/plans/PLAN-chat.md", "/Users/dev", nil
 			},
 		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"/home/coder/plan.md","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
+		resp := runTool(t, tool, "edit_files", `{"files":[{"path":"/Users/dev/subdir/plan.md","edits":[{"old_text":"old","new_text":"new"}]},{"path":"/Users/dev/plan.md","edits":[{"old_text":"old","new_text":"new"}]}]}`)
 		assert.True(t, resp.IsError)
-		assert.Equal(t, editFilesBatchRejectedMessage(planPathVerificationMessage("/home/coder/plan.md")), resp.Content)
+		assert.Equal(t, 1, resolveCalls)
+		assert.Equal(t, editFilesBatchRejectedMessage(sharedPlanPathResolvedMessage("/Users/dev/plan.md", "/Users/dev/.coder/plans/PLAN-chat.md")), resp.Content)
 	})
 
-	t.Run("RejectsRelativePlanPathsWhenResolvePlanPathIsConfigured", func(t *testing.T) {
+	t.Run("MapsOldTextNewTextAndCarriesFileResults", func(t *testing.T) {
 		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		resolvePlanPathCalled := false
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-			ResolvePlanPath: func(context.Context) (string, string, error) {
-				resolvePlanPathCalled = true
-				return "/home/coder/.coder/plans/PLAN-chat.md", "/home/coder", nil
-			},
-		})
+		conn := newMockConn(t)
+		const target = "/home/coder/target.txt"
+		wantDiff := "--- " + target + "\n+++ " + target + "\n@@ -1 +1 @@\n-old\n+new\n"
+		conn.EXPECT().EditFiles(gomock.Any(), editReq(target)).
+			Return(workspacesdk.FileEditResponse{Files: []workspacesdk.FileEditResult{{Path: target, Diff: wantDiff}}}, nil)
 
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"plan.md","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.False(t, resolvePlanPathCalled)
-		assert.Equal(t, editFilesBatchRejectedMessage(relativePlanPathMessage()), resp.Content)
+		tool := chattool.EditFiles(chattool.EditFilesOptions{GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil }})
+		resp := runTool(t, tool, "edit_files", `{"files":[{"path":"`+target+`","edits":[{"old_text":"old","new_text":"new"}]}]}`)
+		require.False(t, resp.IsError, resp.Content)
+		decoded := decodeJSON[struct {
+			OK    bool                          `json:"ok"`
+			Files []workspacesdk.FileEditResult `json:"files"`
+		}](t, resp)
+		assert.True(t, decoded.OK)
+		assert.Equal(t, []workspacesdk.FileEditResult{{Path: target, Diff: wantDiff}}, decoded.Files)
 	})
-
-	t.Run("PerChatPlanPathIsAllowed", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		chatPlanPath := "/home/coder/.coder/plans/PLAN-123e4567-e89b-12d3-a456-426614174000.md"
-		request := workspacesdk.FileEditRequest{
-			Files: []workspacesdk.FileEdits{{
-				Path: chatPlanPath,
-				Edits: []workspacesdk.FileEdit{{
-					OldText: "old",
-					NewText: "new",
-				}},
-			}},
-			IncludeDiff: true,
-		}
-		mockConn.EXPECT().EditFiles(gomock.Any(), request).Return(workspacesdk.FileEditResponse{}, nil)
-
-		resolvePlanPathCalled := false
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-			ResolvePlanPath: func(context.Context) (string, string, error) {
-				resolvePlanPathCalled = true
-				return chatPlanPath, "/home/coder", nil
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"` + chatPlanPath + `","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-		assert.False(t, resolvePlanPathCalled)
-	})
-
-	t.Run("NestedPlanPathAllowedWhenResolverFails", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		request := workspacesdk.FileEditRequest{
-			Files: []workspacesdk.FileEdits{{
-				Path: "/home/coder/myproject/plan.md",
-				Edits: []workspacesdk.FileEdit{{
-					OldText: "old",
-					NewText: "new",
-				}},
-			}},
-			IncludeDiff: true,
-		}
-		mockConn.EXPECT().EditFiles(gomock.Any(), request).Return(workspacesdk.FileEditResponse{}, nil)
-
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-			ResolvePlanPath: func(context.Context) (string, string, error) {
-				return "", "", xerrors.New("workspace unavailable")
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"/home/coder/myproject/plan.md","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-	})
-
-	t.Run("NestedPlanPathUnderHomeIsAllowed", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		request := workspacesdk.FileEditRequest{
-			Files: []workspacesdk.FileEdits{{
-				Path: "/home/coder/myproject/plan.md",
-				Edits: []workspacesdk.FileEdit{{
-					OldText: "old",
-					NewText: "new",
-				}},
-			}},
-			IncludeDiff: true,
-		}
-		mockConn.EXPECT().EditFiles(gomock.Any(), request).Return(workspacesdk.FileEditResponse{}, nil)
-
-		planPathCalled := false
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-			ResolvePlanPath: func(context.Context) (string, string, error) {
-				planPathCalled = true
-				return "/home/coder/.coder/plans/PLAN-chat.md", "/home/coder", nil
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"/home/coder/myproject/plan.md","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-		assert.True(t, planPathCalled)
-	})
-
-	t.Run("AllowsNonSharedPath", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		request := workspacesdk.FileEditRequest{
-			Files: []workspacesdk.FileEdits{{
-				Path: "/home/dev/my-plan.md",
-				Edits: []workspacesdk.FileEdit{{
-					OldText: "old",
-					NewText: "new",
-				}},
-			}},
-			IncludeDiff: true,
-		}
-		mockConn.EXPECT().EditFiles(gomock.Any(), request).Return(workspacesdk.FileEditResponse{}, nil)
-
-		resolvePlanPathCalled := false
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-			ResolvePlanPath: func(context.Context) (string, string, error) {
-				resolvePlanPathCalled = true
-				return "", "", xerrors.New("should not be called")
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"/home/dev/my-plan.md","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-		assert.False(t, resolvePlanPathCalled)
-	})
-
-	t.Run("AllowsSharedPlanPathWhenResolvePlanPathIsNil", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		mockConn := agentconnmock.NewMockAgentConn(ctrl)
-		request := workspacesdk.FileEditRequest{
-			Files: []workspacesdk.FileEdits{{
-				Path: chattool.LegacySharedPlanPath,
-				Edits: []workspacesdk.FileEdit{{
-					OldText: "old",
-					NewText: "new",
-				}},
-			}},
-			IncludeDiff: true,
-		}
-		mockConn.EXPECT().EditFiles(gomock.Any(), request).Return(workspacesdk.FileEditResponse{}, nil)
-
-		tool := chattool.EditFiles(chattool.EditFilesOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return mockConn, nil
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "edit_files",
-			Input: `{"files":[{"path":"` + chattool.LegacySharedPlanPath + `","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-	})
-}
-
-func TestEditFiles_MapsOldTextNewTextToSDK(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-	targetPath := "/home/coder/main.go"
-
-	mockConn.EXPECT().
-		EditFiles(gomock.Any(), workspacesdk.FileEditRequest{
-			Files: []workspacesdk.FileEdits{{
-				Path: targetPath,
-				Edits: []workspacesdk.FileEdit{{
-					OldText: "old content",
-					NewText: "new content",
-				}},
-			}},
-			IncludeDiff: true,
-		}).
-		Return(workspacesdk.FileEditResponse{}, nil)
-
-	tool := chattool.EditFiles(chattool.EditFilesOptions{
-		GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-			return mockConn, nil
-		},
-	})
-
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "edit_files",
-		Input: `{"files":[{"path":"` + targetPath + `","edits":[{"old_text":"old content","new_text":"new content"}]}]}`,
-	})
-	require.NoError(t, err)
-	assert.False(t, resp.IsError)
-}
-
-func TestEditFiles_ToolResponseCarriesFileResults(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-	targetPath := "/home/coder/target.txt"
-	expectedFiles := []workspacesdk.FileEditResult{
-		{
-			Path: targetPath,
-			Diff: "--- " + targetPath + "\n+++ " + targetPath + "\n@@ -1 +1 @@\n-old\n+new\n",
-		},
-	}
-	// The tool must opt into diffs (IncludeDiff: true) and forward
-	// the agent's per-file results through to its response.
-	mockConn.EXPECT().
-		EditFiles(gomock.Any(), workspacesdk.FileEditRequest{
-			Files: []workspacesdk.FileEdits{{
-				Path: targetPath,
-				Edits: []workspacesdk.FileEdit{{
-					OldText: "old",
-					NewText: "new",
-				}},
-			}},
-			IncludeDiff: true,
-		}).
-		Return(workspacesdk.FileEditResponse{Files: expectedFiles}, nil)
-
-	tool := chattool.EditFiles(chattool.EditFilesOptions{
-		GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-			return mockConn, nil
-		},
-	})
-
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "edit_files",
-		Input: `{"files":[{"path":"` + targetPath + `","edits":[{"old_text":"old","new_text":"new"}]}]}`,
-	})
-	require.NoError(t, err)
-	assert.False(t, resp.IsError)
-
-	var decoded struct {
-		OK    bool                          `json:"ok"`
-		Files []workspacesdk.FileEditResult `json:"files"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &decoded))
-	assert.True(t, decoded.OK)
-	require.Len(t, decoded.Files, 1)
-	assert.Equal(t, targetPath, decoded.Files[0].Path)
-	assert.Equal(t, expectedFiles[0].Diff, decoded.Files[0].Diff)
 }

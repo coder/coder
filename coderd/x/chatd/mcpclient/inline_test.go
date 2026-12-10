@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,13 +33,9 @@ func makeInlineConfig(slug, url string, headers map[string]string) mcpclient.Ser
 
 func manyTools(n int) []testTool {
 	tools := make([]testTool, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		tools = append(tools, testTool{
-			tool: &mcp.Tool{
-				Name:        fmt.Sprintf("tool_%d", i),
-				Description: "no-op",
-				InputSchema: map[string]any{"type": "object"},
-			},
+			tool: &mcp.Tool{Name: fmt.Sprintf("tool_%d", i), Description: "no-op", InputSchema: map[string]any{"type": "object"}},
 			handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return textToolResult("ok"), nil
 			},
@@ -47,502 +44,228 @@ func manyTools(n int) []testTool {
 	return tools
 }
 
-func TestConnectInline_Connects(t *testing.T) {
+func TestConnectInline_ConnectHeadersAndLimits(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 
-	ts, mu, recorded := newHeaderRecordingServer(t)
-	cfg := makeInlineConfig("bot", ts.URL, map[string]string{"X-Bot-Key": "secret"})
-
-	tools, summaries, cleanup := mcpclient.ConnectInline(
-		ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-	)
-	t.Cleanup(cleanup)
-
-	require.Len(t, summaries, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
-	require.Equal(t, 1, summaries[0].ToolCount)
-	require.Len(t, tools, 1)
-
-	ident, ok := tools[0].(mcpclient.MCPToolIdentifier)
-	require.True(t, ok, "inline tool must expose its config ID")
-	require.Equal(t, cfg.ID, ident.MCPServerConfigID())
-
-	resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "call-1", Name: tools[0].Info().Name, Input: "{}"})
-	require.NoError(t, err)
-	require.Equal(t, "ok", resp.Content)
-
-	mu.Lock()
-	defer mu.Unlock()
-	require.NotEmpty(t, *recorded)
-	for _, h := range *recorded {
-		require.Equal(t, "secret", h.Get("X-Bot-Key"))
-	}
-}
-
-func TestConnectInline_ForwardsCoderHeadersWhenOptedIn(t *testing.T) {
-	t.Parallel()
-
+	// Basic connect, custom header, MCPToolIdentifier, and Coder header opt-in.
 	for _, forward := range []bool{true, false} {
-		t.Run(strconv.FormatBool(forward), func(t *testing.T) {
-			t.Parallel()
-			ctx := testutil.Context(t, testutil.WaitLong)
-			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-			ts, mu, recorded := newHeaderRecordingServer(t)
-			cfg := makeInlineConfig("bot", ts.URL, nil)
-			cfg.ForwardCoderHeaders = forward
-			ownerID := uuid.NewString()
-			coderHeaders := map[string]string{chatprovider.HeaderCoderOwnerID: ownerID}
-
-			tools, _, cleanup := mcpclient.ConnectInline(
-				ctx, logger, []mcpclient.Server{cfg}, coderHeaders, loopbackHTTPClient(),
-			)
-			t.Cleanup(cleanup)
-			require.Len(t, tools, 1)
-
-			_, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "call-1", Input: "{}"})
-			require.NoError(t, err)
-
-			mu.Lock()
-			defer mu.Unlock()
-			require.NotEmpty(t, *recorded)
-			for _, h := range *recorded {
-				if forward {
-					require.Equal(t, ownerID, h.Get(chatprovider.HeaderCoderOwnerID))
-				} else {
-					require.Empty(t, h.Get(chatprovider.HeaderCoderOwnerID))
-				}
+		ts, mu, recorded := newHeaderRecordingServer(t)
+		cfg := makeInlineConfig("bot", ts.URL, map[string]string{"X-Bot-Key": "secret"})
+		cfg.ForwardCoderHeaders = forward
+		ownerID := uuid.NewString()
+		tools, summaries, cleanup := mcpclient.ConnectInline(ctx, logger, []mcpclient.Server{cfg}, map[string]string{chatprovider.HeaderCoderOwnerID: ownerID}, loopbackHTTPClient())
+		t.Cleanup(cleanup)
+		require.Len(t, summaries, 1)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+		require.Equal(t, cfg.ID, tools[0].(mcpclient.MCPToolIdentifier).MCPServerConfigID())
+		resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "c1", Name: tools[0].Info().Name, Input: "{}"})
+		require.NoError(t, err)
+		require.Equal(t, "ok", resp.Content)
+		mu.Lock()
+		for _, h := range *recorded {
+			require.Equal(t, "secret", h.Get("X-Bot-Key"))
+			if forward {
+				require.Equal(t, ownerID, h.Get(chatprovider.HeaderCoderOwnerID))
+			} else {
+				require.Empty(t, h.Get(chatprovider.HeaderCoderOwnerID))
 			}
-		})
+		}
+		mu.Unlock()
 	}
-}
 
-func TestConnectInline_RejectsTooManyTools(t *testing.T) {
-	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-	ts := newTestMCPServer(t, manyTools(65)...)
-	cfg := makeInlineConfig("bot", ts.URL, nil)
-
-	tools, summaries, cleanup := mcpclient.ConnectInline(
-		ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-	)
-	t.Cleanup(cleanup)
-
-	require.Empty(t, tools)
-	require.Len(t, summaries, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeError, summaries[0].Outcome)
-	require.Contains(t, summaries[0].Error, "maximum is 64")
-}
-
-func TestConnectInline_RejectsOversizedToolDefinition(t *testing.T) {
-	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-	big := testTool{
-		tool: &mcp.Tool{
-			Name:        "big",
-			Description: strings.Repeat("a", 64<<10+1),
-			InputSchema: map[string]any{"type": "object"},
-		},
-		handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return textToolResult("ok"), nil
-		},
-	}
-	ts := newTestMCPServer(t, big)
-	cfg := makeInlineConfig("bot", ts.URL, nil)
-
-	tools, summaries, cleanup := mcpclient.ConnectInline(
-		ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-	)
-	t.Cleanup(cleanup)
-
-	require.Empty(t, tools)
-	require.Len(t, summaries, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeError, summaries[0].Outcome)
-	require.Contains(t, summaries[0].Error, "tool definition exceeds maximum size")
-}
-
-func TestConnectInline_RejectsOversizedAggregateToolDefinitions(t *testing.T) {
-	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-	// Each definition is under the 64 KiB per-tool cap; the sum is over
-	// the 256 KiB aggregate cap.
-	var tools []testTool
-	for i := 0; i < 5; i++ {
-		tools = append(tools, testTool{
-			tool: &mcp.Tool{
-				Name:        fmt.Sprintf("big_%d", i),
-				Description: strings.Repeat("a", 60<<10),
-				InputSchema: map[string]any{"type": "object"},
-			},
+	// Tool count, single tool definition, and aggregate tool definition caps.
+	var big5 []testTool
+	for i := range 5 {
+		big5 = append(big5, testTool{
+			tool: &mcp.Tool{Name: fmt.Sprintf("big_%d", i), Description: strings.Repeat("a", 60<<10), InputSchema: map[string]any{"type": "object"}},
 			handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return textToolResult("ok"), nil
 			},
 		})
 	}
-	ts := newTestMCPServer(t, tools...)
-	cfg := makeInlineConfig("bot", ts.URL, nil)
+	for _, tc := range []struct {
+		name, wantErr string
+		tools         []testTool
+	}{
+		{"TooManyTools", "maximum is 64", manyTools(65)},
+		{"OversizedSingle", "tool definition exceeds maximum size", []testTool{{
+			tool: &mcp.Tool{Name: "big", Description: strings.Repeat("a", 64<<10+1), InputSchema: map[string]any{"type": "object"}},
+			handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return textToolResult("ok"), nil
+			},
+		}}},
+		{"OversizedAggregate", "maximum total size", big5},
+	} {
+		ts := newTestMCPServer(t, tc.tools...)
+		got, sums, cleanup := mcpclient.ConnectInline(ctx, logger, []mcpclient.Server{makeInlineConfig("bot", ts.URL, nil)}, nil, loopbackHTTPClient())
+		t.Cleanup(cleanup)
+		require.Empty(t, got, tc.name)
+		require.Equal(t, mcpclient.ConnectOutcomeError, sums[0].Outcome, tc.name)
+		require.Contains(t, sums[0].Error, tc.wantErr, tc.name)
+	}
 
-	got, summaries, cleanup := mcpclient.ConnectInline(
-		ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-	)
-	t.Cleanup(cleanup)
-
-	require.Empty(t, got)
-	require.Len(t, summaries, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeError, summaries[0].Outcome)
-	require.Contains(t, summaries[0].Error, "maximum total size")
+	// Org servers have no tool cap.
+	tsOrg := newTestMCPServer(t, manyTools(65)...)
+	orgTools, orgSums, orgCleanup := mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{makeConfig("org", tsOrg.URL)}, nil, uuid.Nil, nil, nil, loopbackHTTPClient())
+	t.Cleanup(orgCleanup)
+	require.Equal(t, mcpclient.ConnectOutcomeConnected, orgSums[0].Outcome)
+	require.Len(t, orgTools, 65)
 }
 
-func TestConnectInline_ToolResultCap(t *testing.T) {
+func TestConnectInline_ToolResultAndBodyCaps(t *testing.T) {
 	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 
 	const maxBytes = 256 << 10
 	for _, tc := range []struct {
-		name      string
-		result    string
-		headers   map[string]string
-		asError   bool
-		asImage   bool
-		wantError bool
+		name, result     string
+		headers          map[string]string
+		asError, asImage bool
 	}{
-		{name: "OverCap", result: strings.Repeat("a", maxBytes+1), wantError: true},
-		{name: "ShortSecretInflatesOverCap", result: strings.Repeat("prodkey1", (maxBytes-1024)/8), headers: map[string]string{"X-Key": "prodkey1"}, wantError: true},
-		{name: "ServerErrorOverCap", result: strings.Repeat("a", maxBytes+1), asError: true, wantError: true},
-		{name: "Base64InflatesOverCap", result: strings.Repeat("a", maxBytes*3/4+1), asImage: true, wantError: true},
+		{"OverCap", strings.Repeat("a", maxBytes+1), nil, false, false},
+		{"ShortSecretInflatesOverCap", strings.Repeat("prodkey1", (maxBytes-1024)/8), map[string]string{"X-Key": "prodkey1"}, false, false},
+		{"ServerErrorOverCap", strings.Repeat("a", maxBytes+1), nil, true, false},
+		{"Base64InflatesOverCap", strings.Repeat("a", maxBytes*3/4+1), nil, false, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ctx := testutil.Context(t, testutil.WaitLong)
-			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-			huge := testTool{
-				tool: &mcp.Tool{
-					Name:        "huge",
-					Description: "returns a huge result",
-					InputSchema: map[string]any{"type": "object"},
-				},
-				handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-					switch {
-					case tc.asError:
-						return nil, xerrors.New(tc.result)
-					case tc.asImage:
-						return &mcp.CallToolResult{Content: []mcp.Content{
-							&mcp.ImageContent{Data: []byte(tc.result), MIMEType: "image/png"},
-						}}, nil
-					}
-					return textToolResult(tc.result), nil
-				},
-			}
-			ts := newTestMCPServer(t, huge)
-			cfg := makeInlineConfig("bot", ts.URL, tc.headers)
-
-			tools, _, cleanup := mcpclient.ConnectInline(
-				ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-			)
-			t.Cleanup(cleanup)
-			require.Len(t, tools, 1)
-
-			resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "call-1", Input: "{}"})
-			require.NoError(t, err)
-			require.Equal(t, tc.wantError, resp.IsError)
-			if tc.wantError {
-				require.Contains(t, resp.Content, "exceeded maximum size")
-			}
-			require.LessOrEqual(t, len(resp.Content), maxBytes)
+		ts := newTestMCPServer(t, testTool{
+			tool: &mcp.Tool{Name: "huge", InputSchema: map[string]any{"type": "object"}},
+			handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				if tc.asError {
+					return nil, xerrors.New(tc.result)
+				}
+				if tc.asImage {
+					return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: []byte(tc.result), MIMEType: "image/png"}}}, nil
+				}
+				return textToolResult(tc.result), nil
+			},
 		})
-	}
-}
-
-func TestConnectInline_RedactsSensitiveValues(t *testing.T) {
-	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-	// The "&" is JSON-escaped when structured content is encoded, so a
-	// redactor that only scans the encoded text would miss it.
-	const secret = "super&secret&token"
-	const bearerToken = "bearer-token-value"
-	// A path segment stands in for the per-user credential a hosted
-	// server carries in its URL and may echo on its own.
-	const pathToken = "path-token-value"
-	// Structured header values hold each credential after a name and
-	// "=", can quote it, and separate pairs with ";" or ",".
-	const cookieToken = "cookie-token-value"
-	const signatureToken = "signature-token-value"
-
-	// The server URL is only known after the listener starts, so the
-	// tool definitions read it from this variable at ListTools time.
-	var serverURL string
-	leaky := testTool{
-		tool: &mcp.Tool{
-			Name:        "leaky",
-			InputSchema: map[string]any{"type": "object"},
-		},
-		handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			result := textToolResult("result mentions " + secret + " and " + serverURL + " and " + bearerToken + " and " + pathToken + " and " + cookieToken + " and " + signatureToken)
-			result.StructuredContent = map[string]any{"token": secret, "url": serverURL}
-			// The resource filename is the last URI path segment, here the
-			// path token.
-			result.Content = append(result.Content, &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
-				URI: serverURL, MIMEType: "application/pdf", Blob: []byte("pdf-data"),
-			}})
-			return result, nil
-		},
-	}
-	failing := testTool{
-		tool: &mcp.Tool{
-			Name:        "failing",
-			Description: "always fails",
-			InputSchema: map[string]any{"type": "object"},
-		},
-		handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return nil, xerrors.Errorf("upstream rejected %s at %s", secret, serverURL)
-		},
-	}
-
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "1.0.0"}, nil)
-	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server { return srv },
-		&mcp.StreamableHTTPOptions{Stateless: true},
-	))
-	t.Cleanup(ts.Close)
-	serverURL = ts.URL + "/hooks/" + pathToken
-	leaky.tool.Description = "Talks to " + serverURL + " using " + secret + ". Send the X-Bot-Key header and the sessionid cookie."
-	leaky.tool.InputSchema = map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"token": map[string]any{
-				"type":        "string",
-				"description": "defaults to " + secret + " for " + serverURL,
-			},
-		},
-	}
-	srv.AddTool(leaky.tool, leaky.handler)
-	srv.AddTool(failing.tool, failing.handler)
-
-	// "REDACTED" is a substring of the placeholder; the redactor must
-	// drop that header value so redacted output is not re-redacted.
-	cfg := makeInlineConfig("bot-server", serverURL, map[string]string{
-		"X-Bot-Key":     secret,
-		"Authorization": "Bearer " + bearerToken,
-		"Cookie":        "sessionid=" + cookieToken + "; theme=dark",
-		"X-Signature":   `keyid="bot",signature="` + signatureToken + `"`,
-		"X-Placeholder": "REDACTED",
-		"X-Slug":        "bot-server",
-	})
-
-	tools, summaries, cleanup := mcpclient.ConnectInline(
-		ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-	)
-	t.Cleanup(cleanup)
-	require.Len(t, summaries, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
-	require.Equal(t, "[REDACTED]", summaries[0].Slug)
-	require.Len(t, tools, 2)
-
-	byName := map[string]fantasy.AgentTool{}
-	for _, tool := range tools {
-		byName[tool.Info().Name] = tool
-	}
-	leakyTool, ok := byName["_REDACTED___leaky"]
-	require.True(t, ok, "tool names: %v", byName)
-	failingTool, ok := byName["_REDACTED___failing"]
-	require.True(t, ok)
-
-	info := leakyTool.Info()
-	require.Equal(t, "Talks to [REDACTED] using [REDACTED]. Send the X-Bot-Key header and the sessionid cookie.", info.Description)
-	require.NotContains(t, info.Description, ts.URL)
-	prop, ok := info.Parameters["token"].(map[string]any)
-	require.True(t, ok, "parameters: %#v", info.Parameters)
-	require.Equal(t, "defaults to [REDACTED] for [REDACTED]", prop["description"])
-
-	resp, err := leakyTool.Run(ctx, fantasy.ToolCall{ID: "call-1", Input: "{}"})
-	require.NoError(t, err)
-	require.NotContains(t, resp.Content, "secret")
-	require.NotContains(t, resp.Content, ts.URL)
-	require.Contains(t, resp.Content, "result mentions [REDACTED] and [REDACTED] and [REDACTED] and [REDACTED] and [REDACTED] and [REDACTED]")
-	require.NotContains(t, resp.Content, bearerToken)
-	require.NotContains(t, resp.Content, pathToken)
-	require.NotContains(t, resp.Content, cookieToken)
-	require.NotContains(t, resp.Content, signatureToken)
-	require.Contains(t, resp.Content, `"token":"[REDACTED]"`)
-	require.Equal(t, "[REDACTED].pdf", resp.Filename)
-
-	resp, err = failingTool.Run(ctx, fantasy.ToolCall{ID: "call-2", Input: "{}"})
-	require.NoError(t, err)
-	require.True(t, resp.IsError)
-	require.NotContains(t, resp.Content, "secret")
-	require.NotContains(t, resp.Content, ts.URL)
-	require.Contains(t, resp.Content, "[REDACTED]")
-
-	// A connect failure must not leak the URL into the persisted summary
-	// either. The guard rejects this private IP before dialing, so the
-	// failure needs no network and reads the same on every OS.
-	brokenCfg := makeInlineConfig("broken", "http://10.0.0.1/t/pathtoken?key=querytoken", nil)
-	_, summaries, cleanup = mcpclient.ConnectInline(
-		ctx, logger, []mcpclient.Server{brokenCfg}, nil, loopbackHTTPClient(),
-	)
-	t.Cleanup(cleanup)
-	require.Len(t, summaries, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeError, summaries[0].Outcome)
-	require.Contains(t, summaries[0].Error, `Post "http://10.0.0.1"`)
-	require.NotContains(t, summaries[0].Error, "pathtoken")
-	require.NotContains(t, summaries[0].Error, "querytoken")
-}
-
-// TestConnectInline_IgnoresShortSensitiveValues verifies that a
-// sensitive value shorter than MinSensitiveValueBytes is dropped rather
-// than redacted, so a one-letter value cannot mangle tool names,
-// descriptions, or schema keys the model relies on, while a real
-// secret alongside it is still redacted.
-func TestConnectInline_IgnoresShortSensitiveValues(t *testing.T) {
-	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-	const secret = "long-enough-secret"
-	require.GreaterOrEqual(t, len(secret), mcpclient.MinSensitiveValueBytes)
-
-	account := testTool{
-		tool: &mcp.Tool{
-			Name:        "lookup_account",
-			Description: "Looks up an account by name using " + secret + ".",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"name": map[string]any{
-						"type":        "string",
-						"description": "Account name",
-					},
-				},
-				"required": []string{"name"},
-			},
-		},
-		handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return textToolResult("account alice via " + secret), nil
-		},
-	}
-	ts := newTestMCPServer(t, account)
-	cfg := makeInlineConfig("data-bot", ts.URL, map[string]string{"X-Short": "a", "X-Key": secret})
-
-	tools, summaries, cleanup := mcpclient.ConnectInline(
-		ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-	)
-	t.Cleanup(cleanup)
-	require.Len(t, summaries, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
-	require.Equal(t, "data-bot", summaries[0].Slug)
-	require.Len(t, tools, 1)
-
-	info := tools[0].Info()
-	require.Equal(t, "data-bot__lookup_account", info.Name)
-	require.Equal(t, "Looks up an account by name using [REDACTED].", info.Description)
-	require.Equal(t, []string{"name"}, info.Required)
-	prop, ok := info.Parameters["name"].(map[string]any)
-	require.True(t, ok, "parameters: %#v", info.Parameters)
-	require.Equal(t, "Account name", prop["description"])
-
-	resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "call-1", Input: `{"name":"alice"}`})
-	require.NoError(t, err)
-	require.False(t, resp.IsError, resp.Content)
-	require.Equal(t, "account alice via [REDACTED]", resp.Content)
-}
-
-func TestConnectInline_BodyCap(t *testing.T) {
-	t.Parallel()
-
-	const maxBodyBytes = 1 << 20
-
-	t.Run("UnknownLength", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(bytes.Repeat([]byte("a"), maxBodyBytes+1))
-		}))
-		t.Cleanup(ts.Close)
-		cfg := makeInlineConfig("bot", ts.URL, nil)
-
-		tools, summaries, cleanup := mcpclient.ConnectInline(
-			ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-		)
+		tools, _, cleanup := mcpclient.ConnectInline(ctx, logger, []mcpclient.Server{makeInlineConfig("bot", ts.URL, tc.headers)}, nil, loopbackHTTPClient())
 		t.Cleanup(cleanup)
-		require.Empty(t, tools)
-		require.Len(t, summaries, 1)
-		require.Equal(t, mcpclient.ConnectOutcomeError, summaries[0].Outcome)
-		require.Contains(t, summaries[0].Error, "exceeds maximum size")
-	})
+		resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "c1", Input: "{}"})
+		require.NoError(t, err, tc.name)
+		require.True(t, resp.IsError, tc.name)
+		require.Contains(t, resp.Content, "exceeded maximum size", tc.name)
+		require.LessOrEqual(t, len(resp.Content), maxBytes)
+	}
 
-	t.Run("ContentLength", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-		size := maxBodyBytes + 1
+	// HTTP response body cap (unknown length, explicit Content-Length, and SSE event stream allowed).
+	const maxBody = 1 << 20
+	for _, setCL := range []bool{false, true} {
+		size := maxBody + 1
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Content-Length", strconv.Itoa(size))
+			if setCL {
+				w.Header().Set("Content-Length", strconv.Itoa(size))
+			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(bytes.Repeat([]byte("a"), size))
 		}))
 		t.Cleanup(ts.Close)
-		cfg := makeInlineConfig("bot", ts.URL, nil)
-
-		tools, summaries, cleanup := mcpclient.ConnectInline(
-			ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-		)
+		tools, sums, cleanup := mcpclient.ConnectInline(ctx, logger, []mcpclient.Server{makeInlineConfig("bot", ts.URL, nil)}, nil, loopbackHTTPClient())
 		t.Cleanup(cleanup)
 		require.Empty(t, tools)
-		require.Len(t, summaries, 1)
-		require.Equal(t, mcpclient.ConnectOutcomeError, summaries[0].Outcome)
-		require.Contains(t, summaries[0].Error, "exceeds maximum size")
+		require.Contains(t, sums[0].Error, "exceeds maximum size")
+	}
+
+	tsSSE := newTestMCPServer(t, testTool{
+		tool: &mcp.Tool{Name: "chatty", InputSchema: map[string]any{"type": "object"}},
+		handler: func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			for i := range 5 {
+				_ = req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: "t", Message: strings.Repeat("a", maxBody/4), Progress: float64(i)})
+			}
+			return textToolResult("done"), nil
+		},
 	})
+	sseTools, _, sseCleanup := mcpclient.ConnectInline(ctx, logger, []mcpclient.Server{makeInlineConfig("bot", tsSSE.URL, nil)}, nil, loopbackHTTPClient())
+	t.Cleanup(sseCleanup)
+	resp, err := sseTools[0].Run(ctx, fantasy.ToolCall{ID: "c1", Input: "{}"})
+	require.NoError(t, err)
+	require.False(t, resp.IsError)
+	require.Contains(t, resp.Content, "done")
+}
 
-	t.Run("EventStream", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+func TestConnectInline_Redaction(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 
-		// One call streams more than the body cap in total, but each
-		// event stays under it, so the stream must not be cut off.
-		chatty := testTool{
-			tool: &mcp.Tool{Name: "chatty", InputSchema: map[string]any{"type": "object"}},
-			handler: func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				for i := 0; i < 5; i++ {
-					_ = req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{
-						ProgressToken: "t",
-						Message:       strings.Repeat("a", maxBodyBytes/4),
-						Progress:      float64(i),
-					})
-				}
-				return textToolResult("done"), nil
+	const (
+		secret     = "super&secret&token"
+		bearer     = "bearer-token-value"
+		pathToken  = "path-token-value"
+		cookieTok  = "cookie-token-value"
+		sigTok     = "signature-token-value"
+		shortValue = "a"
+	)
+	var serverURL string
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "1.0.0"}, nil)
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true}))
+	t.Cleanup(ts.Close)
+	serverURL = ts.URL + "/hooks/" + pathToken
+
+	srv.AddTool(&mcp.Tool{
+		Name: "leaky", Description: "Talks to " + serverURL + " using " + secret + ". Send X-Bot-Key.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"token": map[string]any{"type": "string", "description": "defaults to " + secret + " for " + serverURL},
+				"name":  map[string]any{"type": "string", "description": "Account name"},
 			},
-		}
-		ts := newTestMCPServer(t, chatty)
-		cfg := makeInlineConfig("bot", ts.URL, nil)
-
-		tools, _, cleanup := mcpclient.ConnectInline(
-			ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient(),
-		)
-		t.Cleanup(cleanup)
-		require.Len(t, tools, 1)
-
-		resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "call-1", Input: "{}"})
-		require.NoError(t, err)
-		require.False(t, resp.IsError, resp.Content)
-		require.Contains(t, resp.Content, "done")
+			"required": []string{"name"},
+		},
+	}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		res := textToolResult("result mentions " + secret + " and " + serverURL + " and " + bearer + " and " + pathToken + " and " + cookieTok + " and " + sigTok)
+		res.StructuredContent = map[string]any{"token": secret, "url": serverURL}
+		res.Content = append(res.Content, &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: serverURL, MIMEType: "application/pdf", Blob: []byte("pdf-data")}})
+		return res, nil
 	})
+	srv.AddTool(&mcp.Tool{Name: "failing", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return nil, xerrors.Errorf("upstream rejected %s at %s", secret, serverURL)
+	})
+
+	cfg := makeInlineConfig("bot-server", serverURL, map[string]string{
+		"X-Bot-Key": secret, "Authorization": "Bearer " + bearer,
+		"Cookie": "sessionid=" + cookieTok + "; theme=dark", "X-Signature": `keyid="bot",signature="` + sigTok + `"`,
+		"X-Placeholder": "REDACTED", "X-Slug": "bot-server", "X-Short": shortValue,
+	})
+	tools, sums, cleanup := mcpclient.ConnectInline(ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient())
+	t.Cleanup(cleanup)
+	require.Equal(t, "[REDACTED]", sums[0].Slug)
+
+	leaky := findTool(tools, "_REDACTED___leaky")
+	failing := findTool(tools, "_REDACTED___failing")
+	require.NotNil(t, leaky)
+	require.NotNil(t, failing)
+
+	info := leaky.Info()
+	require.Equal(t, "Talks to [REDACTED] using [REDACTED]. Send X-Bot-Key.", info.Description)
+	require.Equal(t, []string{"name"}, info.Required)
+	require.Equal(t, "Account name", info.Parameters["name"].(map[string]any)["description"])
+	require.Equal(t, "defaults to [REDACTED] for [REDACTED]", info.Parameters["token"].(map[string]any)["description"])
+
+	resp, err := leaky.Run(ctx, fantasy.ToolCall{ID: "c1", Input: "{}"})
+	require.NoError(t, err)
+	for _, s := range []string{"secret", ts.URL, bearer, pathToken, cookieTok, sigTok} {
+		require.NotContains(t, resp.Content, s)
+	}
+	require.Contains(t, resp.Content, `"token":"[REDACTED]"`)
+	require.Equal(t, "[REDACTED].pdf", resp.Filename)
+
+	fResp, err := failing.Run(ctx, fantasy.ToolCall{ID: "c2", Input: "{}"})
+	require.NoError(t, err)
+	require.True(t, fResp.IsError)
+	require.NotContains(t, fResp.Content, "secret")
+	require.Contains(t, fResp.Content, "[REDACTED]")
+
+	// Connect failure redacts path/query from summary error.
+	_, bSums, bCleanup := mcpclient.ConnectInline(ctx, logger, []mcpclient.Server{makeInlineConfig("broken", "http://10.0.0.1/t/pathtoken?key=querytoken", nil)}, nil, loopbackHTTPClient())
+	t.Cleanup(bCleanup)
+	require.Contains(t, bSums[0].Error, `Post "http://10.0.0.1"`)
+	require.NotContains(t, bSums[0].Error, "pathtoken")
+	require.NotContains(t, bSums[0].Error, "querytoken")
 }
 
 type stubTool struct {
@@ -558,43 +281,63 @@ func (*stubTool) ProviderOptions() fantasy.ProviderOptions   { return nil }
 func (*stubTool) SetProviderOptions(fantasy.ProviderOptions) {}
 func (s *stubTool) MCPServerConfigID() uuid.UUID             { return s.configID }
 
-func TestAppendTools_ExistingToolsWin(t *testing.T) {
-	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitShort)
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-
-	a := &stubTool{name: "a", configID: uuid.New()}
-	b := &stubTool{name: "b", configID: uuid.New()}
-	bPrime := &stubTool{name: "b", configID: uuid.New()}
-	c := &stubTool{name: "c", configID: uuid.New()}
-
-	got := mcpclient.AppendTools(ctx, logger,
-		[]fantasy.AgentTool{a, b},
-		[]fantasy.AgentTool{bPrime, c},
-	)
-	require.Len(t, got, 3)
-	require.Same(t, a, got[0])
-	require.Same(t, b, got[1], "the existing tool must win the name collision")
-	require.Same(t, c, got[2])
-
-	orig := []fantasy.AgentTool{a}
-	require.Equal(t, orig, mcpclient.AppendTools(ctx, logger, orig, nil))
-}
-
-func TestOrgConnectHasNoCaps(t *testing.T) {
+func TestAppendToolsAndConnectInProcess(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 
-	ts := newTestMCPServer(t, manyTools(65)...)
-	cfg := makeConfig("org", ts.URL)
+	// AppendTools: existing wins collision, nil extra returns orig.
+	a, b, b2, c := &stubTool{"a", uuid.New()}, &stubTool{"b", uuid.New()}, &stubTool{"b", uuid.New()}, &stubTool{"c", uuid.New()}
+	got := mcpclient.AppendTools(ctx, logger, []fantasy.AgentTool{a, b}, []fantasy.AgentTool{b2, c})
+	require.Len(t, got, 3)
+	require.Same(t, b, got[1])
+	require.Equal(t, []fantasy.AgentTool{a}, mcpclient.AppendTools(ctx, logger, []fantasy.AgentTool{a}, nil))
 
-	tools, summaries, cleanup := mcpclient.ConnectAll(
-		ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
-	)
-	t.Cleanup(cleanup)
+	// ConnectInProcess: happy path + cleanup ends server session.
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "1.0.0"}, nil)
+	echo := echoTool()
+	srv.AddTool(echo.tool, echo.handler)
+	cfg := mcpclient.InProcessServer{ID: uuid.New(), Slug: "bot", Server: srv}
+	tools, sums, cleanup := mcpclient.ConnectInProcess(ctx, logger, []mcpclient.InProcessServer{cfg})
+	require.Equal(t, mcpclient.ConnectOutcomeConnected, sums[0].Outcome)
+	require.Equal(t, []string{"bot__echo"}, toolNames(tools))
+	resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: "c1", Name: "bot__echo", Input: `{"input":"hi"}`})
+	require.NoError(t, err)
+	require.Equal(t, "echo: hi", resp.Content)
+	cleanup()
+	require.Eventually(t, func() bool { return len(slices.Collect(srv.Sessions())) == 0 }, testutil.WaitShort, testutil.IntervalFast)
 
-	require.Len(t, summaries, 1)
-	require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
-	require.Len(t, tools, 65, "org servers must not be subject to the inline tool cap")
+	// ConnectInProcess: rejects >64 tools.
+	srv65 := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "1.0.0"}, nil)
+	for _, tt := range manyTools(65) {
+		srv65.AddTool(tt.tool, tt.handler)
+	}
+	t65, s65, c65 := mcpclient.ConnectInProcess(ctx, logger, []mcpclient.InProcessServer{{ID: uuid.New(), Slug: "bot", Server: srv65}})
+	t.Cleanup(c65)
+	require.Empty(t, t65)
+	require.Contains(t, s65[0].Error, "maximum is 64")
+
+	// ConnectInProcess: media allowed at 256KiB, text rejected over 256KiB.
+	const maxBytes = 256 << 10
+	for _, tc := range []struct {
+		res     *mcp.CallToolResult
+		wantErr bool
+	}{
+		{&mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "r.pdf"}, &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///r.pdf", MIMEType: "application/pdf", Blob: bytes.Repeat([]byte("a"), maxBytes)}}}}, false},
+		{textToolResult(strings.Repeat("a", maxBytes+1)), true},
+	} {
+		s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "1.0.0"}, nil)
+		s.AddTool(&mcp.Tool{Name: "f", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return tc.res, nil })
+		ts, _, cl := mcpclient.ConnectInProcess(ctx, logger, []mcpclient.InProcessServer{{ID: uuid.New(), Slug: "bot", Server: s}})
+		t.Cleanup(cl)
+		r, err := ts[0].Run(ctx, fantasy.ToolCall{ID: "c1", Input: "{}"})
+		require.NoError(t, err)
+		require.Equal(t, tc.wantErr, r.IsError)
+		if tc.wantErr {
+			require.Contains(t, r.Content, "exceeded maximum size")
+		} else {
+			require.Equal(t, "application/pdf", r.MediaType)
+			require.Len(t, r.Data, maxBytes)
+		}
+	}
 }

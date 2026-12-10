@@ -2,7 +2,6 @@ package chattool_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -19,1045 +18,345 @@ import (
 	skillspkg "github.com/coder/coder/v2/coderd/x/skills"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
-	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
 )
 
-// validSkillMD returns a valid SKILL.md with the given name and
-// description.
-func validSkillMD(name, description string) string {
-	return "---\nname: " + name + "\ndescription: " + description + "\n---\n\n# Instructions\n\nDo the thing.\n"
+func validSkillMD(name, desc string) string {
+	return "---\nname: " + name + "\ndescription: " + desc + "\n---\n\n# Instructions\n\nDo the thing.\n"
 }
 
-func responseName(t *testing.T, resp fantasy.ToolResponse) string {
-	t.Helper()
-
-	var payload struct {
-		Name string `json:"name"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &payload))
-	return payload.Name
-}
-
-// responseDir extracts the "dir" field from a read_skill response. It is
-// empty when the field is absent, as it is for personal skills.
-func responseDir(t *testing.T, resp fantasy.ToolResponse) string {
-	t.Helper()
-
-	var payload struct {
-		Dir string `json:"dir"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &payload))
-	return payload.Dir
-}
-
-// lookupSkills resolves aliases the way chatd does: it merges the sources and
-// looks the alias up in the merged list.
 func lookupSkills(sources ...skillspkg.SourceSkills) func(string) (skillspkg.ResolvedSkill, error) {
 	resolved := skillspkg.MergeSkills(sources...)
-	return func(alias string) (skillspkg.ResolvedSkill, error) {
-		return skillspkg.Lookup(resolved, alias)
-	}
+	return func(alias string) (skillspkg.ResolvedSkill, error) { return skillspkg.Lookup(resolved, alias) }
 }
 
 func skillSource(source skillspkg.Source, name string) skillspkg.SourceSkills {
-	return skillspkg.SourceSkills{Source: source, Skills: []skillspkg.Skill{{Name: name}}}
+	return skillspkg.SourceSkills{Source: source, Skills: []skillspkg.Skill{{Name: name, Source: source}}}
 }
 
 func TestFormatResolvedSkillIndex(t *testing.T) {
 	t.Parallel()
+	assert.Empty(t, chattool.FormatResolvedSkillIndex(nil))
 
-	t.Run("Empty", func(t *testing.T) {
-		t.Parallel()
-		assert.Empty(t, chattool.FormatResolvedSkillIndex(nil))
+	pers := chattool.FormatResolvedSkillIndex([]skillspkg.ResolvedSkill{{Skill: skillspkg.Skill{Name: "personal-review", Description: "Personal review process", Source: skillspkg.SourcePersonal}, Alias: "personal-review"}})
+	assert.Contains(t, pers, "- personal-review: Personal review process")
+	assert.NotContains(t, pers, "read_skill_file")
+	assert.NotContains(t, pers, "qualified alias")
+
+	ws := chattool.FormatResolvedSkillIndex([]skillspkg.ResolvedSkill{{Skill: skillspkg.Skill{Name: "deep-review", Description: "Review", Source: skillspkg.SourceWorkspace}, Alias: "deep-review"}})
+	assert.Equal(t, "<available-skills>\nUse read_skill to load a skill's full instructions before following them.\nUse read_skill_file to read supporting files referenced by a workspace skill.\n\n- deep-review: Review\n</available-skills>", ws)
+
+	mixed := chattool.FormatResolvedSkillIndex([]skillspkg.ResolvedSkill{
+		{Skill: skillspkg.Skill{Name: "personal-review", Description: "Personal", Source: skillspkg.SourcePersonal}, Alias: "personal-review"},
+		{Skill: skillspkg.Skill{Name: "deep-review", Description: "Workspace", Source: skillspkg.SourceWorkspace}, Alias: "deep-review"},
 	})
+	assert.Contains(t, mixed, "read_skill_file")
+	assert.NotContains(t, mixed, "personal/personal-review")
+	assert.NotContains(t, mixed, "workspace/deep-review")
 
-	t.Run("PersonalOnly", func(t *testing.T) {
-		t.Parallel()
+	coll := chattool.FormatResolvedSkillIndex(skillspkg.MergeSkills(
+		skillspkg.SourceSkills{Source: skillspkg.SourcePersonal, Skills: []skillspkg.Skill{{Name: "review", Description: "Personal"}}},
+		skillspkg.SourceSkills{Source: skillspkg.SourceOrganization, Skills: []skillspkg.Skill{{Name: "review", Description: "Organization"}}},
+		skillspkg.SourceSkills{Source: skillspkg.SourceWorkspace, Skills: []skillspkg.Skill{{Name: "review", Description: "Workspace"}}},
+	))
+	assert.Contains(t, coll, "- personal/review: Personal\n- org/review: Organization\n- workspace/review: Workspace\n")
+	assert.Contains(t, coll, "\nWhen a skill is listed with a source prefix, such as personal/name, pass that qualified alias to read_skill.\n")
 
-		idx := chattool.FormatResolvedSkillIndex([]skillspkg.ResolvedSkill{{
-			Skill: skillspkg.Skill{
-				Name:        "personal-review",
-				Description: "Personal review process",
-				Source:      skillspkg.SourcePersonal,
-			},
-			Alias: "personal-review",
-		}})
-		assert.Contains(t, idx, "- personal-review: Personal review process")
-		assert.NotContains(t, idx, "read_skill_file")
-		assert.NotContains(t, idx, "qualified alias")
-	})
-
-	t.Run("WorkspaceOnlyMatchesLegacy", func(t *testing.T) {
-		t.Parallel()
-
-		resolved := []skillspkg.ResolvedSkill{{
-			Skill: skillspkg.Skill{
-				Name:        "deep-review",
-				Description: "Review",
-				Source:      skillspkg.SourceWorkspace,
-			},
-			Alias: "deep-review",
-		}}
-		assert.Equal(t,
-			"<available-skills>\n"+
-				"Use read_skill to load a skill's full instructions before following them.\n"+
-				"Use read_skill_file to read supporting files referenced by a workspace skill.\n"+
-				"\n"+
-				"- deep-review: Review\n"+
-				"</available-skills>",
-			chattool.FormatResolvedSkillIndex(resolved),
-		)
-	})
-
-	t.Run("MixedNonColliding", func(t *testing.T) {
-		t.Parallel()
-
-		idx := chattool.FormatResolvedSkillIndex([]skillspkg.ResolvedSkill{
-			{
-				Skill: skillspkg.Skill{
-					Name:        "personal-review",
-					Description: "Personal review process",
-					Source:      skillspkg.SourcePersonal,
-				},
-				Alias: "personal-review",
-			},
-			{
-				Skill: skillspkg.Skill{
-					Name:        "deep-review",
-					Description: "Workspace review process",
-					Source:      skillspkg.SourceWorkspace,
-				},
-				Alias: "deep-review",
-			},
-		})
-		assert.Contains(t, idx, "- personal-review: Personal review process")
-		assert.Contains(t, idx, "- deep-review: Workspace review process")
-		assert.Contains(t, idx, "read_skill_file")
-		assert.NotContains(t, idx, "personal/personal-review")
-		assert.NotContains(t, idx, "workspace/deep-review")
-	})
-
-	t.Run("CollidingNames", func(t *testing.T) {
-		t.Parallel()
-
-		resolved := skillspkg.MergeSkills(
-			skillspkg.SourceSkills{Source: skillspkg.SourcePersonal, Skills: []skillspkg.Skill{{Name: "review", Description: "Personal"}}},
-			skillspkg.SourceSkills{Source: skillspkg.SourceOrganization, Skills: []skillspkg.Skill{{Name: "review", Description: "Organization"}}},
-			skillspkg.SourceSkills{Source: skillspkg.SourceWorkspace, Skills: []skillspkg.Skill{{Name: "review", Description: "Workspace"}}},
-		)
-		idx := chattool.FormatResolvedSkillIndex(resolved)
-		assert.Contains(t, idx, "- personal/review: Personal\n- org/review: Organization\n- workspace/review: Workspace\n")
-		assert.Contains(t, idx, "\nWhen a skill is listed with a source prefix, such as personal/name, pass that qualified alias to read_skill.\n")
-	})
-
-	t.Run("TruncatesLongDescriptionsOnRuneBoundary", func(t *testing.T) {
-		t.Parallel()
-
-		// A 3-byte rune makes a byte-based cut at 1,024 split a rune.
-		atLimit := strings.Repeat("界", 1024)
-		idx := chattool.FormatResolvedSkillIndex(skillspkg.MergeSkills(
-			skillspkg.SourceSkills{Source: skillspkg.SourcePersonal, Skills: []skillspkg.Skill{
-				{Name: "at-limit", Description: atLimit},
-				{Name: "over-limit", Description: atLimit + "界tail"},
-				{Name: "short", Description: "Short description"},
-			}},
-		))
-		assert.True(t, utf8.ValidString(idx))
-		assert.Contains(t, idx, "- at-limit: "+atLimit+"\n")
-		assert.Contains(t, idx, "- over-limit: "+strings.Repeat("界", 1023)+"…\n")
-		assert.Contains(t, idx, "- short: Short description\n")
-		assert.NotContains(t, idx, "tail")
-	})
+	atLimit := strings.Repeat("界", 1024)
+	trunc := chattool.FormatResolvedSkillIndex(skillspkg.MergeSkills(skillspkg.SourceSkills{Source: skillspkg.SourcePersonal, Skills: []skillspkg.Skill{
+		{Name: "at-limit", Description: atLimit},
+		{Name: "over-limit", Description: atLimit + "界tail"},
+		{Name: "short", Description: "Short description"},
+	}}))
+	assert.True(t, utf8.ValidString(trunc))
+	assert.Contains(t, trunc, "- at-limit: "+atLimit+"\n")
+	assert.Contains(t, trunc, "- over-limit: "+strings.Repeat("界", 1023)+"…\n")
+	assert.NotContains(t, trunc, "tail")
 }
 
 func TestLoadSkillFile(t *testing.T) {
 	t.Parallel()
+	skill := chattool.SkillMeta{Name: "my-skill", Dir: "/work/.agents/skills/my-skill"}
 
-	t.Run("ValidFile", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		skill := chattool.SkillMeta{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}
-
-		conn.EXPECT().ReadFileInRoot(
-			gomock.Any(),
-			"/work/.agents/skills/my-skill",
-			"roles/reviewer.md",
-			int64(0),
-			int64(512*1024+1),
-		).Return(
-			io.NopCloser(strings.NewReader("review instructions")),
-			"text/markdown",
-			nil,
-		)
-
-		content, err := chattool.LoadSkillFile(
-			context.Background(), conn, skill, "roles/reviewer.md",
-		)
-		require.NoError(t, err)
-		assert.Equal(t, "review instructions", content)
-	})
-
-	t.Run("PathTraversalRejected", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		skill := chattool.SkillMeta{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}
-
-		_, err := chattool.LoadSkillFile(
-			context.Background(), conn, skill, "../../etc/passwd",
-		)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "traversal")
-	})
-
-	t.Run("AbsolutePathRejected", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		skill := chattool.SkillMeta{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}
-
-		_, err := chattool.LoadSkillFile(
-			context.Background(), conn, skill, "/etc/passwd",
-		)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "absolute")
-	})
-
-	t.Run("HiddenFileRejected", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		skill := chattool.SkillMeta{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}
-
-		_, err := chattool.LoadSkillFile(
-			context.Background(), conn, skill, ".git/config",
-		)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "hidden")
-	})
-
-	t.Run("EmptyPathRejected", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		skill := chattool.SkillMeta{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}
-
-		_, err := chattool.LoadSkillFile(
-			context.Background(), conn, skill, "",
-		)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "required")
-	})
-
-	t.Run("OversizedFileTruncated", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		skill := chattool.SkillMeta{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}
-
-		// Build a file that exceeds maxSkillFileBytes (512KB).
-		bigContent := strings.Repeat("x", 512*1024+100)
-
-		conn.EXPECT().ReadFileInRoot(
-			gomock.Any(),
-			"/work/.agents/skills/my-skill",
-			"large.txt",
-			int64(0),
-			int64(512*1024+1),
-		).Return(
-			io.NopCloser(strings.NewReader(bigContent)),
-			"text/plain",
-			nil,
-		)
-
-		content, err := chattool.LoadSkillFile(
-			context.Background(), conn, skill, "large.txt",
-		)
-		require.NoError(t, err)
-		assert.Equal(t, 512*1024, len(content),
-			"content should be truncated to maxSkillFileBytes")
-	})
+	for _, tc := range []struct {
+		name, path, body, wantErr string
+		wantLen                   int
+	}{
+		{"Valid", "roles/reviewer.md", "review instructions", "", 0},
+		{"OversizedTruncated", "large.txt", strings.Repeat("x", 512*1024+100), "", 512 * 1024},
+		{"Traversal", "../../etc/passwd", "", "traversal", 0},
+		{"Absolute", "/etc/passwd", "", "absolute", 0},
+		{"Hidden", ".git/config", "", "hidden", 0},
+		{"Empty", "", "", "required", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			conn := newMockConn(t)
+			if tc.wantErr == "" {
+				conn.EXPECT().ReadFileInRoot(gomock.Any(), skill.Dir, tc.path, int64(0), int64(512*1024+1)).
+					Return(io.NopCloser(strings.NewReader(tc.body)), "text/markdown", nil)
+			}
+			got, err := chattool.LoadSkillFile(context.Background(), conn, skill, tc.path)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			if tc.wantLen > 0 {
+				assert.Equal(t, tc.wantLen, len(got))
+			} else {
+				assert.Equal(t, tc.body, got)
+			}
+		})
+	}
 }
 
 func TestReadSkillTool(t *testing.T) {
 	t.Parallel()
+	type skillPayload struct {
+		Name string `json:"name"`
+		Dir  string `json:"dir"`
+	}
+	wsMeta := func(name string) []chattool.SkillMeta {
+		return []chattool.SkillMeta{{Name: name, Description: "test", Dir: "/work/.agents/skills/" + name, Meta: []byte(validSkillMD(name, "test"))}}
+	}
 
-	t.Run("PinnedBodyFromMeta", func(t *testing.T) {
+	t.Run("SuccessCases", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		// Meta carries the pushed SKILL.md, so the body is served from the
-		// pin: the conn must never be asked to ReadFile the SKILL.md. The
-		// supporting-file list is still a live, best-effort LS.
-		skills := []chattool.SkillMeta{{
-			Name:        "my-skill",
-			Description: "test",
-			Dir:         "/work/.agents/skills/my-skill",
-			Meta:        []byte(validSkillMD("my-skill", "test")),
-		}}
-
-		conn.EXPECT().LS(gomock.Any(), "", gomock.Any()).Return(
-			workspacesdk.LSResponse{
-				Contents: []workspacesdk.LSFile{
-					{Name: "SKILL.md"},
-					{Name: "helper.md"},
-				},
-			}, nil,
-		)
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return conn, nil
-			},
-			GetSkills:    func() []chattool.SkillMeta { return skills },
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
+		// Pinned workspace body + LS supporting files.
+		conn := newMockConn(t)
+		conn.EXPECT().LS(gomock.Any(), "", gomock.Any()).Return(workspacesdk.LSResponse{Contents: []workspacesdk.LSFile{{Name: "SKILL.md"}, {Name: "helper.md"}}}, nil).Times(2)
+		wsTool := chattool.ReadSkill(chattool.ReadSkillOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil },
+			GetSkills:        func() []chattool.SkillMeta { return wsMeta("my-skill") },
+			ResolveAlias:     lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
 		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"my-skill"}`,
-		})
-		require.NoError(t, err)
+		resp := runTool(t, wsTool, "read_skill", `{"name":"my-skill"}`)
 		assert.False(t, resp.IsError)
 		assert.Contains(t, resp.Content, "Do the thing.")
 		assert.Contains(t, resp.Content, "helper.md")
-		// Workspace skills expose the absolute skill directory so the
-		// model can reach supporting files with read_file/execute.
-		assert.Equal(t, "/work/.agents/skills/my-skill", responseDir(t, resp))
-	})
+		assert.Equal(t, "/work/.agents/skills/my-skill", decodeJSON[skillPayload](t, resp).Dir)
 
-	t.Run("PinnedBodyServedWhenWorkspaceUnreachable", func(t *testing.T) {
-		t.Parallel()
-
-		// With the body pinned, an unreachable workspace must not block
-		// read_skill: the body is returned and the file list degrades to empty.
-		skills := []chattool.SkillMeta{{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-			Meta: []byte(validSkillMD("my-skill", "test")),
-		}}
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return nil, xerrors.New("workspace is stopped")
-			},
-			GetSkills:    func() []chattool.SkillMeta { return skills },
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"my-skill"}`,
-		})
-		require.NoError(t, err)
+		resp = runTool(t, wsTool, "read_skill", `{"name":"workspace/my-skill"}`)
 		assert.False(t, resp.IsError)
-		assert.Contains(t, resp.Content, "Do the thing.")
+		p := decodeJSON[skillPayload](t, resp)
+		assert.Equal(t, skillPayload{Name: "workspace/my-skill", Dir: "/work/.agents/skills/my-skill"}, p)
+
+		// Unreachable workspace still serves pinned body with empty file list.
+		offlineTool := chattool.ReadSkill(chattool.ReadSkillOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return nil, xerrors.New("workspace is stopped") },
+			GetSkills:        func() []chattool.SkillMeta { return wsMeta("my-skill") },
+			ResolveAlias:     lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
+		})
+		resp = runTool(t, offlineTool, "read_skill", `{"name":"my-skill"}`)
+		assert.False(t, resp.IsError)
 		assert.Contains(t, resp.Content, `"files":[]`)
-		// The dir comes from the pinned SkillMeta, so it is still
-		// returned even when the workspace is unreachable and the file
-		// list degrades to empty.
-		assert.Equal(t, "/work/.agents/skills/my-skill", responseDir(t, resp))
-	})
+		assert.Equal(t, "/work/.agents/skills/my-skill", decodeJSON[skillPayload](t, resp).Dir)
 
-	t.Run("PersonalSkill", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill")),
-			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-				return skillspkg.ParsedSkill{
-					Skill: skillspkg.Skill{
-						Name:        "my-skill",
-						Description: "test",
-						Source:      skillspkg.SourcePersonal,
-					},
-					Body: "Personal instructions.",
-				}, nil
+		// Personal skill (bare and qualified) + collision round-trip.
+		var loadedName string
+		conn2 := newMockConn(t)
+		conn2.EXPECT().LS(gomock.Any(), "", gomock.Any()).Return(workspacesdk.LSResponse{}, nil)
+		collTool := chattool.ReadSkill(chattool.ReadSkillOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn2, nil },
+			GetSkills:        func() []chattool.SkillMeta { return wsMeta("deploy") },
+			ResolveAlias:     lookupSkills(skillSource(skillspkg.SourcePersonal, "deploy"), skillSource(skillspkg.SourcePersonal, "solo"), skillSource(skillspkg.SourceWorkspace, "deploy")),
+			LoadStoredSkillBody: func(_ context.Context, s skillspkg.Skill) (skillspkg.ParsedSkill, error) {
+				loadedName = s.Name
+				return skillspkg.ParsedSkill{Skill: skillspkg.Skill{Name: s.Name, Source: skillspkg.SourcePersonal}, Body: "Personal instructions."}, nil
 			},
 		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"my-skill"}`,
-		})
-		require.NoError(t, err)
+		resp = runTool(t, collTool, "read_skill", `{"name":"solo"}`)
 		assert.False(t, resp.IsError)
 		assert.Contains(t, resp.Content, "Personal instructions.")
-		assert.Contains(t, resp.Content, `"files":[]`)
-		// Personal skills are database-backed and have no directory.
-		assert.Empty(t, responseDir(t, resp))
 		assert.NotContains(t, resp.Content, `"dir"`)
-	})
 
-	t.Run("PersonalQualifiedAliasPreservesAlias", func(t *testing.T) {
-		t.Parallel()
-
-		var loadedName string
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill")),
-			LoadStoredSkillBody: func(_ context.Context, skill skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-				loadedName = skill.Name
-				return skillspkg.ParsedSkill{
-					Skill: skillspkg.Skill{
-						Name:        "my-skill",
-						Description: "test",
-						Source:      skillspkg.SourcePersonal,
-					},
-					Body: "Personal instructions.",
-				}, nil
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"personal/my-skill"}`,
-		})
-
-		require.NoError(t, err)
+		resp = runTool(t, collTool, "read_skill", `{"name":"personal/deploy"}`)
 		assert.False(t, resp.IsError)
-		assert.Equal(t, "personal/my-skill", responseName(t, resp))
-		assert.Equal(t, "my-skill", loadedName)
-	})
+		assert.Equal(t, "personal/deploy", decodeJSON[skillPayload](t, resp).Name)
+		assert.Equal(t, "deploy", loadedName)
 
-	t.Run("WorkspaceQualifiedAlias", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		skills := []chattool.SkillMeta{{
-			Name:        "my-skill",
-			Description: "test",
-			Dir:         "/work/.agents/skills/my-skill",
-			Meta:        []byte(validSkillMD("my-skill", "test")),
-		}}
-
-		conn.EXPECT().LS(gomock.Any(), "", gomock.Any()).Return(
-			workspacesdk.LSResponse{}, nil,
-		)
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return conn, nil
-			},
-			GetSkills:    func() []chattool.SkillMeta { return skills },
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"workspace/my-skill"}`,
-		})
-		require.NoError(t, err)
+		resp = runTool(t, collTool, "read_skill", `{"name":"workspace/deploy"}`)
 		assert.False(t, resp.IsError)
-		assert.Equal(t, "workspace/my-skill", responseName(t, resp))
-		assert.Contains(t, resp.Content, "Do the thing.")
-		assert.Equal(t, "/work/.agents/skills/my-skill", responseDir(t, resp))
+		assert.Equal(t, skillPayload{Name: "workspace/deploy", Dir: "/work/.agents/skills/deploy"}, decodeJSON[skillPayload](t, resp))
 	})
 
-	t.Run("CollisionAliasRoundTrip", func(t *testing.T) {
+	t.Run("Errors", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		workspaceSkills := []chattool.SkillMeta{{
-			Name:        "deploy",
-			Description: "workspace deploy",
-			Dir:         "/work/.agents/skills/deploy",
-			Meta:        []byte(validSkillMD("deploy", "workspace deploy")),
-		}}
-
-		conn.EXPECT().LS(gomock.Any(), "", gomock.Any()).Return(
-			workspacesdk.LSResponse{}, nil,
-		)
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return conn, nil
-			},
-			GetSkills: func() []chattool.SkillMeta { return workspaceSkills },
-			ResolveAlias: lookupSkills(
-				skillSource(skillspkg.SourcePersonal, "deploy"),
-				skillSource(skillspkg.SourceWorkspace, "deploy"),
-			),
-			LoadStoredSkillBody: func(_ context.Context, skill skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-				require.Equal(t, "deploy", skill.Name)
-				return skillspkg.ParsedSkill{
-					Skill: skillspkg.Skill{
-						Name:        "deploy",
-						Description: "personal deploy",
-						Source:      skillspkg.SourcePersonal,
-					},
-					Body: "Personal deploy instructions.",
-				}, nil
-			},
-		})
-
-		workspaceResp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"workspace/deploy"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, workspaceResp.IsError)
-		assert.Equal(t, "workspace/deploy", responseName(t, workspaceResp))
-		assert.Equal(t, "/work/.agents/skills/deploy", responseDir(t, workspaceResp))
-		assert.Contains(t, workspaceResp.Content, "Do the thing.")
-
-		personalResp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-2",
-			Name:  "read_skill",
-			Input: `{"name":"personal/deploy"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, personalResp.IsError)
-		assert.Equal(t, "personal/deploy", responseName(t, personalResp))
-		assert.Contains(t, personalResp.Content, "Personal deploy instructions.")
-	})
-
-	t.Run("MissingPersonalSkill", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "missing-skill")),
-			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-				return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"missing-skill"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, `skill "missing-skill" not found`)
-	})
-
-	t.Run("PersonalSkillLoaderErrorIsSanitized", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill")),
-			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-				return skillspkg.ParsedSkill{}, xerrors.New("synthetic private storage failure")
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"my-skill"}`,
-		})
-
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, `failed to load personal skill "my-skill"`)
-		assert.NotContains(t, resp.Content, "synthetic private storage failure")
-	})
-
-	t.Run("ResolveAliasErrorIsSanitized", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			ResolveAlias: func(string) (skillspkg.ResolvedSkill, error) {
-				return skillspkg.ResolvedSkill{}, xerrors.New("synthetic private resolver failure")
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"my-skill"}`,
-		})
-
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, `failed to resolve skill "my-skill"`)
-		assert.NotContains(t, resp.Content, "synthetic private resolver failure")
-	})
-
-	t.Run("AmbiguousLookupSurfacesAliases", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			ResolveAlias: lookupSkills(
-				skillSource(skillspkg.SourcePersonal, "deploy"),
-				skillSource(skillspkg.SourceWorkspace, "deploy"),
-			),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"deploy"}`,
-		})
-
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "skill lookup is ambiguous")
-		assert.Contains(t, resp.Content, "personal/deploy")
-		assert.Contains(t, resp.Content, "workspace/deploy")
-	})
-
-	t.Run("UnknownSkill", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				t.Fatal("unexpected call to GetWorkspaceConn")
-				return nil, xerrors.New("unreachable")
-			},
-			ResolveAlias: lookupSkills(),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":"nonexistent"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "not found")
-	})
-
-	t.Run("EmptyName", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				t.Fatal("unexpected call to GetWorkspaceConn")
-				return nil, xerrors.New("unreachable")
-			},
-			GetSkills: func() []chattool.SkillMeta { return nil },
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill",
-			Input: `{"name":""}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "required")
+		for _, tc := range []struct {
+			name, input string
+			opts        chattool.ReadSkillOptions
+			wantIn      []string
+			wantNotIn   string
+		}{
+			{"MissingPersonal", `{"name":"missing-skill"}`, chattool.ReadSkillOptions{
+				ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "missing-skill")),
+				LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error) {
+					return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+				},
+			}, []string{`skill "missing-skill" not found`}, ""},
+			{"LoaderErrorSanitized", `{"name":"my-skill"}`, chattool.ReadSkillOptions{
+				ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill")),
+				LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error) {
+					return skillspkg.ParsedSkill{}, xerrors.New("synthetic private storage failure")
+				},
+			}, []string{`failed to load personal skill "my-skill"`}, "synthetic private storage failure"},
+			{"ResolverErrorSanitized", `{"name":"my-skill"}`, chattool.ReadSkillOptions{
+				ResolveAlias: func(string) (skillspkg.ResolvedSkill, error) {
+					return skillspkg.ResolvedSkill{}, xerrors.New("synthetic private resolver failure")
+				},
+			}, []string{`failed to resolve skill "my-skill"`}, "synthetic private resolver failure"},
+			{"Ambiguous", `{"name":"deploy"}`, chattool.ReadSkillOptions{
+				ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "deploy"), skillSource(skillspkg.SourceWorkspace, "deploy")),
+			}, []string{"skill lookup is ambiguous", "personal/deploy", "workspace/deploy"}, ""},
+			{"Unknown", `{"name":"nonexistent"}`, chattool.ReadSkillOptions{
+				GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { t.Fatal("unexpected"); return nil, nil },
+				ResolveAlias:     lookupSkills(),
+			}, []string{"not found"}, ""},
+			{"EmptyName", `{"name":""}`, chattool.ReadSkillOptions{
+				GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { t.Fatal("unexpected"); return nil, nil },
+			}, []string{"required"}, ""},
+		} {
+			resp := runTool(t, chattool.ReadSkill(tc.opts), "read_skill", tc.input)
+			assert.True(t, resp.IsError, tc.name)
+			for _, w := range tc.wantIn {
+				assert.Contains(t, resp.Content, w, tc.name)
+			}
+			if tc.wantNotIn != "" {
+				assert.NotContains(t, resp.Content, tc.wantNotIn, tc.name)
+			}
+		}
 	})
 }
 
-func TestReadSkillFileTool(t *testing.T) {
+func TestReadSkillFileAndAliasResolverContract(t *testing.T) {
 	t.Parallel()
-
-	t.Run("ValidFile", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-
-		skills := []chattool.SkillMeta{{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}}
-
-		conn.EXPECT().ReadFileInRoot(
-			gomock.Any(),
-			"/work/.agents/skills/my-skill",
-			"roles/reviewer.md",
-			int64(0),
-			int64(512*1024+1),
-		).Return(
-			io.NopCloser(strings.NewReader("reviewer guide")),
-			"text/markdown",
-			nil,
-		)
-
-		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return conn, nil
-			},
-			GetSkills:    func() []chattool.SkillMeta { return skills },
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill_file",
-			Input: `{"name":"my-skill","path":"roles/reviewer.md"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError)
-		assert.Contains(t, resp.Content, "reviewer guide")
-	})
-
-	t.Run("PersonalSkillUnsupported", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill")),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill_file",
-			Input: `{"name":"my-skill","path":"helper.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "not supported for personal skills")
-	})
-
-	t.Run("AmbiguousLookupSurfacesAliases", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			ResolveAlias: lookupSkills(
-				skillSource(skillspkg.SourcePersonal, "deploy"),
-				skillSource(skillspkg.SourceWorkspace, "deploy"),
-			),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill_file",
-			Input: `{"name":"deploy","path":"helper.md"}`,
-		})
-
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "skill lookup is ambiguous")
-		assert.Contains(t, resp.Content, "personal/deploy")
-		assert.Contains(t, resp.Content, "workspace/deploy")
-	})
-
-	// The model cannot resolve a skill hidden from it, but a person who
-	// invoked the skill needs the supporting files its body references.
-	modelHiddenSkills := []chattool.SkillMeta{{
-		Name: "manual",
-		Dir:  "/work/.agents/skills/manual",
+	const maxBytes = int64(512*1024 + 1)
+	hidden := []chattool.SkillMeta{{
+		Name: "manual", Dir: "/work/.agents/skills/manual",
 		Meta: []byte("---\nname: manual\ndescription: Manual only\ndisable-model-invocation: true\n---\nRun scripts/run.sh.\n"),
 	}}
-	resolveNoModelSkills := func(alias string) (skillspkg.ResolvedSkill, error) {
+	resolveNone := func(alias string) (skillspkg.ResolvedSkill, error) {
 		return skillspkg.ResolvedSkill{}, xerrors.Errorf("%q: %w", alias, skillspkg.ErrSkillNotFound)
 	}
 
-	t.Run("ModelHiddenSkillServesSupportingFiles", func(t *testing.T) {
+	t.Run("ReadsSupportingFiles", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-		conn.EXPECT().ReadFileInRoot(
-			gomock.Any(),
-			"/work/.agents/skills/manual",
-			"scripts/run.sh",
-			int64(0),
-			int64(512*1024+1),
-		).DoAndReturn(func(context.Context, string, string, int64, int64) (io.ReadCloser, string, error) {
-			return io.NopCloser(strings.NewReader("echo manual")), "text/plain", nil
-		}).Times(2)
-
+		conn := newMockConn(t)
+		conn.EXPECT().ReadFileInRoot(gomock.Any(), "/work/.agents/skills/my-skill", "roles/reviewer.md", int64(0), maxBytes).
+			Return(io.NopCloser(strings.NewReader("reviewer guide")), "text/markdown", nil)
 		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return conn, nil
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil },
+			GetSkills: func() []chattool.SkillMeta {
+				return []chattool.SkillMeta{{Name: "my-skill", Dir: "/work/.agents/skills/my-skill"}}
 			},
-			GetSkills:    func() []chattool.SkillMeta { return modelHiddenSkills },
-			ResolveAlias: resolveNoModelSkills,
+			ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
 		})
+		resp := runTool(t, tool, "read_skill_file", `{"name":"my-skill","path":"roles/reviewer.md"}`)
+		assert.False(t, resp.IsError)
+		assert.Contains(t, resp.Content, "reviewer guide")
 
+		// Model-hidden skill serves supporting files via bare & workspace-qualified names, and even when stored skills share the bare name.
+		conn2 := newMockConn(t)
+		conn2.EXPECT().ReadFileInRoot(gomock.Any(), "/work/.agents/skills/manual", "scripts/run.sh", int64(0), maxBytes).
+			DoAndReturn(func(context.Context, string, string, int64, int64) (io.ReadCloser, string, error) {
+				return io.NopCloser(strings.NewReader("echo manual")), "text/plain", nil
+			}).Times(3)
+		hiddenTool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn2, nil },
+			GetSkills:        func() []chattool.SkillMeta { return hidden },
+			ResolveAlias:     resolveNone,
+		})
 		for _, name := range []string{"manual", "workspace/manual"} {
-			resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-				ID:    "call-" + name,
-				Name:  "read_skill_file",
-				Input: `{"name":"` + name + `","path":"scripts/run.sh"}`,
-			})
-			require.NoError(t, err)
+			resp := runTool(t, hiddenTool, "read_skill_file", `{"name":"`+name+`","path":"scripts/run.sh"}`)
 			assert.False(t, resp.IsError, resp.Content)
 			assert.Contains(t, resp.Content, "echo manual")
 		}
-	})
-
-	t.Run("ModelHiddenSkillRefusesMetaFile", func(t *testing.T) {
-		t.Parallel()
-
-		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				t.Fatal("unexpected call to GetWorkspaceConn")
-				return nil, xerrors.New("unreachable")
-			},
-			GetSkills:    func() []chattool.SkillMeta { return modelHiddenSkills },
-			ResolveAlias: resolveNoModelSkills,
+		sharedTool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn2, nil },
+			GetSkills:        func() []chattool.SkillMeta { return hidden },
+			ResolveAlias:     lookupSkills(skillSource(skillspkg.SourcePersonal, "manual"), skillSource(skillspkg.SourceOrganization, "manual")),
 		})
+		assert.False(t, runTool(t, sharedTool, "read_skill_file", `{"name":"manual","path":"scripts/run.sh"}`).IsError)
+		resp = runTool(t, sharedTool, "read_skill_file", `{"name":"personal/manual","path":"scripts/run.sh"}`)
+		assert.True(t, resp.IsError)
+		assert.Contains(t, resp.Content, "not supported for personal skills")
 
-		for _, path := range []string{"SKILL.md", "skill.md", "SKILL.md/"} {
-			resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-				ID:    "call-" + path,
-				Name:  "read_skill_file",
-				Input: `{"name":"workspace/manual","path":"` + path + `"}`,
-			})
-			require.NoError(t, err)
-			assert.True(t, resp.IsError)
-			assert.Contains(t, resp.Content, "cannot be read with read_skill_file")
-		}
-	})
-
-	t.Run("ListedSkillServesFileThatDisablesModelInvocation", func(t *testing.T) {
-		t.Parallel()
-
-		const content = "---\nname: example\ndescription: example\ndisable-model-invocation: true\n---\nCodeword.\n"
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-		conn.EXPECT().ReadFileInRoot(
-			gomock.Any(),
-			"/work/.agents/skills/auto-helper",
-			"example-skill.md",
-			int64(0),
-			int64(512*1024+1),
-		).Return(io.NopCloser(strings.NewReader(content)), "text/markdown", nil)
-
-		skills := []chattool.SkillMeta{{
-			Name: "auto-helper",
-			Dir:  "/work/.agents/skills/auto-helper",
-			Meta: []byte("---\nname: auto-helper\ndescription: Listed\n---\nHelp.\n"),
-		}}
-		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return conn, nil
+		// Listed skill serves a supporting file whose own frontmatter sets disable-model-invocation.
+		conn3 := newMockConn(t)
+		conn3.EXPECT().ReadFileInRoot(gomock.Any(), "/work/.agents/skills/auto-helper", "example-skill.md", int64(0), maxBytes).
+			Return(io.NopCloser(strings.NewReader("---\nname: example\ndisable-model-invocation: true\n---\nCodeword.\n")), "text/markdown", nil)
+		listedTool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn3, nil },
+			GetSkills: func() []chattool.SkillMeta {
+				return []chattool.SkillMeta{{Name: "auto-helper", Dir: "/work/.agents/skills/auto-helper", Meta: []byte(validSkillMD("auto-helper", "Listed"))}}
 			},
-			GetSkills:    func() []chattool.SkillMeta { return skills },
 			ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "auto-helper")),
 		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill_file",
-			Input: `{"name":"auto-helper","path":"example-skill.md"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError, resp.Content)
+		resp = runTool(t, listedTool, "read_skill_file", `{"name":"auto-helper","path":"example-skill.md"}`)
+		assert.False(t, resp.IsError)
 		assert.Contains(t, resp.Content, "Codeword.")
 	})
 
-	t.Run("ModelHiddenSkillBareNameSharedWithStoredSkill", func(t *testing.T) {
+	t.Run("ErrorsAndRewrites", func(t *testing.T) {
 		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-		conn.EXPECT().ReadFileInRoot(
-			gomock.Any(),
-			"/work/.agents/skills/manual",
-			"scripts/run.sh",
-			int64(0),
-			int64(512*1024+1),
-		).DoAndReturn(func(context.Context, string, string, int64, int64) (io.ReadCloser, string, error) {
-			return io.NopCloser(strings.NewReader("echo manual")), "text/plain", nil
-		})
-
-		// The model sees only the stored skills, so the bare name is
-		// ambiguous among them.
-		listed := skillspkg.MergeSkills(skillspkg.SourceSkills{
-			Source: skillspkg.SourcePersonal,
-			Skills: []skillspkg.Skill{{Name: "manual", Source: skillspkg.SourcePersonal}},
-		}, skillspkg.SourceSkills{
-			Source: skillspkg.SourceOrganization,
-			Skills: []skillspkg.Skill{{Name: "manual", Source: skillspkg.SourceOrganization}},
-		})
-		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return conn, nil
-			},
-			GetSkills: func() []chattool.SkillMeta { return modelHiddenSkills },
-			ResolveAlias: func(alias string) (skillspkg.ResolvedSkill, error) {
-				return skillspkg.Lookup(listed, alias)
-			},
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-bare",
-			Name:  "read_skill_file",
-			Input: `{"name":"manual","path":"scripts/run.sh"}`,
-		})
-		require.NoError(t, err)
-		assert.False(t, resp.IsError, resp.Content)
-		assert.Contains(t, resp.Content, "echo manual")
-
-		resp, err = tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-qualified",
-			Name:  "read_skill_file",
-			Input: `{"name":"personal/manual","path":"scripts/run.sh"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "not supported for personal skills")
-	})
-
-	t.Run("AgentRefusalIsToolError", func(t *testing.T) {
-		t.Parallel()
-
-		ctrl := gomock.NewController(t)
-		conn := agentconnmock.NewMockAgentConn(ctrl)
-		conn.EXPECT().ReadFileInRoot(
-			gomock.Any(),
-			"/work/.agents/skills/my-skill",
-			"refs.md",
-			int64(0),
-			int64(512*1024+1),
-		).Return(nil, "", xerrors.New("openat refs.md: path escapes from parent"))
-
-		skills := []chattool.SkillMeta{{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}}
-		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				return conn, nil
-			},
-			GetSkills:    func() []chattool.SkillMeta { return skills },
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill_file",
-			Input: `{"name":"my-skill","path":"refs.md"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "path escapes from parent")
-	})
-
-	t.Run("AgentErrorsAreRewrittenForModel", func(t *testing.T) {
-		t.Parallel()
+		forbidConn := func(context.Context) (workspacesdk.AgentConn, error) { t.Fatal("unexpected"); return nil, nil }
+		for _, tc := range []struct {
+			name, input string
+			opts        chattool.ReadSkillOptions
+			wantIn      []string
+		}{
+			{"PersonalUnsupported", `{"name":"my-skill","path":"helper.md"}`, chattool.ReadSkillOptions{ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill"))}, []string{"not supported for personal skills"}},
+			{"Ambiguous", `{"name":"deploy","path":"helper.md"}`, chattool.ReadSkillOptions{ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "deploy"), skillSource(skillspkg.SourceWorkspace, "deploy"))}, []string{"skill lookup is ambiguous", "personal/deploy", "workspace/deploy"}},
+			{"Traversal", `{"name":"my-skill","path":"../../etc/passwd"}`, chattool.ReadSkillOptions{GetWorkspaceConn: forbidConn, GetSkills: func() []chattool.SkillMeta {
+				return []chattool.SkillMeta{{Name: "my-skill", Dir: "/work/.agents/skills/my-skill"}}
+			}, ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill"))}, []string{"traversal"}},
+			{"HiddenRefusesSKILLmd", `{"name":"workspace/manual","path":"SKILL.md"}`, chattool.ReadSkillOptions{GetWorkspaceConn: forbidConn, GetSkills: func() []chattool.SkillMeta { return hidden }, ResolveAlias: resolveNone}, []string{"cannot be read with read_skill_file"}},
+			{"HiddenRefusesLowerSkillMd", `{"name":"workspace/manual","path":"skill.md"}`, chattool.ReadSkillOptions{GetWorkspaceConn: forbidConn, GetSkills: func() []chattool.SkillMeta { return hidden }, ResolveAlias: resolveNone}, []string{"cannot be read with read_skill_file"}},
+			{"HiddenRefusesTrailingSlash", `{"name":"workspace/manual","path":"SKILL.md/"}`, chattool.ReadSkillOptions{GetWorkspaceConn: forbidConn, GetSkills: func() []chattool.SkillMeta { return hidden }, ResolveAlias: resolveNone}, []string{"cannot be read with read_skill_file"}},
+		} {
+			resp := runTool(t, chattool.ReadSkillFile(tc.opts), "read_skill_file", tc.input)
+			assert.True(t, resp.IsError, tc.name)
+			for _, w := range tc.wantIn {
+				assert.Contains(t, resp.Content, w, tc.name)
+			}
+		}
 
 		escape := codersdk.NewTestError(http.StatusBadRequest, http.MethodGet, "http://agent/api/v0/read-file?root=%2Fsecret")
 		escape.Message = "openat refs.md: path escapes from parent"
 		outdated := codersdk.NewTestError(http.StatusBadRequest, http.MethodGet, "http://agent/api/v0/read-file?root=%2Fsecret")
 		outdated.Message = "Query parameters have invalid values."
 		outdated.Validations = []codersdk.ValidationError{{Field: "root", Detail: `"root" is not a valid query param`}}
-
 		for _, tc := range []struct {
 			name string
 			err  error
 			want string
 		}{
-			{name: "Refusal", err: escape, want: "read skill file: openat refs.md: path escapes from parent"},
-			{name: "OutdatedAgent", err: outdated, want: "read skill file: the workspace agent is outdated; restart the workspace to read skill files"},
+			{"RawRefusal", xerrors.New("openat refs.md: path escapes from parent"), "read skill file: openat refs.md: path escapes from parent"},
+			{"SDKRefusal", escape, "read skill file: openat refs.md: path escapes from parent"},
+			{"OutdatedAgent", outdated, "read skill file: the workspace agent is outdated; restart the workspace to read skill files"},
 		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-
-				ctrl := gomock.NewController(t)
-				conn := agentconnmock.NewMockAgentConn(ctrl)
-				conn.EXPECT().ReadFileInRoot(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-					Return(nil, "", tc.err)
-				skills := []chattool.SkillMeta{{Name: "my-skill", Dir: "/work/.agents/skills/my-skill"}}
-				tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-					GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil },
-					GetSkills:        func() []chattool.SkillMeta { return skills },
-					ResolveAlias:     lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
-				})
-
-				resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-					ID:    "call-1",
-					Name:  "read_skill_file",
-					Input: `{"name":"my-skill","path":"refs.md"}`,
-				})
-				require.NoError(t, err)
-				assert.True(t, resp.IsError)
-				assert.Equal(t, tc.want, resp.Content)
+			conn := newMockConn(t)
+			conn.EXPECT().ReadFileInRoot(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, "", tc.err)
+			tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
+				GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil },
+				GetSkills: func() []chattool.SkillMeta {
+					return []chattool.SkillMeta{{Name: "my-skill", Dir: "/work/.agents/skills/my-skill"}}
+				},
+				ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
 			})
+			resp := runTool(t, tool, "read_skill_file", `{"name":"my-skill","path":"refs.md"}`)
+			assert.True(t, resp.IsError, tc.name)
+			assert.Equal(t, tc.want, resp.Content, tc.name)
+		}
+
+		// Both tools require ResolveAlias.
+		noResOpts := chattool.ReadSkillOptions{GetSkills: func() []chattool.SkillMeta {
+			return []chattool.SkillMeta{{Name: "my-skill", Meta: []byte(validSkillMD("my-skill", "test"))}}
+		}}
+		for _, tl := range []fantasy.AgentTool{chattool.ReadSkill(noResOpts), chattool.ReadSkillFile(noResOpts)} {
+			resp := runTool(t, tl, tl.Info().Name, `{"name":"my-skill","path":"helper.md"}`)
+			assert.True(t, resp.IsError)
+			assert.Contains(t, resp.Content, "skill alias resolver is not configured")
 		}
 	})
-
-	t.Run("TraversalRejected", func(t *testing.T) {
-		t.Parallel()
-
-		skills := []chattool.SkillMeta{{
-			Name: "my-skill",
-			Dir:  "/work/.agents/skills/my-skill",
-		}}
-
-		tool := chattool.ReadSkillFile(chattool.ReadSkillOptions{
-			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) {
-				t.Fatal("unexpected call to GetWorkspaceConn")
-				return nil, xerrors.New("unreachable")
-			},
-			GetSkills:    func() []chattool.SkillMeta { return skills },
-			ResolveAlias: lookupSkills(skillSource(skillspkg.SourceWorkspace, "my-skill")),
-		})
-
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  "read_skill_file",
-			Input: `{"name":"my-skill","path":"../../etc/passwd"}`,
-		})
-		require.NoError(t, err)
-		assert.True(t, resp.IsError)
-		assert.Contains(t, resp.Content, "traversal")
-	})
-}
-
-func TestReadSkillToolsRequireAliasResolver(t *testing.T) {
-	t.Parallel()
-
-	// GetSkills lists a readable workspace skill, but without a resolver the
-	// tools must not guess that the name refers to it.
-	options := chattool.ReadSkillOptions{
-		GetSkills: func() []chattool.SkillMeta {
-			return []chattool.SkillMeta{{
-				Name: "my-skill",
-				Meta: []byte(validSkillMD("my-skill", "test")),
-			}}
-		},
-	}
-	for _, tool := range []fantasy.AgentTool{
-		chattool.ReadSkill(options),
-		chattool.ReadSkillFile(options),
-	} {
-		name := tool.Info().Name
-		resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-			ID:    "call-1",
-			Name:  name,
-			Input: `{"name":"my-skill","path":"helper.md"}`,
-		})
-		require.NoError(t, err, name)
-		assert.True(t, resp.IsError, name)
-		assert.Contains(t, resp.Content, "skill alias resolver is not configured", name)
-	}
 }

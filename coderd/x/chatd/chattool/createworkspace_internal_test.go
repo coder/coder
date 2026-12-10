@@ -28,1999 +28,92 @@ import (
 
 func newCreateWorkspaceMockStore(ctrl *gomock.Controller) *dbmock.MockStore {
 	db := dbmock.NewMockStore(ctrl)
-	db.EXPECT().
-		GetTemplateVersionByID(gomock.Any(), gomock.Any()).
-		Return(database.TemplateVersion{}, sql.ErrNoRows).
-		AnyTimes()
+	db.EXPECT().GetTemplateVersionByID(gomock.Any(), gomock.Any()).Return(database.TemplateVersion{}, sql.ErrNoRows).AnyTimes()
 	return db
 }
 
-func TestCreateWorkspaceDescriptionSupportsWorkspaceFallback(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-	tool := CreateWorkspace(db, uuid.New(), uuid.New(), CreateWorkspaceOptions{})
-	info := tool.Info()
-
-	require.Contains(t, info.Description, "missing tools, skills, MCPs, or context prevent progress")
-	require.Contains(t, info.Description, "Use the workspace's available context and capabilities to continue the request")
-	require.Contains(t, info.Description, "user explicitly asks")
-	require.Contains(t, info.Description, "Prefer existing tools and context when they are sufficient")
-	require.Contains(t, info.Description, "Readiness does not guarantee skills, MCP tools, or context have finished loading")
-	require.Contains(t, info.Description, "Do not recreate the workspace to retry discovery")
-	require.Contains(t, info.Description, "In Plan Mode, workspace MCP tools remain unavailable; do not create a workspace solely to access them")
-	require.NotContains(t, info.Description, "only when workspace-backed")
-	require.NotContains(t, info.Description, "Do not use this as a default first step")
+type cwFixture struct {
+	t           *testing.T
+	db          *dbmock.MockStore
+	ownerID     uuid.UUID
+	orgID       uuid.UUID
+	chatID      uuid.UUID
+	templateID  uuid.UUID
+	workspaceID uuid.UUID
+	jobID       uuid.UUID
+	buildID     uuid.UUID
+	agentID     uuid.UUID
 }
 
-func TestWaitForAgentReady(t *testing.T) {
-	t.Parallel()
+func newCWFixture(t *testing.T, customStore bool) cwFixture {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	var db *dbmock.MockStore
+	if customStore {
+		db = dbmock.NewMockStore(ctrl)
+	} else {
+		db = newCreateWorkspaceMockStore(ctrl)
+	}
+	return cwFixture{
+		t: t, db: db, ownerID: uuid.New(), orgID: uuid.New(), chatID: uuid.New(),
+		templateID: uuid.New(), workspaceID: uuid.New(), jobID: uuid.New(), buildID: uuid.New(), agentID: uuid.New(),
+	}
+}
 
-	t.Run("AgentConnectsAndLifecycleReady", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		db := newCreateWorkspaceMockStore(ctrl)
-		agentID := uuid.New()
+func (f cwFixture) expectPreCreate(ttl string, ttlErr error) {
+	f.db.EXPECT().GetChatByID(gomock.Any(), f.chatID).Return(database.Chat{ID: f.chatID}, nil)
+	f.db.EXPECT().GetAuthorizationUserRoles(gomock.Any(), f.ownerID).Return(database.GetAuthorizationUserRolesRow{ID: f.ownerID, Roles: []string{}, Groups: []string{}, Status: database.UserStatusActive}, nil)
+	f.db.EXPECT().GetTemplateByID(gomock.Any(), f.templateID).Return(database.Template{ID: f.templateID, OrganizationID: f.orgID, AgentsAllowed: true, ActiveVersionID: uuid.New()}, nil)
+	f.db.EXPECT().GetChatWorkspaceTTL(gomock.Any()).Return(ttl, ttlErr)
+}
 
-		// Mock returns Ready lifecycle state.
-		db.EXPECT().
-			GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-			Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-				LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-			}, nil)
+func (f cwFixture) expectBuild(status database.ProvisionerJobStatus, jobErr, errCode string) {
+	f.db.EXPECT().GetWorkspaceBuildByID(gomock.Any(), f.buildID).Return(database.WorkspaceBuild{ID: f.buildID, WorkspaceID: f.workspaceID, JobID: f.jobID}, nil)
+	job := database.ProvisionerJob{ID: f.jobID, JobStatus: status}
+	if status == database.ProvisionerJobStatusSucceeded {
+		job.CompletedAt = validNullTime(time.Now())
+	}
+	if jobErr != "" {
+		job.Error = sql.NullString{String: jobErr, Valid: true}
+	}
+	if errCode != "" {
+		job.ErrorCode = sql.NullString{String: errCode, Valid: true}
+	}
+	f.db.EXPECT().GetProvisionerJobByID(gomock.Any(), f.jobID).Return(job, nil)
+}
 
-		// AgentConnFn succeeds immediately.
-		connFn := func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			return nil, func() {}, nil
+func (f cwFixture) defaultCreateFn(captured *codersdk.CreateWorkspaceRequest) func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+	return func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+		if captured != nil {
+			*captured = req
 		}
-
-		result, err := waitForAgentReady(context.Background(), db, database.WorkspaceAgent{ID: agentID}, connFn)
-		require.NoError(t, err)
-		require.Empty(t, result)
-	})
-
-	t.Run("AgentConnectTimeout", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		db := newCreateWorkspaceMockStore(ctrl)
-		agentID := uuid.New()
-
-		// AgentConnFn always fails - context will timeout.
-		connFn := func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			return nil, nil, context.DeadlineExceeded
-		}
-
-		// Use a context that's already canceled to avoid waiting.
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		result, err := waitForAgentReady(ctx, db, database.WorkspaceAgent{ID: agentID}, connFn)
-		require.NoError(t, err)
-		require.Equal(t, "not_ready", result["agent_status"])
-		require.NotEmpty(t, result["agent_error"])
-	})
-
-	t.Run("ExternalAgentTimeoutMessage", func(t *testing.T) {
-		// External agent retry loop should still run for the full
-		// window. When it eventually times out, the error message
-		// should be the external-agent-specific guidance, not the
-		// raw dial error.
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		db := newCreateWorkspaceMockStore(ctrl)
-		agentID := uuid.New()
-		resourceID := uuid.New()
-		agent := database.WorkspaceAgent{
-			ID:         agentID,
-			ResourceID: resourceID,
-		}
-
-		db.EXPECT().
-			GetWorkspaceResourceByID(gomock.Any(), resourceID).
-			Return(database.WorkspaceResource{
-				ID:   resourceID,
-				Type: ExternalAgentResourceType,
-			}, nil)
-
-		attempts := 0
-		connFn := func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			attempts++
-			require.Equal(t, agentID, id)
-			return nil, nil, context.DeadlineExceeded
-		}
-
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		result, err := waitForAgentReady(ctx, db, agent, connFn)
-		require.NoError(t, err)
-		require.GreaterOrEqual(t, attempts, 1)
-		require.Equal(t, "not_ready", result["agent_status"])
-		require.Equal(t, ExternalAgentUnavailableMessage(agent), result["agent_error"])
-	})
-
-	t.Run("ExternalAgentEventuallyConnects", func(t *testing.T) {
-		// External agent that fails the first dial but succeeds on
-		// the second attempt must not be short-circuited; the user
-		// may have just started the agent on their host.
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		db := newCreateWorkspaceMockStore(ctrl)
-		agentID := uuid.New()
-		resourceID := uuid.New()
-		agent := database.WorkspaceAgent{
-			ID:         agentID,
-			ResourceID: resourceID,
-		}
-
-		// Mock returns Ready lifecycle so phase 2 exits cleanly.
-		db.EXPECT().
-			GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-			Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-				LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-			}, nil)
-
-		attempts := 0
-		connFn := func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			attempts++
-			require.Equal(t, agentID, id)
-			if attempts == 1 {
-				return nil, nil, context.DeadlineExceeded
-			}
-			return nil, func() {}, nil
-		}
-
-		result, err := waitForAgentReady(context.Background(), db, agent, connFn)
-		require.NoError(t, err)
-		require.Equal(t, 2, attempts, "second attempt must run for Connecting external agents")
-		require.NotContains(t, result, "agent_status", "successful late connect must not surface not_ready")
-		require.NotContains(t, result, "agent_error")
-	})
-
-	t.Run("AttemptTimeoutCause", func(t *testing.T) {
-		t.Parallel()
-
-		for _, tc := range []struct {
-			name             string
-			firstConnectedAt sql.NullTime
-			wantProbeTimeout bool
-		}{
-			{name: "NewAgent", wantProbeTimeout: true},
-			{name: "ConnectedBefore", firstConnectedAt: sql.NullTime{Time: time.Now(), Valid: true}},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				ctrl := gomock.NewController(t)
-				db := newCreateWorkspaceMockStore(ctrl)
-				agentID := uuid.New()
-
-				db.EXPECT().
-					GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-					Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-						LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-					}, nil)
-
-				var cause error
-				connFn := func(ctx context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-					<-ctx.Done()
-					cause = context.Cause(ctx)
-					return nil, func() {}, nil
-				}
-
-				agent := database.WorkspaceAgent{ID: agentID, FirstConnectedAt: tc.firstConnectedAt}
-				waitForAgentReady(context.Background(), db, agent, connFn)
-				require.Equal(t, tc.wantProbeTimeout, errors.Is(cause, workspacesdk.ErrReadinessProbeTimeout), "cause: %v", cause)
-			})
-		}
-	})
-
-	t.Run("AgentConnectsButStartupFails", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		db := newCreateWorkspaceMockStore(ctrl)
-		agentID := uuid.New()
-
-		// Mock returns StartError lifecycle state.
-		db.EXPECT().
-			GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-			Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-				LifecycleState: database.WorkspaceAgentLifecycleStateStartError,
-			}, nil)
-
-		connFn := func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			return nil, func() {}, nil
-		}
-
-		result, err := waitForAgentReady(context.Background(), db, database.WorkspaceAgent{ID: agentID}, connFn)
-		require.NoError(t, err)
-		require.Equal(t, "startup_scripts_failed", result["startup_scripts"])
-		require.Equal(t, "start_error", result["lifecycle_state"])
-	})
-
-	t.Run("LifecycleReadError", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		db := newCreateWorkspaceMockStore(ctrl)
-		agentID := uuid.New()
-
-		db.EXPECT().
-			GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-			Return(database.GetWorkspaceAgentLifecycleStateByIDRow{}, xerrors.New("db down"))
-
-		_, err := waitForAgentReady(context.Background(), db, database.WorkspaceAgent{ID: agentID}, nil)
-		require.ErrorContains(t, err, "db down")
-	})
-
-	t.Run("LifecycleReadAfterDeadlineReportsTimeout", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		db := newCreateWorkspaceMockStore(ctrl)
-		agentID := uuid.New()
-
-		db.EXPECT().
-			GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-			DoAndReturn(func(ctx context.Context, _ uuid.UUID) (database.GetWorkspaceAgentLifecycleStateByIDRow, error) {
-				return database.GetWorkspaceAgentLifecycleStateByIDRow{}, ctx.Err()
-			})
-
-		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-		defer cancel()
-
-		result, err := waitForAgentReady(ctx, db, database.WorkspaceAgent{ID: agentID}, nil)
-		require.NoError(t, err)
-		require.Equal(t, "startup_scripts_timeout", result["startup_scripts"])
-	})
-
-	t.Run("NilAgentConnFn", func(t *testing.T) {
-		t.Parallel()
-		ctrl := gomock.NewController(t)
-		db := newCreateWorkspaceMockStore(ctrl)
-		agentID := uuid.New()
-
-		// Mock returns Ready lifecycle state.
-		db.EXPECT().
-			GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-			Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-				LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-			}, nil)
-
-		result, err := waitForAgentReady(context.Background(), db, database.WorkspaceAgent{ID: agentID}, nil)
-		require.NoError(t, err)
-		require.Empty(t, result)
-	})
-
-	t.Run("NilDB", func(t *testing.T) {
-		t.Parallel()
-
-		connFn := func(ctx context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			return nil, nil, ctx.Err()
-		}
-
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		result, err := waitForAgentReady(ctx, nil, database.WorkspaceAgent{ID: uuid.New()}, connFn)
-		require.NoError(t, err)
-		require.Equal(t, "not_ready", result["agent_status"])
-		require.NotEmpty(t, result["agent_error"])
-	})
-}
-
-func TestCreateWorkspace_PrefersChatSuffixAgent(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	ownerID := uuid.New()
-	orgID := uuid.New()
-	chatID := uuid.New()
-	templateID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-	fallbackAgentID := uuid.New()
-	chatAgentID := uuid.New()
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{ID: chatID}, nil)
-
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:             templateID,
-			OrganizationID: orgID,
-			AgentsAllowed:  true,
-		}, nil)
-
-	db.EXPECT().
-		GetChatWorkspaceTTL(gomock.Any()).
-		Return("0s", nil)
-
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-		}, nil)
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusSucceeded,
-		}, nil)
-	db.EXPECT().
-		GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return([]database.WorkspaceAgent{
-			{ID: fallbackAgentID, Name: "dev", DisplayOrder: 0},
-			{ID: chatAgentID, Name: "dev-coderd-chat", DisplayOrder: 1},
-		}, nil)
-	db.EXPECT().
-		GetWorkspaceAgentLifecycleStateByID(gomock.Any(), chatAgentID).
-		Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-			LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-		}, nil)
-
-	var connectedAgentID uuid.UUID
-	createFn := func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-		return codersdk.Workspace{
-			ID:        workspaceID,
-			Name:      req.Name,
-			OwnerName: "testuser",
-			LatestBuild: codersdk.WorkspaceBuild{
-				ID: buildID,
-			},
-		}, database.Chat{ID: chatID}, nil
-	}
-	agentConnFn := func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		connectedAgentID = agentID
-		return nil, func() {}, nil
-	}
-
-	tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-
-		CreateFn:    createFn,
-		AgentConnFn: agentConnFn,
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q,"name":"test-chat-agent"}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-	require.NotEmpty(t, resp.Content)
-	require.Equal(t, chatAgentID, connectedAgentID)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, buildID.String(), result["build_id"])
-}
-
-func TestCreateWorkspace_ReturnsSelectionErrorImmediately(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	ownerID := uuid.New()
-	orgID := uuid.New()
-	chatID := uuid.New()
-	templateID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{ID: chatID}, nil)
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:             templateID,
-			OrganizationID: orgID,
-			AgentsAllowed:  true,
-		}, nil)
-	db.EXPECT().
-		GetChatWorkspaceTTL(gomock.Any()).
-		Return("0s", nil)
-
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-		}, nil)
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusSucceeded,
-		}, nil)
-	db.EXPECT().
-		GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return([]database.WorkspaceAgent{
-			{ID: uuid.New(), Name: "alpha-coderd-chat", DisplayOrder: 0},
-			{ID: uuid.New(), Name: "beta-coderd-chat", DisplayOrder: 1},
-		}, nil)
-
-	tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-
-		CreateFn: func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-			return codersdk.Workspace{
-				ID:        workspaceID,
-				Name:      req.Name,
-				OwnerName: "testuser",
-				LatestBuild: codersdk.WorkspaceBuild{
-					ID: buildID,
-				},
-			}, database.Chat{ID: chatID}, nil
-		},
-		AgentConnFn: func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			t.Fatal("AgentConnFn should not be called when agent selection fails")
-			return nil, nil, xerrors.New("unexpected agent dial")
-		},
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q,"name":"test-selection-error"}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, true, result["created"])
-	require.Equal(t, "testuser/test-selection-error", result["workspace_name"])
-	require.Equal(t, "selection_error", result["agent_status"])
-	require.Contains(t, result["agent_error"], "multiple agents match the chat suffix")
-	require.Equal(t, buildID.String(), result["build_id"])
-}
-
-func TestCreateWorkspace_PostCreationBuildFailure(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	ownerID := uuid.New()
-	orgID := uuid.New()
-	chatID := uuid.New()
-	templateID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{ID: chatID}, nil)
-
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:             templateID,
-			OrganizationID: orgID,
-			AgentsAllowed:  true,
-		}, nil)
-
-	db.EXPECT().
-		GetChatWorkspaceTTL(gomock.Any()).
-		Return("0s", nil)
-
-	// waitForBuild fetches the build by ID.
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-		}, nil)
-
-	// waitForBuild polls the provisioner job. Return Failed.
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusFailed,
-			Error:     sql.NullString{String: "terraform apply failed", Valid: true},
-		}, nil)
-
-	createFn := func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-		return codersdk.Workspace{
-			ID:        workspaceID,
-			Name:      req.Name,
-			OwnerName: "testuser",
-			LatestBuild: codersdk.WorkspaceBuild{
-				ID: buildID,
-			},
-		}, database.Chat{ID: chatID}, nil
-	}
-
-	tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-
-		CreateFn:    createFn,
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q,"name":"test-build-fail"}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Contains(t, result["error"], "workspace build failed")
-	require.Equal(t, buildID.String(), result["build_id"])
-	require.NotContains(t, result, "error_code",
-		"generic build failures must not surface a quota error_code")
-	require.NotContains(t, result, "quota",
-		"generic build failures must not surface quota details")
-	require.False(t, resp.IsError,
-		"buildToolResponse must not set IsError; chatprompt strips structured fields from error responses")
-}
-
-func TestCreateWorkspace_PostCreationQuotaFailure(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	ownerID := uuid.New()
-	orgID := uuid.New()
-	chatID := uuid.New()
-	templateID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{ID: chatID}, nil)
-
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:             templateID,
-			OrganizationID: orgID,
-			AgentsAllowed:  true,
-		}, nil)
-
-	db.EXPECT().
-		GetChatWorkspaceTTL(gomock.Any()).
-		Return("0s", nil)
-
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-		}, nil)
-
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusFailed,
-			Error:     sql.NullString{String: "insufficient quota", Valid: true},
-			ErrorCode: sql.NullString{
-				String: string(codersdk.InsufficientQuota),
-				Valid:  true,
-			},
-		}, nil)
-
-	db.EXPECT().
-		GetQuotaConsumedForUser(gomock.Any(), database.GetQuotaConsumedForUserParams{
-			OwnerID:        ownerID,
-			OrganizationID: orgID,
-		}).
-		Return(int64(40), nil)
-	db.EXPECT().
-		GetQuotaAllowanceForUser(gomock.Any(), database.GetQuotaAllowanceForUserParams{
-			UserID:         ownerID,
-			OrganizationID: orgID,
-		}).
-		Return(int64(40), nil)
-
-	createFn := func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-		return codersdk.Workspace{
-			ID:        workspaceID,
-			Name:      req.Name,
-			OwnerName: "testuser",
-			LatestBuild: codersdk.WorkspaceBuild{
-				ID: buildID,
-			},
-		}, database.Chat{ID: chatID}, nil
-	}
-
-	tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-		OwnerID:     ownerID,
-		CreateFn:    createFn,
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q,"name":"test-quota-fail"}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, string(codersdk.InsufficientQuota), result["error_code"])
-	require.Equal(t, "Workspace quota reached", result["title"])
-	require.Contains(t, result["error"], "workspace build failed")
-	require.Contains(t, result["message"], "workspace quota is full")
-	require.Contains(t, result["message"], "Delete a workspace")
-	require.Contains(t, result["message"], "raise your group quota allowance")
-	require.NotContains(t, result, "next_steps")
-	require.Equal(t, buildID.String(), result["build_id"])
-	quota, ok := result["quota"].(map[string]any)
-	require.True(t, ok)
-	require.Equal(t, float64(40), quota["credits_consumed"])
-	require.Equal(t, float64(40), quota["budget"])
-	require.False(t, resp.IsError,
-		"quota responses must not set IsError; chatprompt strips structured fields from error responses")
-}
-
-func TestCreateWorkspace_ExistingBuildQuotaFailure(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-
-	ownerID := uuid.New()
-	orgID := uuid.New()
-	chatID := uuid.New()
-	templateID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-	db.EXPECT().
-		GetWorkspaceByID(gomock.Any(), workspaceID).
-		Return(database.Workspace{
-			ID:             workspaceID,
-			Name:           "existing-quota-workspace",
-			OrganizationID: orgID,
-		}, nil)
-	db.EXPECT().
-		GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-			Transition:  database.WorkspaceTransitionStart,
-		}, nil)
-	firstJob := db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusRunning,
-		}, nil)
-	db.EXPECT().
-		UpdateChatWorkspaceBinding(gomock.Any(), database.UpdateChatWorkspaceBindingParams{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-			BuildID:     uuid.NullUUID{UUID: buildID, Valid: true},
-			AgentID:     uuid.NullUUID{},
-		}).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-			Transition:  database.WorkspaceTransitionStart,
-		}, nil)
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusFailed,
-			Error:     sql.NullString{String: "insufficient quota", Valid: true},
-			ErrorCode: sql.NullString{
-				String: string(codersdk.InsufficientQuota),
-				Valid:  true,
-			},
-		}, nil).
-		After(firstJob)
-	ownerCtx := ownerContextMatcher{ownerID: ownerID}
-	db.EXPECT().
-		GetQuotaConsumedForUser(ownerCtx, database.GetQuotaConsumedForUserParams{
-			OwnerID:        ownerID,
-			OrganizationID: orgID,
-		}).
-		Return(int64(40), nil)
-	db.EXPECT().
-		GetQuotaAllowanceForUser(ownerCtx, database.GetQuotaAllowanceForUserParams{
-			UserID:         ownerID,
-			OrganizationID: orgID,
-		}).
-		Return(int64(40), nil)
-
-	tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-		CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-			t.Fatal("CreateFn should not be called when an existing build is in progress")
-			return codersdk.Workspace{}, database.Chat{}, nil
-		},
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q,"name":"test-existing-quota-fail"}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, string(codersdk.InsufficientQuota), result["error_code"])
-	require.Equal(t, "Workspace quota reached", result["title"])
-	require.Contains(t, result["error"], "existing workspace build failed")
-	require.Contains(t, result["message"], "could not start this workspace")
-	require.Contains(t, result["message"], "workspace quota is full")
-	require.Equal(t, buildID.String(), result["build_id"])
-	quota, ok := result["quota"].(map[string]any)
-	require.True(t, ok)
-	require.Equal(t, float64(40), quota["credits_consumed"])
-	require.Equal(t, float64(40), quota["budget"])
-	require.False(t, resp.IsError)
-}
-
-func TestCreateWorkspace_ResponderErrorPreservesStructuredFields(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	ownerID := uuid.New()
-	orgID := uuid.New()
-	chatID := uuid.New()
-	templateID := uuid.New()
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{ID: chatID}, nil)
-
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:             templateID,
-			OrganizationID: orgID,
-			AgentsAllowed:  true,
-		}, nil)
-
-	db.EXPECT().
-		GetChatWorkspaceTTL(gomock.Any()).
-		Return("0s", nil)
-
-	tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-		CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-			return codersdk.Workspace{}, database.Chat{}, httperror.NewResponseError(400, codersdk.Response{
-				Message: "missing required parameter",
-				Detail:  "region must be set before the workspace can start",
-				Validations: []codersdk.ValidationError{{
-					Field:  "region",
-					Detail: "region must be set before the workspace can start",
-				}},
-			})
-		},
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q,"name":"test-structured-error"}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-	require.False(t, resp.IsError)
-
-	var result struct {
-		Error       string                     `json:"error"`
-		Detail      string                     `json:"detail"`
-		Validations []codersdk.ValidationError `json:"validations"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, "missing required parameter", result.Error)
-	require.Equal(t, "region must be set before the workspace can start", result.Detail)
-	require.Equal(t, []codersdk.ValidationError{{
-		Field:  "region",
-		Detail: "region must be set before the workspace can start",
-	}}, result.Validations)
-}
-
-func TestCreateWorkspace_ExternalAuthRequiredGuidance(t *testing.T) {
-	t.Parallel()
-
-	const authenticateURL = "https://coder.example.com/external-auth/github"
-
-	tests := []struct {
-		name               string
-		validations        []codersdk.ValidationError
-		wantActionRequired bool
-	}{
-		{
-			name: "ExternalAuth",
-			validations: []codersdk.ValidationError{{
-				Field:  "external_auth",
-				Detail: "github",
-			}},
-			wantActionRequired: true,
-		},
-		{
-			name: "OtherValidation",
-			validations: []codersdk.ValidationError{{
-				Field:  "region",
-				Detail: "region must be set",
-			}},
-			wantActionRequired: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctrl := gomock.NewController(t)
-			db := newCreateWorkspaceMockStore(ctrl)
-
-			ownerID := uuid.New()
-			orgID := uuid.New()
-			chatID := uuid.New()
-			templateID := uuid.New()
-
-			detail := fmt.Sprintf(
-				"The workspace owner must authenticate with the following external auth providers: GitHub (%s).",
-				authenticateURL,
-			)
-
-			db.EXPECT().
-				GetChatByID(gomock.Any(), chatID).
-				Return(database.Chat{ID: chatID}, nil)
-
-			db.EXPECT().
-				GetAuthorizationUserRoles(gomock.Any(), ownerID).
-				Return(database.GetAuthorizationUserRolesRow{
-					ID:     ownerID,
-					Roles:  []string{},
-					Groups: []string{},
-					Status: database.UserStatusActive,
-				}, nil)
-
-			db.EXPECT().
-				GetTemplateByID(gomock.Any(), templateID).
-				Return(database.Template{
-					ID:             templateID,
-					OrganizationID: orgID,
-					AgentsAllowed:  true,
-				}, nil)
-
-			db.EXPECT().
-				GetChatWorkspaceTTL(gomock.Any()).
-				Return("0s", nil)
-
-			tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-				OwnerID: ownerID,
-				CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-					return codersdk.Workspace{}, database.Chat{}, httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
-						Message:     "External authentication is required to create a workspace with this template.",
-						Detail:      detail,
-						Validations: tt.validations,
-					})
-				},
-				WorkspaceMu: &sync.Mutex{},
-				Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-			})
-
-			input := fmt.Sprintf(`{"template_id":%q,"name":"test-external-auth"}`, templateID.String())
-			resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-				ID:    "call-1",
-				Name:  "create_workspace",
-				Input: input,
-			})
-			require.NoError(t, err)
-			require.False(t, resp.IsError)
-
-			var result struct {
-				Error          string                     `json:"error"`
-				Detail         string                     `json:"detail"`
-				Validations    []codersdk.ValidationError `json:"validations"`
-				ActionRequired string                     `json:"action_required"`
-			}
-			require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-			require.Equal(t, detail, result.Detail)
-			require.Contains(t, result.Detail, authenticateURL)
-			require.Equal(t, tt.validations, result.Validations)
-			if tt.wantActionRequired {
-				require.Equal(t, externalAuthRequiredMessage, result.ActionRequired)
-			} else {
-				require.Empty(t, result.ActionRequired)
-			}
-		})
+		return codersdk.Workspace{ID: f.workspaceID, Name: req.Name, OwnerName: "testuser", LatestBuild: codersdk.WorkspaceBuild{ID: f.buildID}},
+			database.Chat{ID: f.chatID, WorkspaceID: uuid.NullUUID{UUID: f.workspaceID, Valid: true}, BuildID: uuid.NullUUID{UUID: f.buildID, Valid: true}}, nil
 	}
 }
 
-func TestCreateWorkspaceWithNameRetry(t *testing.T) {
-	t.Parallel()
-
-	t.Run("NameConflictRetriesWithGeneratedName", func(t *testing.T) {
-		t.Parallel()
-
-		var names []string
-		workspace, _, err := createWorkspaceWithNameRetry(
-			context.Background(),
-			uuid.New(),
-			uuid.New(),
-			codersdk.CreateWorkspaceRequest{Name: "fun-dashboard"},
-			func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-				names = append(names, req.Name)
-				if len(names) == 1 {
-					return codersdk.Workspace{}, database.Chat{}, workspaceNameConflictError(req.Name)
-				}
-
-				require.Regexp(t, `^fun-dashboard-[0-9a-f]{4}$`, req.Name)
-				return codersdk.Workspace{Name: req.Name}, database.Chat{}, nil
-			},
-		)
-
-		require.NoError(t, err)
-		require.Len(t, names, 2)
-		require.Equal(t, "fun-dashboard", names[0])
-		require.Equal(t, names[1], workspace.Name)
-	})
-
-	t.Run("OtherConflictDoesNotRetry", func(t *testing.T) {
-		t.Parallel()
-
-		calls := 0
-		wantErr := httperror.NewResponseError(http.StatusConflict, codersdk.Response{
-			Message: "quota exceeded",
-			Validations: []codersdk.ValidationError{{
-				Field:  "quota",
-				Detail: "quota exceeded",
-			}},
-		})
-		_, _, err := createWorkspaceWithNameRetry(
-			context.Background(),
-			uuid.New(),
-			uuid.New(),
-			codersdk.CreateWorkspaceRequest{Name: "fun-dashboard"},
-			func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-				calls++
-				return codersdk.Workspace{}, database.Chat{}, wantErr
-			},
-		)
-
-		require.Same(t, wantErr, err)
-		require.Equal(t, 1, calls)
-	})
-}
-
-func workspaceNameConflictError(name string) error {
-	return httperror.NewResponseError(http.StatusConflict, codersdk.Response{
-		Message: fmt.Sprintf("Workspace %q already exists.", name),
-		Validations: []codersdk.ValidationError{{
-			Field:  "name",
-			Detail: "This value is already in use and should be unique.",
-		}},
-	})
-}
-
-func TestCreateWorkspace_GlobalTTL(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		ttlReturn string
-		ttlErr    error
-		wantTTLMs *int64
-	}{
-		{
-			name:      "PositiveTTL",
-			ttlReturn: "2h",
-			wantTTLMs: new(int64(2 * time.Hour / time.Millisecond)),
-		},
-		{
-			name:      "ZeroTTLUsesTemplateDefault",
-			ttlReturn: "0s",
-			wantTTLMs: nil,
-		},
-		{
-			name:      "DBError_ReturnsToolError",
-			ttlReturn: "",
-			ttlErr:    xerrors.New("db error"),
-		},
-		{
-			name:      "InvalidStoredValue_FallsBackToNil",
-			ttlReturn: "not-a-duration",
-			wantTTLMs: nil,
-		},
+func (f cwFixture) run(opts CreateWorkspaceOptions, input string) (fantasy.ToolResponse, map[string]any) {
+	f.t.Helper()
+	if opts.OwnerID == uuid.Nil {
+		opts.OwnerID = f.ownerID
 	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ctrl := gomock.NewController(t)
-			db := newCreateWorkspaceMockStore(ctrl)
-
-			ownerID := uuid.New()
-			orgID := uuid.New()
-			chatID := uuid.New()
-			templateID := uuid.New()
-			workspaceID := uuid.New()
-			jobID := uuid.New()
-			buildID := uuid.New()
-
-			db.EXPECT().
-				GetChatByID(gomock.Any(), chatID).
-				Return(database.Chat{ID: chatID}, nil)
-
-			db.EXPECT().
-				GetAuthorizationUserRoles(gomock.Any(), ownerID).
-				Return(database.GetAuthorizationUserRolesRow{
-					ID:     ownerID,
-					Roles:  []string{},
-					Groups: []string{},
-					Status: database.UserStatusActive,
-				}, nil)
-
-			db.EXPECT().
-				GetTemplateByID(gomock.Any(), templateID).
-				Return(database.Template{
-					ID:             templateID,
-					OrganizationID: orgID,
-					AgentsAllowed:  true,
-				}, nil)
-
-			db.EXPECT().
-				GetChatWorkspaceTTL(gomock.Any()).
-				Return(tc.ttlReturn, tc.ttlErr)
-
-			if tc.ttlErr == nil {
-				db.EXPECT().
-					GetWorkspaceBuildByID(gomock.Any(), buildID).
-					Return(database.WorkspaceBuild{
-						ID:          buildID,
-						WorkspaceID: workspaceID,
-						JobID:       jobID,
-					}, nil)
-				db.EXPECT().
-					GetProvisionerJobByID(gomock.Any(), jobID).
-					Return(database.ProvisionerJob{
-						ID:        jobID,
-						JobStatus: database.ProvisionerJobStatusSucceeded,
-					}, nil)
-
-				db.EXPECT().
-					GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-					Return([]database.WorkspaceAgent{}, nil)
-			}
-
-			var capturedReq codersdk.CreateWorkspaceRequest
-			createFn := func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-				capturedReq = req
-				return codersdk.Workspace{
-					ID:        workspaceID,
-					Name:      req.Name,
-					OwnerName: "testuser",
-					LatestBuild: codersdk.WorkspaceBuild{
-						ID: buildID,
-					},
-				}, database.Chat{ID: chatID}, nil
-			}
-
-			tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-				OwnerID: ownerID,
-
-				CreateFn:    createFn,
-				WorkspaceMu: &sync.Mutex{},
-				Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-			})
-
-			input := fmt.Sprintf(`{"template_id":%q,"name":"test-ws-%s"}`, templateID.String(), tc.name)
-			resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-				ID:    "call-1",
-				Name:  "create_workspace",
-				Input: input,
-			})
-			require.NoError(t, err)
-			require.NotEmpty(t, resp.Content)
-			if tc.ttlErr != nil {
-				require.True(t, resp.IsError)
-				require.Contains(t, resp.Content, "read chat workspace TTL: db error")
-				return
-			}
-
-			var result map[string]any
-			require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-			require.Equal(t, buildID.String(), result["build_id"])
-
-			if tc.wantTTLMs != nil {
-				require.NotNil(t, capturedReq.TTLMillis)
-				require.Equal(t, *tc.wantTTLMs, *capturedReq.TTLMillis)
-			} else {
-				require.Nil(t, capturedReq.TTLMillis)
-			}
-		})
+	if opts.WorkspaceMu == nil {
+		opts.WorkspaceMu = &sync.Mutex{}
 	}
-}
-
-func TestCreateWorkspace_RejectsCrossOrgTemplate(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	ownerID := uuid.New()
-	chatOrgID := uuid.New()
-	templateOrgID := uuid.New() // Different org.
-	templateID := uuid.New()
-
-	chatID := uuid.New()
-
-	// Chat exists but has no workspace binding.
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{},
-		}, nil)
-
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:             templateID,
-			OrganizationID: templateOrgID,
-			AgentsAllowed:  true,
-			Name:           "wrong-org-template",
-		}, nil)
-
-	createCalled := false
-	tool := CreateWorkspace(db, chatOrgID, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-
-		CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-			createCalled = true
-			return codersdk.Workspace{}, database.Chat{}, nil
-		},
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-	require.False(t, createCalled, "CreateFn must not be called for cross-org template")
-	require.Contains(t, resp.Content, "organization")
-}
-
-func TestCreateWorkspace_ReturnsExistingWorkspaceBeforeTemplateValidation(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	chatID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	agentID := uuid.New()
-	now := time.Now().UTC()
-
-	expectExistingWorkspaceLookup(
-		db,
-		chatID,
-		workspaceID,
-		jobID,
-		"existing-workspace",
-		database.ProvisionerJobStatusSucceeded,
-		database.WorkspaceTransitionStart,
-	)
-	db.EXPECT().
-		GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return([]database.WorkspaceAgent{{
-			ID:               agentID,
-			Name:             "dev",
-			CreatedAt:        now.Add(-time.Minute),
-			FirstConnectedAt: validNullTime(now.Add(-45 * time.Second)),
-			LastConnectedAt:  validNullTime(now.Add(-5 * time.Second)),
-		}}, nil)
-	db.EXPECT().
-		GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-		Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-			LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-		}, nil)
-
-	tool := CreateWorkspace(db, uuid.New(), chatID, CreateWorkspaceOptions{
-		OwnerID: uuid.New(),
-		CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-			t.Fatal("CreateFn should not be called when the chat already has a workspace")
-			return codersdk.Workspace{}, database.Chat{}, nil
-		},
-		WorkspaceMu:                    &sync.Mutex{},
-		AgentInactiveDisconnectTimeout: time.Minute,
-		Logger:                         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q}`, uuid.New().String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-	require.False(t, resp.IsError)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Equal(t, "already_exists", result["status"])
-	require.Equal(t, "existing-workspace", result["workspace_name"])
-}
-
-func TestCreateWorkspace_BlocksExternalTemplate(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := dbmock.NewMockStore(ctrl)
-
-	ownerID := uuid.New()
-	orgID := uuid.New()
-	chatID := uuid.New()
-	templateID := uuid.New()
-	activeVersionID := uuid.New()
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{ID: chatID}, nil)
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:              templateID,
-			OrganizationID:  orgID,
-			AgentsAllowed:   true,
-			ActiveVersionID: activeVersionID,
-		}, nil)
-	db.EXPECT().
-		GetTemplateVersionByID(gomock.Any(), activeVersionID).
-		Return(database.TemplateVersion{
-			ID: activeVersionID,
-			HasExternalAgent: sql.NullBool{
-				Bool:  true,
-				Valid: true,
-			},
-		}, nil)
-
-	createCalled := false
-	tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-		CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-			createCalled = true
-			return codersdk.Workspace{}, database.Chat{}, nil
-		},
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-	require.True(t, resp.IsError)
-	require.False(t, createCalled, "CreateFn must not be called for external template")
-	require.Equal(t, createWorkspaceExternalAgentMessage, resp.Content)
-}
-
-func TestCheckExistingWorkspace_ConnectedAgent(t *testing.T) {
-	t.Parallel()
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	chatID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	agentID := uuid.New()
-	now := time.Now().UTC()
-
-	expectExistingWorkspaceLookup(
-		db,
-		chatID,
-		workspaceID,
-		jobID,
-		"existing-workspace",
-		database.ProvisionerJobStatusSucceeded,
-		database.WorkspaceTransitionStart,
-	)
-	db.EXPECT().
-		GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return([]database.WorkspaceAgent{{
-			ID:               agentID,
-			Name:             "dev",
-			CreatedAt:        now.Add(-time.Minute),
-			FirstConnectedAt: validNullTime(now.Add(-45 * time.Second)),
-			LastConnectedAt:  validNullTime(now.Add(-5 * time.Second)),
-		}}, nil)
-	db.EXPECT().
-		GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-		Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-			LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-		}, nil)
-
-	connFn := func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		t.Fatalf("unexpected agent dial for connected workspace")
-		return nil, nil, xerrors.New("unexpected agent dial")
+	opts.Logger = slogtest.Make(f.t, &slogtest.Options{IgnoreErrors: true})
+	tool := CreateWorkspace(f.db, f.orgID, f.chatID, opts)
+	resp, err := tool.Run(context.Background(), fantasy.ToolCall{ID: "call-1", Name: "create_workspace", Input: input})
+	require.NoError(f.t, err)
+	var out map[string]any
+	if !resp.IsError {
+		_ = json.Unmarshal([]byte(resp.Content), &out)
 	}
-
-	options := testCheckExistingWorkspaceOptions(connFn)
-	check := options.checkExistingWorkspace(context.Background(), db, chatID)
-
-	require.NoError(t, check.Err)
-	require.True(t, check.Done)
-	require.Equal(t, "already_exists", check.Result["status"])
-	require.Equal(t, "existing-workspace", check.Result["workspace_name"])
-	require.Equal(t, "workspace is already running and recently connected", check.Result["message"])
+	return resp, out
 }
 
-func TestCheckExistingWorkspace_InProgressBuildReturnsBuildID(t *testing.T) {
-	t.Parallel()
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
+func validNullTime(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: true} }
 
-	chatID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-
-	// GetChatByID returns a chat linked to a workspace.
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-
-	// GetWorkspaceByID returns a non-deleted workspace.
-	db.EXPECT().
-		GetWorkspaceByID(gomock.Any(), workspaceID).
-		Return(database.Workspace{
-			ID:   workspaceID,
-			Name: "building-workspace",
-		}, nil)
-
-	// GetLatestWorkspaceBuildByWorkspaceID is called once in
-	// checkExistingWorkspace. waitForBuild now uses
-	// GetWorkspaceBuildByID to track the specific build.
-	db.EXPECT().
-		GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-			Transition:  database.WorkspaceTransitionStart,
-		}, nil)
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-			Transition:  database.WorkspaceTransitionStart,
-		}, nil)
-
-	// First GetProvisionerJobByID (in checkExistingWorkspace) returns
-	// Running, triggering waitForBuild. The second call (waitForBuild's
-	// first poll) returns Succeeded so the loop exits immediately.
-	firstJob := db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusRunning,
-		}, nil)
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusSucceeded,
-		}, nil).
-		After(firstJob)
-
-	// The in-progress path now publishes the build ID before
-	// waitForBuild.
-	db.EXPECT().
-		UpdateChatWorkspaceBinding(gomock.Any(), database.UpdateChatWorkspaceBindingParams{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-			BuildID:     uuid.NullUUID{UUID: buildID, Valid: true},
-			AgentID:     uuid.NullUUID{},
-		}).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-
-	// After waitForBuild completes, checkExistingWorkspace fetches
-	// agents. Return empty to keep the test focused on build_id.
-	db.EXPECT().
-		GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return([]database.WorkspaceAgent{}, nil)
-
-	options := testCheckExistingWorkspaceOptions(nil)
-	check := options.checkExistingWorkspace(context.Background(), db, chatID)
-
-	require.NoError(t, check.Err)
-	require.True(t, check.Done)
-	require.Equal(t, false, check.Result["created"])
-	require.Equal(t, "already_exists", check.Result["status"])
-	require.Equal(t, buildID.String(), check.Result["build_id"])
-	require.Equal(t, "building-workspace", check.Result["workspace_name"])
-	require.Equal(t, "workspace build completed", check.Result["message"])
-}
-
-func TestCheckExistingWorkspace_InProgressBuildFailureReturnsBuildID(t *testing.T) {
-	t.Parallel()
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	chatID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-
-	db.EXPECT().
-		GetWorkspaceByID(gomock.Any(), workspaceID).
-		Return(database.Workspace{
-			ID:   workspaceID,
-			Name: "failing-workspace",
-		}, nil)
-
-	db.EXPECT().
-		GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-			Transition:  database.WorkspaceTransitionStart,
-		}, nil)
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-			Transition:  database.WorkspaceTransitionStart,
-		}, nil)
-
-	// First call returns Running (triggers waitForBuild), second
-	// returns Failed so waitForBuild returns an error.
-	firstJob := db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusRunning,
-		}, nil)
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusFailed,
-		}, nil).
-		After(firstJob)
-
-	// The in-progress path publishes the build ID before
-	// waitForBuild.
-	db.EXPECT().
-		UpdateChatWorkspaceBinding(gomock.Any(), database.UpdateChatWorkspaceBindingParams{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-			BuildID:     uuid.NullUUID{UUID: buildID, Valid: true},
-			AgentID:     uuid.NullUUID{},
-		}).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-
-	options := testCheckExistingWorkspaceOptions(nil)
-	check := options.checkExistingWorkspace(context.Background(), db, chatID)
-
-	require.Error(t, check.BuildErr)
-	require.Contains(t, check.BuildErr.Error(), "existing workspace build failed")
-	require.Equal(t, buildID, check.BuildID)
-	require.Equal(t, buildFailureActionStart, check.BuildAction)
-	require.NoError(t, check.Err)
-}
-
-func TestCheckExistingWorkspace_ConnectingAgentWaits(t *testing.T) {
-	t.Parallel()
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	chatID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	agentID := uuid.New()
-	now := time.Now().UTC()
-	connectCalls := 0
-
-	expectExistingWorkspaceLookup(
-		db,
-		chatID,
-		workspaceID,
-		jobID,
-		"existing-workspace",
-		database.ProvisionerJobStatusSucceeded,
-		database.WorkspaceTransitionStart,
-	)
-	db.EXPECT().
-		GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return([]database.WorkspaceAgent{{
-			ID:                       agentID,
-			Name:                     "dev",
-			CreatedAt:                now,
-			ConnectionTimeoutSeconds: 60,
-		}}, nil)
-	db.EXPECT().
-		GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agentID).
-		Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-			LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-		}, nil)
-
-	connFn := func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		connectCalls++
-		return nil, func() {}, nil
-	}
-
-	options := testCheckExistingWorkspaceOptions(connFn)
-	check := options.checkExistingWorkspace(context.Background(), db, chatID)
-
-	require.NoError(t, check.Err)
-	require.True(t, check.Done)
-	require.Equal(t, 1, connectCalls)
-	require.Equal(t, "already_exists", check.Result["status"])
-	require.Equal(t, "workspace exists and the agent is still connecting", check.Result["message"])
-}
-
-func TestCheckExistingWorkspace_DeadAgentAllowsCreation(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		agent database.WorkspaceAgent
-	}{
-		{
-			name: "Disconnected",
-			agent: database.WorkspaceAgent{
-				ID:               uuid.New(),
-				Name:             "disconnected",
-				CreatedAt:        time.Now().UTC().Add(-2 * time.Minute),
-				FirstConnectedAt: validNullTime(time.Now().UTC().Add(-2 * time.Minute)),
-				LastConnectedAt:  validNullTime(time.Now().UTC().Add(-time.Minute)),
-			},
-		},
-		{
-			name: "TimedOut",
-			agent: database.WorkspaceAgent{
-				ID:                       uuid.New(),
-				Name:                     "timed-out",
-				CreatedAt:                time.Now().UTC().Add(-2 * time.Second),
-				ConnectionTimeoutSeconds: 1,
-			},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ctrl := gomock.NewController(t)
-			db := newCreateWorkspaceMockStore(ctrl)
-
-			chatID := uuid.New()
-			workspaceID := uuid.New()
-			jobID := uuid.New()
-
-			expectExistingWorkspaceLookup(
-				db,
-				chatID,
-				workspaceID,
-				jobID,
-				"existing-workspace",
-				database.ProvisionerJobStatusSucceeded,
-				database.WorkspaceTransitionStart,
-			)
-			db.EXPECT().
-				GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-				Return([]database.WorkspaceAgent{tc.agent}, nil)
-
-			options := testCheckExistingWorkspaceOptions(nil)
-			check := options.checkExistingWorkspace(context.Background(), db, chatID)
-
-			require.NoError(t, check.Err)
-			require.False(t, check.Done)
-			require.Nil(t, check.Result)
-		})
-	}
-}
-
-func TestWaitForBuild_CanceledJob(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	ownerID := uuid.New()
-	orgID := uuid.New()
-	chatID := uuid.New()
-	templateID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{ID: chatID}, nil)
-
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:             templateID,
-			OrganizationID: orgID,
-			AgentsAllowed:  true,
-		}, nil)
-
-	db.EXPECT().
-		GetChatWorkspaceTTL(gomock.Any()).
-		Return("0s", nil)
-
-	// waitForBuild fetches the build by ID.
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-		}, nil)
-
-	// waitForBuild polls the provisioner job. Return Canceled.
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: database.ProvisionerJobStatusCanceled,
-		}, nil)
-
-	createFn := func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-		return codersdk.Workspace{
-			ID:        workspaceID,
-			Name:      req.Name,
-			OwnerName: "testuser",
-			LatestBuild: codersdk.WorkspaceBuild{
-				ID: buildID,
-			},
-		}, database.Chat{ID: chatID}, nil
-	}
-
-	tool := CreateWorkspace(db, orgID, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-
-		CreateFn:    createFn,
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q,"name":"test-build-cancel"}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-
-	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
-	require.Contains(t, result["error"], "build was canceled")
-	require.Equal(t, buildID.String(), result["build_id"])
-	require.False(t, resp.IsError,
-		"buildToolResponse must not set IsError; chatprompt strips structured fields from error responses")
-}
-
-func TestCheckExistingWorkspace_StoppedWorkspace(t *testing.T) {
-	t.Parallel()
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	chatID := uuid.New()
-	workspaceID := uuid.New()
-	jobID := uuid.New()
-
-	expectExistingWorkspaceLookup(
-		db,
-		chatID,
-		workspaceID,
-		jobID,
-		"stopped-workspace",
-		database.ProvisionerJobStatusSucceeded,
-		database.WorkspaceTransitionStop,
-	)
-
-	options := testCheckExistingWorkspaceOptions(nil)
-	check := options.checkExistingWorkspace(context.Background(), db, chatID)
-
-	require.True(t, check.Done)
-	require.NoError(t, check.Err)
-	require.Equal(t, "stopped", check.Result["status"])
-	require.Contains(t, check.Result["message"], "start_workspace")
-}
-
-func TestCheckExistingWorkspace_DeletedWorkspace(t *testing.T) {
-	t.Parallel()
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	chatID := uuid.New()
-	workspaceID := uuid.New()
-
-	// Mock GetChatByID returns a chat linked to a workspace.
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-
-	// Mock GetWorkspaceByID returns a soft-deleted workspace.
-	db.EXPECT().
-		GetWorkspaceByID(gomock.Any(), workspaceID).
-		Return(database.Workspace{
-			ID:      workspaceID,
-			Deleted: true,
-		}, nil)
-
-	options := testCheckExistingWorkspaceOptions(nil)
-	check := options.checkExistingWorkspace(context.Background(), db, chatID)
-
-	require.NoError(t, check.Err)
-	require.False(t, check.Done, "should allow creation for deleted workspace")
-	require.Nil(t, check.Result)
-}
-
-func TestCheckExistingWorkspace_DBErrorStopsCreation(t *testing.T) {
-	t.Parallel()
-
-	dbErr := xerrors.New("db down")
-	tests := []struct {
-		name    string
-		setup   func(db *dbmock.MockStore, workspaceID, jobID uuid.UUID)
-		wantErr string
-	}{
-		{
-			name: "Build",
-			setup: func(db *dbmock.MockStore, workspaceID, _ uuid.UUID) {
-				db.EXPECT().
-					GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).
-					Return(database.WorkspaceBuild{}, dbErr)
-			},
-			wantErr: "get latest build: db down",
-		},
-		{
-			name: "Job",
-			setup: func(db *dbmock.MockStore, workspaceID, jobID uuid.UUID) {
-				db.EXPECT().
-					GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).
-					Return(database.WorkspaceBuild{ID: uuid.New(), JobID: jobID}, nil)
-				db.EXPECT().
-					GetProvisionerJobByID(gomock.Any(), jobID).
-					Return(database.ProvisionerJob{}, dbErr)
-			},
-			wantErr: "get provisioner job: db down",
-		},
-		{
-			name: "Agents",
-			setup: func(db *dbmock.MockStore, workspaceID, jobID uuid.UUID) {
-				db.EXPECT().
-					GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).
-					Return(database.WorkspaceBuild{
-						ID:         uuid.New(),
-						JobID:      jobID,
-						Transition: database.WorkspaceTransitionStart,
-					}, nil)
-				db.EXPECT().
-					GetProvisionerJobByID(gomock.Any(), jobID).
-					Return(database.ProvisionerJob{
-						ID:        jobID,
-						JobStatus: database.ProvisionerJobStatusSucceeded,
-					}, nil)
-				db.EXPECT().
-					GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-					Return(nil, dbErr)
-			},
-			wantErr: "get workspace agents: db down",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ctrl := gomock.NewController(t)
-			db := newCreateWorkspaceMockStore(ctrl)
-
-			chatID := uuid.New()
-			workspaceID := uuid.New()
-			jobID := uuid.New()
-
-			db.EXPECT().
-				GetChatByID(gomock.Any(), chatID).
-				Return(database.Chat{
-					ID:          chatID,
-					WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-				}, nil)
-			db.EXPECT().
-				GetWorkspaceByID(gomock.Any(), workspaceID).
-				Return(database.Workspace{ID: workspaceID}, nil)
-			tc.setup(db, workspaceID, jobID)
-
-			tool := CreateWorkspace(db, uuid.New(), chatID, CreateWorkspaceOptions{
-				CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-					t.Fatal("CreateFn must not be called when the existing workspace check fails")
-					return codersdk.Workspace{}, database.Chat{}, nil
-				},
-				WorkspaceMu: &sync.Mutex{},
-			})
-
-			resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-				ID:    "call-1",
-				Name:  "create_workspace",
-				Input: fmt.Sprintf(`{"template_id":%q}`, uuid.New()),
-			})
-			require.NoError(t, err)
-			require.True(t, resp.IsError)
-			require.Contains(t, resp.Content, tc.wantErr)
-		})
-	}
-}
-
-func testCheckExistingWorkspaceOptions(
-	agentConnFn AgentConnFunc,
-) CreateWorkspaceOptions {
-	return CreateWorkspaceOptions{
-		AgentConnFn:                    agentConnFn,
-		AgentInactiveDisconnectTimeout: 30 * time.Second,
-	}
-}
-
-type ownerContextMatcher struct {
-	ownerID uuid.UUID
-}
+type ownerContextMatcher struct{ ownerID uuid.UUID }
 
 func (m ownerContextMatcher) Matches(v any) bool {
 	ctx, ok := v.(context.Context)
@@ -2030,408 +123,619 @@ func (m ownerContextMatcher) Matches(v any) bool {
 	actor, ok := dbauthz.ActorFromContext(ctx)
 	return ok && actor.ID == m.ownerID.String()
 }
+func (ownerContextMatcher) String() string { return "context with owner actor" }
 
-func (ownerContextMatcher) String() string {
-	return "context with owner actor"
+func expectExistingWorkspaceLookup(db *dbmock.MockStore, chatID, wsID, jobID uuid.UUID, wsName string, status database.ProvisionerJobStatus, tr database.WorkspaceTransition) {
+	db.EXPECT().GetChatByID(gomock.Any(), chatID).Return(database.Chat{ID: chatID, WorkspaceID: uuid.NullUUID{UUID: wsID, Valid: true}}, nil)
+	db.EXPECT().GetWorkspaceByID(gomock.Any(), wsID).Return(database.Workspace{ID: wsID, Name: wsName}, nil)
+	db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), wsID).Return(database.WorkspaceBuild{WorkspaceID: wsID, JobID: jobID, Transition: tr}, nil)
+	db.EXPECT().GetProvisionerJobByID(gomock.Any(), jobID).Return(database.ProvisionerJob{ID: jobID, JobStatus: status}, nil)
 }
 
-func expectExistingWorkspaceLookup(
-	db *dbmock.MockStore,
-	chatID uuid.UUID,
-	workspaceID uuid.UUID,
-	jobID uuid.UUID,
-	workspaceName string,
-	jobStatus database.ProvisionerJobStatus,
-	transition database.WorkspaceTransition,
-) {
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-	db.EXPECT().
-		GetWorkspaceByID(gomock.Any(), workspaceID).
-		Return(database.Workspace{
-			ID:   workspaceID,
-			Name: workspaceName,
-		}, nil)
-	db.EXPECT().
-		GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return(database.WorkspaceBuild{
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-			Transition:  transition,
-		}, nil)
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:        jobID,
-			JobStatus: jobStatus,
-		}, nil)
-}
-
-func TestCreateWorkspace_OnChatUpdatedFiresAfterBuild(t *testing.T) {
+func TestCreateWorkspaceDescriptionAndNameRetry(t *testing.T) {
 	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	ownerID := uuid.New()
-	templateID := uuid.New()
-	workspaceID := uuid.New()
-	chatID := uuid.New()
-	jobID := uuid.New()
-	buildID := uuid.New()
-
-	// checkExistingWorkspace calls GetChatByID first. Return a chat
-	// with no workspace so the tool proceeds to creation.
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{
-			ID: chatID,
-		}, nil)
-
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), ownerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:     ownerID,
-			Roles:  []string{},
-			Groups: []string{},
-			Status: database.UserStatusActive,
-		}, nil)
-
-	// Org check: GetTemplateByID returns a template in the
-	// same org (uuid.Nil matches our organizationID param).
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), templateID).
-		Return(database.Template{
-			ID:             templateID,
-			OrganizationID: uuid.Nil,
-			AgentsAllowed:  true,
-		}, nil)
-
-	db.EXPECT().
-		GetChatWorkspaceTTL(gomock.Any()).
-		Return("0s", nil)
-
-	// waitForBuild: fetch build, then poll job as completed.
-	db.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), buildID).
-		Return(database.WorkspaceBuild{
-			ID:          buildID,
-			WorkspaceID: workspaceID,
-			JobID:       jobID,
-		}, nil)
-	db.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), jobID).
-		Return(database.ProvisionerJob{
-			ID:          jobID,
-			JobStatus:   database.ProvisionerJobStatusSucceeded,
-			CompletedAt: validNullTime(time.Now()),
-		}, nil)
-
-	// GetChatByID — called after waitForBuild for second OnChatUpdated.
-	db.EXPECT().
-		GetChatByID(gomock.Any(), chatID).
-		Return(database.Chat{
-			ID:          chatID,
-			WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		}, nil)
-
-	// Agent lookup after build completes — return empty so we skip
-	// agent selection and waitForAgentReady.
-	db.EXPECT().
-		GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
-		Return([]database.WorkspaceAgent{}, nil)
-
-	var mu sync.Mutex
-	var callbackChats []database.Chat
-
-	boundChat := database.Chat{
-		ID:          chatID,
-		WorkspaceID: uuid.NullUUID{UUID: workspaceID, Valid: true},
-		BuildID:     uuid.NullUUID{UUID: buildID, Valid: true},
+	info := CreateWorkspace(newCreateWorkspaceMockStore(gomock.NewController(t)), uuid.New(), uuid.New(), CreateWorkspaceOptions{}).Info()
+	for _, want := range []string{
+		"missing tools, skills, MCPs, or context prevent progress",
+		"Use the workspace's available context and capabilities to continue the request",
+		"user explicitly asks",
+		"Prefer existing tools and context when they are sufficient",
+		"Readiness does not guarantee skills, MCP tools, or context have finished loading",
+		"Do not recreate the workspace to retry discovery",
+		"In Plan Mode, workspace MCP tools remain unavailable; do not create a workspace solely to access them",
+	} {
+		require.Contains(t, info.Description, want)
 	}
-	createFn := func(_ context.Context, _, gotChatID uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-		require.Equal(t, chatID, gotChatID)
-		return codersdk.Workspace{
-			ID:        workspaceID,
-			Name:      req.Name,
-			OwnerName: "testuser",
-			LatestBuild: codersdk.WorkspaceBuild{
-				ID: buildID,
-			},
-		}, boundChat, nil
-	}
+	require.NotContains(t, info.Description, "only when workspace-backed")
+	require.NotContains(t, info.Description, "Do not use this as a default first step")
 
-	tool := CreateWorkspace(db, uuid.Nil, chatID, CreateWorkspaceOptions{
-		OwnerID: ownerID,
-
-		CreateFn:    createFn,
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-		OnChatUpdated: func(chat database.Chat) {
-			mu.Lock()
-			callbackChats = append(callbackChats, chat)
-			mu.Unlock()
+	var names []string
+	ws, _, err := createWorkspaceWithNameRetry(context.Background(), uuid.New(), uuid.New(), codersdk.CreateWorkspaceRequest{Name: "fun-dashboard"},
+		func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+			names = append(names, req.Name)
+			if len(names) == 1 {
+				return codersdk.Workspace{}, database.Chat{}, httperror.NewResponseError(http.StatusConflict, codersdk.Response{
+					Message:     fmt.Sprintf("Workspace %q already exists.", req.Name),
+					Validations: []codersdk.ValidationError{{Field: "name", Detail: "This value is already in use and should be unique."}},
+				})
+			}
+			require.Regexp(t, `^fun-dashboard-[0-9a-f]{4}$`, req.Name)
+			return codersdk.Workspace{Name: req.Name}, database.Chat{}, nil
 		},
-	})
-
-	input := fmt.Sprintf(`{"template_id":%q,"name":"test-callback"}`, templateID.String())
-	resp, err := tool.Run(context.Background(), fantasy.ToolCall{
-		ID:    "call-1",
-		Name:  "create_workspace",
-		Input: input,
-	})
-	require.NoError(t, err)
-	require.False(t, resp.IsError)
-
-	mu.Lock()
-	defer mu.Unlock()
-	require.Len(t, callbackChats, 2,
-		"OnChatUpdated should fire twice: once on binding, once after build completes")
-	require.Equal(t, boundChat, callbackChats[0], "first callback must carry the chat row bound by CreateFn")
-	// Both callbacks should carry the workspace ID.
-	for i, chat := range callbackChats {
-		require.True(t, chat.WorkspaceID.Valid, "callback %d should have workspace ID", i)
-		require.Equal(t, workspaceID, chat.WorkspaceID.UUID)
-	}
-}
-
-func validNullTime(t time.Time) sql.NullTime {
-	return sql.NullTime{Time: t, Valid: true}
-}
-
-// createWorkspacePresetTestSetup holds common test dependencies
-// for create_workspace preset tests.
-type createWorkspacePresetTestSetup struct {
-	DB          *dbmock.MockStore
-	OwnerID     uuid.UUID
-	OrgID       uuid.UUID
-	TemplateID  uuid.UUID
-	ChatID      uuid.UUID
-	WorkspaceID uuid.UUID
-	BuildID     uuid.UUID
-	AgentID     uuid.UUID
-}
-
-// setupCreateWorkspacePresetTest creates common mock expectations
-// for preset-related create_workspace tests. It sets up RBAC,
-// template lookup, TTL, and chat lookup.
-func setupCreateWorkspacePresetTest(t *testing.T) createWorkspacePresetTestSetup {
-	t.Helper()
-
-	ctrl := gomock.NewController(t)
-	db := newCreateWorkspaceMockStore(ctrl)
-
-	s := createWorkspacePresetTestSetup{
-		DB:          db,
-		OwnerID:     uuid.New(),
-		OrgID:       uuid.New(),
-		TemplateID:  uuid.New(),
-		ChatID:      uuid.New(),
-		WorkspaceID: uuid.New(),
-		BuildID:     uuid.New(),
-		AgentID:     uuid.New(),
-	}
-
-	// RBAC.
-	db.EXPECT().
-		GetAuthorizationUserRoles(gomock.Any(), s.OwnerID).
-		Return(database.GetAuthorizationUserRolesRow{
-			ID:       s.OwnerID,
-			Username: "testuser",
-			Status:   "active",
-		}, nil)
-
-	// Template lookup.
-	db.EXPECT().
-		GetTemplateByID(gomock.Any(), s.TemplateID).
-		Return(database.Template{
-			ID:              s.TemplateID,
-			OrganizationID:  s.OrgID,
-			AgentsAllowed:   true,
-			Name:            "test-template",
-			ActiveVersionID: uuid.New(),
-		}, nil)
-
-	// Chat workspace TTL.
-	db.EXPECT().
-		GetChatWorkspaceTTL(gomock.Any()).
-		Return("0s", nil)
-
-	// Check for existing workspace (no existing).
-	db.EXPECT().
-		GetChatByID(gomock.Any(), s.ChatID).
-		Return(database.Chat{ID: s.ChatID}, nil)
-
-	return s
-}
-
-// expectSuccessfulBuild adds mock expectations for a successful
-// build, agent lookup, and agent lifecycle check.
-func (s createWorkspacePresetTestSetup) expectSuccessfulBuild() {
-	s.DB.EXPECT().
-		GetWorkspaceBuildByID(gomock.Any(), s.BuildID).
-		Return(database.WorkspaceBuild{
-			ID:    s.BuildID,
-			JobID: uuid.New(),
-		}, nil)
-	s.DB.EXPECT().
-		GetProvisionerJobByID(gomock.Any(), gomock.Any()).
-		Return(database.ProvisionerJob{
-			JobStatus: database.ProvisionerJobStatusSucceeded,
-		}, nil)
-
-	s.DB.EXPECT().
-		GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), s.WorkspaceID).
-		Return([]database.WorkspaceAgent{{
-			ID:   s.AgentID,
-			Name: "main",
-		}}, nil)
-
-	s.DB.EXPECT().
-		GetWorkspaceAgentLifecycleStateByID(gomock.Any(), s.AgentID).
-		Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
-			LifecycleState: database.WorkspaceAgentLifecycleStateReady,
-		}, nil)
-}
-
-func TestCreateWorkspace_WithPresetID(t *testing.T) {
-	t.Parallel()
-
-	s := setupCreateWorkspacePresetTest(t)
-	s.expectSuccessfulBuild()
-
-	presetID := uuid.New()
-
-	var capturedReq codersdk.CreateWorkspaceRequest
-	createFn := func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-		capturedReq = req
-		return codersdk.Workspace{
-			ID:   s.WorkspaceID,
-			Name: req.Name,
-			LatestBuild: codersdk.WorkspaceBuild{
-				ID: s.BuildID,
-			},
-		}, database.Chat{ID: s.ChatID}, nil
-	}
-
-	agentConnFn := func(_ context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		return nil, func() {}, nil
-	}
-
-	tool := CreateWorkspace(s.DB, s.OrgID, s.ChatID, CreateWorkspaceOptions{
-		OwnerID:     s.OwnerID,
-		CreateFn:    createFn,
-		AgentConnFn: agentConnFn,
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-	})
-
-	input := fmt.Sprintf(
-		`{"template_id":%q,"preset_id":%q,"name":"test-ws"}`,
-		s.TemplateID.String(), presetID.String(),
 	)
-
-	ctx := context.Background()
-	resp, err := tool.Run(ctx, fantasy.ToolCall{
-		ID:    "call-preset",
-		Name:  "create_workspace",
-		Input: input,
-	})
 	require.NoError(t, err)
-	require.False(t, resp.IsError, "unexpected error: %s", resp.Content)
+	require.Equal(t, []string{"fun-dashboard", ws.Name}, names)
 
-	require.Equal(t, presetID, capturedReq.TemplateVersionPresetID,
-		"expected preset ID to be set on CreateWorkspaceRequest")
+	calls := 0
+	otherConflict := httperror.NewResponseError(http.StatusConflict, codersdk.Response{Message: "quota exceeded", Validations: []codersdk.ValidationError{{Field: "quota", Detail: "quota exceeded"}}})
+	_, _, err = createWorkspaceWithNameRetry(context.Background(), uuid.New(), uuid.New(), codersdk.CreateWorkspaceRequest{Name: "fun-dashboard"},
+		func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+			calls++
+			return codersdk.Workspace{}, database.Chat{}, otherConflict
+		},
+	)
+	require.Same(t, otherConflict, err)
+	require.Equal(t, 1, calls)
 }
 
-func TestCreateWorkspace_InvalidPresetID(t *testing.T) {
+func TestWaitForAgentReady(t *testing.T) {
+	t.Parallel()
+	noopConn := func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) { return nil, func() {}, nil }
+	canceledCtx := func() context.Context { ctx, c := context.WithCancel(context.Background()); c(); return ctx }
+
+	t.Run("LifecycleAndConnectionStates", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name     string
+			nilDB    bool
+			ctx      func() context.Context
+			setup    func(db *dbmock.MockStore, a database.WorkspaceAgent)
+			connFn   AgentConnFunc
+			wantErr  string
+			wantKeys map[string]any
+		}{
+			{"Ready", false, context.Background, func(db *dbmock.MockStore, a database.WorkspaceAgent) {
+				db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), a.ID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateReady}, nil)
+			}, noopConn, "", map[string]any{}},
+			{"NilConnFnReady", false, context.Background, func(db *dbmock.MockStore, a database.WorkspaceAgent) {
+				db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), a.ID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateReady}, nil)
+			}, nil, "", map[string]any{}},
+			{"StartupFails", false, context.Background, func(db *dbmock.MockStore, a database.WorkspaceAgent) {
+				db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), a.ID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateStartError}, nil)
+			}, noopConn, "", map[string]any{"startup_scripts": "startup_scripts_failed", "lifecycle_state": "start_error"}},
+			{"LifecycleReadError", false, context.Background, func(db *dbmock.MockStore, a database.WorkspaceAgent) {
+				db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), a.ID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{}, xerrors.New("db down"))
+			}, nil, "db down", nil},
+			{"LifecycleDeadlineTimeout", false, func() context.Context {
+				ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+				t.Cleanup(cancel)
+				return ctx
+			}, func(db *dbmock.MockStore, a database.WorkspaceAgent) {
+				db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), a.ID).DoAndReturn(func(ctx context.Context, _ uuid.UUID) (database.GetWorkspaceAgentLifecycleStateByIDRow, error) {
+					return database.GetWorkspaceAgentLifecycleStateByIDRow{}, ctx.Err()
+				})
+			}, nil, "", map[string]any{"startup_scripts": "startup_scripts_timeout"}},
+			{"ConnectTimeout", false, canceledCtx, nil, func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				return nil, nil, context.DeadlineExceeded
+			}, "", map[string]any{"agent_status": "not_ready"}},
+			{"NilDBTimeout", true, canceledCtx, nil, func(ctx context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				return nil, nil, ctx.Err()
+			}, "", map[string]any{"agent_status": "not_ready"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				a := database.WorkspaceAgent{ID: uuid.New()}
+				var store database.Store
+				if !tc.nilDB {
+					db := newCreateWorkspaceMockStore(gomock.NewController(t))
+					if tc.setup != nil {
+						tc.setup(db, a)
+					}
+					store = db
+				}
+				res, err := waitForAgentReady(tc.ctx(), store, a, tc.connFn)
+				if tc.wantErr != "" {
+					require.ErrorContains(t, err, tc.wantErr)
+					return
+				}
+				require.NoError(t, err)
+				for k, v := range tc.wantKeys {
+					require.Equal(t, v, res[k])
+				}
+				if len(tc.wantKeys) == 0 {
+					require.Empty(t, res)
+				}
+			})
+		}
+	})
+
+	t.Run("ExternalAgentsAndAttemptCause", func(t *testing.T) {
+		t.Parallel()
+		// External agent timeout message.
+		db := newCreateWorkspaceMockStore(gomock.NewController(t))
+		a := database.WorkspaceAgent{ID: uuid.New(), ResourceID: uuid.New()}
+		db.EXPECT().GetWorkspaceResourceByID(gomock.Any(), a.ResourceID).Return(database.WorkspaceResource{ID: a.ResourceID, Type: ExternalAgentResourceType}, nil)
+		attempts := 0
+		res, err := waitForAgentReady(canceledCtx(), db, a, func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			attempts++
+			require.Equal(t, a.ID, id)
+			return nil, nil, context.DeadlineExceeded
+		})
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, attempts, 1)
+		require.Equal(t, "not_ready", res["agent_status"])
+		require.Equal(t, ExternalAgentUnavailableMessage(a), res["agent_error"])
+
+		// External agent connects on 2nd attempt.
+		db2 := newCreateWorkspaceMockStore(gomock.NewController(t))
+		db2.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), a.ID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateReady}, nil)
+		attempts2 := 0
+		res2, err := waitForAgentReady(context.Background(), db2, a, func(_ context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			attempts2++
+			if attempts2 == 1 {
+				return nil, nil, context.DeadlineExceeded
+			}
+			return nil, func() {}, nil
+		})
+		require.NoError(t, err)
+		require.Equal(t, 2, attempts2)
+		require.NotContains(t, res2, "agent_status")
+
+		// Attempt timeout cause (new vs previously connected).
+		for _, tc := range []struct {
+			name             string
+			firstConn        sql.NullTime
+			wantProbeTimeout bool
+		}{
+			{"NewAgent", sql.NullTime{}, true},
+			{"ConnectedBefore", validNullTime(time.Now()), false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				db3 := newCreateWorkspaceMockStore(gomock.NewController(t))
+				aid := uuid.New()
+				db3.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), aid).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateReady}, nil)
+				var cause error
+				_, _ = waitForAgentReady(context.Background(), db3, database.WorkspaceAgent{ID: aid, FirstConnectedAt: tc.firstConn}, func(ctx context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+					<-ctx.Done()
+					cause = context.Cause(ctx)
+					return nil, func() {}, nil
+				})
+				require.Equal(t, tc.wantProbeTimeout, errors.Is(cause, workspacesdk.ErrReadinessProbeTimeout))
+			})
+		}
+	})
+}
+
+func TestCreateWorkspace_AgentSelectionBuildOutcomesAndErrors(t *testing.T) {
 	t.Parallel()
 
-	s := setupCreateWorkspacePresetTest(t)
+	t.Run("AgentSelection", func(t *testing.T) {
+		t.Parallel()
+		// Prefers -coderd-chat suffix.
+		f := newCWFixture(t, false)
+		f.expectPreCreate("0s", nil)
+		f.expectBuild(database.ProvisionerJobStatusSucceeded, "", "")
+		chatAgentID := uuid.New()
+		f.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return([]database.WorkspaceAgent{
+			{ID: uuid.New(), Name: "dev", DisplayOrder: 0},
+			{ID: chatAgentID, Name: "dev-coderd-chat", DisplayOrder: 1},
+		}, nil)
+		f.db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), chatAgentID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateReady}, nil)
+		var gotAgent uuid.UUID
+		_, res := f.run(CreateWorkspaceOptions{
+			CreateFn: f.defaultCreateFn(nil),
+			AgentConnFn: func(_ context.Context, id uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				gotAgent = id
+				return nil, func() {}, nil
+			},
+		}, fmt.Sprintf(`{"template_id":%q,"name":"test-chat-agent"}`, f.templateID))
+		require.Equal(t, chatAgentID, gotAgent)
+		require.Equal(t, f.buildID.String(), res["build_id"])
 
-	tool := CreateWorkspace(s.DB, s.OrgID, s.ChatID, CreateWorkspaceOptions{
-		OwnerID: s.OwnerID,
-		CreateFn: func(_ context.Context, _, _ uuid.UUID, _ codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-			t.Fatal("CreateFn should not be called with invalid preset_id")
+		// Ambiguous -coderd-chat agents return selection_error immediately.
+		f2 := newCWFixture(t, false)
+		f2.expectPreCreate("0s", nil)
+		f2.expectBuild(database.ProvisionerJobStatusSucceeded, "", "")
+		f2.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), f2.workspaceID).Return([]database.WorkspaceAgent{
+			{ID: uuid.New(), Name: "alpha-coderd-chat", DisplayOrder: 0},
+			{ID: uuid.New(), Name: "beta-coderd-chat", DisplayOrder: 1},
+		}, nil)
+		_, res2 := f2.run(CreateWorkspaceOptions{
+			CreateFn: f2.defaultCreateFn(nil),
+			AgentConnFn: func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				t.Fatal("should not dial")
+				return nil, nil, nil
+			},
+		}, fmt.Sprintf(`{"template_id":%q,"name":"test-selection-error"}`, f2.templateID))
+		require.Equal(t, true, res2["created"])
+		require.Equal(t, "testuser/test-selection-error", res2["workspace_name"])
+		require.Equal(t, "selection_error", res2["agent_status"])
+		require.Contains(t, res2["agent_error"], "multiple agents match the chat suffix")
+	})
+
+	t.Run("PostCreationBuildOutcomes", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			status  database.ProvisionerJobStatus
+			jobErr  string
+			errCode string
+			quota   bool
+			wantErr string
+		}{
+			{"BuildFailure", database.ProvisionerJobStatusFailed, "terraform apply failed", "", false, "workspace build failed"},
+			{"QuotaFailure", database.ProvisionerJobStatusFailed, "insufficient quota", string(codersdk.InsufficientQuota), true, "workspace build failed"},
+			{"CanceledJob", database.ProvisionerJobStatusCanceled, "", "", false, "build was canceled"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := newCWFixture(t, false)
+				f.expectPreCreate("0s", nil)
+				f.expectBuild(tc.status, tc.jobErr, tc.errCode)
+				if tc.quota {
+					f.db.EXPECT().GetQuotaConsumedForUser(gomock.Any(), database.GetQuotaConsumedForUserParams{OwnerID: f.ownerID, OrganizationID: f.orgID}).Return(int64(40), nil)
+					f.db.EXPECT().GetQuotaAllowanceForUser(gomock.Any(), database.GetQuotaAllowanceForUserParams{UserID: f.ownerID, OrganizationID: f.orgID}).Return(int64(40), nil)
+				}
+				resp, res := f.run(CreateWorkspaceOptions{CreateFn: f.defaultCreateFn(nil)}, fmt.Sprintf(`{"template_id":%q,"name":"ws-%s"}`, f.templateID, tc.name))
+				require.False(t, resp.IsError)
+				require.Contains(t, res["error"], tc.wantErr)
+				require.Equal(t, f.buildID.String(), res["build_id"])
+				if tc.quota {
+					require.Equal(t, string(codersdk.InsufficientQuota), res["error_code"])
+					require.Equal(t, "Workspace quota reached", res["title"])
+					require.Contains(t, res["message"], "workspace quota is full")
+					require.NotContains(t, res, "next_steps")
+					q := res["quota"].(map[string]any)
+					require.Equal(t, float64(40), q["credits_consumed"])
+					require.Equal(t, float64(40), q["budget"])
+				} else {
+					require.NotContains(t, res, "error_code")
+					require.NotContains(t, res, "quota")
+				}
+			})
+		}
+	})
+
+	t.Run("ExistingBuildQuotaFailure", func(t *testing.T) {
+		t.Parallel()
+		f := newCWFixture(t, true)
+		f.db.EXPECT().GetAuthorizationUserRoles(gomock.Any(), f.ownerID).Return(database.GetAuthorizationUserRolesRow{ID: f.ownerID, Status: database.UserStatusActive}, nil)
+		f.db.EXPECT().GetChatByID(gomock.Any(), f.chatID).Return(database.Chat{ID: f.chatID, WorkspaceID: uuid.NullUUID{UUID: f.workspaceID, Valid: true}}, nil)
+		f.db.EXPECT().GetWorkspaceByID(gomock.Any(), f.workspaceID).Return(database.Workspace{ID: f.workspaceID, Name: "existing-quota-ws", OrganizationID: f.orgID}, nil)
+		f.db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return(database.WorkspaceBuild{ID: f.buildID, WorkspaceID: f.workspaceID, JobID: f.jobID, Transition: database.WorkspaceTransitionStart}, nil)
+		first := f.db.EXPECT().GetProvisionerJobByID(gomock.Any(), f.jobID).Return(database.ProvisionerJob{ID: f.jobID, JobStatus: database.ProvisionerJobStatusRunning}, nil)
+		f.db.EXPECT().UpdateChatWorkspaceBinding(gomock.Any(), database.UpdateChatWorkspaceBindingParams{ID: f.chatID, WorkspaceID: uuid.NullUUID{UUID: f.workspaceID, Valid: true}, BuildID: uuid.NullUUID{UUID: f.buildID, Valid: true}}).Return(database.Chat{ID: f.chatID, WorkspaceID: uuid.NullUUID{UUID: f.workspaceID, Valid: true}}, nil)
+		f.db.EXPECT().GetWorkspaceBuildByID(gomock.Any(), f.buildID).Return(database.WorkspaceBuild{ID: f.buildID, WorkspaceID: f.workspaceID, JobID: f.jobID, Transition: database.WorkspaceTransitionStart}, nil)
+		f.db.EXPECT().GetProvisionerJobByID(gomock.Any(), f.jobID).Return(database.ProvisionerJob{ID: f.jobID, JobStatus: database.ProvisionerJobStatusFailed, Error: sql.NullString{String: "insufficient quota", Valid: true}, ErrorCode: sql.NullString{String: string(codersdk.InsufficientQuota), Valid: true}}, nil).After(first)
+		ownerCtx := ownerContextMatcher{ownerID: f.ownerID}
+		f.db.EXPECT().GetQuotaConsumedForUser(ownerCtx, database.GetQuotaConsumedForUserParams{OwnerID: f.ownerID, OrganizationID: f.orgID}).Return(int64(40), nil)
+		f.db.EXPECT().GetQuotaAllowanceForUser(ownerCtx, database.GetQuotaAllowanceForUserParams{UserID: f.ownerID, OrganizationID: f.orgID}).Return(int64(40), nil)
+
+		resp, res := f.run(CreateWorkspaceOptions{
+			CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+				t.Fatal("CreateFn should not be called")
+				return codersdk.Workspace{}, database.Chat{}, nil
+			},
+		}, fmt.Sprintf(`{"template_id":%q,"name":"test-existing-quota"}`, f.templateID))
+		require.False(t, resp.IsError)
+		require.Equal(t, string(codersdk.InsufficientQuota), res["error_code"])
+		require.Contains(t, res["error"], "existing workspace build failed")
+		require.Contains(t, res["message"], "could not start this workspace")
+		require.Equal(t, f.buildID.String(), res["build_id"])
+	})
+
+	t.Run("CreateFnResponderAndExternalAuthErrors", func(t *testing.T) {
+		t.Parallel()
+		const authURL = "https://coder.example.com/external-auth/github"
+		authDetail := fmt.Sprintf("The workspace owner must authenticate with the following external auth providers: GitHub (%s).", authURL)
+		for _, tc := range []struct {
+			name, msg, detail, wantAction string
+			status                        int
+			vals                          []codersdk.ValidationError
+		}{
+			{"StructuredFields", "missing required parameter", "region must be set", "", 400, []codersdk.ValidationError{{Field: "region", Detail: "region must be set"}}},
+			{"ExternalAuth", "External auth required.", authDetail, externalAuthRequiredMessage, http.StatusForbidden, []codersdk.ValidationError{{Field: "external_auth", Detail: "github"}}},
+			{"OtherValidation", "External auth required.", authDetail, "", http.StatusForbidden, []codersdk.ValidationError{{Field: "region", Detail: "region must be set"}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := newCWFixture(t, false)
+				f.expectPreCreate("0s", nil)
+				resp, _ := f.run(CreateWorkspaceOptions{
+					CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+						return codersdk.Workspace{}, database.Chat{}, httperror.NewResponseError(tc.status, codersdk.Response{Message: tc.msg, Detail: tc.detail, Validations: tc.vals})
+					},
+				}, fmt.Sprintf(`{"template_id":%q,"name":"ws"}`, f.templateID))
+				require.False(t, resp.IsError)
+				var res struct {
+					Error          string                     `json:"error"`
+					Detail         string                     `json:"detail"`
+					Validations    []codersdk.ValidationError `json:"validations"`
+					ActionRequired string                     `json:"action_required"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(resp.Content), &res))
+				require.Equal(t, tc.msg, res.Error)
+				require.Equal(t, tc.detail, res.Detail)
+				require.Equal(t, tc.vals, res.Validations)
+				require.Equal(t, tc.wantAction, res.ActionRequired)
+			})
+		}
+	})
+}
+
+func TestCreateWorkspace_TTLValidationPresetsAndCallbacks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("GlobalTTL", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, ttl string
+			ttlErr    error
+			wantTTLMs *int64
+		}{
+			{"Positive", "2h", nil, new(int64(2 * time.Hour / time.Millisecond))},
+			{"Zero", "0s", nil, nil},
+			{"DBError", "", xerrors.New("db error"), nil},
+			{"Invalid", "not-a-duration", nil, nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := newCWFixture(t, false)
+				f.expectPreCreate(tc.ttl, tc.ttlErr)
+				if tc.ttlErr == nil {
+					f.expectBuild(database.ProvisionerJobStatusSucceeded, "", "")
+					f.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return([]database.WorkspaceAgent{}, nil)
+				}
+				var got codersdk.CreateWorkspaceRequest
+				resp, res := f.run(CreateWorkspaceOptions{CreateFn: f.defaultCreateFn(&got)}, fmt.Sprintf(`{"template_id":%q,"name":"ws_%s"}`, f.templateID, tc.name))
+				if tc.ttlErr != nil {
+					require.True(t, resp.IsError)
+					require.Contains(t, resp.Content, "read chat workspace TTL: db error")
+					return
+				}
+				require.Equal(t, f.buildID.String(), res["build_id"])
+				require.Equal(t, tc.wantTTLMs, got.TTLMillis)
+			})
+		}
+	})
+
+	t.Run("CrossOrgExternalAndCallbacks", func(t *testing.T) {
+		t.Parallel()
+		// Cross-org template rejected.
+		f := newCWFixture(t, false)
+		f.db.EXPECT().GetChatByID(gomock.Any(), f.chatID).Return(database.Chat{ID: f.chatID}, nil)
+		f.db.EXPECT().GetAuthorizationUserRoles(gomock.Any(), f.ownerID).Return(database.GetAuthorizationUserRolesRow{ID: f.ownerID, Status: database.UserStatusActive}, nil)
+		f.db.EXPECT().GetTemplateByID(gomock.Any(), f.templateID).Return(database.Template{ID: f.templateID, OrganizationID: uuid.New(), AgentsAllowed: true}, nil)
+		resp, _ := f.run(CreateWorkspaceOptions{CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+			t.Fatal("should not create")
 			return codersdk.Workspace{}, database.Chat{}, nil
-		},
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+		}}, fmt.Sprintf(`{"template_id":%q}`, f.templateID))
+		require.Contains(t, resp.Content, "organization")
+
+		// External agent template blocked.
+		fExt := newCWFixture(t, true)
+		verID := uuid.New()
+		fExt.db.EXPECT().GetChatByID(gomock.Any(), fExt.chatID).Return(database.Chat{ID: fExt.chatID}, nil)
+		fExt.db.EXPECT().GetAuthorizationUserRoles(gomock.Any(), fExt.ownerID).Return(database.GetAuthorizationUserRolesRow{ID: fExt.ownerID, Status: database.UserStatusActive}, nil)
+		fExt.db.EXPECT().GetTemplateByID(gomock.Any(), fExt.templateID).Return(database.Template{ID: fExt.templateID, OrganizationID: fExt.orgID, AgentsAllowed: true, ActiveVersionID: verID}, nil)
+		fExt.db.EXPECT().GetTemplateVersionByID(gomock.Any(), verID).Return(database.TemplateVersion{ID: verID, HasExternalAgent: sql.NullBool{Bool: true, Valid: true}}, nil)
+		respExt, _ := fExt.run(CreateWorkspaceOptions{CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+			t.Fatal("should not create")
+			return codersdk.Workspace{}, database.Chat{}, nil
+		}}, fmt.Sprintf(`{"template_id":%q}`, fExt.templateID))
+		require.True(t, respExt.IsError)
+		require.Equal(t, createWorkspaceExternalAgentMessage, respExt.Content)
+
+		// OnChatUpdated fires twice (binding + post-build).
+		fCB := newCWFixture(t, false)
+		fCB.orgID = uuid.Nil
+		fCB.expectPreCreate("0s", nil)
+		fCB.expectBuild(database.ProvisionerJobStatusSucceeded, "", "")
+		fCB.db.EXPECT().GetChatByID(gomock.Any(), fCB.chatID).Return(database.Chat{ID: fCB.chatID, WorkspaceID: uuid.NullUUID{UUID: fCB.workspaceID, Valid: true}}, nil)
+		fCB.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), fCB.workspaceID).Return([]database.WorkspaceAgent{}, nil)
+		var cbChats []database.Chat
+		respCB, _ := fCB.run(CreateWorkspaceOptions{
+			CreateFn:      fCB.defaultCreateFn(nil),
+			OnChatUpdated: func(c database.Chat) { cbChats = append(cbChats, c) },
+		}, fmt.Sprintf(`{"template_id":%q,"name":"cb"}`, fCB.templateID))
+		require.False(t, respCB.IsError)
+		require.Len(t, cbChats, 2)
+		require.Equal(t, uuid.NullUUID{UUID: fCB.buildID, Valid: true}, cbChats[0].BuildID)
+		require.Equal(t, fCB.workspaceID, cbChats[1].WorkspaceID.UUID)
 	})
 
-	input := fmt.Sprintf(
-		`{"template_id":%q,"preset_id":"not-a-uuid","name":"test-ws"}`,
-		s.TemplateID.String(),
-	)
-
-	ctx := context.Background()
-	resp, err := tool.Run(ctx, fantasy.ToolCall{
-		ID:    "call-bad-preset",
-		Name:  "create_workspace",
-		Input: input,
+	t.Run("Presets", func(t *testing.T) {
+		t.Parallel()
+		presetID := uuid.New()
+		for _, tc := range []struct {
+			name, preset, params string
+			wantErr              string
+		}{
+			{"ValidPreset", presetID.String(), "", ""},
+			{"InvalidPreset", "not-a-uuid", "", "invalid preset_id"},
+			{"PresetAndParams", presetID.String(), `,"parameters":{"region":"us-east"}`, ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := newCWFixture(t, false)
+				f.expectPreCreate("0s", nil)
+				if tc.wantErr == "" {
+					f.expectBuild(database.ProvisionerJobStatusSucceeded, "", "")
+					f.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return([]database.WorkspaceAgent{{ID: f.agentID, Name: "main"}}, nil)
+					f.db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), f.agentID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateReady}, nil)
+				}
+				var got codersdk.CreateWorkspaceRequest
+				resp, _ := f.run(CreateWorkspaceOptions{
+					CreateFn:    f.defaultCreateFn(&got),
+					AgentConnFn: func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) { return nil, func() {}, nil },
+				}, fmt.Sprintf(`{"template_id":%q,"preset_id":%q,"name":"ws"%s}`, f.templateID, tc.preset, tc.params))
+				if tc.wantErr != "" {
+					require.True(t, resp.IsError)
+					require.Contains(t, resp.Content, tc.wantErr)
+					return
+				}
+				require.False(t, resp.IsError, resp.Content)
+				require.Equal(t, presetID, got.TemplateVersionPresetID)
+				if tc.params != "" {
+					require.Equal(t, []codersdk.WorkspaceBuildParameter{{Name: "region", Value: "us-east"}}, got.RichParameterValues)
+				}
+			})
+		}
 	})
-	require.NoError(t, err)
-	require.True(t, resp.IsError)
-	require.Contains(t, resp.Content, "invalid preset_id")
 }
 
-func TestCreateWorkspace_WithPresetAndParams(t *testing.T) {
+func TestCheckExistingWorkspace(t *testing.T) {
 	t.Parallel()
+	now := time.Now().UTC()
+	baseOpts := func(connFn AgentConnFunc) CreateWorkspaceOptions {
+		return CreateWorkspaceOptions{AgentConnFn: connFn, AgentInactiveDisconnectTimeout: 30 * time.Second}
+	}
 
-	s := setupCreateWorkspacePresetTest(t)
-	s.expectSuccessfulBuild()
+	t.Run("ConnectedAndPreTemplateShortCircuit", func(t *testing.T) {
+		t.Parallel()
+		f := newCWFixture(t, false)
+		expectExistingWorkspaceLookup(f.db, f.chatID, f.workspaceID, f.jobID, "existing-workspace", database.ProvisionerJobStatusSucceeded, database.WorkspaceTransitionStart)
+		f.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return([]database.WorkspaceAgent{{
+			ID: f.agentID, Name: "dev", CreatedAt: now.Add(-time.Minute), FirstConnectedAt: validNullTime(now.Add(-45 * time.Second)), LastConnectedAt: validNullTime(now.Add(-5 * time.Second)),
+		}}, nil)
+		f.db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), f.agentID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateReady}, nil)
 
-	presetID := uuid.New()
-
-	var capturedReq codersdk.CreateWorkspaceRequest
-	createFn := func(_ context.Context, _, _ uuid.UUID, req codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
-		capturedReq = req
-		return codersdk.Workspace{
-			ID:   s.WorkspaceID,
-			Name: req.Name,
-			LatestBuild: codersdk.WorkspaceBuild{
-				ID: s.BuildID,
+		resp, res := f.run(CreateWorkspaceOptions{
+			AgentInactiveDisconnectTimeout: time.Minute,
+			CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+				t.Fatal("should not create")
+				return codersdk.Workspace{}, database.Chat{}, nil
 			},
-		}, database.Chat{ID: s.ChatID}, nil
-	}
-
-	agentConnFn := func(_ context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-		return nil, func() {}, nil
-	}
-
-	tool := CreateWorkspace(s.DB, s.OrgID, s.ChatID, CreateWorkspaceOptions{
-		OwnerID:     s.OwnerID,
-		CreateFn:    createFn,
-		AgentConnFn: agentConnFn,
-		WorkspaceMu: &sync.Mutex{},
-		Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+			AgentConnFn: func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+				t.Fatal("should not dial connected agent")
+				return nil, nil, nil
+			},
+		}, fmt.Sprintf(`{"template_id":%q}`, uuid.New()))
+		require.False(t, resp.IsError)
+		require.Equal(t, "already_exists", res["status"])
+		require.Equal(t, "existing-workspace", res["workspace_name"])
+		require.Equal(t, "workspace is already running and recently connected", res["message"])
 	})
 
-	input := fmt.Sprintf(
-		`{"template_id":%q,"preset_id":%q,"name":"test-ws","parameters":{"region":"us-east"}}`,
-		s.TemplateID.String(), presetID.String(),
-	)
-
-	ctx := context.Background()
-	resp, err := tool.Run(ctx, fantasy.ToolCall{
-		ID:    "call-preset-params",
-		Name:  "create_workspace",
-		Input: input,
+	t.Run("InProgressBuild", func(t *testing.T) {
+		t.Parallel()
+		for _, failed := range []bool{false, true} {
+			name := "Succeeded"
+			secondStatus := database.ProvisionerJobStatusSucceeded
+			if failed {
+				name, secondStatus = "Failed", database.ProvisionerJobStatusFailed
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				f := newCWFixture(t, false)
+				f.db.EXPECT().GetChatByID(gomock.Any(), f.chatID).Return(database.Chat{ID: f.chatID, WorkspaceID: uuid.NullUUID{UUID: f.workspaceID, Valid: true}}, nil)
+				f.db.EXPECT().GetWorkspaceByID(gomock.Any(), f.workspaceID).Return(database.Workspace{ID: f.workspaceID, Name: "building-ws"}, nil)
+				f.db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return(database.WorkspaceBuild{ID: f.buildID, WorkspaceID: f.workspaceID, JobID: f.jobID, Transition: database.WorkspaceTransitionStart}, nil)
+				f.db.EXPECT().GetWorkspaceBuildByID(gomock.Any(), f.buildID).Return(database.WorkspaceBuild{ID: f.buildID, WorkspaceID: f.workspaceID, JobID: f.jobID, Transition: database.WorkspaceTransitionStart}, nil)
+				first := f.db.EXPECT().GetProvisionerJobByID(gomock.Any(), f.jobID).Return(database.ProvisionerJob{ID: f.jobID, JobStatus: database.ProvisionerJobStatusRunning}, nil)
+				f.db.EXPECT().GetProvisionerJobByID(gomock.Any(), f.jobID).Return(database.ProvisionerJob{ID: f.jobID, JobStatus: secondStatus}, nil).After(first)
+				f.db.EXPECT().UpdateChatWorkspaceBinding(gomock.Any(), database.UpdateChatWorkspaceBindingParams{ID: f.chatID, WorkspaceID: uuid.NullUUID{UUID: f.workspaceID, Valid: true}, BuildID: uuid.NullUUID{UUID: f.buildID, Valid: true}}).Return(database.Chat{ID: f.chatID, WorkspaceID: uuid.NullUUID{UUID: f.workspaceID, Valid: true}}, nil)
+				if !failed {
+					f.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return([]database.WorkspaceAgent{}, nil)
+				}
+				check := baseOpts(nil).checkExistingWorkspace(context.Background(), f.db, f.chatID)
+				require.NoError(t, check.Err)
+				if failed {
+					require.ErrorContains(t, check.BuildErr, "existing workspace build failed")
+					require.Equal(t, f.buildID, check.BuildID)
+					require.Equal(t, buildFailureActionStart, check.BuildAction)
+					return
+				}
+				require.True(t, check.Done)
+				require.Equal(t, false, check.Result["created"])
+				require.Equal(t, "already_exists", check.Result["status"])
+				require.Equal(t, f.buildID.String(), check.Result["build_id"])
+			})
+		}
 	})
-	require.NoError(t, err)
-	require.False(t, resp.IsError, "unexpected error: %s", resp.Content)
 
-	// Verify preset ID is set.
-	require.Equal(t, presetID, capturedReq.TemplateVersionPresetID,
-		"expected preset ID to be set")
+	t.Run("ConnectingDeadStoppedAndDeleted", func(t *testing.T) {
+		t.Parallel()
+		// Connecting agent waits.
+		f := newCWFixture(t, false)
+		expectExistingWorkspaceLookup(f.db, f.chatID, f.workspaceID, f.jobID, "existing-workspace", database.ProvisionerJobStatusSucceeded, database.WorkspaceTransitionStart)
+		f.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return([]database.WorkspaceAgent{{ID: f.agentID, Name: "dev", CreatedAt: now, ConnectionTimeoutSeconds: 60}}, nil)
+		f.db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), f.agentID).Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: database.WorkspaceAgentLifecycleStateReady}, nil)
+		connectCalls := 0
+		chk := baseOpts(func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			connectCalls++
+			return nil, func() {}, nil
+		}).checkExistingWorkspace(context.Background(), f.db, f.chatID)
+		require.NoError(t, chk.Err)
+		require.True(t, chk.Done)
+		require.Equal(t, 1, connectCalls)
+		require.Equal(t, "workspace exists and the agent is still connecting", chk.Result["message"])
 
-	// Verify parameters are also populated.
-	require.Len(t, capturedReq.RichParameterValues, 1,
-		"expected rich parameter values to be set")
-	require.Equal(t, "region", capturedReq.RichParameterValues[0].Name)
-	require.Equal(t, "us-east", capturedReq.RichParameterValues[0].Value)
+		// Dead agents (disconnected / timed out) allow creation.
+		for _, ag := range []database.WorkspaceAgent{
+			{ID: uuid.New(), Name: "disc", CreatedAt: now.Add(-2 * time.Minute), FirstConnectedAt: validNullTime(now.Add(-2 * time.Minute)), LastConnectedAt: validNullTime(now.Add(-time.Minute))},
+			{ID: uuid.New(), Name: "to", CreatedAt: now.Add(-2 * time.Second), ConnectionTimeoutSeconds: 1},
+		} {
+			fd := newCWFixture(t, false)
+			expectExistingWorkspaceLookup(fd.db, fd.chatID, fd.workspaceID, fd.jobID, "ws", database.ProvisionerJobStatusSucceeded, database.WorkspaceTransitionStart)
+			fd.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), fd.workspaceID).Return([]database.WorkspaceAgent{ag}, nil)
+			c := baseOpts(nil).checkExistingWorkspace(context.Background(), fd.db, fd.chatID)
+			require.NoError(t, c.Err)
+			require.False(t, c.Done)
+		}
+
+		// Stopped workspace returns stopped.
+		fs := newCWFixture(t, false)
+		expectExistingWorkspaceLookup(fs.db, fs.chatID, fs.workspaceID, fs.jobID, "stopped-ws", database.ProvisionerJobStatusSucceeded, database.WorkspaceTransitionStop)
+		cs := baseOpts(nil).checkExistingWorkspace(context.Background(), fs.db, fs.chatID)
+		require.NoError(t, cs.Err)
+		require.True(t, cs.Done)
+		require.Equal(t, "stopped", cs.Result["status"])
+		require.Contains(t, cs.Result["message"], "start_workspace")
+
+		// Deleted workspace allows creation.
+		fdel := newCWFixture(t, false)
+		fdel.db.EXPECT().GetChatByID(gomock.Any(), fdel.chatID).Return(database.Chat{ID: fdel.chatID, WorkspaceID: uuid.NullUUID{UUID: fdel.workspaceID, Valid: true}}, nil)
+		fdel.db.EXPECT().GetWorkspaceByID(gomock.Any(), fdel.workspaceID).Return(database.Workspace{ID: fdel.workspaceID, Deleted: true}, nil)
+		cdel := baseOpts(nil).checkExistingWorkspace(context.Background(), fdel.db, fdel.chatID)
+		require.NoError(t, cdel.Err)
+		require.False(t, cdel.Done)
+	})
+
+	t.Run("DBErrorStopsCreation", func(t *testing.T) {
+		t.Parallel()
+		dbErr := xerrors.New("db down")
+		for _, tc := range []struct {
+			name, wantErr string
+			setup         func(f cwFixture)
+		}{
+			{"Build", "get latest build: db down", func(f cwFixture) {
+				f.db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return(database.WorkspaceBuild{}, dbErr)
+			}},
+			{"Job", "get provisioner job: db down", func(f cwFixture) {
+				f.db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return(database.WorkspaceBuild{ID: f.buildID, JobID: f.jobID}, nil)
+				f.db.EXPECT().GetProvisionerJobByID(gomock.Any(), f.jobID).Return(database.ProvisionerJob{}, dbErr)
+			}},
+			{"Agents", "get workspace agents: db down", func(f cwFixture) {
+				f.db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return(database.WorkspaceBuild{ID: f.buildID, JobID: f.jobID, Transition: database.WorkspaceTransitionStart}, nil)
+				f.db.EXPECT().GetProvisionerJobByID(gomock.Any(), f.jobID).Return(database.ProvisionerJob{ID: f.jobID, JobStatus: database.ProvisionerJobStatusSucceeded}, nil)
+				f.db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), f.workspaceID).Return(nil, dbErr)
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := newCWFixture(t, false)
+				f.db.EXPECT().GetChatByID(gomock.Any(), f.chatID).Return(database.Chat{ID: f.chatID, WorkspaceID: uuid.NullUUID{UUID: f.workspaceID, Valid: true}}, nil)
+				f.db.EXPECT().GetWorkspaceByID(gomock.Any(), f.workspaceID).Return(database.Workspace{ID: f.workspaceID}, nil)
+				tc.setup(f)
+				resp, _ := f.run(CreateWorkspaceOptions{CreateFn: func(context.Context, uuid.UUID, uuid.UUID, codersdk.CreateWorkspaceRequest) (codersdk.Workspace, database.Chat, error) {
+					t.Fatal("CreateFn must not run on DB error")
+					return codersdk.Workspace{}, database.Chat{}, nil
+				}}, fmt.Sprintf(`{"template_id":%q}`, uuid.New()))
+				require.True(t, resp.IsError)
+				require.Contains(t, resp.Content, tc.wantErr)
+			})
+		}
+	})
 }

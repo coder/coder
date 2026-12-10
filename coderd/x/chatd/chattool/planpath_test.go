@@ -12,208 +12,72 @@ import (
 
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
-	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
 )
 
-func TestResolveWorkspaceHome(t *testing.T) {
+func TestPlanPathPublicHelpers(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name     string
-		resp     workspacesdk.LSResponse
-		lsErr    error
-		want     string
-		wantErr  bool
-		errMatch string
-	}{
-		{
-			name: "StandardLinuxHome",
-			resp: workspacesdk.LSResponse{AbsolutePathString: "/home/coder"},
-			want: "/home/coder",
-		},
-		{
-			name: "NonStandardHome",
-			resp: workspacesdk.LSResponse{AbsolutePathString: "/Users/dev"},
-			want: "/Users/dev",
-		},
-		{
-			name:     "LSError",
-			lsErr:    xerrors.New("list failed"),
-			wantErr:  true,
-			errMatch: "list failed",
-		},
-		{
-			name:     "EmptyAbsolutePathString",
-			resp:     workspacesdk.LSResponse{AbsolutePathString: ""},
-			wantErr:  true,
-			errMatch: "workspace home path is empty",
-		},
-		{
-			name:     "WhitespaceOnlyAbsolutePathString",
-			resp:     workspacesdk.LSResponse{AbsolutePathString: " \t\n "},
-			wantErr:  true,
-			errMatch: "workspace home path is empty",
-		},
-	}
-
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctrl := gomock.NewController(t)
-			conn := agentconnmock.NewMockAgentConn(ctrl)
-
-			conn.EXPECT().LS(
-				gomock.Any(),
-				"",
-				workspacesdk.LSRequest{
-					Path:       []string{},
-					Relativity: workspacesdk.LSRelativityHome,
-				},
-			).Return(testCase.resp, testCase.lsErr)
-
-			got, err := chattool.ResolveWorkspaceHome(context.Background(), conn)
-			if testCase.wantErr {
-				require.Error(t, err)
-				require.ErrorContains(t, err, testCase.errMatch)
-				require.Empty(t, got)
-				return
-			}
-
-			require.NoError(t, err)
-			require.Equal(t, testCase.want, got)
-		})
-	}
-}
-
-func TestPlanPathForChat(t *testing.T) {
-	t.Parallel()
-
-	t.Run("StandardHome", func(t *testing.T) {
+	t.Run("ResolveWorkspaceHome", func(t *testing.T) {
 		t.Parallel()
-
-		chatID := uuid.MustParse("123e4567-e89b-12d3-a456-426614174000")
-
-		got := chattool.PlanPathForChat("/home/coder", chatID)
-
-		require.Equal(
-			t,
-			"/home/coder/.coder/plans/PLAN-123e4567-e89b-12d3-a456-426614174000.md",
-			got,
-		)
+		for _, tc := range []struct {
+			name     string
+			resp     workspacesdk.LSResponse
+			lsErr    error
+			want     string
+			errMatch string
+		}{
+			{"StandardLinuxHome", workspacesdk.LSResponse{AbsolutePathString: "/home/coder"}, nil, "/home/coder", ""},
+			{"NonStandardHome", workspacesdk.LSResponse{AbsolutePathString: "/Users/dev"}, nil, "/Users/dev", ""},
+			{"LSError", workspacesdk.LSResponse{}, xerrors.New("list failed"), "", "list failed"},
+			{"Empty", workspacesdk.LSResponse{AbsolutePathString: ""}, nil, "", "workspace home path is empty"},
+			{"Whitespace", workspacesdk.LSResponse{AbsolutePathString: " \t\n "}, nil, "", "workspace home path is empty"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				conn := newMockConn(t)
+				conn.EXPECT().LS(gomock.Any(), "", workspacesdk.LSRequest{Path: []string{}, Relativity: workspacesdk.LSRelativityHome}).Return(tc.resp, tc.lsErr)
+				got, err := chattool.ResolveWorkspaceHome(context.Background(), conn)
+				if tc.errMatch != "" {
+					require.ErrorContains(t, err, tc.errMatch)
+					require.Empty(t, got)
+					return
+				}
+				require.NoError(t, err)
+				require.Equal(t, tc.want, got)
+			})
+		}
 	})
 
-	t.Run("NonStandardHome", func(t *testing.T) {
+	t.Run("PlanPathForChat", func(t *testing.T) {
 		t.Parallel()
-
-		chatID := uuid.MustParse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
-
-		got := chattool.PlanPathForChat("/Users/dev", chatID)
-
-		require.Equal(
-			t,
-			"/Users/dev/.coder/plans/PLAN-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.md",
-			got,
-		)
+		id1 := uuid.MustParse("123e4567-e89b-12d3-a456-426614174000")
+		id2 := uuid.MustParse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+		id3 := uuid.MustParse("f47ac10b-58cc-4372-a567-0e02b2c3d479")
+		require.Equal(t, "/home/coder/.coder/plans/PLAN-123e4567-e89b-12d3-a456-426614174000.md", chattool.PlanPathForChat("/home/coder", id1))
+		require.Equal(t, "/Users/dev/.coder/plans/PLAN-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.md", chattool.PlanPathForChat("/Users/dev", id2))
+		got := chattool.PlanPathForChat("/workspace/home", id3)
+		require.True(t, strings.HasPrefix(got, "/workspace/home/.coder/plans/PLAN-") && strings.HasSuffix(got, id3.String()+".md"))
 	})
 
-	t.Run("MatchesExpectedFormat", func(t *testing.T) {
+	t.Run("LooksLikeHomePlanFile", func(t *testing.T) {
 		t.Parallel()
-
-		home := "/workspace/home"
-		chatID := uuid.MustParse("f47ac10b-58cc-4372-a567-0e02b2c3d479")
-
-		got := chattool.PlanPathForChat(home, chatID)
-
-		require.True(t, strings.HasPrefix(got, home+"/.coder/plans/PLAN-"))
-		require.True(t, strings.HasSuffix(got, chatID.String()+".md"))
+		for _, tc := range []struct {
+			requested, home string
+			want            bool
+		}{
+			{"/home/coder/PLAN.md", "/home/coder", true},
+			{"/home/coder/plan.md", "/home/coder", true},
+			{"/home/coder/Plan.md", "/home/coder", true},
+			{"/home/coder/PLAN.MD", "/home/coder", true},
+			{"/Users/dev/plan.md", "/Users/dev", true},
+			{"/home/coder/myproject/plan.md", "/home/coder", false},
+			{"/home/coder/.coder/plans/PLAN-123e4567-e89b-12d3-a456-426614174000.md", "/home/coder", false},
+			{"/home/coder/README.md", "/home/coder", false},
+			{"/home/coder/plan.txt", "/home/coder", false},
+			{"", "/home/coder", false},
+			{"/home/coder/plan.md", "/Users/dev", false},
+		} {
+			require.Equal(t, tc.want, chattool.LooksLikeHomePlanFile(tc.requested, tc.home), tc.requested)
+		}
 	})
-}
-
-func TestLooksLikeHomePlanFile(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		requested string
-		home      string
-		want      bool
-	}{
-		{
-			name:      "UppercaseHomeRootPlan",
-			requested: "/home/coder/PLAN.md",
-			home:      "/home/coder",
-			want:      true,
-		},
-		{
-			name:      "LowercaseHomeRootPlan",
-			requested: "/home/coder/plan.md",
-			home:      "/home/coder",
-			want:      true,
-		},
-		{
-			name:      "MixedCaseHomeRootPlan",
-			requested: "/home/coder/Plan.md",
-			home:      "/home/coder",
-			want:      true,
-		},
-		{
-			name:      "UppercaseExtension",
-			requested: "/home/coder/PLAN.MD",
-			home:      "/home/coder",
-			want:      true,
-		},
-		{
-			name:      "CustomHomeRootPlan",
-			requested: "/Users/dev/plan.md",
-			home:      "/Users/dev",
-			want:      true,
-		},
-		{
-			name:      "NestedPlanUnderHome",
-			requested: "/home/coder/myproject/plan.md",
-			home:      "/home/coder",
-			want:      false,
-		},
-		{
-			name:      "PerChatPlanPath",
-			requested: "/home/coder/.coder/plans/PLAN-123e4567-e89b-12d3-a456-426614174000.md",
-			home:      "/home/coder",
-			want:      false,
-		},
-		{
-			name:      "DifferentFilename",
-			requested: "/home/coder/README.md",
-			home:      "/home/coder",
-			want:      false,
-		},
-		{
-			name:      "DifferentExtension",
-			requested: "/home/coder/plan.txt",
-			home:      "/home/coder",
-			want:      false,
-		},
-		{
-			name:      "EmptyPath",
-			requested: "",
-			home:      "/home/coder",
-			want:      false,
-		},
-		{
-			name:      "DifferentHomeMismatch",
-			requested: "/home/coder/plan.md",
-			home:      "/Users/dev",
-			want:      false,
-		},
-	}
-
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := chattool.LooksLikeHomePlanFile(testCase.requested, testCase.home)
-
-			require.Equal(t, testCase.want, got)
-		})
-	}
 }

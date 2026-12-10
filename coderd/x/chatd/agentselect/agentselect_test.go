@@ -11,221 +11,66 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
 )
 
-func TestFindChatAgent(t *testing.T) {
+func TestFindChatAgentAndIsChatAgent(t *testing.T) {
 	t.Parallel()
 
-	newRootAgentWithID := func(id, name string, displayOrder int32) database.WorkspaceAgent {
-		return database.WorkspaceAgent{
-			ID:           uuid.MustParse(id),
-			Name:         name,
-			DisplayOrder: displayOrder,
-		}
+	root := func(name string, order int32) database.WorkspaceAgent {
+		return database.WorkspaceAgent{ID: uuid.New(), Name: name, DisplayOrder: order}
+	}
+	rootID := func(id, name string, order int32) database.WorkspaceAgent {
+		return database.WorkspaceAgent{ID: uuid.MustParse(id), Name: name, DisplayOrder: order}
+	}
+	child := func(name string, order int32) database.WorkspaceAgent {
+		a := root(name, order)
+		a.ParentID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
+		return a
 	}
 
-	newRootAgent := func(name string, displayOrder int32) database.WorkspaceAgent {
-		return newRootAgentWithID(uuid.NewString(), name, displayOrder)
-	}
-
-	newChildAgent := func(name string, displayOrder int32) database.WorkspaceAgent {
-		agent := newRootAgent(name, displayOrder)
-		agent.ParentID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
-		return agent
-	}
-
-	tests := []struct {
-		name            string
-		agents          []database.WorkspaceAgent
-		wantIndex       int
-		wantErrContains []string
+	for _, tt := range []struct {
+		name      string
+		agents    []database.WorkspaceAgent
+		wantIndex int
+		wantErrs  []string
 	}{
-		{
-			name: "SingleSuffixMatch",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("alpha", 0),
-				newRootAgent("dev-coderd-chat", 2),
-				newRootAgent("zeta", 1),
-			},
-			wantIndex: 1,
-		},
-		{
-			name: "SuffixMatchCaseInsensitive",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("alpha", 0),
-				newRootAgent("Dev-Coderd-Chat", 2),
-				newRootAgent("zeta", 1),
-			},
-			wantIndex: 1,
-		},
-		{
-			name: "NoSuffixMatchFallbackDeterministic",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("zeta", 2),
-				newRootAgent("bravo", 1),
-				newRootAgent("alpha", 1),
-			},
-			wantIndex: 2,
-		},
-		{
-			name: "NoSuffixMatchFallbackByName",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("Bravo", 3),
-				newRootAgent("alpha", 3),
-				newRootAgent("charlie", 3),
-			},
-			wantIndex: 1,
-		},
-		{
-			name: "CaseOnlyNameTieFallbackDeterministic",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("Dev", 0),
-				newRootAgent("dev", 0),
-			},
-			wantIndex: 0,
-		},
-		{
-			name: "ExactNameTieFallbackByID",
-			agents: []database.WorkspaceAgent{
-				newRootAgentWithID("00000000-0000-0000-0000-000000000002", "dev", 0),
-				newRootAgentWithID("00000000-0000-0000-0000-000000000001", "dev", 0),
-			},
-			wantIndex: 1,
-		},
-		{
-			name: "MultipleSuffixMatchesError",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("alpha-coderd-chat", 2),
-				newRootAgent("beta-coderd-chat", 1),
-				newRootAgent("gamma", 0),
-			},
-			wantErrContains: []string{
-				fmt.Sprintf(
-					"multiple agents match the chat suffix %q",
-					agentselect.Suffix,
-				),
-				"alpha-coderd-chat",
-				"beta-coderd-chat",
-				"only one agent should use this suffix",
-			},
-		},
-		{
-			name: "ChildAgentSuffixIgnored",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("alpha", 1),
-				newChildAgent("child-coderd-chat", 0),
-				newRootAgent("bravo", 0),
-			},
-			wantIndex: 2,
-		},
-		{
-			name: "ChildAgentSuffixIgnoredWithRootMatch",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("alpha", 0),
-				newChildAgent("child-coderd-chat", 1),
-				newRootAgent("root-coderd-chat", 2),
-			},
-			wantIndex: 2,
-		},
-		{
-			name:   "EmptyAgentList",
-			agents: []database.WorkspaceAgent{},
-			wantErrContains: []string{
-				"no eligible workspace agents found",
-			},
-		},
-		{
-			name: "OnlyChildAgents",
-			agents: []database.WorkspaceAgent{
-				newChildAgent("alpha", 0),
-				newChildAgent("beta-coderd-chat", 1),
-			},
-			wantErrContains: []string{
-				"no eligible workspace agents found",
-			},
-		},
-		{
-			name: "SingleRootAgent",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("solo", 5),
-			},
-			wantIndex: 0,
-		},
-		{
-			name: "SuffixAgentWinsRegardlessOfOrder",
-			agents: []database.WorkspaceAgent{
-				newRootAgent("alpha", 0),
-				newRootAgent("zeta", 1),
-				newRootAgent("preferred-coderd-chat", 99),
-			},
-			wantIndex: 2,
-		},
-	}
-
-	for _, tt := range tests {
-		tt := tt
+		{"SingleSuffix", []database.WorkspaceAgent{root("alpha", 0), root("dev-coderd-chat", 2), root("zeta", 1)}, 1, nil},
+		{"SuffixCaseInsensitive", []database.WorkspaceAgent{root("alpha", 0), root("Dev-Coderd-Chat", 2), root("zeta", 1)}, 1, nil},
+		{"FallbackByOrderThenName", []database.WorkspaceAgent{root("zeta", 2), root("bravo", 1), root("alpha", 1)}, 2, nil},
+		{"FallbackCaseInsensitiveName", []database.WorkspaceAgent{root("Bravo", 3), root("alpha", 3), root("charlie", 3)}, 1, nil},
+		{"CaseOnlyNameTie", []database.WorkspaceAgent{root("Dev", 0), root("dev", 0)}, 0, nil},
+		{"ExactNameTieByID", []database.WorkspaceAgent{rootID("00000000-0000-0000-0000-000000000002", "dev", 0), rootID("00000000-0000-0000-0000-000000000001", "dev", 0)}, 1, nil},
+		{"ChildSuffixIgnored", []database.WorkspaceAgent{root("alpha", 1), child("child-coderd-chat", 0), root("bravo", 0)}, 2, nil},
+		{"ChildIgnoredWithRootMatch", []database.WorkspaceAgent{root("alpha", 0), child("child-coderd-chat", 1), root("root-coderd-chat", 2)}, 2, nil},
+		{"SingleRoot", []database.WorkspaceAgent{root("solo", 5)}, 0, nil},
+		{"SuffixWinsAnyOrder", []database.WorkspaceAgent{root("alpha", 0), root("zeta", 1), root("preferred-coderd-chat", 99)}, 2, nil},
+		{"MultipleSuffixError", []database.WorkspaceAgent{root("alpha-coderd-chat", 2), root("beta-coderd-chat", 1), root("gamma", 0)}, 0, []string{fmt.Sprintf("multiple agents match the chat suffix %q", agentselect.Suffix), "alpha-coderd-chat", "beta-coderd-chat", "only one agent should use this suffix"}},
+		{"Empty", nil, 0, []string{"no eligible workspace agents found"}},
+		{"OnlyChildren", []database.WorkspaceAgent{child("alpha", 0), child("beta-coderd-chat", 1)}, 0, []string{"no eligible workspace agents found"}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
 			got, err := agentselect.FindChatAgent(tt.agents)
-			if len(tt.wantErrContains) > 0 {
-				require.Error(t, err)
-				for _, wantErr := range tt.wantErrContains {
-					require.ErrorContains(t, err, wantErr)
+			if len(tt.wantErrs) > 0 {
+				for _, s := range tt.wantErrs {
+					require.ErrorContains(t, err, s)
 				}
 				return
 			}
-
 			require.NoError(t, err)
 			require.Equal(t, tt.agents[tt.wantIndex], got)
 		})
 	}
-}
 
-func TestIsChatAgent(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		input string
-		want  bool
+	for _, tc := range []struct {
+		in   string
+		want bool
 	}{
-		{
-			name:  "ExactSuffix",
-			input: "agent-coderd-chat",
-			want:  true,
-		},
-		{
-			name:  "UppercaseSuffix",
-			input: "agent-CODERD-CHAT",
-			want:  true,
-		},
-		{
-			name:  "MixedCaseSuffix",
-			input: "agent-Coderd-Chat",
-			want:  true,
-		},
-		{
-			name:  "NoSuffix",
-			input: "my-agent",
-			want:  false,
-		},
-		{
-			name:  "SuffixOnly",
-			input: "-coderd-chat",
-			want:  true,
-		},
-		{
-			name:  "PartialSuffix",
-			input: "agent-coderd",
-			want:  false,
-		},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			require.Equal(t, tt.want, agentselect.IsChatAgent(tt.input))
-		})
+		{"agent-coderd-chat", true},
+		{"agent-CODERD-CHAT", true},
+		{"agent-Coderd-Chat", true},
+		{"-coderd-chat", true},
+		{"my-agent", false},
+		{"agent-coderd", false},
+	} {
+		require.Equal(t, tc.want, agentselect.IsChatAgent(tc.in), tc.in)
 	}
 }

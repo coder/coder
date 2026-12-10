@@ -16,127 +16,107 @@ func TestToolResultAntivenom(t *testing.T) {
 	t.Parallel()
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 
-	t.Run("PoisonedTextResultSanitized", func(t *testing.T) {
-		t.Parallel()
-
-		// Simulate raw binary bytes stored as json.RawMessage.
-		// This reproduces the crash where tool output containing
-		// invalid UTF-8 was passed verbatim to the LLM provider.
-		poisonedBytes := json.RawMessage(string([]byte{0xFF, 0xD8, 0xFF}))
-		part := codersdk.ChatMessagePart{
-			Type:       codersdk.ChatMessagePartTypeToolResult,
-			ToolCallID: "call-1",
-			ToolName:   "test_tool",
-			Result:     poisonedBytes,
-			IsError:    false,
-			IsMedia:    false,
-		}
-
-		result := toolResultPartToMessagePart(logger, part)
-
-		textOutput, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentText](result.Output)
-		require.True(t, ok, "expected text output, got %T", result.Output)
-		require.True(t, utf8.ValidString(textOutput.Text), "output text must be valid UTF-8")
-		require.NotEmpty(t, textOutput.Text)
-	})
-
-	t.Run("PoisonedMediaResultDegradesToText", func(t *testing.T) {
-		t.Parallel()
-
-		// Simulate raw JPEG bytes stored where base64 is expected.
-		// The base64 validation guard should reject this and fall
-		// through to the text path.
-		corruptedData := string([]byte{0xFF, 0xD8, 0xFF, 0xE0})
-		media := struct {
+	marshalMedia := func(data, mime, text string) json.RawMessage {
+		b, err := json.Marshal(struct {
 			Data     string `json:"data"`
 			MimeType string `json:"mime_type"`
 			Text     string `json:"text,omitempty"`
-		}{
-			Data:     corruptedData,
-			MimeType: "image/jpeg",
-		}
-		mediaJSON, err := json.Marshal(media)
+		}{data, mime, text})
 		require.NoError(t, err)
+		return b
+	}
+	const validB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIABQAB"
 
-		part := codersdk.ChatMessagePart{
-			Type:       codersdk.ChatMessagePartTypeToolResult,
-			ToolCallID: "call-2",
-			ToolName:   "computer",
-			Result:     json.RawMessage(mediaJSON),
-			IsError:    false,
-			IsMedia:    true,
-		}
-
-		result := toolResultPartToMessagePart(logger, part)
-
-		// Should degrade to text since the data is not valid base64.
-		_, isMedia := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentMedia](result.Output)
-		require.False(t, isMedia, "corrupted media should not be returned as media")
-
-		textOutput, isText := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentText](result.Output)
-		require.True(t, isText, "should fall through to text, got %T", result.Output)
-		require.True(t, utf8.ValidString(textOutput.Text), "fallback text must be valid UTF-8")
+	// Poisoned raw text -> valid UTF-8 text.
+	res := toolResultPartToMessagePart(logger, codersdk.ChatMessagePart{
+		Type: codersdk.ChatMessagePartTypeToolResult, ToolCallID: "c1", ToolName: "t",
+		Result: json.RawMessage(string([]byte{0xFF, 0xD8, 0xFF})),
 	})
+	txt, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentText](res.Output)
+	require.True(t, ok)
+	require.True(t, utf8.ValidString(txt.Text))
+	require.NotEmpty(t, txt.Text)
 
-	t.Run("MediaWithInvalidUTF8TextSanitized", func(t *testing.T) {
-		t.Parallel()
-
-		// Valid base64 data with an invalid UTF-8 text annotation.
-		// The media should survive but the text field must be
-		// sanitized to valid UTF-8.
-		validBase64 := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIABQAB"
-		invalidText := "hello" + string([]byte{0xFF, 0xFE}) + "world"
-		media := struct {
-			Data     string `json:"data"`
-			MimeType string `json:"mime_type"`
-			Text     string `json:"text,omitempty"`
-		}{
-			Data:     validBase64,
-			MimeType: "image/png",
-			Text:     invalidText,
-		}
-		mediaJSON, err := json.Marshal(media)
-		require.NoError(t, err)
-
-		part := codersdk.ChatMessagePart{
-			Type:       codersdk.ChatMessagePartTypeToolResult,
-			ToolCallID: "call-4",
-			ToolName:   "computer",
-			Result:     json.RawMessage(mediaJSON),
-			IsError:    false,
-			IsMedia:    true,
-		}
-
-		result := toolResultPartToMessagePart(logger, part)
-
-		mediaOutput, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentMedia](result.Output)
-		require.True(t, ok, "media with valid base64 should stay as media, got %T", result.Output)
-		require.Equal(t, validBase64, mediaOutput.Data)
-		require.True(t, utf8.ValidString(mediaOutput.Text), "text must be sanitized to valid UTF-8")
-		require.Contains(t, mediaOutput.Text, "hello")
-		require.Contains(t, mediaOutput.Text, "world")
+	// Poisoned media (invalid base64) -> degrades to valid UTF-8 text.
+	res = toolResultPartToMessagePart(logger, codersdk.ChatMessagePart{
+		Type: codersdk.ChatMessagePartTypeToolResult, ToolCallID: "c2", ToolName: "computer",
+		Result: marshalMedia(string([]byte{0xFF, 0xD8, 0xFF, 0xE0}), "image/jpeg", ""), IsMedia: true,
 	})
+	_, isMedia := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentMedia](res.Output)
+	require.False(t, isMedia)
+	txt, ok = fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentText](res.Output)
+	require.True(t, ok)
+	require.True(t, utf8.ValidString(txt.Text))
 
-	t.Run("PoisonedErrorResultSanitized", func(t *testing.T) {
-		t.Parallel()
-		// Simulate invalid UTF-8 in an error tool result.
-		poisonedError := json.RawMessage(`{"error":"fail` + string([]byte{0xFF, 0xFE}) + `ed"}`)
-		part := codersdk.ChatMessagePart{
-			Type:       codersdk.ChatMessagePartTypeToolResult,
-			ToolCallID: "call-5",
-			ToolName:   "broken_tool",
-			Result:     poisonedError,
-			IsError:    true,
-			IsMedia:    false,
-		}
-
-		result := toolResultPartToMessagePart(logger, part)
-
-		errOutput, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentError](result.Output)
-		require.True(t, ok, "expected error output, got %T", result.Output)
-		require.True(t, utf8.ValidString(errOutput.Error.Error()),
-			"error message must be valid UTF-8")
-		require.Contains(t, errOutput.Error.Error(), "fail")
-		require.Contains(t, errOutput.Error.Error(), "ed")
+	// Valid base64 media with invalid UTF-8 text -> stays media with sanitized text.
+	res = toolResultPartToMessagePart(logger, codersdk.ChatMessagePart{
+		Type: codersdk.ChatMessagePartTypeToolResult, ToolCallID: "c3", ToolName: "computer",
+		Result: marshalMedia(validB64, "image/png", "hello"+string([]byte{0xFF, 0xFE})+"world"), IsMedia: true,
 	})
+	med, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentMedia](res.Output)
+	require.True(t, ok)
+	require.Equal(t, validB64, med.Data)
+	require.True(t, utf8.ValidString(med.Text))
+	require.Contains(t, med.Text, "hello")
+	require.Contains(t, med.Text, "world")
+
+	// Poisoned error result -> valid UTF-8 error.
+	res = toolResultPartToMessagePart(logger, codersdk.ChatMessagePart{
+		Type: codersdk.ChatMessagePartTypeToolResult, ToolCallID: "c4", ToolName: "broken",
+		Result: json.RawMessage(`{"error":"fail` + string([]byte{0xFF, 0xFE}) + `ed"}`), IsError: true,
+	})
+	errOut, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentError](res.Output)
+	require.True(t, ok)
+	require.True(t, utf8.ValidString(errOut.Error.Error()))
+	require.Contains(t, errOut.Error.Error(), "fail")
+	require.Contains(t, errOut.Error.Error(), "ed")
+}
+
+func TestNulEncodingInJSON(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{"value":"clean"}`, false},
+		{`{"value":"\u0000"}`, true},
+		{`{"value":"\\u0000"}`, false},
+		{`{"value":"\\\u0000"}`, true},
+		{`{"value":"\u1234"}`, false},
+		{`{"value":"\u12"}`, true},
+		{`{"value":"\u`, true},
+		{`{"value":"\uZZZZ"}`, true},
+		{`\`, false},
+		{`{"value":"\`, false},
+		{`{"value":"\\\\u0000"}`, false},
+		{`{"value":"\uE000"}`, true},
+		{`{"value":""}`, true},
+		{`{"value":"\uD83D\uDE00"}`, false},
+		{`{"value":"\ud83D\uDe00"}`, false},
+		{`{"value":"\uD800"}`, true},
+		{`{"value":"\udc00"}`, true},
+		{`{"value":"\uDC00\uD800"}`, true},
+		{`{"value":"\\uD800"}`, false},
+		{`{"key\u0000":"value"}`, true},
+	} {
+		require.Equalf(t, tc.want, needsNulEncodingInJSON(json.RawMessage(tc.raw)), "input=%s", tc.raw)
+	}
+
+	// Clean input preserves backing array.
+	clean := json.RawMessage(`{"number":1.2300,"pair":"\uD83D\uDE00","literal":"\\u0000"}`)
+	enc := encodeNulInJSON(clean)
+	require.Equal(t, clean, enc)
+	require.Same(t, &clean[0], &enc[0])
+
+	// Surrogates normalized.
+	sur := encodeNulInJSON(json.RawMessage(`{"high":"\uD800","low":"\uDC00","pair":"\uD83D\uDE00","literal":"\\uD800"}`))
+	require.True(t, json.Valid(sur))
+	var got map[string]string
+	require.NoError(t, json.Unmarshal(sur, &got))
+	require.Equal(t, map[string]string{"high": "�", "low": "�", "pair": "😀", "literal": `\uD800`}, got)
+
+	// Invalid JSON preserved unchanged.
+	inv := json.RawMessage(`{"value":"\uD800"} trailing`)
+	require.Equal(t, inv, encodeNulInJSON(inv))
 }

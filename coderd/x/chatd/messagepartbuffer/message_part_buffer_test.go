@@ -16,612 +16,28 @@ import (
 	"github.com/coder/quartz"
 )
 
-func TestBuffer_CreateEpisodeRejectsDuplicate(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.ErrorIs(t, buffer.CreateEpisode(key), messagepartbuffer.ErrEpisodeExists)
-}
-
-func TestBuffer_AddPartAndGetParts(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("hello")))
-
-	parts, err := buffer.GetParts(key)
-	require.NoError(t, err)
-	require.Len(t, parts, 1)
-	require.Equal(t, int64(1), parts[0].Seq)
-	require.Equal(t, codersdk.ChatMessageRoleAssistant, parts[0].Role)
-	require.Equal(t, codersdk.ChatMessageText("hello"), parts[0].MessagePart)
-}
-
-func TestBuffer_AddPartMissingEpisodeReturnsNotFound(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	err := buffer.AddPart(testEpisodeKey(), codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("hello"))
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
-}
-
-func TestBuffer_GetPartsMissingEpisodeReturnsNotFound(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	_, err := buffer.GetParts(testEpisodeKey())
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
-}
-
-func TestBuffer_AddPartFullEpisodeReturnsFull(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{MaxEpisodeBytes: 1})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	err := buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("hello"))
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeFull)
-	parts, getErr := buffer.GetParts(key)
-	require.NoError(t, getErr)
-	require.Empty(t, parts)
-}
-
-func TestBuffer_CloseEpisodeMissingCreatesClosedEpisode(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CloseEpisode(key))
-	parts, err := buffer.GetParts(key)
-	require.NoError(t, err)
-	require.Empty(t, parts)
-	err = buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("tail"))
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeClosed)
-}
-
-func TestBuffer_CloseEpisodeIdempotent(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.CloseEpisode(key))
-	require.NoError(t, buffer.CloseEpisode(key))
-}
-
-func TestBuffer_ModelInvokedAt(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t)
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{Clock: clock})
-	defer buffer.Close()
-
-	key := testEpisodeKey()
-	require.Zero(t, buffer.ModelInvokedAt(key), "unknown episode has no invocation stamp")
-	require.ErrorIs(t, buffer.StartModelInvocation(key), messagepartbuffer.ErrEpisodeNotFound)
-
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.Zero(t, buffer.ModelInvokedAt(key), "episode without a provider stream has no invocation stamp")
-	// Attempt setup happens before the provider stream opens and is
-	// not billable.
-	clock.Advance(time.Second)
-	require.NoError(t, buffer.StartModelInvocation(key))
-	invokedAt := buffer.ModelInvokedAt(key)
-	require.Equal(t, clock.Now(), invokedAt)
-
-	// A repeat call re-stamps the start so only the most recent
-	// invocation is billed.
-	clock.Advance(time.Second)
-	require.NoError(t, buffer.StartModelInvocation(key))
-	require.Equal(t, clock.Now(), buffer.ModelInvokedAt(key))
-
-	// Closing must not move the recorded stamp, and a closed episode
-	// no longer accepts an invocation start.
-	invokedAt = buffer.ModelInvokedAt(key)
-	clock.Advance(1500 * time.Millisecond)
-	require.NoError(t, buffer.CloseEpisode(key))
-	require.ErrorIs(t, buffer.StartModelInvocation(key), messagepartbuffer.ErrEpisodeClosed)
-	require.Equal(t, invokedAt, buffer.ModelInvokedAt(key))
-
-	// Episodes that never open a provider stream, such as local tool
-	// execution batches, report no invocation stamp.
-	toolBatch := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(toolBatch))
-	clock.Advance(time.Second)
-	require.NoError(t, buffer.CloseEpisode(toolBatch))
-	require.Zero(t, buffer.ModelInvokedAt(toolBatch))
-
-	// Episodes created implicitly by CloseEpisode never started a
-	// generation attempt, so they report no invocation stamp.
-	implicit := testEpisodeKey()
-	require.NoError(t, buffer.CloseEpisode(implicit))
-	require.Zero(t, buffer.ModelInvokedAt(implicit))
-}
-
-func TestBuffer_ToolCompletions(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t)
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{Clock: clock})
-	defer buffer.Close()
-
-	key := testEpisodeKey()
-	require.Nil(t, buffer.ToolCompletions(key), "unknown episode has no completions")
-	require.ErrorIs(t, buffer.RecordToolStart(key, 0, clock.Now()), messagepartbuffer.ErrEpisodeNotFound)
-	require.ErrorIs(t, buffer.RecordToolCompletion(key, 0, clock.Now()), messagepartbuffer.ErrEpisodeNotFound)
-
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.Empty(t, buffer.ToolCompletions(key), "episode without started tools has no completions")
-	require.NoError(t, buffer.RecordToolCompletion(key, 2, clock.Now()))
-	require.Empty(t, buffer.ToolCompletions(key), "completion without a start must be dropped")
-
-	clock.Advance(time.Second)
-	secondStartedAt := clock.Now()
-	require.NoError(t, buffer.RecordToolStart(key, 2, secondStartedAt))
-	clock.Advance(time.Second)
-	firstStartedAt := clock.Now()
-	require.NoError(t, buffer.RecordToolStart(key, 1, firstStartedAt))
-	started := map[int]messagepartbuffer.ToolCompletion{
-		1: {StartedAt: firstStartedAt},
-		2: {StartedAt: secondStartedAt},
-	}
-	require.Equal(t, started, buffer.ToolCompletions(key))
-
-	clock.Advance(time.Second)
-	require.NoError(t, buffer.RecordToolStart(key, 2, clock.Now()))
-	require.NoError(t, buffer.RecordToolStart(key, -1, clock.Now()))
-	require.Equal(t, started, buffer.ToolCompletions(key), "repeated and invalid starts must not replace or append occurrences")
-
-	clock.Advance(time.Second)
-	secondCompletedAt := clock.Now()
-	require.NoError(t, buffer.RecordToolCompletion(key, 2, secondCompletedAt))
-	clock.Advance(2 * time.Second)
-	firstCompletedAt := clock.Now()
-	require.NoError(t, buffer.RecordToolCompletion(key, 1, firstCompletedAt))
-	completions := buffer.ToolCompletions(key)
-	require.Equal(t, map[int]messagepartbuffer.ToolCompletion{
-		1: {StartedAt: firstStartedAt, CompletedAt: firstCompletedAt},
-		2: {StartedAt: secondStartedAt, CompletedAt: secondCompletedAt},
-	}, completions)
-
-	completion := completions[2]
-	completion.CompletedAt = clock.Now()
-	completions[2] = completion
-	require.Equal(t, secondCompletedAt, buffer.ToolCompletions(key)[2].CompletedAt)
-
-	clock.Advance(time.Second)
-	require.NoError(t, buffer.RecordToolCompletion(key, 5, clock.Now()))
-	require.Len(t, buffer.ToolCompletions(key), 2, "completion without a start must be dropped")
-
-	require.NoError(t, buffer.CloseEpisode(key))
-	require.ErrorIs(t, buffer.RecordToolStart(key, 0, clock.Now()), messagepartbuffer.ErrEpisodeClosed)
-	require.ErrorIs(t, buffer.RecordToolCompletion(key, 0, clock.Now()), messagepartbuffer.ErrEpisodeClosed)
-}
-
-func TestBuffer_SubscribeExistingReplaysThenStreamsLiveParts(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("before")))
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ch, cancel, err := buffer.SubscribeToEpisode(ctx, key)
-	require.NoError(t, err)
-	defer cancel()
-	require.Equal(t, "before", receivePart(t, ch).MessagePart.Text)
-
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("after")))
-	require.Equal(t, "after", receivePart(t, ch).MessagePart.Text)
-}
-
-func TestBuffer_SubscribeClosedEpisodeReplaysThenCloses(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("before")))
-	require.NoError(t, buffer.CloseEpisode(key))
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ch, cancel, err := buffer.SubscribeToEpisode(ctx, key)
-	require.NoError(t, err)
-	defer cancel()
-	require.Equal(t, "before", receivePart(t, ch).MessagePart.Text)
-	assertChannelClosed(t, ch)
-}
-
-func TestBuffer_SubscribeBeforeCreateReturnsAndWaitsWithoutNotFound(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ch, cancel, err := buffer.SubscribeToEpisode(ctx, key)
-	require.NoError(t, err)
-	defer cancel()
-
-	select {
-	case part := <-ch:
-		t.Fatalf("received part before episode create: %+v", part)
-	default:
-	}
-
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("live")))
-	require.Equal(t, "live", receivePart(t, ch).MessagePart.Text)
-}
-
-func TestBuffer_AddPartAssignsContiguousSeq(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	for i := range 3 {
-		require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText(string(rune('a'+i)))))
-	}
-	parts, err := buffer.GetParts(key)
-	require.NoError(t, err)
-	require.Equal(t, []int64{1, 2, 3}, []int64{parts[0].Seq, parts[1].Seq, parts[2].Seq})
-}
-
-func TestBuffer_EpisodeByteLimitUsesJSONAccounting(t *testing.T) {
-	t.Parallel()
-
-	part := codersdk.ChatMessageText("hello")
-	limit := serializedPartBytes(t, messagepartbuffer.Part{Seq: 1, Role: codersdk.ChatMessageRoleAssistant, MessagePart: part})
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{MaxEpisodeBytes: limit})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, part))
-	err := buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("too much"))
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeFull)
-}
-
-func TestBuffer_GCClosedEpisodeAfterGraceAndNoSubscribers(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t)
-	trap := clock.Trap().NewTimer("message-part-buffer", "subscriber-send")
-	defer trap.Close()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{
-		Clock:                  clock,
-		ClosedEpisodeRetention: time.Minute,
-		SubscriberSendTimeout:  10 * time.Minute,
-	})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("held")))
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ch, cancel, err := buffer.SubscribeToEpisode(ctx, key)
-	require.NoError(t, err)
-	require.NoError(t, buffer.CloseEpisode(key))
-	call := trap.MustWait(ctx)
-	call.MustRelease(ctx)
-	clock.Advance(time.Minute).MustWait(ctx)
-	clock.Advance(time.Second).MustWait(ctx)
-	_, err = buffer.GetParts(key)
-	require.NoError(t, err)
-
-	cancel()
-	drainUntilClosed(t, ch)
-	_, err = buffer.GetParts(key)
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
-}
-
-func TestBuffer_GCRetainedSubscribedEpisodeDoesNotBlockOtherExpiredEpisodes(t *testing.T) {
-	t.Parallel()
-
-	clock := quartz.NewMock(t)
-	trap := clock.Trap().NewTimer("message-part-buffer", "subscriber-send")
-	defer trap.Close()
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{
-		Clock:                  clock,
-		ClosedEpisodeRetention: time.Minute,
-		SubscriberSendTimeout:  10 * time.Minute,
-	})
-	defer buffer.Close()
-	retainedKey := testEpisodeKey()
-	collectedKey := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(retainedKey))
-	require.NoError(t, buffer.AddPart(retainedKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("held")))
-	require.NoError(t, buffer.CreateEpisode(collectedKey))
-	require.NoError(t, buffer.AddPart(collectedKey, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("collect me")))
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ch, cancel, err := buffer.SubscribeToEpisode(ctx, retainedKey)
-	require.NoError(t, err)
-	defer cancel()
-	require.NoError(t, buffer.CloseEpisode(retainedKey))
-	require.NoError(t, buffer.CloseEpisode(collectedKey))
-	call := trap.MustWait(ctx)
-	call.MustRelease(ctx)
-	clock.Advance(time.Minute).MustWait(ctx)
-	clock.Advance(time.Second).MustWait(ctx)
-
-	_, err = buffer.GetParts(retainedKey)
-	require.NoError(t, err)
-	_, err = buffer.GetParts(collectedKey)
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
-
-	cancel()
-	drainUntilClosed(t, ch)
-	_, err = buffer.GetParts(retainedKey)
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
-}
-
-func TestBuffer_SendWaitingAtCloseTimesOutAfterClose(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		const sendTimeout = time.Second
-		clock := quartz.NewMock(t)
-		buffer := messagepartbuffer.New(messagepartbuffer.Options{
-			Clock:                 clock,
-			SubscriberSendTimeout: sendTimeout,
-		})
-		defer buffer.Close()
-		key := testEpisodeKey()
-		require.NoError(t, buffer.CreateEpisode(key))
-		require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("blocked")))
-		ctx := testutil.Context(t, testutil.WaitLong)
-		// alive is read just before the timeout, dropped just after.
-		alive, cancelAlive, err := buffer.SubscribeToEpisode(ctx, key)
-		require.NoError(t, err)
-		defer cancelAlive()
-		dropped, cancelDropped, err := buffer.SubscribeToEpisode(ctx, key)
-		require.NoError(t, err)
-		defer cancelDropped()
-		synctest.Wait()
-
-		// Time waited while the episode is open does not count.
-		clock.Advance(sendTimeout).MustWait(ctx)
-		require.NoError(t, buffer.CloseEpisode(key))
-		synctest.Wait()
-
-		clock.Advance(sendTimeout - time.Millisecond).MustWait(ctx)
-		synctest.Wait()
-		require.Equal(t, "blocked", receivePart(t, alive).MessagePart.Text)
-		clock.Advance(time.Millisecond).MustWait(ctx)
-		synctest.Wait()
-		assertChannelClosed(t, dropped)
-
-		// The second cleanup after the close is the first past retention.
-		for range 2 {
-			_, w := clock.AdvanceNext()
-			w.MustWait(ctx)
-			synctest.Wait()
-		}
-		require.Equal(t, 0, buffer.EpisodeCount(), "the dropped subscriber kept the closed episode")
-	})
-}
-
-func TestBuffer_SendAfterCloseTimesOut(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		const sendTimeout = time.Second
-		clock := quartz.NewMock(t)
-		buffer := messagepartbuffer.New(messagepartbuffer.Options{
-			Clock:                 clock,
-			SubscriberSendTimeout: sendTimeout,
-		})
-		defer buffer.Close()
-		key := testEpisodeKey()
-		require.NoError(t, buffer.CreateEpisode(key))
-		// The second send comes from a batch read while the episode was open.
-		require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("first")))
-		require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("second")))
-		ctx := testutil.Context(t, testutil.WaitLong)
-		alive, cancelAlive, err := buffer.SubscribeToEpisode(ctx, key)
-		require.NoError(t, err)
-		defer cancelAlive()
-		dropped, cancelDropped, err := buffer.SubscribeToEpisode(ctx, key)
-		require.NoError(t, err)
-		defer cancelDropped()
-		synctest.Wait()
-		require.NoError(t, buffer.CloseEpisode(key))
-		synctest.Wait()
-
-		// The sends of "second" start after the close.
-		require.Equal(t, "first", receivePart(t, alive).MessagePart.Text)
-		require.Equal(t, "first", receivePart(t, dropped).MessagePart.Text)
-		synctest.Wait()
-
-		clock.Advance(sendTimeout - time.Millisecond).MustWait(ctx)
-		synctest.Wait()
-		require.Equal(t, "second", receivePart(t, alive).MessagePart.Text)
-		clock.Advance(time.Millisecond).MustWait(ctx)
-		synctest.Wait()
-		assertChannelClosed(t, dropped)
-	})
-}
-
-func TestBuffer_SlowSubscriberOfOpenEpisodeCatchesUp(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		const sendTimeout = time.Second
-		clock := quartz.NewMock(t)
-		buffer := messagepartbuffer.New(messagepartbuffer.Options{
-			Clock:                 clock,
-			SubscriberSendTimeout: sendTimeout,
-		})
-		defer buffer.Close()
-		key := testEpisodeKey()
-		require.NoError(t, buffer.CreateEpisode(key))
-		ctx := testutil.Context(t, testutil.WaitLong)
-		ch, cancel, err := buffer.SubscribeToEpisode(ctx, key)
-		require.NoError(t, err)
-		defer cancel()
-		for i := range 3 {
-			require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText(string(rune('a'+i)))))
-		}
-		synctest.Wait()
-
-		clock.Advance(sendTimeout).MustWait(ctx)
-		synctest.Wait()
-		require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("d")))
-		for _, want := range []string{"a", "b", "c", "d"} {
-			require.Equal(t, want, receivePart(t, ch).MessagePart.Text)
-		}
-	})
-}
-
-func TestBuffer_WaitingSendEndsOnShutdownAndCancel(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name string
-		end  func(buffer *messagepartbuffer.Buffer, cancelSubscription func(), cancelContext context.CancelFunc)
-	}{
-		{name: "BufferClose", end: func(buffer *messagepartbuffer.Buffer, _ func(), _ context.CancelFunc) { buffer.Close() }},
-		{name: "CancelSubscription", end: func(_ *messagepartbuffer.Buffer, cancelSubscription func(), _ context.CancelFunc) {
-			cancelSubscription()
-		}},
-		{name: "CancelContext", end: func(_ *messagepartbuffer.Buffer, _ func(), cancelContext context.CancelFunc) { cancelContext() }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				buffer := messagepartbuffer.New(messagepartbuffer.Options{Clock: quartz.NewMock(t)})
-				defer buffer.Close()
-				key := testEpisodeKey()
-				require.NoError(t, buffer.CreateEpisode(key))
-				require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("blocked")))
-				ctx, cancelContext := context.WithCancel(context.Background())
-				defer cancelContext()
-				ch, cancelSubscription, err := buffer.SubscribeToEpisode(ctx, key)
-				require.NoError(t, err)
-				defer cancelSubscription()
-				// The episode is open, so the send has no deadline.
-				synctest.Wait()
-
-				tc.end(buffer, cancelSubscription, cancelContext)
-				assertChannelClosed(t, ch)
-			})
-		})
-	}
-}
-
-func TestBuffer_BurstyOutputDeliversEveryPartInOrder(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	require.NoError(t, buffer.CreateEpisode(key))
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ch, cancel, err := buffer.SubscribeToEpisode(ctx, key)
-	require.NoError(t, err)
-	defer cancel()
-
-	for i := range 8 {
-		require.NoError(t, buffer.AddPart(key, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText(string(rune('a'+i)))))
-	}
-	for i := range 8 {
-		part := receivePart(t, ch)
-		require.Equal(t, string(rune('a'+i)), part.MessagePart.Text)
-	}
-}
-
-func TestBuffer_SubscribeCanceledBeforeCreateCanCreateEpisode(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	ctx, cancel := context.WithCancel(context.Background())
-	ch, cancelSub, err := buffer.SubscribeToEpisode(ctx, key)
-	require.NoError(t, err)
-	cancel()
-	drainUntilClosed(t, ch)
-	cancelSub()
-	require.NoError(t, buffer.CreateEpisode(key))
-}
-
-func TestBuffer_SubscribeCanceledWithoutCreateReclaimsEpisode(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ch, cancelSub, err := buffer.SubscribeToEpisode(ctx, key)
-	require.NoError(t, err)
-	cancelSub()
-	// The subscriber goroutine removes itself from the episode before closing
-	// the output channel, so cleanup is complete once the channel is closed.
-	drainUntilClosed(t, ch)
-
-	_, err = buffer.GetParts(key)
-	require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
-	require.Equal(t, 0, buffer.EpisodeCount())
-}
-
-func TestBuffer_CloseClosesPendingSubscriptionAndRejectsOperations(t *testing.T) {
-	t.Parallel()
-
-	buffer := messagepartbuffer.New(messagepartbuffer.Options{})
-	defer buffer.Close()
-	key := testEpisodeKey()
-	ctx := testutil.Context(t, testutil.WaitLong)
-	ch, cancel, err := buffer.SubscribeToEpisode(ctx, key)
-	require.NoError(t, err)
-	defer cancel()
-	buffer.Close()
-	assertChannelClosed(t, ch)
-	require.ErrorIs(t, buffer.CreateEpisode(key), messagepartbuffer.ErrMessagePartBufferClosed)
-}
-
-func testEpisodeKey() messagepartbuffer.Key {
+func epKey() messagepartbuffer.Key {
 	return messagepartbuffer.Key{ChatID: uuid.New(), HistoryVersion: 1, GenerationAttempt: 1}
 }
 
-func receivePart(t *testing.T, ch <-chan messagepartbuffer.Part) messagepartbuffer.Part {
+func addText(t *testing.T, b *messagepartbuffer.Buffer, k messagepartbuffer.Key, s string) {
+	t.Helper()
+	require.NoError(t, b.AddPart(k, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText(s)))
+}
+
+func recvPart(t *testing.T, ch <-chan messagepartbuffer.Part) messagepartbuffer.Part {
 	t.Helper()
 	select {
-	case part, ok := <-ch:
+	case p, ok := <-ch:
 		require.True(t, ok)
-		return part
+		return p
 	case <-time.After(testutil.WaitLong):
 		t.Fatal("timed out waiting for buffered part")
 		return messagepartbuffer.Part{}
 	}
 }
 
-func assertChannelClosed[T any](t *testing.T, ch <-chan T) {
-	t.Helper()
-	select {
-	case _, ok := <-ch:
-		require.False(t, ok)
-	case <-time.After(testutil.WaitLong):
-		t.Fatal("timed out waiting for channel close")
-	}
-}
-
-func drainUntilClosed[T any](t *testing.T, ch <-chan T) {
+func assertClosed[T any](t *testing.T, ch <-chan T) {
 	t.Helper()
 	for {
 		select {
@@ -635,17 +51,392 @@ func drainUntilClosed[T any](t *testing.T, ch <-chan T) {
 	}
 }
 
-func serializedPartBytes(t *testing.T, part messagepartbuffer.Part) int64 {
-	t.Helper()
-	data, err := json.Marshal(struct {
-		Seq  int64                    `json:"seq"`
-		Role codersdk.ChatMessageRole `json:"role"`
-		Part codersdk.ChatMessagePart `json:"part"`
-	}{
-		Seq:  part.Seq,
-		Role: part.Role,
-		Part: part.MessagePart,
+func TestBuffer_EpisodeLifecycleAndLimits(t *testing.T) {
+	t.Parallel()
+
+	t.Run("CRUDAndContiguousSeq", func(t *testing.T) {
+		t.Parallel()
+		b := messagepartbuffer.New(messagepartbuffer.Options{})
+		defer b.Close()
+
+		missing := epKey()
+		require.ErrorIs(t, b.AddPart(missing, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("x")), messagepartbuffer.ErrEpisodeNotFound)
+		_, err := b.GetParts(missing)
+		require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
+
+		k := epKey()
+		require.NoError(t, b.CreateEpisode(k))
+		require.ErrorIs(t, b.CreateEpisode(k), messagepartbuffer.ErrEpisodeExists)
+		for _, s := range []string{"a", "b", "c"} {
+			addText(t, b, k, s)
+		}
+		parts, err := b.GetParts(k)
+		require.NoError(t, err)
+		require.Len(t, parts, 3)
+		require.Equal(t, []int64{1, 2, 3}, []int64{parts[0].Seq, parts[1].Seq, parts[2].Seq})
+		require.Equal(t, codersdk.ChatMessageRoleAssistant, parts[0].Role)
+		require.Equal(t, codersdk.ChatMessageText("a"), parts[0].MessagePart)
+
+		require.NoError(t, b.CloseEpisode(k))
+		require.NoError(t, b.CloseEpisode(k)) // idempotent
+
+		// Closing missing episode creates an empty closed episode.
+		implicit := epKey()
+		require.NoError(t, b.CloseEpisode(implicit))
+		parts, err = b.GetParts(implicit)
+		require.NoError(t, err)
+		require.Empty(t, parts)
+		require.ErrorIs(t, b.AddPart(implicit, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("tail")), messagepartbuffer.ErrEpisodeClosed)
 	})
-	require.NoError(t, err)
-	return int64(len(data))
+
+	t.Run("ByteLimitJSONAccounting", func(t *testing.T) {
+		t.Parallel()
+		part := codersdk.ChatMessageText("hello")
+		data, err := json.Marshal(struct {
+			Seq  int64                    `json:"seq"`
+			Role codersdk.ChatMessageRole `json:"role"`
+			Part codersdk.ChatMessagePart `json:"part"`
+		}{1, codersdk.ChatMessageRoleAssistant, part})
+		require.NoError(t, err)
+
+		b := messagepartbuffer.New(messagepartbuffer.Options{MaxEpisodeBytes: int64(len(data))})
+		defer b.Close()
+		k := epKey()
+		require.NoError(t, b.CreateEpisode(k))
+		addText(t, b, k, "hello")
+		require.ErrorIs(t, b.AddPart(k, codersdk.ChatMessageRoleAssistant, codersdk.ChatMessageText("too much")), messagepartbuffer.ErrEpisodeFull)
+
+		bTiny := messagepartbuffer.New(messagepartbuffer.Options{MaxEpisodeBytes: 1})
+		defer bTiny.Close()
+		k2 := epKey()
+		require.NoError(t, bTiny.CreateEpisode(k2))
+		require.ErrorIs(t, bTiny.AddPart(k2, codersdk.ChatMessageRoleAssistant, part), messagepartbuffer.ErrEpisodeFull)
+		got, err := bTiny.GetParts(k2)
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+}
+
+func TestBuffer_ModelInvocationAndToolCompletions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ModelInvokedAt", func(t *testing.T) {
+		t.Parallel()
+		clock := quartz.NewMock(t)
+		b := messagepartbuffer.New(messagepartbuffer.Options{Clock: clock})
+		defer b.Close()
+
+		k := epKey()
+		require.Zero(t, b.ModelInvokedAt(k))
+		require.ErrorIs(t, b.StartModelInvocation(k), messagepartbuffer.ErrEpisodeNotFound)
+
+		require.NoError(t, b.CreateEpisode(k))
+		require.Zero(t, b.ModelInvokedAt(k))
+		clock.Advance(time.Second)
+		require.NoError(t, b.StartModelInvocation(k))
+		require.Equal(t, clock.Now(), b.ModelInvokedAt(k))
+		clock.Advance(time.Second)
+		require.NoError(t, b.StartModelInvocation(k))
+		invokedAt := clock.Now()
+		require.Equal(t, invokedAt, b.ModelInvokedAt(k))
+
+		clock.Advance(1500 * time.Millisecond)
+		require.NoError(t, b.CloseEpisode(k))
+		require.ErrorIs(t, b.StartModelInvocation(k), messagepartbuffer.ErrEpisodeClosed)
+		require.Equal(t, invokedAt, b.ModelInvokedAt(k))
+
+		noStream := epKey()
+		require.NoError(t, b.CreateEpisode(noStream))
+		require.NoError(t, b.CloseEpisode(noStream))
+		require.Zero(t, b.ModelInvokedAt(noStream))
+
+		implicit := epKey()
+		require.NoError(t, b.CloseEpisode(implicit))
+		require.Zero(t, b.ModelInvokedAt(implicit))
+	})
+
+	t.Run("ToolCompletions", func(t *testing.T) {
+		t.Parallel()
+		clock := quartz.NewMock(t)
+		b := messagepartbuffer.New(messagepartbuffer.Options{Clock: clock})
+		defer b.Close()
+
+		k := epKey()
+		require.Nil(t, b.ToolCompletions(k))
+		require.ErrorIs(t, b.RecordToolStart(k, 0, clock.Now()), messagepartbuffer.ErrEpisodeNotFound)
+		require.ErrorIs(t, b.RecordToolCompletion(k, 0, clock.Now()), messagepartbuffer.ErrEpisodeNotFound)
+
+		require.NoError(t, b.CreateEpisode(k))
+		require.Empty(t, b.ToolCompletions(k))
+		require.NoError(t, b.RecordToolCompletion(k, 2, clock.Now()))
+		require.Empty(t, b.ToolCompletions(k))
+
+		clock.Advance(time.Second)
+		s2 := clock.Now()
+		require.NoError(t, b.RecordToolStart(k, 2, s2))
+		clock.Advance(time.Second)
+		s1 := clock.Now()
+		require.NoError(t, b.RecordToolStart(k, 1, s1))
+		clock.Advance(time.Second)
+		require.NoError(t, b.RecordToolStart(k, 2, clock.Now()))  // dup ignored
+		require.NoError(t, b.RecordToolStart(k, -1, clock.Now())) // invalid ignored
+		require.Equal(t, map[int]messagepartbuffer.ToolCompletion{1: {StartedAt: s1}, 2: {StartedAt: s2}}, b.ToolCompletions(k))
+
+		clock.Advance(time.Second)
+		c2 := clock.Now()
+		require.NoError(t, b.RecordToolCompletion(k, 2, c2))
+		clock.Advance(2 * time.Second)
+		c1 := clock.Now()
+		require.NoError(t, b.RecordToolCompletion(k, 1, c1))
+		require.NoError(t, b.RecordToolCompletion(k, 5, clock.Now())) // unstarted ignored
+
+		got := b.ToolCompletions(k)
+		require.Equal(t, map[int]messagepartbuffer.ToolCompletion{
+			1: {StartedAt: s1, CompletedAt: c1},
+			2: {StartedAt: s2, CompletedAt: c2},
+		}, got)
+		// Returned map is a defensive copy.
+		cp := got[2]
+		cp.CompletedAt = clock.Now()
+		got[2] = cp
+		require.Equal(t, c2, b.ToolCompletions(k)[2].CompletedAt)
+
+		require.NoError(t, b.CloseEpisode(k))
+		require.ErrorIs(t, b.RecordToolStart(k, 0, clock.Now()), messagepartbuffer.ErrEpisodeClosed)
+		require.ErrorIs(t, b.RecordToolCompletion(k, 0, clock.Now()), messagepartbuffer.ErrEpisodeClosed)
+	})
+}
+
+func TestBuffer_Subscriptions(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	t.Run("ReplayLiveClosedAndBursty", func(t *testing.T) {
+		t.Parallel()
+		b := messagepartbuffer.New(messagepartbuffer.Options{})
+		defer b.Close()
+
+		// Replay + live + bursty order.
+		k := epKey()
+		require.NoError(t, b.CreateEpisode(k))
+		addText(t, b, k, "before")
+		ch, cancel, err := b.SubscribeToEpisode(ctx, k)
+		require.NoError(t, err)
+		defer cancel()
+		require.Equal(t, "before", recvPart(t, ch).MessagePart.Text)
+		for i := range 8 {
+			addText(t, b, k, string(rune('a'+i)))
+		}
+		for i := range 8 {
+			require.Equal(t, string(rune('a'+i)), recvPart(t, ch).MessagePart.Text)
+		}
+
+		// Closed episode replays then closes.
+		require.NoError(t, b.CloseEpisode(k))
+		ch2, cancel2, err := b.SubscribeToEpisode(ctx, k)
+		require.NoError(t, err)
+		defer cancel2()
+		require.Equal(t, "before", recvPart(t, ch2).MessagePart.Text)
+		assertClosed(t, ch2)
+	})
+
+	t.Run("SubscribeBeforeCreateAndReclaim", func(t *testing.T) {
+		t.Parallel()
+		b := messagepartbuffer.New(messagepartbuffer.Options{})
+		defer b.Close()
+
+		// Subscribe before create waits, then receives.
+		k := epKey()
+		ch, cancel, err := b.SubscribeToEpisode(ctx, k)
+		require.NoError(t, err)
+		defer cancel()
+		select {
+		case p := <-ch:
+			t.Fatalf("unexpected part before create: %+v", p)
+		default:
+		}
+		require.NoError(t, b.CreateEpisode(k))
+		addText(t, b, k, "live")
+		require.Equal(t, "live", recvPart(t, ch).MessagePart.Text)
+
+		// Canceled before create reclaims episode and still allows future CreateEpisode.
+		k2 := epKey()
+		cctx, ccancel := context.WithCancel(context.Background())
+		ch2, cancelSub2, err := b.SubscribeToEpisode(cctx, k2)
+		require.NoError(t, err)
+		ccancel()
+		assertClosed(t, ch2)
+		cancelSub2()
+		_, err = b.GetParts(k2)
+		require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
+		require.NoError(t, b.CreateEpisode(k2))
+
+		// CancelSub without create reclaims episode.
+		k3 := epKey()
+		ch3, cancelSub3, err := b.SubscribeToEpisode(ctx, k3)
+		require.NoError(t, err)
+		cancelSub3()
+		assertClosed(t, ch3)
+		_, err = b.GetParts(k3)
+		require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
+
+		// Buffer close closes pending subscription and rejects further operations.
+		k4 := epKey()
+		ch4, cancel4, err := b.SubscribeToEpisode(ctx, k4)
+		require.NoError(t, err)
+		defer cancel4()
+		b.Close()
+		assertClosed(t, ch4)
+		require.ErrorIs(t, b.CreateEpisode(k4), messagepartbuffer.ErrMessagePartBufferClosed)
+	})
+}
+
+func TestBuffer_GCAndSendTimeouts(t *testing.T) {
+	t.Parallel()
+
+	t.Run("GCRetainedSubscriberDoesNotBlockOtherExpired", func(t *testing.T) {
+		t.Parallel()
+		clock := quartz.NewMock(t)
+		trap := clock.Trap().NewTimer("message-part-buffer", "subscriber-send")
+		defer trap.Close()
+		b := messagepartbuffer.New(messagepartbuffer.Options{
+			Clock: clock, ClosedEpisodeRetention: time.Minute, SubscriberSendTimeout: 10 * time.Minute,
+		})
+		defer b.Close()
+		retained, collected := epKey(), epKey()
+		require.NoError(t, b.CreateEpisode(retained))
+		addText(t, b, retained, "held")
+		require.NoError(t, b.CreateEpisode(collected))
+		addText(t, b, collected, "collect")
+		ctx := testutil.Context(t, testutil.WaitLong)
+		ch, cancel, err := b.SubscribeToEpisode(ctx, retained)
+		require.NoError(t, err)
+		require.NoError(t, b.CloseEpisode(retained))
+		require.NoError(t, b.CloseEpisode(collected))
+		trap.MustWait(ctx).MustRelease(ctx)
+		clock.Advance(time.Minute).MustWait(ctx)
+		clock.Advance(time.Second).MustWait(ctx)
+
+		_, err = b.GetParts(retained)
+		require.NoError(t, err)
+		_, err = b.GetParts(collected)
+		require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
+
+		cancel()
+		assertClosed(t, ch)
+		_, err = b.GetParts(retained)
+		require.ErrorIs(t, err, messagepartbuffer.ErrEpisodeNotFound)
+	})
+
+	t.Run("SendTimeoutsAndOpenCatchUp", func(t *testing.T) {
+		t.Parallel()
+		const timeout = time.Second
+
+		synctest.Test(t, func(t *testing.T) {
+			clock := quartz.NewMock(t)
+			b := messagepartbuffer.New(messagepartbuffer.Options{Clock: clock, SubscriberSendTimeout: timeout})
+			defer b.Close()
+			ctx := testutil.Context(t, testutil.WaitLong)
+
+			// 1. Waiting at close: open wait doesn't count; times out after close, then GC reclaims.
+			k1 := epKey()
+			require.NoError(t, b.CreateEpisode(k1))
+			addText(t, b, k1, "blocked")
+			alive, cA, err := b.SubscribeToEpisode(ctx, k1)
+			require.NoError(t, err)
+			defer cA()
+			dropped, cD, err := b.SubscribeToEpisode(ctx, k1)
+			require.NoError(t, err)
+			defer cD()
+			synctest.Wait()
+			clock.Advance(timeout).MustWait(ctx)
+			require.NoError(t, b.CloseEpisode(k1))
+			synctest.Wait()
+			clock.Advance(timeout - time.Millisecond).MustWait(ctx)
+			synctest.Wait()
+			require.Equal(t, "blocked", recvPart(t, alive).MessagePart.Text)
+			clock.Advance(time.Millisecond).MustWait(ctx)
+			synctest.Wait()
+			assertClosed(t, dropped)
+			for range 2 {
+				_, w := clock.AdvanceNext()
+				w.MustWait(ctx)
+				synctest.Wait()
+			}
+			require.Equal(t, 0, b.EpisodeCount())
+
+			// 2. Second part sent after close also times out.
+			k2 := epKey()
+			require.NoError(t, b.CreateEpisode(k2))
+			addText(t, b, k2, "first")
+			addText(t, b, k2, "second")
+			a2, cA2, err := b.SubscribeToEpisode(ctx, k2)
+			require.NoError(t, err)
+			defer cA2()
+			d2, cD2, err := b.SubscribeToEpisode(ctx, k2)
+			require.NoError(t, err)
+			defer cD2()
+			synctest.Wait()
+			require.NoError(t, b.CloseEpisode(k2))
+			synctest.Wait()
+			require.Equal(t, "first", recvPart(t, a2).MessagePart.Text)
+			require.Equal(t, "first", recvPart(t, d2).MessagePart.Text)
+			synctest.Wait()
+			clock.Advance(timeout - time.Millisecond).MustWait(ctx)
+			synctest.Wait()
+			require.Equal(t, "second", recvPart(t, a2).MessagePart.Text)
+			clock.Advance(time.Millisecond).MustWait(ctx)
+			synctest.Wait()
+			assertClosed(t, d2)
+
+			// 3. Slow subscriber of open episode catches up without dropping.
+			k3 := epKey()
+			require.NoError(t, b.CreateEpisode(k3))
+			ch3, c3, err := b.SubscribeToEpisode(ctx, k3)
+			require.NoError(t, err)
+			defer c3()
+			for _, s := range []string{"a", "b", "c"} {
+				addText(t, b, k3, s)
+			}
+			synctest.Wait()
+			clock.Advance(timeout).MustWait(ctx)
+			synctest.Wait()
+			addText(t, b, k3, "d")
+			for _, want := range []string{"a", "b", "c", "d"} {
+				require.Equal(t, want, recvPart(t, ch3).MessagePart.Text)
+			}
+		})
+	})
+
+	t.Run("WaitingSendEndsOnShutdownAndCancel", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			end  func(*messagepartbuffer.Buffer, func(), context.CancelFunc)
+		}{
+			{"BufferClose", func(b *messagepartbuffer.Buffer, _ func(), _ context.CancelFunc) { b.Close() }},
+			{"CancelSubscription", func(_ *messagepartbuffer.Buffer, cs func(), _ context.CancelFunc) { cs() }},
+			{"CancelContext", func(_ *messagepartbuffer.Buffer, _ func(), cc context.CancelFunc) { cc() }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					b := messagepartbuffer.New(messagepartbuffer.Options{Clock: quartz.NewMock(t)})
+					defer b.Close()
+					k := epKey()
+					require.NoError(t, b.CreateEpisode(k))
+					addText(t, b, k, "blocked")
+					cctx, cc := context.WithCancel(context.Background())
+					defer cc()
+					ch, cs, err := b.SubscribeToEpisode(cctx, k)
+					require.NoError(t, err)
+					defer cs()
+					synctest.Wait()
+					tc.end(b, cs, cc)
+					assertClosed(t, ch)
+				})
+			})
+		}
+	})
 }

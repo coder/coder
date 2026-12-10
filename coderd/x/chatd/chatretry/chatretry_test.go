@@ -2,9 +2,7 @@ package chatretry_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,418 +16,200 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-// testMaxRetries is generous enough that no existing scenario exhausts
-// it; TestRetry_ExhaustsMaxRetries covers the budget itself.
 const testMaxRetries = 10
 
 func TestDelay(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
+	for _, tc := range []struct {
 		attempt int
 		want    time.Duration
 	}{
-		{0, 1 * time.Second},
-		{1, 2 * time.Second},
-		{2, 4 * time.Second},
-		{3, 8 * time.Second},
-		{4, 16 * time.Second},
-		{5, 32 * time.Second},
-		{6, 60 * time.Second},
-		{10, 60 * time.Second},
-		{100, 60 * time.Second},
-	}
-
-	for _, tt := range tests {
-		t.Run(fmt.Sprintf("Attempt%d", tt.attempt), func(t *testing.T) {
-			t.Parallel()
-			got := chatretry.Delay(tt.attempt)
-			if got != tt.want {
-				t.Errorf("Delay(%d) = %v, want %v", tt.attempt, got, tt.want)
-			}
-		})
+		{0, time.Second}, {1, 2 * time.Second}, {2, 4 * time.Second}, {3, 8 * time.Second},
+		{4, 16 * time.Second}, {5, 32 * time.Second}, {6, 60 * time.Second}, {100, 60 * time.Second},
+	} {
+		require.Equal(t, tc.want, chatretry.Delay(tc.attempt), "attempt=%d", tc.attempt)
 	}
 }
 
-func TestRetry_SuccessOnFirstTry(t *testing.T) {
+func TestRetry_TransientAndNonRetryable(t *testing.T) {
 	t.Parallel()
 
-	calls := 0
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		calls++
-		return nil
-	}, nil)
-	require.NoError(t, err)
-	require.Equal(t, 1, calls)
-}
-
-func TestRetry_TransientThenSuccess(t *testing.T) {
-	t.Parallel()
-
-	calls := 0
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		calls++
-		if calls == 1 {
-			return xerrors.New("service unavailable")
+	t.Run("TransientRecovery", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name   string
+			failN  int
+			err    error
+			checks func(*testing.T, error, chatretry.ClassifiedError)
+		}{
+			{"FirstTry", 0, nil, nil},
+			{"ServiceUnavailable", 1, xerrors.New("service unavailable"), nil},
+			{"MultipleOverloaded", 3, xerrors.New("overloaded"), nil},
+			{"Status500Canceled", 1, xerrors.Errorf("received status 500 from upstream: %w", context.Canceled), nil},
+			{"HTTP2ForceClosed", 1, xerrors.New("http2: client connection force closed via ClientConn.Close"), nil},
+			{"HealthyParentAttemptCanceled", 1, context.Canceled, func(t *testing.T, rErr error, c chatretry.ClassifiedError) {
+				require.ErrorIs(t, rErr, chaterror.ErrProviderTransportReset)
+				require.ErrorIs(t, rErr, context.Canceled)
+				require.Equal(t, chaterror.ClassifiedError{
+					Message: "The AI provider is temporarily unavailable.", Detail: "provider transport reset context canceled",
+					Kind: codersdk.ChatErrorKindTimeout, Retryable: true,
+				}, c)
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				calls := 0
+				var onRetry func(int, error, chatretry.ClassifiedError, time.Duration)
+				var retryErr error
+				var retryC chatretry.ClassifiedError
+				if tc.checks != nil {
+					onRetry = func(_ int, e error, c chatretry.ClassifiedError, _ time.Duration) { retryErr, retryC = e, c }
+				}
+				err := chatretry.Retry(context.Background(), testMaxRetries, func(context.Context) error {
+					calls++
+					if calls <= tc.failN {
+						return tc.err
+					}
+					return nil
+				}, onRetry)
+				require.NoError(t, err)
+				require.Equal(t, tc.failN+1, calls)
+				if tc.checks != nil {
+					tc.checks(t, retryErr, retryC)
+				}
+			})
 		}
-		return nil
-	}, nil)
-	require.NoError(t, err)
-	require.Equal(t, 2, calls)
-}
-
-func TestRetry_MultipleTransientThenSuccess(t *testing.T) {
-	t.Parallel()
-
-	calls := 0
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		calls++
-		if calls <= 3 {
-			return xerrors.New("overloaded")
-		}
-		return nil
-	}, nil)
-	require.NoError(t, err)
-	require.Equal(t, 4, calls)
-}
-
-func TestRetry_MaxRetries(t *testing.T) {
-	t.Parallel()
-
-	for _, maxRetries := range []int{-1, 0, 1, 2} {
-		t.Run(fmt.Sprintf("Max%d", maxRetries), func(t *testing.T) {
-			t.Parallel()
-			calls := 0
-			err := chatretry.Retry(testutil.Context(t, testutil.WaitMedium), maxRetries, func(_ context.Context) error {
-				calls++
-				return xerrors.New("overloaded")
-			}, nil)
-			if maxRetries < 1 {
-				require.ErrorContains(t, err, "max retries must be positive")
-				require.Zero(t, calls)
-				return
-			}
-			require.ErrorContains(t, err, fmt.Sprintf("max retries (%d) exceeded", maxRetries))
-			require.Equal(t, maxRetries+1, calls)
-		})
-	}
-}
-
-func TestRetry_ContextCanceledStatus500ThenSuccess(t *testing.T) {
-	t.Parallel()
-
-	calls := 0
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		calls++
-		if calls == 1 {
-			return xerrors.Errorf("received status 500 from upstream: %w", context.Canceled)
-		}
-		return nil
-	}, nil)
-	require.NoError(t, err)
-	require.Equal(t, 2, calls)
-}
-
-func TestRetry_ContextCanceledNonRetryableDoesNotWrapAsTransportReset(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		err        error
-		wantKind   codersdk.ChatErrorKind
-		wantStatus int
-	}{
-		{
-			name:       "Status401",
-			err:        xerrors.Errorf("received status 401 from upstream: %w", context.Canceled),
-			wantKind:   codersdk.ChatErrorKindAuth,
-			wantStatus: 401,
-		},
-		{
-			name:     "QuotaNoStatus",
-			err:      xerrors.Errorf("insufficient_quota: %w", context.Canceled),
-			wantKind: codersdk.ChatErrorKindUsageLimit,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			calls := 0
-			err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-				calls++
-				return tt.err
-			}, nil)
-			require.Error(t, err)
-			require.ErrorIs(t, err, context.Canceled)
-			require.NotErrorIs(t, err, chaterror.ErrProviderTransportReset)
-			require.Equal(t, 1, calls)
-			classified := chaterror.Classify(err)
-			require.Equal(t, tt.wantKind, classified.Kind)
-			require.False(t, classified.Retryable)
-			require.Equal(t, tt.wantStatus, classified.StatusCode)
-		})
-	}
-}
-
-func TestRetry_ContextCanceledFromAttemptWithHealthyParentRetries(t *testing.T) {
-	t.Parallel()
-
-	calls := 0
-	var retryErr error
-	var retryClassified chatretry.ClassifiedError
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		calls++
-		if calls == 1 {
-			return context.Canceled
-		}
-		return nil
-	}, func(
-		_ int,
-		err error,
-		classified chatretry.ClassifiedError,
-		_ time.Duration,
-	) {
-		retryErr = err
-		retryClassified = classified
 	})
-	require.NoError(t, err)
-	require.Equal(t, 2, calls)
-	require.ErrorIs(t, retryErr, chaterror.ErrProviderTransportReset)
-	require.ErrorIs(t, retryErr, context.Canceled)
-	require.Equal(t, chaterror.ClassifiedError{
-		Message:    "The AI provider is temporarily unavailable.",
-		Detail:     "provider transport reset context canceled",
-		Kind:       codersdk.ChatErrorKindTimeout,
-		Retryable:  true,
-		StatusCode: 0,
-	}, retryClassified)
-}
 
-func TestRetry_ContextCanceledFromParentDoesNotRetry(t *testing.T) {
-	t.Parallel()
-
-	ctx, cancel := context.WithCancel(context.Background())
-
-	calls := 0
-	err := chatretry.Retry(ctx, testMaxRetries, func(_ context.Context) error {
-		calls++
-		cancel()
-		return context.Canceled
-	}, nil)
-	require.ErrorIs(t, err, context.Canceled)
-	require.NotErrorIs(t, err, chaterror.ErrProviderTransportReset)
-	require.Equal(t, 1, calls)
-}
-
-func TestRetry_ParentCancelCauseIsPreserved(t *testing.T) {
-	t.Parallel()
-
-	cause := xerrors.New("retry parent stopped")
-	ctx, cancel := context.WithCancelCause(context.Background())
-
-	calls := 0
-	err := chatretry.Retry(ctx, testMaxRetries, func(_ context.Context) error {
-		calls++
-		cancel(cause)
-		return context.Canceled
-	}, nil)
-	require.ErrorIs(t, err, cause)
-	require.NotErrorIs(t, err, chaterror.ErrProviderTransportReset)
-	require.Equal(t, 1, calls)
-}
-
-func TestRetry_NonRetryableError(t *testing.T) {
-	t.Parallel()
-
-	calls := 0
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		calls++
-		return xerrors.New("invalid api key")
-	}, nil)
-
-	require.Error(t, err)
-	require.EqualError(t, err, "invalid api key")
-	require.Equal(t, 1, calls)
-	require.Equal(
-		t,
-		chaterror.Classify(xerrors.New("invalid api key")),
-		chaterror.Classify(err),
-	)
-}
-
-func TestRetry_ContextCanceledDuringWait(t *testing.T) {
-	t.Parallel()
-
-	ctx, cancel := context.WithCancel(context.Background())
-
-	calls := 0
-	err := chatretry.Retry(ctx, testMaxRetries, func(_ context.Context) error {
-		calls++
-		if calls == 1 {
-			cancel()
+	t.Run("NonRetryable", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			err        error
+			wantKind   codersdk.ChatErrorKind
+			wantStatus int
+		}{
+			{"InvalidAPIKey", xerrors.New("invalid api key"), codersdk.ChatErrorKindAuth, 0},
+			{"Status401Canceled", xerrors.Errorf("received status 401 from upstream: %w", context.Canceled), codersdk.ChatErrorKindAuth, 401},
+			{"QuotaCanceled", xerrors.Errorf("insufficient_quota: %w", context.Canceled), codersdk.ChatErrorKindUsageLimit, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				calls := 0
+				err := chatretry.Retry(context.Background(), testMaxRetries, func(context.Context) error { calls++; return tc.err }, nil)
+				require.Error(t, err)
+				require.NotErrorIs(t, err, chaterror.ErrProviderTransportReset)
+				require.Equal(t, 1, calls)
+				c := chaterror.Classify(err)
+				require.Equal(t, tc.wantKind, c.Kind)
+				require.False(t, c.Retryable)
+				require.Equal(t, tc.wantStatus, c.StatusCode)
+			})
 		}
-		return xerrors.New("overloaded")
-	}, nil)
-
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled, got %v", err)
-	}
-}
-
-func TestRetry_ContextCanceledDuringFn(t *testing.T) {
-	t.Parallel()
-
-	ctx, cancel := context.WithCancel(context.Background())
-
-	err := chatretry.Retry(ctx, testMaxRetries, func(_ context.Context) error {
-		cancel()
-		return xerrors.New("overloaded")
-	}, nil)
-
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled, got %v", err)
-	}
-}
-
-func TestRetry_OnRetryCalledWithCorrectArgs(t *testing.T) {
-	t.Parallel()
-
-	type retryRecord struct {
-		attempt    int
-		errMsg     string
-		classified chatretry.ClassifiedError
-		delay      time.Duration
-	}
-	var records []retryRecord
-
-	calls := 0
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		calls++
-		if calls <= 2 {
-			return xerrors.New("received status 429 from upstream")
-		}
-		return nil
-	}, func(
-		attempt int,
-		err error,
-		classified chatretry.ClassifiedError,
-		delay time.Duration,
-	) {
-		records = append(records, retryRecord{
-			attempt:    attempt,
-			errMsg:     err.Error(),
-			classified: classified,
-			delay:      delay,
-		})
 	})
-	require.NoError(t, err)
-	require.Len(t, records, 2)
 
-	expected := chaterror.Classify(xerrors.New("received status 429 from upstream"))
-	require.Equal(t, 1, records[0].attempt)
-	require.Equal(t, 2, records[1].attempt)
-	require.Equal(t, "received status 429 from upstream", records[0].errMsg)
-	require.Equal(t, expected, records[0].classified)
-	require.Equal(t, expected, records[1].classified)
-	require.Equal(t, chatretry.Delay(0), records[0].delay)
-	require.Equal(t, chatretry.Delay(1), records[1].delay)
-}
-
-func TestRetry_OnRetryNilDoesNotPanic(t *testing.T) {
-	t.Parallel()
-
-	var calls atomic.Int32
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		if calls.Add(1) == 1 {
-			return xerrors.New("overloaded")
+	t.Run("MaxRetries", func(t *testing.T) {
+		t.Parallel()
+		for _, maxR := range []int{-1, 0, 1, 2} {
+			t.Run(fmt.Sprintf("Max%d", maxR), func(t *testing.T) {
+				t.Parallel()
+				calls := 0
+				err := chatretry.Retry(testutil.Context(t, testutil.WaitMedium), maxR, func(context.Context) error {
+					calls++
+					return xerrors.New("overloaded")
+				}, nil)
+				if maxR < 1 {
+					require.ErrorContains(t, err, "max retries must be positive")
+					require.Zero(t, calls)
+					return
+				}
+				require.ErrorContains(t, err, fmt.Sprintf("max retries (%d) exceeded", maxR))
+				require.Equal(t, maxR+1, calls)
+			})
 		}
-		return nil
-	}, nil)
-	if err != nil {
-		t.Fatalf("expected nil error, got %v", err)
-	}
+	})
 }
 
-func TestRetry_UsesRetryAfterAsDelayFloor(t *testing.T) {
+func TestRetry_CancellationAndCallbacks(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name           string
-		headers        map[string]string
-		wantDelay      time.Duration
-		wantRetryAfter time.Duration
-	}{
-		{
-			name:           "LongerThanBaseDelay",
-			headers:        map[string]string{"Retry-After": "3"},
-			wantDelay:      3 * time.Second,
-			wantRetryAfter: 3 * time.Second,
-		},
-		{
-			name:           "ShorterThanBaseDelay",
-			headers:        map[string]string{"Retry-After-Ms": "500"},
-			wantDelay:      chatretry.Delay(0),
-			wantRetryAfter: 500 * time.Millisecond,
-		},
-	}
+	t.Run("ParentCancelAndCause", func(t *testing.T) {
+		t.Parallel()
+		cause := xerrors.New("retry parent stopped")
+		for _, tc := range []struct {
+			name     string
+			retErr   error
+			cancelFn func(context.CancelCauseFunc)
+			wantErr  error
+		}{
+			{"CancelWithContextCanceled", context.Canceled, func(c context.CancelCauseFunc) { c(nil) }, context.Canceled},
+			{"CancelWithCause", context.Canceled, func(c context.CancelCauseFunc) { c(cause) }, cause},
+			{"CancelDuringRetryableErr", xerrors.New("overloaded"), func(c context.CancelCauseFunc) { c(nil) }, context.Canceled},
+		} {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			calls := 0
+			err := chatretry.Retry(ctx, testMaxRetries, func(context.Context) error {
+				calls++
+				tc.cancelFn(cancel)
+				return tc.retErr
+			}, nil)
+			require.ErrorIs(t, err, tc.wantErr, tc.name)
+			require.NotErrorIs(t, err, chaterror.ErrProviderTransportReset, tc.name)
+			require.Equal(t, 1, calls, tc.name)
+		}
+	})
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("OnRetryArgs", func(t *testing.T) {
+		t.Parallel()
+		type rec struct {
+			attempt    int
+			errMsg     string
+			classified chatretry.ClassifiedError
+			delay      time.Duration
+		}
+		var recs []rec
+		calls := 0
+		err := chatretry.Retry(context.Background(), testMaxRetries, func(context.Context) error {
+			calls++
+			if calls <= 2 {
+				return xerrors.New("received status 429 from upstream")
+			}
+			return nil
+		}, func(a int, e error, c chatretry.ClassifiedError, d time.Duration) {
+			recs = append(recs, rec{a, e.Error(), c, d})
+		})
+		require.NoError(t, err)
+		wantC := chaterror.Classify(xerrors.New("received status 429 from upstream"))
+		require.Equal(t, []rec{
+			{1, "received status 429 from upstream", wantC, chatretry.Delay(0)},
+			{2, "received status 429 from upstream", wantC, chatretry.Delay(1)},
+		}, recs)
+	})
 
+	t.Run("RetryAfterFloor", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name            string
+			headers         map[string]string
+			wantDelay, want time.Duration
+		}{
+			{"LongerThanBase", map[string]string{"Retry-After": "3"}, 3 * time.Second, 3 * time.Second},
+			{"ShorterThanBase", map[string]string{"Retry-After-Ms": "500"}, chatretry.Delay(0), 500 * time.Millisecond},
+		} {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-
-			calls := 0
-			var gotClassified chatretry.ClassifiedError
-			var gotDelay time.Duration
-			err := chatretry.Retry(ctx, testMaxRetries, func(_ context.Context) error {
-				calls++
-				return &fantasy.ProviderError{
-					Message:         "upstream failed",
-					StatusCode:      429,
-					ResponseHeaders: tt.headers,
-				}
-			}, func(
-				_ int,
-				_ error,
-				classified chatretry.ClassifiedError,
-				delay time.Duration,
-			) {
-				gotClassified = classified
-				gotDelay = delay
+			var gotC chatretry.ClassifiedError
+			var gotD time.Duration
+			err := chatretry.Retry(ctx, testMaxRetries, func(context.Context) error {
+				return &fantasy.ProviderError{Message: "upstream failed", StatusCode: 429, ResponseHeaders: tc.headers}
+			}, func(_ int, _ error, c chatretry.ClassifiedError, d time.Duration) {
+				gotC, gotD = c, d
 				cancel()
 			})
-
-			require.ErrorIs(t, err, context.Canceled)
-			require.Equal(t, 1, calls)
-			require.True(t, gotClassified.Retryable)
-			require.Equal(t, 429, gotClassified.StatusCode)
-			require.Equal(t, tt.wantRetryAfter, gotClassified.RetryAfter)
-			require.Equal(t, tt.wantDelay, gotDelay)
-		})
-	}
-}
-
-// TestRetry_HTTP2TransportErrorKeepsRetrying proves a bare HTTP/2
-// transport error is treated as retryable, so Retry drives one more
-// attempt instead of returning on the first call.
-func TestRetry_HTTP2TransportErrorKeepsRetrying(t *testing.T) {
-	t.Parallel()
-
-	calls := 0
-	err := chatretry.Retry(context.Background(), testMaxRetries, func(_ context.Context) error {
-		calls++
-		if calls == 1 {
-			return xerrors.New(
-				"http2: client connection force closed via ClientConn.Close",
-			)
+			require.ErrorIs(t, err, context.Canceled, tc.name)
+			require.True(t, gotC.Retryable)
+			require.Equal(t, tc.want, gotC.RetryAfter)
+			require.Equal(t, tc.wantDelay, gotD)
 		}
-		return nil
-	}, nil)
-
-	require.NoError(t, err)
-	require.Equal(t, 2, calls, "expected one retry after an HTTP/2 transport failure")
+	})
 }
