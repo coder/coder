@@ -1451,17 +1451,17 @@ func TestGenerationTask_RecordRetryState(t *testing.T) {
 	recorder := newTaskSideEffectRecorder()
 	starter := newTestTaskStarter(t, f, recorder)
 
-	attempt, err := starter.beginGenerationAttempt(
-		testutil.Context(t, testutil.WaitLong),
-		chatstate.NewChatMachine(f.db, f.pubsub, chat.ID),
-		chatWorkerTaskStartInput{
+	loop := &turnLoop{
+		machine: chatstate.NewChatMachine(f.db, f.pubsub, chat.ID),
+		input: chatWorkerTaskStartInput{
 			ChatID:         chat.ID,
 			WorkerID:       workerID,
 			RunnerID:       runnerID,
 			HistoryVersion: acquired.HistoryVersion,
 			Status:         database.ChatStatusRunning,
 		},
-	)
+	}
+	attempt, err := starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), loop)
 	require.NoError(t, err)
 	attempt.closeEpisode()
 	require.Equal(t, int64(1), attempt.number)
@@ -1471,14 +1471,7 @@ func TestGenerationTask_RecordRetryState(t *testing.T) {
 
 	decision, err := starter.recordGenerationRetry(
 		testutil.Context(t, testutil.WaitLong),
-		chatstate.NewChatMachine(f.db, f.pubsub, chat.ID),
-		chatWorkerTaskStartInput{
-			ChatID:         chat.ID,
-			WorkerID:       workerID,
-			RunnerID:       runnerID,
-			HistoryVersion: acquired.HistoryVersion,
-			Status:         database.ChatStatusRunning,
-		},
+		loop,
 		chaterror.ClassifiedError{
 			Message:    "OpenAI is rate limiting requests.",
 			Kind:       codersdk.ChatErrorKindRateLimit,
@@ -1522,18 +1515,19 @@ func TestGenerationTask_RecordRetryStateUsesDurableGenerationAttempt(t *testing.
 	starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, chat.ID)
 
+	loop := &turnLoop{
+		machine: machine,
+		input: chatWorkerTaskStartInput{
+			ChatID:         chat.ID,
+			WorkerID:       workerID,
+			RunnerID:       runnerID,
+			HistoryVersion: acquired.HistoryVersion,
+			Status:         database.ChatStatusRunning,
+		},
+	}
+
 	for range 3 {
-		attempt, err := starter.beginGenerationAttempt(
-			testutil.Context(t, testutil.WaitLong),
-			machine,
-			chatWorkerTaskStartInput{
-				ChatID:         chat.ID,
-				WorkerID:       workerID,
-				RunnerID:       runnerID,
-				HistoryVersion: acquired.HistoryVersion,
-				Status:         database.ChatStatusRunning,
-			},
-		)
+		attempt, err := starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), loop)
 		require.NoError(t, err)
 		attempt.closeEpisode()
 		require.Positive(t, attempt.number)
@@ -1541,14 +1535,7 @@ func TestGenerationTask_RecordRetryStateUsesDurableGenerationAttempt(t *testing.
 
 	decision, err := starter.recordGenerationRetry(
 		testutil.Context(t, testutil.WaitLong),
-		machine,
-		chatWorkerTaskStartInput{
-			ChatID:         chat.ID,
-			WorkerID:       workerID,
-			RunnerID:       runnerID,
-			HistoryVersion: acquired.HistoryVersion,
-			Status:         database.ChatStatusRunning,
-		},
+		loop,
 		chaterror.ClassifiedError{
 			Message:   "OpenAI is temporarily unavailable.",
 			Kind:      codersdk.ChatErrorKindTimeout,
@@ -1608,12 +1595,13 @@ func TestGenerationTask_RecordRetryStateHonorsConfiguredRetries(t *testing.T) {
 
 			// The configured value is a retry count, so every failure up to
 			// it is retried and the next failure is not.
+			loop := &turnLoop{machine: machine, input: input}
 			ctx := testutil.Context(t, testutil.WaitLong)
 			for failure := 1; failure <= tt.maxRetries+1; failure++ {
-				attempt, err := starter.beginGenerationAttempt(ctx, machine, input)
+				attempt, err := starter.beginGenerationAttempt(ctx, loop)
 				require.NoError(t, err)
 				attempt.closeEpisode()
-				decision, err := starter.recordGenerationRetry(ctx, machine, input, classified)
+				decision, err := starter.recordGenerationRetry(ctx, loop, classified)
 				require.NoError(t, err)
 				require.Equal(t, failure <= tt.maxRetries, decision.retry, "failure %d", failure)
 				require.EqualValues(t, failure, decision.generationAttempt)
@@ -1640,14 +1628,14 @@ func TestGenerationTask_RecordRetryStateClearedByNextAttempt(t *testing.T) {
 		Status:         database.ChatStatusRunning,
 	}
 
-	attempt, err := starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), machine, input)
+	loop := &turnLoop{machine: machine, input: input}
+	attempt, err := starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), loop)
 	require.NoError(t, err)
 	attempt.closeEpisode()
 	require.Equal(t, int64(1), attempt.number)
 	_, err = starter.recordGenerationRetry(
 		testutil.Context(t, testutil.WaitLong),
-		machine,
-		input,
+		loop,
 		chaterror.ClassifiedError{
 			Message:   "OpenAI is temporarily unavailable.",
 			Kind:      codersdk.ChatErrorKindTimeout,
@@ -1660,7 +1648,7 @@ func TestGenerationTask_RecordRetryStateClearedByNextAttempt(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, withRetry.RetryState.Valid)
 
-	attempt, err = starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), machine, input)
+	attempt, err = starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), loop)
 	require.NoError(t, err)
 	attempt.closeEpisode()
 	require.Equal(t, int64(2), attempt.number)
@@ -1681,17 +1669,17 @@ func TestGenerationTask_RecordRetryStateStaleFenceExits(t *testing.T) {
 	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
 	starter := newTestTaskStarter(t, f, newTaskSideEffectRecorder())
 	machine := chatstate.NewChatMachine(f.db, f.pubsub, chat.ID)
-	attempt, err := starter.beginGenerationAttempt(
-		testutil.Context(t, testutil.WaitLong),
-		machine,
-		chatWorkerTaskStartInput{
+	loop := &turnLoop{
+		machine: machine,
+		input: chatWorkerTaskStartInput{
 			ChatID:         chat.ID,
 			WorkerID:       workerID,
 			RunnerID:       runnerID,
 			HistoryVersion: acquired.HistoryVersion,
 			Status:         database.ChatStatusRunning,
 		},
-	)
+	}
+	attempt, err := starter.beginGenerationAttempt(testutil.Context(t, testutil.WaitLong), loop)
 	require.NoError(t, err)
 	attempt.closeEpisode()
 	require.Equal(t, int64(1), attempt.number)
@@ -1701,14 +1689,7 @@ func TestGenerationTask_RecordRetryStateStaleFenceExits(t *testing.T) {
 	acquireChat(t, f, chat.ID, otherWorkerID, otherRunnerID)
 	_, err = starter.recordGenerationRetry(
 		testutil.Context(t, testutil.WaitLong),
-		machine,
-		chatWorkerTaskStartInput{
-			ChatID:         chat.ID,
-			WorkerID:       workerID,
-			RunnerID:       runnerID,
-			HistoryVersion: acquired.HistoryVersion,
-			Status:         database.ChatStatusRunning,
-		},
+		loop,
 		chaterror.ClassifiedError{
 			Message:   "OpenAI is temporarily unavailable.",
 			Kind:      codersdk.ChatErrorKindTimeout,

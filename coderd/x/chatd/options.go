@@ -69,6 +69,34 @@ type chatWorkerTaskStartInput struct {
 	TurnToken                turnToken
 	SessionStart             *sessionStartTracker
 	StopNudges               *stopNudgeTracker
+	// ClaimedHistory is a speculative monotonic watermark written by a
+	// running generation task inside its locked Update callback right before
+	// CommitStep or DeliverSteerMessages commits (matching the Postgres
+	// trigger's history_version = snapshot_version). The runner uses it to
+	// avoid canceling the task on its own step commits; DB fences and
+	// post-exit reconciliation remain authoritative if a tx rolls back or
+	// another writer races.
+	ClaimedHistory *atomic.Int64
+	// RecordCommitted reports the latest committed or reconciled chat row
+	// to the runner so task-done handling can advance without querying
+	// Postgres on the runner event loop.
+	RecordCommitted func(database.Chat)
+}
+
+func (i chatWorkerTaskStartInput) claimHistoryVersion(version int64) {
+	if i.ClaimedHistory == nil || version <= 0 {
+		return
+	}
+	// Single writer: only the owning generation task updates ClaimedHistory.
+	if version > i.ClaimedHistory.Load() {
+		i.ClaimedHistory.Store(version)
+	}
+}
+
+func (i chatWorkerTaskStartInput) recordCommittedChat(chat database.Chat) {
+	if i.RecordCommitted != nil && chat.ID != uuid.Nil {
+		i.RecordCommitted(chat)
+	}
 }
 
 func (i chatWorkerTaskStartInput) hookTurnID() *uuid.UUID {

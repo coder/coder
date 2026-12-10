@@ -1132,6 +1132,7 @@ The runner processes one event at a time. We call processing an event a **loop i
 1. If the event's `SnapshotVersion` is less than or equal to the runner's latest processed event's `SnapshotVersion`, ignore the event and stop.
 2. If the event's `WorkerID` is not the runner's `WorkerID`, or the event's `RunnerID` is not the runner's `RunnerID`, send a cleanup request to the runner manager, and stop.
 3. If the event's `HistoryVersion` is equal to the runner's latest processed event's `HistoryVersion`, and if the event's `Status` is equal to the runner's latest processed event's `Status`, stop.
+   <!-- TODO(human): active generation tasks now speculatively claim their own in-turn HistoryVersion commits (ClaimedHistory). When Status is running and Archived is false and HistoryVersion <= claimed, processState accepts the state and keeps the task running instead of canceling and respawning; task retirement now runs solely through handleTaskDone on the runner loop. -->
 4. If the event's `HistoryVersion` is greater than the runner's latest processed event's `HistoryVersion`, or if the event's `Status` is different from the runner's latest processed event's `Status`, cancel the currently running goroutine if there is one, remove its ID from the active goroutine ID, and continue to the next step. Do not wait for the goroutine to finish.
 5. Iterate through the goroutine list and remove all goroutines that have finished. This will likely not include the goroutine that may have just been cancelled: that's okay, a future loop iteration will clean it up.
 6. If the event's `Archived` is `true` (core state machine is in `XW`, `XE0`, `XE1`, or `XE1P`), spawn a goroutine to abandon the chat, mark it as active, and stop. We call this the **abandon chat goroutine**.
@@ -1147,6 +1148,8 @@ After stopping, the iteration updates the runner's local state to the event's va
 The runner spawns goroutines to perform side effects. There are 4 kinds: **generation**, **interrupt**, **dynamic tools timeout**, and **abandon chat**.
 
 Goroutines perform core state machine transitions. The goroutines are spawned knowing their intended history version, chat status, and runner ID. Whenever they access the database, either for reading or writing, they must lock the chat and ensure that values in the database match the intended values. If they do not, they must exit to prevent performing stale work and applying stale transitions.
+
+<!-- TODO(human): the generation goroutine now owns a multi-step turn loop: it loads user/prompt history once at turn start, claims its own in-turn CommitStep/DeliverSteerMessages HistoryVersion in the locked callback, advances its own fenced HistoryVersion and projected history in memory across steps, and reconciles via one DB read on the task goroutine if it exits after advancing past its spawn-time version. -->
 
 Locks are paramount: goroutines must not mix database reads from states with differing history versions, statuses, or runner IDs. However, locks must not be held for extended periods of time, such as during calling the LLM API. They must be obtained only for database operations.
 
@@ -1193,6 +1196,7 @@ Tool calls have at least once semantics: if the goroutine executes a tool call, 
 If a turn starts with a user message and there are deleted assistant messages between it and the previous user message, the goroutine sends the workspace agent a cancel request for each unresolved `execute`, `edit_files`, and `write_file` call in the last deleted assistant message. A failed request does not fail the turn.
 
 Parallel tool call results must be inserted in bulk after all parallel tool calls finish in a single `CommitStep` transition so that the generation goroutine only increments `history_version` once, since a change to the `history_version` interrupts the gorotuine. This is consistent with the existing chatd implementation.
+<!-- TODO(human): self-committed steps no longer preempt the generation goroutine (ClaimedHistory keeps the loop alive across steps), though parallel tool results still commit in bulk for atomicity and single history_version progression. -->
 
 The generation goroutine supports:
 
