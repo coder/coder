@@ -25,6 +25,7 @@ import {
 	KEY_ENTER_COMMAND,
 	type LexicalEditor,
 	PASTE_COMMAND,
+	type PasteCommandType,
 	type SerializedLexicalNode,
 } from "lexical";
 import {
@@ -228,8 +229,11 @@ const PasteSanitizationPlugin: React.FC<{
 
 			editor.registerCommand(
 				PASTE_COMMAND,
-				(event: PasteCommandEvent | null) => {
-					if (!event) return false;
+				(payload: PasteCommandType) => {
+					// Lexical 0.54 also dispatches PASTE_COMMAND for keyboard
+					// shortcuts. Leave those to Lexical's own handlers.
+					if (!payload || payload instanceof KeyboardEvent) return false;
+					const event: PasteCommandEvent = payload;
 
 					const isPlainTextPaste = plainTextPasteRef.current;
 					plainTextPasteRef.current = false;
