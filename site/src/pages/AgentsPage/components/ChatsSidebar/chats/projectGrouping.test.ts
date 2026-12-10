@@ -128,19 +128,19 @@ describe("mergeProjectFolderChats", () => {
 		project_id: MockChatProject.id,
 		pin_order: 0,
 		archived: false,
-		updated_at: "2026-10-02T00:00:00Z",
+		turn_started_at: "2026-10-02T00:00:00Z",
 	};
 	const mockOlderChat: Chat = {
 		...mockFolderChat,
 		id: "older-chat",
 		title: "Older chat",
-		updated_at: "2026-10-01T00:00:00Z",
+		turn_started_at: "2026-10-01T00:00:00Z",
 	};
 	const mockNewerChat: Chat = {
 		...mockFolderChat,
 		id: "newer-chat",
 		title: "Newer chat",
-		updated_at: "2026-10-03T00:00:00Z",
+		turn_started_at: "2026-10-03T00:00:00Z",
 	};
 	const merge = (
 		filedChats: Chat[],

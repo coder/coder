@@ -14,6 +14,7 @@ import {
 import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatListSources } from "#/api/typesGenerated";
+import { compareTimestamps } from "#/utils/time";
 import { authorizationKey } from "./authCheck";
 import { organizationsPermissions } from "./organizations";
 import { workspaceQuotaKey } from "./workspaceQuota";
@@ -421,6 +422,18 @@ export const moveChatToTopOfChatLists = (
 		if (isOwnPinned(listedChat)) {
 			continue;
 		}
+		const topIndex = data.pages[0].findIndex((c) => !isOwnPinned(c));
+		const topRow = topIndex === -1 ? undefined : data.pages[0][topIndex];
+		// A chat this list has not loaded whose turn started before the top
+		// row's did not start the newest turn here, so this event does not
+		// move it into the list. The server lists it after the loaded rows.
+		if (
+			cachedIndex === -1 &&
+			topRow !== undefined &&
+			compareTimestamps(chat.turn_started_at, topRow.turn_started_at) < 0
+		) {
+			continue;
+		}
 		// A listed chat still matches every filter but its status, and keeps
 		// its cached unread state.
 		const admission: ChatListAdmission =
@@ -437,7 +450,6 @@ export const moveChatToTopOfChatLists = (
 		if (admission === "rejects") {
 			continue;
 		}
-		const topIndex = data.pages[0].findIndex((c) => !isOwnPinned(c));
 		const insertAt = topIndex === -1 ? data.pages[0].length : topIndex;
 		if (cachedIndex === insertAt) {
 			continue;
@@ -836,36 +848,6 @@ export const applyWatchedChatCreatedOrUnarchived = (
 	void invalidateChatSearches(queryClient);
 };
 
-const parseUpdatedAtInstant = (updatedAt: string) => {
-	const match = updatedAt.match(/^(.*?)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/);
-	if (!match) {
-		const epochMs = Date.parse(updatedAt);
-		return Number.isNaN(epochMs) ? undefined : { epochMs, fractionalNanos: 0 };
-	}
-
-	const [, timestampWithoutFraction, fractionalSeconds = "", timezone] = match;
-	const epochMs = Date.parse(`${timestampWithoutFraction}${timezone}`);
-	if (Number.isNaN(epochMs)) {
-		return undefined;
-	}
-	return {
-		epochMs,
-		fractionalNanos: Number(fractionalSeconds.slice(0, 9).padEnd(9, "0")),
-	};
-};
-
-const compareUpdatedAtInstants = (a: string, b: string): number => {
-	const parsedA = parseUpdatedAtInstant(a);
-	const parsedB = parseUpdatedAtInstant(b);
-	if (!parsedA || !parsedB) {
-		return a.localeCompare(b);
-	}
-	if (parsedA.epochMs !== parsedB.epochMs) {
-		return parsedA.epochMs - parsedB.epochMs;
-	}
-	return parsedA.fractionalNanos - parsedB.fractionalNanos;
-};
-
 type MergeWatchedChatOptions = {
 	readonly eventKind: TypesGen.ChatWatchEventKind;
 	readonly activeChatId?: string;
@@ -1004,7 +986,7 @@ export const mergeWatchedChatSummary = (
 	const isDiffStatusEvent = eventKind === "diff_status_change";
 	const isContextDirtyEvent = eventKind === "context_dirty";
 	const isProjectEvent = eventKind === "project_change";
-	const updatedAtComparison = compareUpdatedAtInstants(
+	const updatedAtComparison = compareTimestamps(
 		cachedChat.updated_at,
 		watchedChat.updated_at,
 	);
@@ -1021,7 +1003,7 @@ export const mergeWatchedChatSummary = (
 		isTitleEvent &&
 		(!cachedChat.title_updated_at ||
 			!watchedChat.title_updated_at ||
-			compareUpdatedAtInstants(
+			compareTimestamps(
 				cachedChat.title_updated_at,
 				watchedChat.title_updated_at,
 			) < 0);
@@ -1115,6 +1097,9 @@ export const mergeWatchedChatSummary = (
 	const nextUpdatedAt = adoptsRowFields
 		? watchedChat.updated_at
 		: cachedChat.updated_at;
+	const nextTurnStartedAt = adoptsRowFields
+		? watchedChat.turn_started_at
+		: cachedChat.turn_started_at;
 	// A move does not change updated_at, so only its own event can order it.
 	const nextProjectId = isProjectEvent
 		? watchedChat.project_id
@@ -1135,6 +1120,7 @@ export const mergeWatchedChatSummary = (
 		nextSummary === cachedChat.summary &&
 		nextHasUnread === cachedChat.has_unread &&
 		nextUpdatedAt === cachedChat.updated_at &&
+		nextTurnStartedAt === cachedChat.turn_started_at &&
 		nextContext === cachedChat.context &&
 		nextProjectId === cachedChat.project_id &&
 		nextQueuedForCapacity === (cachedChat.queued_for_capacity ?? false)
@@ -1155,6 +1141,7 @@ export const mergeWatchedChatSummary = (
 		summary: nextSummary,
 		has_unread: nextHasUnread,
 		updated_at: nextUpdatedAt,
+		turn_started_at: nextTurnStartedAt,
 		context: nextContext,
 		project_id: nextProjectId,
 		queued_for_capacity: nextQueuedForCapacity,

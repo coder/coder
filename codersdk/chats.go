@@ -192,7 +192,14 @@ type Chat struct {
 	DiffStatuses []ChatDiffStatus `json:"diff_statuses,omitempty"`
 	CreatedAt    time.Time        `json:"created_at" format:"date-time"`
 	UpdatedAt    time.Time        `json:"updated_at" format:"date-time"`
-	Archived     bool             `json:"archived"`
+	// When the chat's latest turn started: set on creation and when the
+	// chat goes from waiting, error or paused to running, interrupting or
+	// requires_action. The chat list sorts unpinned chats by it, newest
+	// first, except for `search:` queries, which sort by `updated_at`.
+	// Unlike `updated_at`, retries, ownership changes and other writes
+	// that keep the turn do not change it.
+	TurnStartedAt time.Time `json:"turn_started_at" format:"date-time"`
+	Archived      bool      `json:"archived"`
 	// True when this chat's root chat has explicit user or group ACL entries.
 	Shared       bool               `json:"shared"`
 	PinOrder     int32              `json:"pin_order"`
@@ -305,7 +312,8 @@ type ChatProjectSummary struct {
 	OwnRunning     bool  `json:"own_running"`
 	// OwnNeedsAttention reports a chat that requires action, failed, or is paused.
 	OwnNeedsAttention bool `json:"own_needs_attention"`
-	// LastActivityAt is the latest update to one of the caller's chats.
+	// LastActivityAt is when the latest turn started on one of the caller's
+	// chats, the key the chat list sorts by.
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty" format:"date-time"`
 }
 

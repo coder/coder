@@ -107,14 +107,14 @@ type Story = StoryObj<typeof ProjectChatsListView>;
 export const Populated: Story = {};
 
 /**
- * Watch events give a cached row a newer activity time without moving it,
- * so the last cached chat here has the newest activity and leads the list.
+ * Watch events give a cached row a newer turn start without moving it, so
+ * the last cached chat here has the newest turn and leads the list.
  */
-export const SortedByRecentActivity: Story = {
+export const SortedByTurnStart: Story = {
 	args: {
 		chats: [
 			...chats.slice(0, 3),
-			{ ...chats[3], updated_at: "2024-01-01T00:10:00Z" },
+			{ ...chats[3], turn_started_at: "2024-01-01T00:10:00Z" },
 		],
 	},
 };

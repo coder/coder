@@ -19292,6 +19292,116 @@ func TestGetChatsSearch(t *testing.T) {
 	}
 }
 
+func TestGetChatsOrdersByTurnStartedAt(t *testing.T) {
+	t.Parallel()
+
+	store, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	org := dbgen.Organization(t, store, database.Organization{})
+	user := dbgen.User(t, store, database.User{})
+	dbgen.OrganizationMember(t, store, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+	provider := dbgen.AIProviderWithOptionalKey(t, store, database.AIProvider{
+		Type: database.AIProviderTypeOpenai,
+	}, "test-key")
+	modelCfg, err := store.InsertChatModelConfig(ctx, database.InsertChatModelConfigParams{
+		AIProviderID:         uuid.NullUUID{UUID: provider.ID, Valid: true},
+		Model:                "test-model-" + uuid.NewString(),
+		DisplayName:          "Test Model",
+		CreatedBy:            uuid.NullUUID{UUID: user.ID, Valid: true},
+		UpdatedBy:            uuid.NullUUID{UUID: user.ID, Valid: true},
+		Enabled:              true,
+		IsDefault:            true,
+		ContextLimit:         128000,
+		CompressionThreshold: 80,
+		Options:              json.RawMessage(`{}`),
+		OrganizationID:       org.ID,
+		GroupACL:             database.ChatACL{},
+		UserACL:              database.ChatACL{},
+	})
+	require.NoError(t, err)
+
+	// Each chat's updated_at runs opposite to its turn_started_at, so the
+	// expected orders tell the two keys apart.
+	base := dbtime.Now().Add(-time.Hour)
+	createChat := func(title string, turnStarted, updated time.Duration) database.Chat {
+		t.Helper()
+		chat := dbgen.Chat(t, store, database.Chat{
+			OrganizationID:    org.ID,
+			OwnerID:           user.ID,
+			LastModelConfigID: modelCfg.ID,
+			Title:             title,
+		})
+		_, err := sqlDB.ExecContext(ctx,
+			`UPDATE chats SET turn_started_at = $1, updated_at = $2 WHERE id = $3`,
+			base.Add(turnStarted), base.Add(updated), chat.ID)
+		require.NoError(t, err)
+		return chat
+	}
+	oldest := createChat("ordering oldest", time.Minute, 5*time.Minute)
+	middle := createChat("ordering middle", 2*time.Minute, 4*time.Minute)
+	tieA := createChat("ordering tie a", 3*time.Minute, 3*time.Minute)
+	tieB := createChat("ordering tie b", 3*time.Minute, 2*time.Minute)
+	newest := createChat("ordering newest", 4*time.Minute, time.Minute)
+	pinned := createChat("ordering pinned", 0, 0)
+	require.NoError(t, store.PinChatByID(ctx, pinned.ID))
+
+	// Equal sort keys fall back to id DESC.
+	tieHigh, tieLow := tieA, tieB
+	if tieHigh.ID.String() < tieLow.ID.String() {
+		tieHigh, tieLow = tieLow, tieHigh
+	}
+
+	list := func(ctx context.Context, t *testing.T, search string, afterID uuid.UUID, limit int32) []uuid.UUID {
+		t.Helper()
+		rows, err := store.GetChats(ctx, database.GetChatsParams{
+			OwnedOnly: true,
+			ViewerID:  user.ID,
+			Search:    search,
+			AfterID:   afterID,
+			LimitOpt:  limit,
+		})
+		require.NoError(t, err)
+		ids := make([]uuid.UUID, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.Chat.ID)
+		}
+		return ids
+	}
+	paged := func(ctx context.Context, t *testing.T, search string) []uuid.UUID {
+		t.Helper()
+		var all []uuid.UUID
+		afterID := uuid.Nil
+		for range 10 {
+			page := list(ctx, t, search, afterID, 2)
+			if len(page) == 0 {
+				return all
+			}
+			all = append(all, page...)
+			afterID = page[len(page)-1]
+		}
+		t.Fatal("pagination did not finish")
+		return nil
+	}
+
+	t.Run("Sidebar", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		want := []uuid.UUID{pinned.ID, newest.ID, tieHigh.ID, tieLow.ID, middle.ID, oldest.ID}
+		require.Equal(t, want, list(ctx, t, "", uuid.Nil, 0))
+		require.Equal(t, want, paged(ctx, t, ""))
+	})
+
+	// Search results keep ranking by updated_at.
+	t.Run("Search", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		want := []uuid.UUID{pinned.ID, oldest.ID, middle.ID, tieA.ID, tieB.ID, newest.ID}
+		require.Equal(t, want, list(ctx, t, "ordering", uuid.Nil, 0))
+		require.Equal(t, want, paged(ctx, t, "ordering"))
+	})
+}
+
 func TestChatHasUnread(t *testing.T) {
 	t.Parallel()
 

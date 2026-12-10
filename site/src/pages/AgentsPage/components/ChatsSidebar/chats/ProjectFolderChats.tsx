@@ -48,8 +48,8 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 		infiniteProjectFolderChats(projectId, chatListInput),
 	);
 	const fetchedChats = folderQuery.data?.pages.flat() ?? [];
-	// Watch events write each chat's new updated_at into the folder caches,
-	// so the folder would re-sort on every event without the freeze.
+	// Watch events write a chat's new turn_started_at into the folder caches,
+	// so the folder would re-sort under the pointer without the freeze.
 	const chats = useStableOrder(
 		mergeProjectFolderChats({
 			projectId,

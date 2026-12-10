@@ -5827,6 +5827,7 @@ type Chat struct {
 	TitleSource              ChatTitleSource         `db:"title_source" json:"title_source"`
 	TitleUpdatedAt           time.Time               `db:"title_updated_at" json:"title_updated_at"`
 	AutomationID             uuid.NullUUID           `db:"automation_id" json:"automation_id"`
+	TurnStartedAt            time.Time               `db:"turn_started_at" json:"turn_started_at"`
 }
 
 // Saved prompts that Coder sends to a chat as their owner when the automation runs.
@@ -6257,6 +6258,8 @@ type ChatTable struct {
 	TitleUpdatedAt time.Time `db:"title_updated_at" json:"title_updated_at"`
 	// Chat automation whose run created this chat. Not a foreign key: it stays after the automation is deleted.
 	AutomationID uuid.NullUUID `db:"automation_id" json:"automation_id"`
+	// When the current turn started: set on insert and when the status goes from waiting, error or paused to running, interrupting or requires_action. Chat lists sort by it.
+	TurnStartedAt time.Time `db:"turn_started_at" json:"turn_started_at"`
 }
 
 type ChatUsageLimitConfig struct {

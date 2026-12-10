@@ -4,17 +4,19 @@ import type {
 	ChatProjectSummary,
 	Organization,
 } from "#/api/typesGenerated";
+import { compareTimestamps } from "#/utils/time";
 import { isOwnPinnedChat } from "../../../utils/pinnedChats";
 import { canManageChat } from "../../ChatActionsMenuItems";
 
 /**
- * Orders chats by most recent activity first, as the chat list endpoint
- * does for unpinned chats. Watch events change updated_at in place, so lists
- * built from cached rows sort again to match. Array sort is stable, so chats
- * with the same updated_at keep the order the server listed them in.
+ * Orders chats by the most recently started turn first, as the chat list
+ * endpoint does for unpinned chats. Watch events change turn_started_at in
+ * place, so lists built from cached rows sort again to match. Array sort is
+ * stable, so chats with the same turn_started_at keep the order the server
+ * listed them in.
  */
-export const compareChatsByRecentActivity = (a: Chat, b: Chat): number =>
-	Date.parse(b.updated_at) - Date.parse(a.updated_at);
+export const compareChatsByTurnStart = (a: Chat, b: Chat): number =>
+	compareTimestamps(b.turn_started_at, a.turn_started_at);
 
 type ChatsGroupedByProject = {
 	readonly chatsByProjectId: ReadonlyMap<string, readonly Chat[]>;
@@ -107,7 +109,7 @@ export const mergeProjectFolderChats = ({
 	}
 	// The folder merges two lists, so ties fall back to the server's ID order.
 	return [...chatsById.values()].sort(
-		(a, b) => compareChatsByRecentActivity(a, b) || b.id.localeCompare(a.id),
+		(a, b) => compareChatsByTurnStart(a, b) || b.id.localeCompare(a.id),
 	);
 };
 

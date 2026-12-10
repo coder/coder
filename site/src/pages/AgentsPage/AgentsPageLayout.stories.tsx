@@ -114,6 +114,7 @@ const buildChat = (overrides: Partial<Chat> = {}): Chat => ({
 	last_model_config_id: defaultModels[0].id,
 	created_at: oneWeekAgo,
 	updated_at: oneWeekAgo,
+	turn_started_at: oneWeekAgo,
 	...overrides,
 });
 
@@ -489,12 +490,14 @@ export const WithChatList: Story = {
 				title: "Refactor authentication module",
 				status: "waiting",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 			buildChat({
 				id: "chat-2",
 				title: "Add unit tests for API layer",
 				status: "running",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 			buildChat({
 				id: "chat-3",
@@ -506,24 +509,28 @@ export const WithChatList: Story = {
 					retryable: false,
 				},
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 			buildChat({
 				id: "chat-4",
 				title: "Update CI/CD pipeline config",
 				status: "waiting",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 			buildChat({
 				id: "chat-5",
 				title: "Implement WebSocket handler",
 				status: "requires_action",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 			buildChat({
 				id: "chat-6",
 				title: "Debug memory leak in worker",
 				status: "interrupting",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 	},
@@ -553,6 +560,7 @@ export const ResizableSidebar: Story = {
 				id: "chat-resize",
 				title: "Resizable sidebar agent",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 	},
@@ -620,6 +628,7 @@ export const PersistedResizableSidebarWidth: Story = {
 				id: "chat-resize-persisted",
 				title: "Persisted sidebar width agent",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 	},
@@ -646,6 +655,7 @@ export const WideSidebarPreservesChatPaneWidth: Story = {
 				id: "chat-wide-sidebar",
 				title: "Wide sidebar agent",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 		localStorage.setItem(LEFT_SIDEBAR_STORAGE_KEY, "660");
@@ -683,6 +693,7 @@ export const ResizableSidebarKeyboard: Story = {
 				id: "chat-resize-keyboard",
 				title: "Keyboard resizable sidebar agent",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 	},
@@ -755,6 +766,7 @@ export const ResizableSidebarContextMenu: Story = {
 				id: "chat-resize-menu",
 				title: "Resize menu agent",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 		localStorage.setItem(
@@ -801,6 +813,7 @@ export const SidebarCollapsed: Story = {
 				id: "chat-1",
 				title: "Collapsed sidebar agent",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 	},
@@ -820,6 +833,7 @@ export const CollapsedSidebarZoom200DesktopWithAgent: Story = {
 				id: "chat-1",
 				title: "Collapsed sidebar agent",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 	},
@@ -852,11 +866,13 @@ export const WithAgentSelected: Story = {
 				title: "Selected agent",
 				status: "running",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 			buildChat({
 				id: "chat-2",
 				title: "Another agent",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 	},
@@ -897,6 +913,7 @@ const watchedChat = (overrides: Partial<Chat> = {}): Chat => ({
 	last_model_config_id: defaultModelID,
 	created_at: oneWeekAgo,
 	updated_at: oneWeekAgo,
+	turn_started_at: oneWeekAgo,
 	...overrides,
 });
 
@@ -1009,12 +1026,14 @@ export const WithErrorReasons: Story = {
 					retryable: false,
 				},
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 			buildChat({
 				id: "chat-2",
 				title: "Healthy agent",
 				status: "running",
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 			buildChat({
 				id: "chat-3",
@@ -1026,6 +1045,7 @@ export const WithErrorReasons: Story = {
 					retryable: false,
 				},
 				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
 			}),
 		]);
 	},

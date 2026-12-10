@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as TypesGen from "#/api/typesGenerated";
+import { MockChat } from "#/testHelpers/chatEntities";
 import {
 	chatCostIdToInvalidate,
 	shouldEvaluateChime,
@@ -985,28 +986,48 @@ describe("shouldInvalidateFilteredChatList", () => {
 });
 
 describe("startsNewTurn", () => {
+	const mockCachedChat: TypesGen.Chat = {
+		...MockChat,
+		turn_started_at: "2026-01-01T00:00:00.000Z",
+	};
 	it.each<{
-		prevStatus: TypesGen.ChatStatus | undefined;
-		status: TypesGen.ChatStatus;
+		name: string;
+		cachedChat: TypesGen.Chat | undefined;
+		turnStartedAt: string;
 		expected: boolean;
 	}>([
-		{ prevStatus: "waiting", status: "running", expected: true },
-		{ prevStatus: "error", status: "running", expected: true },
-		{ prevStatus: "paused", status: "running", expected: true },
-		{ prevStatus: "waiting", status: "requires_action", expected: true },
-		{ prevStatus: "running", status: "requires_action", expected: false },
-		{ prevStatus: "requires_action", status: "running", expected: false },
-		{ prevStatus: "running", status: "interrupting", expected: false },
-		{ prevStatus: "running", status: "waiting", expected: false },
-		{ prevStatus: "waiting", status: "paused", expected: false },
-		{ prevStatus: undefined, status: "running", expected: true },
-		{ prevStatus: undefined, status: "requires_action", expected: false },
-	])(
-		"$prevStatus to $status: $expected",
-		({ prevStatus, status, expected }) => {
-			expect(startsNewTurn(prevStatus, status)).toBe(expected);
+		{
+			name: "a later turn_started_at starts a turn",
+			cachedChat: mockCachedChat,
+			turnStartedAt: "2026-01-02T00:00:00.000Z",
+			expected: true,
 		},
-	);
+		{
+			name: "the same turn_started_at keeps the turn",
+			cachedChat: mockCachedChat,
+			turnStartedAt: "2026-01-01T00:00:00.000Z",
+			expected: false,
+		},
+		{
+			name: "an older event keeps the turn",
+			cachedChat: mockCachedChat,
+			turnStartedAt: "2025-12-31T00:00:00.000Z",
+			expected: false,
+		},
+		{
+			name: "an uncached chat is left to each list's top row",
+			cachedChat: undefined,
+			turnStartedAt: "2025-12-31T00:00:00.000Z",
+			expected: true,
+		},
+	])("$name", ({ cachedChat, turnStartedAt, expected }) => {
+		expect(
+			startsNewTurn(cachedChat, {
+				...MockChat,
+				turn_started_at: turnStartedAt,
+			}),
+		).toBe(expected);
+	});
 });
 
 describe("shouldEvaluateChime", () => {

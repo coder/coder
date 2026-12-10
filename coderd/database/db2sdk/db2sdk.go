@@ -2260,6 +2260,7 @@ func ChatWithDiffStatuses(
 		PinOrder:          c.PinOrder,
 		CreatedAt:         c.CreatedAt,
 		UpdatedAt:         c.UpdatedAt,
+		TurnStartedAt:     c.TurnStartedAt,
 		MCPServerIDs:      mcpServerIDs,
 		Labels:            labels,
 		ClientType:        codersdk.ChatClientType(c.ClientType),

@@ -57,6 +57,7 @@ import {
 import { canAccessCoderAgentsSettings } from "#/modules/permissions";
 import { pageTitle } from "#/utils/page";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
+import { compareTimestamps } from "#/utils/time";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
 import { canManageChat } from "./components/ChatActionsMenuItems";
 import {
@@ -161,33 +162,16 @@ const shouldInvalidateProjectSummaries = (
 	// A move out of a project leaves no project_id, but changes its counts.
 	(Boolean(chat.project_id) || eventKind === "project_change");
 
-const IDLE_CHAT_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
-	"waiting",
-	"error",
-	// A paused chat holds a queued message under edit and runs no turn.
-	"paused",
-]);
-
 /**
- * Reports whether a status change starts a turn: an idle status gives way
- * to an active one. With no known previous status, only running counts.
- *
- * TODO(CODAGT-1630): status_change also fires without a status change, as
- * when a message is queued, so an uncached chat that has run for a long
- * time counts as a new turn here. Once watch payloads carry
- * turn_started_at, compare it with the list's top row instead.
+ * Reports whether a watch event starts a new turn: its turn_started_at is
+ * later than the cached copy's. With no cached copy, every event counts.
  */
 export const startsNewTurn = (
-	prevStatus: TypesGen.ChatStatus | undefined,
-	status: TypesGen.ChatStatus,
-): boolean => {
-	if (!isActiveChatStatus(status)) {
-		return false;
-	}
-	return prevStatus === undefined
-		? status === "running"
-		: IDLE_CHAT_STATUSES.has(prevStatus);
-};
+	cachedChat: TypesGen.Chat | undefined,
+	chat: TypesGen.Chat,
+): boolean =>
+	cachedChat === undefined ||
+	compareTimestamps(chat.turn_started_at, cachedChat.turn_started_at) > 0;
 
 // The sidebar's chat list leaves out the user's own unpinned chats in
 // projects the user can use, which the summaries list; project folders fetch
@@ -225,11 +209,10 @@ const moveChatUpOnNewTurn = (
 	currentUserId: string,
 ) => {
 	// An open chat that no list has loaded is still in the entity cache.
-	const prevStatus = (
+	const cachedChat =
 		findChatInListCaches(queryClient, chat.id) ??
-		queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chat.id))
-	)?.status;
-	if (!startsNewTurn(prevStatus, chat.status)) {
+		queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chat.id));
+	if (!startsNewTurn(cachedChat, chat)) {
 		return;
 	}
 	moveChatToTopOfChatLists(queryClient, chat, {

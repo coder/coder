@@ -474,6 +474,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"title_source":                ActionTrack,
 		"title_updated_at":            ActionIgnore, // Ordering key for title events.
 		"automation_id":               ActionIgnore, // Never changes after creation.
+		"turn_started_at":             ActionIgnore, // Ordering key for chat lists.
 		"status":                      ActionIgnore, // Churns every message.
 		"worker_id":                   ActionIgnore, // Internal.
 		"started_at":                  ActionIgnore,

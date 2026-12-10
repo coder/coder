@@ -5,7 +5,7 @@ import {
 } from "../../../utils/agentSidebarFilters";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { getChatStatusDisplay } from "../tree/statusConfig";
-import { compareChatsByRecentActivity } from "./projectGrouping";
+import { compareChatsByTurnStart } from "./projectGrouping";
 
 /** Names the section that lists chats other users shared with the user. */
 export const SHARED_WITH_YOU_SECTION_KEY = "Shared with you";
@@ -32,10 +32,11 @@ const sectionKeysOf = (groupBy: AgentSidebarGroupBy): readonly string[] =>
 /**
  * Pairs each chat's ID with its section: Shared with you for the shared
  * chats, then the user's own chats by date or status, in display order.
- * Each section lists its most recently active chat first, because a watch
- * event updates a cached row without moving it. A chat that appears while
- * the order is frozen goes after its predecessor in this list, so the order
- * keeps it in its own section.
+ * Date sections group chats by when their current turn started, the key the
+ * server sorts by. Each section lists its most recent turn first, because a
+ * watch event updates a cached row without moving it. A chat that appears
+ * while the order is frozen goes after its predecessor in this list, so the
+ * order keeps it in its own section.
  */
 export const toSectionedChatIds = (
 	ownChats: readonly Chat[],
@@ -45,17 +46,17 @@ export const toSectionedChatIds = (
 	const sectionKeyOf = (chat: Chat) =>
 		groupBy === "chat_status"
 			? getChatStatusDisplay(chat.status).label
-			: getTimeGroup(chat.updated_at);
-	const byRecentActivity = (chats: readonly Chat[]) =>
-		[...chats].sort(compareChatsByRecentActivity);
-	const ownChatsByRecentActivity = byRecentActivity(ownChats);
+			: getTimeGroup(chat.turn_started_at);
+	const byTurnStart = (chats: readonly Chat[]) =>
+		[...chats].sort(compareChatsByTurnStart);
+	const ownChatsByTurnStart = byTurnStart(ownChats);
 	return [
-		...byRecentActivity(sharedChats).map((chat) => ({
+		...byTurnStart(sharedChats).map((chat) => ({
 			id: chat.id,
 			sectionKey: SHARED_WITH_YOU_SECTION_KEY,
 		})),
 		...sectionKeysOf(groupBy).flatMap((sectionKey) =>
-			ownChatsByRecentActivity
+			ownChatsByTurnStart
 				.filter((chat) => sectionKeyOf(chat) === sectionKey)
 				.map((chat) => ({ id: chat.id, sectionKey })),
 		),

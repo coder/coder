@@ -6,7 +6,7 @@ import { Button } from "#/components/Button/Button";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { getOwnPinnedChats } from "../../utils/pinnedChats";
 import { LoadMoreSentinel } from "../ChatsSidebar/chats/LoadMoreSentinel";
-import { compareChatsByRecentActivity } from "../ChatsSidebar/chats/projectGrouping";
+import { compareChatsByTurnStart } from "../ChatsSidebar/chats/projectGrouping";
 import { ProjectChatRow, type ProjectChatRowActions } from "./ProjectChatRow";
 
 type ProjectChatsListViewProps = {
@@ -96,7 +96,7 @@ export const ProjectChatsListView: React.FC<ProjectChatsListViewProps> = ({
 	// keeps its old position unless the list sorts again.
 	const unpinnedChats = (chats ?? [])
 		.filter((chat) => !pinnedChatIds.has(chat.id))
-		.sort(compareChatsByRecentActivity);
+		.sort(compareChatsByTurnStart);
 	const isShowingChatsSection =
 		pinnedChats.length === 0 ||
 		unpinnedChats.length > 0 ||

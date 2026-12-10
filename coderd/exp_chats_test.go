@@ -2703,11 +2703,10 @@ func TestListChats(t *testing.T) {
 		firstUser := coderdtest.CreateFirstUser(t, client.Client)
 		modelConfig := createChatModel(t, client)
 
-		// Insert chats with a terminal status so the chatd
-		// processor never acquires them and never bumps
-		// updated_at. The GetChats cursor subquery re-reads the
-		// cursor row's updated_at, so a concurrent bump would
-		// shift the cursor position between page requests.
+		// Insert idle chats so the chatd processor never runs
+		// them. The GetChats cursor subquery re-reads the cursor
+		// row's sort key, so a concurrent change would shift the
+		// cursor position between page requests.
 		const totalChats = 5
 		createdChatIDs := make([]uuid.UUID, 0, totalChats)
 		for i := range totalChats {

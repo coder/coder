@@ -1442,12 +1442,14 @@ describe("AgentsPageLayout new turns", () => {
 			id: "running-chat",
 			status: "running",
 			updated_at: "2026-01-02T00:00:00.000Z",
+			turn_started_at: "2026-01-02T00:00:00.000Z",
 		};
 		const mockWaitingChat: Chat = {
 			...MockChat,
 			id: "waiting-chat",
 			status: "waiting",
 			updated_at: "2026-01-01T00:00:00.000Z",
+			turn_started_at: "2026-01-01T00:00:00.000Z",
 		};
 		const getChats = vi
 			.spyOn(API.experimental, "getChats")
@@ -1478,6 +1480,7 @@ describe("AgentsPageLayout new turns", () => {
 				...mockWaitingChat,
 				status: "running",
 				updated_at: "2026-01-03T00:00:00.000Z",
+				turn_started_at: "2026-01-03T00:00:00.000Z",
 			},
 		});
 		expect(listedIds()).toEqual(["waiting-chat", "running-chat"]);
@@ -1515,6 +1518,7 @@ describe("AgentsPageLayout new turns", () => {
 			title: `Chat ${i}`,
 			status: "waiting",
 			updated_at: new Date(now - (i + 1) * 1000).toISOString(),
+			turn_started_at: new Date(now - (i + 1) * 1000).toISOString(),
 		}));
 		vi.spyOn(API.experimental, "getChats")
 			.mockResolvedValueOnce(mockPage)
@@ -1535,6 +1539,7 @@ describe("AgentsPageLayout new turns", () => {
 				title: "Started chat",
 				status: "running",
 				updated_at: new Date(now).toISOString(),
+				turn_started_at: new Date(now).toISOString(),
 			},
 		});
 

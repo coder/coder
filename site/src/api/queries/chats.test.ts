@@ -223,6 +223,7 @@ const makeChat = (
 	status: "running",
 	created_at: "2025-01-01T00:00:00.000Z",
 	updated_at: "2025-01-01T00:00:00.000Z",
+	turn_started_at: "2025-01-01T00:00:00.000Z",
 	archived: false,
 	shared: false,
 	pin_order: 0,
@@ -796,6 +797,32 @@ describe("moveChatToTopOfChatLists", () => {
 		expect(listedIds(queryClient, sidebarKey)).toEqual([
 			["pinned", "started", "a"],
 		]);
+	});
+
+	it("leaves out a chat that no page has loaded whose turn started before the top row's", () => {
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(sidebarKey, {
+			pages: [
+				[
+					makeChat("pinned", {
+						pin_order: 1,
+						turn_started_at: "2025-01-01T00:00:00.000000Z",
+					}),
+					makeChat("a", { turn_started_at: "2025-01-01T00:00:00.000002Z" }),
+				],
+			],
+			pageParams: [0],
+		});
+
+		// One microsecond older than the top unpinned row, below the
+		// millisecond that Date.parse keeps.
+		moveChatToTopOfChatLists(
+			queryClient,
+			makeChat("older", { turn_started_at: "2025-01-01T00:00:00.000001Z" }),
+			{ currentUserId, isOwnProjectChat: false },
+		);
+
+		expect(listedIds(queryClient, sidebarKey)).toEqual([["pinned", "a"]]);
 	});
 
 	it("moves a chat from a later page to the top, keeping each page's length", () => {
@@ -3486,6 +3513,48 @@ describe("mergeWatchedChatSummary", () => {
 				eventKind: "status_change",
 			}).queued_for_capacity,
 		).toBe(false);
+	});
+
+	it.each<{
+		name: string;
+		eventKind: TypesGen.ChatWatchEventKind;
+		watchedUpdatedAt: string;
+		want: string;
+	}>([
+		{
+			name: "adopts the turn start of a fresh status event",
+			eventKind: "status_change",
+			watchedUpdatedAt: "2025-01-01T00:05:00.000Z",
+			want: "2025-01-01T00:05:00.000Z",
+		},
+		{
+			name: "keeps the cached turn start for a stale event",
+			eventKind: "status_change",
+			watchedUpdatedAt: "2024-12-31T00:00:00.000Z",
+			want: "2025-01-01T00:00:00.000Z",
+		},
+		{
+			name: "keeps the cached turn start for a title event",
+			eventKind: "title_change",
+			watchedUpdatedAt: "2025-01-01T00:05:00.000Z",
+			want: "2025-01-01T00:00:00.000Z",
+		},
+	])("$name", ({ eventKind, watchedUpdatedAt, want }) => {
+		const mockCachedChat = makeChat("chat-1", {
+			status: "waiting",
+			updated_at: "2025-01-01T00:00:00.000Z",
+			turn_started_at: "2025-01-01T00:00:00.000Z",
+		});
+		const mockWatchedChat = makeChat("chat-1", {
+			status: "running",
+			updated_at: watchedUpdatedAt,
+			turn_started_at: "2025-01-01T00:05:00.000Z",
+		});
+
+		expect(
+			mergeWatchedChatSummary(mockCachedChat, mockWatchedChat, { eventKind })
+				.turn_started_at,
+		).toBe(want);
 	});
 
 	it("leaves context untouched for non-context events", () => {

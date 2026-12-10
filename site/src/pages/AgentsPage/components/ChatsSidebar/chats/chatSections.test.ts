@@ -9,14 +9,14 @@ describe("toSectionedChatIds", () => {
 		const mockEarlierChat: Chat = {
 			...MockChat,
 			id: "earlier-chat",
-			updated_at: new Date(now - 60_000).toISOString(),
+			turn_started_at: new Date(now - 60_000).toISOString(),
 		};
-		// A watch event wrote a newer updated_at into this cached row without
+		// A watch event wrote a newer turn_started_at into this cached row without
 		// moving it to the top of the list.
 		const mockUpdatedChat: Chat = {
 			...MockChat,
 			id: "updated-chat",
-			updated_at: new Date(now).toISOString(),
+			turn_started_at: new Date(now).toISOString(),
 		};
 
 		const entries = toSectionedChatIds(

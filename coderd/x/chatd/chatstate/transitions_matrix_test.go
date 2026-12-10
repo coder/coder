@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
@@ -660,6 +661,10 @@ func runPositiveCase(t *testing.T, f *testFixture, spec transitionCaseSpec) {
 			"seed must land in %s", spec.from)
 	}
 	base := captureBaseline(ctx, t, f, seeded)
+	var turnStartedBefore time.Time
+	if seeded.exists {
+		turnStartedBefore = f.readChat(ctx, t, seeded.chatID).TurnStartedAt
+	}
 
 	m := chatstate.NewChatMachine(f.DB, f.Pub, seeded.chatID)
 	var result transitionCaseResult
@@ -674,9 +679,43 @@ func runPositiveCase(t *testing.T, f *testFixture, spec transitionCaseSpec) {
 	assertSnapshotBumpedOnce(ctx, t, f, seeded.chatID, base)
 	require.Equal(t, spec.want, f.classify(ctx, t, seeded.chatID),
 		"%s: %s -> %s", spec.transition, spec.from, spec.want)
+	if seeded.exists {
+		assertTurnStartedAt(ctx, t, f, seeded.chatID, spec, turnStartedBefore)
+	}
 	if spec.assert != nil {
 		spec.assert(ctx, t, f, seeded, base, result)
 	}
+}
+
+// idleStates and activeStates split the valid execution states by
+// whether the chat is between turns or working on one.
+var (
+	idleStates = []chatstate.ExecutionState{
+		chatstate.StateW, chatstate.StateE0, chatstate.StateE1, chatstate.StateE1P, chatstate.StateP,
+		chatstate.StateXW, chatstate.StateXE0, chatstate.StateXE1, chatstate.StateXE1P,
+	}
+	activeStates = []chatstate.ExecutionState{
+		chatstate.StateR0, chatstate.StateR1, chatstate.StateR1P,
+		chatstate.StateI0, chatstate.StateI1, chatstate.StateI1P,
+		chatstate.StateA0, chatstate.StateA1, chatstate.StateA1P,
+	}
+)
+
+// assertTurnStartedAt checks that a transition moves turn_started_at
+// exactly when it takes an idle chat to an active state. Chat lists sort
+// by turn_started_at, so any other transition, including queue delivery
+// on a busy chat, archiving and steps between active states, must keep
+// it.
+func assertTurnStartedAt(ctx context.Context, t *testing.T, f *testFixture, chatID uuid.UUID, spec transitionCaseSpec, before time.Time) {
+	t.Helper()
+	after := f.readChat(ctx, t, chatID).TurnStartedAt
+	if slices.Contains(idleStates, spec.from) && slices.Contains(activeStates, spec.want) {
+		require.True(t, after.After(before),
+			"%s: %s -> %s must start a turn: turn_started_at %s, was %s", spec.transition, spec.from, spec.want, after, before)
+		return
+	}
+	require.True(t, after.Equal(before),
+		"%s: %s -> %s must keep turn_started_at: got %s, was %s", spec.transition, spec.from, spec.want, after, before)
 }
 
 // runDisallowedCase seeds the chat, runs the transition with default

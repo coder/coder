@@ -39,7 +39,8 @@ Multiple filters in one query combine with AND logic.
 - Whole-number values also match PR numbers by prefix: `302` matches PR `30281`.
 - A value with no searchable words (punctuation only) returns an empty list.
   An empty value returns HTTP 400.
-- Results use the standard chat list ordering (pinned first, then most recently updated) and pagination, without match snippets.
+- Results list pinned chats first, then the most recently updated, and use the standard chat list pagination, without match snippets.
+  Without `search:`, the chat list orders unpinned chats by when their latest turn started instead.
 - Message content becomes searchable shortly after it is written (background indexing, usually within 10&nbsp;minutes).
   Titles and PR titles are searchable immediately.
 
