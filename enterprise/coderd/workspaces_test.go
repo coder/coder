@@ -3718,13 +3718,16 @@ func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dyn
 	emptyFi, err := templateAdmin.Upload(ctx, "application/x-tar", bytes.NewReader(emptyTar))
 	require.NoError(t, err)
 
-	// This template version does not need to succeed in being created.
-	// It will be in pending forever. We just need it to create a template.
+	// The placeholder lets us select the template's parameter flow before the
+	// import under test. Keep its job pending even for an untagged daemon.
 	emptyTv, err := templateAdmin.CreateTemplateVersion(ctx, owner.OrganizationID, codersdk.CreateTemplateVersionRequest{
 		Name:          testutil.GetRandomName(t),
 		FileID:        emptyFi.ID,
 		StorageMethod: codersdk.ProvisionerStorageMethodFile,
 		Provisioner:   codersdk.ProvisionerTypeTerraform,
+		ProvisionerTags: map[string]string{
+			"placeholder": "true",
+		},
 	})
 	require.NoError(t, err)
 
