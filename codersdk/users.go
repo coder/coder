@@ -291,6 +291,9 @@ type UserPreferenceSettings struct {
 	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode"`
 	CollapseAssistantSteps bool                  `json:"collapse_assistant_steps"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
+	// The chat overview section IDs in the user's display order. Empty, never
+	// null, when the user keeps the default order.
+	ChatOverviewSectionOrder []string `json:"chat_overview_section_order"`
 }
 
 type UpdateUserPreferenceSettingsRequest struct {
@@ -299,7 +302,20 @@ type UpdateUserPreferenceSettingsRequest struct {
 	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
 	CollapseAssistantSteps *bool                 `json:"collapse_assistant_steps,omitempty"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
+	// Replaces the stored chat overview section order when set. Omitting it
+	// leaves the order unchanged, and an empty list resets it to the default
+	// order.
+	ChatOverviewSectionOrder []string `json:"chat_overview_section_order,omitzero"`
 }
+
+const (
+	// ChatOverviewSectionOrderMaxEntries is the most section IDs a
+	// ChatOverviewSectionOrder can hold.
+	ChatOverviewSectionOrderMaxEntries = 16
+	// ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
+	// ChatOverviewSectionOrder.
+	ChatOverviewSectionIDMaxLength = 32
+)
 
 type AgentChatSendShortcut string
 
