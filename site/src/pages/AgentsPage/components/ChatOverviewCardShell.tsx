@@ -45,7 +45,7 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			aria-labelledby={headingId}
 			aria-busy={isLoading}
 			className={cn(
-				"flex w-75 flex-col divide-y divide-solid divide-border-secondary overflow-y-auto rounded-lg border border-solid border-border-secondary bg-surface-tertiary text-sm shadow-md",
+				"flex w-75 flex-col overflow-y-auto rounded-lg border border-solid border-border-secondary bg-surface-tertiary text-sm shadow-md",
 				className,
 			)}
 			style={{
@@ -55,7 +55,11 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			<h2 id={headingId} className="sr-only">
 				Overview
 			</h2>
-			{children}
+			{/* The dividers start here, so the hidden heading does not put one
+			    above the first part of the card. */}
+			<div className="flex flex-col divide-y divide-solid divide-border-secondary">
+				{children}
+			</div>
 		</aside>
 	);
 };
