@@ -602,7 +602,9 @@ func TestPGCoordinator_Unhealthy(t *testing.T) {
 	ps := pubsub.NewInMemory()
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
 
-	calls := make(chan struct{})
+	clock := quartz.NewMock(t)
+	heartbeat := clock.Trap().TickerFunc("heartbeats", "sendBeats")
+	defer heartbeat.Close()
 	// first call succeeds, so that our Agent will successfully connect.
 	firstSucceeds := mStore.EXPECT().UpsertTailnetCoordinator(gomock.Any(), gomock.Any()).
 		Times(1).
@@ -611,12 +613,10 @@ func TestPGCoordinator_Unhealthy(t *testing.T) {
 	threeMissed := mStore.EXPECT().UpsertTailnetCoordinator(gomock.Any(), gomock.Any()).
 		After(firstSucceeds).
 		Times(3).
-		Do(func(_ context.Context, _ uuid.UUID) { <-calls }).
 		Return(database.TailnetCoordinator{}, xerrors.New("test disconnect"))
 	mStore.EXPECT().UpsertTailnetCoordinator(gomock.Any(), gomock.Any()).
 		MinTimes(1).
 		After(threeMissed).
-		Do(func(_ context.Context, _ uuid.UUID) { <-calls }).
 		Return(database.TailnetCoordinator{}, nil)
 	// extra calls we don't particularly care about for this test
 	mStore.EXPECT().CleanTailnetCoordinators(gomock.Any()).AnyTimes().Return(nil)
@@ -629,21 +629,17 @@ func TestPGCoordinator_Unhealthy(t *testing.T) {
 	mStore.EXPECT().DeleteAllTailnetTunnels(gomock.Any(), gomock.Any()).AnyTimes().Return(nil, nil)
 	mStore.EXPECT().UpdateTailnetPeerStatusByCoordinator(gomock.Any(), gomock.Any())
 
-	uut, err := tailnet.NewPGCoord(ctx, logger, ps, mStore)
+	uut, err := tailnet.NewTestPGCoord(ctx, logger, ps, mStore, clock)
 	require.NoError(t, err)
 	defer func() {
 		err := uut.Close()
 		require.NoError(t, err)
 	}()
+	heartbeat.MustWait(ctx).MustRelease(ctx)
 	agent1 := agpltest.NewAgent(ctx, t, uut, "agent1")
 	defer agent1.Close(ctx)
-	for i := 0; i < 3; i++ {
-		select {
-		case <-ctx.Done():
-			t.Fatalf("timeout waiting for call %d", i+1)
-		case calls <- struct{}{}:
-			// OK
-		}
+	for range 3 {
+		clock.Advance(tailnet.HeartbeatPeriod).MustWait(ctx)
 	}
 	// connected agent should be disconnected
 	agent1.AssertEventuallyResponsesClosed(tailnet.CloseErrUnhealthy)
@@ -654,13 +650,8 @@ func TestPGCoordinator_Unhealthy(t *testing.T) {
 	agent2.AssertEventuallyResponsesClosed(tailnet.CloseErrUnhealthy)
 
 	// next heartbeats succeed, so we are healthy
-	for i := 0; i < 2; i++ {
-		select {
-		case <-ctx.Done():
-			t.Fatal("timeout")
-		case calls <- struct{}{}:
-			// OK
-		}
+	for range 2 {
+		clock.Advance(tailnet.HeartbeatPeriod).MustWait(ctx)
 	}
 	agent3 := agpltest.NewAgent(ctx, t, uut, "agent3")
 	defer agent3.Close(ctx)

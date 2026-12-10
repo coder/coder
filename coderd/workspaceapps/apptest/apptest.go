@@ -831,46 +831,52 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			},
 		}
 
+		// Each case sets the template policy and makes its request with a fresh client.
+		// Run the cases in order so each observes its own upstream behavior and headers.
+		var mu sync.Mutex
+		var reqHeaders http.Header
+		var appBehavior codersdk.CORSBehavior
+		appDetails := setupProxyTest(t, &DeploymentOptions{
+			handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, err := r.Cookie(codersdk.SessionTokenCookie)
+				assert.ErrorIs(t, err, http.ErrNoCookie)
+
+				mu.Lock()
+				reqHeaders = r.Header.Clone()
+				behavior := appBehavior
+				mu.Unlock()
+
+				switch behavior {
+				case codersdk.CORSBehaviorPassthru:
+					w.Header().Set("X-CORS-Handler", "passthru")
+
+					// Only allow GET and OPTIONS requests
+					if r.Method != http.MethodGet && r.Method != http.MethodOptions {
+						w.WriteHeader(http.StatusMethodNotAllowed)
+						return
+					}
+
+					// If the Origin header is present, add the CORS headers.
+					if origin := r.Header.Get("Origin"); origin != "" {
+						w.Header().Set("Access-Control-Allow-Credentials", "true")
+						w.Header().Set("Access-Control-Allow-Origin", origin)
+						w.Header().Set("Access-Control-Allow-Methods", http.MethodGet)
+					}
+
+					w.WriteHeader(http.StatusOK)
+				case codersdk.CORSBehaviorSimple:
+					w.Header().Set("X-CORS-Handler", "simple")
+				}
+			}),
+		})
+
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-
 				ctx := testutil.Context(t, testutil.WaitLong)
-
-				var reqHeaders http.Header
-				// Setup an HTTP handler which is the "app"; this handler conditionally responds
-				// to requests based on the CORS behavior
-				appDetails := setupProxyTest(t, &DeploymentOptions{
-					handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						_, err := r.Cookie(codersdk.SessionTokenCookie)
-						assert.ErrorIs(t, err, http.ErrNoCookie)
-
-						// Store the request headers for later assertions
-						reqHeaders = r.Header
-
-						switch tc.behavior {
-						case codersdk.CORSBehaviorPassthru:
-							w.Header().Set("X-CORS-Handler", "passthru")
-
-							// Only allow GET and OPTIONS requests
-							if r.Method != http.MethodGet && r.Method != http.MethodOptions {
-								w.WriteHeader(http.StatusMethodNotAllowed)
-								return
-							}
-
-							// If the Origin header is present, add the CORS headers.
-							if origin := r.Header.Get("Origin"); origin != "" {
-								w.Header().Set("Access-Control-Allow-Credentials", "true")
-								w.Header().Set("Access-Control-Allow-Origin", origin)
-								w.Header().Set("Access-Control-Allow-Methods", http.MethodGet)
-							}
-
-							w.WriteHeader(http.StatusOK)
-						case codersdk.CORSBehaviorSimple:
-							w.Header().Set("X-CORS-Handler", "simple")
-						}
-					}),
-				})
+				mu.Lock()
+				appBehavior = tc.behavior
+				reqHeaders = nil
+				mu.Unlock()
 
 				// Update the template CORS behavior.
 				b := tc.behavior
@@ -902,7 +908,10 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				assert.Equal(t, tc.expectedStatusCode, resp.StatusCode)
 				assert.NoError(t, err)
 				if tc.checkRequestHeaders != nil {
-					tc.checkRequestHeaders(t, origin, reqHeaders)
+					mu.Lock()
+					headers := reqHeaders
+					mu.Unlock()
+					tc.checkRequestHeaders(t, origin, headers)
 				}
 				tc.checkResponseHeaders(t, origin, resp.Header)
 			})
@@ -1894,16 +1903,13 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			},
 		}
 
+		appDetails := setupProxyTest(t, &DeploymentOptions{headers: testHeaders})
+		// Each case changes the template and port share on the same workspace.
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-
 				ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 				defer cancel()
 
-				appDetails := setupProxyTest(t, &DeploymentOptions{
-					headers: testHeaders,
-				})
 				port, err := strconv.ParseInt(appDetails.Apps.Port.AppSlugOrPort, 10, 32)
 				require.NoError(t, err)
 

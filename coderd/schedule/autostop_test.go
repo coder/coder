@@ -651,11 +651,11 @@ func TestCalculateAutoStop(t *testing.T) {
 		},
 	}
 
+	db, _ := dbtestutil.NewDB(t)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, _ := dbtestutil.NewDB(t)
 			ctx := testutil.Context(t, testutil.WaitLong)
 
 			templateScheduleStore := schedule.MockTemplateScheduleStore{
