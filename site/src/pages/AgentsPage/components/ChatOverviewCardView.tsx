@@ -8,6 +8,7 @@ import {
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
+import { Button } from "#/components/Button/Button";
 import {
 	Tooltip,
 	TooltipContent,
@@ -287,11 +288,9 @@ type OverviewListSectionProps<T> = React.PropsWithChildren<{
 }>;
 
 /**
- * A titled list, or nothing when the list and `children` are empty. It
- * shows the first rows and a toggle for the rest, then `children`. The toggle
- * stays rendered in both states, so keyboard focus stays on it. Its label
- * names the section, so a screen reader's list of buttons tells the toggles
- * apart.
+ * A titled list, or nothing when the list and `children` are empty: the
+ * first rows, a toggle for the rest, then `children`. The toggle stays
+ * rendered so it keeps focus, and hidden text adds the section to its name.
  */
 const OverviewListSection = <T,>({
 	title,
@@ -308,15 +307,16 @@ const OverviewListSection = <T,>({
 		<OverviewSection title={title}>
 			{(expanded ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
 			{hiddenCount > 0 && (
-				<button
-					type="button"
+				<Button
+					variant="outline"
+					size="sm"
+					aria-expanded={expanded}
 					onClick={() => setExpanded(!expanded)}
-					className="rounded-md py-1 pl-7.5 pr-1.5 text-left text-xs text-content-secondary hover:bg-surface-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+					className="mx-1.5 mt-1 border-border-secondary"
 				>
-					{expanded
-						? `Show fewer ${title.toLowerCase()}`
-						: `Show all ${items.length} ${title.toLowerCase()}`}
-				</button>
+					{expanded ? "Show fewer" : `Show ${hiddenCount} more`}
+					<span className="sr-only"> {title.toLowerCase()}</span>
+				</Button>
 			)}
 			{children}
 		</OverviewSection>

@@ -241,7 +241,7 @@ export const ManyRowsExpanded: Story = {
 		});
 		await userEvent.click(
 			within(repositories).getByRole("button", {
-				name: "Show all 5 repositories",
+				name: "Show 2 more repositories",
 			}),
 		);
 	},
