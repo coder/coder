@@ -131,7 +131,7 @@ describe("isWatchedWorkspaceViewUnchanged", () => {
 	});
 
 	it("is false when an agent the chat does not know gives up connecting", () => {
-		const withAgentStatus = (status: "connecting" | "timeout"): Workspace => ({
+		const mockConnectingAgentWorkspace: Workspace = {
 			...MockWorkspace,
 			health: { healthy: false, failing_agents: [MockWorkspaceAgent.id] },
 			latest_build: {
@@ -139,16 +139,28 @@ describe("isWatchedWorkspaceViewUnchanged", () => {
 				resources: [
 					{
 						...MockWorkspace.latest_build.resources[0],
-						agents: [{ ...MockWorkspaceAgent, status }],
+						agents: [{ ...MockWorkspaceAgent, status: "connecting" }],
 					},
 				],
 			},
-		});
+		};
+		const mockTimedOutAgentWorkspace: Workspace = {
+			...mockConnectingAgentWorkspace,
+			latest_build: {
+				...mockConnectingAgentWorkspace.latest_build,
+				resources: [
+					{
+						...MockWorkspace.latest_build.resources[0],
+						agents: [{ ...MockWorkspaceAgent, status: "timeout" }],
+					},
+				],
+			},
+		};
 
 		expect(
 			isWatchedWorkspaceViewUnchanged(
-				withAgentStatus("connecting"),
-				withAgentStatus("timeout"),
+				mockConnectingAgentWorkspace,
+				mockTimedOutAgentWorkspace,
 				undefined,
 			),
 		).toBe(false);
