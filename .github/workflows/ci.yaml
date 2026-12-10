@@ -875,16 +875,6 @@ jobs:
       PG17_TEST_COUNT: ${{ (github.ref == 'refs/heads/main' || inputs.pg17_only) && '1' || '' }}
       PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
-      - name: Stage Go build objects in memory
-        if: env.PG17_TEST_COUNT != '' && github.repository_owner == 'coder'
-        run: | # zizmor: ignore[github-env] GOCACHE uses only a runner-provided path.
-          # Depot downloads compiled packages into GOCACHE before Go can link them.
-          # Keep this per-job staging area off the runner's EBS volume.
-          cache="$RUNNER_TEMP/pg17-go-build"
-          mkdir -p "$cache"
-          sudo mount -t tmpfs -o "size=32g,mode=0700,uid=$(id -u)" tmpfs "$cache"
-          echo "GOCACHE=$cache" >> "$GITHUB_ENV"
-
       - name: Prefetch test dependencies during checkout
         if: env.PG17_TEST_COUNT != ''
         env:
