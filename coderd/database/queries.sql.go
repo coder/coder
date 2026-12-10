@@ -6212,6 +6212,1246 @@ func (q *sqlQuerier) UpsertBoundaryUsageStats(ctx context.Context, arg UpsertBou
 	return new_period, err
 }
 
+const claimChatAutomationInboxDrains = `-- name: ClaimChatAutomationInboxDrains :many
+WITH due AS (
+    SELECT s.automation_id
+    FROM chat_automation_mcp_subscriptions s
+    JOIN chat_automations a ON a.id = s.automation_id
+    WHERE
+        s.drain_after <= $2::timestamptz
+        AND a.enabled
+        AND EXISTS (
+            SELECT 1
+            FROM chat_automation_event_inbox i
+            WHERE i.automation_id = s.automation_id AND i.delivered_at IS NULL
+        )
+    ORDER BY s.drain_after
+    LIMIT $3::int
+    FOR UPDATE OF s SKIP LOCKED
+)
+UPDATE chat_automation_mcp_subscriptions s
+SET drain_after = $1::timestamptz
+FROM due
+WHERE s.automation_id = due.automation_id
+RETURNING s.automation_id, s.mcp_server_config_id, s.event_name, s.arguments, s.delivery, s.state, s.cursor, s.next_poll_at, s.drain_after, s.last_error, s.created_at, s.updated_at, s.webhook_subscription_id, s.refresh_before, s.renew_at, s.generation
+`
+
+type ClaimChatAutomationInboxDrainsParams struct {
+	LeaseUntil time.Time `db:"lease_until" json:"lease_until"`
+	Now        time.Time `db:"now" json:"now"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Leases subscriptions of enabled automations with undelivered inbox rows
+// whose drain_after has passed by moving drain_after to @lease_until.
+func (q *sqlQuerier) ClaimChatAutomationInboxDrains(ctx context.Context, arg ClaimChatAutomationInboxDrainsParams) ([]ChatAutomationMCPSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, claimChatAutomationInboxDrains, arg.LeaseUntil, arg.Now, arg.LimitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatAutomationMCPSubscription
+	for rows.Next() {
+		var i ChatAutomationMCPSubscription
+		if err := rows.Scan(
+			&i.AutomationID,
+			&i.MCPServerConfigID,
+			&i.EventName,
+			&i.Arguments,
+			&i.Delivery,
+			&i.State,
+			&i.Cursor,
+			&i.NextPollAt,
+			&i.DrainAfter,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.WebhookSubscriptionID,
+			&i.RefreshBefore,
+			&i.RenewAt,
+			&i.Generation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const claimDueChatAutomationMCPPolls = `-- name: ClaimDueChatAutomationMCPPolls :many
+WITH due AS (
+    SELECT s.automation_id
+    FROM chat_automation_mcp_subscriptions s
+    JOIN chat_automations a ON a.id = s.automation_id
+    WHERE
+        s.state = 'active'
+        AND s.delivery = 'poll'
+        AND s.next_poll_at <= $2::timestamptz
+        AND a.enabled
+        AND (
+            SELECT count(*)
+            FROM (
+                SELECT 1
+                FROM chat_automation_event_inbox i
+                WHERE i.automation_id = s.automation_id AND i.delivered_at IS NULL
+                LIMIT $3::int
+            ) pending
+        ) < $3::int
+    ORDER BY s.next_poll_at
+    LIMIT $4::int
+    FOR UPDATE OF s SKIP LOCKED
+)
+UPDATE chat_automation_mcp_subscriptions s
+SET next_poll_at = $1::timestamptz
+FROM due, chat_automations a
+WHERE s.automation_id = due.automation_id AND a.id = s.automation_id
+RETURNING s.automation_id, s.mcp_server_config_id, s.event_name, s.arguments, s.delivery, s.state, s.cursor, s.next_poll_at, s.drain_after, s.last_error, s.created_at, s.updated_at, s.webhook_subscription_id, s.refresh_before, s.renew_at, s.generation, a.owner_id
+`
+
+type ClaimDueChatAutomationMCPPollsParams struct {
+	LeaseUntil time.Time `db:"lease_until" json:"lease_until"`
+	Now        time.Time `db:"now" json:"now"`
+	MaxPending int32     `db:"max_pending" json:"max_pending"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+type ClaimDueChatAutomationMCPPollsRow struct {
+	AutomationID          uuid.UUID                       `db:"automation_id" json:"automation_id"`
+	MCPServerConfigID     uuid.NullUUID                   `db:"mcp_server_config_id" json:"mcp_server_config_id"`
+	EventName             string                          `db:"event_name" json:"event_name"`
+	Arguments             json.RawMessage                 `db:"arguments" json:"arguments"`
+	Delivery              ChatAutomationEventDelivery     `db:"delivery" json:"delivery"`
+	State                 ChatAutomationSubscriptionState `db:"state" json:"state"`
+	Cursor                sql.NullString                  `db:"cursor" json:"cursor"`
+	NextPollAt            sql.NullTime                    `db:"next_poll_at" json:"next_poll_at"`
+	DrainAfter            time.Time                       `db:"drain_after" json:"drain_after"`
+	LastError             sql.NullString                  `db:"last_error" json:"last_error"`
+	CreatedAt             time.Time                       `db:"created_at" json:"created_at"`
+	UpdatedAt             time.Time                       `db:"updated_at" json:"updated_at"`
+	WebhookSubscriptionID sql.NullString                  `db:"webhook_subscription_id" json:"webhook_subscription_id"`
+	RefreshBefore         sql.NullTime                    `db:"refresh_before" json:"refresh_before"`
+	RenewAt               sql.NullTime                    `db:"renew_at" json:"renew_at"`
+	Generation            int32                           `db:"generation" json:"generation"`
+	OwnerID               uuid.UUID                       `db:"owner_id" json:"owner_id"`
+}
+
+// Leases due active poll subscriptions of enabled automations with fewer
+// than @max_pending undelivered inbox rows by moving next_poll_at to
+// @lease_until. SKIP LOCKED lets every replica claim a different set.
+func (q *sqlQuerier) ClaimDueChatAutomationMCPPolls(ctx context.Context, arg ClaimDueChatAutomationMCPPollsParams) ([]ClaimDueChatAutomationMCPPollsRow, error) {
+	rows, err := q.db.QueryContext(ctx, claimDueChatAutomationMCPPolls,
+		arg.LeaseUntil,
+		arg.Now,
+		arg.MaxPending,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClaimDueChatAutomationMCPPollsRow
+	for rows.Next() {
+		var i ClaimDueChatAutomationMCPPollsRow
+		if err := rows.Scan(
+			&i.AutomationID,
+			&i.MCPServerConfigID,
+			&i.EventName,
+			&i.Arguments,
+			&i.Delivery,
+			&i.State,
+			&i.Cursor,
+			&i.NextPollAt,
+			&i.DrainAfter,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.WebhookSubscriptionID,
+			&i.RefreshBefore,
+			&i.RenewAt,
+			&i.Generation,
+			&i.OwnerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteOldChatAutomationInboxRows = `-- name: DeleteOldChatAutomationInboxRows :execrows
+DELETE FROM chat_automation_event_inbox
+WHERE id IN (
+    SELECT id
+    FROM chat_automation_event_inbox
+    WHERE delivered_at < $1::timestamptz
+    ORDER BY id
+    LIMIT $2::int
+)
+`
+
+type DeleteOldChatAutomationInboxRowsParams struct {
+	BeforeTime time.Time `db:"before_time" json:"before_time"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Delivered rows are kept for a while so that a late retry of an event
+// still deduplicates.
+func (q *sqlQuerier) DeleteOldChatAutomationInboxRows(ctx context.Context, arg DeleteOldChatAutomationInboxRowsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOldChatAutomationInboxRows, arg.BeforeTime, arg.LimitCount)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const getChatAutomationMCPSubscriptionsByAutomationIDs = `-- name: GetChatAutomationMCPSubscriptionsByAutomationIDs :many
+SELECT automation_id, mcp_server_config_id, event_name, arguments, delivery, state, cursor, next_poll_at, drain_after, last_error, created_at, updated_at, webhook_subscription_id, refresh_before, renew_at, generation
+FROM chat_automation_mcp_subscriptions
+WHERE automation_id = ANY($1::uuid[])
+`
+
+func (q *sqlQuerier) GetChatAutomationMCPSubscriptionsByAutomationIDs(ctx context.Context, automationIds []uuid.UUID) ([]ChatAutomationMCPSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, getChatAutomationMCPSubscriptionsByAutomationIDs, pq.Array(automationIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatAutomationMCPSubscription
+	for rows.Next() {
+		var i ChatAutomationMCPSubscription
+		if err := rows.Scan(
+			&i.AutomationID,
+			&i.MCPServerConfigID,
+			&i.EventName,
+			&i.Arguments,
+			&i.Delivery,
+			&i.State,
+			&i.Cursor,
+			&i.NextPollAt,
+			&i.DrainAfter,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.WebhookSubscriptionID,
+			&i.RefreshBefore,
+			&i.RenewAt,
+			&i.Generation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getPendingChatAutomationInboxRows = `-- name: GetPendingChatAutomationInboxRows :many
+SELECT id, automation_id, kind, event_id, event_name, occurred_at, data, detail, received_at, delivered_at, generation
+FROM chat_automation_event_inbox
+WHERE automation_id = $1::uuid AND delivered_at IS NULL
+ORDER BY id
+LIMIT $2::int
+`
+
+type GetPendingChatAutomationInboxRowsParams struct {
+	AutomationID uuid.UUID `db:"automation_id" json:"automation_id"`
+	LimitCount   int32     `db:"limit_count" json:"limit_count"`
+}
+
+func (q *sqlQuerier) GetPendingChatAutomationInboxRows(ctx context.Context, arg GetPendingChatAutomationInboxRowsParams) ([]ChatAutomationEventInbox, error) {
+	rows, err := q.db.QueryContext(ctx, getPendingChatAutomationInboxRows, arg.AutomationID, arg.LimitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatAutomationEventInbox
+	for rows.Next() {
+		var i ChatAutomationEventInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.AutomationID,
+			&i.Kind,
+			&i.EventID,
+			&i.EventName,
+			&i.OccurredAt,
+			&i.Data,
+			&i.Detail,
+			&i.ReceivedAt,
+			&i.DeliveredAt,
+			&i.Generation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertChatAutomationInboxEvents = `-- name: InsertChatAutomationInboxEvents :execrows
+INSERT INTO chat_automation_event_inbox (automation_id, generation, kind, event_id, event_name, occurred_at, data)
+SELECT
+    s.automation_id,
+    s.generation,
+    'event',
+    e.value->>'eventId',
+    e.value->>'name',
+    (e.value->>'timestamp')::timestamptz,
+    COALESCE(NULLIF(e.value->'data', 'null'::jsonb), '{}'::jsonb)
+FROM chat_automation_mcp_subscriptions s
+CROSS JOIN jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(value, ord)
+WHERE s.automation_id = $2::uuid
+ORDER BY e.ord
+ON CONFLICT (automation_id, generation, event_id) WHERE event_id IS NOT NULL DO NOTHING
+`
+
+type InsertChatAutomationInboxEventsParams struct {
+	Events       json.RawMessage `db:"events" json:"events"`
+	AutomationID uuid.UUID       `db:"automation_id" json:"automation_id"`
+}
+
+// Appends @events, a JSON array of MCP event occurrences, in their order, to
+// the subscription's generation. An eventId that the generation already
+// received inserts nothing.
+func (q *sqlQuerier) InsertChatAutomationInboxEvents(ctx context.Context, arg InsertChatAutomationInboxEventsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertChatAutomationInboxEvents, arg.Events, arg.AutomationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const insertChatAutomationInboxNotice = `-- name: InsertChatAutomationInboxNotice :exec
+INSERT INTO chat_automation_event_inbox (automation_id, generation, kind, event_id, detail)
+SELECT s.automation_id, s.generation, $1::chat_automation_inbox_kind, $2::text, $3::text
+FROM chat_automation_mcp_subscriptions s
+WHERE s.automation_id = $4::uuid
+ON CONFLICT (automation_id, generation, event_id) WHERE event_id IS NOT NULL DO NOTHING
+`
+
+type InsertChatAutomationInboxNoticeParams struct {
+	Kind         ChatAutomationInboxKind `db:"kind" json:"kind"`
+	EventID      sql.NullString          `db:"event_id" json:"event_id"`
+	Detail       string                  `db:"detail" json:"detail"`
+	AutomationID uuid.UUID               `db:"automation_id" json:"automation_id"`
+}
+
+// A non-NULL @event_id deduplicates a retried delivery of the notice within
+// the subscription's generation.
+func (q *sqlQuerier) InsertChatAutomationInboxNotice(ctx context.Context, arg InsertChatAutomationInboxNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, insertChatAutomationInboxNotice,
+		arg.Kind,
+		arg.EventID,
+		arg.Detail,
+		arg.AutomationID,
+	)
+	return err
+}
+
+const insertChatAutomationMCPSubscription = `-- name: InsertChatAutomationMCPSubscription :one
+INSERT INTO chat_automation_mcp_subscriptions (automation_id, mcp_server_config_id, event_name, arguments, delivery, state, cursor, next_poll_at, renew_at)
+VALUES (
+    $1::uuid, $2::uuid, $3::text, $4::jsonb,
+    $5::chat_automation_event_delivery, $6::chat_automation_subscription_state,
+    $7::text, $8::timestamptz, $9::timestamptz
+)
+RETURNING automation_id, mcp_server_config_id, event_name, arguments, delivery, state, cursor, next_poll_at, drain_after, last_error, created_at, updated_at, webhook_subscription_id, refresh_before, renew_at, generation
+`
+
+type InsertChatAutomationMCPSubscriptionParams struct {
+	AutomationID      uuid.UUID                       `db:"automation_id" json:"automation_id"`
+	MCPServerConfigID uuid.UUID                       `db:"mcp_server_config_id" json:"mcp_server_config_id"`
+	EventName         string                          `db:"event_name" json:"event_name"`
+	Arguments         json.RawMessage                 `db:"arguments" json:"arguments"`
+	Delivery          ChatAutomationEventDelivery     `db:"delivery" json:"delivery"`
+	State             ChatAutomationSubscriptionState `db:"state" json:"state"`
+	Cursor            sql.NullString                  `db:"cursor" json:"cursor"`
+	NextPollAt        sql.NullTime                    `db:"next_poll_at" json:"next_poll_at"`
+	RenewAt           sql.NullTime                    `db:"renew_at" json:"renew_at"`
+}
+
+func (q *sqlQuerier) InsertChatAutomationMCPSubscription(ctx context.Context, arg InsertChatAutomationMCPSubscriptionParams) (ChatAutomationMCPSubscription, error) {
+	row := q.db.QueryRowContext(ctx, insertChatAutomationMCPSubscription,
+		arg.AutomationID,
+		arg.MCPServerConfigID,
+		arg.EventName,
+		arg.Arguments,
+		arg.Delivery,
+		arg.State,
+		arg.Cursor,
+		arg.NextPollAt,
+		arg.RenewAt,
+	)
+	var i ChatAutomationMCPSubscription
+	err := row.Scan(
+		&i.AutomationID,
+		&i.MCPServerConfigID,
+		&i.EventName,
+		&i.Arguments,
+		&i.Delivery,
+		&i.State,
+		&i.Cursor,
+		&i.NextPollAt,
+		&i.DrainAfter,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.WebhookSubscriptionID,
+		&i.RefreshBefore,
+		&i.RenewAt,
+		&i.Generation,
+	)
+	return i, err
+}
+
+const markChatAutomationInboxDelivered = `-- name: MarkChatAutomationInboxDelivered :execrows
+UPDATE chat_automation_event_inbox
+SET delivered_at = $1::timestamptz
+WHERE automation_id = $2::uuid AND id = ANY($3::bigint[]) AND delivered_at IS NULL
+`
+
+type MarkChatAutomationInboxDeliveredParams struct {
+	DeliveredAt  time.Time `db:"delivered_at" json:"delivered_at"`
+	AutomationID uuid.UUID `db:"automation_id" json:"automation_id"`
+	IDs          []int64   `db:"ids" json:"ids"`
+}
+
+func (q *sqlQuerier) MarkChatAutomationInboxDelivered(ctx context.Context, arg MarkChatAutomationInboxDeliveredParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markChatAutomationInboxDelivered, arg.DeliveredAt, arg.AutomationID, pq.Array(arg.IDs))
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setChatAutomationMCPDrainAfter = `-- name: SetChatAutomationMCPDrainAfter :exec
+UPDATE chat_automation_mcp_subscriptions
+SET drain_after = $1::timestamptz
+WHERE automation_id = $2::uuid
+`
+
+type SetChatAutomationMCPDrainAfterParams struct {
+	DrainAfter   time.Time `db:"drain_after" json:"drain_after"`
+	AutomationID uuid.UUID `db:"automation_id" json:"automation_id"`
+}
+
+func (q *sqlQuerier) SetChatAutomationMCPDrainAfter(ctx context.Context, arg SetChatAutomationMCPDrainAfterParams) error {
+	_, err := q.db.ExecContext(ctx, setChatAutomationMCPDrainAfter, arg.DrainAfter, arg.AutomationID)
+	return err
+}
+
+const terminateChatAutomationMCPSubscription = `-- name: TerminateChatAutomationMCPSubscription :execrows
+UPDATE chat_automation_mcp_subscriptions
+SET state = 'terminated', last_error = $1::text, updated_at = $2::timestamptz
+WHERE
+    automation_id = $3::uuid
+    AND state <> 'terminated'
+    AND ($4::timestamptz IS NULL
+        OR CASE WHEN delivery = 'poll' THEN next_poll_at ELSE renew_at END = $4::timestamptz)
+`
+
+type TerminateChatAutomationMCPSubscriptionParams struct {
+	Reason       string       `db:"reason" json:"reason"`
+	Now          time.Time    `db:"now" json:"now"`
+	AutomationID uuid.UUID    `db:"automation_id" json:"automation_id"`
+	LeaseUntil   sql.NullTime `db:"lease_until" json:"lease_until"`
+}
+
+// Ends a pending or active subscription. A poll or a webhook renewal passes
+// its lease, and ends nothing once the subscription no longer holds it.
+func (q *sqlQuerier) TerminateChatAutomationMCPSubscription(ctx context.Context, arg TerminateChatAutomationMCPSubscriptionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, terminateChatAutomationMCPSubscription,
+		arg.Reason,
+		arg.Now,
+		arg.AutomationID,
+		arg.LeaseUntil,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateChatAutomationMCPCursor = `-- name: UpdateChatAutomationMCPCursor :execrows
+UPDATE chat_automation_mcp_subscriptions s
+SET
+    cursor = COALESCE($1::text, s.cursor),
+    next_poll_at = COALESCE($2::timestamptz, s.next_poll_at),
+    last_error = $3::text,
+    updated_at = $4::timestamptz
+FROM chat_automations a
+WHERE
+    s.automation_id = $5::uuid
+    AND s.state = 'active'
+    AND a.id = s.automation_id
+    AND a.enabled
+    AND ($6::timestamptz IS NULL OR s.next_poll_at = $6::timestamptz)
+`
+
+type UpdateChatAutomationMCPCursorParams struct {
+	Cursor       sql.NullString `db:"cursor" json:"cursor"`
+	NextPollAt   sql.NullTime   `db:"next_poll_at" json:"next_poll_at"`
+	LastError    sql.NullString `db:"last_error" json:"last_error"`
+	Now          time.Time      `db:"now" json:"now"`
+	AutomationID uuid.UUID      `db:"automation_id" json:"automation_id"`
+	LeaseUntil   sql.NullTime   `db:"lease_until" json:"lease_until"`
+}
+
+// Records a delivery or a failed poll of an active subscription of an enabled
+// automation: the cursor to resume from, the next poll and the error. A NULL
+// cursor or next poll keeps the stored one; a NULL error clears it. A poll's
+// delivery passes its lease, and updates nothing once the subscription no
+// longer holds it.
+func (q *sqlQuerier) UpdateChatAutomationMCPCursor(ctx context.Context, arg UpdateChatAutomationMCPCursorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateChatAutomationMCPCursor,
+		arg.Cursor,
+		arg.NextPollAt,
+		arg.LastError,
+		arg.Now,
+		arg.AutomationID,
+		arg.LeaseUntil,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const advanceChatAutomationNextRunAt = `-- name: AdvanceChatAutomationNextRunAt :exec
+UPDATE chat_automations
+SET schedule_next_run_at = $1::timestamptz
+WHERE id = $2::uuid
+`
+
+type AdvanceChatAutomationNextRunAtParams struct {
+	ScheduleNextRunAt sql.NullTime `db:"schedule_next_run_at" json:"schedule_next_run_at"`
+	ID                uuid.UUID    `db:"id" json:"id"`
+}
+
+func (q *sqlQuerier) AdvanceChatAutomationNextRunAt(ctx context.Context, arg AdvanceChatAutomationNextRunAtParams) error {
+	_, err := q.db.ExecContext(ctx, advanceChatAutomationNextRunAt, arg.ScheduleNextRunAt, arg.ID)
+	return err
+}
+
+const claimDueChatAutomationSchedules = `-- name: ClaimDueChatAutomationSchedules :many
+SELECT id, organization_id, owner_id, name, created_by_chat_id, kind, enabled, prompt, target_mode, target_chat_id, new_chat_model_config_id, project_id, schedule_cron, schedule_time_zone, schedule_next_run_at, last_run_at, last_run_outcome, last_run_reason, last_run_chat_id, created_at, updated_at, last_run_unaccepted_count
+FROM chat_automations
+WHERE
+    kind = 'schedule'
+    AND enabled
+    AND schedule_next_run_at <= $1::timestamptz
+ORDER BY schedule_next_run_at
+LIMIT $2::int
+FOR UPDATE SKIP LOCKED
+`
+
+type ClaimDueChatAutomationSchedulesParams struct {
+	Now        time.Time `db:"now" json:"now"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Locks enabled schedules that are due. SKIP LOCKED lets every replica claim
+// a different set; the caller advances each row in the same transaction.
+func (q *sqlQuerier) ClaimDueChatAutomationSchedules(ctx context.Context, arg ClaimDueChatAutomationSchedulesParams) ([]ChatAutomation, error) {
+	rows, err := q.db.QueryContext(ctx, claimDueChatAutomationSchedules, arg.Now, arg.LimitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatAutomation
+	for rows.Next() {
+		var i ChatAutomation
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.OwnerID,
+			&i.Name,
+			&i.CreatedByChatID,
+			&i.Kind,
+			&i.Enabled,
+			&i.Prompt,
+			&i.TargetMode,
+			&i.TargetChatID,
+			&i.NewChatModelConfigID,
+			&i.ProjectID,
+			&i.ScheduleCron,
+			&i.ScheduleTimeZone,
+			&i.ScheduleNextRunAt,
+			&i.LastRunAt,
+			&i.LastRunOutcome,
+			&i.LastRunReason,
+			&i.LastRunChatID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.LastRunUnacceptedCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countChatAutomationsByOwnerID = `-- name: CountChatAutomationsByOwnerID :one
+SELECT COUNT(*)::bigint
+FROM chat_automations
+WHERE owner_id = $1::uuid
+`
+
+// Counts the automations of one owner across all organizations.
+func (q *sqlQuerier) CountChatAutomationsByOwnerID(ctx context.Context, ownerID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countChatAutomationsByOwnerID, ownerID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const deleteChatAutomationByID = `-- name: DeleteChatAutomationByID :exec
+DELETE FROM chat_automations
+WHERE id = $1::uuid
+`
+
+func (q *sqlQuerier) DeleteChatAutomationByID(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteChatAutomationByID, id)
+	return err
+}
+
+const getChatAutomationByID = `-- name: GetChatAutomationByID :one
+SELECT id, organization_id, owner_id, name, created_by_chat_id, kind, enabled, prompt, target_mode, target_chat_id, new_chat_model_config_id, project_id, schedule_cron, schedule_time_zone, schedule_next_run_at, last_run_at, last_run_outcome, last_run_reason, last_run_chat_id, created_at, updated_at, last_run_unaccepted_count
+FROM chat_automations
+WHERE id = $1::uuid
+`
+
+func (q *sqlQuerier) GetChatAutomationByID(ctx context.Context, id uuid.UUID) (ChatAutomation, error) {
+	row := q.db.QueryRowContext(ctx, getChatAutomationByID, id)
+	var i ChatAutomation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CreatedByChatID,
+		&i.Kind,
+		&i.Enabled,
+		&i.Prompt,
+		&i.TargetMode,
+		&i.TargetChatID,
+		&i.NewChatModelConfigID,
+		&i.ProjectID,
+		&i.ScheduleCron,
+		&i.ScheduleTimeZone,
+		&i.ScheduleNextRunAt,
+		&i.LastRunAt,
+		&i.LastRunOutcome,
+		&i.LastRunReason,
+		&i.LastRunChatID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastRunUnacceptedCount,
+	)
+	return i, err
+}
+
+const getChatAutomationsByOrganizationID = `-- name: GetChatAutomationsByOrganizationID :many
+SELECT id, organization_id, owner_id, name, created_by_chat_id, kind, enabled, prompt, target_mode, target_chat_id, new_chat_model_config_id, project_id, schedule_cron, schedule_time_zone, schedule_next_run_at, last_run_at, last_run_outcome, last_run_reason, last_run_chat_id, created_at, updated_at, last_run_unaccepted_count
+FROM
+    chat_automations
+WHERE
+    organization_id = $1::uuid
+    AND CASE
+        WHEN $2::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN owner_id = $2::uuid
+        ELSE true
+    END
+    -- Authorize Filter clause will be injected below in GetAuthorizedChatAutomationsByOrganizationID
+    -- @authorize_filter
+ORDER BY
+    created_at DESC,
+    id DESC
+`
+
+type GetChatAutomationsByOrganizationIDParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+}
+
+// The all-zero owner_id means every owner.
+func (q *sqlQuerier) GetChatAutomationsByOrganizationID(ctx context.Context, arg GetChatAutomationsByOrganizationIDParams) ([]ChatAutomation, error) {
+	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID, arg.OrganizationID, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatAutomation
+	for rows.Next() {
+		var i ChatAutomation
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.OwnerID,
+			&i.Name,
+			&i.CreatedByChatID,
+			&i.Kind,
+			&i.Enabled,
+			&i.Prompt,
+			&i.TargetMode,
+			&i.TargetChatID,
+			&i.NewChatModelConfigID,
+			&i.ProjectID,
+			&i.ScheduleCron,
+			&i.ScheduleTimeZone,
+			&i.ScheduleNextRunAt,
+			&i.LastRunAt,
+			&i.LastRunOutcome,
+			&i.LastRunReason,
+			&i.LastRunChatID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.LastRunUnacceptedCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertChatAutomation = `-- name: InsertChatAutomation :one
+WITH owner AS (
+    SELECT id
+    FROM users
+    WHERE id = $15::uuid
+    FOR SHARE
+)
+INSERT INTO chat_automations (
+    id,
+    organization_id,
+    owner_id,
+    name,
+    created_by_chat_id,
+    kind,
+    enabled,
+    prompt,
+    target_mode,
+    target_chat_id,
+    new_chat_model_config_id,
+    project_id,
+    schedule_cron,
+    schedule_time_zone,
+    schedule_next_run_at
+)
+SELECT
+    COALESCE($1::uuid, gen_random_uuid()),
+    $2::uuid,
+    owner.id,
+    $3::text,
+    $4::uuid,
+    $5::chat_automation_kind,
+    $6::boolean,
+    $7::text,
+    $8::chat_automation_target_mode,
+    $9::uuid,
+    $10::uuid,
+    $11::uuid,
+    $12::text,
+    $13::text,
+    $14::timestamptz
+FROM owner
+RETURNING id, organization_id, owner_id, name, created_by_chat_id, kind, enabled, prompt, target_mode, target_chat_id, new_chat_model_config_id, project_id, schedule_cron, schedule_time_zone, schedule_next_run_at, last_run_at, last_run_outcome, last_run_reason, last_run_chat_id, created_at, updated_at, last_run_unaccepted_count
+`
+
+type InsertChatAutomationParams struct {
+	ID                   uuid.NullUUID            `db:"id" json:"id"`
+	OrganizationID       uuid.UUID                `db:"organization_id" json:"organization_id"`
+	Name                 string                   `db:"name" json:"name"`
+	CreatedByChatID      uuid.NullUUID            `db:"created_by_chat_id" json:"created_by_chat_id"`
+	Kind                 ChatAutomationKind       `db:"kind" json:"kind"`
+	Enabled              bool                     `db:"enabled" json:"enabled"`
+	Prompt               string                   `db:"prompt" json:"prompt"`
+	TargetMode           ChatAutomationTargetMode `db:"target_mode" json:"target_mode"`
+	TargetChatID         uuid.NullUUID            `db:"target_chat_id" json:"target_chat_id"`
+	NewChatModelConfigID uuid.NullUUID            `db:"new_chat_model_config_id" json:"new_chat_model_config_id"`
+	ProjectID            uuid.NullUUID            `db:"project_id" json:"project_id"`
+	ScheduleCron         sql.NullString           `db:"schedule_cron" json:"schedule_cron"`
+	ScheduleTimeZone     sql.NullString           `db:"schedule_time_zone" json:"schedule_time_zone"`
+	ScheduleNextRunAt    sql.NullTime             `db:"schedule_next_run_at" json:"schedule_next_run_at"`
+	OwnerID              uuid.UUID                `db:"owner_id" json:"owner_id"`
+}
+
+// The shared lock on the owner row makes a concurrent soft delete of the owner
+// wait for this transaction, so its cleanup trigger then deletes the new row.
+// The insert trigger refuses an owner that is already deleted.
+func (q *sqlQuerier) InsertChatAutomation(ctx context.Context, arg InsertChatAutomationParams) (ChatAutomation, error) {
+	row := q.db.QueryRowContext(ctx, insertChatAutomation,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Name,
+		arg.CreatedByChatID,
+		arg.Kind,
+		arg.Enabled,
+		arg.Prompt,
+		arg.TargetMode,
+		arg.TargetChatID,
+		arg.NewChatModelConfigID,
+		arg.ProjectID,
+		arg.ScheduleCron,
+		arg.ScheduleTimeZone,
+		arg.ScheduleNextRunAt,
+		arg.OwnerID,
+	)
+	var i ChatAutomation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CreatedByChatID,
+		&i.Kind,
+		&i.Enabled,
+		&i.Prompt,
+		&i.TargetMode,
+		&i.TargetChatID,
+		&i.NewChatModelConfigID,
+		&i.ProjectID,
+		&i.ScheduleCron,
+		&i.ScheduleTimeZone,
+		&i.ScheduleNextRunAt,
+		&i.LastRunAt,
+		&i.LastRunOutcome,
+		&i.LastRunReason,
+		&i.LastRunChatID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastRunUnacceptedCount,
+	)
+	return i, err
+}
+
+const updateChatAutomationEnabled = `-- name: UpdateChatAutomationEnabled :one
+WITH resumed AS (
+    UPDATE chat_automation_mcp_subscriptions s
+    SET
+        cursor = NULL,
+        next_poll_at = CASE WHEN s.delivery = 'poll' THEN $3::timestamptz END
+    FROM chat_automations a
+    WHERE s.automation_id = $4::uuid AND a.id = s.automation_id AND NOT a.enabled AND $1::boolean
+)
+UPDATE chat_automations
+SET
+    enabled = $1::boolean,
+    schedule_next_run_at = CASE WHEN enabled = $1::boolean
+        THEN schedule_next_run_at
+        ELSE $2::timestamptz END,
+    updated_at = CASE WHEN enabled = $1::boolean
+        THEN updated_at
+        ELSE $3::timestamptz END
+WHERE id = $4::uuid
+RETURNING id, organization_id, owner_id, name, created_by_chat_id, kind, enabled, prompt, target_mode, target_chat_id, new_chat_model_config_id, project_id, schedule_cron, schedule_time_zone, schedule_next_run_at, last_run_at, last_run_outcome, last_run_reason, last_run_chat_id, created_at, updated_at, last_run_unaccepted_count
+`
+
+type UpdateChatAutomationEnabledParams struct {
+	Enabled           bool         `db:"enabled" json:"enabled"`
+	ScheduleNextRunAt sql.NullTime `db:"schedule_next_run_at" json:"schedule_next_run_at"`
+	UpdatedAt         time.Time    `db:"updated_at" json:"updated_at"`
+	ID                uuid.UUID    `db:"id" json:"id"`
+}
+
+// Setting the current state keeps the schedule and updated_at, so the
+// caller still needs update permission and a run in flight is not voided.
+// Turning an automation on clears the cursor of its MCP event subscription
+// and makes its poll due, so that polls resume from now, events missed
+// meanwhile do not run, and a poll still in flight is voided.
+func (q *sqlQuerier) UpdateChatAutomationEnabled(ctx context.Context, arg UpdateChatAutomationEnabledParams) (ChatAutomation, error) {
+	row := q.db.QueryRowContext(ctx, updateChatAutomationEnabled,
+		arg.Enabled,
+		arg.ScheduleNextRunAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i ChatAutomation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CreatedByChatID,
+		&i.Kind,
+		&i.Enabled,
+		&i.Prompt,
+		&i.TargetMode,
+		&i.TargetChatID,
+		&i.NewChatModelConfigID,
+		&i.ProjectID,
+		&i.ScheduleCron,
+		&i.ScheduleTimeZone,
+		&i.ScheduleNextRunAt,
+		&i.LastRunAt,
+		&i.LastRunOutcome,
+		&i.LastRunReason,
+		&i.LastRunChatID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastRunUnacceptedCount,
+	)
+	return i, err
+}
+
+const updateChatAutomationLastRun = `-- name: UpdateChatAutomationLastRun :execrows
+UPDATE chat_automations
+SET
+    last_run_at = $1::timestamptz,
+    last_run_outcome = $2::chat_automation_run_outcome,
+    last_run_reason = $3::text,
+    last_run_chat_id = $4::uuid,
+    last_run_unaccepted_count = CASE
+        WHEN $2::chat_automation_run_outcome = 'accepted' THEN 0
+        ELSE last_run_unaccepted_count + 1
+    END
+WHERE
+    id = $5::uuid
+    AND (
+        $2::chat_automation_run_outcome = 'accepted'
+        OR (enabled AND updated_at = $6::timestamptz)
+    )
+`
+
+type UpdateChatAutomationLastRunParams struct {
+	LastRunAt      time.Time                `db:"last_run_at" json:"last_run_at"`
+	LastRunOutcome ChatAutomationRunOutcome `db:"last_run_outcome" json:"last_run_outcome"`
+	LastRunReason  sql.NullString           `db:"last_run_reason" json:"last_run_reason"`
+	LastRunChatID  uuid.NullUUID            `db:"last_run_chat_id" json:"last_run_chat_id"`
+	ID             uuid.UUID                `db:"id" json:"id"`
+	ReadUpdatedAt  time.Time                `db:"read_updated_at" json:"read_updated_at"`
+}
+
+// updated_at tracks changes by people, so a run leaves it alone. A run that
+// was not accepted is recorded only while the automation is still enabled and
+// unchanged since the run read it, so a disable or change that commits first
+// wins. An accepted run sent its message, so it is always recorded.
+func (q *sqlQuerier) UpdateChatAutomationLastRun(ctx context.Context, arg UpdateChatAutomationLastRunParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateChatAutomationLastRun,
+		arg.LastRunAt,
+		arg.LastRunOutcome,
+		arg.LastRunReason,
+		arg.LastRunChatID,
+		arg.ID,
+		arg.ReadUpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const claimDueChatAutomationWebhookRenewals = `-- name: ClaimDueChatAutomationWebhookRenewals :many
+WITH due AS (
+    SELECT s.automation_id
+    FROM chat_automation_mcp_subscriptions s
+    JOIN chat_automations a ON a.id = s.automation_id
+    WHERE
+        s.delivery = 'webhook'
+        AND s.state <> 'terminated'
+        AND s.renew_at <= $2::timestamptz
+        AND a.enabled
+    ORDER BY s.renew_at
+    LIMIT $3::int
+    FOR UPDATE OF s SKIP LOCKED
+)
+UPDATE chat_automation_mcp_subscriptions s
+SET renew_at = $1::timestamptz
+FROM due
+WHERE s.automation_id = due.automation_id
+RETURNING s.automation_id, s.mcp_server_config_id, s.event_name, s.arguments, s.delivery, s.state, s.cursor, s.next_poll_at, s.drain_after, s.last_error, s.created_at, s.updated_at, s.webhook_subscription_id, s.refresh_before, s.renew_at, s.generation
+`
+
+type ClaimDueChatAutomationWebhookRenewalsParams struct {
+	LeaseUntil time.Time `db:"lease_until" json:"lease_until"`
+	Now        time.Time `db:"now" json:"now"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Leases the pending and active webhook subscriptions of enabled automations
+// whose renew_at has passed by moving renew_at to @lease_until.
+func (q *sqlQuerier) ClaimDueChatAutomationWebhookRenewals(ctx context.Context, arg ClaimDueChatAutomationWebhookRenewalsParams) ([]ChatAutomationMCPSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, claimDueChatAutomationWebhookRenewals, arg.LeaseUntil, arg.Now, arg.LimitCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatAutomationMCPSubscription
+	for rows.Next() {
+		var i ChatAutomationMCPSubscription
+		if err := rows.Scan(
+			&i.AutomationID,
+			&i.MCPServerConfigID,
+			&i.EventName,
+			&i.Arguments,
+			&i.Delivery,
+			&i.State,
+			&i.Cursor,
+			&i.NextPollAt,
+			&i.DrainAfter,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.WebhookSubscriptionID,
+			&i.RefreshBefore,
+			&i.RenewAt,
+			&i.Generation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countPendingChatAutomationInboxRows = `-- name: CountPendingChatAutomationInboxRows :one
+SELECT count(*)::int
+FROM (
+    SELECT 1
+    FROM chat_automation_event_inbox
+    WHERE automation_id = $1::uuid AND delivered_at IS NULL
+    LIMIT $2::int
+) pending
+`
+
+type CountPendingChatAutomationInboxRowsParams struct {
+	AutomationID uuid.UUID `db:"automation_id" json:"automation_id"`
+	MaxPending   int32     `db:"max_pending" json:"max_pending"`
+}
+
+// Counts the undelivered inbox rows of a subscription, up to @max_pending.
+func (q *sqlQuerier) CountPendingChatAutomationInboxRows(ctx context.Context, arg CountPendingChatAutomationInboxRowsParams) (int32, error) {
+	row := q.db.QueryRowContext(ctx, countPendingChatAutomationInboxRows, arg.AutomationID, arg.MaxPending)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const getChatAutomationWebhookSecret = `-- name: GetChatAutomationWebhookSecret :one
+SELECT automation_id, secret, secret_key_id
+FROM chat_automation_webhook_secrets
+WHERE automation_id = $1::uuid
+`
+
+func (q *sqlQuerier) GetChatAutomationWebhookSecret(ctx context.Context, automationID uuid.UUID) (ChatAutomationWebhookSecret, error) {
+	row := q.db.QueryRowContext(ctx, getChatAutomationWebhookSecret, automationID)
+	var i ChatAutomationWebhookSecret
+	err := row.Scan(&i.AutomationID, &i.Secret, &i.SecretKeyID)
+	return i, err
+}
+
+const getChatAutomationWebhookSecrets = `-- name: GetChatAutomationWebhookSecrets :many
+SELECT automation_id, secret, secret_key_id
+FROM chat_automation_webhook_secrets
+ORDER BY automation_id
+`
+
+func (q *sqlQuerier) GetChatAutomationWebhookSecrets(ctx context.Context) ([]ChatAutomationWebhookSecret, error) {
+	rows, err := q.db.QueryContext(ctx, getChatAutomationWebhookSecrets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatAutomationWebhookSecret
+	for rows.Next() {
+		var i ChatAutomationWebhookSecret
+		if err := rows.Scan(&i.AutomationID, &i.Secret, &i.SecretKeyID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertChatAutomationWebhookSecret = `-- name: InsertChatAutomationWebhookSecret :exec
+INSERT INTO chat_automation_webhook_secrets (automation_id, secret, secret_key_id)
+VALUES ($1::uuid, $2::text, $3::text)
+`
+
+type InsertChatAutomationWebhookSecretParams struct {
+	AutomationID uuid.UUID      `db:"automation_id" json:"automation_id"`
+	Secret       string         `db:"secret" json:"secret"`
+	SecretKeyID  sql.NullString `db:"secret_key_id" json:"secret_key_id"`
+}
+
+func (q *sqlQuerier) InsertChatAutomationWebhookSecret(ctx context.Context, arg InsertChatAutomationWebhookSecretParams) error {
+	_, err := q.db.ExecContext(ctx, insertChatAutomationWebhookSecret, arg.AutomationID, arg.Secret, arg.SecretKeyID)
+	return err
+}
+
+const resetChatAutomationMCPSubscriptions = `-- name: ResetChatAutomationMCPSubscriptions :exec
+WITH due AS (
+    SELECT s.automation_id, s.delivery = 'poll' AND s.cursor IS NOT NULL AND a.enabled AS missed
+    FROM chat_automation_mcp_subscriptions s
+    JOIN chat_automations a ON a.id = s.automation_id
+    WHERE s.mcp_server_config_id = $1::uuid AND s.state <> 'terminated'
+    ORDER BY s.automation_id
+    FOR UPDATE OF s
+), reset AS (
+    UPDATE chat_automation_mcp_subscriptions s
+    SET
+        cursor = NULL,
+        generation = s.generation + 1,
+        next_poll_at = CASE WHEN s.delivery = 'poll' THEN now() END,
+        refresh_before = CASE WHEN s.delivery = 'webhook' THEN now() ELSE s.refresh_before END,
+        renew_at = CASE WHEN s.delivery = 'webhook' THEN now() ELSE s.renew_at END,
+        updated_at = now()
+    FROM due
+    WHERE s.automation_id = due.automation_id
+    RETURNING s.automation_id, s.generation, due.missed
+)
+INSERT INTO chat_automation_event_inbox (automation_id, generation, kind, detail)
+SELECT automation_id, generation, 'gap', 'Some events are missing. The MCP server config changed, so the events since the last poll were not fetched.'
+FROM reset
+WHERE missed
+`
+
+// Restarts the subscriptions to an MCP server config whose server, principal
+// or enabled state changed. Each resumes from now in a new generation, so
+// that another server's event IDs cannot match the old server's, and a poll
+// in flight changes nothing. An enabled poll subscription that had a cursor
+// gets a gap row for the events since its last poll. Each webhook grant
+// ends, so the receiver refuses the old server and the next tick subscribes
+// again. Rows lock in automation_id order.
+func (q *sqlQuerier) ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpServerConfigID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, resetChatAutomationMCPSubscriptions, mcpServerConfigID)
+	return err
+}
+
+const setChatAutomationWebhookRenewAt = `-- name: SetChatAutomationWebhookRenewAt :exec
+UPDATE chat_automation_mcp_subscriptions
+SET renew_at = $1::timestamptz, last_error = $2::text, updated_at = $3::timestamptz
+WHERE automation_id = $4::uuid AND delivery = 'webhook' AND state <> 'terminated'
+`
+
+type SetChatAutomationWebhookRenewAtParams struct {
+	RenewAt      time.Time      `db:"renew_at" json:"renew_at"`
+	LastError    sql.NullString `db:"last_error" json:"last_error"`
+	Now          time.Time      `db:"now" json:"now"`
+	AutomationID uuid.UUID      `db:"automation_id" json:"automation_id"`
+}
+
+// Schedules the next subscribe of a webhook subscription, after an error or
+// to subscribe again at once. A NULL error clears it.
+func (q *sqlQuerier) SetChatAutomationWebhookRenewAt(ctx context.Context, arg SetChatAutomationWebhookRenewAtParams) error {
+	_, err := q.db.ExecContext(ctx, setChatAutomationWebhookRenewAt,
+		arg.RenewAt,
+		arg.LastError,
+		arg.Now,
+		arg.AutomationID,
+	)
+	return err
+}
+
+const updateChatAutomationWebhookGrant = `-- name: UpdateChatAutomationWebhookGrant :execrows
+UPDATE chat_automation_mcp_subscriptions
+SET
+    state = 'active',
+    webhook_subscription_id = $1::text,
+    refresh_before = $2::timestamptz,
+    renew_at = $3::timestamptz,
+    cursor = COALESCE($4::text, cursor),
+    last_error = $5::text,
+    updated_at = $6::timestamptz
+WHERE automation_id = $7::uuid AND delivery = 'webhook' AND state <> 'terminated'
+    AND renew_at = $8::timestamptz
+`
+
+type UpdateChatAutomationWebhookGrantParams struct {
+	WebhookSubscriptionID string         `db:"webhook_subscription_id" json:"webhook_subscription_id"`
+	RefreshBefore         time.Time      `db:"refresh_before" json:"refresh_before"`
+	RenewAt               time.Time      `db:"renew_at" json:"renew_at"`
+	Cursor                sql.NullString `db:"cursor" json:"cursor"`
+	LastError             sql.NullString `db:"last_error" json:"last_error"`
+	Now                   time.Time      `db:"now" json:"now"`
+	AutomationID          uuid.UUID      `db:"automation_id" json:"automation_id"`
+	Lease                 time.Time      `db:"lease" json:"lease"`
+}
+
+// Stores what an events/subscribe call returned and activates the
+// subscription, unless renew_at moved off @lease during the call, as a reset
+// or a re-enable does. A NULL cursor keeps the stored one.
+func (q *sqlQuerier) UpdateChatAutomationWebhookGrant(ctx context.Context, arg UpdateChatAutomationWebhookGrantParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateChatAutomationWebhookGrant,
+		arg.WebhookSubscriptionID,
+		arg.RefreshBefore,
+		arg.RenewAt,
+		arg.Cursor,
+		arg.LastError,
+		arg.Now,
+		arg.AutomationID,
+		arg.Lease,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateEncryptedChatAutomationWebhookSecret = `-- name: UpdateEncryptedChatAutomationWebhookSecret :exec
+UPDATE chat_automation_webhook_secrets
+SET secret = $1::text, secret_key_id = $2::text
+WHERE automation_id = $3::uuid
+`
+
+type UpdateEncryptedChatAutomationWebhookSecretParams struct {
+	Secret       string         `db:"secret" json:"secret"`
+	SecretKeyID  sql.NullString `db:"secret_key_id" json:"secret_key_id"`
+	AutomationID uuid.UUID      `db:"automation_id" json:"automation_id"`
+}
+
+func (q *sqlQuerier) UpdateEncryptedChatAutomationWebhookSecret(ctx context.Context, arg UpdateEncryptedChatAutomationWebhookSecretParams) error {
+	_, err := q.db.ExecContext(ctx, updateEncryptedChatAutomationWebhookSecret, arg.Secret, arg.SecretKeyID, arg.AutomationID)
+	return err
+}
+
 const deleteChatDebugDataAfterMessageID = `-- name: DeleteChatDebugDataAfterMessageID :execrows
 WITH affected_runs AS (
     SELECT DISTINCT run.id
@@ -9254,7 +10494,7 @@ WITH updated_chats AS (
     UPDATE chats
     SET archived = true, pin_order = 0, updated_at = NOW()
     WHERE id = $1::uuid OR root_chat_id = $1::uuid
-    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -9307,13 +10547,14 @@ chats_expanded AS (
         updated_chats.context_error,
         updated_chats.compaction_requested_at,
         updated_chats.title_source,
-        updated_chats.title_updated_at
+        updated_chats.title_updated_at,
+        updated_chats.automation_id
     FROM
         updated_chats
     LEFT JOIN chats root ON root.id = COALESCE(updated_chats.root_chat_id, updated_chats.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chats.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 ORDER BY (chats_expanded.id = $1::uuid) DESC, chats_expanded.created_at ASC, chats_expanded.id ASC
 `
@@ -9378,6 +10619,7 @@ func (q *sqlQuerier) ArchiveChatByID(ctx context.Context, id uuid.UUID) ([]Chat,
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -9429,10 +10671,10 @@ archived AS (
     FROM to_archive t
     WHERE (c.id = t.id OR c.root_chat_id = t.id) -- cascade to children
       AND c.archived = false
-    RETURNING c.id, c.owner_id, c.workspace_id, c.title, c.status, c.worker_id, c.started_at, c.heartbeat_at, c.created_at, c.updated_at, c.parent_chat_id, c.root_chat_id, c.last_model_config_id, c.archived, c.last_error, c.mode, c.mcp_server_ids, c.labels, c.build_id, c.agent_id, c.pin_order, c.last_read_message_id, c.dynamic_tools, c.organization_id, c.plan_mode, c.client_type, c.last_turn_summary, c.user_acl, c.group_acl, c.snapshot_version, c.history_version, c.queue_version, c.generation_attempt, c.retry_state, c.retry_state_version, c.runner_id, c.requires_action_deadline_at, c.context_aggregate_hash, c.context_dirty_since, c.context_dirty_resources, c.context_error, c.last_reasoning_effort, c.compaction_requested_at, c.summary, c.summary_generated_at, c.project_id, c.title_source, c.title_updated_at
+    RETURNING c.id, c.owner_id, c.workspace_id, c.title, c.status, c.worker_id, c.started_at, c.heartbeat_at, c.created_at, c.updated_at, c.parent_chat_id, c.root_chat_id, c.last_model_config_id, c.archived, c.last_error, c.mode, c.mcp_server_ids, c.labels, c.build_id, c.agent_id, c.pin_order, c.last_read_message_id, c.dynamic_tools, c.organization_id, c.plan_mode, c.client_type, c.last_turn_summary, c.user_acl, c.group_acl, c.snapshot_version, c.history_version, c.queue_version, c.generation_attempt, c.retry_state, c.retry_state_version, c.runner_id, c.requires_action_deadline_at, c.context_aggregate_hash, c.context_dirty_since, c.context_dirty_resources, c.context_error, c.last_reasoning_effort, c.compaction_requested_at, c.summary, c.summary_generated_at, c.project_id, c.title_source, c.title_updated_at, c.automation_id
 )
 SELECT
-    a.id, a.owner_id, a.workspace_id, a.title, a.status, a.worker_id, a.started_at, a.heartbeat_at, a.created_at, a.updated_at, a.parent_chat_id, a.root_chat_id, a.last_model_config_id, a.archived, a.last_error, a.mode, a.mcp_server_ids, a.labels, a.build_id, a.agent_id, a.pin_order, a.last_read_message_id, a.dynamic_tools, a.organization_id, a.plan_mode, a.client_type, a.last_turn_summary, a.user_acl, a.group_acl, a.snapshot_version, a.history_version, a.queue_version, a.generation_attempt, a.retry_state, a.retry_state_version, a.runner_id, a.requires_action_deadline_at, a.context_aggregate_hash, a.context_dirty_since, a.context_dirty_resources, a.context_error, a.last_reasoning_effort, a.compaction_requested_at, a.summary, a.summary_generated_at, a.project_id, a.title_source, a.title_updated_at,
+    a.id, a.owner_id, a.workspace_id, a.title, a.status, a.worker_id, a.started_at, a.heartbeat_at, a.created_at, a.updated_at, a.parent_chat_id, a.root_chat_id, a.last_model_config_id, a.archived, a.last_error, a.mode, a.mcp_server_ids, a.labels, a.build_id, a.agent_id, a.pin_order, a.last_read_message_id, a.dynamic_tools, a.organization_id, a.plan_mode, a.client_type, a.last_turn_summary, a.user_acl, a.group_acl, a.snapshot_version, a.history_version, a.queue_version, a.generation_attempt, a.retry_state, a.retry_state_version, a.runner_id, a.requires_action_deadline_at, a.context_aggregate_hash, a.context_dirty_since, a.context_dirty_resources, a.context_error, a.last_reasoning_effort, a.compaction_requested_at, a.summary, a.summary_generated_at, a.project_id, a.title_source, a.title_updated_at, a.automation_id,
     -- Children inherit their root's activity so last_activity_at is never null.
     COALESCE(
         t.last_activity_at,
@@ -9498,6 +10740,7 @@ type AutoArchiveInactiveChatsRow struct {
 	ProjectID                uuid.NullUUID           `db:"project_id" json:"project_id"`
 	TitleSource              ChatTitleSource         `db:"title_source" json:"title_source"`
 	TitleUpdatedAt           time.Time               `db:"title_updated_at" json:"title_updated_at"`
+	AutomationID             uuid.NullUUID           `db:"automation_id" json:"automation_id"`
 	LastActivityAt           time.Time               `db:"last_activity_at" json:"last_activity_at"`
 }
 
@@ -9566,6 +10809,7 @@ func (q *sqlQuerier) AutoArchiveInactiveChats(ctx context.Context, arg AutoArchi
 			&i.ProjectID,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 			&i.LastActivityAt,
 		); err != nil {
 			return nil, err
@@ -9704,6 +10948,28 @@ func (q *sqlQuerier) ClearChatDiffStatusPR(ctx context.Context, arg ClearChatDif
 		arg.GitBranch,
 	)
 	return err
+}
+
+const countActiveChatsByAutomationID = `-- name: CountActiveChatsByAutomationID :one
+SELECT COUNT(*)::bigint
+FROM chats
+WHERE
+    (
+        automation_id = $1::uuid
+        OR root_chat_id IN (SELECT id FROM chats WHERE automation_id = $1::uuid)
+    )
+    AND NOT archived
+    AND status NOT IN ('waiting', 'error')
+`
+
+// Counts the chats that an automation created, with their sub-agent chats,
+// that are still working: not archived, and not idle in waiting or error. A
+// root can wait while a sub-agent it started still runs.
+func (q *sqlQuerier) CountActiveChatsByAutomationID(ctx context.Context, automationID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveChatsByAutomationID, automationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const countChatCapacityActiveByPool = `-- name: CountChatCapacityActiveByPool :one
@@ -9889,7 +11155,7 @@ func (q *sqlQuerier) DeleteStaleChatHeartbeats(ctx context.Context, staleSeconds
 }
 
 const getActiveChatsByAgentID = `-- name: GetActiveChatsByAgentID :many
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 WHERE agent_id = $1::uuid
     AND archived = false
@@ -9958,6 +11224,7 @@ func (q *sqlQuerier) GetActiveChatsByAgentID(ctx context.Context, agentID uuid.U
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -9974,7 +11241,7 @@ func (q *sqlQuerier) GetActiveChatsByAgentID(ctx context.Context, agentID uuid.U
 
 const getAutoArchiveInactiveChatCandidateByID = `-- name: GetAutoArchiveInactiveChatCandidateByID :one
 SELECT
-    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at,
+    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at, chats_expanded.automation_id,
     COALESCE(activity.last_activity_at, chats_expanded.created_at)::timestamptz AS last_activity_at
 FROM chats_expanded
 LEFT JOIN LATERAL (
@@ -10067,6 +11334,7 @@ type GetAutoArchiveInactiveChatCandidateByIDRow struct {
 	CompactionRequestedAt    sql.NullTime            `db:"compaction_requested_at" json:"compaction_requested_at"`
 	TitleSource              ChatTitleSource         `db:"title_source" json:"title_source"`
 	TitleUpdatedAt           time.Time               `db:"title_updated_at" json:"title_updated_at"`
+	AutomationID             uuid.NullUUID           `db:"automation_id" json:"automation_id"`
 	LastActivityAt           time.Time               `db:"last_activity_at" json:"last_activity_at"`
 }
 
@@ -10130,6 +11398,7 @@ func (q *sqlQuerier) GetAutoArchiveInactiveChatCandidateByID(ctx context.Context
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 		&i.LastActivityAt,
 	)
 	return i, err
@@ -10137,7 +11406,7 @@ func (q *sqlQuerier) GetAutoArchiveInactiveChatCandidateByID(ctx context.Context
 
 const getAutoArchiveInactiveChatCandidates = `-- name: GetAutoArchiveInactiveChatCandidates :many
 SELECT
-    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at,
+    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at, chats_expanded.automation_id,
     COALESCE(activity.last_activity_at, chats_expanded.created_at)::timestamptz AS last_activity_at
 FROM chats_expanded
 LEFT JOIN LATERAL (
@@ -10234,6 +11503,7 @@ type GetAutoArchiveInactiveChatCandidatesRow struct {
 	CompactionRequestedAt    sql.NullTime            `db:"compaction_requested_at" json:"compaction_requested_at"`
 	TitleSource              ChatTitleSource         `db:"title_source" json:"title_source"`
 	TitleUpdatedAt           time.Time               `db:"title_updated_at" json:"title_updated_at"`
+	AutomationID             uuid.NullUUID           `db:"automation_id" json:"automation_id"`
 	LastActivityAt           time.Time               `db:"last_activity_at" json:"last_activity_at"`
 }
 
@@ -10300,6 +11570,7 @@ func (q *sqlQuerier) GetAutoArchiveInactiveChatCandidates(ctx context.Context, a
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 			&i.LastActivityAt,
 		); err != nil {
 			return nil, err
@@ -10338,7 +11609,7 @@ func (q *sqlQuerier) GetChatACLByID(ctx context.Context, id uuid.UUID) (GetChatA
 }
 
 const getChatByID = `-- name: GetChatByID :one
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 WHERE id = $1::uuid
 `
@@ -10397,13 +11668,14 @@ func (q *sqlQuerier) GetChatByID(ctx context.Context, id uuid.UUID) (Chat, error
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
 
 const getChatByIDForShare = `-- name: GetChatByIDForShare :one
 WITH shared_chat AS (
-    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
     FROM chats
     WHERE id = $1::uuid
     FOR SHARE
@@ -10459,13 +11731,14 @@ chats_expanded AS (
         shared_chat.context_error,
         shared_chat.compaction_requested_at,
         shared_chat.title_source,
-        shared_chat.title_updated_at
+        shared_chat.title_updated_at,
+        shared_chat.automation_id
     FROM
         shared_chat
     LEFT JOIN chats root ON root.id = COALESCE(shared_chat.root_chat_id, shared_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = shared_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -10523,13 +11796,14 @@ func (q *sqlQuerier) GetChatByIDForShare(ctx context.Context, id uuid.UUID) (Cha
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
 
 const getChatByIDForUpdate = `-- name: GetChatByIDForUpdate :one
 WITH locked_chat AS (
-    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
     FROM chats
     WHERE id = $1::uuid
     FOR UPDATE
@@ -10585,13 +11859,14 @@ chats_expanded AS (
         locked_chat.context_error,
         locked_chat.compaction_requested_at,
         locked_chat.title_source,
-        locked_chat.title_updated_at
+        locked_chat.title_updated_at,
+        locked_chat.automation_id
     FROM
         locked_chat
     LEFT JOIN chats root ON root.id = COALESCE(locked_chat.root_chat_id, locked_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = locked_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -10649,6 +11924,7 @@ func (q *sqlQuerier) GetChatByIDForUpdate(ctx context.Context, id uuid.UUID) (Ch
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -10867,7 +12143,7 @@ func (q *sqlQuerier) GetChatHeartbeat(ctx context.Context, arg GetChatHeartbeatP
 
 const getChatMessageByID = `-- name: GetChatMessageByID :one
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -10905,13 +12181,14 @@ func (q *sqlQuerier) GetChatMessageByID(ctx context.Context, id int64) (ChatMess
 		&i.SearchTsv,
 		&i.SearchTsvConfig,
 		&i.QueuedMessageID,
+		&i.AutomationID,
 	)
 	return i, err
 }
 
 const getChatMessageByIDForStream = `-- name: GetChatMessageByIDForStream :one
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -10950,6 +12227,7 @@ func (q *sqlQuerier) GetChatMessageByIDForStream(ctx context.Context, id int64) 
 		&i.SearchTsv,
 		&i.SearchTsvConfig,
 		&i.QueuedMessageID,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -11036,7 +12314,7 @@ func (q *sqlQuerier) GetChatMessageSummariesPerChat(ctx context.Context, created
 
 const getChatMessagesByChatID = `-- name: GetChatMessagesByChatID :many
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -11092,6 +12370,7 @@ func (q *sqlQuerier) GetChatMessagesByChatID(ctx context.Context, arg GetChatMes
 			&i.SearchTsv,
 			&i.SearchTsvConfig,
 			&i.QueuedMessageID,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -11108,7 +12387,7 @@ func (q *sqlQuerier) GetChatMessagesByChatID(ctx context.Context, arg GetChatMes
 
 const getChatMessagesByChatIDAscPaginated = `-- name: GetChatMessagesByChatIDAscPaginated :many
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -11164,6 +12443,7 @@ func (q *sqlQuerier) GetChatMessagesByChatIDAscPaginated(ctx context.Context, ar
 			&i.SearchTsv,
 			&i.SearchTsvConfig,
 			&i.QueuedMessageID,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -11180,7 +12460,7 @@ func (q *sqlQuerier) GetChatMessagesByChatIDAscPaginated(ctx context.Context, ar
 
 const getChatMessagesByChatIDDescPaginated = `-- name: GetChatMessagesByChatIDDescPaginated :many
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -11249,6 +12529,7 @@ func (q *sqlQuerier) GetChatMessagesByChatIDDescPaginated(ctx context.Context, a
 			&i.SearchTsv,
 			&i.SearchTsvConfig,
 			&i.QueuedMessageID,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -11265,7 +12546,7 @@ func (q *sqlQuerier) GetChatMessagesByChatIDDescPaginated(ctx context.Context, a
 
 const getChatMessagesByRevisionForStream = `-- name: GetChatMessagesByRevisionForStream :many
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -11318,6 +12599,7 @@ func (q *sqlQuerier) GetChatMessagesByRevisionForStream(ctx context.Context, arg
 			&i.SearchTsv,
 			&i.SearchTsvConfig,
 			&i.QueuedMessageID,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -11349,7 +12631,7 @@ WITH latest_compressed_summary AS (
         1
 )
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -11427,6 +12709,7 @@ func (q *sqlQuerier) GetChatMessagesForPromptByChatID(ctx context.Context, chatI
 			&i.SearchTsv,
 			&i.SearchTsvConfig,
 			&i.QueuedMessageID,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -11442,7 +12725,7 @@ func (q *sqlQuerier) GetChatMessagesForPromptByChatID(ctx context.Context, chatI
 }
 
 const getChatMessagesWithFilePartsByChatID = `-- name: GetChatMessagesWithFilePartsByChatID :many
-SELECT id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id FROM chat_messages
+SELECT id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id FROM chat_messages
 WHERE chat_id = $1::uuid
     AND CASE WHEN $2::bigint > 0 THEN id < $2::bigint ELSE true END
     AND deleted = false
@@ -11497,6 +12780,7 @@ func (q *sqlQuerier) GetChatMessagesWithFilePartsByChatID(ctx context.Context, a
 			&i.SearchTsv,
 			&i.SearchTsvConfig,
 			&i.QueuedMessageID,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -11979,7 +13263,7 @@ WITH cursor_chat AS (
     WHERE id = $10
 )
 SELECT
-    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at,
+    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at, chats_expanded.automation_id,
     EXISTS (
         SELECT 1 FROM chat_messages cm
         WHERE cm.chat_id = chats_expanded.id
@@ -12338,6 +13622,7 @@ func (q *sqlQuerier) GetChats(ctx context.Context, arg GetChatsParams) ([]GetCha
 			&i.Chat.CompactionRequestedAt,
 			&i.Chat.TitleSource,
 			&i.Chat.TitleUpdatedAt,
+			&i.Chat.AutomationID,
 			&i.HasUnread,
 		); err != nil {
 			return nil, err
@@ -12355,7 +13640,7 @@ func (q *sqlQuerier) GetChats(ctx context.Context, arg GetChatsParams) ([]GetCha
 
 const getChatsByChatFileID = `-- name: GetChatsByChatFileID :many
 SELECT
-    id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+    id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM
     chats_expanded
 WHERE
@@ -12428,6 +13713,7 @@ func (q *sqlQuerier) GetChatsByChatFileID(ctx context.Context, fileID uuid.UUID)
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -12443,7 +13729,7 @@ func (q *sqlQuerier) GetChatsByChatFileID(ctx context.Context, fileID uuid.UUID)
 }
 
 const getChatsByIDs = `-- name: GetChatsByIDs :many
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 WHERE id = ANY($1::uuid[])
 `
@@ -12508,6 +13794,7 @@ func (q *sqlQuerier) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]Chat
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -12523,7 +13810,7 @@ func (q *sqlQuerier) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]Chat
 }
 
 const getChatsByIDsForRunnerSync = `-- name: GetChatsByIDsForRunnerSync :many
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 WHERE id = ANY($1::uuid[])
 ORDER BY id ASC
@@ -12589,6 +13876,7 @@ func (q *sqlQuerier) GetChatsByIDsForRunnerSync(ctx context.Context, ids []uuid.
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -12604,7 +13892,7 @@ func (q *sqlQuerier) GetChatsByIDsForRunnerSync(ctx context.Context, ids []uuid.
 }
 
 const getChatsByWorkspaceIDs = `-- name: GetChatsByWorkspaceIDs :many
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 WHERE archived = false
   AND workspace_id = ANY($1::uuid[])
@@ -12671,6 +13959,7 @@ func (q *sqlQuerier) GetChatsByWorkspaceIDs(ctx context.Context, ids []uuid.UUID
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -12758,7 +14047,7 @@ func (q *sqlQuerier) GetChatsUpdatedAfter(ctx context.Context, updatedAfter time
 
 const getChildChatsByParentIDs = `-- name: GetChildChatsByParentIDs :many
 SELECT
-    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at,
+    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at, chats_expanded.automation_id,
     EXISTS (
         SELECT 1 FROM chat_messages cm
         WHERE cm.chat_id = chats_expanded.id
@@ -12853,6 +14142,7 @@ func (q *sqlQuerier) GetChildChatsByParentIDs(ctx context.Context, arg GetChildC
 			&i.Chat.CompactionRequestedAt,
 			&i.Chat.TitleSource,
 			&i.Chat.TitleUpdatedAt,
+			&i.Chat.AutomationID,
 			&i.HasUnread,
 		); err != nil {
 			return nil, err
@@ -12884,7 +14174,7 @@ func (q *sqlQuerier) GetDatabaseNow(ctx context.Context) (time.Time, error) {
 
 const getDeletedChatMessagesFromLastAssistant = `-- name: GetDeletedChatMessagesFromLastAssistant :many
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -12952,6 +14242,7 @@ func (q *sqlQuerier) GetDeletedChatMessagesFromLastAssistant(ctx context.Context
 			&i.SearchTsv,
 			&i.SearchTsvConfig,
 			&i.QueuedMessageID,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -12968,7 +14259,7 @@ func (q *sqlQuerier) GetDeletedChatMessagesFromLastAssistant(ctx context.Context
 
 const getLastChatMessageByRole = `-- name: GetLastChatMessageByRole :one
 SELECT
-    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM
     chat_messages
 WHERE
@@ -13018,13 +14309,97 @@ func (q *sqlQuerier) GetLastChatMessageByRole(ctx context.Context, arg GetLastCh
 		&i.SearchTsv,
 		&i.SearchTsvConfig,
 		&i.QueuedMessageID,
+		&i.AutomationID,
 	)
 	return i, err
 }
 
+const getReadableChatsByIDs = `-- name: GetReadableChatsByIDs :many
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
+FROM chats_expanded
+WHERE id = ANY($1::uuid[])
+`
+
+// Returns the chats among ids that exist. dbauthz leaves out the chats that the
+// caller cannot read, where GetChatsByIDs fails when one of them is unreadable.
+func (q *sqlQuerier) GetReadableChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]Chat, error) {
+	rows, err := q.db.QueryContext(ctx, getReadableChatsByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Chat
+	for rows.Next() {
+		var i Chat
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.WorkspaceID,
+			&i.Title,
+			&i.Status,
+			&i.WorkerID,
+			&i.StartedAt,
+			&i.HeartbeatAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ParentChatID,
+			&i.RootChatID,
+			&i.LastModelConfigID,
+			&i.LastReasoningEffort,
+			&i.Archived,
+			&i.LastError,
+			&i.Mode,
+			pq.Array(&i.MCPServerIDs),
+			&i.Labels,
+			&i.BuildID,
+			&i.AgentID,
+			&i.PinOrder,
+			&i.LastReadMessageID,
+			&i.DynamicTools,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.PlanMode,
+			&i.ClientType,
+			&i.LastTurnSummary,
+			&i.Summary,
+			&i.SummaryGeneratedAt,
+			&i.SnapshotVersion,
+			&i.HistoryVersion,
+			&i.QueueVersion,
+			&i.GenerationAttempt,
+			&i.RetryState,
+			&i.RetryStateVersion,
+			&i.RunnerID,
+			&i.RequiresActionDeadlineAt,
+			&i.UserACL,
+			&i.GroupACL,
+			&i.OwnerUsername,
+			&i.OwnerName,
+			&i.ContextAggregateHash,
+			&i.ContextDirtySince,
+			&i.ContextDirtyResources,
+			&i.ContextError,
+			&i.CompactionRequestedAt,
+			&i.TitleSource,
+			&i.TitleUpdatedAt,
+			&i.AutomationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getStaleChats = `-- name: GetStaleChats :many
 SELECT
-    id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+    id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM
     chats_expanded
 WHERE
@@ -13107,6 +14482,7 @@ func (q *sqlQuerier) GetStaleChats(ctx context.Context, staleThreshold time.Time
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -13280,7 +14656,8 @@ INSERT INTO chats (
     mcp_server_ids,
     labels,
     dynamic_tools,
-    client_type
+    client_type,
+    automation_id
 ) VALUES (
     COALESCE($1::uuid, gen_random_uuid()),
     $2::uuid,
@@ -13300,9 +14677,10 @@ INSERT INTO chats (
     COALESCE($16::uuid[], '{}'::uuid[]),
     COALESCE($17::jsonb, '{}'::jsonb),
     $18::jsonb,
-    $19::chat_client_type
+    $19::chat_client_type,
+    $20::uuid
 )
-RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -13355,13 +14733,14 @@ chats_expanded AS (
         inserted_chat.context_error,
         inserted_chat.compaction_requested_at,
         inserted_chat.title_source,
-        inserted_chat.title_updated_at
+        inserted_chat.title_updated_at,
+        inserted_chat.automation_id
     FROM
         inserted_chat
     LEFT JOIN chats root ON root.id = COALESCE(inserted_chat.root_chat_id, inserted_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = inserted_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -13385,6 +14764,7 @@ type InsertChatParams struct {
 	Labels            pqtype.NullRawMessage `db:"labels" json:"labels"`
 	DynamicTools      pqtype.NullRawMessage `db:"dynamic_tools" json:"dynamic_tools"`
 	ClientType        ChatClientType        `db:"client_type" json:"client_type"`
+	AutomationID      uuid.NullUUID         `db:"automation_id" json:"automation_id"`
 }
 
 func (q *sqlQuerier) InsertChat(ctx context.Context, arg InsertChatParams) (Chat, error) {
@@ -13408,6 +14788,7 @@ func (q *sqlQuerier) InsertChat(ctx context.Context, arg InsertChatParams) (Chat
 		arg.Labels,
 		arg.DynamicTools,
 		arg.ClientType,
+		arg.AutomationID,
 	)
 	var i Chat
 	err := row.Scan(
@@ -13461,6 +14842,7 @@ func (q *sqlQuerier) InsertChat(ctx context.Context, arg InsertChatParams) (Chat
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -13532,7 +14914,8 @@ inserted AS (
         compressed,
         runtime_ms,
         provider_response_id,
-        queued_message_id
+        queued_message_id,
+        automation_id
     )
     SELECT
         allocated.id,
@@ -13555,11 +14938,12 @@ inserted AS (
         NULLIF(($17::bigint[])[allocated.ord], 0),
         NULLIF(($18::text[])[allocated.ord], ''),
         -- Queue ids start at 1, so 0 is a safe "not promoted" sentinel.
-        NULLIF(($19::bigint[])[allocated.ord], 0)
+        NULLIF(($19::bigint[])[allocated.ord], 0),
+        NULLIF(($20::uuid[])[allocated.ord], '00000000-0000-0000-0000-000000000000'::uuid)
     FROM allocated
-    RETURNING id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+    RETURNING id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 )
-SELECT id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id
+SELECT id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
 FROM inserted
 ORDER BY id
 `
@@ -13584,6 +14968,7 @@ type InsertChatMessagesParams struct {
 	RuntimeMs           []int64                 `db:"runtime_ms" json:"runtime_ms"`
 	ProviderResponseID  []string                `db:"provider_response_id" json:"provider_response_id"`
 	QueuedMessageID     []int64                 `db:"queued_message_id" json:"queued_message_id"`
+	AutomationID        []uuid.UUID             `db:"automation_id" json:"automation_id"`
 }
 
 type InsertChatMessagesRow struct {
@@ -13613,6 +14998,7 @@ type InsertChatMessagesRow struct {
 	SearchTsv           interface{}                    `db:"search_tsv" json:"search_tsv"`
 	SearchTsvConfig     NullChatMessageSearchTsvConfig `db:"search_tsv_config" json:"search_tsv_config"`
 	QueuedMessageID     sql.NullInt64                  `db:"queued_message_id" json:"queued_message_id"`
+	AutomationID        uuid.NullUUID                  `db:"automation_id" json:"automation_id"`
 }
 
 // Returns the inserted rows in input array order. Ids are allocated before the
@@ -13639,6 +15025,7 @@ func (q *sqlQuerier) InsertChatMessages(ctx context.Context, arg InsertChatMessa
 		pq.Array(arg.RuntimeMs),
 		pq.Array(arg.ProviderResponseID),
 		pq.Array(arg.QueuedMessageID),
+		pq.Array(arg.AutomationID),
 	)
 	if err != nil {
 		return nil, err
@@ -13674,6 +15061,7 @@ func (q *sqlQuerier) InsertChatMessages(ctx context.Context, arg InsertChatMessa
 			&i.SearchTsv,
 			&i.SearchTsvConfig,
 			&i.QueuedMessageID,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -13881,7 +15269,7 @@ WITH bumped_chat AS (
         WHERE id = $1::uuid
         FOR UPDATE
     )
-    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -13934,12 +15322,13 @@ chats_expanded AS (
         bumped_chat.context_error,
         bumped_chat.compaction_requested_at,
         bumped_chat.title_source,
-        bumped_chat.title_updated_at
+        bumped_chat.title_updated_at,
+        bumped_chat.automation_id
     FROM bumped_chat
     LEFT JOIN chats root ON root.id = COALESCE(bumped_chat.root_chat_id, bumped_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = bumped_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -14001,6 +15390,7 @@ func (q *sqlQuerier) LockChatAndBumpSnapshotVersion(ctx context.Context, id uuid
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -14390,7 +15780,7 @@ WITH updated_chats AS (
         archived = false,
         updated_at = NOW()
     WHERE id = $1::uuid OR root_chat_id = $1::uuid
-    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -14443,13 +15833,14 @@ chats_expanded AS (
         updated_chats.context_error,
         updated_chats.compaction_requested_at,
         updated_chats.title_source,
-        updated_chats.title_updated_at
+        updated_chats.title_updated_at,
+        updated_chats.automation_id
     FROM
         updated_chats
     LEFT JOIN chats root ON root.id = COALESCE(updated_chats.root_chat_id, updated_chats.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chats.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 ORDER BY (chats_expanded.id = $1::uuid) DESC, chats_expanded.created_at ASC, chats_expanded.id ASC
 `
@@ -14514,6 +15905,7 @@ func (q *sqlQuerier) UnarchiveChatByID(ctx context.Context, id uuid.UUID) ([]Cha
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
+			&i.AutomationID,
 		); err != nil {
 			return nil, err
 		}
@@ -14616,7 +16008,7 @@ UPDATE chats SET
     updated_at = NOW()
 WHERE
     id = $3::uuid
-RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -14669,13 +16061,14 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -14739,6 +16132,7 @@ func (q *sqlQuerier) UpdateChatBuildAgentBinding(ctx context.Context, arg Update
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -14794,7 +16188,7 @@ WITH updated_chat AS (
         pin_order = CASE WHEN $2::boolean THEN 0 ELSE pin_order END,
         updated_at = NOW()
     WHERE id = $9::uuid
-    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -14847,12 +16241,13 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -14945,6 +16340,7 @@ func (q *sqlQuerier) UpdateChatExecutionState(ctx context.Context, arg UpdateCha
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -15003,7 +16399,7 @@ SET
     updated_at = NOW()
 WHERE
     id = $2::uuid
-RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -15056,13 +16452,14 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -15125,6 +16522,7 @@ func (q *sqlQuerier) UpdateChatLabelsByID(ctx context.Context, arg UpdateChatLab
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -15138,7 +16536,7 @@ SET
     last_model_config_id = $1::uuid
 WHERE
     id = $2::uuid
-RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -15191,13 +16589,14 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -15260,6 +16659,7 @@ func (q *sqlQuerier) UpdateChatLastModelConfigByID(ctx context.Context, arg Upda
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -15324,7 +16724,7 @@ SET
     updated_at = NOW()
 WHERE
     id = $2::uuid
-RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -15377,13 +16777,14 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -15446,6 +16847,7 @@ func (q *sqlQuerier) UpdateChatMCPServerIDs(ctx context.Context, arg UpdateChatM
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -15530,7 +16932,7 @@ SET
     plan_mode = $1::chat_plan_mode
 WHERE
     id = $2::uuid
-RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -15583,13 +16985,14 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -15652,6 +17055,7 @@ func (q *sqlQuerier) UpdateChatPlanModeByID(ctx context.Context, arg UpdateChatP
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -15760,7 +17164,7 @@ WITH updated_chat AS (
         retry_state = $1::jsonb,
         updated_at = NOW()
     WHERE id = $2::uuid
-    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -15813,12 +17217,13 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -15883,6 +17288,7 @@ func (q *sqlQuerier) UpdateChatRetryState(ctx context.Context, arg UpdateChatRet
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -15900,7 +17306,7 @@ SET
     updated_at = NOW()
 WHERE
     id = $6::uuid
-RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -15953,13 +17359,14 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -16033,6 +17440,7 @@ func (q *sqlQuerier) UpdateChatStatus(ctx context.Context, arg UpdateChatStatusP
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -16078,7 +17486,7 @@ SET
 WHERE
     id = $3::uuid
     AND title_source <= $2::chat_title_source
-RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 chats_expanded AS (
     SELECT
@@ -16131,13 +17539,14 @@ chats_expanded AS (
         updated_chat.context_error,
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
-        updated_chat.title_updated_at
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -16203,13 +17612,14 @@ func (q *sqlQuerier) UpdateChatTitleByID(ctx context.Context, arg UpdateChatTitl
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
 
 const updateChatWorkspaceBinding = `-- name: UpdateChatWorkspaceBinding :one
 WITH current_chat AS (
-    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
     FROM chats
     WHERE id = $1::uuid
 ),
@@ -16228,13 +17638,13 @@ changed_chat AS (
         updated_at = NOW()
     WHERE id = $1::uuid
         AND (SELECT changed FROM binding_changed)
-    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    RETURNING id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
 ),
 result_chat AS (
-    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
     FROM changed_chat
     UNION ALL
-    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at
+    SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, plan_mode, client_type, last_turn_summary, user_acl, group_acl, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, last_reasoning_effort, compaction_requested_at, summary, summary_generated_at, project_id, title_source, title_updated_at, automation_id
     FROM current_chat
     WHERE NOT (SELECT changed FROM binding_changed)
 ),
@@ -16289,13 +17699,14 @@ chats_expanded AS (
         result_chat.context_error,
         result_chat.compaction_requested_at,
         result_chat.title_source,
-        result_chat.title_updated_at
+        result_chat.title_updated_at,
+        result_chat.automation_id
     FROM
         result_chat
     LEFT JOIN chats root ON root.id = COALESCE(result_chat.root_chat_id, result_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = result_chat.owner_id
 )
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at
+SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 `
 
@@ -16365,6 +17776,7 @@ func (q *sqlQuerier) UpdateChatWorkspaceBinding(ctx context.Context, arg UpdateC
 		&i.CompactionRequestedAt,
 		&i.TitleSource,
 		&i.TitleUpdatedAt,
+		&i.AutomationID,
 	)
 	return i, err
 }
@@ -35412,6 +36824,23 @@ func (q *sqlQuerier) GetUserCount(ctx context.Context, includeSystem bool) (int6
 	return count, err
 }
 
+const getUserDefaultWorkspaceSchedule = `-- name: GetUserDefaultWorkspaceSchedule :one
+SELECT
+	value AS default_workspace_schedule
+FROM
+	user_configs
+WHERE
+	user_id = $1
+	AND key = 'default_workspace_schedule'
+`
+
+func (q *sqlQuerier) GetUserDefaultWorkspaceSchedule(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUserDefaultWorkspaceSchedule, userID)
+	var default_workspace_schedule string
+	err := row.Scan(&default_workspace_schedule)
+	return default_workspace_schedule, err
+}
+
 const getUserForChatSyntheticAPIKeyByID = `-- name: GetUserForChatSyntheticAPIKeyByID :one
 SELECT id, email, username, hashed_password, created_at, updated_at, status, rbac_roles, login_type, avatar_url, deleted, last_seen_at, quiet_hours_schedule, name, github_com_user_id, hashed_one_time_passcode, one_time_passcode_expires_at, is_system, is_service_account, chat_spend_limit_micros
 FROM users
@@ -36059,6 +37488,33 @@ func (q *sqlQuerier) UpdateUserCollapseAssistantSteps(ctx context.Context, arg U
 	var collapse_assistant_steps bool
 	err := row.Scan(&collapse_assistant_steps)
 	return collapse_assistant_steps, err
+}
+
+const updateUserDefaultWorkspaceSchedule = `-- name: UpdateUserDefaultWorkspaceSchedule :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	($1, 'default_workspace_schedule', $2)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = $2
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'default_workspace_schedule'
+RETURNING user_id, key, value
+`
+
+type UpdateUserDefaultWorkspaceScheduleParams struct {
+	UserID                   uuid.UUID `db:"user_id" json:"user_id"`
+	DefaultWorkspaceSchedule string    `db:"default_workspace_schedule" json:"default_workspace_schedule"`
+}
+
+func (q *sqlQuerier) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg UpdateUserDefaultWorkspaceScheduleParams) (UserConfig, error) {
+	row := q.db.QueryRowContext(ctx, updateUserDefaultWorkspaceSchedule, arg.UserID, arg.DefaultWorkspaceSchedule)
+	var i UserConfig
+	err := row.Scan(&i.UserID, &i.Key, &i.Value)
+	return i, err
 }
 
 const updateUserDeletedByID = `-- name: UpdateUserDeletedByID :exec
@@ -43900,64 +45356,49 @@ WHERE
 	-- Optionally include deleted workspaces
 	workspaces.deleted = $4
 	AND CASE
-		WHEN $5 :: text != '' THEN
-			CASE
-			    -- Some workspace specific status refer to the transition
-			    -- type. By default, the standard provisioner job status
-			    -- search strings are supported.
-			    -- 'running' states
-				WHEN $5 = 'starting' THEN
-				    latest_build.job_status = 'running'::provisioner_job_status AND
-					latest_build.transition = 'start'::workspace_transition
-				WHEN $5 = 'stopping' THEN
-					latest_build.job_status = 'running'::provisioner_job_status AND
-					latest_build.transition = 'stop'::workspace_transition
-				WHEN $5 = 'deleting' THEN
-					latest_build.job_status = 'running' AND
-					latest_build.transition = 'delete'::workspace_transition
-
-			    -- 'succeeded' states
-			    WHEN $5 = 'deleted' THEN
-			    	latest_build.job_status = 'succeeded'::provisioner_job_status AND
-			    	latest_build.transition = 'delete'::workspace_transition
-				WHEN $5 = 'stopped' THEN
-					latest_build.job_status = 'succeeded'::provisioner_job_status AND
-					latest_build.transition = 'stop'::workspace_transition
-				WHEN $5 = 'started' THEN
-					latest_build.job_status = 'succeeded'::provisioner_job_status AND
-					latest_build.transition = 'start'::workspace_transition
-
-			    -- Special case where the provisioner status and workspace status
-			    -- differ. A workspace is "running" if the job is "succeeded" and
-			    -- the transition is "start". This is because a workspace starts
-			    -- running when a job is complete.
-			    WHEN $5 = 'running' THEN
-					latest_build.job_status = 'succeeded'::provisioner_job_status AND
-					latest_build.transition = 'start'::workspace_transition
-
-				WHEN $5 != '' THEN
-				    -- By default just match the job status exactly
-			    	latest_build.job_status = $5::provisioner_job_status
-				ELSE
-					true
-			END
+		WHEN array_length($5 :: text[], 1) > 0 THEN
+			-- Mirrors codersdk.ConvertWorkspaceStatus.
+			(CASE latest_build.job_status
+				WHEN 'running' THEN
+					CASE latest_build.transition
+						WHEN 'start' THEN 'starting'
+						WHEN 'stop' THEN 'stopping'
+						WHEN 'delete' THEN 'deleting'
+					END
+				-- A workspace is "running" once its start job has succeeded.
+				WHEN 'succeeded' THEN
+					CASE latest_build.transition
+						WHEN 'start' THEN 'running'
+						WHEN 'stop' THEN 'stopped'
+						WHEN 'delete' THEN 'deleted'
+					END
+				ELSE latest_build.job_status::text
+			END) = ANY($5 :: text[])
 		ELSE true
 	END
-	-- Filter by owner_id
+	-- Filter by owner_id or owner_usernames (lowercase). When both are set, a
+	-- workspace owned by any of them matches.
 	AND CASE
-		WHEN $6 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+		-- Plain equality keeps the planner's row estimate for owner:me.
+		WHEN $6 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid
+			AND array_length($7 :: text[], 1) IS NULL THEN
 			workspaces.owner_id = $6
+		WHEN array_length($7 :: text[], 1) > 0 THEN
+			workspaces.owner_id = ANY(array_append(
+				ARRAY(SELECT id FROM users WHERE lower(users.username) = ANY($7) AND deleted = false),
+				$6
+			))
 		ELSE true
 	END
   	-- Filter by organization_id
   	AND CASE
-		  WHEN $7 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
-			  workspaces.organization_id = $7
+		  WHEN $8 :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+			  workspaces.organization_id = $8
 		  ELSE true
 	END
 	-- Filter by build parameter
    	-- @has_param will match any build that includes the parameter.
-	AND CASE WHEN array_length($8 :: text[], 1) > 0  THEN
+	AND CASE WHEN array_length($9 :: text[], 1) > 0  THEN
 		EXISTS (
 			SELECT
 				1
@@ -43966,7 +45407,7 @@ WHERE
 			WHERE
 				workspace_build_parameters.workspace_build_id = latest_build.id AND
 				-- ILIKE is case insensitive
-				workspace_build_parameters.name ILIKE ANY($8)
+				workspace_build_parameters.name ILIKE ANY($9)
 		)
 		ELSE true
 	END
@@ -43989,18 +45430,12 @@ WHERE
 		ELSE true
 	END
 
-	-- Filter by owner_name
-	AND CASE
-		WHEN $9 :: text != '' THEN
-			workspaces.owner_id = (SELECT id FROM users WHERE lower(users.username) = lower($9) AND deleted = false)
-		ELSE true
-	END
-	-- Filter by template_name
+	-- Filter by template_names (lowercase)
 	-- There can be more than 1 template with the same name across organizations.
 	-- Use the organization filter to restrict to 1 org if needed.
 	AND CASE
-		WHEN $10 :: text != '' THEN
-			workspaces.template_id = ANY(SELECT id FROM templates WHERE lower(name) = lower($10) AND deleted = false)
+		WHEN array_length($10 :: text[], 1) > 0 THEN
+			workspaces.template_id = ANY(SELECT id FROM templates WHERE lower(name) = ANY($10) AND deleted = false)
 		ELSE true
 	END
 	-- Filter by template_ids
@@ -44274,12 +45709,12 @@ type GetWorkspacesParams struct {
 	ParamNames                            []string     `db:"param_names" json:"param_names"`
 	ParamValues                           []string     `db:"param_values" json:"param_values"`
 	Deleted                               bool         `db:"deleted" json:"deleted"`
-	Status                                string       `db:"status" json:"status"`
+	Statuses                              []string     `db:"statuses" json:"statuses"`
 	OwnerID                               uuid.UUID    `db:"owner_id" json:"owner_id"`
+	OwnerUsernames                        []string     `db:"owner_usernames" json:"owner_usernames"`
 	OrganizationID                        uuid.UUID    `db:"organization_id" json:"organization_id"`
 	HasParam                              []string     `db:"has_param" json:"has_param"`
-	OwnerUsername                         string       `db:"owner_username" json:"owner_username"`
-	TemplateName                          string       `db:"template_name" json:"template_name"`
+	TemplateNames                         []string     `db:"template_names" json:"template_names"`
 	TemplateIDs                           []uuid.UUID  `db:"template_ids" json:"template_ids"`
 	WorkspaceIds                          []uuid.UUID  `db:"workspace_ids" json:"workspace_ids"`
 	Name                                  string       `db:"name" json:"name"`
@@ -44354,12 +45789,12 @@ func (q *sqlQuerier) GetWorkspaces(ctx context.Context, arg GetWorkspacesParams)
 		pq.Array(arg.ParamNames),
 		pq.Array(arg.ParamValues),
 		arg.Deleted,
-		arg.Status,
+		pq.Array(arg.Statuses),
 		arg.OwnerID,
+		pq.Array(arg.OwnerUsernames),
 		arg.OrganizationID,
 		pq.Array(arg.HasParam),
-		arg.OwnerUsername,
-		arg.TemplateName,
+		pq.Array(arg.TemplateNames),
 		pq.Array(arg.TemplateIDs),
 		pq.Array(arg.WorkspaceIds),
 		arg.Name,

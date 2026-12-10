@@ -750,7 +750,8 @@ install_rpm() {
 
 	fetch "https://github.com/coder/coder/releases/download/v$VERSION/coder_${ASSET_VERSION}_${OS}_${ARCH}.rpm" \
 		"$CACHE_DIR/coder_${VERSION}_${OS}_${ARCH}.rpm"
-	sudo_sh_c rpm -U "$CACHE_DIR/coder_${VERSION}_${OS}_${ARCH}.rpm"
+	# --replacepkgs installs over a package of the same version.
+	sudo_sh_c rpm -U --replacepkgs "$CACHE_DIR/coder_${VERSION}_${OS}_${ARCH}.rpm"
 
 	echo_systemd_postinstall rpm
 }

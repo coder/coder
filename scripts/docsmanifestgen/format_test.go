@@ -170,6 +170,7 @@ func TestCheckReportsUnformattedFiles(t *testing.T) {
 	write("sidebar.yml", "versions: [main]\nroutes:\n  - folder: home\n")
 	write("home/index.md", "# page\n")
 	write("home/sidebar.yml", "path: ./index.md\ntitle: Home\n")
+	write("manifest.json", `{"versions": ["main"], "routes": [{"title": "Home", "path": "./home/index.md"}]}`)
 
 	err := run([]string{"check", "-docs", docsDir})
 	require.ErrorContains(t, err, "home/sidebar.yml: not formatted")

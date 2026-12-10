@@ -21,7 +21,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 	t.Run("CreatesOpenAIResponsesEntry", func(t *testing.T) {
 		t.Parallel()
 
-		got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: "gpt-5"}, nil), nil, new(codersdk.ChatModelReasoningEffortHigh))
+		got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: "gpt-5"}, nil), nil, nil, new(codersdk.ChatModelReasoningEffortHigh))
 		providerOptions, ok := got[fantasyopenai.Name].(*fantasyopenai.ResponsesProviderOptions)
 		require.True(t, ok, "%T", got[fantasyopenai.Name])
 		require.NotNil(t, providerOptions.ReasoningEffort)
@@ -37,7 +37,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 				Store:        new(true),
 			},
 		}
-		got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: "gpt-5"}, nil), options, new(codersdk.ChatModelReasoningEffortHigh))
+		got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: "gpt-5"}, nil), options, nil, new(codersdk.ChatModelReasoningEffortHigh))
 		providerOptions, ok := got[fantasyopenai.Name].(*fantasyopenai.ResponsesProviderOptions)
 		require.True(t, ok, "%T", got[fantasyopenai.Name])
 		require.Same(t, options[fantasyopenai.Name], providerOptions)
@@ -55,7 +55,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 				ParallelToolCalls: new(true),
 			},
 		}
-		got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: "gpt-4"}, nil), options, new(codersdk.ChatModelReasoningEffortHigh))
+		got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: "gpt-4"}, nil), options, nil, new(codersdk.ChatModelReasoningEffortHigh))
 		providerOptions, ok := got[fantasyopenai.Name].(*fantasyopenai.ProviderOptions)
 		require.True(t, ok, "%T", got[fantasyopenai.Name])
 		require.Same(t, options[fantasyopenai.Name], providerOptions)
@@ -80,7 +80,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 				codersdk.ChatModelReasoningEffortLow:     fantasyopenai.ReasoningEffortLow,
 				codersdk.ChatModelReasoningEffortMax:     fantasyopenai.ReasoningEffortMax,
 			} {
-				got := applyReasoningEffort(model, nil, &effort)
+				got := applyReasoningEffort(model, nil, nil, &effort)
 				providerOptions, ok := got[fantasyopenai.Name].(*fantasyopenai.ResponsesProviderOptions)
 				require.True(t, ok, "%T", got[fantasyopenai.Name])
 				require.Equal(t, want, *providerOptions.ReasoningEffort, "model %q effort %q", model.ModelID(), effort)
@@ -90,7 +90,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 		// Other OpenAI models keep the caller's value.
 		for _, modelID := range []string{"gpt-5.6-sol", "gpt-6-sol", "gpt-6.1-terra"} {
 			model := NewModel(&chattest.FakeModel{ProviderName: fantasyopenai.Name, ModelName: modelID}, nil)
-			got := applyReasoningEffort(model, nil, new(codersdk.ChatModelReasoningEffortNone))
+			got := applyReasoningEffort(model, nil, nil, new(codersdk.ChatModelReasoningEffortNone))
 			require.Equal(t, fantasyopenai.ReasoningEffortNone, *got[fantasyopenai.Name].(*fantasyopenai.ResponsesProviderOptions).ReasoningEffort, "model %q", modelID)
 		}
 	})
@@ -109,7 +109,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 				codersdk.ChatModelReasoningEffortLow:  fantasyanthropic.EffortLow,
 				codersdk.ChatModelReasoningEffortMax:  fantasyanthropic.EffortMax,
 			} {
-				got := applyReasoningEffort(model, nil, &effort)
+				got := applyReasoningEffort(model, nil, nil, &effort)
 				providerOptions, ok := got[fantasyanthropic.Name].(*fantasyanthropic.ProviderOptions)
 				require.True(t, ok, "%T", got[fantasyanthropic.Name])
 				require.Equal(t, want, *providerOptions.Effort, "model %q effort %q", model.ModelID(), effort)
@@ -118,7 +118,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 
 		// Other Claude models keep none.
 		opus5 := NewModel(&chattest.FakeModel{ProviderName: fantasyanthropic.Name, ModelName: "claude-opus-5"}, nil)
-		got := applyReasoningEffort(opus5, nil, new(codersdk.ChatModelReasoningEffortNone))
+		got := applyReasoningEffort(opus5, nil, nil, new(codersdk.ChatModelReasoningEffortNone))
 		require.Equal(t, fantasyanthropic.EffortNone, *got[fantasyanthropic.Name].(*fantasyanthropic.ProviderOptions).Effort)
 	})
 
@@ -173,7 +173,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: tt.provider}, nil), tt.options, new(codersdk.ChatModelReasoningEffortHigh))
+			got := applyReasoningEffort(NewModel(&chattest.FakeModel{ProviderName: tt.provider}, nil), tt.options, nil, new(codersdk.ChatModelReasoningEffortHigh))
 			tt.assert(t, got)
 		})
 	}
@@ -183,6 +183,7 @@ func TestApplyReasoningEffort(t *testing.T) {
 
 		got := applyReasoningEffort(
 			NewModel(&chattest.FakeModel{ProviderName: fantasyopenaicompat.Name, ModelName: "gemini-3-pro-preview"}, nil),
+			nil,
 			nil,
 			new(codersdk.ChatModelReasoningEffortMedium),
 		)
@@ -197,10 +198,11 @@ func TestGoogleCompatReasoningEffort(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		modelID string
-		effort  string
-		want    string
-		wantOK  bool
+		modelID   string
+		reasoning *bool
+		effort    string
+		want      string
+		wantOK    bool
 	}{
 		// Gemini 3.1 Pro supports LOW/MEDIUM/HIGH; Google rejects
 		// out-of-range values instead of clamping.
@@ -243,6 +245,10 @@ func TestGoogleCompatReasoningEffort(t *testing.T) {
 		{modelID: "gemini-4-carbon", effort: "xhigh", want: "high", wantOK: true},
 		// An unknown effort keeps the HIGH fallback instead of reaching XHIGH.
 		{modelID: "gemini-4-neon", effort: "unknown", want: "high", wantOK: true},
+		// A Gemini model the name rules do not know takes the pre-Gemini-3
+		// values. Once the admin says it reasons, none clamps up to low.
+		{modelID: "gemini-robotics-er-2-preview", effort: "none", want: "none", wantOK: true},
+		{modelID: "gemini-robotics-er-2-preview", reasoning: new(true), effort: "none", want: "low", wantOK: true},
 		// Model ID prefixes used by gateways and the Google API.
 		{modelID: "models/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
 		{modelID: "google/gemini-3.1-pro-preview", effort: "xhigh", want: "high", wantOK: true},
@@ -253,9 +259,13 @@ func TestGoogleCompatReasoningEffort(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.modelID+"/"+tt.effort, func(t *testing.T) {
+		name := tt.modelID + "/" + tt.effort
+		if tt.reasoning != nil {
+			name += "/reasoning"
+		}
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got, ok := googleCompatReasoningEffort(tt.modelID, tt.effort)
+			got, ok := googleCompatReasoningEffort(tt.modelID, tt.reasoning, tt.effort)
 			require.Equal(t, tt.wantOK, ok)
 			require.Equal(t, tt.want, got)
 		})
@@ -294,12 +304,17 @@ func TestGoogleSupportedThinkingLevels(t *testing.T) {
 		{modelID: "gemini-pro-latest", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
 		{modelID: "gemini-3-pro-image-preview", want: []fantasygoogle.ThinkingLevel{high}},
 		{modelID: "gemini-3.1-flash-image", want: []fantasygoogle.ThinkingLevel{minimal, high}},
+		{modelID: "gemini-3.1-pro-preview-customtools", want: []fantasygoogle.ThinkingLevel{low, medium, high}},
+		{modelID: "gemini-3-ultra", want: []fantasygoogle.ThinkingLevel{low, high}},
 		// Specialized variants reject thinking_level or generateContent
-		// outright, and unknown families fail closed with them.
+		// outright.
 		{modelID: "gemini-3.1-flash-live-preview", want: nil},
 		{modelID: "gemini-3.1-flash-tts-preview", want: nil},
+		{modelID: "gemini-3.5-transcribe", want: nil},
+		{modelID: "gemini-3.5-flash-native-audio-preview", want: nil},
+		{modelID: "gemini-4-translate", want: nil},
+		{modelID: "gemini-4-embedding", want: nil},
 		{modelID: "gemini-omni-flash-preview", want: nil},
-		{modelID: "gemini-3-ultra", want: nil},
 		{modelID: "gemini-2.5-flash", want: nil},
 		{modelID: "gemini-2.0-flash", want: nil},
 		{modelID: "gemini-1.5-flash-latest", want: nil},

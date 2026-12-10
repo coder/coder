@@ -973,7 +973,11 @@ func New(options *Options) *API {
 				AlwaysEnableDebugLogs:          options.DeploymentValues.AI.Chat.DebugLoggingEnabled.Value(),
 				StreamSilenceTimeout:           streamSilenceTimeout,
 				DisableCallerSuppliedTools:     options.DeploymentValues.DisableChatCallerSuppliedTools.Value(),
+				PreviewsUnavailable:            api.previewsUnavailable,
+				PreviewHosts:                   api.previewHosts,
 				Experiments:                    experiments,
+				AutomationsEnabled:             api.chatAutomationsEnabled,
+				AccessURL:                      options.AccessURL,
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,
 				CreateWorkspace:                api.chatCreateWorkspace,
@@ -1378,6 +1382,11 @@ func New(options *Options) *API {
 		r.Route("/users/email", func(r chi.Router) {
 			r.Use(apiKeyMiddleware)
 			r.Put("/", api.putUserEmailExperimental)
+		})
+		r.Route("/workspaces/{workspace}/app-previews", func(r chi.Router) {
+			r.Use(apiKeyMiddleware, httpmw.ExtractWorkspaceParam(options.Database))
+			r.Post("/address", api.postAppPreviewAddress)
+			r.Post("/sign-in", api.postAppPreviewSignIn)
 		})
 
 		// NOTE(DanielleMaywood):
@@ -1801,6 +1810,7 @@ func New(options *Options) *API {
 						r.Put("/appearance", api.putUserAppearanceSettings)
 						r.Get("/preferences", api.userPreferenceSettings)
 						r.Put("/preferences", api.putUserPreferenceSettings)
+						r.Get("/workspace-schedule", api.userDefaultWorkspaceSchedule)
 
 						r.Route("/password", func(r chi.Router) {
 							r.Use(httpmw.RateLimit(options.LoginRateLimit, time.Minute))

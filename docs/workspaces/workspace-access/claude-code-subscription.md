@@ -175,7 +175,7 @@ If `ANTHROPIC_API_KEY` returns in new shells, remove it where it's set, such as 
 If your template sets it, ask your template administrator to remove the `anthropic_api_key` input from the Claude Code module.
 
 `ANTHROPIC_AUTH_TOKEN` also overrides your subscription.
-When a template enables [AI Gateway](../../ai-governance/ai-gateway/clients/claude-code.md) for Claude Code, Claude Code authenticates with AI Gateway through this variable.
+When a template enables [AI Gateway](../../ai-governance/connect/clients/claude-code.md) for Claude Code, Claude Code authenticates with AI Gateway through this variable.
 
 ## Learn more
 
