@@ -135,7 +135,7 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
-              - ".github/scripts/pg-test-shards.py"
+              - ".github/scripts/pg-test-shards/**"
               - ".github/scripts/install-gotestsum.sh"
               - ".github/scripts/install-postgres.sh"
               - ".github/scripts/start-postgres.sh"

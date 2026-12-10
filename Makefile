@@ -1722,7 +1722,7 @@ TEST_PACKAGES ?= ./...
 test:
 ifdef TEST_PG_SHARDS
 	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
-		./.github/scripts/pg-test-shards.py \
+		go run ./.github/scripts/pg-test-shards \
 		-p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS) \
 		-timeout=$(GOTEST_TIMEOUT) $(if $(TEST_COUNT),-count=$(TEST_COUNT)) $(TEST_PACKAGES)
 else
