@@ -1345,6 +1345,9 @@ title: Schemas
       "is_default": true,
       "model": "string",
       "model_config": {
+        "capabilities": {
+          "reasoning": true
+        },
         "frequency_penalty": 0,
         "max_output_tokens": 0,
         "openai_config": {
