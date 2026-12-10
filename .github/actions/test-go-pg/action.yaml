@@ -3,7 +3,7 @@ description: "Run Go tests with PostgreSQL database"
 
 inputs:
   dependencies-ready:
-    description: "The caller has downloaded Go modules and started the Linux PostgreSQL server"
+    description: "The caller handles Go module downloads and Linux PostgreSQL startup"
     required: false
     default: "false"
   postgres-version:
