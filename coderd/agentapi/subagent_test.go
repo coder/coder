@@ -31,12 +31,6 @@ import (
 func TestSubAgentAPI(t *testing.T) {
 	t.Parallel()
 
-	newDatabaseWithOrg := func(t *testing.T) (database.Store, database.Organization) {
-		db, _ := dbtestutil.NewDB(t)
-		org := dbgen.Organization(t, db, database.Organization{})
-		return db, org
-	}
-
 	newUserWithWorkspaceAgent := func(t *testing.T, db database.Store, org database.Organization) (database.User, database.WorkspaceAgent) {
 		user := dbgen.User(t, db, database.User{})
 		template := dbgen.Template(t, db, database.Template{
@@ -91,6 +85,8 @@ func TestSubAgentAPI(t *testing.T) {
 	t.Run("CreateSubAgent", func(t *testing.T) {
 		t.Parallel()
 
+		db := dbtestutil.NewStore(t)
+
 		tests := []struct {
 			name          string
 			agentName     string
@@ -138,7 +134,7 @@ func TestSubAgentAPI(t *testing.T) {
 				ctx := testutil.Context(t, testutil.WaitShort)
 				clock := quartz.NewMock(t)
 
-				db, org := newDatabaseWithOrg(t)
+				org := dbgen.Organization(t, db, database.Organization{})
 				user, agent := newUserWithWorkspaceAgent(t, db, org)
 				api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -177,11 +173,13 @@ func TestSubAgentAPI(t *testing.T) {
 	t.Run("CreateSubAgentDoesNotInheritAuthInstanceID", func(t *testing.T) {
 		t.Parallel()
 
+		db := dbtestutil.NewStore(t)
+
 		var (
 			log   = testutil.Logger(t)
 			clock = quartz.NewMock(t)
 
-			db, org     = newDatabaseWithOrg(t)
+			org         = dbgen.Organization(t, db, database.Organization{})
 			user, agent = newUserWithWorkspaceAgent(t, db, org)
 		)
 
@@ -229,6 +227,8 @@ func TestSubAgentAPI(t *testing.T) {
 
 	t.Run("CreateSubAgentWithApps", func(t *testing.T) {
 		t.Parallel()
+
+		db := dbtestutil.NewStore(t)
 
 		tests := []struct {
 			name              string
@@ -689,7 +689,7 @@ func TestSubAgentAPI(t *testing.T) {
 				ctx := testutil.Context(t, testutil.WaitShort)
 				clock := quartz.NewMock(t)
 
-				db, org := newDatabaseWithOrg(t)
+				org := dbgen.Organization(t, db, database.Organization{})
 				user, agent := newUserWithWorkspaceAgent(t, db, org)
 				api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -764,7 +764,7 @@ func TestSubAgentAPI(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitShort)
 			clock := quartz.NewMock(t)
 
-			db, org := newDatabaseWithOrg(t)
+			org := dbgen.Organization(t, db, database.Organization{})
 			user, agent := newUserWithWorkspaceAgent(t, db, org)
 			api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -921,13 +921,15 @@ func TestSubAgentAPI(t *testing.T) {
 	t.Run("DeleteSubAgent", func(t *testing.T) {
 		t.Parallel()
 
+		db := dbtestutil.NewStore(t)
+
 		t.Run("WhenOnlyOne", func(t *testing.T) {
 			t.Parallel()
 			log := testutil.Logger(t)
 			ctx := testutil.Context(t, testutil.WaitShort)
 			clock := quartz.NewMock(t)
 
-			db, org := newDatabaseWithOrg(t)
+			org := dbgen.Organization(t, db, database.Organization{})
 			user, agent := newUserWithWorkspaceAgent(t, db, org)
 			api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -959,7 +961,7 @@ func TestSubAgentAPI(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitShort)
 			clock := quartz.NewMock(t)
 
-			db, org := newDatabaseWithOrg(t)
+			org := dbgen.Organization(t, db, database.Organization{})
 			user, agent := newUserWithWorkspaceAgent(t, db, org)
 			api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -1003,7 +1005,7 @@ func TestSubAgentAPI(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitShort)
 			clock := quartz.NewMock(t)
 
-			db, org := newDatabaseWithOrg(t)
+			org := dbgen.Organization(t, db, database.Organization{})
 
 			userOne, agentOne := newUserWithWorkspaceAgent(t, db, org)
 			_ = newAgentAPI(t, log, db, clock, userOne, org, agentOne)
@@ -1041,7 +1043,7 @@ func TestSubAgentAPI(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitShort)
 			clock := quartz.NewMock(t)
 
-			db, org := newDatabaseWithOrg(t)
+			org := dbgen.Organization(t, db, database.Organization{})
 			user, agent := newUserWithWorkspaceAgent(t, db, org)
 			api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -1095,6 +1097,8 @@ func TestSubAgentAPI(t *testing.T) {
 
 	t.Run("CreateSubAgentWithDisplayApps", func(t *testing.T) {
 		t.Parallel()
+
+		db := dbtestutil.NewStore(t)
 
 		tests := []struct {
 			name          string
@@ -1201,7 +1205,7 @@ func TestSubAgentAPI(t *testing.T) {
 				ctx := testutil.Context(t, testutil.WaitLong)
 				clock := quartz.NewMock(t)
 
-				db, org := newDatabaseWithOrg(t)
+				org := dbgen.Organization(t, db, database.Organization{})
 				user, agent := newUserWithWorkspaceAgent(t, db, org)
 				api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -1243,11 +1247,13 @@ func TestSubAgentAPI(t *testing.T) {
 	t.Run("CreateSubAgentWithDisplayAppsAndApps", func(t *testing.T) {
 		t.Parallel()
 
+		db := dbtestutil.NewStore(t)
+
 		log := testutil.Logger(t)
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clock := quartz.NewMock(t)
 
-		db, org := newDatabaseWithOrg(t)
+		org := dbgen.Organization(t, db, database.Organization{})
 		user, agent := newUserWithWorkspaceAgent(t, db, org)
 		api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -1293,6 +1299,8 @@ func TestSubAgentAPI(t *testing.T) {
 
 	t.Run("CreateSubAgentUpdatesExisting", func(t *testing.T) {
 		t.Parallel()
+
+		db := dbtestutil.NewStore(t)
 
 		baseChildAgent := database.WorkspaceAgent{
 			Name:            "existing-child-agent",
@@ -1522,7 +1530,7 @@ func TestSubAgentAPI(t *testing.T) {
 					log   = testutil.Logger(t)
 					clock = quartz.NewMock(t)
 
-					db, org     = newDatabaseWithOrg(t)
+					org         = dbgen.Organization(t, db, database.Organization{})
 					user, agent = newUserWithWorkspaceAgent(t, db, org)
 					api         = newAgentAPI(t, log, db, clock, user, org, agent)
 				)
@@ -1548,6 +1556,8 @@ func TestSubAgentAPI(t *testing.T) {
 	t.Run("ListSubAgents", func(t *testing.T) {
 		t.Parallel()
 
+		db := dbtestutil.NewStore(t)
+
 		t.Run("Empty", func(t *testing.T) {
 			t.Parallel()
 
@@ -1555,7 +1565,7 @@ func TestSubAgentAPI(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitShort)
 			clock := quartz.NewMock(t)
 
-			db, org := newDatabaseWithOrg(t)
+			org := dbgen.Organization(t, db, database.Organization{})
 			user, agent := newUserWithWorkspaceAgent(t, db, org)
 			api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -1574,7 +1584,7 @@ func TestSubAgentAPI(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitShort)
 			clock := quartz.NewMock(t)
 
-			db, org := newDatabaseWithOrg(t)
+			org := dbgen.Organization(t, db, database.Organization{})
 			user, agent := newUserWithWorkspaceAgent(t, db, org)
 			api := newAgentAPI(t, log, db, clock, user, org, agent)
 
@@ -1626,7 +1636,7 @@ func TestSubAgentAPI(t *testing.T) {
 			ctx := testutil.Context(t, testutil.WaitShort)
 			clock := quartz.NewMock(t)
 
-			db, org := newDatabaseWithOrg(t)
+			org := dbgen.Organization(t, db, database.Organization{})
 
 			// Create two users with their respective agents
 			userOne, agentOne := newUserWithWorkspaceAgent(t, db, org)
