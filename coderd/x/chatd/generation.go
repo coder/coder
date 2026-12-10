@@ -57,6 +57,11 @@ type generationPrepareInput struct {
 	// RecordStageModel receives the turn model as soon as it resolves,
 	// so a preparation that fails later still attributes its turn span.
 	RecordStageModel func(chatloop.StageModel)
+	// Resources, when non-nil, carries turn-scoped resources owned by
+	// StartGeneration's turnLoop (workspace connection, MCP sessions, and
+	// per-turn content snapshots) so buildTurnEnvironment reuses them across
+	// steps instead of re-opening and closing them every step.
+	Resources *turnResources
 }
 
 // generationCompaction contains compaction inputs prepared for generation.
@@ -466,10 +471,11 @@ func isPromptCompactionBoundary(msg database.ChatMessage) bool {
 // turnLoop holds the owned state of one StartGeneration invocation across all
 // steps of a turn.
 type turnLoop struct {
-	machine *chatstate.ChatMachine
-	input   chatWorkerTaskStartInput
-	chat    database.Chat
-	history turnHistory
+	machine   *chatstate.ChatMachine
+	input     chatWorkerTaskStartInput
+	chat      database.Chat
+	history   turnHistory
+	resources *turnResources
 }
 
 // advance updates the owned loop state after a committed in-turn mutation
@@ -606,11 +612,14 @@ func (s *taskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskS
 			return err
 		}
 	}
+	resources := newTurnResources(s.server, chat)
+	defer resources.Close()
 	loop := &turnLoop{
-		machine: machine,
-		input:   input,
-		chat:    chat,
-		history: history,
+		machine:   machine,
+		input:     input,
+		chat:      chat,
+		history:   history,
+		resources: resources,
 	}
 	for {
 		var turnCtx context.Context
@@ -730,6 +739,7 @@ func (s *taskStarter) runGenerationStep(
 		RecordStageModel: func(model chatloop.StageModel) {
 			loop.input.TurnSpan.SetProvider(loop.input.TurnToken, model)
 		},
+		Resources: loop.resources,
 	}
 	prepareCtx, prepareSpan := s.server.stages.Start(ctx, chatloop.StagePrepare)
 	prepared, err := retryGenerationPhase(prepareCtx, s, "prepare", func() (turnEnvironment, error) {

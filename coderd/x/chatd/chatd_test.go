@@ -11921,11 +11921,10 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectPerPreparation(t *testing
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// A tool-call turn runs three preparations: the assistant step that
-	// requests the tool, the local tool execution step, and the assistant
-	// step that consumes the result. The final finish step skips
-	// preparation, so there are exactly three MCP connect outcomes.
-	require.Len(t, summary.MCPConnect, 3)
+	// A tool-call turn reuses the MCP session across all three steps
+	// (assistant tool request, local tool execution, and final assistant
+	// reply), so only the initial connect records an outcome.
+	require.Len(t, summary.MCPConnect, 1)
 	for _, entry := range summary.MCPConnect {
 		require.Equal(t, "test-mcp", entry.Slug)
 		require.Equal(t, "connected", entry.Outcome)
@@ -12144,13 +12143,10 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnDecisionError(t *testin
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// The turn performs six preparations: the first assistant step,
-	// its tool execution, the compaction, the post-compaction
-	// assistant step, its tool execution, and the preparation whose
-	// decision fails with still-over-limit. Each one must
-	// contribute its connect outcome, including the final
-	// preparation that exits through the decision error.
-	require.GreaterOrEqual(t, len(summary.MCPConnect), 6)
+	// All preparations within the turn share the MCP session opened on the
+	// first step, so the connect outcome is recorded once and preserved
+	// when a later preparation exits through a decision error.
+	require.Len(t, summary.MCPConnect, 1)
 	for _, entry := range summary.MCPConnect {
 		require.Equal(t, "test-mcp", entry.Slug)
 		require.Equal(t, "connected", entry.Outcome)
@@ -12259,12 +12255,10 @@ func TestActiveServer_ChatTurnDebugRunRecordsMCPConnectOnPrepareError(t *testing
 		} `json:"mcp_connect"`
 	}
 	require.NoError(t, json.Unmarshal(chatTurnRuns[0].Summary, &summary))
-	// The preparation feeding the assistant step records one
-	// outcome. The following preparation connects to the MCP server
-	// and then fails reading the compaction override; its attempts
-	// must still contribute their connect outcomes even though
-	// preparation never returns a prepared generation.
-	require.GreaterOrEqual(t, len(summary.MCPConnect), 2)
+	// The first preparation connects to the MCP server and records its
+	// connect outcome; later preparations reuse that open session so no
+	// redundant reconnects occur before the compaction override error.
+	require.Len(t, summary.MCPConnect, 1)
 	for _, entry := range summary.MCPConnect {
 		require.Equal(t, "test-mcp", entry.Slug)
 		require.Equal(t, "connected", entry.Outcome)
