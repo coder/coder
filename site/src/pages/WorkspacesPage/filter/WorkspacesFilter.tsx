@@ -59,6 +59,7 @@ export const WorkspacesFilter: React.FC<WorkspaceFilterProps> = ({
 				optionsKey: "workspaces.owner",
 				label: "Owner",
 				icon: <UserIcon />,
+				select: "multiple",
 				scopeToggle: {
 					label: (owner) =>
 						owner
@@ -78,6 +79,7 @@ export const WorkspacesFilter: React.FC<WorkspaceFilterProps> = ({
 				optionsKey: "workspaces.status",
 				label: "Status",
 				icon: <CircleDotIcon />,
+				select: "multiple",
 				inlineOptions: true,
 				inlineOptionsIcons: true,
 				getOptions: getStatusFilterOptions,
@@ -106,6 +108,7 @@ export const WorkspacesFilter: React.FC<WorkspaceFilterProps> = ({
 				// its one active template would still narrow the results.
 				hideWhenSingleOption: true,
 				icon: <LayoutPanelTopIcon />,
+				select: "multiple",
 				getOptions: (query) => getTemplateFilterOptions(query, queryClient),
 			},
 		];

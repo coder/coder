@@ -156,7 +156,7 @@ export const DetailedReportFilter: React.FC<DetailedReportFilterProps> = ({
 				optionsKey: `aiSpendReport.user.${organizationId}`,
 				label: "User",
 				icon: <UserIcon />,
-				singleSelect: true,
+				select: "single",
 				getOptions: (query) =>
 					getUserOptions(query, organizationId, queryClient),
 			},
@@ -165,7 +165,7 @@ export const DetailedReportFilter: React.FC<DetailedReportFilterProps> = ({
 				optionsKey: `aiSpendReport.group.${organizationId}`,
 				label: "Group",
 				icon: <UsersIcon />,
-				singleSelect: true,
+				select: "single",
 				getOptions: (query) =>
 					getGroupOptions(query, organizationId, queryClient),
 			},
@@ -174,7 +174,7 @@ export const DetailedReportFilter: React.FC<DetailedReportFilterProps> = ({
 				optionsKey: "aiSpendReport.provider",
 				label: "Provider",
 				icon: <CloudCogIcon />,
-				singleSelect: true,
+				select: "single",
 				getOptions: (query) => getProviderOptions(query, queryClient),
 			},
 			{
@@ -182,7 +182,7 @@ export const DetailedReportFilter: React.FC<DetailedReportFilterProps> = ({
 				optionsKey: "aiSpendReport.client",
 				label: "Client",
 				icon: <SquareTerminalIcon />,
-				singleSelect: true,
+				select: "single",
 				getOptions: (query) => getClientOptions(query, queryClient),
 			},
 			{
@@ -190,7 +190,7 @@ export const DetailedReportFilter: React.FC<DetailedReportFilterProps> = ({
 				optionsKey: "aiSpendReport.model",
 				label: "Model",
 				icon: <BoxIcon />,
-				singleSelect: true,
+				select: "single",
 				getOptions: (query) => getModelOptions(query, queryClient),
 			},
 		],

@@ -364,6 +364,17 @@ export const useFilterCombobox = ({
 		() => categories.flatMap(categoryChipKeys),
 		[categories],
 	);
+	const multiChipKeys = useMemo(
+		() =>
+			categories
+				.filter((category) => category.select === "multiple")
+				.flatMap((category) =>
+					categoryChipKeys(category).filter(
+						(key) => key !== category.scopeToggle?.widenedKey,
+					),
+				),
+		[categories],
+	);
 
 	const [state, dispatch] = useReducer(reducer, chipKeys, (keys): State => {
 		const freeText = extractFreeText(value, keys);
@@ -431,7 +442,7 @@ export const useFilterCombobox = ({
 	// highlighted.
 	const emitQueryKeepingLookup = (query: string) => {
 		highlightCategoryListRow(
-			queryToChips(query, chipKeys),
+			queryToChips(query, chipKeys, multiChipKeys),
 			getHighlightedValue(),
 		);
 		lastEmittedRef.current = query;
@@ -469,11 +480,12 @@ export const useFilterCombobox = ({
 		(category) => category.key === activeCategoryKey,
 	);
 	const chipValues = useMemo(
-		() => queryToChips(value, chipKeys),
-		[chipKeys, value],
+		() => queryToChips(value, chipKeys, multiChipKeys),
+		[chipKeys, multiChipKeys, value],
 	);
 	// Handlers build on the last sent query, which `value` can lag.
-	const lastEmittedChips = () => queryToChips(lastEmittedRef.current, chipKeys);
+	const lastEmittedChips = () =>
+		queryToChips(lastEmittedRef.current, chipKeys, multiChipKeys);
 	const isOptionSelected = (option: FilterOption, token: string) =>
 		option.query !== undefined
 			? value.trim() === option.query.trim()
@@ -516,6 +528,15 @@ export const useFilterCombobox = ({
 		category.scopeToggle && isScopeWidened(category, chips)
 			? category.scopeToggle.widenedKey
 			: category.key;
+	// The widened key is single-value, so its chips replace each other.
+	const allowsMultipleValues = (
+		category: FilterCategory,
+		tokens: readonly string[],
+	) =>
+		category.select === "multiple" &&
+		!tokens.some(
+			(token) => chipKeyOf(token) === category.scopeToggle?.widenedKey,
+		);
 	// An option whose value an applied chip holds, ignoring case, maps to that
 	// chip, so it shows as selected and toggles the chip off.
 	const scopeChipHolding = (
@@ -952,7 +973,7 @@ export const useFilterCombobox = ({
 
 	const updateFromChips = (tokens: string[], freeText: string) => {
 		dispatch({ type: "setTypedFreeText", value: freeText });
-		emitQuery(composeFilterQuery(tokens, chipKeys, freeText));
+		emitQuery(composeFilterQuery(tokens, chipKeys, freeText, multiChipKeys));
 	};
 
 	// Adding an option from an exclusive category replaces that category's
@@ -973,7 +994,9 @@ export const useFilterCombobox = ({
 			return;
 		}
 		const freeText = browseAll ? typedFreeText : "";
-		emitQuery(composeFilterQuery(lastEmittedChips(), chipKeys, freeText));
+		emitQuery(
+			composeFilterQuery(lastEmittedChips(), chipKeys, freeText, multiChipKeys),
+		);
 		dispatch({
 			type: "enterCategory",
 			categoryKey,
@@ -1040,7 +1063,12 @@ export const useFilterCombobox = ({
 			dispatch({ type: "typeFreeText", value: freeText });
 		} else if (rewritten.some((token, index) => token !== chips[index])) {
 			emitQueryKeepingLookup(
-				composeFilterQuery(rewritten, chipKeys, appliedFreeText()),
+				composeFilterQuery(
+					rewritten,
+					chipKeys,
+					appliedFreeText(),
+					multiChipKeys,
+				),
 			);
 		}
 	};
@@ -1050,13 +1078,16 @@ export const useFilterCombobox = ({
 	const withCategoryOption = (token: string) => {
 		const category = categoryForChip(token);
 		const chips = lastEmittedChips();
-		if (category?.singleSelect) {
+		if (category?.select === "single") {
 			return [
 				...chips.filter((chip) => categoryForChip(chip) !== category),
 				token,
 			];
 		}
 		const scopeChips = category ? scopeChipsOf(category, chips) : [];
+		if (category && allowsMultipleValues(category, [token, ...scopeChips])) {
+			return [...chips, token];
+		}
 		const replaced =
 			scopeChips.find((chip) => chipKeyOf(chip) === chipKeyOf(token)) ??
 			scopeChips[0];
@@ -1066,7 +1097,7 @@ export const useFilterCombobox = ({
 	};
 
 	const withValueSuggestion = (token: string) =>
-		categoryForChip(token)?.singleSelect
+		categoryForChip(token)?.select === "single"
 			? withCategoryOption(token)
 			: [...lastEmittedChips(), token];
 
@@ -1305,6 +1336,7 @@ export const useFilterCombobox = ({
 			lastEmittedChips(),
 			chipKeys,
 			couldBeFilter ? "" : text,
+			multiChipKeys,
 		);
 		if (query !== lastEmittedRef.current) {
 			emitQuery(query);
@@ -1318,9 +1350,10 @@ export const useFilterCombobox = ({
 	const composeTypedQuery = (text: string) => {
 		const freeText = extractFreeText(text, chipKeys);
 		const query = composeFilterQuery(
-			[...lastEmittedChips(), ...queryToChips(text, chipKeys)],
+			[...lastEmittedChips(), ...queryToChips(text, chipKeys, multiChipKeys)],
 			chipKeys,
 			freeText,
+			multiChipKeys,
 		);
 		return { query, freeText };
 	};
@@ -1486,6 +1519,7 @@ export const useFilterCombobox = ({
 				lastEmittedChips().filter((entry) => entry !== token),
 				chipKeys,
 				extractFreeText(lastEmittedRef.current, chipKeys),
+				multiChipKeys,
 			),
 		);
 	};

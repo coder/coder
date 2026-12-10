@@ -164,7 +164,9 @@ export const AuditFilter: React.FC<AuditFilterProps> = ({ filter, error }) => {
 			inlineOptionsIcons: true,
 			getOptions: async (query) => filterOptionsByText(presets, query),
 		});
-		return next.map((category) => ({ ...category, singleSelect: true }));
+		return next.map(
+			(category): FilterCategory => ({ ...category, select: "single" }),
+		);
 	}, [me, permissions.viewAllUsers, queryClient, showOrganizations]);
 	return (
 		<div className="mb-6 flex min-w-0 flex-col">

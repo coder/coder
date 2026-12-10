@@ -74,6 +74,15 @@ export const SelectStatusOption: Story = {
 	},
 };
 
+export const MultipleStatusChips: Story = {
+	args: { initialQuery: "status:running status:stopped" },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Filters" }),
+		);
+	},
+};
+
 export const OrdinaryUserGetsOwnerChip: Story = {
 	args: { initialQuery: "user:me" },
 	parameters: { permissions: MockNoPermissions },
