@@ -44,6 +44,9 @@ const (
 	maxSafeHeaderInteger = 1<<53 - 1
 	// codeHeaderMismatch is the transport's HeaderMismatch error.
 	codeHeaderMismatch = -32020
+	// maxEventsMessageBytes bounds each message that an SSE stream of an
+	// events session carries.
+	maxEventsMessageBytes = 1 << 20
 )
 
 // DeliveryMode is a way a server delivers an event type.
@@ -143,6 +146,14 @@ type SubscribeResult struct {
 	RefreshBefore *time.Time `json:"refreshBefore"`
 	Cursor        *string    `json:"cursor"`
 	Truncated     bool       `json:"truncated"`
+	// DeliveryStatus may come with a refresh of an existing subscription.
+	DeliveryStatus *WebhookDeliveryStatus `json:"deliveryStatus,omitempty"`
+}
+
+// WebhookDeliveryStatus says how the deliveries of a webhook subscription
+// fare. LastError is a category such as "timeout" or "http_4xx".
+type WebhookDeliveryStatus struct {
+	LastError *string `json:"lastError"`
 }
 
 type listEventsParams struct {
@@ -213,7 +224,7 @@ func ConnectEvents(
 	eventsHTTPClient := *hc
 	eventsHTTPClient.Transport = &eventsHeaderRoundTripper{base: hc.Transport}
 	headers := buildAuthHeaders(ctx, logger, srv, tokens, uuid.Nil, nil, coderHeaders)
-	tr, err := createTransport(srv, headers, &eventsHTTPClient, 0)
+	tr, err := createTransport(srv, headers, &eventsHTTPClient, maxEventsMessageBytes)
 	if err != nil {
 		return nil, xerrors.Errorf("create transport: %w", err)
 	}
@@ -334,6 +345,10 @@ func (s *EventsSession) Subscribe(ctx context.Context, p SubscribeParams) (Subsc
 	res, err := callNamed[*SubscribeResult](ctx, s, "events/subscribe", p.Name, p.Arguments, &p)
 	if err != nil {
 		return SubscribeResult{}, err
+	}
+	// Every delivery carries the id, so a result without one cannot route.
+	if res.ID == "" {
+		return SubscribeResult{}, xerrors.New("events/subscribe returned no subscription id")
 	}
 	return *res, nil
 }

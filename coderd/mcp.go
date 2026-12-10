@@ -686,9 +686,19 @@ func (api *API) updateMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		if mcpOAuth2GrantBindingOf(next) != mcpOAuth2GrantBindingOf(existing) {
+		grantRebound := mcpOAuth2GrantBindingOf(next) != mcpOAuth2GrantBindingOf(existing)
+		if grantRebound {
 			if err := tx.DeleteMCPServerUserTokensByConfigID(ctx, existing.ID); err != nil {
 				return xerrors.Errorf("invalidate MCP server user tokens: %w", err)
+			}
+		}
+		// Event subscriptions belong to the server and principal, and the old
+		// one keeps the webhook secrets. A disabled config had its webhook
+		// deliveries refused, so its servers dropped them.
+		if grantRebound || next.APIKeyHeader != existing.APIKeyHeader || next.APIKeyValue != existing.APIKeyValue ||
+			next.CustomHeaders != existing.CustomHeaders || (next.Enabled && !existing.Enabled) {
+			if err := tx.ResetChatAutomationMCPSubscriptions(ctx, existing.ID); err != nil {
+				return xerrors.Errorf("reset chat automation event subscriptions: %w", err)
 			}
 		}
 

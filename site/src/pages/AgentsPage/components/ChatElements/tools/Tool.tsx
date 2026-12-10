@@ -15,13 +15,13 @@ import { ChatClearedTool } from "./ChatClearedTool";
 import { ChatSummarizedTool } from "./ChatSummarizedTool";
 import { ComputerTool } from "./ComputerTool";
 import { CreateWorkspaceTool } from "./CreateWorkspaceTool";
-import { DiffFileHeader } from "./DiffFileHeader";
 import { EditFilesTool } from "./EditFilesTool";
 import { ExecuteTool as ExecuteToolComponent } from "./ExecuteTool";
 import { type FindToolsMatch, FindToolsTool } from "./FindToolsTool";
 import { ListAgentsTool } from "./ListAgentsTool";
 import { ListSubagentModelsTool } from "./ListSubagentModelsTool";
 import { ListTemplatesTool } from "./ListTemplatesTool";
+import { OpenPreviewTool } from "./OpenPreviewTool";
 import { ProcessOutputTool } from "./ProcessOutputTool";
 import { ProposePlanTool } from "./ProposePlanTool";
 import { getReadFileToolData, ReadFileTool } from "./ReadFileTool";
@@ -48,8 +48,6 @@ import {
 	formatModelIntentLabel,
 	formatResultOutput,
 	formatToolInput,
-	getFileContentForViewer,
-	getFileViewerOptions,
 	getFileViewerOptionsNoHeader,
 	getWriteFileDiff,
 	humanizeMCPToolName,
@@ -71,12 +69,14 @@ import {
 import { WorkspaceLifecycleTool } from "./WorkspaceLifecycleTool";
 import { WriteFileTool } from "./WriteFileTool";
 
-type ToolProps = Omit<React.ComponentProps<"div">, "children"> & {
+// Props passed to each tool-specific renderer function. Each renderer
+// only computes the expensive values it needs from the raw args/result.
+type ToolRendererProps = {
 	organizationId: string;
 	name: string;
-	status?: ToolStatus;
-	args?: unknown;
-	result?: unknown;
+	status: ToolStatus;
+	args: unknown;
+	result: unknown;
 	/** Streamed advisor reasoning, present only while the advisor runs. */
 	reasoning?: string;
 	isError: boolean;
@@ -106,7 +106,6 @@ type ToolProps = Omit<React.ComponentProps<"div">, "children"> & {
 	/** Parsed command tuples ([program] or [program, arg]) for execute tool calls. */
 	parsedCommands?: readonly string[][];
 	startedAt?: string;
-	hookRewritten?: boolean;
 	shellToolDisplayMode: TypesGen.AgentDisplayMode;
 	codeDiffDisplayMode: TypesGen.AgentDisplayMode;
 	/** True when the model provider ran the tool, not the chat server. */
@@ -115,37 +114,25 @@ type ToolProps = Omit<React.ComponentProps<"div">, "children"> & {
 	foundPages?: readonly SourceLink[];
 };
 
-// Props passed to each tool-specific renderer function. Each renderer
-// only computes the expensive values it needs from the raw args/result.
-type ToolRendererProps = {
-	organizationId: string;
-	name: string;
-	status: ToolStatus;
-	args: unknown;
-	result: unknown;
-	/** Streamed advisor reasoning, present only while the advisor runs. */
-	reasoning?: string;
-	isError: boolean;
-	isMedia?: boolean;
-	killedBySignal?: "kill" | "terminate";
-	subagentTitles: Map<string, string>;
-	subagentVariants: Map<string, SubagentVariant>;
-	showDesktopPreviews?: boolean;
-	subagentStatusOverrides?: Map<string, string>;
-	onImplementPlan?: () => Promise<void> | void;
-	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
-	isChatCompleted?: boolean;
-	isLatestAskUserQuestion?: boolean;
-	previousResponseText?: string;
-	mcpServerConfigId?: string;
-	mcpServers: readonly TypesGen.MCPServerConfig[];
-	modelIntent?: string;
-	parsedCommands?: readonly string[][];
-	startedAt?: string;
-	shellToolDisplayMode: TypesGen.AgentDisplayMode;
-	codeDiffDisplayMode: TypesGen.AgentDisplayMode;
-	providerExecuted?: boolean;
-	foundPages?: readonly SourceLink[];
+type ToolProps = Omit<React.ComponentProps<"div">, "children"> &
+	Omit<ToolRendererProps, "status" | "args" | "result"> & {
+		status?: ToolStatus;
+		args?: unknown;
+		result?: unknown;
+		hookRewritten?: boolean;
+	};
+
+const getResultErrorMessage = (
+	result: unknown,
+	fallbackToString = false,
+): string | undefined => {
+	const rec = asRecord(result);
+	if (rec) {
+		return asString(rec.error || rec.message) || undefined;
+	}
+	return fallbackToString && typeof result === "string"
+		? result || undefined
+		: undefined;
 };
 
 // ---------------------------------------------------------------------------
@@ -282,7 +269,6 @@ const ProcessOutputRenderer: React.FC<ToolRendererProps> = ({
 	const exitCode = rec
 		? (asNumber(rec.exit_code, { parseString: true }) ?? null)
 		: null;
-	const errorMessage = rec ? asString(rec.error || rec.message) : "";
 	// The process may outlive the poll that produced this result
 	// (wait timeout); the result flags it explicitly. A later
 	// SIGKILL overrides the stale running snapshot; SIGTERM is
@@ -297,7 +283,7 @@ const ProcessOutputRenderer: React.FC<ToolRendererProps> = ({
 			processRunning={processRunning}
 			exitCode={exitCode}
 			isError={isError}
-			errorMessage={errorMessage || undefined}
+			errorMessage={getResultErrorMessage(result)}
 			killedBySignal={killedBySignal}
 			shellToolDisplayMode={shellToolDisplayMode}
 		/>
@@ -333,7 +319,7 @@ const ReadSkillRenderer: React.FC<ToolRendererProps> = ({
 			body={body}
 			status={status}
 			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
+			errorMessage={getResultErrorMessage(result)}
 		/>
 	);
 };
@@ -360,7 +346,7 @@ const ReadSkillFileRenderer: React.FC<ToolRendererProps> = ({
 			body={content}
 			status={status}
 			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
+			errorMessage={getResultErrorMessage(result)}
 		/>
 	);
 };
@@ -374,7 +360,6 @@ const WriteFileRenderer: React.FC<ToolRendererProps> = ({
 }) => {
 	const parsedArgs = parseArgs(args);
 	const path = parsedArgs ? asString(parsedArgs.path).trim() : "";
-	const rec = asRecord(result);
 	const writeFileDiff = getWriteFileDiff("write_file", args);
 
 	return (
@@ -383,7 +368,7 @@ const WriteFileRenderer: React.FC<ToolRendererProps> = ({
 			diff={writeFileDiff}
 			status={status}
 			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
+			errorMessage={getResultErrorMessage(result)}
 			codeDiffDisplayMode={codeDiffDisplayMode}
 		/>
 	);
@@ -396,7 +381,6 @@ const EditFilesRenderer: React.FC<ToolRendererProps> = ({
 	isError,
 	codeDiffDisplayMode,
 }) => {
-	const rec = asRecord(result);
 	const editFiles = parseEditFilesArgs(args);
 	// On error, render no diff: the agent rejected the edit, so a
 	// synthetic args-derived diff would misrepresent it as applied.
@@ -416,7 +400,7 @@ const EditFilesRenderer: React.FC<ToolRendererProps> = ({
 			diffs={editDiffs}
 			status={status}
 			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
+			errorMessage={getResultErrorMessage(result)}
 			codeDiffDisplayMode={codeDiffDisplayMode}
 		/>
 	);
@@ -572,7 +556,7 @@ const ListTemplatesRenderer: React.FC<ToolRendererProps> = ({
 			count={count}
 			status={status}
 			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
+			errorMessage={getResultErrorMessage(result)}
 		/>
 	);
 };
@@ -594,13 +578,7 @@ const ListAgentsRenderer: React.FC<ToolRendererProps> = ({
 			total={total}
 			status={status}
 			isError={isError}
-			errorMessage={
-				rec
-					? asString(rec.error || rec.message)
-					: typeof result === "string" && isError
-						? result
-						: undefined
-			}
+			errorMessage={getResultErrorMessage(result, isError)}
 		/>
 	);
 };
@@ -618,7 +596,7 @@ const ListSubagentModelsRenderer: React.FC<ToolRendererProps> = ({
 			models={models}
 			status={status}
 			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
+			errorMessage={getResultErrorMessage(result)}
 		/>
 	);
 };
@@ -639,7 +617,7 @@ const ReadTemplateRenderer: React.FC<ToolRendererProps> = ({
 			templateName={name}
 			status={status}
 			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
+			errorMessage={getResultErrorMessage(result)}
 		/>
 	);
 };
@@ -648,16 +626,13 @@ const ChatClearedRenderer: React.FC<ToolRendererProps> = ({
 	status,
 	result,
 	isError,
-}) => {
-	const rec = asRecord(result);
-	return (
-		<ChatClearedTool
-			status={status}
-			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
-		/>
-	);
-};
+}) => (
+	<ChatClearedTool
+		status={status}
+		isError={isError}
+		errorMessage={getResultErrorMessage(result)}
+	/>
+);
 
 const ChatSummarizedRenderer: React.FC<ToolRendererProps> = ({
 	status,
@@ -681,7 +656,7 @@ const ChatSummarizedRenderer: React.FC<ToolRendererProps> = ({
 			summary={summary}
 			status={status}
 			isError={isError}
-			errorMessage={rec ? asString(rec.error || rec.message) : undefined}
+			errorMessage={getResultErrorMessage(result)}
 			source={source || undefined}
 		/>
 	);
@@ -708,18 +683,13 @@ const AskUserQuestionRenderer: React.FC<ToolRendererProps> = ({
 			: questionsFromResult && questionsFromResult.length > 0
 				? questionsFromResult
 				: (questionsFromArgs ?? questionsFromResult ?? []);
-	const resultRecord = asRecord(result);
-	const errorMessage =
-		(resultRecord
-			? asString(resultRecord.error || resultRecord.message)
-			: "") || (typeof result === "string" && isError ? result : "");
 
 	return (
 		<AskUserQuestionTool
 			questions={questions}
 			status={status}
 			isError={isError}
-			errorMessage={errorMessage || undefined}
+			errorMessage={getResultErrorMessage(result, isError)}
 			onSubmitAnswer={onSendAskUserQuestionResponse}
 			isChatCompleted={isChatCompleted}
 			isLatestAskUserQuestion={isLatestAskUserQuestion}
@@ -741,8 +711,7 @@ const ProposePlanRenderer: React.FC<ToolRendererProps> = ({
 	const content = rec && "content" in rec ? asString(rec.content) : undefined;
 	const fileID = rec && "file_id" in rec ? asString(rec.file_id) : undefined;
 	const errorMessage = isError
-		? (rec ? asString(rec.error || rec.message) : undefined) ||
-			(typeof result === "string" ? result : undefined)
+		? getResultErrorMessage(result, true)
 		: undefined;
 
 	return (
@@ -784,11 +753,10 @@ const AdvisorRenderer: React.FC<ToolRendererProps> = ({
 			: adviceText
 				? "advice"
 				: undefined;
-	const errorMessage =
-		(rec ? asString(rec.error || rec.message) : "") ||
-		(typeof result === "string" && (hasError || resolvedResultType === "error")
-			? result
-			: "");
+	const errorMessage = getResultErrorMessage(
+		result,
+		hasError || resolvedResultType === "error",
+	);
 
 	return (
 		<AdvisorTool
@@ -798,7 +766,7 @@ const AdvisorRenderer: React.FC<ToolRendererProps> = ({
 			resultType={resolvedResultType}
 			advice={advice}
 			reasoning={reasoning}
-			errorMessage={errorMessage || undefined}
+			errorMessage={errorMessage}
 		/>
 	);
 };
@@ -876,13 +844,13 @@ const ComputerRenderer: React.FC<ToolRendererProps> = ({
 type ToolFileViewerProps = {
 	label?: string;
 	file: React.ComponentProps<typeof FileViewer>["file"];
-	options: React.ComponentProps<typeof FileViewer>["options"];
+	isDark: boolean;
 };
 
 const ToolFileViewer: React.FC<ToolFileViewerProps> = ({
 	label,
 	file,
-	options,
+	isDark,
 }) => (
 	<>
 		{label && (
@@ -898,13 +866,8 @@ const ToolFileViewer: React.FC<ToolFileViewerProps> = ({
 		>
 			<FileViewer
 				file={file}
-				options={options}
+				options={getFileViewerOptionsNoHeader(isDark)}
 				style={DIFFS_FONT_STYLE}
-				renderCustomHeader={
-					options?.disableFileHeader
-						? undefined
-						: (file) => <DiffFileHeader file={file} />
-				}
 			/>
 		</ToolCall.Scrollable>
 	</>
@@ -912,50 +875,32 @@ const ToolFileViewer: React.FC<ToolFileViewerProps> = ({
 
 type GenericToolContentProps = {
 	toolInput: string | null;
-	fileContent: ReturnType<typeof getFileContentForViewer>;
-	fileContentOptions: React.ComponentProps<typeof FileViewer>["options"];
 	isDark: boolean;
 	resultOutput: string | null;
 };
 
 const GenericToolContent: React.FC<GenericToolContentProps> = ({
 	toolInput,
-	fileContent,
-	fileContentOptions,
 	isDark,
 	resultOutput,
-}) => {
-	const output = fileContent
-		? {
-				file: { name: fileContent.path, contents: fileContent.content },
-				options: fileContentOptions,
-			}
-		: resultOutput
-			? {
-					file: { name: "output.json", contents: resultOutput },
-					options: getFileViewerOptionsNoHeader(isDark),
-				}
-			: undefined;
-
-	return (
-		<>
-			{toolInput && (
-				<ToolFileViewer
-					label="Input"
-					file={{ name: "input.json", contents: toolInput }}
-					options={getFileViewerOptionsNoHeader(isDark)}
-				/>
-			)}
-			{output && (
-				<ToolFileViewer
-					label={toolInput ? "Output" : undefined}
-					file={output.file}
-					options={output.options}
-				/>
-			)}
-		</>
-	);
-};
+}) => (
+	<>
+		{toolInput && (
+			<ToolFileViewer
+				label="Input"
+				file={{ name: "input.json", contents: toolInput }}
+				isDark={isDark}
+			/>
+		)}
+		{resultOutput && (
+			<ToolFileViewer
+				label={toolInput ? "Output" : undefined}
+				file={{ name: "output.json", contents: resultOutput }}
+				isDark={isDark}
+			/>
+		)}
+	</>
+);
 
 const getGenericToolErrorMessage = ({
 	name,
@@ -986,26 +931,14 @@ const GenericToolRenderer: React.FC<ToolRendererProps> = ({
 	// Media payloads are base64 blobs; keep them out of the text formatters.
 	const textResult = mediaResult ? undefined : result;
 	const resultOutput = formatResultOutput(textResult);
-	const fileContent = getFileContentForViewer(name, args, textResult);
-	const fileViewerOpts = getFileViewerOptions(isDark);
-	const fileContentOptions = fileContent
-		? {
-				...fileViewerOpts,
-				disableFileHeader: fileContent.disableHeader,
-				disableLineNumbers: fileContent.disableLineNumbers,
-			}
-		: fileViewerOpts;
 
 	// Look up MCP server config for icon and slug.
 	const mcpServer = mcpServerConfigId
 		? mcpServers?.find((s) => s.id === mcpServerConfigId)
 		: undefined;
 
-	const hasContent = Boolean(
-		toolInput || fileContent || resultOutput || mediaResult,
-	);
-	const rec = asRecord(result);
-	const errorMessage = rec ? asString(rec.error || rec.message) : "";
+	const hasContent = Boolean(toolInput || resultOutput || mediaResult);
+	const errorMessage = getResultErrorMessage(result);
 	const fallbackErrorMessage = getGenericToolErrorMessage({
 		name,
 		mcpSlug: mcpServer?.slug,
@@ -1036,8 +969,6 @@ const GenericToolRenderer: React.FC<ToolRendererProps> = ({
 			<ToolCall.Content>
 				<GenericToolContent
 					toolInput={toolInput}
-					fileContent={fileContent}
-					fileContentOptions={fileContentOptions}
 					isDark={isDark}
 					resultOutput={resultOutput}
 				/>
@@ -1203,6 +1134,7 @@ export const toolRenderers: Record<string, React.FC<ToolRendererProps>> = {
 	advisor: AdvisorRenderer,
 	computer: ComputerRenderer,
 	web_search: WebSearchRenderer,
+	open_preview: OpenPreviewTool,
 };
 
 // Exported so tests can assert cross-cutting affordances across every
