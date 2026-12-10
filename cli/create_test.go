@@ -573,10 +573,10 @@ func TestCreate(t *testing.T) {
 		template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
 			ctr.DefaultTTLMillis = &templateTTL
 		})
-		_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{
 			AutostartSchedule: "CRON_TZ=UTC 0 9 * * 1-5",
 			TTLMillis:         new(8 * time.Hour.Milliseconds()),
-		})
+		}})
 		require.NoError(t, err)
 
 		// An explicit zero stop-after skips the default schedule, like

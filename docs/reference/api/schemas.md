@@ -18737,12 +18737,12 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 
 ### Properties
 
-| Name                           | Type            | Required | Restrictions | Description |
-|--------------------------------|-----------------|----------|--------------|-------------|
-| `apply_to_existing_workspaces` | boolean         | false    |              |             |
-| `autostart_schedule`           | string          | false    |              |             |
-| `excluded_workspace_ids`       | array of string | false    |              |             |
-| `ttl_ms`                       | integer         | false    |              |             |
+| Name                           | Type            | Required | Restrictions | Description                                                                                                                                                                                                                |
+|--------------------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apply_to_existing_workspaces` | boolean         | false    |              | Apply to existing workspaces while true, makes each save of the default also copy it onto the user's existing workspaces, except those in ExcludedWorkspaceIDs. A workspace's own schedule can still change between saves. |
+| `autostart_schedule`           | string          | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                                                                                                                        |
+| `excluded_workspace_ids`       | array of string | false    |              |                                                                                                                                                                                                                            |
+| `ttl_ms`                       | integer         | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL.                                                                                                      |
 
 ## codersdk.UpdateUserEmailRequest
 
