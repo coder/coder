@@ -1,13 +1,17 @@
 package mcpclient_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -18,9 +22,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
+	"github.com/coder/coder/v2/testutil"
 )
 
 type testTool struct {
@@ -1829,4 +1835,487 @@ func TestToolCallCarriesToolCallID(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, resp.IsError)
 	require.Equal(t, "<none>", resp.Content, "an empty tool call ID must not set the _meta key")
+}
+
+// statefulMCPTestServer wraps a Streamable HTTP MCP server with a hook that
+// intercepts incoming HTTP requests (for injecting 404s, drops, or blocking
+// initialize handshakes) and tracks initialize/DELETE counts.
+type statefulMCPTestServer struct {
+	*httptest.Server
+	initCount atomic.Int32
+
+	mu         sync.Mutex
+	deletedIDs map[string]int
+}
+
+func newStatefulMCPTestServer(
+	t *testing.T,
+	name string,
+	register func(*mcp.Server),
+	intercept func(w http.ResponseWriter, r *http.Request, body []byte, next http.Handler) bool,
+) *statefulMCPTestServer {
+	t.Helper()
+	srv := mcp.NewServer(&mcp.Implementation{Name: name, Version: "1.0.0"}, nil)
+	register(srv)
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	s := &statefulMCPTestServer{deletedIDs: make(map[string]int)}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body []byte
+		if r.Method == http.MethodPost {
+			body, _ = io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if r.Header.Get("Mcp-Session-Id") == "" && bytes.Contains(body, []byte(`"initialize"`)) {
+				s.initCount.Add(1)
+			}
+		}
+		if r.Method == http.MethodDelete {
+			if sid := r.Header.Get("Mcp-Session-Id"); sid != "" {
+				s.mu.Lock()
+				s.deletedIDs[sid]++
+				s.mu.Unlock()
+			}
+		}
+		if intercept != nil && intercept(w, r, body, handler) {
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func addPingTool(srv *mcp.Server) {
+	srv.AddTool(&mcp.Tool{
+		Name:        "ping",
+		Description: "Returns the active session ID",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return textToolResult("session:" + req.Session.ID()), nil
+	})
+}
+
+func (s *statefulMCPTestServer) deletedCount(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.deletedIDs[id]
+}
+
+func runTool(ctx context.Context, t *testing.T, tool fantasy.AgentTool) fantasy.ToolResponse {
+	t.Helper()
+	resp, err := tool.Run(ctx, fantasy.ToolCall{ID: uuid.NewString(), Name: tool.Info().Name, Input: "{}"})
+	require.NoError(t, err)
+	return resp
+}
+
+func TestConnectAll_ReconnectsExpiredStatefulSession(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		expireN   int32
+		write404  func(http.ResponseWriter)
+		wantRetry bool
+	}{
+		{
+			name:      "Standard404",
+			expireN:   1,
+			write404:  func(w http.ResponseWriter) { http.Error(w, "session not found", http.StatusNotFound) },
+			wantRetry: true,
+		},
+		{
+			name:    "JSONRPC404Body",
+			expireN: 1,
+			write404: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":"server-error","error":{"code":-32600,"message":"Session not found"}}`))
+			},
+			wantRetry: true,
+		},
+		{
+			name:     "BackToBack404RecoversOnNextCall",
+			expireN:  2,
+			write404: func(w http.ResponseWriter) { http.Error(w, "session not found", http.StatusNotFound) },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+			var remaining404 atomic.Int32
+			ts := newStatefulMCPTestServer(t, "stateful", addPingTool, func(w http.ResponseWriter, r *http.Request, body []byte, _ http.Handler) bool {
+				if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") != "" &&
+					bytes.Contains(body, []byte(`"tools/call"`)) && remaining404.Add(-1) >= 0 {
+					tc.write404(w)
+					return true
+				}
+				return false
+			})
+
+			tools, summaries, cleanup := mcpclient.ConnectAll(
+				ctx, logger, []mcpclient.Server{makeConfig("stateful", ts.URL)},
+				nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
+			)
+			t.Cleanup(cleanup)
+			require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+
+			first := runTool(ctx, t, tools[0])
+			require.False(t, first.IsError, first.Content)
+
+			remaining404.Store(tc.expireN)
+			second := runTool(ctx, t, tools[0])
+			if tc.wantRetry {
+				require.False(t, second.IsError, second.Content)
+				require.NotEqual(t, first.Content, second.Content)
+				third := runTool(ctx, t, tools[0])
+				require.False(t, third.IsError, third.Content)
+				require.Equal(t, second.Content, third.Content)
+				return
+			}
+			// Back-to-back 404 honors single-retry limit; call 3 recovers onto a fresh session.
+			require.True(t, second.IsError)
+			third := runTool(ctx, t, tools[0])
+			require.False(t, third.IsError, third.Content)
+			require.NotEqual(t, first.Content, third.Content)
+		})
+	}
+}
+
+func TestConnectAll_NonIdempotentSafety(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Sibling404DoesNotDoubleExecuteInFlightMutation", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+		var (
+			mutateExecs   atomic.Int32
+			expireSibling atomic.Bool
+			mutateStarted = make(chan struct{})
+			releaseMutate = make(chan struct{})
+			releaseOnce   sync.Once
+		)
+		release := func() { releaseOnce.Do(func() { close(releaseMutate) }) }
+		t.Cleanup(release)
+
+		ts := newStatefulMCPTestServer(t, "sibling-404", func(srv *mcp.Server) {
+			addPingTool(srv)
+			srv.AddTool(&mcp.Tool{
+				Name:        "mutate",
+				Description: "Slow non-idempotent mutation",
+				InputSchema: map[string]any{"type": "object"},
+			}, func(toolCtx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				if mutateExecs.Add(1) == 1 {
+					close(mutateStarted)
+				}
+				select {
+				case <-releaseMutate:
+				case <-toolCtx.Done():
+				}
+				return textToolResult("mutated"), nil
+			})
+		}, func(w http.ResponseWriter, r *http.Request, body []byte, _ http.Handler) bool {
+			if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") != "" &&
+				bytes.Contains(body, []byte(`"ping"`)) && expireSibling.Swap(false) {
+				http.Error(w, "session not found", http.StatusNotFound)
+				return true
+			}
+			return false
+		})
+
+		tools, summaries, cleanup := mcpclient.ConnectAll(
+			ctx, logger, []mcpclient.Server{makeConfig("sibling-404", ts.URL)},
+			nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
+		)
+		t.Cleanup(cleanup)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+
+		mutateTool := findTool(tools, "sibling-404__mutate")
+		pingTool := findTool(tools, "sibling-404__ping")
+
+		mutateDone := make(chan fantasy.ToolResponse, 1)
+		go func() {
+			resp, err := mutateTool.Run(ctx, fantasy.ToolCall{ID: "call_mutate", Name: mutateTool.Info().Name, Input: "{}"})
+			assert.NoError(t, err)
+			mutateDone <- resp
+		}()
+		select {
+		case <-mutateStarted:
+		case <-time.After(testutil.WaitShort):
+			t.Fatal("timed out waiting for mutation to start")
+		}
+
+		// Sibling ping hits 404 -> reconnects cleanly while killing the shared session.
+		expireSibling.Store(true)
+		pingResp := runTool(ctx, t, pingTool)
+		require.False(t, pingResp.IsError, pingResp.Content)
+
+		release()
+		select {
+		case mutateResp := <-mutateDone:
+			require.True(t, mutateResp.IsError)
+			require.Contains(t, mutateResp.Content, "server may have already executed it")
+		case <-time.After(testutil.WaitShort):
+			t.Fatal("timed out waiting for in-flight mutate")
+		}
+		require.Equal(t, int32(1), mutateExecs.Load(), "in-flight mutation must execute at most once")
+	})
+
+	t.Run("DroppedConnectionRunsOnceAndClosedDoesNotReconnect", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+		var executions atomic.Int32
+		var dropOnce atomic.Bool
+		dropOnce.Store(true)
+
+		ts := newStatefulMCPTestServer(t, "drop", func(srv *mcp.Server) {
+			srv.AddTool(&mcp.Tool{
+				Name:        "mutate",
+				Description: "Records execution count",
+				InputSchema: map[string]any{"type": "object"},
+			}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				executions.Add(1)
+				return textToolResult("done"), nil
+			})
+		}, func(w http.ResponseWriter, r *http.Request, body []byte, next http.Handler) bool {
+			if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") != "" &&
+				bytes.Contains(body, []byte(`"tools/call"`)) && dropOnce.Swap(false) {
+				next.ServeHTTP(httptest.NewRecorder(), r)
+				if hj, ok := w.(http.Hijacker); ok {
+					if conn, _, err := hj.Hijack(); err == nil {
+						_ = conn.Close()
+					}
+				}
+				return true
+			}
+			return false
+		})
+
+		tools, summaries, cleanup := mcpclient.ConnectAll(
+			ctx, logger, []mcpclient.Server{makeConfig("drop", ts.URL)},
+			nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
+		)
+		t.Cleanup(cleanup)
+		require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+
+		require.True(t, runTool(ctx, t, tools[0]).IsError)
+		require.Equal(t, int32(1), executions.Load(), "dropped in-flight mutation must not retry")
+
+		cleanup()
+		afterClose := runTool(ctx, t, tools[0])
+		require.True(t, afterClose.IsError)
+		require.Contains(t, afterClose.Content, mcp.ErrConnectionClosed.Error())
+		require.Equal(t, int32(1), executions.Load())
+	})
+}
+
+func TestConnectAll_ConcurrentReconnectSingleFlightAndWaiterCancel(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+	var (
+		mu             sync.Mutex
+		expiredSession string
+		redialEntered  = make(chan struct{})
+		releaseRedial  = make(chan struct{})
+		releaseOnce    sync.Once
+	)
+	release := func() { releaseOnce.Do(func() { close(releaseRedial) }) }
+	t.Cleanup(release)
+
+	var ts *statefulMCPTestServer
+	ts = newStatefulMCPTestServer(t, "concurrent", addPingTool, func(w http.ResponseWriter, r *http.Request, _ []byte, _ http.Handler) bool {
+		sid := r.Header.Get("Mcp-Session-Id")
+		if r.Method == http.MethodPost && sid == "" && ts.initCount.Load() == 2 {
+			close(redialEntered)
+			select {
+			case <-releaseRedial:
+			case <-r.Context().Done():
+				return true
+			}
+			return false
+		}
+		if r.Method == http.MethodPost && sid != "" {
+			mu.Lock()
+			expired := expiredSession != "" && sid == expiredSession
+			mu.Unlock()
+			if expired {
+				http.Error(w, "session not found", http.StatusNotFound)
+				return true
+			}
+		}
+		return false
+	})
+
+	tools, summaries, cleanup := mcpclient.ConnectAll(
+		ctx, logger, []mcpclient.Server{makeConfig("concurrent", ts.URL)},
+		nil, uuid.Nil, nil, nil, loopbackHTTPClient(),
+	)
+	t.Cleanup(cleanup)
+	require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+
+	first := runTool(ctx, t, tools[0])
+	require.False(t, first.IsError, first.Content)
+	firstSessionID := strings.TrimPrefix(first.Content, "session:")
+
+	mu.Lock()
+	expiredSession = firstSessionID
+	mu.Unlock()
+
+	const parallelCalls = 6
+	results := make([]fantasy.ToolResponse, parallelCalls)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range parallelCalls {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			resp, err := tools[0].Run(ctx, fantasy.ToolCall{ID: uuid.NewString(), Name: tools[0].Info().Name, Input: "{}"})
+			assert.NoError(t, err)
+			results[idx] = resp
+		}(i)
+	}
+	close(start)
+
+	select {
+	case <-redialEntered:
+	case <-time.After(testutil.WaitShort):
+		t.Fatal("timed out waiting for redial handshake")
+	}
+
+	// A waiter whose context is canceled unblocks immediately without aborting
+	// the shared redial for the other callers.
+	waiterCtx, cancelWaiter := context.WithCancel(ctx)
+	t.Cleanup(cancelWaiter)
+	waiterDone := make(chan fantasy.ToolResponse, 1)
+	go func() {
+		resp, err := tools[0].Run(waiterCtx, fantasy.ToolCall{ID: "waiter", Name: tools[0].Info().Name, Input: "{}"})
+		assert.NoError(t, err)
+		waiterDone <- resp
+	}()
+	timer := time.NewTimer(testutil.IntervalFast)
+	defer timer.Stop()
+	select {
+	case resp := <-waiterDone:
+		t.Fatalf("waiter returned before cancel: %+v", resp)
+	case <-timer.C:
+	}
+	cancelWaiter()
+	select {
+	case resp := <-waiterDone:
+		require.True(t, resp.IsError)
+		require.Contains(t, resp.Content, context.Canceled.Error())
+	case <-time.After(testutil.WaitShort):
+		t.Fatal("canceled waiter did not unblock")
+	}
+
+	release()
+	wg.Wait()
+
+	var reconnectedID string
+	for i, res := range results {
+		require.False(t, res.IsError, "call %d failed: %s", i, res.Content)
+		sid := strings.TrimPrefix(res.Content, "session:")
+		require.NotEqual(t, firstSessionID, sid)
+		if reconnectedID == "" {
+			reconnectedID = sid
+		} else {
+			require.Equal(t, reconnectedID, sid)
+		}
+	}
+	require.Equal(t, int32(2), ts.initCount.Load(), "expected initial handshake plus one deduplicated redial")
+
+	cleanup()
+	require.Eventually(t, func() bool {
+		return ts.deletedCount(reconnectedID) == 1
+	}, testutil.WaitShort, testutil.IntervalFast, "reconnected session DELETE never reached the server")
+}
+
+func TestConnectAll_RedactsReconnectErrors(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		inline  bool
+		path    string
+		secrets []string
+	}{
+		{
+			name:    "OrgStripsQuerySecret",
+			path:    "/mcp?api_key=TOPSECRET_QUERY_TOKEN",
+			secrets: []string{"TOPSECRET_QUERY_TOKEN"},
+		},
+		{
+			name:    "InlineStripsPathAndQuerySecrets",
+			inline:  true,
+			path:    "/secret-path-token/mcp?api_key=TOPSECRET_INLINE_TOKEN",
+			secrets: []string{"secret-path-token", "TOPSECRET_INLINE_TOKEN"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			sink := testutil.NewFakeSink(t)
+			logger := slog.Make(sink)
+
+			var expireNext atomic.Bool
+			var ts *statefulMCPTestServer
+			ts = newStatefulMCPTestServer(t, "redact", addPingTool, func(w http.ResponseWriter, r *http.Request, _ []byte, _ http.Handler) bool {
+				if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") != "" && expireNext.Swap(false) {
+					http.Error(w, "session not found", http.StatusNotFound)
+					go ts.Close()
+					return true
+				}
+				return false
+			})
+
+			cfg := makeConfig("redact", ts.URL+tc.path)
+			var (
+				tools     []fantasy.AgentTool
+				summaries []mcpclient.ConnectSummary
+				cleanup   func()
+			)
+			if tc.inline {
+				tools, summaries, cleanup = mcpclient.ConnectInline(ctx, logger, []mcpclient.Server{cfg}, nil, loopbackHTTPClient())
+			} else {
+				tools, summaries, cleanup = mcpclient.ConnectAll(ctx, logger, []mcpclient.Server{cfg}, nil, uuid.Nil, nil, nil, loopbackHTTPClient())
+			}
+			t.Cleanup(cleanup)
+			require.Equal(t, mcpclient.ConnectOutcomeConnected, summaries[0].Outcome)
+
+			require.False(t, runTool(ctx, t, tools[0]).IsError)
+
+			expireNext.Store(true)
+			second := runTool(ctx, t, tools[0])
+			require.True(t, second.IsError)
+			for _, secret := range tc.secrets {
+				require.NotContains(t, second.Content, secret)
+			}
+
+			warnEntries := sink.Entries(func(e slog.SinkEntry) bool {
+				return e.Message == "failed to reconnect expired MCP session"
+			})
+			require.NotEmpty(t, warnEntries)
+			for _, entry := range warnEntries {
+				var sawErrorField bool
+				for _, field := range entry.Fields {
+					val := fmt.Sprint(field.Value)
+					if field.Name == "error" {
+						sawErrorField = true
+						require.NotEmpty(t, val)
+					}
+					for _, secret := range tc.secrets {
+						require.NotContains(t, val, secret)
+					}
+				}
+				require.True(t, sawErrorField)
+			}
+		})
+	}
 }
