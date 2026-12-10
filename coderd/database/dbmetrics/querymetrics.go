@@ -90,7 +90,16 @@ func (m queryMetricsStore) PGLocks(ctx context.Context) (database.PGLocks, error
 }
 
 func (m queryMetricsStore) InTx(f func(database.Store) error, options *database.TxOptions) error {
-	return m.dbMetrics.InTx(f, options)
+	wrap := func(tx database.Store) error {
+		txMetrics := m
+		txMetrics.s = tx
+		txMetrics.dbMetrics = nil
+		return f(txMetrics)
+	}
+	if m.dbMetrics == nil {
+		return m.s.InTx(wrap, options)
+	}
+	return m.dbMetrics.InTx(wrap, options)
 }
 
 func (m queryMetricsStore) DeleteOrganization(ctx context.Context, id uuid.UUID) error {

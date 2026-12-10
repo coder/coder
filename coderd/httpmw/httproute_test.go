@@ -1,6 +1,7 @@
 package httpmw_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -101,4 +102,21 @@ func TestHTTPRoute(t *testing.T) {
 			_ = testutil.TryReceive(ctx, t, done)
 		})
 	}
+}
+
+func TestWithHTTPRoute(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	assert.Empty(t, httpmw.ExtractHTTPRoute(ctx))
+	assert.Empty(t, httpmw.ExtractHTTPMethod(ctx))
+
+	ctx = httpmw.WithHTTPRoute(ctx, "/api/v2/chats", http.MethodPost)
+	assert.Equal(t, "/api/v2/chats", httpmw.ExtractHTTPRoute(ctx))
+	assert.Equal(t, http.MethodPost, httpmw.ExtractHTTPMethod(ctx))
+
+	// Overwriting replaces both route and method.
+	ctx = httpmw.WithHTTPRoute(ctx, "chatd/generation", "INTERNAL")
+	assert.Equal(t, "chatd/generation", httpmw.ExtractHTTPRoute(ctx))
+	assert.Equal(t, "INTERNAL", httpmw.ExtractHTTPMethod(ctx))
 }
