@@ -414,7 +414,9 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 			var shouldFail atomic.Bool
 			shouldFail.Store(true)
 
-			// Upstream is slow to ensure concurrent requests overlap in half-open state.
+			const maxRequests, totalRequests = 2, 5
+			rejected := make(chan struct{})
+			// Hold admitted probes in flight until the other requests are rejected.
 			mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				upstreamCalls.Add(1)
 				w.Header().Set("Content-Type", "application/json")
@@ -423,8 +425,13 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 					w.WriteHeader(http.StatusServiceUnavailable)
 					_, _ = w.Write([]byte(tc.errorBody))
 				} else {
-					// Slow response to ensure requests overlap
-					time.Sleep(100 * time.Millisecond)
+					select {
+					case <-rejected:
+					case <-r.Context().Done():
+						return
+					case <-time.After(codertestutil.WaitShort):
+						t.Error("timed out waiting for half-open rejections")
+					}
 					w.WriteHeader(http.StatusOK)
 					_, _ = w.Write([]byte(tc.successBody))
 				}
@@ -433,7 +440,6 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 
 			m := metrics.NewMetrics(prometheus.NewRegistry())
 
-			const maxRequests = 2
 			cbConfig := &config.CircuitBreaker{
 				FailureThreshold: 2,
 				Interval:         time.Minute,
@@ -473,39 +479,30 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 			upstreamCalls.Store(0)
 
 			// Phase 3: Send concurrent requests (more than MaxRequests)
-			const totalRequests = 5
 			var wg sync.WaitGroup
-			responses := make(chan int, totalRequests)
-
-			for i := 0; i < totalRequests; i++ {
+			var successCount, rejectedCount atomic.Int32
+			for range totalRequests {
 				wg.Go(func() {
-					status := doRequest()
-					responses <- status
+					switch doRequest() {
+					case http.StatusOK:
+						successCount.Add(1)
+					case http.StatusServiceUnavailable:
+						if rejectedCount.Add(1) == totalRequests-maxRequests {
+							close(rejected)
+						}
+					}
 				})
 			}
-
 			wg.Wait()
-			close(responses)
-
-			// Count results
-			var successCount, rejectedCount int
-			for status := range responses {
-				switch status {
-				case http.StatusOK:
-					successCount++
-				case http.StatusServiceUnavailable:
-					rejectedCount++
-				}
-			}
 
 			// Verify only MaxRequests reached upstream
 			assert.Equal(t, int32(maxRequests), upstreamCalls.Load(),
 				"Only MaxRequests (%d) should reach upstream in half-open state", maxRequests)
 
 			// Verify request counts
-			assert.Equal(t, maxRequests, successCount,
+			assert.Equal(t, int32(maxRequests), successCount.Load(),
 				"Only %d requests should succeed (MaxRequests)", maxRequests)
-			assert.Equal(t, totalRequests-maxRequests, rejectedCount,
+			assert.Equal(t, int32(totalRequests-maxRequests), rejectedCount.Load(),
 				"%d requests should be rejected (ErrTooManyRequests)", totalRequests-maxRequests)
 
 			// Verify rejects metric increased
