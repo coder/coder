@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { screen, userEvent, within } from "storybook/test";
+import { fn, screen, userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockOrganization2 } from "#/testHelpers/entities";
 import {
@@ -18,6 +18,7 @@ const meta: Meta<typeof AIModelRow> = {
 	component: AIModelRow,
 	args: {
 		model: mockAIModelGPT5,
+		onClick: fn(),
 	},
 	render: (args) => (
 		<Table>
