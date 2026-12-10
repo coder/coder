@@ -165,7 +165,7 @@ func TestQuickgenDebugRun(t *testing.T) {
 					dbConfig:         database.ChatModelConfig{ID: uuid.New(), Model: "configured-model"},
 					resolvedProvider: "resolved-provider",
 					resolvedModel:    "resolved-model",
-					route:            aiGatewayModelRoute{Provider: database.AIProvider{Type: database.AIProviderTypeOpenaiCompat}},
+					route:            aiGatewayModelRoute{Provider: database.AIProviderSummary{Type: database.AIProviderTypeOpenaiCompat}},
 				}
 
 				require.Equal(t, outcome.modelErr == nil, gen.generate(ctx, t, db, svc, resolved))
