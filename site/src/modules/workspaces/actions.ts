@@ -55,7 +55,7 @@ export const abilitiesByWorkspaceStatus = (
 	// No action is usable without template read: builds read the template as
 	// the requester, activation returns 403 even when applied, and only
 	// pending jobs could be canceled.
-	if (!workspace.template_accessible) {
+	if (!workspace.template_loaded) {
 		return {
 			actions: [],
 			canCancel: false,

@@ -96,12 +96,12 @@ These endpoints never populate a field marked Not returned.
 | `owner_id`                                                     | Always returned                               |
 | `owner_name`                                                   | Always returned                               |
 | `shared_with`                                                  | Always returned                               |
-| `template_accessible`                                          | `template`                                    |
 | `template_active_version_id`                                   | `template`                                    |
 | `template_allow_user_cancel_workspace_jobs`                    | `template`                                    |
 | `template_display_name`                                        | Always returned                               |
 | `template_icon`                                                | Always returned                               |
 | `template_id`                                                  | Always returned                               |
+| `template_loaded`                                              | `template`                                    |
 | `template_name`                                                | Always returned                               |
 | `template_require_active_version`                              | `template`                                    |
 | `template_use_classic_parameter_flow`                          | `template`                                    |

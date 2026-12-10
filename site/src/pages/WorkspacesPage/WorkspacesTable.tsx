@@ -189,6 +189,8 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 						(o) => o.id === workspace.organization_id,
 					);
 					const workspacePageLink = `/@${workspace.owner_name}/${workspace.name}`;
+					// Empty when the requester can't read the template.
+					const templateName = getDisplayWorkspaceTemplateName(workspace);
 
 					return (
 						<WorkspacesRow
@@ -244,7 +246,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 														<WorkspaceSharingIndicator
 															sharedWith={workspace.shared_with}
 															settingsPath={
-																workspace.template_accessible
+																workspace.template_loaded
 																	? `/@${workspace.owner_name}/${workspace.name}/settings/sharing`
 																	: undefined
 															}
@@ -266,8 +268,13 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 							<TableCell>
 								<AvatarData
 									title={
-										<span className="truncate block max-w-52">
-											{getDisplayWorkspaceTemplateName(workspace)}
+										<span
+											className={cn(
+												"truncate block max-w-52",
+												!templateName && "text-content-secondary",
+											)}
+										>
+											{templateName || "Unknown"}
 										</span>
 									}
 									subtitle={
@@ -282,7 +289,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 										<Avatar
 											variant="icon"
 											src={workspace.template_icon}
-											fallback={getDisplayWorkspaceTemplateName(workspace)}
+											fallback={templateName}
 											size="lg"
 										/>
 									}
@@ -340,7 +347,7 @@ const WorkspacesRow: React.FC<WorkspacesRowProps> = ({
 	});
 
 	// The workspace page requires read access to the template.
-	const clickable = workspace.template_accessible;
+	const clickable = workspace.template_loaded;
 
 	return (
 		<SelectableTableRow
@@ -364,7 +371,7 @@ const WorkspaceName: React.FC<WorkspaceNameProps> = ({
 	workspace,
 	workspacePageLink,
 }) => {
-	if (!workspace.template_accessible) {
+	if (!workspace.template_loaded) {
 		return (
 			<>
 				<span className="font-semibold whitespace-nowrap">
@@ -373,11 +380,10 @@ const WorkspaceName: React.FC<WorkspaceNameProps> = ({
 				<InfoTooltip
 					type="warning"
 					size="small"
-					ariaLabel="Template permission required"
+					ariaLabel="Template unavailable"
 				>
-					You don't have permission to view the{" "}
-					{getDisplayWorkspaceTemplateName(workspace)} template, so you can't
-					open or manage this workspace. Ask an administrator for permission.
+					This workspace's template was deleted or you don't have permission to
+					view it, so you can't open or manage it.
 				</InfoTooltip>
 			</>
 		);
@@ -433,7 +439,7 @@ const TableLoader: React.FC = () => {
 
 const cantBeChecked = (workspace: Workspace) => {
 	return (
-		!workspace.template_accessible ||
+		!workspace.template_loaded ||
 		["deleting", "pending"].includes(workspace.latest_build.status)
 	);
 };
@@ -573,7 +579,11 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 			}}
 		>
 			<div className="flex gap-1 justify-end">
-				{workspace.latest_build.status === "running" &&
+				{/* Without template read, the terminal and IDE links can't load
+				the workspace, and whether other apps open depends on each app,
+				so these rows show no app links. */}
+				{workspace.template_loaded &&
+					workspace.latest_build.status === "running" &&
 					(workspace.latest_app_status ? (
 						<WorkspaceAppStatusLinks workspace={workspace} />
 					) : (

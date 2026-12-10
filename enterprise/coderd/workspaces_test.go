@@ -4329,11 +4329,13 @@ func TestWorkspacesWithoutTemplatePerms(t *testing.T) {
 
 		ws := res.Workspaces[0]
 		assert.Equal(t, templateInaccessible.Workspace.ID, ws.ID)
-		assert.False(t, ws.TemplateAccessible)
+		assert.False(t, ws.TemplateLoaded)
 		assert.False(t, ws.Outdated)
 		assert.Equal(t, uuid.Nil, ws.TemplateActiveVersionID)
 		assert.Nil(t, ws.TTLMillis)
-		assert.Equal(t, templateInaccessible.Template.Name, ws.TemplateName)
+		assert.Empty(t, ws.TemplateName)
+		assert.Empty(t, ws.TemplateDisplayName)
+		assert.Empty(t, ws.TemplateIcon)
 
 		// shareeNoTemplates can read no templates, so outdated: matches nothing.
 		for _, query := range []string{"outdated:true", "outdated:false"} {
@@ -4370,7 +4372,7 @@ func TestWorkspacesWithoutTemplatePerms(t *testing.T) {
 			require.Equal(t, 1, res.Count, tc.query)
 			require.Len(t, res.Workspaces, 1, tc.query)
 			assert.Equal(t, tc.wantID, res.Workspaces[0].ID, tc.query)
-			assert.True(t, res.Workspaces[0].TemplateAccessible, tc.query)
+			assert.True(t, res.Workspaces[0].TemplateLoaded, tc.query)
 		}
 
 		// Granting template:read restores the template data on the same workspace.
@@ -4386,8 +4388,9 @@ func TestWorkspacesWithoutTemplatePerms(t *testing.T) {
 		require.Len(t, res.Workspaces, 1)
 		ws = res.Workspaces[0]
 		require.Equal(t, templateInaccessible.Workspace.ID, ws.ID)
-		assert.True(t, ws.TemplateAccessible)
+		assert.True(t, ws.TemplateLoaded)
 		assert.Equal(t, templateInaccessible.Template.ActiveVersionID, ws.TemplateActiveVersionID)
+		assert.Equal(t, templateInaccessible.Template.Name, ws.TemplateName)
 	})
 }
 
