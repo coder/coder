@@ -311,6 +311,10 @@ func (r GetChatsRow) RBACObject() rbac.Object {
 	return r.Chat.RBACObject()
 }
 
+func (r GetChatStateByIDRow) RBACObject() rbac.Object {
+	return r.Chat.RBACObject()
+}
+
 func (r GetChildChatsByParentIDsRow) RBACObject() rbac.Object {
 	return r.Chat.RBACObject()
 }

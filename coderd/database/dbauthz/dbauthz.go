@@ -4136,6 +4136,10 @@ func (q *querier) GetChatSiteConfigValue(ctx context.Context, configKey string) 
 	return q.db.GetChatSiteConfigValue(ctx, configKey)
 }
 
+func (q *querier) GetChatStateByID(ctx context.Context, arg database.GetChatStateByIDParams) (database.GetChatStateByIDRow, error) {
+	return fetch(q.log, q.auth, q.db.GetChatStateByID)(ctx, arg)
+}
+
 func (q *querier) GetChatStreamSyncRows(ctx context.Context, ids []uuid.UUID) ([]database.GetChatStreamSyncRowsRow, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceChat); err != nil {
 		return nil, err

@@ -64,9 +64,8 @@ type Tx struct {
 // optimization to avoid refetching the chat row at the beginning of a
 // transition.
 //
-// The chat row is never refreshed and should only be passed to a
-// callback's first transition, and only if nothing has written the chat
-// or its queue beforehand.
+// The chat row is never refreshed and may only be passed to a transition
+// while nothing in the transaction has written the chat or its queue.
 type ChatSnapshot struct {
 	Chat  database.Chat
 	Queue QueueState
@@ -117,18 +116,29 @@ func (tx *Tx) queueState(snapshot *ChatSnapshot) (QueueState, error) {
 // readState returns ErrChatNotFound if the chat row was deleted in
 // this transaction (or never existed).
 func (tx *Tx) readState() (database.Chat, ExecutionState, error) {
-	chat, err := tx.store.GetChatByID(tx.ctx, tx.chatID)
+	chat, state, _, err := tx.readStateWithStale()
+	return chat, state, err
+}
+
+func (tx *Tx) readStateWithStale() (database.Chat, ExecutionState, bool, error) {
+	row, err := tx.store.GetChatStateByID(tx.ctx, database.GetChatStateByIDParams{
+		ID:           tx.chatID,
+		StaleSeconds: HeartbeatStaleSeconds,
+	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return database.Chat{}, StateN, ErrChatNotFound
+			return database.Chat{}, StateN, false, ErrChatNotFound
 		}
-		return database.Chat{}, "", xerrors.Errorf("load chat: %w", err)
+		return database.Chat{}, "", false, xerrors.Errorf("load chat state: %w", err)
 	}
-	queue, err := LoadQueueState(tx.ctx, tx.store, tx.chatID)
-	if err != nil {
-		return database.Chat{}, "", xerrors.Errorf("load queue state: %w", err)
+	var queue QueueState
+	if row.QueueHasRows {
+		queue = queueStateFromHead(
+			database.ChatBusyBehavior(row.QueueHeadBusyBehavior),
+			row.QueueHeadEditingSince,
+		)
 	}
-	return chat, ClassifyExecutionState(chat, queue, true), nil
+	return row.Chat, ClassifyExecutionState(row.Chat, queue, true), row.HeartbeatStale, nil
 }
 
 // requireFromAllowed validates t against the transition matrix from
@@ -207,6 +217,9 @@ func (m *ChatMachine) Update(
 			}
 			return xerrors.Errorf("lock chat and bump snapshot: %w", err)
 		}
+		// Read the queue in a separate statement after the lock so its
+		// READ COMMITTED snapshot observes rows committed by any writer
+		// that released the chat lock while we waited.
 		queue, err := LoadQueueState(ctx, store, m.chatID)
 		if err != nil {
 			return xerrors.Errorf("load queue state: %w", err)
@@ -220,7 +233,7 @@ func (m *ChatMachine) Update(
 			return err
 		}
 		// The callback may have written the chat, so publish a fresh read.
-		chat, state, err := tx.readState()
+		chat, state, stale, err := tx.readStateWithStale()
 		if err != nil {
 			return err
 		}
@@ -231,18 +244,12 @@ func (m *ChatMachine) Update(
 		); err != nil {
 			return xerrors.Errorf("buffer chat update: %w", err)
 		}
-		if state.IsRunnable() {
-			stale, err := ownershipStaleOrMissing(ctx, store, chat, HeartbeatStaleSeconds)
-			if err != nil {
-				return xerrors.Errorf("evaluate ownership: %w", err)
-			}
-			if stale {
-				if err := buffer.Publish(
-					coderdpubsub.ChatStateOwnershipChannel,
-					buildChatOwnershipMessage(chat),
-				); err != nil {
-					return xerrors.Errorf("buffer ownership hint: %w", err)
-				}
+		if state.IsRunnable() && stale {
+			if err := buffer.Publish(
+				coderdpubsub.ChatStateOwnershipChannel,
+				buildChatOwnershipMessage(chat),
+			); err != nil {
+				return xerrors.Errorf("buffer ownership hint: %w", err)
 			}
 		}
 		return nil
@@ -310,20 +317,5 @@ func (m *ChatMachine) ReadSnapshot(fn func(database.Store) error) error {
 	return m.store.InTx(fn, &database.TxOptions{
 		Isolation: sql.LevelRepeatableRead,
 		ReadOnly:  true,
-	})
-}
-
-// ownershipStaleOrMissing reports whether the chat's current
-// (chat_id, runner_id) lease is missing or stale. The staleSeconds
-// threshold is forwarded to [database.IsChatHeartbeatStale] so the
-// comparison runs against database time inside a single SQL query.
-func ownershipStaleOrMissing(ctx context.Context, store database.Store, chat database.Chat, staleSeconds int32) (bool, error) {
-	if !chat.WorkerID.Valid || !chat.RunnerID.Valid {
-		return true, nil
-	}
-	return store.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{
-		ChatID:       chat.ID,
-		RunnerID:     chat.RunnerID.UUID,
-		StaleSeconds: staleSeconds,
 	})
 }

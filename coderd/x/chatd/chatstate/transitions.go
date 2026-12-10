@@ -1725,6 +1725,7 @@ type DeliverSteerMessagesInput struct {
 // DeliverSteerMessagesResult is returned by [Tx.DeliverSteerMessages].
 type DeliverSteerMessagesResult struct {
 	// DeliveredMessages contains steer messages in position order.
+	// When empty, DeliverSteerMessages performed no writes.
 	DeliveredMessages []database.ChatMessage
 	// PromotedQueuedAt is the enqueue time of the first delivered
 	// message. It is zero when no message was delivered.
