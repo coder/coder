@@ -1,7 +1,6 @@
 package chatd_test
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -18,13 +17,108 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
-	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
+
+type responsesEnv struct {
+	*chatTestEnv
+	recorder  *responsesRequestRecorder
+	openAIURL string
+	factory   *chattest.MockAIBridgeTransport
+}
+
+func newResponsesEnv(
+	t *testing.T,
+	handler func(n int, req *chattest.OpenAIRequest) chattest.OpenAIResponse,
+) *responsesEnv {
+	t.Helper()
+	recorder := &responsesRequestRecorder{}
+	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		if !req.Stream {
+			return chattest.OpenAINonStreamingResponse("title")
+		}
+		return handler(recorder.record(req), req)
+	})
+	factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
+	env := newChatEnv(t,
+		withServerConfig(func(cfg *chatd.Config) {
+			// Let CreateChat and SendMessage publish their pending status
+			// before wake-driven processing starts. The responses tests are
+			// not exercising periodic polling, and PostgreSQL can otherwise
+			// deliver that stale pending notification after processChat
+			// subscribes to control events.
+			cfg.PendingChatAcquireInterval = testutil.WaitLong
+			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
+		}),
+	)
+	env.user, env.org, _ = seedChatDependenciesWithProvider(t, env.db, "openai", openAIURL)
+	// An empty call config is the default deployment shape: no stored
+	// responses and no requested reasoning summary.
+	env.model = insertChatModelConfigWithCallConfig(t, env.db, env.user.ID, "openai", "gpt-4o", codersdk.ChatModelCallConfig{})
+	return &responsesEnv{
+		chatTestEnv: env,
+		recorder:    recorder,
+		openAIURL:   openAIURL,
+		factory:     factory,
+	}
+}
+
+func (e *responsesEnv) newReplicaServer() *chatd.Server {
+	e.t.Helper()
+	return newActiveTestServer(e.t, e.db, e.ps, func(cfg *chatd.Config) {
+		cfg.PendingChatAcquireInterval = testutil.WaitLong
+		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(e.factory)
+	})
+}
+
+func (e *responsesEnv) insertModel(store, webSearchEnabled bool) database.ChatModelConfig {
+	e.t.Helper()
+	return insertChatModelConfigWithCallConfig(
+		e.t,
+		e.db,
+		e.user.ID,
+		"openai",
+		"gpt-4o",
+		codersdk.ChatModelCallConfig{
+			ProviderOptions: &codersdk.ChatModelProviderOptions{
+				OpenAI: &codersdk.ChatModelOpenAIProviderOptions{
+					Store:            &store,
+					WebSearchEnabled: &webSearchEnabled,
+				},
+			},
+		},
+	)
+}
+
+func (e *responsesEnv) requireWaiting(chatID uuid.UUID) {
+	e.t.Helper()
+	chat := e.getChat(chatID)
+	if chat.Status == database.ChatStatusError {
+		require.FailNowf(e.t, "chat failed", "last_error=%q", chatLastErrorMessage(chat.LastError))
+	}
+	require.Equal(e.t, database.ChatStatusWaiting, chat.Status)
+}
+
+func (e *responsesEnv) startChat(titlePrefix, prompt string, opts ...func(*chatd.CreateOptions)) database.Chat {
+	e.t.Helper()
+	allOpts := append([]func(*chatd.CreateOptions){func(o *chatd.CreateOptions) {
+		o.Title = fmt.Sprintf("%s-%s-%d", titlePrefix, e.t.Name(), time.Now().UnixNano())
+	}}, opts...)
+	chat := e.createChat(prompt, allOpts...)
+	waitForChatProcessed(e.ctx, e.t, e.db, chat.ID, e.server)
+	e.requireWaiting(chat.ID)
+	return chat
+}
+
+func (e *responsesEnv) sendAndWait(chatID uuid.UUID, text string, opts ...func(*chatd.SendMessageOptions)) {
+	e.t.Helper()
+	e.sendMessage(chatID, text, opts...)
+	waitForChatProcessed(e.ctx, e.t, e.db, chatID, e.server)
+	e.requireWaiting(chatID)
+}
 
 // TestOpenAIResponsesNoStaleWebSearchReplay checks that a follow-up sends
 // no web search ID or item_reference and sends the search inline instead.
@@ -49,21 +143,12 @@ func TestOpenAIResponsesNoStaleWebSearchReplay(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			ctx := testutil.Context(t, testutil.WaitLong)
-
 			const (
 				reasoningID = "rs_no_stale_reasoning"
 				webSearchID = "ws_no_stale_search"
 			)
-			var recorder responsesRequestRecorder
-			openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-				if !req.Stream {
-					return chattest.OpenAINonStreamingResponse("title")
-				}
-
-				requestNumber := recorder.record(req)
-				switch requestNumber {
+			env := newResponsesEnv(t, func(n int, _ *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				switch n {
 				case 1:
 					resp := chattest.OpenAIStreamingResponse(
 						chattest.OpenAITextChunks("search result summary")...,
@@ -88,44 +173,20 @@ func TestOpenAIResponsesNoStaleWebSearchReplay(t *testing.T) {
 				}
 			})
 
-			user, org, _ := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
-			model := insertOpenAIResponsesModelConfig(t, db, user.ID, tc.sourceStore, true)
-			followupModel := model
+			env.model = env.insertModel(tc.sourceStore, true)
+			followupModel := env.model
 			if tc.destinationStore {
-				followupModel = insertOpenAIResponsesModelConfig(t, db, user.ID, true, false)
+				followupModel = env.insertModel(true, false)
 			}
-			factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
-			server := newOpenAIResponsesTestServer(t, db, ps, func(cfg *chatd.Config) {
-				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
+
+			chat := env.startChat("no-stale", "search for the latest Coder docs")
+			require.Len(t, env.recorder.all(), 1)
+
+			env.sendAndWait(chat.ID, "summarize the result without searching again", func(o *chatd.SendMessageOptions) {
+				o.ModelConfigID = followupModel.ID
 			})
 
-			chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-				OrganizationID: org.ID,
-				OwnerID:        user.ID,
-				Title:          uniqueResponsesTitle(t, "no-stale"),
-				ModelConfigID:  model.ID,
-				InitialUserContent: []codersdk.ChatMessagePart{
-					codersdk.ChatMessageText("search for the latest Coder docs"),
-				},
-			})
-			require.NoError(t, err)
-			waitForChatProcessed(ctx, t, db, chat.ID, server)
-			requireResponsesChatWaiting(ctx, t, db, chat.ID)
-			require.Len(t, recorder.all(), 1)
-
-			_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
-				ChatID:        chat.ID,
-				CreatedBy:     user.ID,
-				ModelConfigID: followupModel.ID,
-				Content: []codersdk.ChatMessagePart{
-					codersdk.ChatMessageText("summarize the result without searching again"),
-				},
-			})
-			require.NoError(t, err)
-			waitForChatProcessed(ctx, t, db, chat.ID, server)
-			requireResponsesChatWaiting(ctx, t, db, chat.ID)
-
-			requests := recorder.all()
+			requests := env.recorder.all()
 			require.Len(t, requests, 2)
 			followup := requests[1]
 			require.NotNil(t, followup.Store)
@@ -145,19 +206,12 @@ func TestOpenAIResponsesNoStaleWebSearchReplay(t *testing.T) {
 func TestOpenAIResponsesStatelessReasoningReplay(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
 	const (
 		reasoningID = "rs_stateless_reasoning"
 		blob        = "encrypted-stateless"
 	)
-	var recorder responsesRequestRecorder
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		switch recorder.record(req) {
+	env := newResponsesEnv(t, func(n int, _ *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		switch n {
 		case 1:
 			resp := chattest.OpenAIStreamingResponse(
 				chattest.OpenAIToolCallChunk("list_templates", `{}`),
@@ -174,43 +228,12 @@ func TestOpenAIResponsesStatelessReasoningReplay(t *testing.T) {
 		}
 	})
 
-	user, org, _ := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
-	// An empty call config is the default deployment shape: no stored
-	// responses and no requested reasoning summary.
-	model := insertChatModelConfigWithCallConfig(t, db, user.ID, "openai", "gpt-4o",
-		codersdk.ChatModelCallConfig{})
-	factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
-	server := newOpenAIResponsesTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
-	})
+	chat := env.startChat("stateless-reasoning", "list the templates")
+	require.Len(t, env.recorder.all(), 2)
 
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          uniqueResponsesTitle(t, "stateless-reasoning"),
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("list the templates"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatProcessed(ctx, t, db, chat.ID, server)
-	requireResponsesChatWaiting(ctx, t, db, chat.ID)
-	require.Len(t, recorder.all(), 2)
+	env.sendAndWait(chat.ID, "thanks")
 
-	_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
-		ChatID:        chat.ID,
-		CreatedBy:     user.ID,
-		ModelConfigID: model.ID,
-		Content: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("thanks"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatProcessed(ctx, t, db, chat.ID, server)
-	requireResponsesChatWaiting(ctx, t, db, chat.ID)
-
-	requests := recorder.all()
+	requests := env.recorder.all()
 	require.Len(t, requests, 3)
 	for _, request := range requests {
 		require.NotNil(t, request.Store)
@@ -254,20 +277,13 @@ func TestOpenAIResponsesReasoningNotReplayedAfterModelConfigChange(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			ctx := testutil.Context(t, testutil.WaitLong)
-
 			const (
 				reasoningID = "rs_changed_config"
 				blob        = "encrypted-changed-config"
 			)
-			var recorder responsesRequestRecorder
-			openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-				if !req.Stream {
-					return chattest.OpenAINonStreamingResponse("title")
-				}
+			env := newResponsesEnv(t, func(n int, _ *chattest.OpenAIRequest) chattest.OpenAIResponse {
 				resp := chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("answer")...)
-				if recorder.record(req) == 1 {
+				if n == 1 {
 					resp.Reasoning = &chattest.OpenAIReasoningItem{
 						ID:               reasoningID,
 						EncryptedContent: blob,
@@ -276,60 +292,32 @@ func TestOpenAIResponsesReasoningNotReplayedAfterModelConfigChange(t *testing.T)
 				return resp
 			})
 
-			user, org, _ := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
-			model := insertChatModelConfigWithCallConfig(t, db, user.ID, "openai", "gpt-4o",
-				codersdk.ChatModelCallConfig{})
-			otherProvider := dbgen.ChatProvider(t, db, database.ChatProvider{
+			otherProvider := dbgen.ChatProvider(t, env.db, database.ChatProvider{
 				Provider: "openai",
-				BaseUrl:  openAIURL,
-			})
-			factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
-			server := newOpenAIResponsesTestServer(t, db, ps, func(cfg *chatd.Config) {
-				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
+				BaseUrl:  env.openAIURL,
 			})
 
-			chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-				OrganizationID: org.ID,
-				OwnerID:        user.ID,
-				Title:          uniqueResponsesTitle(t, "changed-config"),
-				ModelConfigID:  model.ID,
-				InitialUserContent: []codersdk.ChatMessagePart{
-					codersdk.ChatMessageText("hello"),
-				},
-			})
-			require.NoError(t, err)
-			waitForChatProcessed(ctx, t, db, chat.ID, server)
-			requireResponsesChatWaiting(ctx, t, db, chat.ID)
-			require.Len(t, recorder.all(), 1)
+			chat := env.startChat("changed-config", "hello")
+			require.Len(t, env.recorder.all(), 1)
 
 			update := database.UpdateChatModelConfigParams{
-				ID:                   model.ID,
-				Model:                model.Model,
-				DisplayName:          model.DisplayName,
-				Enabled:              model.Enabled,
-				IsDefault:            model.IsDefault,
-				ContextLimit:         model.ContextLimit,
-				CompressionThreshold: model.CompressionThreshold,
-				Options:              model.Options,
-				AIProviderID:         model.AIProviderID,
+				ID:                   env.model.ID,
+				Model:                env.model.Model,
+				DisplayName:          env.model.DisplayName,
+				Enabled:              env.model.Enabled,
+				IsDefault:            env.model.IsDefault,
+				ContextLimit:         env.model.ContextLimit,
+				CompressionThreshold: env.model.CompressionThreshold,
+				Options:              env.model.Options,
+				AIProviderID:         env.model.AIProviderID,
 			}
 			tc.change(&update, otherProvider.ID)
-			_, err = db.UpdateChatModelConfig(ctx, update)
+			_, err := env.db.UpdateChatModelConfig(env.ctx, update)
 			require.NoError(t, err)
 
-			_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
-				ChatID:        chat.ID,
-				CreatedBy:     user.ID,
-				ModelConfigID: model.ID,
-				Content: []codersdk.ChatMessagePart{
-					codersdk.ChatMessageText("thanks"),
-				},
-			})
-			require.NoError(t, err)
-			waitForChatProcessed(ctx, t, db, chat.ID, server)
-			requireResponsesChatWaiting(ctx, t, db, chat.ID)
+			env.sendAndWait(chat.ID, "thanks")
 
-			requests := recorder.all()
+			requests := env.recorder.all()
 			require.Len(t, requests, 2)
 			followup := requests[1]
 			require.NotEmpty(t, followup.Prompt)
@@ -357,21 +345,13 @@ func TestOpenAIResponsesRetriesWithoutRejectedEncryptedReasoning(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			db, ps := dbtestutil.NewDB(t)
-			ctx := testutil.Context(t, testutil.WaitLong)
-
 			const (
 				staleID   = "rs_rejected_reasoning"
 				staleBlob = "encrypted-by-another-organization"
 				freshID   = "rs_fresh_reasoning"
 				freshBlob = "encrypted-by-current-organization"
 			)
-			var recorder responsesRequestRecorder
-			openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-				if !req.Stream {
-					return chattest.OpenAINonStreamingResponse("title")
-				}
-				n := recorder.record(req)
+			env := newResponsesEnv(t, func(n int, req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 				// Later turns reach an organization that cannot decrypt the
 				// reasoning from the first turn.
 				if n > 1 && slices.ContainsFunc(req.Prompt, func(item interface{}) bool {
@@ -396,52 +376,17 @@ func TestOpenAIResponsesRetriesWithoutRejectedEncryptedReasoning(t *testing.T) {
 				return resp
 			})
 
-			user, org, _ := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
-			model := insertChatModelConfigWithCallConfig(t, db, user.ID, "openai", "gpt-4o",
-				codersdk.ChatModelCallConfig{})
-			factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
-			newServer := func() *chatd.Server {
-				return newOpenAIResponsesTestServer(t, db, ps, func(cfg *chatd.Config) {
-					cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
-				})
-			}
-			server := newServer()
-			sendMessage := func(server *chatd.Server, chatID uuid.UUID, text string) {
-				t.Helper()
-				_, err := server.SendMessage(ctx, chatd.SendMessageOptions{
-					ChatID:        chatID,
-					CreatedBy:     user.ID,
-					ModelConfigID: model.ID,
-					Content: []codersdk.ChatMessagePart{
-						codersdk.ChatMessageText(text),
-					},
-				})
-				require.NoError(t, err)
-				waitForChatProcessed(ctx, t, db, chatID, server)
-				requireResponsesChatWaiting(ctx, t, db, chatID)
-			}
-
-			chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-				OrganizationID: org.ID,
-				OwnerID:        user.ID,
-				Title:          uniqueResponsesTitle(t, "rejected-reasoning"),
-				ModelConfigID:  model.ID,
-				InitialUserContent: []codersdk.ChatMessagePart{
-					codersdk.ChatMessageText("hello"),
-				},
-			})
-			require.NoError(t, err)
-			waitForChatProcessed(ctx, t, db, chat.ID, server)
-			requireResponsesChatWaiting(ctx, t, db, chat.ID)
-			sendMessage(server, chat.ID, "list the templates")
+			chat := env.startChat("rejected-reasoning", "hello")
+			env.sendAndWait(chat.ID, "list the templates")
 
 			// The next turn runs on a server that never saw the rejection,
 			// like a restarted or different replica.
-			require.NoError(t, server.Close())
-			sendMessage(newServer(), chat.ID, "thanks")
+			require.NoError(t, env.server.Close())
+			env.server = env.newReplicaServer()
+			env.sendAndWait(chat.ID, "thanks")
 
 			// Only the first request after the change is rejected.
-			requests := recorder.all()
+			requests := env.recorder.all()
 			require.Len(t, requests, 5)
 			requireInlineReasoningItem(t, requests[1].Prompt, staleID, staleBlob, "")
 			retry := requests[2]
@@ -464,9 +409,6 @@ func TestOpenAIResponsesRetriesWithoutRejectedEncryptedReasoning(t *testing.T) {
 func TestOpenAIResponsesReasoningNotReplayedAfterCredentialChange(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
 	const (
 		userAPIKey      = "sk-user-reasoning"
 		deploymentID    = "rs_deployment_key"
@@ -475,15 +417,10 @@ func TestOpenAIResponsesReasoningNotReplayedAfterCredentialChange(t *testing.T) 
 		personalKeyBlob = "encrypted-by-personal-organization"
 	)
 	var (
-		recorder   responsesRequestRecorder
 		authMu     sync.Mutex
 		authByCall = map[int]string{}
 	)
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		n := recorder.record(req)
+	env := newResponsesEnv(t, func(n int, req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 		authMu.Lock()
 		authByCall[n] = req.Header.Get("Authorization")
 		authMu.Unlock()
@@ -497,50 +434,21 @@ func TestOpenAIResponsesReasoningNotReplayedAfterCredentialChange(t *testing.T) 
 		return resp
 	})
 
-	user, org, _ := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
-	model := insertChatModelConfigWithCallConfig(t, db, user.ID, "openai", "gpt-4o",
-		codersdk.ChatModelCallConfig{})
-	factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
-	server := newOpenAIResponsesTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
-	})
+	chat := env.startChat("credential-change", "hello")
 
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          uniqueResponsesTitle(t, "credential-change"),
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("hello"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatProcessed(ctx, t, db, chat.ID, server)
-	requireResponsesChatWaiting(ctx, t, db, chat.ID)
-
-	_, err = db.UpsertUserAIProviderKey(ctx, database.UpsertUserAIProviderKeyParams{
+	_, err := env.db.UpsertUserAIProviderKey(env.ctx, database.UpsertUserAIProviderKeyParams{
 		ID:           uuid.New(),
-		UserID:       user.ID,
-		AIProviderID: model.AIProviderID.UUID,
+		UserID:       env.user.ID,
+		AIProviderID: env.model.AIProviderID.UUID,
 		APIKey:       userAPIKey,
 	})
 	require.NoError(t, err)
 
 	for _, text := range []string{"switched keys", "thanks"} {
-		_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
-			ChatID:        chat.ID,
-			CreatedBy:     user.ID,
-			ModelConfigID: model.ID,
-			Content: []codersdk.ChatMessagePart{
-				codersdk.ChatMessageText(text),
-			},
-		})
-		require.NoError(t, err)
-		waitForChatProcessed(ctx, t, db, chat.ID, server)
-		requireResponsesChatWaiting(ctx, t, db, chat.ID)
+		env.sendAndWait(chat.ID, text)
 	}
 
-	requests := recorder.all()
+	requests := env.recorder.all()
 	require.Len(t, requests, 3)
 	authMu.Lock()
 	require.NotEqual(t, "Bearer "+userAPIKey, authByCall[1])
@@ -557,19 +465,12 @@ func TestOpenAIResponsesReasoningNotReplayedAfterCredentialChange(t *testing.T) 
 func TestOpenAIResponsesAdvisorPromptOmitsReasoning(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
 	const (
 		reasoningID = "rs_parent_reasoning"
 		blob        = "encrypted-parent-reasoning"
 	)
-	var recorder responsesRequestRecorder
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		switch recorder.record(req) {
+	env := newResponsesEnv(t, func(n int, _ *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		switch n {
 		case 1:
 			resp := chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("answer")...)
 			resp.Reasoning = &chattest.OpenAIReasoningItem{
@@ -587,46 +488,16 @@ func TestOpenAIResponsesAdvisorPromptOmitsReasoning(t *testing.T) {
 			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
 		}
 	})
-
-	user, org, _ := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
-	model := insertChatModelConfigWithCallConfig(t, db, user.ID, "openai", "gpt-4o",
-		codersdk.ChatModelCallConfig{})
-	seedAdvisorConfig(ctx, t, db, codersdk.AdvisorConfig{
+	seedAdvisorConfig(env.ctx, t, env.db, codersdk.AdvisorConfig{
 		Enabled:         true,
 		MaxUsesPerRun:   1,
 		MaxOutputTokens: 1024,
 	})
-	factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
-	server := newOpenAIResponsesTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
-	})
 
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          uniqueResponsesTitle(t, "advisor-reasoning"),
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("hello"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatProcessed(ctx, t, db, chat.ID, server)
-	requireResponsesChatWaiting(ctx, t, db, chat.ID)
+	chat := env.startChat("advisor-reasoning", "hello")
+	env.sendAndWait(chat.ID, "ask the advisor")
 
-	_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
-		ChatID:        chat.ID,
-		CreatedBy:     user.ID,
-		ModelConfigID: model.ID,
-		Content: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("ask the advisor"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatProcessed(ctx, t, db, chat.ID, server)
-	requireResponsesChatWaiting(ctx, t, db, chat.ID)
-
-	requests := recorder.all()
+	requests := env.recorder.all()
 	require.Len(t, requests, 4)
 	requireInlineReasoningItem(t, requests[1].Prompt, reasoningID, blob, "")
 	advisorRequest := requests[2]
@@ -642,40 +513,16 @@ func TestOpenAIResponsesAdvisorPromptOmitsReasoning(t *testing.T) {
 func TestOpenAIResponsesPersistsProviderResponseID(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
+	env := newResponsesEnv(t, func(int, *chattest.OpenAIRequest) chattest.OpenAIResponse {
 		resp := chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("answer")...)
 		resp.ResponseID = "resp_persisted"
 		return resp
 	})
+	env.model = env.insertModel(false, false)
 
-	user, org, _ := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
-	model := insertOpenAIResponsesModelConfig(t, db, user.ID, false, false)
-	factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
-	server := newOpenAIResponsesTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
-	})
+	chat := env.startChat("response-id", "hello")
 
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          uniqueResponsesTitle(t, "response-id"),
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("hello"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatProcessed(ctx, t, db, chat.ID, server)
-	requireResponsesChatWaiting(ctx, t, db, chat.ID)
-
-	messages, err := db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
-	require.NoError(t, err)
+	messages := env.messages(chat.ID)
 	responseIDs := make(map[database.ChatMessageRole]sql.NullString)
 	for _, message := range messages {
 		responseIDs[message.Role] = message.ProviderResponseID
@@ -687,15 +534,8 @@ func TestOpenAIResponsesPersistsProviderResponseID(t *testing.T) {
 func TestOpenAIResponsesNarrationKeepsPhase(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
-	var recorder responsesRequestRecorder
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		if recorder.record(req) > 1 {
+	env := newResponsesEnv(t, func(n int, _ *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		if n > 1 {
 			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("follow-up answer")...)
 		}
 		return chattest.OpenAIStreamingResponse(
@@ -703,29 +543,11 @@ func TestOpenAIResponsesNarrationKeepsPhase(t *testing.T) {
 			chattest.OpenAIChunk{Choices: []chattest.OpenAIChunkChoice{{Index: 1, Delta: "The docs cover it.", Phase: "final_answer"}}},
 		)
 	})
+	env.model = env.insertModel(true, false)
 
-	user, org, _ := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
-	model := insertOpenAIResponsesModelConfig(t, db, user.ID, true, false)
-	factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
-	server := newOpenAIResponsesTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
-	})
+	chat := env.startChat("narration", "do the docs cover this?")
 
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          uniqueResponsesTitle(t, "narration"),
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("do the docs cover this?"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatProcessed(ctx, t, db, chat.ID, server)
-	requireResponsesChatWaiting(ctx, t, db, chat.ID)
-
-	messages, err := db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
-	require.NoError(t, err)
+	messages := env.messages(chat.ID)
 	var assistant []codersdk.ChatMessagePart
 	for _, message := range messages {
 		if message.Role == database.ChatMessageRoleAssistant {
@@ -739,19 +561,9 @@ func TestOpenAIResponsesNarrationKeepsPhase(t *testing.T) {
 		codersdk.ChatMessageText("The docs cover it."),
 	}, assistant)
 
-	_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
-		ChatID:        chat.ID,
-		CreatedBy:     user.ID,
-		ModelConfigID: model.ID,
-		Content: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("thanks"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatProcessed(ctx, t, db, chat.ID, server)
-	requireResponsesChatWaiting(ctx, t, db, chat.ID)
+	env.sendAndWait(chat.ID, "thanks")
 
-	requests := recorder.all()
+	requests := env.recorder.all()
 	require.Len(t, requests, 2)
 	var replayed [][2]any
 	for _, item := range requests[1].Prompt {
@@ -803,69 +615,6 @@ func (r *responsesRequestRecorder) all() []recordedResponsesRequest {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]recordedResponsesRequest(nil), r.requests...)
-}
-
-func newOpenAIResponsesTestServer(
-	t *testing.T,
-	db database.Store,
-	ps dbpubsub.Pubsub,
-	overrides ...func(*chatd.Config),
-) *chatd.Server {
-	t.Helper()
-	allOverrides := append([]func(*chatd.Config){func(cfg *chatd.Config) {
-		// Let CreateChat and SendMessage publish their pending status
-		// before wake-driven processing starts. The responses tests are
-		// not exercising periodic polling, and PostgreSQL can otherwise
-		// deliver that stale pending notification after processChat
-		// subscribes to control events.
-		cfg.PendingChatAcquireInterval = testutil.WaitLong
-	}}, overrides...)
-	return newActiveTestServer(t, db, ps, allOverrides...)
-}
-
-func insertOpenAIResponsesModelConfig(
-	t *testing.T,
-	db database.Store,
-	userID uuid.UUID,
-	store bool,
-	webSearchEnabled bool,
-) database.ChatModelConfig {
-	t.Helper()
-	return insertChatModelConfigWithCallConfig(
-		t,
-		db,
-		userID,
-		"openai",
-		"gpt-4o",
-		codersdk.ChatModelCallConfig{
-			ProviderOptions: &codersdk.ChatModelProviderOptions{
-				OpenAI: &codersdk.ChatModelOpenAIProviderOptions{
-					Store:            &store,
-					WebSearchEnabled: &webSearchEnabled,
-				},
-			},
-		},
-	)
-}
-
-func requireResponsesChatWaiting(
-	ctx context.Context,
-	t *testing.T,
-	db database.Store,
-	chatID uuid.UUID,
-) {
-	t.Helper()
-	chat, err := db.GetChatByID(ctx, chatID)
-	require.NoError(t, err)
-	if chat.Status == database.ChatStatusError {
-		require.FailNowf(t, "chat failed", "last_error=%q", chatLastErrorMessage(chat.LastError))
-	}
-	require.Equal(t, database.ChatStatusWaiting, chat.Status)
-}
-
-func uniqueResponsesTitle(t *testing.T, prefix string) string {
-	t.Helper()
-	return fmt.Sprintf("%s-%s-%d", prefix, t.Name(), time.Now().UnixNano())
 }
 
 func promptItemTypes(prompt []interface{}) []string {

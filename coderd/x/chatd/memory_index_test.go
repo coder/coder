@@ -10,13 +10,20 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
-	"github.com/coder/coder/v2/codersdk"
-	"github.com/coder/coder/v2/testutil"
 )
+
+func countMessagesContaining(req *chattest.OpenAIRequest, text string) int {
+	n := 0
+	for _, msg := range req.Messages {
+		if strings.Contains(msg.Content, text) {
+			n++
+		}
+	}
+	return n
+}
 
 // TestProjectMemoryIndexKeepsPromptPrefixStable drives a project chat through
 // a memory write and a second turn, and checks that the memory index reaches
@@ -25,56 +32,46 @@ import (
 func TestProjectMemoryIndexKeepsPromptPrefixStable(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
-
 	var (
 		mu       sync.Mutex
 		requests []*chattest.OpenAIRequest
 	)
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
+	env := newChatEnv(t, withOpenAI(func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 		mu.Lock()
 		requests = append(requests, req)
 		n := len(requests)
 		mu.Unlock()
 		if n == 1 {
-			chunk := chattest.OpenAIToolCallChunk(chattool.SaveMemoryToolName, `{"name":"deploy-day","description":"Deploys happen on Tuesdays","body":"The team deploys every Tuesday."}`)
-			chunk.Choices[0].ToolCalls[0].ID = "call_save"
-			return chattest.OpenAIStreamingResponse(chunk)
+			return chattest.OpenAIStreamingResponse(openAIToolCallsChunk(openAIToolCallSpec{
+				id:   "call_save",
+				name: chattool.SaveMemoryToolName,
+				args: `{"name":"deploy-day","description":"Deploys happen on Tuesdays","body":"The team deploys every Tuesday."}`,
+			}))
 		}
 		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("ok")...)
+	}))
+	project := dbgen.ChatProject(t, env.db, database.ChatProject{
+		OrganizationID: env.org.ID,
+		OwnerID:        env.user.ID,
+		Name:           "platform",
 	})
-	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
-	project := dbgen.ChatProject(t, db, database.ChatProject{OrganizationID: org.ID, OwnerID: user.ID, Name: "platform"})
-	dbgen.ChatProjectMemory(t, db, database.ChatProjectMemory{
-		ProjectID: project.ID, OrganizationID: org.ID, CreatedBy: user.ID,
-		Name: "release-owner", Description: "Alice owns releases", Body: "Alice owns releases.",
+	dbgen.ChatProjectMemory(t, env.db, database.ChatProjectMemory{
+		ProjectID:      project.ID,
+		OrganizationID: env.org.ID,
+		CreatedBy:      env.user.ID,
+		Name:           "release-owner",
+		Description:    "Alice owns releases",
+		Body:           "Alice owns releases.",
 	})
 
-	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+	chat := env.createChat("remember deploy day", func(o *chatd.CreateOptions) {
+		o.ProjectID = uuid.NullUUID{UUID: project.ID, Valid: true}
+		o.Title = "memory-index"
 	})
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		ProjectID:          uuid.NullUUID{UUID: project.ID, Valid: true},
-		Title:              "memory-index",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("remember deploy day")},
-	})
-	require.NoError(t, err)
-	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+	env.waitStatus(chat.ID, database.ChatStatusWaiting)
 
-	_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
-		ChatID:    chat.ID,
-		CreatedBy: user.ID,
-		Content:   []codersdk.ChatMessagePart{codersdk.ChatMessageText("what do you know?")},
-	})
-	require.NoError(t, err)
-	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+	env.sendMessage(chat.ID, "what do you know?")
+	env.waitStatus(chat.ID, database.ChatStatusWaiting)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -82,18 +79,9 @@ func TestProjectMemoryIndexKeepsPromptPrefixStable(t *testing.T) {
 
 	snapshot := chattool.FormatMemoryIndexSnapshot([]chattool.MemoryIndexEntry{{Name: "release-owner", Description: "Alice owns releases"}})
 	update := chattool.FormatMemoryIndexUpdate([]chattool.MemoryIndexEntry{{Name: "deploy-day", Description: "Deploys happen on Tuesdays"}}, nil)
-	count := func(req *chattest.OpenAIRequest, text string) int {
-		n := 0
-		for _, msg := range req.Messages {
-			if strings.Contains(msg.Content, text) {
-				n++
-			}
-		}
-		return n
-	}
 
 	for i, req := range requests {
-		require.Equal(t, 1, count(req, snapshot), "request %d carries the turn-one snapshot once", i)
+		require.Equal(t, 1, countMessagesContaining(req, snapshot), "request %d carries the turn-one snapshot once", i)
 		// Tool definitions lead the cached prefix and must not change when a
 		// memory is written.
 		require.Equal(t, requests[0].Tools, req.Tools, "request %d tools", i)
@@ -104,11 +92,10 @@ func TestProjectMemoryIndexKeepsPromptPrefixStable(t *testing.T) {
 	}
 	// The write in turn one reaches the model at the start of turn two, not
 	// mid-turn.
-	require.Zero(t, count(requests[1], update))
-	require.Equal(t, 1, count(requests[2], update))
+	require.Zero(t, countMessagesContaining(requests[1], update))
+	require.Equal(t, 1, countMessagesContaining(requests[2], update))
 
-	promptRows, err := db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-	require.NoError(t, err)
+	promptRows := env.promptMessages(chat.ID)
 	var indexRows int
 	for _, msg := range promptRows {
 		if msg.Visibility == database.ChatMessageVisibilityModel && msg.Role == database.ChatMessageRoleUser {
@@ -153,83 +140,70 @@ func TestMovedChatUsesNewProject(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitLong)
-			db, ps := dbtestutil.NewDB(t)
-
 			var (
 				mu       sync.Mutex
 				requests []*chattest.OpenAIRequest
 			)
-			openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-				if !req.Stream {
-					return chattest.OpenAINonStreamingResponse("title")
-				}
+			env := newChatEnv(t, withOpenAI(func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
 				mu.Lock()
 				requests = append(requests, req)
 				mu.Unlock()
 				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("ok")...)
+			}))
+			platform := dbgen.ChatProject(t, env.db, database.ChatProject{
+				OrganizationID: env.org.ID,
+				OwnerID:        env.user.ID,
+				Name:           "Platform",
 			})
-			user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
-			platform := dbgen.ChatProject(t, db, database.ChatProject{OrganizationID: org.ID, OwnerID: user.ID, Name: "Platform"})
-			billing := dbgen.ChatProject(t, db, database.ChatProject{OrganizationID: org.ID, OwnerID: user.ID, Name: "Billing"})
-			_, err := db.UpsertChatProjectInstructions(ctx, database.UpsertChatProjectInstructionsParams{
+			billing := dbgen.ChatProject(t, env.db, database.ChatProject{
+				OrganizationID: env.org.ID,
+				OwnerID:        env.user.ID,
+				Name:           "Billing",
+			})
+			_, err := env.db.UpsertChatProjectInstructions(env.ctx, database.UpsertChatProjectInstructionsParams{
 				ProjectID:    billing.ID,
 				Instructions: "Write all dates in ISO 8601.",
-				UpdatedBy:    user.ID,
+				UpdatedBy:    env.user.ID,
 			})
 			require.NoError(t, err)
-			dbgen.ChatProjectMemory(t, db, database.ChatProjectMemory{
-				ProjectID: platform.ID, OrganizationID: org.ID, CreatedBy: user.ID,
-				Name: "deploy-day", Description: "Deploys happen on Tuesdays", Body: "The team deploys every Tuesday.",
+			dbgen.ChatProjectMemory(t, env.db, database.ChatProjectMemory{
+				ProjectID:      platform.ID,
+				OrganizationID: env.org.ID,
+				CreatedBy:      env.user.ID,
+				Name:           "deploy-day",
+				Description:    "Deploys happen on Tuesdays",
+				Body:           "The team deploys every Tuesday.",
 			})
-			dbgen.ChatProjectMemory(t, db, database.ChatProjectMemory{
-				ProjectID: billing.ID, OrganizationID: org.ID, CreatedBy: user.ID,
-				Name: "invoice-format", Description: "Invoices use ISO dates", Body: "Invoices use ISO 8601 dates.",
+			dbgen.ChatProjectMemory(t, env.db, database.ChatProjectMemory{
+				ProjectID:      billing.ID,
+				OrganizationID: env.org.ID,
+				CreatedBy:      env.user.ID,
+				Name:           "invoice-format",
+				Description:    "Invoices use ISO dates",
+				Body:           "Invoices use ISO 8601 dates.",
 			})
 
-			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+			chat := env.createChat("hi", func(o *chatd.CreateOptions) {
+				o.ProjectID = uuid.NullUUID{UUID: platform.ID, Valid: true}
+				o.Title = "moved"
 			})
-			chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-				OrganizationID:     org.ID,
-				OwnerID:            user.ID,
-				ProjectID:          uuid.NullUUID{UUID: platform.ID, Valid: true},
-				Title:              "moved",
-				ModelConfigID:      model.ID,
-				InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hi")},
-			})
-			require.NoError(t, err)
-			waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+			env.waitStatus(chat.ID, database.ChatStatusWaiting)
 
 			target := uuid.NullUUID{}
 			if tc.toBilling {
 				target = uuid.NullUUID{UUID: billing.ID, Valid: true}
 			}
-			require.NoError(t, server.MoveChatToProject(ctx, chat, target))
-			_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
-				ChatID:    chat.ID,
-				CreatedBy: user.ID,
-				Content:   []codersdk.ChatMessagePart{codersdk.ChatMessageText("what do you know?")},
-			})
-			require.NoError(t, err)
-			waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+			require.NoError(t, env.server.MoveChatToProject(env.ctx, chat, target))
+			env.sendMessage(chat.ID, "what do you know?")
+			env.waitStatus(chat.ID, database.ChatStatusWaiting)
 
 			mu.Lock()
 			defer mu.Unlock()
 			require.Len(t, requests, 2, "one request per turn")
-			count := func(req *chattest.OpenAIRequest, text string) int {
-				n := 0
-				for _, msg := range req.Messages {
-					if strings.Contains(msg.Content, text) {
-						n++
-					}
-				}
-				return n
-			}
 			last := requests[1]
-			require.Zero(t, count(last, `in the project "Platform"`))
+			require.Zero(t, countMessagesContaining(last, `in the project "Platform"`))
 			for _, text := range tc.want {
-				require.Equal(t, 1, count(last, text), text)
+				require.Equal(t, 1, countMessagesContaining(last, text), text)
 			}
 		})
 	}

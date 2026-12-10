@@ -22,19 +22,30 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-// TestChatContextDirtyFromAgentPush is an end-to-end check of the chat
-// context integration. An echo-provisioned workspace agent pushes a context
-// snapshot that hydrates a bound chat; a later push with a different hash
-// marks the chat dirty; the experimental API reports the dirty state and the
-// snapshot error; the refresh endpoint re-pins the latest snapshot and clears
-// it; and a re-push of the now-pinned hash stays clean. A second chat bound to
-// no agent stays untouched throughout, guarding the agent-scoped queries.
-func TestChatContextDirtyFromAgentPush(t *testing.T) {
-	t.Parallel()
+type contextIntegrationFixture struct {
+	t           *testing.T
+	ctx         context.Context
+	db          database.Store
+	expClient   *codersdk.ExperimentalClient
+	user        codersdk.CreateFirstUserResponse
+	workspaceID uuid.UUID
+	agentID     uuid.UUID
+	modelID     uuid.UUID
+	agentClient *agentsdk.Client
+	aAPI        agentproto.DRPCAgentClient210
+}
+
+func newContextIntegrationFixture(t *testing.T, experiments ...codersdk.Experiment) *contextIntegrationFixture {
+	t.Helper()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	deploymentValues := coderdtest.DeploymentValues(t)
-	deploymentValues.Experiments = []string{string(codersdk.ExperimentChatACPSubagents)}
+	if len(experiments) > 0 {
+		deploymentValues.Experiments = make([]string, len(experiments))
+		for i, exp := range experiments {
+			deploymentValues.Experiments[i] = string(exp)
+		}
+	}
 	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		DeploymentValues:         deploymentValues,
 		IncludeProvisionerDaemon: true,
@@ -63,46 +74,118 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 	require.Len(t, ws.LatestBuild.Resources[0].Agents, 1)
 	agentID := ws.LatestBuild.Resources[0].Agents[0].ID
 
-	// A chat bound to the agent. In production agent_id is set lazily during
-	// a workspace turn (chatd.persistBuildAgentBinding); bind it directly here
-	// so the test exercises the context flow rather than turn resolution.
 	// dbgen.ChatModelConfig provisions an AI provider as needed so the chat's
 	// last_model_config_id foreign key is satisfied.
 	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
-	chat := dbgen.Chat(t, db, database.Chat{
-		OrganizationID:    user.OrganizationID,
-		OwnerID:           user.UserID,
-		WorkspaceID:       uuid.NullUUID{UUID: workspace.ID, Valid: true},
-		AgentID:           uuid.NullUUID{UUID: agentID, Valid: true},
-		LastModelConfigID: model.ID,
+
+	agentClient := agentsdk.New(client.URL, agentsdk.WithFixedToken(agentToken))
+	aAPI, _, err := agentClient.ConnectRPC210(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = aAPI.DRPCConn().Close() })
+
+	return &contextIntegrationFixture{
+		t:           t,
+		ctx:         ctx,
+		db:          db,
+		expClient:   expClient,
+		user:        user,
+		workspaceID: workspace.ID,
+		agentID:     agentID,
+		modelID:     model.ID,
+		agentClient: agentClient,
+		aAPI:        aAPI,
+	}
+}
+
+// newBoundChat creates a chat bound directly to the fixture's agent. In
+// production agent_id is set lazily during a workspace turn
+// (chatd.persistBuildAgentBinding); binding it directly lets tests exercise the
+// context flow rather than turn resolution.
+func (f *contextIntegrationFixture) newBoundChat() database.Chat {
+	f.t.Helper()
+	return dbgen.Chat(f.t, f.db, database.Chat{
+		OrganizationID:    f.user.OrganizationID,
+		OwnerID:           f.user.UserID,
+		WorkspaceID:       uuid.NullUUID{UUID: f.workspaceID, Valid: true},
+		AgentID:           uuid.NullUUID{UUID: f.agentID, Valid: true},
+		LastModelConfigID: f.modelID,
 		Status:            database.ChatStatusWaiting,
 	})
+}
+
+func (f *contextIntegrationFixture) newUnboundChat() database.Chat {
+	f.t.Helper()
+	return dbgen.Chat(f.t, f.db, database.Chat{
+		OrganizationID:    f.user.OrganizationID,
+		OwnerID:           f.user.UserID,
+		LastModelConfigID: f.modelID,
+		Status:            database.ChatStatusWaiting,
+	})
+}
+
+func (f *contextIntegrationFixture) pushContext(req *agentproto.PushContextStateRequest) {
+	f.t.Helper()
+	resp, err := f.aAPI.PushContextState(f.ctx, req)
+	require.NoError(f.t, err)
+	require.True(f.t, resp.GetAccepted())
+}
+
+func (f *contextIntegrationFixture) getChat(id uuid.UUID) codersdk.Chat {
+	f.t.Helper()
+	got, err := f.expClient.GetChat(f.ctx, id)
+	require.NoError(f.t, err)
+	return got
+}
+
+func (f *contextIntegrationFixture) pinnedResources(id uuid.UUID) map[string]database.ChatContextResource {
+	f.t.Helper()
+	//nolint:gocritic // Test reads the chat-owned rows as the chatd subject; ctx carries no per-user actor.
+	rows, err := f.db.ListChatContextResourcesByChatID(dbauthz.AsChatd(f.ctx), id)
+	require.NoError(f.t, err)
+	out := make(map[string]database.ChatContextResource, len(rows))
+	for _, r := range rows {
+		out[r.Source] = r
+	}
+	return out
+}
+
+func instructionContextResource(source, content string, hash []byte) *agentproto.ContextResource {
+	return &agentproto.ContextResource{
+		Source:      source,
+		ContentHash: hash,
+		SizeBytes:   uint64(len(content)),
+		Status:      agentproto.ContextResource_OK,
+		Body: &agentproto.ContextResource_InstructionFile{
+			InstructionFile: &agentproto.InstructionFileBody{Content: []byte(content)},
+		},
+	}
+}
+
+// TestChatContextDirtyFromAgentPush is an end-to-end check of the chat
+// context integration. An echo-provisioned workspace agent pushes a context
+// snapshot that hydrates a bound chat; a later push with a different hash
+// marks the chat dirty; the experimental API reports the dirty state and the
+// snapshot error; the refresh endpoint re-pins the latest snapshot and clears
+// it; and a re-push of the now-pinned hash stays clean. A second chat bound to
+// no agent stays untouched throughout, guarding the agent-scoped queries.
+func TestChatContextDirtyFromAgentPush(t *testing.T) {
+	t.Parallel()
+
+	f := newContextIntegrationFixture(t, codersdk.ExperimentChatACPSubagents)
+	chat := f.newBoundChat()
 
 	// An unrelated chat bound to no agent. The hydrate and dirty queries
 	// scope by agent_id, so this chat must stay untouched by every push
 	// below; it guards against the scoping clause silently breaking.
-	otherChat := dbgen.Chat(t, db, database.Chat{
-		OrganizationID:    user.OrganizationID,
-		OwnerID:           user.UserID,
-		LastModelConfigID: model.ID,
-		Status:            database.ChatStatusWaiting,
-	})
+	otherChat := f.newUnboundChat()
 
 	// Before any push there is no pinned context.
-	got, err := expClient.GetChat(ctx, chat.ID)
-	require.NoError(t, err)
+	got := f.getChat(chat.ID)
 	require.Nil(t, got.Context, "no pinned context before the first push")
+	require.Nil(t, f.getChat(otherChat.ID).Context, "agent-less chat has no pinned context")
 
-	requireChatContextNil := func(id uuid.UUID, msg string) {
-		t.Helper()
-		unrelated, err := expClient.GetChat(ctx, id)
-		require.NoError(t, err)
-		require.Nil(t, unrelated.Context, msg)
-	}
-	requireChatContextNil(otherChat.ID, "agent-less chat has no pinned context")
-
-	// Resource builders and a reader for the per-chat pinned copy. The agent
-	// pushes these; hydration and refresh copy them onto the bound chat.
+	// Resource builders for the per-chat pinned copy. The agent pushes these;
+	// hydration and refresh copy them onto the bound chat.
 	agentsSource := "/home/coder/workspace/AGENTS.md"
 	skillSource := "/home/coder/workspace/.agents/skills/example/SKILL.md"
 	agentsV1Hash := []byte{0x11}
@@ -110,17 +193,6 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 	harnessHash := []byte{0x44}
 	agentsV2Hash := []byte{0x22}
 	skillHash := []byte{0x33}
-	instructionResource := func(source, content string, hash []byte) *agentproto.ContextResource {
-		return &agentproto.ContextResource{
-			Source:      source,
-			ContentHash: hash,
-			SizeBytes:   uint64(len(content)),
-			Status:      agentproto.ContextResource_OK,
-			Body: &agentproto.ContextResource_InstructionFile{
-				InstructionFile: &agentproto.InstructionFileBody{Content: []byte(content)},
-			},
-		}
-	}
 	skillResource := func(source string, hash []byte) *agentproto.ContextResource {
 		return &agentproto.ContextResource{
 			Source:      source,
@@ -132,18 +204,6 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 			},
 		}
 	}
-	pinnedResources := func(id uuid.UUID) map[string]database.ChatContextResource {
-		t.Helper()
-		//nolint:gocritic // Test reads the chat-owned rows as the chatd subject; ctx carries no per-user actor.
-		rows, lerr := db.ListChatContextResourcesByChatID(dbauthz.AsChatd(ctx), id)
-		require.NoError(t, lerr)
-		out := make(map[string]database.ChatContextResource, len(rows))
-		for _, r := range rows {
-			out[r.Source] = r
-		}
-		return out
-	}
-
 	// Index the GET-only context resources by source.
 	resourcesBySource := func(resources []codersdk.ChatContextResource) map[string]codersdk.ChatContextResource {
 		out := make(map[string]codersdk.ChatContextResource, len(resources))
@@ -153,35 +213,29 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 		return out
 	}
 
-	// Connect as the agent and push the initial snapshot. The push runs the
-	// hydrate/dirty fan-out synchronously inside its transaction, so the chat
-	// reflects the change by the time the RPC returns.
-	agentClient := agentsdk.New(client.URL, agentsdk.WithFixedToken(agentToken))
-	aAPI, _, err := agentClient.ConnectRPC210(ctx)
-	require.NoError(t, err)
-	defer func() { _ = aAPI.DRPCConn().Close() }()
-
+	// Push the initial snapshot. The push runs the hydrate/dirty fan-out
+	// synchronously inside its transaction, so the chat reflects the change by
+	// the time the RPC returns.
 	hashA := []byte{0x01, 0x02, 0x03}
-	resp, err := aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       1,
 		Initial:       true,
 		AggregateHash: hashA,
 		Resources: []*agentproto.ContextResource{
-			instructionResource(agentsSource, "hello-v1", agentsV1Hash),
+			instructionContextResource(agentsSource, "hello-v1", agentsV1Hash),
 			{
-				Source: harnessSource, ContentHash: harnessHash, Status: agentproto.ContextResource_OK,
+				Source:      harnessSource,
+				ContentHash: harnessHash,
+				Status:      agentproto.ContextResource_OK,
 				Body: &agentproto.ContextResource_AcpHarness{
 					AcpHarness: &agentproto.ACPHarnessBody{Slug: harnessSource, DisplayName: "Codex"},
 				},
 			},
 		},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 
 	// The initial push hydrates the chat to a clean (not dirty) context.
-	got, err = expClient.GetChat(ctx, chat.ID)
-	require.NoError(t, err)
+	got = f.getChat(chat.ID)
 	require.NotNil(t, got.Context, "chat should be hydrated after the initial push")
 	require.False(t, got.Context.Dirty, "initial hydration is clean")
 	require.Nil(t, got.Context.DirtySince)
@@ -193,7 +247,7 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 	require.Equal(t, codersdk.ChatContextResourceKindACPHarness, initialResources[harnessSource].Kind)
 
 	// The initial push also copied the agent's resources onto the chat.
-	pinned := pinnedResources(chat.ID)
+	pinned := f.pinnedResources(chat.ID)
 	require.Len(t, pinned, 2, "initial hydration copies the agent's resources")
 	require.Equal(t, agentsV1Hash, pinned[agentsSource].ContentHash)
 	require.Equal(t, database.WorkspaceAgentContextBodyKindInstructionFile, pinned[agentsSource].BodyKind)
@@ -201,32 +255,29 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 	require.Equal(t, harnessHash, pinned[harnessSource].ContentHash)
 	require.Equal(t, database.WorkspaceAgentContextBodyKindAcpHarness, pinned[harnessSource].BodyKind)
 	require.JSONEq(t, `{"slug":"codex","display_name":"Codex"}`, string(pinned[harnessSource].Body))
-	require.Empty(t, pinnedResources(otherChat.ID), "agent-less chat has no pinned resources")
+	require.Empty(t, f.pinnedResources(otherChat.ID), "agent-less chat has no pinned resources")
 
 	// The agent refreshes its context and pushes a different hash carrying a
 	// snapshot-level error, which drifts from the pinned hash and marks the
 	// chat dirty.
 	hashB := []byte{0x04, 0x05, 0x06}
 	const snapshotError = "two sources failed to resolve"
-	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       2,
 		AggregateHash: hashB,
 		SnapshotError: snapshotError,
 		Resources: []*agentproto.ContextResource{
-			instructionResource(agentsSource, "hello-v2", agentsV2Hash),
+			instructionContextResource(agentsSource, "hello-v2", agentsV2Hash),
 			skillResource(skillSource, skillHash),
 		},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 
-	got, err = expClient.GetChat(ctx, chat.ID)
-	require.NoError(t, err)
+	got = f.getChat(chat.ID)
 	require.NotNil(t, got.Context)
 	require.True(t, got.Context.Dirty, "drift should mark the chat dirty")
 	require.NotNil(t, got.Context.DirtySince)
 	require.Empty(t, got.Context.Error, "dirty marking leaves the pinned hash and error unchanged")
-	requireChatContextNil(otherChat.ID, "agent-less chat unaffected by the dirty fan-out")
+	require.Nil(t, f.getChat(otherChat.ID).Context, "agent-less chat unaffected by the dirty fan-out")
 
 	// While dirty the GET still reports the pinned (hashA) resources.
 	require.Len(t, got.Context.Resources, 1, "resources stay pinned while dirty")
@@ -234,13 +285,13 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 
 	// The dirty fan-out must NOT re-copy resources: the chat keeps the bodies
 	// from its pinned (hashA) snapshot until it is refreshed.
-	pinned = pinnedResources(chat.ID)
+	pinned = f.pinnedResources(chat.ID)
 	require.Len(t, pinned, 1, "dirty marking does not re-copy resources")
 	require.Equal(t, agentsV1Hash, pinned[agentsSource].ContentHash, "chat keeps the pinned snapshot's resources while dirty")
 
 	// Refreshing re-pins the latest snapshot (hash and error) and clears the
 	// dirty marker.
-	refreshed, err := expClient.RefreshChatContext(ctx, chat.ID)
+	refreshed, err := f.expClient.RefreshChatContext(f.ctx, chat.ID)
 	require.NoError(t, err)
 	require.NotNil(t, refreshed.Context)
 	require.False(t, refreshed.Context.Dirty, "refresh clears the dirty marker")
@@ -257,14 +308,13 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 	require.Equal(t, "example", refreshRespResources[skillSource].SkillName)
 
 	// Refresh re-pinned the agent's current resources (the hashB set).
-	pinned = pinnedResources(chat.ID)
+	pinned = f.pinnedResources(chat.ID)
 	require.Len(t, pinned, 2, "refresh re-pins the agent's current resources")
 	require.Equal(t, agentsV2Hash, pinned[agentsSource].ContentHash)
 	require.Equal(t, skillHash, pinned[skillSource].ContentHash)
 	require.Equal(t, database.WorkspaceAgentContextBodyKindSkill, pinned[skillSource].BodyKind)
 
-	got, err = expClient.GetChat(ctx, chat.ID)
-	require.NoError(t, err)
+	got = f.getChat(chat.ID)
 	require.NotNil(t, got.Context)
 	require.False(t, got.Context.Dirty)
 
@@ -278,15 +328,12 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 
 	// Re-pushing the now-pinned hash proves the refresh advanced the pin to
 	// hashB: a matching hash must not re-dirty the chat.
-	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       3,
 		AggregateHash: hashB,
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 
-	got, err = expClient.GetChat(ctx, chat.ID)
-	require.NoError(t, err)
+	got = f.getChat(chat.ID)
 	require.NotNil(t, got.Context)
 	require.False(t, got.Context.Dirty, "re-push of the pinned hash stays clean")
 }
@@ -297,55 +344,10 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	deploymentValues := coderdtest.DeploymentValues(t)
-	deploymentValues.Experiments = []string{string(codersdk.ExperimentChatACPSubagents)}
-	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
-		DeploymentValues:         deploymentValues,
-		IncludeProvisionerDaemon: true,
-	})
-	db := api.Database
-	aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
-	user := coderdtest.CreateFirstUser(t, client)
-	expClient := codersdk.NewExperimentalClient(client)
-
-	agentToken := uuid.NewString()
-	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
-		Parse:          echo.ParseComplete,
-		ProvisionPlan:  echo.PlanComplete,
-		ProvisionApply: echo.ApplyComplete,
-		ProvisionGraph: echo.ProvisionGraphWithAgent(agentToken),
-	})
-	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
-	workspace := coderdtest.CreateWorkspace(t, client, template.ID)
-	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
-
-	ws, err := client.Workspace(ctx, workspace.ID)
-	require.NoError(t, err)
-	require.Len(t, ws.LatestBuild.Resources, 1)
-	require.Len(t, ws.LatestBuild.Resources[0].Agents, 1)
-	agentID := ws.LatestBuild.Resources[0].Agents[0].ID
-
-	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
-	newBoundChat := func() database.Chat {
-		return dbgen.Chat(t, db, database.Chat{
-			OrganizationID:    user.OrganizationID,
-			OwnerID:           user.UserID,
-			WorkspaceID:       uuid.NullUUID{UUID: workspace.ID, Valid: true},
-			AgentID:           uuid.NullUUID{UUID: agentID, Valid: true},
-			LastModelConfigID: model.ID,
-			Status:            database.ChatStatusWaiting,
-		})
-	}
-	chat := newBoundChat()
-	secondChat := newBoundChat()
-	otherChat := dbgen.Chat(t, db, database.Chat{
-		OrganizationID:    user.OrganizationID,
-		OwnerID:           user.UserID,
-		LastModelConfigID: model.ID,
-		Status:            database.ChatStatusWaiting,
-	})
+	f := newContextIntegrationFixture(t, codersdk.ExperimentChatACPSubagents)
+	chat := f.newBoundChat()
+	secondChat := f.newBoundChat()
+	otherChat := f.newUnboundChat()
 
 	agentsSource := "/home/coder/workspace/AGENTS.md"
 	mcpSource := "grafana"
@@ -353,15 +355,7 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 	toolsV1Hash := []byte{0x21}
 	toolsV2Hash := []byte{0x22}
 	instructionResource := func() *agentproto.ContextResource {
-		return &agentproto.ContextResource{
-			Source:      agentsSource,
-			ContentHash: agentsHash,
-			SizeBytes:   8,
-			Status:      agentproto.ContextResource_OK,
-			Body: &agentproto.ContextResource_InstructionFile{
-				InstructionFile: &agentproto.InstructionFileBody{Content: []byte("hello-v1")},
-			},
-		}
+		return instructionContextResource(agentsSource, "hello-v1", agentsHash)
 	}
 	mcpServerResource := func(hash []byte, toolNames ...string) *agentproto.ContextResource {
 		tools := make([]*agentproto.MCPTool, 0, len(toolNames))
@@ -393,52 +387,34 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 			Status:      agentproto.ContextResource_OK,
 			Body: &agentproto.ContextResource_AcpHarness{
 				AcpHarness: &agentproto.ACPHarnessBody{
-					Slug: harnessSource, DisplayName: displayName,
+					Slug:        harnessSource,
+					DisplayName: displayName,
 				},
 			},
 		}
 	}
-	pinnedResources := func(id uuid.UUID) map[string]database.ChatContextResource {
-		t.Helper()
-		//nolint:gocritic // Test reads the chat-owned rows as the chatd subject; ctx carries no per-user actor.
-		rows, lerr := db.ListChatContextResourcesByChatID(dbauthz.AsChatd(ctx), id)
-		require.NoError(t, lerr)
-		out := make(map[string]database.ChatContextResource, len(rows))
-		for _, r := range rows {
-			out[r.Source] = r
-		}
-		return out
-	}
 	requireClean := func(id uuid.UUID, msg string) codersdk.Chat {
 		t.Helper()
-		got, gerr := expClient.GetChat(ctx, id)
-		require.NoError(t, gerr)
+		got := f.getChat(id)
 		require.NotNil(t, got.Context, msg)
 		require.False(t, got.Context.Dirty, msg)
 		return got
 	}
 
-	agentClient := agentsdk.New(client.URL, agentsdk.WithFixedToken(agentToken))
-	aAPI, _, err := agentClient.ConnectRPC210(ctx)
-	require.NoError(t, err)
-	defer func() { _ = aAPI.DRPCConn().Close() }()
-
 	// Model an initial push before the MCP engine connects.
 	hash := []byte{0x01, 0x02}
-	resp, err := aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       1,
 		Initial:       true,
 		AggregateHash: hash,
 		Resources:     []*agentproto.ContextResource{instructionResource()},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 
 	requireClean(chat.ID, "chat hydrates clean from the MCP-less snapshot")
-	require.Len(t, pinnedResources(chat.ID), 1, "no MCP rows before the engine connects")
+	require.Len(t, f.pinnedResources(chat.ID), 1, "no MCP rows before the engine connects")
 
 	// A same-hash push must sync MCP rows without dirtying bound chats.
-	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       2,
 		AggregateHash: hash,
 		Resources: []*agentproto.ContextResource{
@@ -446,17 +422,15 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 			mcpServerResource(toolsV1Hash, "query", "search"),
 		},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 
 	got := requireClean(chat.ID, "same-hash MCP push must not dirty the chat")
 	for _, id := range []uuid.UUID{chat.ID, secondChat.ID} {
-		pinned := pinnedResources(id)
+		pinned := f.pinnedResources(id)
 		require.Len(t, pinned, 2, "MCP row synced onto chat %s", id)
 		require.Equal(t, toolsV1Hash, pinned[mcpSource].ContentHash)
 		require.Equal(t, database.WorkspaceAgentContextBodyKindMcpServer, pinned[mcpSource].BodyKind)
 	}
-	require.Empty(t, pinnedResources(otherChat.ID), "agent-less chat stays untouched")
+	require.Empty(t, f.pinnedResources(otherChat.ID), "agent-less chat stays untouched")
 
 	var mcpRes *codersdk.ChatContextResource
 	for i, r := range got.Context.Resources {
@@ -472,7 +446,7 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"query", "search"}, toolNames)
 
-	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       3,
 		AggregateHash: hash,
 		Resources: []*agentproto.ContextResource{
@@ -480,21 +454,17 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 			mcpServerResource(toolsV2Hash, "query", "search", "annotate"),
 		},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 	requireClean(chat.ID, "tool-list change must not dirty the chat")
-	require.Equal(t, toolsV2Hash, pinnedResources(chat.ID)[mcpSource].ContentHash, "changed tool list syncs")
+	require.Equal(t, toolsV2Hash, f.pinnedResources(chat.ID)[mcpSource].ContentHash, "changed tool list syncs")
 
-	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       4,
 		AggregateHash: hash,
 		Resources:     []*agentproto.ContextResource{instructionResource()},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 	requireClean(chat.ID, "server removal must not dirty the chat")
 	for _, id := range []uuid.UUID{chat.ID, secondChat.ID} {
-		pinned := pinnedResources(id)
+		pinned := f.pinnedResources(id)
 		require.Len(t, pinned, 1, "removed server deleted from chat %s", id)
 		require.NotContains(t, pinned, mcpSource)
 	}
@@ -514,20 +484,18 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 			status = database.WorkspaceAgentContextResourceStatusInvalid
 			reportedSourcePath = ""
 		}
-		resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+		f.pushContext(&agentproto.PushContextStateRequest{
 			Version:       pushVersion,
 			AggregateHash: hash,
 			Resources:     []*agentproto.ContextResource{instructionResource(), harness},
 		})
-		require.NoError(t, err)
-		require.True(t, resp.GetAccepted())
 
 		got = requireClean(chat.ID, "ACP changes must not dirty the chat")
 		requireClean(secondChat.ID, "ACP changes must not dirty the second chat")
 		body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(harness.GetAcpHarness())
 		require.NoError(t, err)
 		for _, id := range []uuid.UUID{chat.ID, secondChat.ID} {
-			pinned := pinnedResources(id)
+			pinned := f.pinnedResources(id)
 			require.Len(t, pinned, 2, "ACP row synced onto chat %s", id)
 			require.Equal(t, database.WorkspaceAgentContextBodyKindAcpHarness, pinned[harnessSource].BodyKind)
 			require.Equal(t, harness.ContentHash, pinned[harnessSource].ContentHash)
@@ -536,27 +504,26 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 			require.Equal(t, harness.Error, pinned[harnessSource].Error)
 			require.JSONEq(t, string(body), string(pinned[harnessSource].Body))
 		}
-		require.Empty(t, pinnedResources(otherChat.ID), "agent-less chat stays untouched")
+		require.Empty(t, f.pinnedResources(otherChat.ID), "agent-less chat stays untouched")
 		require.Contains(t, got.Context.Resources, codersdk.ChatContextResource{
-			Source: harnessSource, SourcePath: reportedSourcePath,
-			Kind:      codersdk.ChatContextResourceKindACPHarness,
-			SizeBytes: 32,
-			Status:    codersdk.ChatContextResourceStatus(status),
-			Error:     harness.Error,
+			Source:     harnessSource,
+			SourcePath: reportedSourcePath,
+			Kind:       codersdk.ChatContextResourceKindACPHarness,
+			SizeBytes:  32,
+			Status:     codersdk.ChatContextResourceStatus(status),
+			Error:      harness.Error,
 		})
 		pushVersion++
 	}
 
-	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       8,
 		AggregateHash: hash,
 		Resources:     []*agentproto.ContextResource{instructionResource()},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 	for _, id := range []uuid.UUID{chat.ID, secondChat.ID} {
 		requireClean(id, "harness removal must not dirty the chat")
-		pinned := pinnedResources(id)
+		pinned := f.pinnedResources(id)
 		require.Len(t, pinned, 1, "removed harness deleted from chat %s", id)
 		require.NotContains(t, pinned, harnessSource)
 	}
@@ -566,7 +533,7 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 	changedInstruction := instructionResource()
 	changedInstruction.ContentHash = []byte{0x12}
 	changedInstruction.GetInstructionFile().Content = []byte("hello-v2")
-	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       9,
 		AggregateHash: driftedHash,
 		Resources: []*agentproto.ContextResource{
@@ -575,14 +542,11 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 			harnessV1,
 		},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 
-	got, err = expClient.GetChat(ctx, chat.ID)
-	require.NoError(t, err)
+	got = f.getChat(chat.ID)
 	require.NotNil(t, got.Context)
 	require.True(t, got.Context.Dirty, "drift still marks the chat dirty")
-	pinned := pinnedResources(chat.ID)
+	pinned := f.pinnedResources(chat.ID)
 	require.Len(t, pinned, 3)
 	require.Equal(t, toolsV1Hash, pinned[mcpSource].ContentHash, "MCP row syncs even on a dirty chat")
 	require.Equal(t, harnessV1.ContentHash, pinned[harnessSource].ContentHash, "ACP row syncs even on a dirty chat")
@@ -598,109 +562,44 @@ func TestChatContextLiveSyncFromAgentPush(t *testing.T) {
 func TestChatContextRefreshFromAgentToken(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
-		DeploymentValues:         coderdtest.DeploymentValues(t),
-		IncludeProvisionerDaemon: true,
-	})
-	db := api.Database
-	aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
-	user := coderdtest.CreateFirstUser(t, client)
-	expClient := codersdk.NewExperimentalClient(client)
-
-	// Build a workspace with an agent via the echo provisioner so the agent
-	// token is accepted by the agent middleware backing the endpoint.
-	agentToken := uuid.NewString()
-	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
-		Parse:          echo.ParseComplete,
-		ProvisionPlan:  echo.PlanComplete,
-		ProvisionApply: echo.ApplyComplete,
-		ProvisionGraph: echo.ProvisionGraphWithAgent(agentToken),
-	})
-	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
-	workspace := coderdtest.CreateWorkspace(t, client, template.ID)
-	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
-
-	ws, err := client.Workspace(ctx, workspace.ID)
-	require.NoError(t, err)
-	require.Len(t, ws.LatestBuild.Resources, 1)
-	require.Len(t, ws.LatestBuild.Resources[0].Agents, 1)
-	agentID := ws.LatestBuild.Resources[0].Agents[0].ID
-
+	f := newContextIntegrationFixture(t)
 	// A chat bound to the agent, plus an unrelated chat bound to no agent that
 	// must stay untouched by the agent-scoped refresh.
-	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
-	chat := dbgen.Chat(t, db, database.Chat{
-		OrganizationID:    user.OrganizationID,
-		OwnerID:           user.UserID,
-		WorkspaceID:       uuid.NullUUID{UUID: workspace.ID, Valid: true},
-		AgentID:           uuid.NullUUID{UUID: agentID, Valid: true},
-		LastModelConfigID: model.ID,
-		Status:            database.ChatStatusWaiting,
-	})
-	otherChat := dbgen.Chat(t, db, database.Chat{
-		OrganizationID:    user.OrganizationID,
-		OwnerID:           user.UserID,
-		LastModelConfigID: model.ID,
-		Status:            database.ChatStatusWaiting,
-	})
+	chat := f.newBoundChat()
+	otherChat := f.newUnboundChat()
 
 	agentsSource := "/home/coder/workspace/AGENTS.md"
-	instructionResource := func(content string, hash []byte) *agentproto.ContextResource {
-		return &agentproto.ContextResource{
-			Source:      agentsSource,
-			ContentHash: hash,
-			SizeBytes:   uint64(len(content)),
-			Status:      agentproto.ContextResource_OK,
-			Body: &agentproto.ContextResource_InstructionFile{
-				InstructionFile: &agentproto.InstructionFileBody{Content: []byte(content)},
-			},
-		}
-	}
-
-	// The agent token drives both the DRPC push and the REST refresh.
-	agentClient := agentsdk.New(client.URL, agentsdk.WithFixedToken(agentToken))
-	aAPI, _, err := agentClient.ConnectRPC210(ctx)
-	require.NoError(t, err)
-	defer func() { _ = aAPI.DRPCConn().Close() }()
 
 	// Initial push hydrates the chat to a clean context.
-	resp, err := aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       1,
 		Initial:       true,
 		AggregateHash: []byte{0x01},
-		Resources:     []*agentproto.ContextResource{instructionResource("hello-v1", []byte{0x11})},
+		Resources:     []*agentproto.ContextResource{instructionContextResource(agentsSource, "hello-v1", []byte{0x11})},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 
 	// With nothing dirty, the agent-token refresh is a no-op.
-	refresh, err := agentClient.RefreshChatContext(ctx)
+	refresh, err := f.agentClient.RefreshChatContext(f.ctx)
 	require.NoError(t, err)
 	require.Equal(t, 0, refresh.Refreshed, "no dirty chats to refresh")
 
 	// A second push with a different hash drifts the bound chat dirty.
-	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+	f.pushContext(&agentproto.PushContextStateRequest{
 		Version:       2,
 		AggregateHash: []byte{0x02},
-		Resources:     []*agentproto.ContextResource{instructionResource("hello-v2", []byte{0x22})},
+		Resources:     []*agentproto.ContextResource{instructionContextResource(agentsSource, "hello-v2", []byte{0x22})},
 	})
-	require.NoError(t, err)
-	require.True(t, resp.GetAccepted())
 
-	got, err := expClient.GetChat(ctx, chat.ID)
-	require.NoError(t, err)
+	got := f.getChat(chat.ID)
 	require.NotNil(t, got.Context)
 	require.True(t, got.Context.Dirty, "second push drifts the chat dirty")
 
 	// The agent-token refresh re-pins every drifted chat bound to the agent.
-	refresh, err = agentClient.RefreshChatContext(ctx)
+	refresh, err = f.agentClient.RefreshChatContext(f.ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, refresh.Refreshed, "the drifted chat is re-pinned")
 
-	got, err = expClient.GetChat(ctx, chat.ID)
-	require.NoError(t, err)
+	got = f.getChat(chat.ID)
 	require.NotNil(t, got.Context)
 	require.False(t, got.Context.Dirty, "refresh clears the dirty marker")
 	require.Len(t, got.Context.Resources, 1)
@@ -708,12 +607,10 @@ func TestChatContextRefreshFromAgentToken(t *testing.T) {
 
 	// The agent-less chat is never returned by the agent-scoped query, so it
 	// must stay unhydrated throughout.
-	other, err := expClient.GetChat(ctx, otherChat.ID)
-	require.NoError(t, err)
-	require.Nil(t, other.Context, "agent-less chat stays untouched")
+	require.Nil(t, f.getChat(otherChat.ID).Context, "agent-less chat stays untouched")
 
 	// A follow-up refresh with nothing dirty is a no-op again.
-	refresh, err = agentClient.RefreshChatContext(ctx)
+	refresh, err = f.agentClient.RefreshChatContext(f.ctx)
 	require.NoError(t, err)
 	require.Equal(t, 0, refresh.Refreshed, "nothing left to refresh")
 }

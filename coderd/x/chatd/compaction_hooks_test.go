@@ -10,15 +10,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/mock/gomock"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
-	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
-	"github.com/coder/coder/v2/codersdk"
-	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk/agentconnmock"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
 	"github.com/coder/coder/v2/testutil"
@@ -45,9 +40,8 @@ func TestCompactionHooksHintAndPostCommitResponses(t *testing.T) {
 		},
 	)
 
-	waitCtx := testutil.Context(t, testutil.WaitLong)
-	testutil.Eventually(waitCtx, t, func(context.Context) bool {
-		updated, err := fixture.db.GetChatByID(waitCtx, fixture.chat.ID)
+	testutil.Eventually(fixture.env.ctx, t, func(ctx context.Context) bool {
+		updated, err := fixture.env.db.GetChatByID(ctx, fixture.chat.ID)
 		return err == nil && updated.Status == database.ChatStatusWaiting && !updated.Archived
 	}, testutil.IntervalFast)
 	// post_compact runs before its effects commit with the compaction step.
@@ -56,9 +50,8 @@ func TestCompactionHooksHintAndPostCommitResponses(t *testing.T) {
 	require.Equal(t, int32(2), fixture.streamCalls.Load(),
 		"automatic compaction continues the turn, and hook effects must not suppress that")
 
-	userMessages := chatMessages(fixture.ctx, t, fixture.db, fixture.chat.ID)
-	promptMessages, err := fixture.db.GetChatMessagesForPromptByChatID(fixture.ctx, fixture.chat.ID)
-	require.NoError(t, err)
+	userMessages := fixture.env.messages(fixture.chat.ID)
+	promptMessages := fixture.env.promptMessages(fixture.chat.ID)
 	require.True(t, hasMessageText(t, userMessages, "compaction starting", database.ChatMessageVisibilityUser))
 	require.True(t, hasMessageText(t, userMessages, "compaction complete", database.ChatMessageVisibilityUser))
 	require.True(t, hasMessageText(t, promptMessages, "post compact context", database.ChatMessageVisibilityModel))
@@ -79,14 +72,12 @@ func TestPreCompactHookFailureAbortsCompaction(t *testing.T) {
 			require.FailNow(t, "compaction model called after pre_compact failure")
 		},
 	)
-	waitCtx := testutil.Context(t, testutil.WaitLong)
-	failed := waitForChatStatus(waitCtx, t, fixture.db, fixture.chat.ID, database.ChatStatusError)
+	failed := fixture.env.waitStatus(fixture.chat.ID, database.ChatStatusError)
 	require.Equal(t, int32(0), fixture.compactionCalls.Load())
-	require.False(t, hasCompactionRows(t, fixture.db, fixture.chat.ID))
+	require.False(t, hasCompactionRows(t, fixture.env.db, fixture.chat.ID))
 	require.Equal(t, int32(1), fixture.preCompactCalls.Load())
 	require.Zero(t, fixture.postCompactCalls.Load())
-	lastError := chatLastErrorMessage(failed.LastError)
-	require.Contains(t, lastError, "hook dispatch failed: pre_compact: http_error")
+	require.Contains(t, chatLastErrorMessage(failed.LastError), "hook dispatch failed: pre_compact: http_error")
 }
 
 func TestPostCompactHookFailureKeepsCompaction(t *testing.T) {
@@ -103,15 +94,13 @@ func TestPostCompactHookFailureKeepsCompaction(t *testing.T) {
 		},
 		func(*testing.T, string) {},
 	)
-	waitCtx := testutil.Context(t, testutil.WaitLong)
-	failed := waitForChatStatus(waitCtx, t, fixture.db, fixture.chat.ID, database.ChatStatusError)
+	failed := fixture.env.waitStatus(fixture.chat.ID, database.ChatStatusError)
 	require.False(t, postSawCommitted.Load())
 	require.Equal(t, int32(1), fixture.compactionCalls.Load())
-	require.True(t, hasCompactionRows(t, fixture.db, fixture.chat.ID))
+	require.True(t, hasCompactionRows(t, fixture.env.db, fixture.chat.ID))
 	require.Equal(t, int32(1), fixture.preCompactCalls.Load())
 	require.Equal(t, int32(1), fixture.postCompactCalls.Load())
-	lastError := chatLastErrorMessage(failed.LastError)
-	require.Contains(t, lastError, "hook dispatch failed: post_compact: http_error")
+	require.Contains(t, chatLastErrorMessage(failed.LastError), "hook dispatch failed: post_compact: http_error")
 }
 
 func TestManualCompactionPostCompactEffects(t *testing.T) {
@@ -139,52 +128,40 @@ func TestManualCompactionPostCompactEffects(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitLong)
-			db, ps := dbtestutil.NewDB(t)
 			var streamCalls atomic.Int32
 			var compactionCalls atomic.Int32
-			anthropicURL := chattest.NewAnthropic(t, func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
-				body := anthropicRequestBody(t, *req)
-				if strings.Contains(body, "You are performing a context compaction") {
-					compactionCalls.Add(1)
-					return anthropicCompactionResponse(t, req, "manual hook compaction summary")
-				}
-				if !req.Stream {
-					return chattest.AnthropicNonStreamingResponse("title")
-				}
-				// Low usage keeps automatic compaction out of the way, so
-				// only the manual request can trigger one.
-				streamCalls.Add(1)
-				return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunksWithCacheUsage(chattest.AnthropicUsage{
-					InputTokens:  10,
-					OutputTokens: 5,
-				}, "assistant answer")...)
-			})
-			user, org, model := seedAnthropicChatDependencies(t, db, anthropicURL)
-			model = updateChatModelCompressionThreshold(t, db, model, 100, 70)
+			env := newChatEnv(t,
+				withRawAnthropic(func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
+					body := anthropicRequestBody(t, *req)
+					if strings.Contains(body, "You are performing a context compaction") {
+						compactionCalls.Add(1)
+						return anthropicCompactionResponse(t, req, "manual hook compaction summary")
+					}
+					if !req.Stream {
+						return chattest.AnthropicNonStreamingResponse("title")
+					}
+					// Low usage keeps automatic compaction out of the way, so
+					// only the manual request can trigger one.
+					streamCalls.Add(1)
+					return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunksWithCacheUsage(chattest.AnthropicUsage{
+						InputTokens:  10,
+						OutputTokens: 5,
+					}, "assistant answer")...)
+				}),
+				withHookConsumer(hookEventConsumer(t, agenthooks.EventPostCompact, func(w http.ResponseWriter, _ agenthooks.Request, _ agenthooks.PostCompactData) {
+					_, err := w.Write([]byte(test.postCompact))
+					require.NoError(t, err)
+				})),
+			)
+			env.model = updateChatModelCompressionThreshold(t, env.db, env.model, 100, 70)
 
-			consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
-				var request agenthooks.Request
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-				body := `{}`
-				if request.Type == agenthooks.EventPostCompact {
-					body = test.postCompact
-				}
-				_, err := w.Write([]byte(body))
-				require.NoError(t, err)
-			})
-
-			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, anthropicURL, chattest.WithPreservePath()))
-				cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
-			})
-			chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, model.ID, "hello from the user")
-			chat = waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+			chat := env.createChat("hello from the user")
+			chat = env.waitStatus(chat.ID, database.ChatStatusWaiting)
 			require.Equal(t, int32(1), streamCalls.Load())
 
-			_, err := server.CompactChat(ctx, chat)
+			_, err := env.server.CompactChat(env.ctx, chat)
 			require.NoError(t, err)
-			chat = waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+			chat = env.waitStatus(chat.ID, database.ChatStatusWaiting)
 			require.False(t, chat.LastError.Valid)
 			require.Equal(t, int32(1), compactionCalls.Load())
 
@@ -194,16 +171,14 @@ func TestManualCompactionPostCompactEffects(t *testing.T) {
 			}
 			require.Equal(t, wantStreams, streamCalls.Load())
 			if test.wantVisibleMsg != "" {
-				messages := chatMessages(ctx, t, db, chat.ID)
-				require.True(t, hasMessageText(t, messages, test.wantVisibleMsg, database.ChatMessageVisibilityUser))
+				require.True(t, hasMessageText(t, env.messages(chat.ID), test.wantVisibleMsg, database.ChatMessageVisibilityUser))
 			}
 		})
 	}
 }
 
 type compactionHookFixture struct {
-	ctx              context.Context
-	db               database.Store
+	env              *chatTestEnv
 	chat             database.Chat
 	compactionCalls  *atomic.Int32
 	streamCalls      *atomic.Int32
@@ -218,41 +193,11 @@ func startCompactionHookChat(
 ) compactionHookFixture {
 	t.Helper()
 
-	const (
-		contextLimit     = int64(100)
-		thresholdPercent = int32(70)
-	)
-	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
 	var compactionCalls atomic.Int32
 	var preCompactCalls atomic.Int32
 	var postCompactCalls atomic.Int32
 	var streamCalls atomic.Int32
-	anthropicURL := chattest.NewAnthropic(t, func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
-		body := anthropicRequestBody(t, *req)
-		if strings.Contains(body, "You are performing a context compaction") {
-			compactionCalls.Add(1)
-			inspectCompaction(t, body)
-			// The 32000 default cap. The remaining window (100 limit -
-			// 80 input - trigger output - summary prompt reserve) is
-			// non-positive, so the cap is unchanged.
-			require.Equal(t, 32000, req.MaxTokens)
-			return anthropicCompactionResponse(t, req, "hook compaction summary")
-		}
-		if !req.Stream {
-			return chattest.AnthropicNonStreamingResponse("title")
-		}
-		if streamCalls.Add(1) == 1 {
-			return highUsageReadFileResponse("/tmp/hook.txt")
-		}
-		return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunksWithCacheUsage(chattest.AnthropicUsage{
-			InputTokens:  20,
-			OutputTokens: 5,
-		}, "continued after compaction")...)
-	})
-	user, org, model := seedAnthropicChatDependencies(t, db, anthropicURL)
-	model = updateChatModelCompressionThreshold(t, db, model, contextLimit, thresholdPercent)
-	ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+	var env *chatTestEnv
 	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 		var request agenthooks.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
@@ -262,46 +207,45 @@ func startCompactionHookChat(
 		case agenthooks.EventPostCompact:
 			postCompactCalls.Add(1)
 		}
-		status, body := hookResponse(t, db, request)
+		status, body := hookResponse(t, env.db, request)
 		w.WriteHeader(status)
 		if body != "" {
 			_, err := w.Write([]byte(body))
 			require.NoError(t, err)
 		}
 	})
-
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-	setupToolExecutionAgentConn(t, mockConn)
-	mockConn.EXPECT().ReadFileLines(gomock.Any(), "/tmp/hook.txt", int64(1), int64(0), gomock.Any()).
-		Return(workspacesdk.ReadFileLinesResponse{
-			Success: true, FileSize: 12, TotalLines: 1, LinesRead: 1, Content: "1\tpackage main",
-		}, nil).
-		Times(1)
-
-	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, anthropicURL, chattest.WithPreservePath()))
-		cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
-		cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			require.Equal(t, dbAgent.ID, agentID)
-			return mockConn, func() {}, nil
-		}
-	})
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
-		AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
-		Title:          "compaction-hooks",
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("trigger compaction hooks"),
-		},
-	})
-	require.NoError(t, err)
+	env = newChatEnv(t,
+		withRawAnthropic(func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
+			body := anthropicRequestBody(t, *req)
+			if strings.Contains(body, "You are performing a context compaction") {
+				compactionCalls.Add(1)
+				inspectCompaction(t, body)
+				// The 32000 default cap. The remaining window (100 limit -
+				// 80 input - trigger output - summary prompt reserve) is
+				// non-positive, so the cap is unchanged.
+				require.Equal(t, 32000, req.MaxTokens)
+				return anthropicCompactionResponse(t, req, "hook compaction summary")
+			}
+			if !req.Stream {
+				return chattest.AnthropicNonStreamingResponse("title")
+			}
+			if streamCalls.Add(1) == 1 {
+				return highUsageReadFileResponse("/tmp/hook.txt")
+			}
+			return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunksWithCacheUsage(chattest.AnthropicUsage{
+				InputTokens:  20,
+				OutputTokens: 5,
+			}, "continued after compaction")...)
+		}),
+		withWorkspace(func(conn *agentconnmock.MockAgentConn) {
+			expectReadFile(conn, "/tmp/hook.txt", 1)
+		}),
+		withHookConsumer(consumer),
+	)
+	env.model = updateChatModelCompressionThreshold(t, env.db, env.model, 100, 70)
+	chat := env.createChat("trigger compaction hooks")
 	return compactionHookFixture{
-		ctx:              ctx,
-		db:               db,
+		env:              env,
 		chat:             chat,
 		compactionCalls:  &compactionCalls,
 		streamCalls:      &streamCalls,

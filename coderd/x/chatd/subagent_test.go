@@ -9,46 +9,30 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/chatd"
-	"github.com/coder/coder/v2/codersdk"
-	"github.com/coder/coder/v2/testutil"
 )
 
 func TestCreateChat_ComputerUseChildPersistsLineage(t *testing.T) {
 	t.Parallel()
 
-	db, ps := dbtestutil.NewDB(t)
-	server := newTestServer(t, db, ps, uuid.New())
-	ctx := testutil.Context(t, testutil.WaitLong)
-	user, org, model := seedChatDependencies(t, db)
+	env := newChatEnv(t, withPassiveServer())
 
-	parent, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            user.ID,
-		Title:              "parent",
-		ModelConfigID:      model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
+	parent := env.createChat("hello", func(o *chatd.CreateOptions) {
+		o.Title = "parent"
 	})
-	require.NoError(t, err)
 
 	prompt := "Use the desktop to open Firefox"
 	parentID := uuid.NullUUID{UUID: parent.ID, Valid: true}
-	child, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID:     org.ID,
-		OwnerID:            parent.OwnerID,
-		ParentChatID:       parentID,
-		RootChatID:         parentID,
-		ModelConfigID:      model.ID,
-		Title:              "computer-use",
-		ChatMode:           database.NullChatMode{ChatMode: database.ChatModeComputerUse, Valid: true},
-		SystemPrompt:       "Computer use instructions\n\n" + prompt,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText(prompt)},
+	child := env.createChat(prompt, func(o *chatd.CreateOptions) {
+		o.OwnerID = parent.OwnerID
+		o.ParentChatID = parentID
+		o.RootChatID = parentID
+		o.Title = "computer-use"
+		o.ChatMode = database.NullChatMode{ChatMode: database.ChatModeComputerUse, Valid: true}
+		o.SystemPrompt = "Computer use instructions\n\n" + prompt
 	})
-	require.NoError(t, err)
 
-	got, err := db.GetChatByID(ctx, child.ID)
-	require.NoError(t, err)
+	got := env.getChat(child.ID)
 	for name, c := range map[string]database.Chat{"returned": child, "fetched": got} {
 		require.True(t, c.ParentChatID.Valid, name)
 		assert.Equal(t, parent.ID, c.ParentChatID.UUID, name)
@@ -58,8 +42,7 @@ func TestCreateChat_ComputerUseChildPersistsLineage(t *testing.T) {
 		assert.Equal(t, database.ChatModeComputerUse, c.Mode.ChatMode, name)
 	}
 
-	messages, err := db.GetChatMessagesForPromptByChatID(ctx, child.ID)
-	require.NoError(t, err)
+	messages := env.promptMessages(child.ID)
 	// The system message raw content is a JSON-encoded string.
 	var foundPrompt bool
 	for _, msg := range messages {

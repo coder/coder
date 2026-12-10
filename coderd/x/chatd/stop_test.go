@@ -2,7 +2,6 @@ package chatd_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -11,11 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
-	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
-	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -23,97 +19,59 @@ import (
 func TestStopHookNoOpFinishesTurn(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
-	})
-	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
 	var stopCalls atomic.Int32
-	consumer := stopConsumer(t, func() (int, string) {
-		stopCalls.Add(1)
-		return http.StatusOK, `{}`
-	})
-	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
-		cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
-	})
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "stop-noop",
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("finish normally"),
-		},
-	})
-	require.NoError(t, err)
-	testutil.Eventually(ctx, t, func(context.Context) bool {
+	env := newChatEnv(t,
+		withOpenAI(openAIResponses()),
+		withHookConsumer(stopConsumer(t, func() (int, string) {
+			stopCalls.Add(1)
+			return http.StatusOK, `{}`
+		})),
+	)
+	chat := env.createChat("finish normally")
+	testutil.Eventually(env.ctx, t, func(context.Context) bool {
 		return stopCalls.Load() == 1
 	}, testutil.IntervalFast)
-	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+	env.waitStatus(chat.ID, database.ChatStatusWaiting)
 	require.Equal(t, int32(1), stopCalls.Load())
 }
 
 func TestStopHookNudgeContinuesOnce(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
 	var modelCalls atomic.Int32
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		switch modelCalls.Add(1) {
-		case 1:
-			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("first answer")...)
-		case 2:
-			var found bool
-			for _, message := range req.Messages {
-				found = found || strings.Contains(message.Content, "continue please")
-			}
-			require.True(t, found)
-			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("second answer")...)
-		default:
-			require.FailNow(t, "stop nudge exceeded continuation cap")
-			return chattest.OpenAIStreamingResponse()
-		}
-	})
-	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
 	var stopCalls atomic.Int32
-	consumer := stopConsumer(t, func() (int, string) {
-		stopCalls.Add(1)
-		return http.StatusOK, `{"model_context":"continue please"}`
-	})
-	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
-		cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
-	})
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "stop-nudge",
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("continue once"),
-		},
-	})
-	require.NoError(t, err)
-	testutil.Eventually(ctx, t, func(context.Context) bool {
+	env := newChatEnv(t,
+		withOpenAI(func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+			switch modelCalls.Add(1) {
+			case 1:
+				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("first answer")...)
+			case 2:
+				var found bool
+				for _, message := range req.Messages {
+					found = found || strings.Contains(message.Content, "continue please")
+				}
+				require.True(t, found)
+				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("second answer")...)
+			default:
+				require.FailNow(t, "stop nudge exceeded continuation cap")
+				return chattest.OpenAIStreamingResponse()
+			}
+		}),
+		withHookConsumer(stopConsumer(t, func() (int, string) {
+			stopCalls.Add(1)
+			return http.StatusOK, `{"model_context":"continue please"}`
+		})),
+	)
+	chat := env.createChat("continue once")
+	testutil.Eventually(env.ctx, t, func(context.Context) bool {
 		return stopCalls.Load() == 2
 	}, testutil.IntervalFast)
-	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+	env.waitStatus(chat.ID, database.ChatStatusWaiting)
 	require.Equal(t, int32(2), modelCalls.Load())
 	require.Equal(t, int32(2), stopCalls.Load())
 
-	promptMessages, err := db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-	require.NoError(t, err)
 	var contextRows int
-	for _, message := range promptMessages {
+	for _, message := range env.promptMessages(chat.ID) {
 		parts, err := chatprompt.ParseContent(message)
 		require.NoError(t, err)
 		if len(parts) == 1 && parts[0].Text == "continue please" {
@@ -127,47 +85,20 @@ func TestStopHookNudgeContinuesOnce(t *testing.T) {
 func TestStopHookDispatchFailureErrorsChat(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
-	})
-	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
-	consumer := stopConsumer(t, func() (int, string) {
-		return http.StatusInternalServerError, ""
-	})
-	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
-		cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
-	})
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		Title:          "stop-failure",
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("fail on stop"),
-		},
-	})
-	require.NoError(t, err)
-	failed := waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusError)
-	lastError := chatLastErrorMessage(failed.LastError)
-	require.Contains(t, lastError, "hook dispatch failed: stop: http_error")
+	env := newChatEnv(t,
+		withOpenAI(openAIResponses()),
+		withHookConsumer(stopConsumer(t, func() (int, string) {
+			return http.StatusInternalServerError, ""
+		})),
+	)
+	chat := env.createChat("fail on stop")
+	failed := env.waitStatus(chat.ID, database.ChatStatusError)
+	require.Contains(t, chatLastErrorMessage(failed.LastError), "hook dispatch failed: stop: http_error")
 }
 
 func stopConsumer(t *testing.T, response func() (int, string)) *hookConsumer {
 	t.Helper()
-	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
-		var request agenthooks.Request
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-		if request.Type != agenthooks.EventStop {
-			_, err := w.Write([]byte(`{}`))
-			require.NoError(t, err)
-			return
-		}
+	return hookEventConsumer(t, agenthooks.EventStop, func(w http.ResponseWriter, _ agenthooks.Request, _ agenthooks.StopData) {
 		status, body := response()
 		w.WriteHeader(status)
 		if body != "" {
@@ -175,5 +106,4 @@ func stopConsumer(t *testing.T, response func() (int, string)) *hookConsumer {
 			require.NoError(t, err)
 		}
 	})
-	return consumer
 }

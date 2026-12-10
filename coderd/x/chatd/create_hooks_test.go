@@ -1,7 +1,6 @@
 package chatd_test
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -11,8 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbtestutil"
-	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chathooks"
@@ -27,17 +24,13 @@ func TestCreateChatUserPromptSubmitHook(t *testing.T) {
 
 	t.Run("passthrough", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitLong)
-		user, org, model := seedChatDependencies(t, db)
-		server, requests := newCreateHookTestServer(t, db, ps, http.StatusOK, `{}`)
+		env, requests := newCreateHookEnv(t, http.StatusOK, `{}`)
 
-		chat, err := server.CreateChat(ctx, createHookOptions(t, db, user.ID, org.ID, model.ID, "passthrough"))
-		require.NoError(t, err)
-		request := testutil.RequireReceive(ctx, t, requests)
+		chat := env.createChat("passthrough", withExplicitCreateTitle)
+		request := testutil.RequireReceive(env.ctx, t, requests)
 		require.Equal(t, agenthooks.EventUserPromptSubmit, request.Type)
 		require.Equal(t, chat.ID, request.Meta.ChatID)
-		require.Equal(t, user.ID, request.Meta.OwnerID)
+		require.Equal(t, env.user.ID, request.Meta.OwnerID)
 		require.NotNil(t, request.Meta.TurnID)
 		data := decodeHookData[agenthooks.UserPromptSubmitData](t, request)
 		require.Equal(t, "passthrough", data.Prompt)
@@ -45,92 +38,76 @@ func TestCreateChatUserPromptSubmitHook(t *testing.T) {
 		require.NoError(t, json.Unmarshal(data.Parts, &hookParts))
 		require.Equal(t, []codersdk.ChatMessagePart{codersdk.ChatMessageText("passthrough")}, hookParts)
 
-		messages := chatMessages(ctx, t, db, chat.ID)
+		messages := env.messages(chat.ID)
 		initialUser := messages[len(messages)-1]
 		require.Equal(t, database.ChatMessageRoleUser, initialUser.Role)
 		require.Equal(t, database.ChatMessageVisibilityBoth, initialUser.Visibility)
 		require.Equal(t, "passthrough", hookMessageText(t, initialUser))
 	})
 
-	t.Run("override", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitLong)
-		user, org, model := seedChatDependencies(t, db)
-		server, requests := newCreateHookTestServer(t, db, ps, http.StatusOK, `{"permission":{"decision":"allow","input_override":{"prompt":"redacted"}}}`)
+	for _, tt := range []struct {
+		name            string
+		prompt          string
+		title           string
+		titleSource     database.ChatTitleSource
+		wantTitle       string
+		wantTitleSource database.ChatTitleSource
+		titleMsg        string
+		checkTurnAndMsg bool
+	}{
+		{
+			name:            "override",
+			prompt:          "secret",
+			title:           chatprompt.FallbackTitle("secret"),
+			titleSource:     database.ChatTitleSourceFallback,
+			wantTitle:       "redacted",
+			wantTitleSource: database.ChatTitleSourceFallback,
+			titleMsg:        "prompt-derived title must be recomputed from the override",
+			checkTurnAndMsg: true,
+		},
+		{
+			name:            "override keeps explicit title",
+			prompt:          "secret",
+			title:           "create hook test",
+			titleSource:     database.ChatTitleSourceUser,
+			wantTitle:       "create hook test",
+			wantTitleSource: database.ChatTitleSourceUser,
+		},
+		{
+			name:            "override recomputes paste-derived title",
+			prompt:          "   ",
+			title:           chatprompt.FallbackTitle("secret paste content"),
+			titleSource:     database.ChatTitleSourceFallback,
+			wantTitle:       "redacted",
+			wantTitleSource: database.ChatTitleSourceFallback,
+			titleMsg:        "paste-derived title must be recomputed from the override",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env, requests := newCreateHookEnv(t, http.StatusOK, `{"permission":{"decision":"allow","input_override":{"prompt":"redacted"}}}`)
 
-		opts := createHookOptions(t, db, user.ID, org.ID, model.ID, "secret")
-		opts.Title = chatprompt.FallbackTitle(chatprompt.TitleText(opts.InitialUserContent, nil))
-		opts.TitleSource = database.ChatTitleSourceFallback
-		chat, err := server.CreateChat(ctx, opts)
-		require.NoError(t, err)
-		request := testutil.RequireReceive(ctx, t, requests)
-		require.NotNil(t, request.Meta.TurnID)
-		messages := chatMessages(ctx, t, db, chat.ID)
-		initialUser := messages[len(messages)-1]
-		require.Equal(t, "redacted", hookMessageText(t, initialUser))
-		require.Equal(t, "redacted", chat.Title, "prompt-derived title must be recomputed from the override")
-		require.Equal(t, database.ChatTitleSourceFallback, chat.TitleSource)
-	})
-
-	t.Run("override keeps explicit title", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitLong)
-		user, org, model := seedChatDependencies(t, db)
-		server, _ := newCreateHookTestServer(t, db, ps, http.StatusOK, `{"permission":{"decision":"allow","input_override":{"prompt":"redacted"}}}`)
-
-		chat, err := server.CreateChat(ctx, createHookOptions(t, db, user.ID, org.ID, model.ID, "secret"))
-		require.NoError(t, err)
-		require.Equal(t, "create hook test", chat.Title)
-		require.Equal(t, database.ChatTitleSourceUser, chat.TitleSource)
-	})
-
-	t.Run("invalid model config rejected before dispatch", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitLong)
-		user, org, model := seedChatDependencies(t, db)
-		server, requests := newCreateHookTestServer(t, db, ps, http.StatusOK, `{}`)
-
-		opts := createHookOptions(t, db, user.ID, org.ID, model.ID, "prompt")
-		opts.ModelConfigID = uuid.New()
-		_, err := server.CreateChat(ctx, opts)
-		require.ErrorIs(t, err, chatd.ErrInvalidModelConfigID)
-		select {
-		case request := <-requests:
-			t.Fatalf("unexpected hook dispatch %s for rejected create", request.Type)
-		default:
-		}
-	})
-
-	t.Run("override recomputes paste-derived title", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitLong)
-		user, org, model := seedChatDependencies(t, db)
-		server, _ := newCreateHookTestServer(t, db, ps, http.StatusOK, `{"permission":{"decision":"allow","input_override":{"prompt":"redacted"}}}`)
-
-		opts := createHookOptions(t, db, user.ID, org.ID, model.ID, "   ")
-		opts.Title = chatprompt.FallbackTitle("secret paste content")
-		opts.TitleSource = database.ChatTitleSourceFallback
-		chat, err := server.CreateChat(ctx, opts)
-		require.NoError(t, err)
-		require.Equal(t, "redacted", chat.Title,
-			"paste-derived title must be recomputed from the override")
-	})
+			chat := env.createChat(tt.prompt, func(opts *chatd.CreateOptions) {
+				opts.Title = tt.title
+				opts.TitleSource = tt.titleSource
+			})
+			if tt.checkTurnAndMsg {
+				request := testutil.RequireReceive(env.ctx, t, requests)
+				require.NotNil(t, request.Meta.TurnID)
+				messages := env.messages(chat.ID)
+				require.Equal(t, "redacted", hookMessageText(t, messages[len(messages)-1]))
+			}
+			require.Equal(t, tt.wantTitle, chat.Title, tt.titleMsg)
+			require.Equal(t, tt.wantTitleSource, chat.TitleSource)
+		})
+	}
 
 	t.Run("response messages", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitLong)
-		user, org, model := seedChatDependencies(t, db)
-		server, _ := newCreateHookTestServer(t, db, ps, http.StatusOK, `{"model_context":"model only","user_message":"user only"}`)
+		env, _ := newCreateHookEnv(t, http.StatusOK, `{"model_context":"model only","user_message":"user only"}`)
 
-		chat, err := server.CreateChat(ctx, createHookOptions(t, db, user.ID, org.ID, model.ID, "prompt"))
-		require.NoError(t, err)
-		promptMessages, err := db.GetChatMessagesForPromptByChatID(ctx, chat.ID)
-		require.NoError(t, err)
+		chat := env.createChat("prompt", withExplicitCreateTitle)
+		promptMessages := env.promptMessages(chat.ID)
 		require.NotEmpty(t, promptMessages)
 		initialUser := promptMessages[len(promptMessages)-1]
 		require.Equal(t, database.ChatMessageRoleUser, initialUser.Role)
@@ -144,58 +121,91 @@ func TestCreateChatUserPromptSubmitHook(t *testing.T) {
 		}, parts)
 	})
 
-	t.Run("deny", func(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		statusCode int
+		response   string
+		assertErr  func(*testing.T, error)
+	}{
+		{
+			name:       "deny",
+			statusCode: http.StatusOK,
+			response:   `{"permission":{"decision":"deny"},"user_message":"blocked"}`,
+			assertErr: func(t *testing.T, err error) {
+				var denied *chathooks.UserPromptDeniedError
+				require.ErrorAs(t, err, &denied)
+				require.Equal(t, "blocked", denied.UserMessage)
+			},
+		},
+		{
+			name:       "dispatch failure",
+			statusCode: http.StatusInternalServerError,
+			assertErr: func(t *testing.T, err error) {
+				var dispatchErr *dispatch.Error
+				require.ErrorAs(t, err, &dispatchErr)
+				require.Equal(t, dispatch.ResultHTTPError, dispatchErr.Class)
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env, requests := newCreateHookEnv(t, tt.statusCode, tt.response)
+
+			_, err := env.server.CreateChat(env.ctx, chatd.CreateOptions{
+				OrganizationID:     env.org.ID,
+				OwnerID:            env.user.ID,
+				Title:              "create hook test",
+				TitleSource:        database.ChatTitleSourceUser,
+				ModelConfigID:      env.model.ID,
+				InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("prompt")},
+			})
+			tt.assertErr(t, err)
+			request := testutil.RequireReceive(env.ctx, t, requests)
+			_, err = env.db.GetChatByID(env.ctx, request.Meta.ChatID)
+			require.ErrorIs(t, err, sql.ErrNoRows)
+		})
+	}
+
+	t.Run("invalid model config rejected before dispatch", func(t *testing.T) {
 		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitLong)
-		user, org, model := seedChatDependencies(t, db)
-		server, requests := newCreateHookTestServer(t, db, ps, http.StatusOK, `{"permission":{"decision":"deny"},"user_message":"blocked"}`)
+		env, requests := newCreateHookEnv(t, http.StatusOK, `{}`)
 
-		_, err := server.CreateChat(ctx, createHookOptions(t, db, user.ID, org.ID, model.ID, "prompt"))
-		var denied *chathooks.UserPromptDeniedError
-		require.ErrorAs(t, err, &denied)
-		require.Equal(t, "blocked", denied.UserMessage)
-		request := testutil.RequireReceive(ctx, t, requests)
-		requireCreateHookChatMissing(ctx, t, db, request.Meta.ChatID)
-	})
-
-	t.Run("dispatch failure", func(t *testing.T) {
-		t.Parallel()
-		db, ps := dbtestutil.NewDB(t)
-		ctx := testutil.Context(t, testutil.WaitLong)
-		user, org, model := seedChatDependencies(t, db)
-		server, requests := newCreateHookTestServer(t, db, ps, http.StatusInternalServerError, "")
-
-		_, err := server.CreateChat(ctx, createHookOptions(t, db, user.ID, org.ID, model.ID, "prompt"))
-		var dispatchErr *dispatch.Error
-		require.ErrorAs(t, err, &dispatchErr)
-		require.Equal(t, dispatch.ResultHTTPError, dispatchErr.Class)
-		request := testutil.RequireReceive(ctx, t, requests)
-		requireCreateHookChatMissing(ctx, t, db, request.Meta.ChatID)
+		_, err := env.server.CreateChat(env.ctx, chatd.CreateOptions{
+			OrganizationID:     env.org.ID,
+			OwnerID:            env.user.ID,
+			Title:              "create hook test",
+			TitleSource:        database.ChatTitleSourceUser,
+			ModelConfigID:      uuid.New(),
+			InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("prompt")},
+		})
+		require.ErrorIs(t, err, chatd.ErrInvalidModelConfigID)
+		select {
+		case request := <-requests:
+			t.Fatalf("unexpected hook dispatch %s for rejected create", request.Type)
+		default:
+		}
 	})
 }
 
 func TestCreateChatHooksDisabledUnchanged(t *testing.T) {
 	t.Parallel()
-	db, ps := dbtestutil.NewDB(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-	user, org, model := seedChatDependencies(t, db)
-	server := newTestServer(t, db, ps, uuid.New())
+	env := newChatEnv(t, withPassiveServer())
 
-	chat, err := server.CreateChat(ctx, createHookOptions(t, db, user.ID, org.ID, model.ID, "unchanged"))
-	require.NoError(t, err)
-	messages := chatMessages(ctx, t, db, chat.ID)
-	initialUser := messages[len(messages)-1]
-	require.Equal(t, "unchanged", hookMessageText(t, initialUser))
+	chat := env.createChat("unchanged", withExplicitCreateTitle)
+	messages := env.messages(chat.ID)
+	require.Equal(t, "unchanged", hookMessageText(t, messages[len(messages)-1]))
 }
 
-func newCreateHookTestServer(
+func withExplicitCreateTitle(opts *chatd.CreateOptions) {
+	opts.Title = "create hook test"
+	opts.TitleSource = database.ChatTitleSourceUser
+}
+
+func newCreateHookEnv(
 	t *testing.T,
-	db database.Store,
-	ps dbpubsub.Pubsub,
 	statusCode int,
 	response string,
-) (*chatd.Server, <-chan agenthooks.Request) {
+) (*chatTestEnv, <-chan agenthooks.Request) {
 	t.Helper()
 	requests := make(chan agenthooks.Request, 2)
 	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -208,30 +218,5 @@ func newCreateHookTestServer(
 			require.NoError(t, err)
 		}
 	})
-	return newHookTestServer(t, db, ps, consumer), requests
-}
-
-func createHookOptions(
-	t *testing.T,
-	db database.Store,
-	userID uuid.UUID,
-	organizationID uuid.UUID,
-	modelConfigID uuid.UUID,
-	prompt string,
-) chatd.CreateOptions {
-	t.Helper()
-	return chatd.CreateOptions{
-		OrganizationID:     organizationID,
-		OwnerID:            userID,
-		Title:              "create hook test",
-		TitleSource:        database.ChatTitleSourceUser,
-		ModelConfigID:      modelConfigID,
-		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText(prompt)},
-	}
-}
-
-func requireCreateHookChatMissing(ctx context.Context, t *testing.T, db database.Store, chatID uuid.UUID) {
-	t.Helper()
-	_, err := db.GetChatByID(ctx, chatID)
-	require.ErrorIs(t, err, sql.ErrNoRows)
+	return newChatEnv(t, withPassiveServer(), withHookConsumer(consumer)), requests
 }
