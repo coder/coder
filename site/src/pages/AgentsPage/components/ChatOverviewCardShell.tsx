@@ -65,12 +65,13 @@ export const ChatOverviewCardLoadingRows: React.FC = () => (
 	<div role="status" className="flex flex-col gap-2 px-3 py-2">
 		<span className="sr-only">Loading overview</span>
 		{[0, 1, 2].map((row) => (
+			// The default skeleton color is the card's own.
 			<div key={row} aria-hidden className="flex items-center gap-2">
 				<Skeleton
 					variant="circular"
-					className="size-4 shrink-0 bg-surface-quaternary"
+					className="size-4 shrink-0 bg-surface-primary"
 				/>
-				<Skeleton variant="text" className="flex-1 bg-surface-quaternary" />
+				<Skeleton variant="text" className="flex-1 bg-surface-primary" />
 			</div>
 		))}
 	</div>
