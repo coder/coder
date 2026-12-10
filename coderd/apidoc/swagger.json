@@ -19539,7 +19539,7 @@
 					"format": "uuid"
 				},
 				"price_source": {
-					"description": "PriceSource is where the price in effect for the model comes from. It\nis none when the provider is deleted, whatever prices are recorded.",
+					"description": "PriceSource is where the price in effect for the model comes from. It\nis none when the provider is deleted, whatever prices are recorded. A\nretired model's organization price does not apply, so its source is the\nsite-wide price, or none.",
 					"allOf": [
 						{
 							"$ref": "#/definitions/codersdk.AIModelEffectivePriceSource"

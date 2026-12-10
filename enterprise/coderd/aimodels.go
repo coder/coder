@@ -226,9 +226,12 @@ func convertAIModel(row database.GetAIModelsRow, configs []database.ChatModelCon
 		}
 		model.PriceSource = codersdk.AIModelEffectivePriceSource(row.SiteWideSource)
 	}
-	// An organization price applies when it sets any price, matching
-	// GetAIModelPriceForProvider. A row with every price nil clears it.
-	if row.InputPrice.Valid || row.OutputPrice.Valid || row.CacheReadPrice.Valid || row.CacheWritePrice.Valid {
+	// An organization price applies when the model is active and the price
+	// sets any price, matching GetAIModelPriceForProvider. A row with every
+	// price nil clears it. A retired model keeps its recorded price, but the
+	// site-wide price applies.
+	orgPriceSet := row.InputPrice.Valid || row.OutputPrice.Valid || row.CacheReadPrice.Valid || row.CacheWritePrice.Valid
+	if orgPriceSet && model.State == codersdk.AIModelStateActive {
 		model.PriceSource = codersdk.AIModelEffectivePriceSourceOrganization
 	}
 	// A deleted provider serves no requests, so none of its prices apply.

@@ -124,8 +124,11 @@ func TestListOrganizationAIModels(t *testing.T) {
 	deletedModel := s.insertModel(t, s.orgID, deletedProvider.ID, "claude-none")
 	deletedPrice := s.insertOrgPrice(t, deletedModel.ID, price(4_000_000))
 	require.NoError(t, s.db.DeleteAIProviderByID(ctx, deletedProvider.ID))
-	// Retired models are listed only on request.
+	// Retired models are listed only on request. Their organization price is
+	// kept but no longer applies, so the site-wide price does.
 	retired := s.insertModel(t, s.orgID, s.provider.ID, "claude-retired")
+	retiredPrice := s.insertOrgPrice(t, retired.ID, price(6_000_000))
+	s.insertSiteWidePrice(t, "claude-retired", database.AIModelPriceSourceDefault, 1_000_000)
 	_, err := s.db.RetireAIModel(ctx, retired.ID)
 	require.NoError(t, err)
 	// Another organization's models are not listed.
@@ -177,6 +180,9 @@ func TestListOrganizationAIModels(t *testing.T) {
 		require.Len(t, found, 1)
 		require.Equal(t, retired.ID, found[0].ID)
 		require.Equal(t, codersdk.AIModelStateRetired, found[0].State)
+		require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, found[0].PriceSource)
+		require.Equal(t, &retiredPrice.ID, found[0].OrgPriceID)
+		require.Equal(t, ptr.Ref[int64](6_000_000), found[0].OrgPrice.InputPrice)
 	})
 
 	t.Run("Filter", func(t *testing.T) {

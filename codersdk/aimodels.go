@@ -28,7 +28,9 @@ type AIModel struct {
 	// site-wide price applies.
 	OrgPrice AIModelTokenPrices `json:"org_price"`
 	// PriceSource is where the price in effect for the model comes from. It
-	// is none when the provider is deleted, whatever prices are recorded.
+	// is none when the provider is deleted, whatever prices are recorded. A
+	// retired model's organization price does not apply, so its source is the
+	// site-wide price, or none.
 	PriceSource AIModelEffectivePriceSource `json:"price_source"`
 	// SiteWidePrice is the site-wide price for the provider's type, preferring
 	// a custom price over the price book. It applies when the organization sets
