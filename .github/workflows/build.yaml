@@ -110,14 +110,13 @@ jobs:
           ev-signing-cert: ${{ secrets.EV_SIGNING_CERT }}
           release-signer-workload-identity-provider: ${{ secrets.GPG_KMS_WORKLOAD_ID_PROVIDER }}
           release-signer-service-account: ${{ secrets.GPG_KMS_SERVICE_ACCOUNT }}
-          gpg-release-key: ${{ secrets.GPG_RELEASE_KEY_BASE64 }}
           gpg-kms-key: ${{ secrets.GPG_KMS_KEY }}
           ac-certificate-pem: ${{ secrets.AC_CERTIFICATE_PEM }}
           ac-kms-key-ring: ${{ secrets.AC_KMS_KEY_RING }}
           ac-kms-key: ${{ secrets.AC_KMS_KEY }}
 
       # The KMS key's OpenPGP form can only be made by CI. Publish it from main
-      # builds so its fingerprint can be checked and added to release.key.
+      # builds so it can be compared with the key in release.key.
       - name: Print GPG KMS public key
         if: github.ref == 'refs/heads/main'
         run: |

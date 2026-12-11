@@ -76,6 +76,13 @@ Commands on this page that show no Windows variant run unchanged in PowerShell.
 ## Import the Coder release key
 
 The Coder release key signs the checksum file and the standalone CLI binaries.
+Coder holds the key in Google Cloud Key Management Service (KMS).
+Its signatures are the files that end in `.v2.asc`.
+
+An earlier release key made the signature files that end in `.asc` without `.v2`.
+`release.key` doesn't hold that key, so a keyring that you import from `release.key` can't check those signatures.
+
+If you imported `release.key` earlier and `gpg --verify` prints `Can't check signature: No public key` for a `.v2.asc` file, repeat the following steps.
 
 1. Download the Coder release key:
 
@@ -102,13 +109,11 @@ The Coder release key signs the checksum file and the standalone CLI binaries.
    ```
 
    The user ID is `Coder Release Signing Key <security@coder.com>`.
-   GPG also prints `WARNING: No valid encryption subkey left over.`
-   The warning is about the key's encryption subkey, which signature checks don't use.
 
 3. Confirm that the primary key fingerprint matches the published fingerprint:
 
    ```txt
-   21C9 6B1C B950 7188 74F6  4DBD 6A5A 671B 5E40 A3B9
+   0F68 5EFE 0AE5 A818 2A47  3DD8 6E3A 8E56 1370 7520
    ```
 
 4. Import the key:
@@ -120,13 +125,18 @@ The Coder release key signs the checksum file and the standalone CLI binaries.
    The output confirms the import:
 
    ```txt
-   gpg: key <key ID>: public key "Coder Release Signing Key <security@coder.com>" imported
+   gpg: key 6E3A8E5613707520: public key "Coder Release Signing Key <security@coder.com>" imported
    ```
 
 ## Verify a release file with GPG
 
 The `coder_<version>_checksums.txt` file lists the SHA-256 hash of every other file that the release pipeline uploads to the GitHub release.
-The `coder_<version>_checksums.txt.asc` file is its detached GPG signature.
+The `coder_<version>_checksums.txt.v2.asc` file is its detached GPG signature.
+
+If the GitHub release has no `coder_<version>_checksums.txt.v2.asc` file, the Coder release key can't verify its checksum file.
+For that release, [verify build provenance](#verify-build-provenance-with-the-github-cli) instead.
+Build provenance doesn't cover the SBOM file or the offline docs.
+For the SBOM, verify the [SBOM attestation](#verify-the-container-image-sbom-with-cosign) on the container image instead.
 
 1. Import the Coder release key, as [Import the Coder release key](#import-the-coder-release-key) describes.
 2. Download the checksum file, its signature, and the artifact you want to verify.
@@ -140,13 +150,14 @@ The `coder_<version>_checksums.txt.asc` file is its detached GPG signature.
 3. Verify the signature on the checksum file:
 
    ```sh
-   gpg --verify "coder_${VERSION}_checksums.txt.asc" "coder_${VERSION}_checksums.txt"
+   gpg --verify "coder_${VERSION}_checksums.txt.v2.asc" "coder_${VERSION}_checksums.txt"
    ```
 
-   The output includes a good signature from the Coder release key:
+   The output includes a good signature and the fingerprint of the Coder release key:
 
    ```txt
    gpg: Good signature from "Coder Release Signing Key <security@coder.com>" [unknown]
+   Primary key fingerprint: 0F68 5EFE 0AE5 A818 2A47  3DD8 6E3A 8E56 1370 7520
    ```
 
    GPG also warns that the key is not certified with a trusted signature.
@@ -192,7 +203,7 @@ If the signature check or the hash check fails, do not install the artifact.
 
 ## Verify a standalone CLI binary with GPG
 
-Coder publishes standalone CLI binaries for each release at `https://releases.coder.com/coder-cli/<version>/`, each with a detached `.asc` signature.
+Coder publishes standalone CLI binaries for each release at `https://releases.coder.com/coder-cli/<version>/`, each with a detached `.v2.asc` signature.
 The binaries are named `coder-<os>-<arch>`:
 
 - `coder-darwin-amd64` and `coder-darwin-arm64`
@@ -209,7 +220,7 @@ The binaries are named `coder-<os>-<arch>`:
    ```sh
    BINARY="coder-linux-amd64"
    curl -fsSLO "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}"
-   curl -fsSLO "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}.asc"
+   curl -fsSLO "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}.v2.asc"
    ```
 
    ### Windows
@@ -217,7 +228,7 @@ The binaries are named `coder-<os>-<arch>`:
    ```ps1
    $BINARY = "coder-windows-amd64.exe"
    Invoke-WebRequest -Uri "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}" -OutFile $BINARY
-   Invoke-WebRequest -Uri "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}.asc" -OutFile "${BINARY}.asc"
+   Invoke-WebRequest -Uri "https://releases.coder.com/coder-cli/${VERSION}/${BINARY}.v2.asc" -OutFile "${BINARY}.v2.asc"
    ```
 
    </div>
@@ -225,10 +236,10 @@ The binaries are named `coder-<os>-<arch>`:
 3. Verify the signature:
 
    ```sh
-   gpg --verify "${BINARY}.asc" "${BINARY}"
+   gpg --verify "${BINARY}.v2.asc" "${BINARY}"
    ```
 
-   The output includes `Good signature from "Coder Release Signing Key <security@coder.com>"`.
+   The output includes `Good signature from "Coder Release Signing Key <security@coder.com>"` and the fingerprint of the Coder release key.
 
 ## Verify build provenance with the GitHub CLI
 
@@ -264,7 +275,7 @@ A Helm chart that you pull from `oci://ghcr.io/coder/chart` with `helm pull` has
 Run the same command on that file.
 
 If GitHub has no attestation for the file's digest, the command fails with `HTTP 404: Not Found`.
-For a file on the GitHub release, verify it with the [signed checksum file](#verify-a-release-file-with-gpg) instead.
+If the GitHub release has a `coder_<version>_checksums.txt.v2.asc` file, verify the file with the [signed checksum file](#verify-a-release-file-with-gpg) instead.
 
 ### Verify the container image
 
