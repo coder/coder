@@ -5822,7 +5822,6 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	response := codersdk.ChatModelOverrideResponse{Context: overrideContext}
 	trimmedModelConfigID := strings.TrimSpace(req.ModelConfigID)
 	if trimmedModelConfigID == "" {
 		if req.ReasoningEffort != nil {
@@ -5831,10 +5830,18 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 			})
 			return
 		}
-		err := api.Database.DeleteChatOrganizationModelOverride(ctx, database.DeleteChatOrganizationModelOverrideParams{
-			OrganizationID: organization.ID,
-			Context:        string(overrideContext),
-		})
+		var deleted database.ChatOrganizationModelOverride
+		err := api.Database.InTx(func(tx database.Store) error {
+			var err error
+			deleted, err = tx.DeleteChatOrganizationModelOverride(ctx, database.DeleteChatOrganizationModelOverrideParams{
+				OrganizationID: organization.ID,
+				Context:        string(overrideContext),
+			})
+			if xerrors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 		if err != nil {
 			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 				Message: fmt.Sprintf("Internal error clearing %s model override.", overrideContext),
@@ -5842,7 +5849,15 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 			})
 			return
 		}
-		httpapi.Write(ctx, rw, http.StatusOK, response)
+		httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatModelOverrideResponse{Context: overrideContext})
+		if deleted.ID != uuid.Nil {
+			aReq, commit := audit.InitRequest[database.ChatOrganizationModelOverride](rw, &audit.RequestParams{
+				Audit: *api.Auditor.Load(), Log: api.Logger, Request: r,
+				OrganizationID: organization.ID, Action: database.AuditActionDelete,
+			})
+			aReq.Old = deleted
+			commit()
+		}
 		return
 	}
 
@@ -5854,10 +5869,8 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		})
 		return
 	}
-	// The explicit ActionUpdate authorization above gates this endpoint. Look
-	// the referenced model up under a system context so a custom role that
-	// grants update without read can still use the endpoint; organization
-	// ownership is enforced inside the validation.
+	// Validation checks the referenced model belongs to this organization
+	// without requiring the caller to have access to that model.
 	//nolint:gocritic // See above.
 	status, validationResponse := validateChatModelOverride(
 		dbauthz.AsSystemRestricted(ctx),
@@ -5872,31 +5885,58 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	row := database.ChatOrganizationModelOverride{
-		OrganizationID:  organization.ID,
-		Context:         string(overrideContext),
-		ModelConfigID:   modelConfigID,
-		ReasoningEffort: sql.NullString{String: derefOrEmpty(req.ReasoningEffort), Valid: req.ReasoningEffort != nil},
-	}
-	err = api.Database.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
-		OrganizationID:  row.OrganizationID,
-		Context:         row.Context,
-		ModelConfigID:   row.ModelConfigID,
-		ReasoningEffort: row.ReasoningEffort,
-	})
+	var old, row database.ChatOrganizationModelOverride
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		old, err = tx.GetChatOrganizationModelOverride(ctx, database.GetChatOrganizationModelOverrideParams{
+			OrganizationID: organization.ID, Context: string(overrideContext),
+		})
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err = tx.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+			OrganizationID:  organization.ID,
+			Context:         string(overrideContext),
+			ModelConfigID:   modelConfigID,
+			ReasoningEffort: sql.NullString{String: derefOrEmpty(req.ReasoningEffort), Valid: req.ReasoningEffort != nil},
+		})
+		return err
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 	if database.IsForeignKeyViolation(err) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "Invalid model_config_id."})
 		return
 	}
 	if err != nil {
+		if httpapi.Is404Error(err) {
+			httpapi.ResourceNotFound(rw)
+			return
+		}
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: fmt.Sprintf("Internal error updating %s model override.", overrideContext),
 			Detail:  err.Error(),
 		})
 		return
 	}
-	response = chatOrganizationModelOverrideResponse(row)
-	httpapi.Write(ctx, rw, http.StatusOK, response)
+	httpapi.Write(ctx, rw, http.StatusOK, chatOrganizationModelOverrideResponse(row))
+	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old, row)
+}
+
+func auditChatModelOverrideUpsert[T interface {
+	database.ChatOrganizationModelOverride | database.AuditableChatUserModelOverride
+}](api *API, rw http.ResponseWriter, r *http.Request, organizationID uuid.UUID, old, row T) {
+	if old == row {
+		return
+	}
+	action := database.AuditActionWrite
+	if audit.ResourceID(old) == uuid.Nil {
+		action = database.AuditActionCreate
+	}
+	aReq, commit := audit.InitRequest[T](rw, &audit.RequestParams{
+		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r,
+		OrganizationID: organizationID, Action: action,
+	})
+	aReq.Old, aReq.New = old, row
+	commit()
 }
 
 func readChatPersonalModelOverrideContext(
@@ -6310,14 +6350,25 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	err = api.Database.UpsertChatUserModelOverride(ctx, database.UpsertChatUserModelOverrideParams{
-		UserID:          member.UserID,
-		OrganizationID:  organization.ID,
-		Context:         string(overrideContext),
-		Mode:            string(req.Mode),
-		ModelConfigID:   modelConfigID,
-		ReasoningEffort: sql.NullString{String: derefOrEmpty(reasoningEffort), Valid: reasoningEffort != nil},
-	})
+	var old, row database.ChatUserModelOverride
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		old, err = tx.GetChatUserModelOverride(ctx, database.GetChatUserModelOverrideParams{
+			UserID: member.UserID, OrganizationID: organization.ID, Context: string(overrideContext),
+		})
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err = tx.UpsertChatUserModelOverride(ctx, database.UpsertChatUserModelOverrideParams{
+			UserID:          member.UserID,
+			OrganizationID:  organization.ID,
+			Context:         string(overrideContext),
+			Mode:            string(req.Mode),
+			ModelConfigID:   modelConfigID,
+			ReasoningEffort: sql.NullString{String: derefOrEmpty(reasoningEffort), Valid: reasoningEffort != nil},
+		})
+		return err
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 	if database.IsForeignKeyViolation(err) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Invalid model_config_id: model config not found or disabled.",
@@ -6336,6 +6387,7 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 	rw.WriteHeader(http.StatusNoContent)
+	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old.Auditable(member.Username), row.Auditable(member.Username))
 }
 
 func (api *API) deploymentChatDebugLoggingEnabled() bool {
@@ -6548,6 +6600,11 @@ func (api *API) getChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/chats/config/advisor [put]
 func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	aReq, commitAudit := audit.InitRequestWithCancel[database.ChatOperationalSettings](rw, &audit.RequestParams{
+		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r, Action: database.AuditActionWrite,
+	})
+	aReq.New.ID = uuid.New()
+	defer commitAudit(true)
 	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceDeploymentConfig) {
 		httpapi.Forbidden(rw)
 		return
@@ -6583,7 +6640,19 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if err := api.Database.UpsertChatAdvisorConfig(ctx, string(raw)); err != nil {
+	var old codersdk.UpdateAdvisorConfigRequest
+	err = api.Database.InTx(func(tx database.Store) error {
+		oldRaw, err := tx.GetChatAdvisorConfig(ctx)
+		if err != nil {
+			return err
+		}
+		old = codersdk.UpdateAdvisorConfigRequest{}
+		if err := json.Unmarshal([]byte(oldRaw), &old); err != nil {
+			return xerrors.Errorf("decode stored advisor configuration: %w", err)
+		}
+		return tx.UpsertChatAdvisorConfig(ctx, string(raw))
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
+	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating advisor configuration.",
 			Detail:  err.Error(),
@@ -6592,8 +6661,18 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventAdvisorConfig, uuid.Nil)
-
 	rw.WriteHeader(http.StatusNoContent)
+
+	if old == req {
+		commitAudit(false)
+		return
+	}
+	aReq.Old = database.ChatOperationalSettings{
+		AdvisorMaxUsesPerRun:   old.MaxUsesPerRun,
+		AdvisorMaxOutputTokens: old.MaxOutputTokens,
+	}
+	aReq.New.AdvisorMaxUsesPerRun = req.MaxUsesPerRun
+	aReq.New.AdvisorMaxOutputTokens = req.MaxOutputTokens
 }
 
 // @Summary Get chat workspace time to live

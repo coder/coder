@@ -91,6 +91,11 @@ describe("AuditFilter", () => {
 			"Chat operational settings",
 			"resource_type:chat_operational_settings",
 		],
+		[
+			"personal",
+			"Chat personal model override",
+			"resource_type:chat_user_model_override",
+		],
 		["action:", "Create", "action:create"],
 		["build_reason:", "API", "build_reason:initiator"],
 	])("selects %s %s", async (prefix, label, query) => {

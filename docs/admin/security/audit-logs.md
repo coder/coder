@@ -181,6 +181,24 @@ Actions: `write`
 </tbody>
 </table>
 
+### AuditableChatUserModelOverride
+
+Actions: `create`, `write`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>context</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>mode</code></td><td>Yes</td></tr>
+<tr><td><code>model_config_id</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>reasoning_effort</code></td><td>Yes</td></tr>
+<tr><td><code>user_id</code></td><td>No</td></tr>
+<tr><td><code>username</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### Group
 
 Actions: `create`, `write`, `delete`
@@ -417,6 +435,8 @@ Actions: `write`
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
 <tbody>
+<tr><td><code>advisor_max_output_tokens</code></td><td>Yes</td></tr>
+<tr><td><code>advisor_max_uses_per_run</code></td><td>Yes</td></tr>
 <tr><td><code>chat_auto_archive_days</code></td><td>Yes</td></tr>
 <tr><td><code>chat_debug_retention_days</code></td><td>Yes</td></tr>
 <tr><td><code>chat_retention_days</code></td><td>Yes</td></tr>
@@ -424,6 +444,21 @@ Actions: `write`
 <tr><td><code>id</code></td><td>No</td></tr>
 <tr><td><code>personal_model_overrides_enabled</code></td><td>Yes</td></tr>
 <tr><td><code>workspace_ttl</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
+### ChatOrganizationModelOverride
+
+Actions: `create`, `write`, `delete`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>context</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>model_config_id</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>reasoning_effort</code></td><td>Yes</td></tr>
 </tbody>
 </table>
 
@@ -1020,6 +1055,13 @@ You can filter audit logs by the following parameters:
 
 In addition to the Coder dashboard, there are multiple ways to consume or query
 audit trails.
+
+Organization and personal model override entries record successful changes only.
+Rewriting an existing override with identical values or clearing an unset organization override doesn't add an entry.
+Rewriting unchanged advisor runtime limits doesn't add an entry.
+
+Audit entries for failed advisor configuration attempts have empty diffs.
+Use the API's `status_code` or the service log's `StatusCode` to distinguish failed attempts from successful writes.
 
 ### REST API
 
