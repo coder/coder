@@ -91,7 +91,7 @@ That start can fall on a weekday or in a week outside the template's schedule.
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-Users set their own quiet hours on the **Quiet hours** page of their account settings.
+Users set their own quiet hours in **Account** > **Quiet hours**, which they open from their avatar menu.
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the start of the user's quiet hours.
 
 ![User schedule settings](../../images/admin/templates/schedule/user-quiet-hours.png)
