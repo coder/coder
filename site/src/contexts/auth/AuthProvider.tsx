@@ -84,8 +84,7 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({
 	const isConfiguringTheFirstUser =
 		!hasFirstUserQuery.isLoading && !hasFirstUserQuery.data;
 	const isSignedIn = userQuery.isSuccess && userQuery.data !== undefined;
-	// A successful sign-in reloads the page, so stay pending until it does.
-	const isSigningIn = loginMutation.isPending || loginMutation.isSuccess;
+	const isSigningIn = loginMutation.isPending;
 	const isUpdatingProfile = updateProfileMutation.isPending;
 
 	const signOut = useCallback(() => {
