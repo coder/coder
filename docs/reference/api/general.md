@@ -688,6 +688,7 @@ Requires permission to read deployment configuration.
       "reconciliation_backoff_lookback": 0,
       "reconciliation_interval": 0
     },
+    "workspace_quota_serializable_commits": true,
     "write_config": true
   },
   "options": [
