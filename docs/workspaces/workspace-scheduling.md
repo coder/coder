@@ -57,7 +57,9 @@ While the option is selected, every change to your default is copied to your exi
 This also replaces a schedule that you set on one of those workspaces since the last change.
 Clear the option to stop copying. Workspaces keep the schedule they have.
 
-Each workspace gets both parts of your default, so if **Auto-start** is off in your default, autostart turns off on those workspaces.
+Each workspace gets both parts of your default.
+If **Auto-start** is off in your default, autostart turns off on those workspaces.
+If **Auto-stop** is off, those workspaces use their template's default autostop time, which replaces any stop time you set on them.
 A new autostop time takes effect the next time each workspace starts.
 
 ## Autostart
