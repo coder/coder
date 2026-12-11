@@ -55,7 +55,6 @@ import { buildLongConversation } from "../components/ChatConversation/storyFixtu
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { LEFT_SIDEBAR_DEFAULT_WIDTH } from "../components/ChatsSidebar/sidebarWidth";
 import { chatFullWidthStorageKey } from "../hooks/useChatFullWidth";
-import { overviewCardOpenStorageKey } from "../utils/overviewCardStorage";
 import { visibleSingletonTabsStorageKeyPrefix } from "../utils/rightPanelTabStorage";
 import type { SingletonRightPanelTabId } from "../utils/rightPanelTabs";
 import { lastActiveSidebarTabStorageKeyPrefix } from "../utils/sidebarTabStorage";
@@ -968,10 +967,9 @@ const overviewCardFrame =
 		</div>
 	);
 
-/** Clears the overview and full-width keys before and after each story. */
-const resetOverviewCardStorage = () => {
+/** Clears the full-width key before and after each story. */
+const resetChatFullWidthStorage = () => {
 	const reset = () => {
-		localStorage.removeItem(overviewCardOpenStorageKey);
 		localStorage.removeItem(chatFullWidthStorageKey);
 	};
 	reset();
@@ -986,15 +984,23 @@ const renderOverviewCardStory = () => (
 	/>
 );
 
+const openOverview: Story["play"] = async ({ canvasElement }) => {
+	await userEvent.click(
+		await within(canvasElement).findByRole("button", {
+			name: "Toggle overview",
+		}),
+	);
+};
+
 export const OverviewCardBesideTranscript: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
 };
 
 export const OverviewToggleTooltip: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
 	play: async ({ canvasElement }) => {
 		await userEvent.hover(
@@ -1006,13 +1012,54 @@ export const OverviewToggleTooltip: Story = {
 };
 
 /**
- * Below 72rem the card would cover the transcript, so the chat shows
- * neither the card nor its toggle, though the user left the card open.
+ * Below 72rem the card would cover the transcript, so it starts hidden and
+ * the chat shows only its toggle, though the user left the card open.
  */
 export const OverviewCardHiddenWhenNarrow: Story = {
 	decorators: [overviewCardFrame(1280 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
+};
+
+/**
+ * The toggle shows the card on top of a narrow chat's transcript, which
+ * keeps its full width underneath.
+ */
+export const OverviewCardOverNarrowTranscript: Story = {
+	decorators: [overviewCardFrame(1280 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	render: renderOverviewCardStory,
+	play: openOverview,
+};
+
+const renderOverviewCardStoryWithRightPanel = () => (
+	<StoryAgentChatPageView
+		store={overviewCardStore}
+		chat={mockOverviewCardChat}
+		gitWatcher={mockOverviewCardGitWatcher}
+		showSidebarPanel
+	/>
+);
+
+/**
+ * The open right panel leaves the chat at least 72rem, so the card stays
+ * beside the transcript. The panel's toggle fills while the panel is open.
+ */
+export const OverviewCardBesideTranscriptWithRightPanel: Story = {
+	decorators: [overviewCardFrame(2560 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	render: renderOverviewCardStoryWithRightPanel,
+};
+
+/**
+ * The open right panel leaves the chat less than 72rem, so the card starts
+ * hidden. The toggle shows it on top of the transcript.
+ */
+export const OverviewCardOverTranscriptWithRightPanel: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	render: renderOverviewCardStoryWithRightPanel,
+	play: openOverview,
 };
 
 /**
@@ -1021,7 +1068,7 @@ export const OverviewCardHiddenWhenNarrow: Story = {
  */
 export const OverviewCardReservesTranscript: Story = {
 	decorators: [overviewCardFrame(72 * 16)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
 };
 
@@ -1031,31 +1078,89 @@ export const OverviewCardReservesTranscript: Story = {
  */
 export const LoadingOverviewCardReservesTranscript: Story = {
 	decorators: [overviewCardFrame(72 * 16)],
-	beforeEach: resetOverviewCardStorage,
+	beforeEach: resetChatFullWidthStorage,
 	render: Loading.render,
 };
 
+const enableChatFullWidth = () => {
+	const reset = resetChatFullWidthStorage();
+	localStorage.setItem(chatFullWidthStorageKey, "true");
+	return reset;
+};
+
 /**
- * A full-width transcript leaves no margin, so the chat shows neither the
- * card nor its toggle, though the user left the card open.
+ * A full-width transcript leaves no margin, so the card starts hidden and
+ * the chat shows only its toggle, though the user left the card open.
  */
 export const OverviewCardHiddenInFullWidth: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
-	beforeEach: () => {
-		const reset = resetOverviewCardStorage();
-		localStorage.setItem(chatFullWidthStorageKey, "true");
-		return reset;
-	},
+	beforeEach: enableChatFullWidth,
 	render: renderOverviewCardStory,
+};
+
+/** The toggle shows the card on top of a full-width transcript. */
+export const OverviewCardOverFullWidthTranscript: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: enableChatFullWidth,
+	render: renderOverviewCardStory,
+	play: openOverview,
 };
 
 /** The user hid the card, so a wide chat shows only its toggle. */
 export const OverviewCardHiddenByUser: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
+	beforeEach: resetChatFullWidthStorage,
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: {
+					...MockUserPreferenceSettings,
+					agent_chat_overview_open: false,
+				} satisfies TypesGen.UserPreferenceSettings,
+			},
+			{
+				key: userCompactionThresholdsKey,
+				data: MockUserChatCompactionThresholds,
+			},
+			{
+				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				data: {
+					workspaces: [],
+					count: 0,
+				} satisfies TypesGen.WorkspacesResponse,
+			},
+		],
+	},
+	render: renderOverviewCardStory,
+};
+
+/**
+ * While the saved preference loads, a wide chat shows only the toggle, so a
+ * card the user hid does not flash.
+ */
+export const OverviewCardHiddenWhilePreferenceLoads: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
 	beforeEach: () => {
-		const reset = resetOverviewCardStorage();
-		localStorage.setItem(overviewCardOpenStorageKey, "false");
-		return reset;
+		spyOn(API, "getUserPreferenceSettings").mockReturnValue(
+			new Promise(() => {}),
+		);
+		return resetChatFullWidthStorage();
+	},
+	parameters: {
+		queries: [
+			{
+				key: userCompactionThresholdsKey,
+				data: MockUserChatCompactionThresholds,
+			},
+			{
+				key: workspacesKey({ q: "owner:me", limit: 0 }),
+				data: {
+					workspaces: [],
+					count: 0,
+				} satisfies TypesGen.WorkspacesResponse,
+			},
+		],
 	},
 	render: renderOverviewCardStory,
 };
