@@ -69,6 +69,7 @@ type Store interface {
 	UpsertChatDiffStatusReference(
 		ctx context.Context, arg database.UpsertChatDiffStatusReferenceParams,
 	) (database.ChatDiffStatus, error)
+	GetChatByID(ctx context.Context, id uuid.UUID) (database.Chat, error)
 	GetChatsByWorkspaceIDs(
 		ctx context.Context, ids []uuid.UUID,
 	) ([]database.Chat, error)
@@ -282,7 +283,8 @@ type MarkStaleParams struct {
 	Branch      string
 	Origin      string
 	// ChatID, when set, targets a single chat instead of
-	// broadcasting to every chat on the workspace.
+	// broadcasting to every chat on the workspace. The chat must be
+	// bound to WorkspaceID or the request is ignored.
 	ChatID uuid.UUID
 }
 
@@ -298,11 +300,13 @@ func (w *Worker) MarkStale(ctx context.Context, p MarkStaleParams) {
 
 	// When a specific chat is identified, target it directly
 	// instead of broadcasting to every chat on the workspace.
-	// Note: this path does not verify that the chat belongs to
-	// WorkspaceID. This is safe because ChatID originates from
-	// chatd via the agent (trusted data flow), but differs from
-	// the broadcast path which filters by workspace.
+	// ChatID is supplied by the workspace agent (CODER_CHAT_ID),
+	// which anyone with access to the workspace can set, so the
+	// chat must be bound to the calling agent's workspace.
 	if p.ChatID != uuid.Nil {
+		if !w.chatBoundToWorkspace(ctx, p.ChatID, p.WorkspaceID) {
+			return
+		}
 		w.markStaleSingle(ctx, p.ChatID, p.Branch, p.Origin)
 		return
 	}
@@ -322,6 +326,29 @@ func (w *Worker) MarkStale(ctx context.Context, p MarkStaleParams) {
 	for _, chat := range chats {
 		w.markStaleSingle(ctx, chat.ID, p.Branch, p.Origin)
 	}
+}
+
+// chatBoundToWorkspace loads the chat and reports whether it is bound
+// to workspaceID, logging a warning when it cannot be loaded or is not.
+func (w *Worker) chatBoundToWorkspace(
+	ctx context.Context,
+	chatID, workspaceID uuid.UUID,
+) bool {
+	chat, err := w.store.GetChatByID(ctx, chatID)
+	if err != nil {
+		w.logger.Warn(ctx, "get chat for git ref storage",
+			slog.F("chat_id", chatID),
+			slog.Error(err))
+		return false
+	}
+	if !chat.WorkspaceID.Valid || chat.WorkspaceID.UUID != workspaceID {
+		w.logger.Warn(ctx, "ignoring git ref for chat not bound to the calling workspace",
+			slog.F("chat_id", chatID),
+			slog.F("chat_workspace_id", chat.WorkspaceID),
+			slog.F("workspace_id", workspaceID))
+		return false
+	}
+	return true
 }
 
 // markStaleSingle upserts the git ref for a single chat and

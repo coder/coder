@@ -814,58 +814,105 @@ func TestWorker_MarkStale_EmptyBranchOrOrigin(t *testing.T) {
 
 func TestWorker_MarkStale_WithChatID(t *testing.T) {
 	t.Parallel()
-	ctx := testutil.Context(t, testutil.WaitShort)
 
-	targetChat := uuid.New()
+	callerWorkspace := uuid.New()
 
-	var mu sync.Mutex
-	var upsertRefCalls []database.UpsertChatDiffStatusReferenceParams
-	var publishedIDs []uuid.UUID
-
-	ctrl := gomock.NewController(t)
-	store := dbmock.NewMockStore(ctrl)
-
-	// GetChatsByWorkspaceIDs should NOT be called when a specific chat ID is provided.
-	store.EXPECT().GetChatsByWorkspaceIDs(gomock.Any(), gomock.Any()).Times(0)
-	store.EXPECT().UpsertChatDiffStatusReference(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, arg database.UpsertChatDiffStatusReferenceParams) (database.ChatDiffStatus, error) {
-		mu.Lock()
-		upsertRefCalls = append(upsertRefCalls, arg)
-		mu.Unlock()
-		return database.ChatDiffStatus{ChatID: arg.ChatID}, nil
-	}).Times(1)
-
-	pub := func(_ context.Context, chatID uuid.UUID) error {
-		mu.Lock()
-		publishedIDs = append(publishedIDs, chatID)
-		mu.Unlock()
-		return nil
+	tests := []struct {
+		name       string
+		chat       func(id uuid.UUID) (database.Chat, error)
+		wantUpdate bool
+	}{
+		{
+			name: "SameWorkspace",
+			chat: func(id uuid.UUID) (database.Chat, error) {
+				return database.Chat{ID: id, WorkspaceID: uuid.NullUUID{UUID: callerWorkspace, Valid: true}}, nil
+			},
+			wantUpdate: true,
+		},
+		{
+			name: "OtherWorkspace",
+			chat: func(id uuid.UUID) (database.Chat, error) {
+				return database.Chat{ID: id, WorkspaceID: uuid.NullUUID{UUID: uuid.New(), Valid: true}}, nil
+			},
+		},
+		{
+			name: "NoWorkspace",
+			chat: func(id uuid.UUID) (database.Chat, error) {
+				return database.Chat{ID: id}, nil
+			},
+		},
+		{
+			name: "ChatNotFound",
+			chat: func(uuid.UUID) (database.Chat, error) {
+				return database.Chat{}, sql.ErrNoRows
+			},
+		},
 	}
 
-	mClock := quartz.NewMock(t)
-	now := mClock.Now()
-	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-	refresher := newTestRefresher(t, mClock)
-	worker := gitsync.NewWorker(store, refresher, pub, mClock, logger)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
 
-	worker.MarkStale(ctx, gitsync.MarkStaleParams{
-		WorkspaceID: uuid.New(),
-		Branch:      "my-branch",
-		Origin:      "https://github.com/org/repo",
-		ChatID:      targetChat,
-	})
+			targetChat := uuid.New()
 
-	mu.Lock()
-	defer mu.Unlock()
+			var mu sync.Mutex
+			var upsertRefCalls []database.UpsertChatDiffStatusReferenceParams
+			var publishedIDs []uuid.UUID
 
-	require.Len(t, upsertRefCalls, 1)
-	assert.Equal(t, targetChat, upsertRefCalls[0].ChatID)
-	assert.Equal(t, "my-branch", upsertRefCalls[0].GitBranch)
-	assert.Equal(t, "https://github.com/org/repo", upsertRefCalls[0].GitRemoteOrigin)
-	assert.True(t, upsertRefCalls[0].StaleAt.Before(now),
-		"stale_at should be in the past, got %v vs now %v", upsertRefCalls[0].StaleAt, now)
+			ctrl := gomock.NewController(t)
+			store := dbmock.NewMockStore(ctrl)
 
-	require.Len(t, publishedIDs, 1)
-	assert.Equal(t, targetChat, publishedIDs[0])
+			// GetChatsByWorkspaceIDs should NOT be called when a specific chat ID is provided.
+			store.EXPECT().GetChatsByWorkspaceIDs(gomock.Any(), gomock.Any()).Times(0)
+			store.EXPECT().GetChatByID(gomock.Any(), targetChat).Return(tt.chat(targetChat))
+			store.EXPECT().UpsertChatDiffStatusReference(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, arg database.UpsertChatDiffStatusReferenceParams) (database.ChatDiffStatus, error) {
+				mu.Lock()
+				upsertRefCalls = append(upsertRefCalls, arg)
+				mu.Unlock()
+				return database.ChatDiffStatus{ChatID: arg.ChatID}, nil
+			}).AnyTimes()
+
+			pub := func(_ context.Context, chatID uuid.UUID) error {
+				mu.Lock()
+				publishedIDs = append(publishedIDs, chatID)
+				mu.Unlock()
+				return nil
+			}
+
+			mClock := quartz.NewMock(t)
+			now := mClock.Now()
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+			refresher := newTestRefresher(t, mClock)
+			worker := gitsync.NewWorker(store, refresher, pub, mClock, logger)
+
+			worker.MarkStale(ctx, gitsync.MarkStaleParams{
+				WorkspaceID: callerWorkspace,
+				Branch:      "my-branch",
+				Origin:      "https://github.com/org/repo",
+				ChatID:      targetChat,
+			})
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			if !tt.wantUpdate {
+				assert.Empty(t, upsertRefCalls)
+				assert.Empty(t, publishedIDs)
+				return
+			}
+
+			require.Len(t, upsertRefCalls, 1)
+			assert.Equal(t, targetChat, upsertRefCalls[0].ChatID)
+			assert.Equal(t, "my-branch", upsertRefCalls[0].GitBranch)
+			assert.Equal(t, "https://github.com/org/repo", upsertRefCalls[0].GitRemoteOrigin)
+			assert.True(t, upsertRefCalls[0].StaleAt.Before(now),
+				"stale_at should be in the past, got %v vs now %v", upsertRefCalls[0].StaleAt, now)
+
+			require.Len(t, publishedIDs, 1)
+			assert.Equal(t, targetChat, publishedIDs[0])
+		})
+	}
 }
 
 func TestWorker_MarkStale_NilChatID_Broadcasts(t *testing.T) {
