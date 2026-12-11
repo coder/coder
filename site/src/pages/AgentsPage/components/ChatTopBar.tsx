@@ -338,19 +338,20 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 			{hasMultiplePRs ? (
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<button
-							type="button"
+						<Button
+							variant="outline"
+							size="xs"
 							className={cn(
-								"inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium text-content-secondary no-underline transition-colors hover:bg-surface-secondary hover:text-content-primary",
+								"gap-1.5 py-0.5 text-xs text-content-secondary hover:text-content-primary [&>svg]:p-0",
 								panel.showSidebarPanel && "lg:hidden",
 							)}
 						>
 							<GitPullRequestArrowIcon className="size-3.5 shrink-0" />
 							<span className="tabular-nums">{prStatuses.length} PRs</span>
 							<ChevronDownIcon className="size-3 shrink-0 opacity-70" />
-						</button>
+						</Button>
 					</DropdownMenuTrigger>
-					<DropdownMenuContent align="start" className={prMenuContentClassName}>
+					<DropdownMenuContent align="end" className={prMenuContentClassName}>
 						<PRMenuLinks prStatuses={prStatuses} Item={DropdownMenuItem} />
 					</DropdownMenuContent>
 				</DropdownMenu>
