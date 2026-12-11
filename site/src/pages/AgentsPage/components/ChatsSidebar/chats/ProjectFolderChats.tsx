@@ -8,6 +8,7 @@ import type { Chat } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { useStableOrder } from "../../../hooks/useStableOrder";
 import { onRemovalWhileFocused } from "../../../utils/focus";
 import { ChatTreeContext, useChatTree } from "../tree/ChatTreeContext";
 import { buildChatTree, collectVisibleChatIDs } from "../tree/chatTree";
@@ -24,6 +25,7 @@ type ProjectFolderChatsProps = {
 	readonly filedChats: readonly Chat[];
 	readonly filedPinnedChats: readonly Chat[];
 	readonly chatListInput: ChatListInput;
+	readonly isOrderFrozen: boolean;
 	readonly emptyMessage: string;
 	/** Called when the focused Retry button goes away, as after a successful retry. */
 	readonly onRetryFocusLost: () => void;
@@ -36,6 +38,7 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 	filedChats,
 	filedPinnedChats,
 	chatListInput,
+	isOrderFrozen,
 	emptyMessage,
 	onRetryFocusLost,
 }) => {
@@ -44,14 +47,23 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 		infiniteProjectFolderChats(projectId, chatListInput),
 	);
 	const fetchedChats = folderQuery.data?.pages.flat() ?? [];
-	const chats = mergeProjectFolderChats({
-		projectId,
-		filedChats,
-		fetchedChats,
-		sidebarChatById: chatTreeContext.chatById,
-		currentUserId: chatTreeContext.currentUserId,
-		archived: chatListInput.archived ?? false,
-	});
+	// The folder sorts by updated_at, which watch events and refetches change.
+	const chats = useStableOrder(
+		mergeProjectFolderChats({
+			projectId,
+			filedChats,
+			fetchedChats,
+			sidebarChatById: chatTreeContext.chatById,
+			currentUserId: chatTreeContext.currentUserId,
+			archived: chatListInput.archived ?? false,
+		}),
+		{
+			getId: (chat) => chat.id,
+			frozen: isOrderFrozen,
+			showsWhileFrozen: (chat) => chat.id === chatTreeContext.activeChatId,
+			resetKey: JSON.stringify(chatListInput),
+		},
+	);
 	const pinnedCount = countProjectFolderPins({
 		projectId,
 		filedPinnedChats,
