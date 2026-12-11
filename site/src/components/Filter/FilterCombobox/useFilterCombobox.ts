@@ -582,8 +582,7 @@ export const useFilterCombobox = ({
 	const unfilteredOptions = useQueries({
 		queries: categories.map((category) =>
 			filterComboboxOptions(
-				category.optionsKey,
-				category.getOptions,
+				category,
 				"",
 				unfilteredOptionsEnabled ||
 					Boolean(category.inlineOptions || category.hideWhenSingleOption),
@@ -707,8 +706,7 @@ export const useFilterCombobox = ({
 
 	const activeOptionsQuery = useQuery(
 		filterComboboxOptions(
-			activeCategory?.optionsKey ?? "",
-			activeCategory?.getOptions,
+			activeCategory,
 			debouncedActiveOptionsQuery,
 			activeCategoryKey !== null,
 		),
@@ -754,8 +752,7 @@ export const useFilterCombobox = ({
 	const suggestionOptions = useQueries({
 		queries: optionLookupCategories.map((category) =>
 			filterComboboxOptions(
-				category.optionsKey,
-				category.getOptions,
+				category,
 				debouncedTypeaheadQuery,
 				debouncedTypeaheadQuery.length > 0 &&
 					typeaheadActive &&
@@ -1249,12 +1246,7 @@ export const useFilterCombobox = ({
 		if (!category.hideWhenSingleOption || category.inlineOptions) {
 			return undefined;
 		}
-		const options = filterComboboxOptions(
-			category.optionsKey,
-			category.getOptions,
-			"",
-			true,
-		);
+		const options = filterComboboxOptions(category, "", true);
 		const state = queryClient.getQueryState(options.queryKey);
 		if (state?.status === "error" && state.data === undefined) {
 			return undefined;
@@ -1289,14 +1281,7 @@ export const useFilterCombobox = ({
 		const matches = optionLookupCategories.map(async (category) => {
 			const [unfiltered, filtered] = await Promise.all([
 				unfilteredForMenuCheck(category),
-				queryClient.fetchQuery(
-					filterComboboxOptions(
-						category.optionsKey,
-						category.getOptions,
-						text,
-						true,
-					),
-				),
+				queryClient.fetchQuery(filterComboboxOptions(category, text, true)),
 			]);
 			// Chips may change while the lookup runs, so read the last sent query.
 			if (

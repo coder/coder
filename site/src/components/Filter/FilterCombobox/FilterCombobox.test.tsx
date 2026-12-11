@@ -1867,6 +1867,38 @@ describe("FilterCombobox", () => {
 		await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("owner:zed"));
 	});
 
+	it("keeps pinned options above a hover flyout search", async () => {
+		const { user, onChange, filtersButton } = setup(
+			[
+				{
+					...manyOwnersCategory,
+					singleSelect: true,
+					chipKeys: ["owner", "shared_with_user"],
+					pinnedOptions: [
+						{
+							label: "Shared with you",
+							appliedLabel: "shared with you",
+							value: "shared",
+							token: "shared_with_user:me",
+						},
+					],
+				},
+			],
+			{ initialValue: "owner:user-1", skipHover: true },
+		);
+
+		await user.click(filtersButton);
+		await user.hover(await screen.findByRole("option", { name: "Owner" }));
+		const search = await screen.findByRole("textbox", { name: "Search Owner" });
+		await user.type(search, "nobody");
+		await expectStatus("No Owner matches");
+		await user.click(screen.getByRole("button", { name: "Shared with you" }));
+
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith("shared_with_user:me"),
+		);
+	});
+
 	it("clears the hover flyout search when another flyout shows or the menu closes", async () => {
 		const userCategory = { ...manyOwnersCategory, key: "user", label: "User" };
 		const { user, filtersButton } = setup([manyOwnersCategory, userCategory], {

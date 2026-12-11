@@ -8,8 +8,8 @@ const USER_SUGGESTIONS_LIMIT = 25;
 
 type UserIdentity = Pick<MinimalUser, "username" | "avatar_url">;
 
-// The backend resolves the `me` sentinel for the current session.
-const meUserOption = (me: UserIdentity): FilterOption => ({
+/** The current user's option, committed as the backend's `me` sentinel. */
+export const meUserOption = (me: UserIdentity): FilterOption => ({
 	label: `${me.username} (you)`,
 	appliedLabel: "me",
 	value: "me",
