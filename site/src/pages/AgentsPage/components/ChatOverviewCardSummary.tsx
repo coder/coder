@@ -46,8 +46,8 @@ export const ChatOverviewCardSummary: React.FC<
 			{cost && (
 				<div
 					className={cn(
-						"flex min-w-0 flex-col items-start px-3 py-2 text-content-primary",
-						workspace ? "shrink-0 basis-2/5" : "flex-1",
+						"flex min-w-0 flex-col items-start px-3 pt-2 pb-3 text-content-primary",
+						workspace ? "box-content w-18 shrink-0" : "flex-1",
 					)}
 				>
 					<CellLabel>Cost</CellLabel>
@@ -147,7 +147,7 @@ const WorkspaceCell: React.FC<WorkspaceCellProps> = ({ workspace }) => {
 								"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
 							)}
 						>
-							<CellValue className="min-w-0 wrap-anywhere">
+							<CellValue className="min-w-0 truncate">
 								{workspace.name}
 							</CellValue>
 							<ArrowUpRightIcon

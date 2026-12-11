@@ -208,6 +208,19 @@ export const WorkspaceOnly: Story = {
 	},
 };
 
+/** A long workspace name truncates beside the fixed-width cost. */
+export const LongWorkspaceName: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "a-workspace-name-too-long-to-fit-beside-the-cost",
+			},
+		},
+	},
+};
+
 /** Without a workspace, the cost takes the top area's full width. */
 export const CostOnly: Story = {
 	args: { overview: { ...mockChatOverview, workspace: undefined } },
