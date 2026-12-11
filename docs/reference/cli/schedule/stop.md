@@ -21,8 +21,8 @@ Schedules a workspace to stop after a given duration has elapsed.
   * Workspace runtime is measured from the time that the workspace build completed.
   * The minimum scheduled stop time is 1 minute.
   * The workspace template may place restrictions on the maximum shutdown time.
-  * Changes to workspace schedules only take effect upon the next build of the workspace,
-    and do not affect a running instance of a workspace.
+  * Autostop changes update a running workspace's stop deadline immediately
+    and also apply to future builds.
 
 When enabling scheduled stop, enter a duration in one of the following formats:
   * 3h2m (3 hours and two minutes)

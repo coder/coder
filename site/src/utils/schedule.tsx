@@ -90,11 +90,9 @@ export const autostopDisplay = (
 	const ttl = workspace.ttl_ms;
 
 	if (isWorkspaceOn(workspace) && workspace.latest_build.deadline) {
-		// Workspace is on --> derive from latest_build.deadline. Note that the
-		// user may modify their workspace object (ttl) while the workspace is
-		// running and depending on system semantics, the deadline may still
-		// represent the previously defined ttl. Thus, we always derive from the
-		// deadline as the source of truth.
+		// Workspace is on: derive from latest_build.deadline as the source of
+		// truth, since activity bumps, grace floors, and manual extensions
+		// may differ from workspace.ttl_ms.
 
 		const deadline = dayjs(workspace.latest_build.deadline).tz(
 			dayjs.tz.guess(),

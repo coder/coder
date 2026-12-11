@@ -19829,7 +19829,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/ttl": {
             "put": {
-                "description": "Sets or clears the time until the workspace stops automatically, given as ` + "`" + `ttl_ms` + "`" + ` in milliseconds.\nThe value must be between 1 minute and 30 days, and ` + "`" + `null` + "`" + ` or ` + "`" + `0` + "`" + ` turns autostop off for the workspace.\nThe template's autostop requirement still applies.\nReturns ` + "`" + `400` + "`" + ` if the workspace's template doesn't allow a custom autostop, and ` + "`" + `409` + "`" + ` for prebuilt workspaces.\nRequires permission to update the workspace.",
+                "description": "Sets or clears the time until the workspace stops automatically, given as ` + "`" + `ttl_ms` + "`" + ` in milliseconds.\nThe value must be between 1 minute and 30 days, and ` + "`" + `null` + "`" + ` or ` + "`" + `0` + "`" + ` turns autostop off for the workspace.\nWhen the workspace is running, updating the TTL also updates the current build's stop deadline immediately.\nThe template's autostop requirement still applies.\nReturns ` + "`" + `400` + "`" + ` if the workspace's template doesn't allow a custom autostop, and ` + "`" + `409` + "`" + ` for prebuilt workspaces.\nRequires permission to update the workspace.",
                 "consumes": [
                     "application/json"
                 ],

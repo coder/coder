@@ -1,3 +1,11 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { API } from "#/api/api";
+import { MockTemplate, MockWorkspace } from "#/testHelpers/entities";
+import {
+	renderWithWorkspaceSettingsLayout,
+	waitForLoaderToBeRemoved,
+} from "#/testHelpers/renderHelpers";
 import {
 	formValuesToAutostartRequest,
 	formValuesToTTLRequest,
@@ -5,6 +13,7 @@ import {
 import { scheduleToAutostart } from "./schedule";
 import { ttlMsToAutostop } from "./ttl";
 import type { WorkspaceScheduleFormValues } from "./WorkspaceScheduleForm";
+import WorkspaceSchedulePage from "./WorkspaceSchedulePage";
 
 const validValues: WorkspaceScheduleFormValues = {
 	autostartEnabled: true,
@@ -237,5 +246,41 @@ describe("WorkspaceSchedulePage", () => {
 		] as const)("ttlMsToAutostop(%p) returns %p", (ttlMs, autostop) => {
 			expect(ttlMsToAutostop(ttlMs)).toEqual(autostop);
 		});
+	});
+
+	it("updates autostop on a running workspace without restarting", async () => {
+		vi.spyOn(API, "getWorkspaceByOwnerAndName").mockResolvedValue(
+			MockWorkspace,
+		);
+		vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
+		const putAutostopSpy = vi
+			.spyOn(API, "putWorkspaceAutostop")
+			.mockResolvedValue();
+		const putAutostartSpy = vi
+			.spyOn(API, "putWorkspaceAutostart")
+			.mockResolvedValue();
+		const restartSpy = vi.spyOn(API, "restartWorkspace").mockResolvedValue();
+
+		const user = userEvent.setup();
+		renderWithWorkspaceSettingsLayout(<WorkspaceSchedulePage />, {
+			route: `/@${MockWorkspace.owner_name}/${MockWorkspace.name}/settings/schedule`,
+			path: "/:username/:workspace/settings/schedule",
+		});
+		await waitForLoaderToBeRemoved();
+
+		const ttlInput = await screen.findByLabelText(
+			"Time until shutdown (hours)",
+		);
+		await user.clear(ttlInput);
+		await user.type(ttlInput, "4");
+		await user.click(screen.getByRole("button", { name: /save/i }));
+
+		await waitFor(() => {
+			expect(putAutostopSpy).toHaveBeenCalledWith(MockWorkspace.id, {
+				ttl_ms: 4 * 60 * 60 * 1000,
+			});
+		});
+		expect(putAutostartSpy).not.toHaveBeenCalled();
+		expect(restartSpy).not.toHaveBeenCalled();
 	});
 });

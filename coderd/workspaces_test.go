@@ -55,6 +55,7 @@ import (
 	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/quartz"
 	"github.com/coder/terraform-provider-coder/v2/provider"
 )
 
@@ -3467,48 +3468,122 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 	t.Run("ModifyAutostopWithRunningWorkspace", func(t *testing.T) {
 		t.Parallel()
 
+		var (
+			clock      = quartz.NewMock(t)
+			now        = dbtime.Time(clock.Now().UTC())
+			client, db = coderdtest.NewWithDatabase(t, &coderdtest.Options{
+				IncludeProvisionerDaemon: true,
+				Clock:                    clock,
+			})
+			user     = coderdtest.CreateFirstUser(t, client)
+			version  = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+			_        = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+			template = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+		)
+
+		autostartAt := now.Add(2 * time.Hour).Truncate(time.Minute)
+		autostartSched := fmt.Sprintf("CRON_TZ=UTC %d %d * * *", autostartAt.Minute(), autostartAt.Hour())
+
 		testCases := []struct {
-			name        string
-			fromTTL     *int64
-			toTTL       *int64
-			afterUpdate func(t *testing.T, before, after codersdk.NullTime)
+			name              string
+			fromTTL           *int64
+			autostartSchedule *string
+			toTTL             *int64
+			initialDeadline   time.Time
+			maxDeadline       time.Time
+			afterUpdate       func(t *testing.T, before, after codersdk.NullTime)
 		}{
 			{
-				name:    "RemoveAutostopRemovesDeadline",
-				fromTTL: ptr.Ref((8 * time.Hour).Milliseconds()),
-				toTTL:   nil,
+				name:            "RemoveAutostopRemovesDeadline",
+				fromTTL:         ptr.Ref((8 * time.Hour).Milliseconds()),
+				initialDeadline: now.Add(8 * time.Hour),
+				toTTL:           nil,
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
-					require.NotZero(t, before)
-					require.Zero(t, after)
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(8*time.Hour), before.Time.UTC())
+					require.False(t, after.Valid)
 				},
 			},
 			{
-				name:    "AddAutostopDoesNotAddDeadline",
+				name:    "AddAutostopSetsDeadline",
 				fromTTL: nil,
 				toTTL:   ptr.Ref((8 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
-					require.Zero(t, before)
-					require.Zero(t, after)
+					require.False(t, before.Valid)
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(8*time.Hour), after.Time.UTC())
 				},
 			},
 			{
-				name:    "IncreaseAutostopDoesNotModifyDeadline",
-				fromTTL: ptr.Ref((4 * time.Hour).Milliseconds()),
-				toTTL:   ptr.Ref((8 * time.Hour).Milliseconds()),
+				name:            "IncreaseAutostopUpdatesDeadline",
+				fromTTL:         ptr.Ref((4 * time.Hour).Milliseconds()),
+				initialDeadline: now.Add(4 * time.Hour),
+				toTTL:           ptr.Ref((8 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
-					require.NotZero(t, before)
-					require.NotZero(t, after)
-					require.Equal(t, before, after)
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(4*time.Hour), before.Time.UTC())
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(8*time.Hour), after.Time.UTC())
 				},
 			},
 			{
-				name:    "DecreaseAutostopDoesNotModifyDeadline",
-				fromTTL: ptr.Ref((8 * time.Hour).Milliseconds()),
-				toTTL:   ptr.Ref((4 * time.Hour).Milliseconds()),
+				name:            "DecreaseAutostopShortensDeadline",
+				fromTTL:         ptr.Ref((8 * time.Hour).Milliseconds()),
+				initialDeadline: now.Add(7 * time.Hour),
+				toTTL:           ptr.Ref((4 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
-					require.NotZero(t, before)
-					require.NotZero(t, after)
-					require.Equal(t, before, after)
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(7*time.Hour), before.Time.UTC())
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(4*time.Hour), after.Time.UTC())
+				},
+			},
+			{
+				name:            "DecreaseAutostopPreservesSoonerDeadline",
+				fromTTL:         ptr.Ref((8 * time.Hour).Milliseconds()),
+				initialDeadline: now.Add(time.Hour),
+				toTTL:           ptr.Ref((4 * time.Hour).Milliseconds()),
+				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(time.Hour), before.Time.UTC())
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(time.Hour), after.Time.UTC())
+				},
+			},
+			{
+				name:            "DecreaseAutostopEnforcesGraceFloor",
+				fromTTL:         ptr.Ref((8 * time.Hour).Milliseconds()),
+				initialDeadline: now.Add(7 * time.Hour),
+				toTTL:           ptr.Ref((5 * time.Minute).Milliseconds()),
+				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(7*time.Hour), before.Time.UTC())
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(30*time.Minute), after.Time.UTC())
+				},
+			},
+			{
+				name:            "EnableAutostopClampsToMaxDeadline",
+				fromTTL:         nil,
+				initialDeadline: now.Add(6 * time.Hour),
+				maxDeadline:     now.Add(6 * time.Hour),
+				toTTL:           ptr.Ref((8 * time.Hour).Milliseconds()),
+				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
+					require.True(t, before.Valid)
+					require.Equal(t, now.Add(6*time.Hour), before.Time.UTC())
+					require.True(t, after.Valid)
+					require.Equal(t, now.Add(6*time.Hour), after.Time.UTC())
+				},
+			},
+			{
+				name:              "AutostartCrossoverExtendsDeadline",
+				fromTTL:           nil,
+				autostartSchedule: &autostartSched,
+				toTTL:             ptr.Ref((8 * time.Hour).Milliseconds()),
+				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
+					require.False(t, before.Valid)
+					require.True(t, after.Valid)
+					require.Equal(t, autostartAt.Add(8*time.Hour), after.Time.UTC())
 				},
 			},
 		}
@@ -3517,34 +3592,48 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 			t.Run(testCase.name, func(t *testing.T) {
 				t.Parallel()
 
-				var (
-					client    = coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-					user      = coderdtest.CreateFirstUser(t, client)
-					version   = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
-					_         = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-					template  = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
-					workspace = coderdtest.CreateWorkspace(t, client, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
-						cwr.TTLMillis = testCase.fromTTL
-					})
-					build = coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
-				)
-
-				ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
 				defer cancel()
 
-				// Re-fetch the workspace build. This is required because
-				// `AwaitWorkspaceBuildJobCompleted` can return stale data.
-				build, err := client.WorkspaceBuild(ctx, build.ID)
+				var ttl sql.NullInt64
+				if testCase.fromTTL != nil {
+					ttl = sql.NullInt64{
+						Int64: (time.Duration(*testCase.fromTTL) * time.Millisecond).Nanoseconds(),
+						Valid: true,
+					}
+				}
+				var autostart sql.NullString
+				if testCase.autostartSchedule != nil {
+					autostart = sql.NullString{String: *testCase.autostartSchedule, Valid: true}
+				}
+
+				fake := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+					OwnerID:           user.UserID,
+					OrganizationID:    user.OrganizationID,
+					TemplateID:        template.ID,
+					Ttl:               ttl,
+					AutostartSchedule: autostart,
+				}).Do()
+
+				err := db.UpdateWorkspaceBuildDeadlineByID(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceBuildDeadlineByIDParams{
+					ID:          fake.Build.ID,
+					Deadline:    testCase.initialDeadline,
+					MaxDeadline: testCase.maxDeadline,
+					UpdatedAt:   now,
+				})
+				require.NoError(t, err)
+
+				build, err := client.WorkspaceBuild(ctx, fake.Build.ID)
 				require.NoError(t, err)
 
 				deadlineBefore := build.Deadline
 
-				err = client.UpdateWorkspaceTTL(ctx, workspace.ID, codersdk.UpdateWorkspaceTTLRequest{
+				err = client.UpdateWorkspaceTTL(ctx, fake.Workspace.ID, codersdk.UpdateWorkspaceTTLRequest{
 					TTLMillis: testCase.toTTL,
 				})
 				require.NoError(t, err)
 
-				build, err = client.WorkspaceBuild(ctx, build.ID)
+				build, err = client.WorkspaceBuild(ctx, fake.Build.ID)
 				require.NoError(t, err)
 
 				deadlineAfter := build.Deadline
@@ -3552,6 +3641,48 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 				testCase.afterUpdate(t, deadlineBefore, deadlineAfter)
 			})
 		}
+	})
+
+	t.Run("InProgressStartBuildAppliesTTLOnCompletion", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			clock            = quartz.NewMock(t)
+			now              = dbtime.Time(clock.Now().UTC())
+			client, _, api   = coderdtest.NewWithAPI(t, &coderdtest.Options{Clock: clock})
+			provisionerClose = coderdtest.NewTaggedProvisionerDaemon(t, api, "temp-daemon", nil)
+			user             = coderdtest.CreateFirstUser(t, client)
+			version          = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		)
+		_ = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		require.NoError(t, provisionerClose.Close())
+
+		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+			cwr.TTLMillis = nil
+		})
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		defer cancel()
+
+		newTTL := 8 * time.Hour
+		err := client.UpdateWorkspaceTTL(ctx, workspace.ID, codersdk.UpdateWorkspaceTTLRequest{
+			TTLMillis: ptr.Ref(newTTL.Milliseconds()),
+		})
+		require.NoError(t, err)
+
+		build, err := client.WorkspaceBuild(ctx, workspace.LatestBuild.ID)
+		require.NoError(t, err)
+		require.False(t, build.Deadline.Valid, "deadline should remain zero while build is in progress")
+
+		provisionerClose2 := coderdtest.NewTaggedProvisionerDaemon(t, api, "complete-daemon", nil)
+		defer provisionerClose2.Close()
+
+		_ = coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
+		build, err = client.WorkspaceBuild(ctx, workspace.LatestBuild.ID)
+		require.NoError(t, err)
+		require.True(t, build.Deadline.Valid)
+		require.Equal(t, now.Add(newTTL), build.Deadline.Time.UTC())
 	})
 
 	t.Run("RemoveAutostopWithRunningWorkspaceWithMaxDeadline", func(t *testing.T) {

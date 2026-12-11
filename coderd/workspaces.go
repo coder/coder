@@ -1436,6 +1436,7 @@ func (api *API) putWorkspaceAutostart(rw http.ResponseWriter, r *http.Request) {
 // @Summary Update workspace TTL by ID
 // @Description Sets or clears the time until the workspace stops automatically, given as `ttl_ms` in milliseconds.
 // @Description The value must be between 1 minute and 30 days, and `null` or `0` turns autostop off for the workspace.
+// @Description When the workspace is running, updating the TTL also updates the current build's stop deadline immediately.
 // @Description The template's autostop requirement still applies.
 // @Description Returns `400` if the workspace's template doesn't allow a custom autostop, and `409` for prebuilt workspaces.
 // @Description Requires permission to update the workspace.
@@ -1479,7 +1480,10 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var dbTTL sql.NullInt64
+	var (
+		dbTTL                sql.NullInt64
+		updatedBuildDeadline bool
+	)
 
 	err := api.Database.InTx(func(s database.Store) error {
 		templateSchedule, err := (*api.TemplateScheduleStore.Load()).Get(ctx, s, workspace.TemplateID)
@@ -1504,40 +1508,33 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 			return xerrors.Errorf("update workspace time until shutdown: %w", err)
 		}
 
-		// Use injected Clock to allow time mocking in tests
-		now := api.Clock.Now()
+		build, err := s.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspace.ID)
+		if err != nil {
+			return xerrors.Errorf("get latest workspace build: %w", err)
+		}
 
-		// If autostop has been disabled, we want to remove the deadline from the
-		// existing workspace build (if there is one).
-		if !dbTTL.Valid {
-			build, err := s.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspace.ID)
+		if build.Transition == database.WorkspaceTransitionStart {
+			job, err := s.GetProvisionerJobByID(ctx, build.JobID)
 			if err != nil {
-				return xerrors.Errorf("get latest workspace build: %w", err)
+				return xerrors.Errorf("get provisioner job: %w", err)
 			}
 
-			if build.Transition == database.WorkspaceTransitionStart {
+			// Only update the deadline on a completed, succeeded start build.
+			// If the build is still provisioning, provisionerd will run
+			// schedule.CalculateAutostop using the saved workspace TTL upon
+			// completion.
+			if job.CompletedAt.Valid && !job.Error.Valid && !job.CanceledAt.Valid {
+				now := api.Clock.Now()
+				newDeadline := calculateRunningBuildDeadline(now, workspace, build, dbTTL, templateSchedule)
 				if err = s.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-					ID: build.ID,
-					// Use the max_deadline as the new build deadline. It will
-					// either be zero (our target), or a non-zero value that we
-					// need to abide by anyway due to template policy.
-					//
-					// Previously, we would always set the deadline to zero,
-					// which was incorrect behavior. When max_deadline is
-					// non-zero, deadline must be set to a non-zero value that
-					// is less than max_deadline.
-					//
-					// Disabling TTL autostop (at a workspace or template level)
-					// does not trump the template's autostop requirement.
-					//
-					// Refer to the comments on schedule.CalculateAutostop for
-					// more information.
-					Deadline:    build.MaxDeadline,
+					ID:          build.ID,
+					Deadline:    newDeadline,
 					MaxDeadline: build.MaxDeadline,
 					UpdatedAt:   dbtime.Time(now),
 				}); err != nil {
 					return xerrors.Errorf("update workspace build deadline: %w", err)
 				}
+				updatedBuildDeadline = true
 			}
 		}
 
@@ -1559,11 +1556,71 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if updatedBuildDeadline {
+		api.publishWorkspaceUpdate(ctx, workspace.OwnerID, wspubsub.WorkspaceEvent{
+			Kind:        wspubsub.WorkspaceEventKindMetadataUpdate,
+			WorkspaceID: workspace.ID,
+		})
+	}
+
 	newWorkspace := workspace
 	newWorkspace.Ttl = dbTTL
 	aReq.New = newWorkspace.WorkspaceTable()
 
 	rw.WriteHeader(http.StatusNoContent)
+}
+
+func calculateRunningBuildDeadline(
+	now time.Time,
+	workspace database.Workspace,
+	build database.WorkspaceBuild,
+	dbTTL sql.NullInt64,
+	templateSchedule schedule.TemplateScheduleOptions,
+) time.Time {
+	if !dbTTL.Valid {
+		// Use max_deadline as the new build deadline. It will either be zero
+		// (manual shutdown) or a non-zero value required by template policy.
+		return build.MaxDeadline
+	}
+
+	newTTL := time.Duration(dbTTL.Int64)
+	var oldTTL time.Duration
+	if workspace.Ttl.Valid {
+		oldTTL = time.Duration(workspace.Ttl.Int64)
+	}
+
+	candidate := now.Add(newTTL)
+	if workspace.AutostartSchedule.String != "" {
+		nextAutostart, ok := schedule.NextAutostart(now, workspace.AutostartSchedule.String, templateSchedule)
+		if ok && candidate.After(nextAutostart) {
+			candidate = nextAutostart.Add(newTTL)
+		}
+	}
+
+	var newDeadline time.Time
+	if build.Deadline.IsZero() || !workspace.Ttl.Valid || newTTL >= oldTTL {
+		newDeadline = candidate
+	} else {
+		if candidate.After(build.Deadline) {
+			candidate = build.Deadline
+		}
+		// Enforce a minimum grace floor so lowering TTL does not immediately
+		// stop a running workspace on the next lifecycle tick.
+		graceFloor := now.Add(30 * time.Minute)
+		if build.Deadline.Before(graceFloor) {
+			graceFloor = build.Deadline
+		}
+		if candidate.Before(graceFloor) {
+			candidate = graceFloor
+		}
+		newDeadline = candidate
+	}
+
+	if !build.MaxDeadline.IsZero() && newDeadline.After(build.MaxDeadline) {
+		newDeadline = build.MaxDeadline
+	}
+
+	return newDeadline
 }
 
 // @Summary Update workspace dormancy status by id.
