@@ -57,7 +57,7 @@ The **Scope** section of the **Workspace schedule** page appears once you own at
 Add exclusions before you select the option, because selecting it copies your default to every workspace that isn't excluded.
 
 While the option is selected, every change to your default is copied to your existing workspaces, except the excluded ones.
-This also replaces a schedule that you set on one of those workspaces since the last change.
+This also replaces a schedule that you set on one of those workspaces after your last change to the default.
 Clear the option to stop copying. Workspaces keep the schedule they have.
 
 Each workspace gets both parts of your default.
