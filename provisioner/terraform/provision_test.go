@@ -53,7 +53,7 @@ func setupProvisioner(t *testing.T, opts *provisionerServeOptions) (context.Cont
 		logger := testutil.Logger(t)
 		opts.logger = &logger
 	}
-	client, server := drpcsdk.MemTransportPipe()
+	client, server := drpcsdk.ProvisionerMemTransportPipe()
 	ctx, cancelFunc := context.WithCancel(context.Background())
 	serverErr := make(chan error, 1)
 	t.Cleanup(func() {

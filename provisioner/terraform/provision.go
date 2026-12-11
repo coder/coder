@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ import (
 
 const staleTerraformPluginRetention = 30 * 24 * time.Hour
 
-func (s *server) setupContexts(parent context.Context, canceledOrComplete <-chan struct{}) (
+func (s *server) setupContexts(parent context.Context, sess *provisionersdk.Session, canceledOrComplete <-chan struct{}) (
 	ctx context.Context, cancel func(), killCtx context.Context, kill func(),
 ) {
 	// Create a context for graceful cancellation bound to the session
@@ -47,6 +48,12 @@ func (s *server) setupContexts(parent context.Context, canceledOrComplete <-chan
 	go func() {
 		<-ctx.Done()
 		s.logger.Debug(ctx, "graceful context done")
+
+		// A foundation build is not killed on a timer. Its Terraform is
+		// interrupted and waited for.
+		if sess.Config.GetFoundationBuild() {
+			return
+		}
 
 		// TODO(mafredri): We should track this provision request as
 		// part of graceful server shutdown procedure. Waiting on a
@@ -76,7 +83,7 @@ func (s *server) Init(
 ) *proto.InitComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
-	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete)
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, sess, canceledOrComplete)
 	defer cancel()
 	defer kill()
 
@@ -84,12 +91,31 @@ func (s *server) Init(
 	if err := e.checkMinVersion(ctx); err != nil {
 		return provisionersdk.InitErrorf("%s", err.Error())
 	}
-	logTerraformEnvVars(sess)
+	if sess.Config.GetFoundationBuild() {
+		// The session runs in foundationWorkspace, whatever the variable
+		// names.
+		logTerraformEnvVars(sess, workspaceEnvVar)
+	} else {
+		logTerraformEnvVars(sess)
+	}
 
 	// TODO: These logs should probably be streamed back to the provisioner runner.
 	err := sess.Files.ExtractArchive(ctx, s.logger, afero.NewOsFs(), request.GetTemplateSourceArchive(), request.ModuleArchive)
 	if err != nil {
+		if sess.Config.GetFoundationBuild() {
+			return provisionersdk.InitErrorf("extract template archive: %s", foundationError(sess.Files, err))
+		}
 		return provisionersdk.InitErrorf("extract template archive: %s", err)
+	}
+
+	if sess.Config.GetFoundationBuild() {
+		e.workspace = foundationWorkspace
+		if err := checkFoundationStateBlocks(ctx, s.logger, sess.Files.WorkDirectory()); err != nil {
+			return provisionersdk.InitErrorf("%s", foundationError(sess.Files, err))
+		}
+		if err := writeFoundationState(sess.Files, request.GetState()); err != nil {
+			return provisionersdk.InitErrorf("%s", foundationError(sess.Files, err))
+		}
 	}
 
 	// The captured lock file only speeds up init, so failing to restore it
@@ -154,6 +180,10 @@ func (s *server) Init(
 	if !request.OmitModuleFiles {
 		var skipped []string
 		moduleFiles, skipped, err = GetModulesArchive(os.DirFS(e.files.WorkDirectory()))
+		if err != nil && sess.Config.GetFoundationBuild() {
+			// The Apply of this Plan installs from the archive.
+			return provisionersdk.InitErrorf("archive the lock file and the modules: %s", foundationError(sess.Files, err))
+		}
 		if err != nil {
 			// Making this a fatal error would block the template from functioning. This
 			// error means the template has some reduced functionality, which will be raised
@@ -208,7 +238,10 @@ func (s *server) Plan(
 ) *proto.PlanComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
-	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete)
+	if sess.Config.GetFoundationBuild() {
+		return s.planFoundation(ctx, sess, request, canceledOrComplete)
+	}
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, sess, canceledOrComplete)
 	defer cancel()
 	defer kill()
 
@@ -305,7 +338,7 @@ func (s *server) Graph(
 ) *proto.GraphComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
-	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete)
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, sess, canceledOrComplete)
 	defer cancel()
 	defer kill()
 
@@ -451,7 +484,7 @@ func (s *server) Apply(
 ) *proto.ApplyComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
-	ctx, cancel, killCtx, kill := s.setupContexts(ctx, canceledOrComplete)
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, sess, canceledOrComplete)
 	defer cancel()
 	defer kill()
 
@@ -607,13 +640,18 @@ var tfEnvSafeToPrint = map[string]bool{
 	"TF_IGNORE":                   true,
 }
 
-func logTerraformEnvVars(sink logSink) {
+// logTerraformEnvVars logs the Terraform variables of the environment, but
+// for those named in omit.
+func logTerraformEnvVars(sink logSink, omit ...string) {
 	env := safeEnviron()
 	for _, e := range env {
 		if strings.HasPrefix(e, "TF_") {
 			parts := strings.SplitN(e, "=", 2)
 			if len(parts) != 2 {
 				panic("safeEnviron() returned vars not in key=value form")
+			}
+			if slices.Contains(omit, parts[0]) {
+				continue
 			}
 			if !tfEnvSafeToPrint[parts[0]] {
 				parts[1] = "<value redacted>"

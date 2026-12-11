@@ -41,6 +41,10 @@ type executor struct {
 	cachePath     string
 	cliConfigPath string
 	files         tfpath.Layout
+	// workspace, when it is set, is the Terraform workspace that every
+	// command runs in, whatever the files of the session or the environment
+	// of the provisioner select. A foundation session sets it.
+	workspace string
 	// used to capture execution times at various stages
 	timings *timingAggregator
 	// sensitiveVars holds the names of template variables flagged sensitive.
@@ -93,6 +97,20 @@ func (e *executor) command(killCtx context.Context, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// workspaceEnvVar is the environment variable that selects the workspace of
+// a Terraform command.
+const workspaceEnvVar = "TF_WORKSPACE"
+
+// commandEnv returns the environment of a Terraform command. With a
+// workspace set it selects that workspace, as the last value of the
+// variable.
+func (e *executor) commandEnv(env []string) []string {
+	if e.workspace == "" {
+		return env
+	}
+	return append(slices.Clone(env), workspaceEnvVar+"="+e.workspace)
+}
+
 // execWriteOutput must only be called while the lock is held.
 func (e *executor) execWriteOutput(ctx, killCtx context.Context, args, env []string, stdOutWriter, stdErrWriter io.WriteCloser) (err error) {
 	ctx, span := e.server.startTrace(ctx, fmt.Sprintf("exec - terraform %s", args[0]))
@@ -126,7 +144,7 @@ func (e *executor) execWriteOutput(ctx, killCtx context.Context, args, env []str
 		// We don't want to passthrough host env when unset.
 		env = []string{}
 	}
-	cmd.Env = env
+	cmd.Env = e.commandEnv(env)
 
 	// We want logs to be written in the correct order, so we wrap all logging
 	// in a sync.Mutex.
@@ -162,7 +180,7 @@ func (e *executor) execParseJSON(ctx, killCtx context.Context, args, env []strin
 	}
 
 	cmd := e.command(killCtx, args...)
-	cmd.Env = env
+	cmd.Env = e.commandEnv(env)
 	out := &bytes.Buffer{}
 	stdErr := &bytes.Buffer{}
 	cmd.Stdout = out
