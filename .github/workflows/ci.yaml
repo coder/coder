@@ -866,6 +866,40 @@ jobs:
       PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
       - name: Checkout
+        if: github.event.repository.visibility == 'public'
+        run: |
+          # Warm the module cache while fetching the full repository.
+          if [[ "$GITHUB_SERVER_URL" == "https://github.com" ]]; then
+            (
+              set -e
+              cd "$(mktemp -d)"
+              url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
+              curl -fsSL --max-time 8 "$url/go.mod" -o go.mod
+              curl -fsSL --max-time 8 "$url/go.sum" -o go.sum
+              GOWORK=off GOTOOLCHAIN=auto timeout 120 go mod download
+            ) > "$RUNNER_TEMP/go-prefetch.log" 2>&1 < /dev/null &
+          fi
+
+          # Fetch the exact workflow commit, including the merge commit on PRs.
+          git init --quiet
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin \
+            "+$GITHUB_SHA:refs/remotes/${GITHUB_REF#refs/}"
+          git sparse-checkout set --cone .github scripts
+          git checkout --quiet --detach "$GITHUB_SHA"
+
+          dir="$RUNNER_TEMP/pg17-checkout"
+          mkdir "$dir"
+          (
+            set -e
+            trap 'echo $? > "$dir/status"' EXIT
+            # Fetch one shallow pack instead of requesting every missing blob.
+            git fetch --quiet --refetch --no-filter --no-tags --depth=1 origin "$GITHUB_SHA"
+            git sparse-checkout disable
+          ) > "$dir/setup.log" 2>&1 < /dev/null &
+
+      - name: Checkout private repository
+        if: github.event.repository.visibility != 'public'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
@@ -884,6 +918,17 @@ jobs:
         uses: ./.github/actions/test-cache/download
         with:
           key-prefix: test-go-pg-17-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Verify the full checkout
+        if: github.event.repository.visibility == 'public'
+        run: |
+          dir="$RUNNER_TEMP/pg17-checkout"
+          until [[ -s "$dir/status" ]]; do
+            if ((SECONDS >= 120)); then cat "$dir/setup.log"; exit 1; fi
+            sleep 0.1
+          done
+          cat "$dir/setup.log"
+          test "$(cat "$dir/status")" = 0
 
       - name: Normalize File and Directory Timestamps
         shell: bash
