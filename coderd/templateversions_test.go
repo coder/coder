@@ -1001,6 +1001,24 @@ func TestPatchCancelTemplateVersion(t *testing.T) {
 			return assert.NoError(t, err) && version.Job.Status == codersdk.ProvisionerJobFailed
 		}, testutil.WaitShort, testutil.IntervalFast)
 	})
+	t.Run("Pending", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		user := coderdtest.CreateFirstUser(t, client)
+		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		logs, logsCloser, err := client.TemplateVersionLogsAfter(ctx, version.ID, 0)
+		require.NoError(t, err)
+		defer logsCloser.Close()
+
+		err = client.CancelTemplateVersion(ctx, version.ID)
+		require.NoError(t, err)
+		version, err = client.TemplateVersion(ctx, version.ID)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.ProvisionerJobCanceled, version.Job.Status)
+		requireLogStreamEnds(ctx, t, logs)
+	})
 	// TODO(Cian): until we are able to test cancellation properly, validating
 	// Running -> Canceling is the best we can do for now.
 	t.Run("Canceling", func(t *testing.T) {
@@ -1030,8 +1048,16 @@ func TestPatchCancelTemplateVersion(t *testing.T) {
 			t.Logf("Status: %s", version.Job.Status)
 			return version.Job.Status == codersdk.ProvisionerJobRunning
 		}, testutil.WaitShort, testutil.IntervalFast)
-		err := client.CancelTemplateVersion(ctx, version.ID)
+		logs, logsCloser, err := client.TemplateVersionLogsAfter(ctx, version.ID, 0)
 		require.NoError(t, err)
+		defer logsCloser.Close()
+
+		err = client.CancelTemplateVersion(ctx, version.ID)
+		require.NoError(t, err)
+		requireLogStreamEnds(ctx, t, logs)
+		version, err = client.TemplateVersion(ctx, version.ID)
+		require.NoError(t, err)
+		require.NotNil(t, version.Job.CompletedAt, "the log stream ended before the job did")
 		require.Eventually(t, func() bool {
 			var err error
 			version, err = client.TemplateVersion(ctx, version.ID)
@@ -1764,11 +1790,16 @@ func TestTemplateVersionDryRun(t *testing.T) {
 			job, err := client.CreateTemplateVersionDryRun(ctx, version.ID, codersdk.CreateTemplateVersionDryRunRequest{})
 			require.NoError(t, err)
 			require.Equal(t, codersdk.ProvisionerJobPending, job.Status)
+			logs, logsCloser, err := client.TemplateVersionDryRunLogsAfter(ctx, version.ID, job.ID, 0)
+			require.NoError(t, err)
+			defer logsCloser.Close()
+
 			err = client.CancelTemplateVersionDryRun(ctx, version.ID, job.ID)
 			require.NoError(t, err)
 			job, err = client.TemplateVersionDryRun(ctx, version.ID, job.ID)
 			require.NoError(t, err)
 			require.Equal(t, codersdk.ProvisionerJobCanceled, job.Status)
+			requireLogStreamEnds(ctx, t, logs)
 		})
 
 		t.Run("AlreadyCompleted", func(t *testing.T) {

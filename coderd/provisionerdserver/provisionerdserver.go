@@ -35,6 +35,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/database/provisionerjobs"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/coderd/notifications"
@@ -1524,11 +1525,7 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 		}
 	}
 
-	data, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{EndOfLogs: true})
-	if err != nil {
-		return nil, xerrors.Errorf("marshal job log: %w", err)
-	}
-	err = s.Pubsub.Publish(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), data)
+	err = provisionerjobs.PublishEndOfLogs(s.Pubsub, jobID)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to publish end of job logs", slog.F("job_id", jobID), slog.Error(err))
 		return nil, xerrors.Errorf("publish end of job logs: %w", err)
@@ -1840,11 +1837,7 @@ func (s *server) CompleteJob(ctx context.Context, completed *proto.CompletedJob)
 			reflect.TypeOf(completed.Type).String())
 	}
 
-	data, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{EndOfLogs: true})
-	if err != nil {
-		return nil, xerrors.Errorf("marshal job log: %w", err)
-	}
-	err = s.Pubsub.Publish(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), data)
+	err = provisionerjobs.PublishEndOfLogs(s.Pubsub, jobID)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to publish end of job logs", slog.F("job_id", jobID), slog.Error(err))
 		return nil, xerrors.Errorf("publish end of job logs: %w", err)
