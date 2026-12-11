@@ -150,7 +150,7 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 				<li
 					className={cn(
 						"relative flex items-center gap-2 rounded-md px-1.5 py-1",
-						!isExpired && "hover:bg-surface-secondary",
+						!isExpired && "hover:bg-surface-tertiary",
 						downloadRevealClassName,
 					)}
 				>

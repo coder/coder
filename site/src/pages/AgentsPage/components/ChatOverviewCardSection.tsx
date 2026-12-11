@@ -230,7 +230,7 @@ export const ChatOverviewCardRowsToggle: React.FC<
 		size="sm"
 		aria-expanded={showAll}
 		onClick={onToggle}
-		className="mx-1.5 mt-1 border-border-secondary"
+		className="mx-1.5 mt-1"
 	>
 		{showAll ? "Show fewer" : `Show ${hiddenCount} more`}
 		<span className="sr-only">

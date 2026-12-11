@@ -1753,7 +1753,8 @@ func TestDeleteAIProviders(t *testing.T) {
 	f := newDeleteFixture(t)
 
 	encProvider := dbgen.AIProvider(t, f.cryptDBA, database.AIProvider{
-		Settings: sql.NullString{String: "settings-value", Valid: true},
+		Settings:            sql.NullString{String: "settings-value", Valid: true},
+		SupportsKeylessAuth: true,
 	})
 	plainProvider := dbgen.AIProvider(t, f.rawDB, database.AIProvider{
 		Settings: sql.NullString{String: "plain-settings-value", Valid: true},
@@ -1765,6 +1766,7 @@ func TestDeleteAIProviders(t *testing.T) {
 	require.NoError(t, err, "row should still exist, only cleared")
 	require.False(t, got.Settings.Valid, "encrypted settings should be wiped")
 	require.False(t, got.SettingsKeyID.Valid, "settings_key_id should be cleared")
+	require.False(t, got.SupportsKeylessAuth, "wiped settings can no longer authenticate")
 
 	gotPlain, err := f.rawDB.GetAIProviderByID(f.ctx, plainProvider.ID)
 	require.NoError(t, err)

@@ -755,6 +755,21 @@ export const ShareChatButton: Story = {
 	},
 };
 
+/** The share, overview, and panel actions side by side, none of them open. */
+export const WithAllActions: Story = {
+	args: {
+		...ShareChatButton.args,
+		overviewToggle: {
+			isOpen: false,
+			cardId: "chat-overview-card",
+			buttonRef: { current: null },
+			onToggle: fn(),
+		},
+	},
+	parameters: ShareChatButton.parameters,
+	beforeEach: ShareChatButton.beforeEach,
+};
+
 export const ShareChatButtonHiddenWithoutPermission: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);

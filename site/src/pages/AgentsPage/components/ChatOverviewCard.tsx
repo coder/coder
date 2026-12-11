@@ -1,5 +1,3 @@
-import { cn } from "cn";
-import { ListIcon } from "lucide-react";
 import { useState } from "react";
 import {
 	type UseQueryResult,
@@ -21,13 +19,7 @@ import type {
 	WorkspaceAgent,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
-import { Button } from "#/components/Button/Button";
 import { toast } from "#/components/Toaster/toast";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
@@ -50,10 +42,7 @@ import {
 	selectSubagentStatusOverrides,
 	useChatSelector,
 } from "./ChatConversation/chatStore";
-import {
-	chatOverviewCardPositionClassName,
-	chatOverviewHiddenWhenNarrowClassName,
-} from "./ChatOverviewCardShell";
+import { chatOverviewCardPositionClassName } from "./ChatOverviewCardShell";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
@@ -61,43 +50,8 @@ import {
 } from "./ChatOverviewCardView";
 import { countRepoChanges, repoLabel } from "./GitPanel/gitViews";
 
-/** The card's stored open state and the handler that flips it. */
-export type ChatOverviewToggleProps = {
-	isOpen: boolean;
-	/** The card's `id`, named in `aria-controls` while the card shows. */
-	cardId: string;
-	onToggle: () => void;
-};
-
-/** The top bar button that shows and hides the card. */
-export const ChatOverviewToggle: React.FC<ChatOverviewToggleProps> = ({
-	isOpen,
-	cardId,
-	onToggle,
-}) => (
-	<Tooltip>
-		<TooltipTrigger asChild>
-			<Button
-				variant="subtle"
-				size="icon"
-				onClick={onToggle}
-				className={cn(
-					"size-7 text-content-secondary hover:text-content-primary",
-					isOpen && "bg-surface-secondary text-content-primary",
-					chatOverviewHiddenWhenNarrowClassName,
-				)}
-				aria-label="Toggle overview"
-				aria-expanded={isOpen}
-				aria-controls={isOpen ? cardId : undefined}
-			>
-				<ListIcon className="size-4" />
-			</Button>
-		</TooltipTrigger>
-		<TooltipContent side="bottom">Toggle overview</TooltipContent>
-	</Tooltip>
-);
-
 type ChatOverviewCardProps = {
+	ref?: React.Ref<HTMLElement>;
 	id: string;
 	chat: Chat;
 	store: ChatStore;
@@ -115,6 +69,7 @@ type ChatOverviewCardProps = {
  * whole page view.
  */
 export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
+	ref,
 	id,
 	chat,
 	store,
@@ -210,6 +165,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 
 	return (
 		<ChatOverviewCardView
+			ref={ref}
 			id={id}
 			overview={overview}
 			isLoading={

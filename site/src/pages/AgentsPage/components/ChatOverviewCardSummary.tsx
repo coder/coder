@@ -42,7 +42,7 @@ export const ChatOverviewCardSummary: React.FC<
 		return null;
 	}
 	return (
-		<div className="flex divide-x divide-solid divide-border-secondary">
+		<div className="flex divide-x divide-solid divide-border">
 			{cost && (
 				<div
 					className={cn(
@@ -78,7 +78,7 @@ const getCostNotes = (cost: OverviewCost, isSubagent: boolean): string[] => {
 	}
 	const notes: string[] = [];
 	if (isSubagent) {
-		notes.push("Covers the whole chat");
+		notes.push("Whole chat total");
 	}
 	const unpriced = cost.unpriced_request_count;
 	if (unpriced > 0) {

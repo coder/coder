@@ -11,6 +11,11 @@ const (
 	APIKeyScopeAiGatewayKeyDelete                  APIKeyScope = "ai_gateway_key:delete"
 	APIKeyScopeAiGatewayKeyRead                    APIKeyScope = "ai_gateway_key:read"
 	APIKeyScopeAiGatewayKeyUpdate                  APIKeyScope = "ai_gateway_key:update"
+	APIKeyScopeAiModelConfigAll                    APIKeyScope = "ai_model_config:*"
+	APIKeyScopeAiModelConfigCreate                 APIKeyScope = "ai_model_config:create"
+	APIKeyScopeAiModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
+	APIKeyScopeAiModelConfigRead                   APIKeyScope = "ai_model_config:read"
+	APIKeyScopeAiModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
 	APIKeyScopeAiModelPriceAll                     APIKeyScope = "ai_model_price:*"
 	APIKeyScopeAiModelPriceRead                    APIKeyScope = "ai_model_price:read"
 	APIKeyScopeAiModelPriceUpdate                  APIKeyScope = "ai_model_price:update"
@@ -60,6 +65,12 @@ const (
 	APIKeyScopeChatRead                            APIKeyScope = "chat:read"
 	APIKeyScopeChatShare                           APIKeyScope = "chat:share"
 	APIKeyScopeChatUpdate                          APIKeyScope = "chat:update"
+	APIKeyScopeChatAutomationAll                   APIKeyScope = "chat_automation:*"
+	APIKeyScopeChatAutomationCreate                APIKeyScope = "chat_automation:create"
+	APIKeyScopeChatAutomationDelete                APIKeyScope = "chat_automation:delete"
+	APIKeyScopeChatAutomationRead                  APIKeyScope = "chat_automation:read"
+	APIKeyScopeChatAutomationRun                   APIKeyScope = "chat_automation:run"
+	APIKeyScopeChatAutomationUpdate                APIKeyScope = "chat_automation:update"
 	APIKeyScopeChatModelConfigAll                  APIKeyScope = "chat_model_config:*"
 	APIKeyScopeChatModelConfigCreate               APIKeyScope = "chat_model_config:create"
 	APIKeyScopeChatModelConfigDelete               APIKeyScope = "chat_model_config:delete"
@@ -275,6 +286,11 @@ const (
 
 // PublicAPIKeyScopes lists all public low-level API key scopes.
 var PublicAPIKeyScopes = []APIKeyScope{
+	APIKeyScopeAiModelConfigAll,
+	APIKeyScopeAiModelConfigCreate,
+	APIKeyScopeAiModelConfigDelete,
+	APIKeyScopeAiModelConfigRead,
+	APIKeyScopeAiModelConfigUpdate,
 	APIKeyScopeAiProviderAll,
 	APIKeyScopeAiProviderCreate,
 	APIKeyScopeAiProviderDelete,
