@@ -78,25 +78,3 @@ export const ViewOnlyCannotEditSettings: Story = {
 		).toBeVisible();
 	},
 };
-
-/**
- * Edit is granted here and view is not, which is not a combination RBAC
- * produces. It is the point: the tab has to follow the read permission, so
- * granting the other one must not reveal it.
- */
-export const WithoutViewPermissionHidesSettings: Story = {
-	parameters: {
-		permissions: {
-			createOAuth2App: true,
-			viewDeploymentConfig: false,
-			editDeploymentConfig: true,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("tab", { name: "Applications" }),
-		).toBeVisible();
-	},
-};

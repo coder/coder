@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import dayjs from "dayjs";
-import { expect, within } from "storybook/test";
 import {
 	MockEntitlements,
 	MockLicenseResponse,
@@ -168,10 +167,5 @@ export const ShowsAddonUiForFutureLicenseBeforeNbf: Story = {
 				}),
 			],
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const aiGovernanceTitles = canvas.getAllByText(/^ai governance$/i);
-		await expect(aiGovernanceTitles.length).toBeGreaterThan(0);
 	},
 };

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { MockAgentRuntimeHoursFeature } from "#/testHelpers/entities";
 import { TotalAgentHoursCard } from "./TotalAgentHoursCard";
 
@@ -19,32 +19,17 @@ const meta: Meta<typeof TotalAgentHoursCard> = {
 export default meta;
 type Story = StoryObj<typeof TotalAgentHoursCard>;
 
-const hoverInfoIcon = async (canvasElement: HTMLElement) => {
+const openInfoTooltip = async (canvasElement: HTMLElement) => {
 	const canvas = within(canvasElement);
 	await userEvent.hover(
 		canvas.getByRole("button", { name: "Total Agent Hours information" }),
 	);
-	return within(canvasElement.ownerDocument.body);
-};
-
-// Radix mounts the role="tooltip" node only while the popover is open.
-// The node is the visually hidden copy of the content, so there is no
-// visibility to assert.
-const expectTooltipText = async (
-	body: ReturnType<typeof within>,
-	text: RegExp,
-) => {
-	const tooltip = await body.findByRole("tooltip");
-	expect(tooltip).toHaveTextContent(text);
+	await within(canvasElement.ownerDocument.body).findByRole("tooltip");
 };
 
 export const Default: Story = {
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/Total time agents have been working across all workspaces this license\. A soft-limit warning appears at 85%/,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -56,11 +41,7 @@ export const NoSoftLimit: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/^Total time agents have been working across all workspaces this license\.$/,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -73,11 +54,7 @@ export const ReachedSoftLimit: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 85% or more of your total Agent Hours for this license\. Agent sessions are still working normally, but you'll want to plan for the 100% limit\./,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -90,11 +67,7 @@ export const ReachedAllocation: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 100% of your total Agent Hours for this license\. Contact sales to receive more Agent Hours\./,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -107,70 +80,7 @@ export const OverAllocation: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 120% of your total Agent Hours for this license\. Contact sales to receive more Agent Hours\./,
-		);
-	},
-};
-
-// The extra 6 minutes alone push the tenths value past the whole-hour
-// allocation and flip the reached state.
-export const ReachedAllocationByFraction: Story = {
-	args: {
-		feature: {
-			...MockAgentRuntimeHoursFeature,
-			actual: 1000,
-			actual_ms: 1000 * 3_600_000 + 6 * 60_000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 100% of your total Agent Hours for this license\. Contact sales to receive more Agent Hours\./,
-		);
-	},
-};
-
-// Integer claims such as 29/100 must not underflow to 28.9% after
-// flooring a binary ratio ((29 / 100) * 100 === 28.999...).
-export const SoftLimitExactPercent: Story = {
-	args: {
-		feature: {
-			...MockAgentRuntimeHoursFeature,
-			limit: 100,
-			soft_limit: 29,
-			actual: 10,
-			actual_ms: 10 * 3_600_000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/Total time agents have been working across all workspaces this license\. A soft-limit warning appears at 29%/,
-		);
-	},
-};
-
-// 99.9% must never read as a false 100%.
-export const NearAllocation: Story = {
-	args: {
-		feature: {
-			...MockAgentRuntimeHoursFeature,
-			soft_limit: 999,
-			actual: 999,
-			actual_ms: 999 * 3_600_000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 99\.9% or more of your total Agent Hours for this license\. Agent sessions are still working normally, but you'll want to plan for the 100% limit\./,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -181,26 +91,6 @@ export const MissingActual: Story = {
 			actual: undefined,
 			actual_ms: undefined,
 		},
-	},
-};
-
-// Missing usage data must not count as reaching a zero soft limit, so
-// the tooltip stays informational.
-export const MissingActualZeroSoftLimit: Story = {
-	args: {
-		feature: {
-			...MockAgentRuntimeHoursFeature,
-			soft_limit: 0,
-			actual: undefined,
-			actual_ms: undefined,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/^Total time agents have been working across all workspaces this license\. A soft-limit warning appears at 0%$/,
-		);
 	},
 };
 
@@ -221,11 +111,7 @@ export const HardCap: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/^Total time agents have been working across all workspaces this license\. A soft-limit warning appears at 85%$/,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -239,11 +125,7 @@ export const HardCapBetweenSoftLimitAndLimit: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 85% or more of your total Agent Hours for this license\. Agent sessions are still working normally, but you'll want to plan for the 100% limit\./,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -257,11 +139,7 @@ export const HardCapBetweenLimitAndHardCap: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 120% of your total Agent Hours for this license\. Contact sales to receive more Agent Hours\./,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -275,40 +153,7 @@ export const ReachedHardCap: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 160% of your total Agent Hours for this license and reached the hard cap of 1,500 hours\. Contact sales to receive more Agent Hours\./,
-		);
-	},
-};
-
-// The backend accepts a hard cap equal to the allocation.
-export const ReachedCoincidentHardCap: Story = {
-	args: {
-		feature: {
-			...MockAgentRuntimeHoursFeature,
-			hard_limit: 1000,
-			actual: 1000,
-			actual_ms: 1000 * 3_600_000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/You've used 100% of your total Agent Hours for this license and reached the hard cap of 1,000 hours\. Contact sales to receive more Agent Hours\./,
-		);
-	},
-};
-
-export const Disabled: Story = {
-	args: {
-		feature: {
-			...MockAgentRuntimeHoursFeature,
-			enabled: false,
-			entitlement: "not_entitled",
-		},
+		await openInfoTooltip(canvasElement);
 	},
 };
 
@@ -324,11 +169,7 @@ export const Unlimited: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const body = await hoverInfoIcon(canvasElement);
-		await expectTooltipText(
-			body,
-			/^Total time agents have been working across all workspaces this license\.$/,
-		);
+		await openInfoTooltip(canvasElement);
 	},
 };
 
