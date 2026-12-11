@@ -77,10 +77,13 @@ assert_signer() {
 	fi
 }
 
-gpgkms public-key -key "$CODER_GPG_KMS_KEY" | gpg --homedir "$gnupg_home_temp" --batch --import 1>&2
+# -fingerprint makes gpgkms itself fail when the key it derives doesn't match,
+# before anything is signed. scripts/gpgkms.sh passes its own copy as well; the
+# one given here comes later on the command line, so it is the one that applies.
+gpgkms public-key -key "$CODER_GPG_KMS_KEY" -fingerprint "$RELEASE_KEY_FINGERPRINT" | gpg --homedir "$gnupg_home_temp" --batch --import 1>&2
 
 signature="$gnupg_home_temp/signature.v2.asc"
-gpgkms sign -key "$CODER_GPG_KMS_KEY" -out "$signature" "$FILE_TO_SIGN" 1>&2
+gpgkms sign -key "$CODER_GPG_KMS_KEY" -fingerprint "$RELEASE_KEY_FINGERPRINT" -out "$signature" "$FILE_TO_SIGN" 1>&2
 assert_signer "$signature"
 
 # Install the signature only after it has been verified.
