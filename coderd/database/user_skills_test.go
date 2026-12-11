@@ -21,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/x/skills"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -45,16 +46,16 @@ func TestUserSkillSchemaConstants(t *testing.T) {
 	constraints := map[database.CheckConstraint]string{
 		database.CheckSkillsNameSize: fmt.Sprintf(
 			"octet_length(name) <= %d",
-			skills.MaxPersonalSkillNameBytes,
+			codersdk.MaxSkillNameBytes,
 		),
 		database.CheckSkillsNameFormat: "name ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text",
 		database.CheckSkillsDescriptionSize: fmt.Sprintf(
 			"octet_length(description) <= %d",
-			skills.MaxPersonalSkillDescriptionBytes,
+			codersdk.MaxSkillDescriptionBytes,
 		),
 		database.CheckSkillsContentSize: fmt.Sprintf(
 			"octet_length(content) <= %d",
-			skills.MaxPersonalSkillSizeBytes,
+			codersdk.MaxSkillContentBytes,
 		),
 	}
 	for constraint, expected := range constraints {

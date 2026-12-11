@@ -21,7 +21,6 @@ import (
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/x/skills"
 	"github.com/coder/coder/v2/codersdk"
-	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
 const (
@@ -31,7 +30,7 @@ const (
 	skillRequestEnvelopeBytes = 1024
 	// maxSkillRequestBytes allows worst-case JSON string escaping for
 	// otherwise valid raw skill content.
-	maxSkillRequestBytes = skills.MaxPersonalSkillSizeBytes*skillJSONEscapeExpansion + skillRequestEnvelopeBytes
+	maxSkillRequestBytes = codersdk.MaxSkillContentBytes*skillJSONEscapeExpansion + skillRequestEnvelopeBytes
 
 	// These names are raised by trigger functions with USING CONSTRAINT.
 	// They are not table CHECK constraints, so dbgen does not emit them in
@@ -65,7 +64,7 @@ func (api *API) postUserSkill(rw http.ResponseWriter, r *http.Request) {
 	)
 	defer commitAudit()
 
-	skill, ok := createSkill(ctx, rw, r, userSkillCreateErrors, skillOwnerPersonal, func(parsed skills.ParsedSkill, create skillCreate) (database.Skill, error) {
+	skill, ok := createSkill(ctx, rw, r, userSkillCreateErrors, skillOwnerPersonal, func(parsed codersdk.ParsedSkillContent, create skillCreate) (database.Skill, error) {
 		return api.Database.InsertUserSkill(ctx, database.InsertUserSkillParams{
 			ID:             uuid.New(),
 			UserID:         user.ID,
@@ -318,7 +317,7 @@ func createSkill(
 	r *http.Request,
 	errs skillWriteErrors,
 	kind skillOwnerKind,
-	insert func(parsed skills.ParsedSkill, create skillCreate) (database.Skill, error),
+	insert func(parsed codersdk.ParsedSkillContent, create skillCreate) (database.Skill, error),
 ) (database.Skill, bool) {
 	var req codersdk.CreateSkillRequest
 	if !httpapi.ReadLimit(ctx, rw, r, maxSkillRequestBytes, &req) {
@@ -331,7 +330,7 @@ func createSkill(
 	if !ok {
 		return database.Skill{}, false
 	}
-	parsed, err := parseUploadedSkill(req.Content)
+	parsed, err := codersdk.ParseSkillContent(req.Content)
 	if err != nil {
 		writeInvalidSkillContent(ctx, rw, err)
 		return database.Skill{}, false
@@ -422,7 +421,7 @@ func readSkillUpdate(ctx context.Context, rw http.ResponseWriter, r *http.Reques
 	if req.Content == nil {
 		return update, true
 	}
-	parsed, err := parseUploadedSkill(*req.Content)
+	parsed, err := codersdk.ParseSkillContent(*req.Content)
 	if err != nil {
 		writeInvalidSkillContent(ctx, rw, err)
 		return skillUpdate{}, false
@@ -440,20 +439,6 @@ func readSkillUpdate(ctx context.Context, rw http.ResponseWriter, r *http.Reques
 	return update, true
 }
 
-// parseUploadedSkill validates skill content from a create or update
-// request. Stored skills that predate a check are still read with
-// skills.ParsePersonalSkillMarkdown alone, so new checks belong here.
-func parseUploadedSkill(content string) (skills.ParsedSkill, error) {
-	parsed, err := skills.ParsePersonalSkillMarkdown([]byte(content))
-	if err != nil {
-		return skills.ParsedSkill{}, err
-	}
-	if err := skills.ValidateModelInvocationKey(content); err != nil {
-		return skills.ParsedSkill{}, err
-	}
-	return parsed, nil
-}
-
 // uploadedModelInvocable returns the model_invocable value that uploaded
 // skill content asks for. An explicit request field always wins. Without
 // one, a boolean disable-model-invocation key sets it, read the same way as
@@ -465,7 +450,7 @@ func uploadedModelInvocable(content string, requested *bool) sql.NullBool {
 	if requested != nil {
 		return nullBool(requested)
 	}
-	disabled, ok := workspacesdk.SkillDisableModelInvocationValue(content)
+	disabled, ok := codersdk.SkillDisableModelInvocationValue(content)
 	if !ok {
 		return sql.NullBool{}
 	}
@@ -554,15 +539,15 @@ func writeSkillNameConflict(ctx context.Context, rw http.ResponseWriter) {
 func writeInvalidSkillContent(ctx context.Context, rw http.ResponseWriter, err error) {
 	message := "Invalid skill content."
 	switch {
-	case errors.Is(err, skills.ErrInvalidSkillName):
+	case errors.Is(err, codersdk.ErrInvalidSkillName):
 		message = "Invalid skill name."
-	case errors.Is(err, skills.ErrSkillBodyRequired):
+	case errors.Is(err, codersdk.ErrSkillBodyRequired):
 		message = "Skill body is required."
-	case errors.Is(err, skills.ErrSkillTooLarge):
+	case errors.Is(err, codersdk.ErrSkillTooLarge):
 		message = "Skill content is too large."
-	case errors.Is(err, skills.ErrSkillDescriptionTooLarge):
+	case errors.Is(err, codersdk.ErrSkillDescriptionTooLarge):
 		message = "Skill description is too large."
-	case errors.Is(err, skills.ErrSkillInvocationKeyInvalid):
+	case errors.Is(err, codersdk.ErrSkillInvocationKeyInvalid):
 		message = "Invalid disable-model-invocation key."
 	}
 	httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{

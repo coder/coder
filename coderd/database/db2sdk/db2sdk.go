@@ -30,7 +30,6 @@ import (
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
-	"github.com/coder/coder/v2/coderd/x/skills"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/tailnet"
@@ -2743,7 +2742,7 @@ func WorkspaceBuildSecret(secret database.GetWorkspaceSecretsHistoryRow) codersd
 // so that the key can always be set. A skill stored before that check can
 // still fail it, and its content is returned as stored.
 func Skill(skill database.Skill) codersdk.Skill {
-	content, _ := skills.WithModelInvocable(skill.Content, skill.ModelInvocable)
+	content, _ := codersdk.SkillContentWithModelInvocable(skill.Content, skill.ModelInvocable)
 	return codersdk.Skill{
 		SkillMetadata: codersdk.SkillMetadata{
 			ID:             skill.ID,

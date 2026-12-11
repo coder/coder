@@ -2306,7 +2306,7 @@ func TestLoadPersonalSkillBody(t *testing.T) {
 		_, err := server.loadPersonalSkillBody(context.Background(), userID, "broken-skill", skillLoaderModel)
 
 		require.ErrorContains(t, err, "parse personal skill body")
-		require.ErrorIs(t, err, skillspkg.ErrSkillBodyRequired)
+		require.ErrorIs(t, err, codersdk.ErrSkillBodyRequired)
 		entries := sink.Entries(func(e slog.SinkEntry) bool {
 			return e.Level == slog.LevelError && e.Message == "parse personal skill body failed"
 		})

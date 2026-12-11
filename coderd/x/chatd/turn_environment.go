@@ -2355,6 +2355,21 @@ func (p *Server) fetchPersonalSkillMetadata(
 	return personalSkills, nil
 }
 
+func parseStoredSkill(content string, source skillspkg.Source) (skillspkg.ParsedSkill, error) {
+	parsed, err := codersdk.ParseStoredSkillContent(content)
+	if err != nil {
+		return skillspkg.ParsedSkill{}, err
+	}
+	return skillspkg.ParsedSkill{
+		Skill: skillspkg.Skill{
+			Name:        parsed.Name,
+			Description: parsed.Description,
+			Source:      source,
+		},
+		Body: parsed.Body,
+	}, nil
+}
+
 func (p *Server) loadPersonalSkillBody(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -2383,7 +2398,7 @@ func (p *Server) loadPersonalSkillBody(
 		return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
 	}
 
-	parsed, err := skillspkg.ParsePersonalSkillMarkdown([]byte(row.Content))
+	parsed, err := parseStoredSkill(row.Content, skillspkg.SourcePersonal)
 	if err != nil {
 		p.logger.Error(ctx, "parse personal skill body failed",
 			slog.F("user_id", userID),
@@ -2489,7 +2504,7 @@ func (p *Server) loadOrganizationSkillBody(
 		return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
 	}
 
-	parsed, err := skillspkg.ParsePersonalSkillMarkdown([]byte(row.Content))
+	parsed, err := parseStoredSkill(row.Content, skillspkg.SourceOrganization)
 	if err != nil {
 		p.logger.Error(ctx, "parse organization skill body failed",
 			slog.F("organization_id", organizationID),
@@ -2498,7 +2513,6 @@ func (p *Server) loadOrganizationSkillBody(
 		)
 		return skillspkg.ParsedSkill{}, xerrors.Errorf("parse organization skill body: %w", err)
 	}
-	parsed.Source = skillspkg.SourceOrganization
 	return parsed, nil
 }
 
@@ -2558,7 +2572,7 @@ func (p *Server) loadProjectSkillBody(
 		return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
 	}
 
-	parsed, err := skillspkg.ParsePersonalSkillMarkdown([]byte(row.Content))
+	parsed, err := parseStoredSkill(row.Content, skillspkg.SourceProject)
 	if err != nil {
 		p.logger.Error(ctx, "parse project skill body failed",
 			slog.F("project_id", projectID),
@@ -2567,7 +2581,6 @@ func (p *Server) loadProjectSkillBody(
 		)
 		return skillspkg.ParsedSkill{}, xerrors.Errorf("parse project skill body: %w", err)
 	}
-	parsed.Source = skillspkg.SourceProject
 	return parsed, nil
 }
 

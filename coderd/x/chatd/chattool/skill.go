@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	maxSkillMetaBytes = workspacesdk.MaxSkillMetaBytes
+	maxSkillMetaBytes = codersdk.MaxSkillContentBytes
 	maxSkillFileBytes = 512 * 1024
 
 	// AvailableSkillsOpenTag is the XML start tag for the skill index block.
@@ -58,7 +58,7 @@ type SkillMeta struct {
 // when a person invokes it. A skill without a pinned meta file stays
 // model-invocable.
 func (s SkillMeta) ModelInvocable() bool {
-	return !workspacesdk.SkillDisablesModelInvocation(s.pinnedMeta())
+	return !codersdk.SkillDisablesModelInvocation(s.pinnedMeta())
 }
 
 func (s SkillMeta) pinnedMeta() string {
@@ -229,7 +229,7 @@ func loadPinnedWorkspaceSkillContent(
 // PinnedWorkspaceSkillBody parses the body of a workspace skill from the
 // SKILL.md pinned in the workspace context snapshot.
 func PinnedWorkspaceSkillBody(skill SkillMeta) (string, error) {
-	_, _, body, err := workspacesdk.ParseSkillFrontmatter(skill.pinnedMeta())
+	_, _, body, err := codersdk.ParseSkillFrontmatter(skill.pinnedMeta())
 	if err != nil {
 		return "", xerrors.Errorf("parse skill frontmatter: %w", err)
 	}
