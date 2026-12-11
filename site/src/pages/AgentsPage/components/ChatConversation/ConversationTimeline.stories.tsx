@@ -2551,3 +2551,127 @@ export const UserMessageWithWorkspaceFileReference: Story = {
 		]),
 	},
 };
+
+export const RichConversationReadability: Story = {
+	args: {
+		...defaultArgs,
+		parsedMessages: buildMessages([
+			{
+				...baseMessage,
+				id: 1,
+				role: "user",
+				content: [
+					buildTextPart("Can you inspect "),
+					{
+						type: "file-reference",
+						file_name:
+							"site/src/pages/AgentsPage/components/ChatElements/Response.tsx",
+						start_line: 65,
+						end_line: 82,
+						content: "const markdownRootClassName = ...",
+					},
+					buildTextPart(
+						" and explain why the chat prose feels so cramped right now? Please break down the spacing issues and propose concrete fixes.",
+					),
+				],
+			},
+			{
+				...baseMessage,
+				id: 2,
+				role: "assistant",
+				content: [
+					{
+						type: "reasoning",
+						text: "I will check Response.tsx and Message.tsx to measure the computed line-height, block gaps, and heading margins in the chat transcript.",
+					},
+					{
+						type: "tool-call",
+						tool_call_id: "read-response",
+						tool_name: "read_file",
+						args: {
+							path: "site/src/pages/AgentsPage/components/ChatElements/Response.tsx",
+						},
+					},
+					{
+						type: "tool-call",
+						tool_call_id: "read-message",
+						tool_name: "read_file",
+						args: {
+							path: "site/src/pages/AgentsPage/components/ChatElements/Message.tsx",
+						},
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 3,
+				role: "tool",
+				content: [
+					{
+						type: "tool-result",
+						tool_call_id: "read-response",
+						tool_name: "read_file",
+						result: { content: "const markdownRootClassName = ..." },
+					},
+					{
+						type: "tool-result",
+						tool_call_id: "read-message",
+						tool_name: "read_file",
+						result: { content: "export const MessageContent = ..." },
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 4,
+				role: "assistant",
+				content: [
+					{
+						type: "text",
+						text: [
+							"## Why the transcript feels cramped",
+							"",
+							"Three layout rules stack together to compress long answers into a dense block. First, body prose runs at `13px` with `leading-relaxed` (`21.1px`), which leaves very little air between wrapped lines across the `max-w-3xl` column.",
+							"",
+							"Second, `space-y-3` on the Streamdown container sets a uniform `12px` top margin on every sibling element, overriding every heading's `mt-*` class and zeroing out its bottom margin. That makes headings sit just as close to the section above them as to the paragraph below.",
+							"",
+							"### Recommended changes",
+							"",
+							"- Increase chat prose line-height to `leading-6` so wrapped lines are easy to scan without losing your place.",
+							"- Replace `space-y-3` with sibling spacing that preserves generous top margins on headings (`h1` through `h6`) and tighter bottom margins so headings stay visually attached to their content.",
+							"- Give paragraphs, lists, blockquotes, and code fences clear breathing room while keeping tool-call rows and code blocks compact.",
+							"",
+							"```tsx",
+							"// Use standard Tailwind scale token for chat prose leading",
+							'className="text-[13px] leading-6 text-content-primary"',
+							"```",
+							"",
+							"> Compact secondary views such as reasoning disclosures and advisor panels keep their own tighter leading.",
+						].join("\n"),
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 5,
+				role: "user",
+				content: [
+					buildTextPart(
+						"That makes total sense. Let's apply those typography adjustments and verify both dark and light themes.",
+					),
+				],
+			},
+			{
+				...baseMessage,
+				id: 6,
+				role: "assistant",
+				content: [
+					{
+						type: "text",
+						text: "Done. I updated the Markdown rhythm, heading hierarchy, and user bubble alignment, then verified the before and after renders across both themes.",
+					},
+				],
+			},
+		]),
+	},
+};
