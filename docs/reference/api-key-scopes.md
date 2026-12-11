@@ -99,6 +99,16 @@ Combine low-level scopes when no composite scope matches the task.
 
 The `resource:*` form grants every action on that resource, including actions not listed on this page.
 
+### `ai_model_config`
+
+| Scope                    | Description                                                                   |
+|--------------------------|-------------------------------------------------------------------------------|
+| `ai_model_config:*`      | Every action on `ai_model_config`, including actions not listed on this page. |
+| `ai_model_config:create` | Create an AI Governance model.                                                |
+| `ai_model_config:delete` | Delete an AI Governance model.                                                |
+| `ai_model_config:read`   | Read AI Governance models and their configuration.                            |
+| `ai_model_config:update` | Update an AI Governance model and its configuration.                          |
+
 ### `ai_provider`
 
 | Scope                     | Description                                                               |

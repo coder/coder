@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -187,7 +188,12 @@ func TestPGPubsubDriver(t *testing.T) {
 	// the pq.Listener should reconnect and repopulate it's listeners
 	// so old subscriptions should still work
 	err = firstConn.Close()
-	require.NoError(t, err)
+	// Close tells Postgres to hang up before it closes the socket. The
+	// pq.Listener closes the same socket when it sees the hangup, and can
+	// get there first.
+	if err != nil {
+		require.ErrorIs(t, err, net.ErrClosed)
+	}
 
 	// wait for the reconnect
 	_ = testutil.TryReceive(ctx, t, subDriver.Connections)

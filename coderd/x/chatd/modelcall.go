@@ -59,16 +59,23 @@ func (e modelCallConfigParseError) Error() string {
 
 func (e modelCallConfigParseError) Unwrap() error { return e.err }
 
+// modelCallSource is what a model call reads from the database. Calls of one
+// chat on the same model are built on one source.
+type modelCallSource struct {
+	dbConfig      database.ChatModelConfig
+	parsedOptions codersdk.ChatModelCallConfig
+	route         aiGatewayModelRoute
+	debugEnabled  bool
+}
+
 type resolvedModelCall struct {
+	modelCallSource
 	model            chatprovider.Model
-	dbConfig         database.ChatModelConfig
 	callConfig       codersdk.ChatModelCallConfig
 	providerOptions  fantasy.ProviderOptions
 	resolvedProvider string
 	resolvedModel    string
 	resolvedEffort   string
-	route            aiGatewayModelRoute
-	debugEnabled     bool
 	// reasoningRejected reports whether the provider rejected encrypted
 	// reasoning replayed into a call to model.
 	reasoningRejected *atomic.Bool
@@ -92,33 +99,33 @@ func (r resolvedModelCall) stageModel() chatloop.StageModel {
 // resolveModelCall is the single pipeline from a spec to a ready model
 // client plus the call metadata flows need.
 func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (resolvedModelCall, error) {
-	out := resolvedModelCall{}
+	source, err := p.resolveModelCallSource(ctx, spec)
+	if err != nil {
+		return resolvedModelCall{}, err
+	}
+	return p.newModelCall(ctx, spec, source)
+}
 
-	var modelName string
-	var configOptions []byte
+func (p *Server) resolveModelCallSource(ctx context.Context, spec modelCallSpec) (modelCallSource, error) {
+	var source modelCallSource
 	switch {
 	case spec.explicitConfig != nil:
-		out.dbConfig = *spec.explicitConfig
-		modelName = out.dbConfig.Model
-		configOptions = out.dbConfig.Options
+		source.dbConfig = *spec.explicitConfig
 	default:
 		dbConfig, err := p.resolveModelConfig(ctx, spec.chat)
 		if err != nil {
-			return resolvedModelCall{}, xerrors.Errorf("resolve model config: %w", err)
+			return modelCallSource{}, xerrors.Errorf("resolve model config: %w", err)
 		}
 		if !dbConfig.Enabled {
-			return resolvedModelCall{}, xerrors.Errorf("chat model config %s is disabled", dbConfig.ID)
+			return modelCallSource{}, xerrors.Errorf("chat model config %s is disabled", dbConfig.ID)
 		}
-		out.dbConfig = dbConfig
-		modelName = dbConfig.Model
-		configOptions = dbConfig.Options
+		source.dbConfig = dbConfig
 	}
 
-	// clientCallConfig drives client construction; out.callConfig drives
-	// per-call option derivation.
-	clientCallConfig, err := parseModelConfigOptions(configOptions)
+	var err error
+	source.parsedOptions, err = parseModelConfigOptions(source.dbConfig.Options)
 	if err != nil {
-		return resolvedModelCall{}, modelCallConfigParseError{err: err}
+		return modelCallSource{}, modelCallConfigParseError{err: err}
 	}
 
 	routeCtx := ctx
@@ -126,11 +133,24 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 		//nolint:gocritic // Chatd reads the chat owner's provider key.
 		routeCtx = dbauthz.AsChatd(ctx)
 	}
-	out.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, out.dbConfig)
+	source.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, source.dbConfig)
 	if err != nil {
-		return resolvedModelCall{}, err
+		return modelCallSource{}, err
 	}
-	clientCallConfig = chatprovider.MoveReasoningModelOverride(clientCallConfig, out.route.Provider.Type, modelName)
+
+	debugSvc := p.debugService()
+	source.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
+	return source, nil
+}
+
+// newModelCall builds the call that spec describes on a resolved source.
+func (p *Server) newModelCall(ctx context.Context, spec modelCallSpec, source modelCallSource) (resolvedModelCall, error) {
+	out := resolvedModelCall{modelCallSource: source}
+	modelName := source.dbConfig.Model
+
+	// clientCallConfig drives client construction; out.callConfig drives
+	// per-call option derivation.
+	clientCallConfig := chatprovider.MoveReasoningModelOverride(source.parsedOptions, source.route.Provider.Type, modelName)
 	clientCallConfig = chatprovider.DropReasoningSettingsWhenOff(clientCallConfig)
 	out.callConfig = clientCallConfig
 	switch {
@@ -139,6 +159,8 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	case out.callConfig.MaxOutputTokens == nil:
 		out.callConfig.MaxOutputTokens = ptr.Ref(defaultChatMaxOutputTokens)
 	}
+
+	var err error
 	if spec.requireOpenAIResponses &&
 		chatprovider.NormalizeProvider(string(out.route.Provider.Type)) == fantasyopenai.Name {
 		clientCallConfig.OpenAIConfig, err = requireResponsesAPI(clientCallConfig.OpenAIConfig, modelName)
@@ -158,9 +180,6 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	if err != nil {
 		return resolvedModelCall{}, xerrors.Errorf("resolve model metadata: %w", err)
 	}
-
-	debugSvc := p.debugService()
-	out.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
 
 	// Coder-scale effort, before provider mapping can change or drop it.
 	if effectiveEffort := chatprovider.ResolveReasoningEffort(spec.requestedEffort, out.callConfig.ReasoningEffort); effectiveEffort != nil {
@@ -197,7 +216,7 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	model = p.withEncryptedReasoningFallback(model, spec.chat.ID, out.reasoningRejected)
 
 	if out.debugEnabled {
-		model = model.WithLanguageModel(chatdebug.WrapModel(model.LanguageModel(), debugSvc, chatdebug.RecorderOptions{
+		model = model.WithLanguageModel(chatdebug.WrapModel(model.LanguageModel(), p.debugService(), chatdebug.RecorderOptions{
 			ChatID:  spec.chat.ID,
 			OwnerID: spec.chat.OwnerID,
 		}))

@@ -1497,6 +1497,153 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		}
 	})
 
+	t.Run("streaming parallel tool calls without index", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		upstreamSSE := sse.NewParser()
+		require.NoError(t, upstreamSSE.Parse(bytes.NewReader(fix.Streaming())))
+		relayedSSE := sse.NewParser()
+		require.NoError(t, relayedSSE.Parse(resp.Body))
+		bridgeServer.awaitRecordings(t)
+
+		// aibridge rewrites only id and usage; every other field, including the
+		// absent tool_calls[].index, reaches the client unchanged.
+		withoutRewrittenFields := func(data string) string {
+			data, err := sjson.Delete(data, "id")
+			require.NoError(t, err)
+			data, err = sjson.Delete(data, "usage")
+			require.NoError(t, err)
+			return data
+		}
+		upstreamEvents := upstreamSSE.MessageEvents()
+		relayedEvents := relayedSSE.MessageEvents()
+		require.Len(t, relayedEvents, len(upstreamEvents))
+		for i := range upstreamEvents {
+			assert.Equal(t, withoutRewrittenFields(upstreamEvents[i].Data), withoutRewrittenFields(relayedEvents[i].Data))
+		}
+
+		toolUsages := bridgeServer.Recorder.RecordedToolUsages()
+		require.Len(t, toolUsages, 3)
+		slices.SortFunc(toolUsages, func(a, b *recorder.ToolUsageRecord) int {
+			return strings.Compare(a.ToolCallID, b.ToolCallID)
+		})
+		for i, city := range []string{"Paris", "Tokyo", "Lima"} {
+			assert.Equal(t, fmt.Sprintf("call_%d", i+1), toolUsages[i].ToolCallID)
+			assert.Equal(t, "get_weather", toolUsages[i].Tool)
+			assert.Equal(t, map[string]any{"city": city}, toolUsages[i].Args)
+			assert.Equal(t, "gemini-parallel-1", toolUsages[i].MsgID)
+			assert.False(t, toolUsages[i].Injected)
+		}
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+	})
+
+	t.Run("streaming index-less batch with injected first call", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		// The first call names an injected tool. acc receives the unmodified
+		// index-less chunks and merges the batch into index 0, so no injected
+		// tool name matches; the batch is withheld, nothing is invoked, and no
+		// client calls are recorded.
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		clientCall := []byte(`"name":"get_weather"},"id":"call_1"`)
+		injectedCall := []byte(`"name":"bmcp_coder_` + mockToolName + `"},"id":"call_1"`)
+		require.Equal(t, 1, bytes.Count(fix.Streaming(), clientCall))
+		streaming := bytes.Replace(fix.Streaming(), clientCall, injectedCall, 1)
+
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Streaming: streaming})
+		mockMCP := setupMCPForTest(t, defaultTracer)
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withMCP(mockMCP))
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		sp := sse.NewParser()
+		require.NoError(t, sp.Parse(resp.Body))
+		bridgeServer.awaitRecordings(t)
+
+		var relayed []string
+		for _, event := range sp.MessageEvents() {
+			relayed = append(relayed, event.Data)
+		}
+		assert.Equal(t, []string{"[DONE]"}, relayed)
+		assert.Empty(t, mockMCP.getCallsByTool(mockToolName))
+		assert.Len(t, upstream.ReceivedRequests(), 1)
+		assert.Empty(t, bridgeServer.Recorder.RecordedToolUsages())
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+	})
+
+	t.Run("streaming indexed batch with injected first call", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		// Indexed batch whose first call is injected and second is a client
+		// call: the injected call runs and is recorded, while the client call
+		// is withheld from the client and not recorded.
+		injectedName := "bmcp_coder_" + mockToolName
+		toolCallTurn := strings.Join([]string{
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"` + injectedName + `","arguments":"{}"}}]}}]}`,
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}}]}`,
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			`data: [DONE]`,
+		}, "\n\n") + "\n\n"
+		answerTurn := strings.Join([]string{
+			`data: {"id":"chatcmpl-answer","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"done"}}]}`,
+			`data: {"id":"chatcmpl-answer","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			`data: [DONE]`,
+		}, "\n\n") + "\n\n"
+
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		upstream := testutil.NewMockUpstream(ctx, t,
+			testutil.UpstreamResponse{Streaming: []byte(toolCallTurn)},
+			testutil.UpstreamResponse{Streaming: []byte(answerTurn)},
+		)
+		mockMCP := setupMCPForTest(t, defaultTracer)
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withMCP(mockMCP))
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		bridgeServer.awaitRecordings(t)
+
+		assert.NotContains(t, string(body), "call_2")
+		assert.Contains(t, string(body), `"content":"done"`)
+		assert.Len(t, mockMCP.getCallsByTool(mockToolName), 1)
+
+		toolUsages := bridgeServer.Recorder.RecordedToolUsages()
+		require.Len(t, toolUsages, 1)
+		assert.Equal(t, "call_1", toolUsages[0].ToolCallID)
+		assert.Equal(t, mockToolName, toolUsages[0].Tool)
+		assert.True(t, toolUsages[0].Injected)
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+	})
+
 	t.Run("streaming cumulative usage with injected tool", func(t *testing.T) {
 		t.Parallel()
 
