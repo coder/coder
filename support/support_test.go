@@ -23,6 +23,7 @@ import (
 	"github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agentfiles"
 	"github.com/coder/coder/v2/agent/agenttest"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
@@ -251,11 +252,10 @@ func TestRun(t *testing.T) {
 }
 
 func TestRunCollectsWorkspaceFiles(t *testing.T) {
+	t.Parallel()
 	// The resolved dir matches the agent's canonicalized manifest paths
 	// (the macOS temp dir is a symlink).
 	home := testutil.TempDirResolved(t)
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
 	require.NoError(t, os.WriteFile(filepath.Join(home, "workspace-service.log"), []byte("workspace service log"), 0o600))
 
 	cfg := coderdtest.DeploymentValues(t)
@@ -265,7 +265,9 @@ func TestRunCollectsWorkspaceFiles(t *testing.T) {
 		Logger:           new(slog.Make(sloghuman.Sink(io.Discard))),
 	})
 	admin := coderdtest.CreateFirstUser(t, client)
-	ws, agt := setupWorkspaceAndAgent(ctx, t, client, db, admin)
+	ws, agt := setupWorkspaceAndAgent(ctx, t, client, db, admin, func(o *agent.Options) {
+		o.EnvInfo = usershelltest.HomeEnvInfo(home)
+	})
 
 	bun, err := support.Run(ctx, &support.Deps{
 		Client:                client,
@@ -304,15 +306,16 @@ func assertSanitizedEnv(t *testing.T, env map[string]string) {
 	}
 }
 
-func setupWorkspaceAndAgent(ctx context.Context, t *testing.T, client *codersdk.Client, db database.Store, user codersdk.CreateFirstUserResponse) (codersdk.Workspace, codersdk.WorkspaceAgent) {
+func setupWorkspaceAndAgent(ctx context.Context, t *testing.T, client *codersdk.Client, db database.Store, user codersdk.CreateFirstUserResponse, opts ...func(*agent.Options)) (codersdk.Workspace, codersdk.WorkspaceAgent) {
 	ws, agt, agentToken := seedWorkspaceWithAgent(ctx, t, client, db, user)
 
 	tempDir := t.TempDir()
 	logPath := filepath.Join(tempDir, "coder-agent.log")
 	require.NoError(t, os.WriteFile(logPath, []byte("hello from the agent"), 0o600))
-	_ = agenttest.New(t, client.URL, agentToken, func(o *agent.Options) {
+	agentOpts := append([]func(*agent.Options){func(o *agent.Options) {
 		o.LogDir = tempDir
-	})
+	}}, opts...)
+	_ = agenttest.New(t, client.URL, agentToken, agentOpts...)
 	coderdtest.NewWorkspaceAgentWaiter(t, client, ws.ID).Wait()
 
 	return ws, agt

@@ -12,18 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/agent/agentcontext"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/testutil"
 )
-
-type fixedHomeEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e fixedHomeEnvInfo) HomeDir() (string, error) {
-	return e.home, nil
-}
 
 // TestMain points the test binary's HOME (and USERPROFILE on
 // Windows) at a fresh empty directory before any test runs.
@@ -647,7 +638,7 @@ func TestManager_EnvInfoHonoredForBuiltinRootsAndTildeSources(t *testing.T) {
 	mustWriteFile(t, initialAgents, "injected initial rules")
 
 	m := newTestManager(t, agentcontext.ManagerOptions{
-		EnvInfo:        fixedHomeEnvInfo{home: injectedHome},
+		EnvInfo:        usershelltest.HomeEnvInfo(injectedHome),
 		WorkingDir:     func() string { return wd },
 		InitialSources: []agentcontext.Source{{Path: "~/initial"}},
 	})

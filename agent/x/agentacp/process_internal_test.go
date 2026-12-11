@@ -10,6 +10,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentexec"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
@@ -30,7 +31,7 @@ func TestProcessLogger(t *testing.T) {
 		logger:  sink.Logger(),
 		clock:   quartz.NewMock(t),
 		execer:  agentexec.DefaultExecer,
-		envInfo: testEnv{home: t.TempDir()},
+		envInfo: usershelltest.HomeEnvInfo(t.TempDir()),
 		env:     os.Environ(),
 	})
 	require.NoError(t, err)

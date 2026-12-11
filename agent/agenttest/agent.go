@@ -8,6 +8,7 @@ import (
 
 	"github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -15,7 +16,8 @@ import (
 // New starts a new agent for use in tests.
 // The agent will use the provided coder URL and session token.
 // The options passed to agent.New() can be modified by passing an optional
-// variadic func(*agent.Options).
+// variadic func(*agent.Options). EnvInfo defaults to an isolated temporary
+// home directory unless overridden.
 // Returns the agent. Closing the agent is handled by the test cleanup.
 // It is the responsibility of the caller to call coderdtest.AwaitWorkspaceAgents
 // to ensure agent is connected.
@@ -39,6 +41,9 @@ func New(t testing.TB, coderURL *url.URL, agentToken string, opts ...func(*agent
 
 	if o.LogDir == "" {
 		o.LogDir = t.TempDir()
+	}
+	if o.EnvInfo == nil {
+		o.EnvInfo = usershelltest.HomeEnvInfo(t.TempDir())
 	}
 
 	agt := agent.New(o)

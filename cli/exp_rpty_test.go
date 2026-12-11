@@ -159,7 +159,7 @@ func TestExpRpty(t *testing.T) {
 		stdout.ExpectMatch(ctx, " #")
 		stdin.WriteLine("hostname")
 		stdout.ExpectMatch(ctx, ct.Container.Config.Hostname)
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 		<-cmdDone
 	})
 }

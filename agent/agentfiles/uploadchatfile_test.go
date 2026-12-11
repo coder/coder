@@ -24,6 +24,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/agent/agentfiles"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -53,7 +54,7 @@ func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 func newUploadChatFileRouter(t *testing.T, fs afero.Fs, home string) http.Handler {
 	t.Helper()
 	logger := slogtest.Make(t, nil).Leveled(slog.LevelDebug)
-	api := agentfiles.NewAPI(logger, fs, nil, agentfiles.WithEnvInfo(fakeBundleEnvInfo{home: home}))
+	api := agentfiles.NewAPI(logger, fs, nil, agentfiles.WithEnvInfo(usershelltest.HomeEnvInfo(home)))
 	r := chi.NewRouter()
 	r.Post("/upload-chat-file", api.HandleUploadChatFile)
 	return r
@@ -335,7 +336,7 @@ func TestHandleUploadChatFile_LogsFailure(t *testing.T) {
 	t.Parallel()
 
 	sink := testutil.NewFakeSink(t)
-	api := agentfiles.NewAPI(sink.Logger(), afero.NewOsFs(), nil, agentfiles.WithEnvInfo(fakeBundleEnvInfo{home: t.TempDir()}))
+	api := agentfiles.NewAPI(sink.Logger(), afero.NewOsFs(), nil, agentfiles.WithEnvInfo(usershelltest.HomeEnvInfo(t.TempDir())))
 
 	body := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(os.ErrClosed))
 	req := httptest.NewRequest(http.MethodPost, uploadChatFileURL(uploadChatFileTestChatID, "my archive.zip"), body)
@@ -402,7 +403,7 @@ func TestHandleUploadChatFile_UsesConfiguredHomeDir(t *testing.T) {
 	require.NoError(t, err)
 	agentHome := t.TempDir()
 	logger := slogtest.Make(t, nil).Leveled(slog.LevelDebug)
-	api := agentfiles.NewAPI(logger, afero.NewOsFs(), nil, agentfiles.WithEnvInfo(fakeBundleEnvInfo{home: agentHome}))
+	api := agentfiles.NewAPI(logger, afero.NewOsFs(), nil, agentfiles.WithEnvInfo(usershelltest.HomeEnvInfo(agentHome)))
 
 	req := httptest.NewRequest(http.MethodPost, uploadChatFileURL(chatID, "archive.zip"), strings.NewReader("zip bytes"))
 	rr := httptest.NewRecorder()
@@ -441,7 +442,7 @@ func TestHandleUploadChatFile_ExtendsDeadlinesWhileStreaming(t *testing.T) {
 
 	home := t.TempDir()
 	logger := slogtest.Make(t, nil).Leveled(slog.LevelDebug)
-	api := agentfiles.NewAPI(logger, afero.NewOsFs(), nil, agentfiles.WithEnvInfo(fakeBundleEnvInfo{home: home}))
+	api := agentfiles.NewAPI(logger, afero.NewOsFs(), nil, agentfiles.WithEnvInfo(usershelltest.HomeEnvInfo(home)))
 
 	const payload = "abc"
 	// OneByteReader delivers the body as three separate chunks, so a
@@ -478,7 +479,7 @@ func TestHandleUploadChatFile_WarnsOnceWhenDeadlinesUnsupported(t *testing.T) {
 	t.Parallel()
 
 	sink := testutil.NewFakeSink(t)
-	api := agentfiles.NewAPI(sink.Logger(), afero.NewOsFs(), nil, agentfiles.WithEnvInfo(fakeBundleEnvInfo{home: t.TempDir()}))
+	api := agentfiles.NewAPI(sink.Logger(), afero.NewOsFs(), nil, agentfiles.WithEnvInfo(usershelltest.HomeEnvInfo(t.TempDir())))
 
 	req := httptest.NewRequest(http.MethodPost, uploadChatFileURL(uploadChatFileTestChatID, "slow.bin"), iotest.OneByteReader(strings.NewReader("abc")))
 	rr := unsupportedDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
@@ -494,7 +495,7 @@ func TestHandleUploadChatFile_ExtendsRealConnDeadlines(t *testing.T) {
 	t.Parallel()
 
 	sink := testutil.NewFakeSink(t)
-	api := agentfiles.NewAPI(sink.Logger(), afero.NewOsFs(), nil, agentfiles.WithEnvInfo(fakeBundleEnvInfo{home: t.TempDir()}))
+	api := agentfiles.NewAPI(sink.Logger(), afero.NewOsFs(), nil, agentfiles.WithEnvInfo(usershelltest.HomeEnvInfo(t.TempDir())))
 	started := make(chan struct{})
 	// StatusWriterMiddleware wraps the writer like the agent API does, so
 	// the deadline calls must reach the connection through Unwrap.
