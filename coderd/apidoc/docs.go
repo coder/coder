@@ -16939,6 +16939,51 @@ const docTemplate = `{
                         "CoderSessionToken": []
                     }
                 ]
+            },
+            "put": {
+                "description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Update user default workspace schedule",
+                "operationId": "update-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New default workspace schedule",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateUserDefaultWorkspaceScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
             }
         },
         "/api/v2/users/{user}/workspace/{workspacename}": {
@@ -35776,6 +35821,17 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "type": "string"
+                },
+                "ttl_ms": {
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.UpdateUserEmailRequest": {
             "type": "object",
             "required": [
@@ -36420,7 +36476,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ttl_ms": {
-                    "description": "TTLMillis is how long a workspace runs after it starts. Nil means the\nworkspace uses the template's default TTL.",
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
                     "type": "integer"
                 }
             }

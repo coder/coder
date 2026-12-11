@@ -18722,6 +18722,22 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `model_config_id`  | string                                                                           | false    |              |             |
 | `reasoning_effort` | string                                                                           | false    |              |             |
 
+## codersdk.UpdateUserDefaultWorkspaceScheduleRequest
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Properties
+
+| Name                 | Type    | Required | Restrictions | Description |
+|----------------------|---------|----------|--------------|-------------|
+| `autostart_schedule` | string  | false    |              |             |
+| `ttl_ms`             | integer | false    |              |             |
+
 ## codersdk.UpdateUserEmailRequest
 
 ```json
@@ -19503,10 +19519,10 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ### Properties
 
-| Name                 | Type    | Required | Restrictions | Description                                                                                                   |
-|----------------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------|
-| `autostart_schedule` | string  | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.           |
-| `ttl_ms`             | integer | false    |              | Ttl ms is how long a workspace runs after it starts. Nil means the workspace uses the template's default TTL. |
+| Name                 | Type    | Required | Restrictions | Description                                                                                                           |
+|----------------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------|
+| `autostart_schedule` | string  | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                   |
+| `ttl_ms`             | integer | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL. |
 
 ## codersdk.UserLatency
 

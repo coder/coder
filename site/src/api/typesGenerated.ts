@@ -12452,6 +12452,16 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 	readonly reasoning_effort?: string;
 }
 
+// From codersdk/userworkspaceschedule.go
+/**
+ * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
+ * schedule. Both fields follow UserDefaultWorkspaceSchedule.
+ */
+export interface UpdateUserDefaultWorkspaceScheduleRequest {
+	readonly autostart_schedule: string;
+	readonly ttl_ms?: number;
+}
+
 // From codersdk/users.go
 /**
  * UpdateUserEmailRequest changes a user's email by matching their current
@@ -12963,8 +12973,8 @@ export interface UserDefaultWorkspaceSchedule {
 	 */
 	readonly autostart_schedule: string;
 	/**
-	 * TTLMillis is how long a workspace runs after it starts. Nil means the
-	 * workspace uses the template's default TTL.
+	 * TTLMillis is how long a workspace runs after it starts. Zero or nil
+	 * means the workspace uses the template's default TTL.
 	 */
 	readonly ttl_ms?: number;
 }
