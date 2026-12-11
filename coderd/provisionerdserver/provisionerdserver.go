@@ -1403,17 +1403,24 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 	ctx = dbauthz.AsProvisionerd(ctx)
 	jobID, err := uuid.Parse(failJob.JobId)
 	if err != nil {
-		return nil, xerrors.Errorf("parse job id: %w", err)
+		return nil, refuseResult(xerrors.Errorf("parse job id: %w", err))
 	}
 	s.Logger.Debug(ctx, "stage FailJob starting", slog.F("job_id", jobID))
 	job, err := s.Database.GetProvisionerJobByID(ctx, jobID)
 	if err != nil {
-		return nil, xerrors.Errorf("get provisioner job: %w", err)
+		return nil, refuseResultOfMissingJob(xerrors.Errorf("get provisioner job: %w", err))
 	}
 	if job.WorkerID.UUID.String() != s.ID.String() {
-		return nil, xerrors.New("you don't own this job")
+		return nil, refuseResult(xerrors.New("you don't own this job"))
+	}
+	foundationBuild, isFoundationResult := failJob.Type.(*proto.FailedJob_FoundationBuild_)
+	if job.Type == database.ProvisionerJobTypeFoundationBuild && failJob.Type != nil && !isFoundationResult {
+		return nil, refuseResult(xerrors.Errorf("a foundation build job is failed with the result of a foundation build, got %T", failJob.Type))
 	}
 	if job.CompletedAt.Valid {
+		if job.Type == database.ProvisionerJobTypeFoundationBuild {
+			return s.foundationResultRepeated(ctx, jobID)
+		}
 		return nil, xerrors.Errorf("job already completed")
 	}
 	job.CompletedAt = sql.NullTime{
@@ -1429,13 +1436,21 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 		Valid:  failJob.ErrorCode != "",
 	}
 
-	err = s.Database.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
-		ID:          jobID,
-		CompletedAt: job.CompletedAt,
-		UpdatedAt:   s.timeNow(),
-		Error:       job.Error,
-		ErrorCode:   job.ErrorCode,
-	})
+	if isFoundationResult {
+		// The result is stored in the transaction that completes the job.
+		err = s.failFoundationBuildJob(ctx, job, foundationBuild.FoundationBuild)
+		if xerrors.Is(err, errFoundationBuildJobCompleted) {
+			return s.foundationResultRepeated(ctx, jobID)
+		}
+	} else {
+		err = s.Database.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
+			ID:          jobID,
+			CompletedAt: job.CompletedAt,
+			UpdatedAt:   s.timeNow(),
+			Error:       job.Error,
+			ErrorCode:   job.ErrorCode,
+		})
+	}
 	if err != nil {
 		return nil, xerrors.Errorf("update provisioner job: %w", err)
 	}
@@ -1873,15 +1888,19 @@ func (s *server) CompleteJob(ctx context.Context, completed *proto.CompletedJob)
 	ctx = dbauthz.AsProvisionerd(ctx)
 	jobID, err := uuid.Parse(completed.JobId)
 	if err != nil {
-		return nil, xerrors.Errorf("parse job id: %w", err)
+		return nil, refuseResult(xerrors.Errorf("parse job id: %w", err))
 	}
 	s.Logger.Debug(ctx, "stage CompleteJob starting", slog.F("job_id", jobID))
 	job, err := s.Database.GetProvisionerJobByID(ctx, jobID)
 	if err != nil {
-		return nil, xerrors.Errorf("get job by id: %w", err)
+		return nil, refuseResultOfMissingJob(xerrors.Errorf("get job by id: %w", err))
 	}
 	if job.WorkerID.UUID.String() != s.ID.String() {
-		return nil, xerrors.Errorf("you don't own this job")
+		return nil, refuseResult(xerrors.Errorf("you don't own this job"))
+	}
+
+	if _, ok := completed.Type.(*proto.CompletedJob_FoundationBuild_); !ok && job.Type == database.ProvisionerJobTypeFoundationBuild {
+		return nil, refuseResult(xerrors.Errorf("a foundation build job is completed with the result of a foundation build, got %T", completed.Type))
 	}
 
 	telemetrySnapshot := &telemetry.Snapshot{}
@@ -1904,12 +1923,20 @@ func (s *server) CompleteJob(ctx context.Context, completed *proto.CompletedJob)
 		if err != nil {
 			return nil, err
 		}
+	case *proto.CompletedJob_FoundationBuild_:
+		err = s.completeFoundationBuildJob(ctx, job, jobType.FoundationBuild)
+		if xerrors.Is(err, errFoundationBuildJobCompleted) {
+			return s.foundationResultRepeated(ctx, jobID)
+		}
+		if err != nil {
+			return nil, err
+		}
 	default:
 		if completed.Type == nil {
-			return nil, xerrors.Errorf("type payload must be provided")
+			return nil, refuseResult(xerrors.Errorf("type payload must be provided"))
 		}
-		return nil, xerrors.Errorf("unknown job type %q; ensure coderd and provisionerd versions match",
-			reflect.TypeOf(completed.Type).String())
+		return nil, refuseResult(xerrors.Errorf("unknown job type %q; ensure coderd and provisionerd versions match",
+			reflect.TypeOf(completed.Type).String()))
 	}
 
 	data, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{EndOfLogs: true})
@@ -2438,42 +2465,8 @@ func (s *server) completeWorkspaceBuildJob(ctx context.Context, job database.Pro
 		}
 
 		// Insert timings inside the transaction now
-		// nolint:exhaustruct // The other fields are set further down.
-		params := database.InsertProvisionerJobTimingsParams{
-			JobID: jobID,
-		}
-		for _, t := range jobType.WorkspaceBuild.Timings {
-			start := t.GetStart()
-			if !start.IsValid() || start.AsTime().IsZero() {
-				s.Logger.Warn(ctx, "timings entry has nil or zero start time", slog.F("job_id", job.ID.String()), slog.F("workspace_id", workspace.ID), slog.F("workspace_build_id", workspaceBuild.ID), slog.F("user_id", workspace.OwnerID))
-				continue
-			}
-
-			end := t.GetEnd()
-			if !end.IsValid() || end.AsTime().IsZero() {
-				s.Logger.Warn(ctx, "timings entry has nil or zero end time, skipping", slog.F("job_id", job.ID.String()), slog.F("workspace_id", workspace.ID), slog.F("workspace_build_id", workspaceBuild.ID), slog.F("user_id", workspace.OwnerID))
-				continue
-			}
-
-			var stg database.ProvisionerJobTimingStage
-			if err := stg.Scan(t.Stage); err != nil {
-				s.Logger.Warn(ctx, "failed to parse timings stage, skipping", slog.F("value", t.Stage))
-				continue
-			}
-
-			// Scan does not guarantee validity
-			if !stg.Valid() {
-				s.Logger.Warn(ctx, "invalid stage, will fail insert based one enum", slog.F("value", t.Stage))
-				continue
-			}
-
-			params.Stage = append(params.Stage, stg)
-			params.Source = append(params.Source, t.Source)
-			params.Resource = append(params.Resource, t.Resource)
-			params.Action = append(params.Action, t.Action)
-			params.StartedAt = append(params.StartedAt, t.Start.AsTime())
-			params.EndedAt = append(params.EndedAt, t.End.AsTime())
-		}
+		timingsLogger := s.Logger.With(slog.F("job_id", job.ID.String()), slog.F("workspace_id", workspace.ID), slog.F("workspace_build_id", workspaceBuild.ID), slog.F("user_id", workspace.OwnerID))
+		params := provisionerJobTimings(ctx, timingsLogger, jobID, jobType.WorkspaceBuild.Timings)
 		_, err = db.InsertProvisionerJobTimings(ctx, params)
 		if err != nil {
 			// A database error here will "fail" this transaction. Making this error fatal.
@@ -2792,6 +2785,48 @@ func (s *server) completeTemplateDryRunJob(ctx context.Context, job database.Pro
 
 		return nil
 	}, nil) // End of transaction
+}
+
+// provisionerJobTimings converts the timings in the result of a job for the
+// store. An entry with no start, no end or an unknown stage is left out.
+func provisionerJobTimings(ctx context.Context, logger slog.Logger, jobID uuid.UUID, timings []*sdkproto.Timing) database.InsertProvisionerJobTimingsParams {
+	//nolint:exhaustruct // The other fields are set further down.
+	params := database.InsertProvisionerJobTimingsParams{
+		JobID: jobID,
+	}
+	for _, t := range timings {
+		start := t.GetStart()
+		if !start.IsValid() || start.AsTime().IsZero() {
+			logger.Warn(ctx, "timings entry has nil or zero start time")
+			continue
+		}
+
+		end := t.GetEnd()
+		if !end.IsValid() || end.AsTime().IsZero() {
+			logger.Warn(ctx, "timings entry has nil or zero end time, skipping")
+			continue
+		}
+
+		var stg database.ProvisionerJobTimingStage
+		if err := stg.Scan(t.Stage); err != nil {
+			logger.Warn(ctx, "failed to parse timings stage, skipping", slog.F("value", t.Stage))
+			continue
+		}
+
+		// Scan does not guarantee validity
+		if !stg.Valid() {
+			logger.Warn(ctx, "invalid stage, will fail insert based one enum", slog.F("value", t.Stage))
+			continue
+		}
+
+		params.Stage = append(params.Stage, stg)
+		params.Source = append(params.Source, t.Source)
+		params.Resource = append(params.Resource, t.Resource)
+		params.Action = append(params.Action, t.Action)
+		params.StartedAt = append(params.StartedAt, t.Start.AsTime())
+		params.EndedAt = append(params.EndedAt, t.End.AsTime())
+	}
+	return params
 }
 
 func (s *server) notifyWorkspaceDeleted(ctx context.Context, workspace database.Workspace, build database.WorkspaceBuild) {

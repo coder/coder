@@ -2,12 +2,21 @@ package foundations
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 )
+
+// MaxPlanDiffBytes is the most that a build stores of the diff of a Plan.
+const MaxPlanDiffBytes = 1 << 20
+
+// planDiffCut ends a stored diff that was cut.
+const planDiffCut = "\n(The plan is longer than 1 MiB and is cut here.)\n"
 
 // PlanSummary lists what a Plan changes, as a build stores it. It holds no
 // values.
@@ -43,6 +52,71 @@ func ParsePlanSummary(raw []byte) (PlanSummary, error) {
 		return PlanSummary{}, xerrors.Errorf("unmarshal plan summary: %w", err)
 	}
 	return summary, nil
+}
+
+// EncodePlanSummary encodes a summary as a Plan stores it.
+func EncodePlanSummary(summary PlanSummary) ([]byte, error) {
+	raw, err := json.Marshal(summary)
+	if err != nil {
+		return nil, xerrors.Errorf("marshal plan summary: %w", err)
+	}
+	return raw, nil
+}
+
+// PlanSummaryFromProto converts the summary that a provisioner sent with the
+// result of a Plan. Its texts are cleaned with CleanText.
+func PlanSummaryFromProto(summary *sdkproto.FoundationPlanSummary) PlanSummary {
+	converted := PlanSummary{
+		ResourceChanges: make([]PlanResourceChange, 0, len(summary.GetResourceChanges())),
+		OutputChanges:   make([]PlanOutputChange, 0, len(summary.GetOutputChanges())),
+	}
+	for _, change := range summary.GetResourceChanges() {
+		converted.ResourceChanges = append(converted.ResourceChanges, PlanResourceChange{
+			Address: CleanText(change.GetAddress()),
+			Actions: cleanTexts(change.GetActions()),
+		})
+	}
+	for _, change := range summary.GetOutputChanges() {
+		converted.OutputChanges = append(converted.OutputChanges, PlanOutputChange{
+			Name:         CleanText(change.GetName()),
+			Actions:      cleanTexts(change.GetActions()),
+			AfterUnknown: change.GetAfterUnknown(),
+			Sensitive:    change.GetSensitive(),
+		})
+	}
+	return converted
+}
+
+// CleanText returns a text that a provisioner sent with the result of a
+// build as the build and its job store it: without NUL characters, and
+// without bytes that are not valid UTF-8. PostgreSQL stores neither in a
+// text or a jsonb column.
+func CleanText(text string) string {
+	return strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
+}
+
+// cleanTexts returns the texts, each cleaned with CleanText.
+func cleanTexts(texts []string) []string {
+	cleaned := make([]string, 0, len(texts))
+	for _, text := range texts {
+		cleaned = append(cleaned, CleanText(text))
+	}
+	return cleaned
+}
+
+// CleanPlanDiff returns the diff of a Plan as a build stores it: cleaned
+// with CleanText, and no longer than MaxPlanDiffBytes. A longer diff is cut
+// at a character boundary and ends in a line that says it was cut.
+func CleanPlanDiff(diff string) string {
+	diff = CleanText(diff)
+	if len(diff) <= MaxPlanDiffBytes {
+		return diff
+	}
+	end := MaxPlanDiffBytes - len(planDiffCut)
+	for end > 0 && !utf8.RuneStart(diff[end]) {
+		end--
+	}
+	return diff[:end] + planDiffCut
 }
 
 // ReviewPlan returns the refusal that a request to run the Plan would get

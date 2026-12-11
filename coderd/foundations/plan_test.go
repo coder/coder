@@ -1,14 +1,17 @@
 package foundations_test
 
 import (
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/foundations"
+	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 )
 
 func TestSummary_ReviewPlan(t *testing.T) {
@@ -296,4 +299,106 @@ func TestParsePlanSummary(t *testing.T) {
 
 	_, err = foundations.ParsePlanSummary([]byte(`["null_resource.a"]`))
 	require.Error(t, err)
+}
+
+func TestPlanSummaryFromProto(t *testing.T) {
+	t.Parallel()
+
+	summary := foundations.PlanSummaryFromProto(&sdkproto.FoundationPlanSummary{
+		ResourceChanges: []*sdkproto.FoundationPlanSummary_ResourceChange{
+			{Address: "null_resource.a", Actions: []string{"delete", "create"}},
+			{Address: "null_resource.b"},
+		},
+		OutputChanges: []*sdkproto.FoundationPlanSummary_OutputChange{
+			{Name: "token", Actions: []string{"update"}, Sensitive: true},
+			{Name: "vpc_id", Actions: []string{"create"}, AfterUnknown: true},
+		},
+	})
+	want := foundations.PlanSummary{
+		ResourceChanges: []foundations.PlanResourceChange{
+			{Address: "null_resource.a", Actions: []string{"delete", "create"}},
+			{Address: "null_resource.b", Actions: []string{}},
+		},
+		OutputChanges: []foundations.PlanOutputChange{
+			{Name: "token", Actions: []string{"update"}, Sensitive: true},
+			{Name: "vpc_id", Actions: []string{"create"}, AfterUnknown: true},
+		},
+	}
+	require.Equal(t, want, summary)
+
+	// What a Plan stores is read back as it was written.
+	raw, err := foundations.EncodePlanSummary(summary)
+	require.NoError(t, err)
+	parsed, err := foundations.ParsePlanSummary(raw)
+	require.NoError(t, err)
+	require.Equal(t, want, parsed)
+
+	// A Plan that changes nothing stores empty lists.
+	raw, err = foundations.EncodePlanSummary(foundations.PlanSummaryFromProto(&sdkproto.FoundationPlanSummary{}))
+	require.NoError(t, err)
+	require.JSONEq(t, `{"resource_changes": [], "output_changes": []}`, string(raw))
+}
+
+func TestCleanText(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{name: "Clean", text: "null_resource.a \u20ac\n", want: "null_resource.a \u20ac\n"},
+		{name: "Empty", text: "", want: ""},
+		{name: "NULCharacters", text: "\x00a\x00b\x00", want: "ab"},
+		{name: "ByteThatIsNotUTF8", text: "a\xffb", want: "ab"},
+		{name: "CharacterCutShort", text: "a\xe2\x82", want: "a"},
+		{name: "Both", text: "\xffa\x00\xe2\x82b\x00", want: "ab"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := foundations.CleanText(tc.text)
+			require.Equal(t, tc.want, got)
+			require.True(t, utf8.ValidString(got))
+		})
+	}
+}
+
+func TestCleanPlanDiff(t *testing.T) {
+	t.Parallel()
+
+	const cut = "\n(The plan is longer than 1 MiB and is cut here.)\n"
+	limit := foundations.MaxPlanDiffBytes
+
+	for _, tc := range []struct {
+		name string
+		diff string
+		want string
+	}{
+		{name: "Short", diff: "  + a = 1\n", want: "  + a = 1\n"},
+		{name: "Empty", diff: "", want: ""},
+		{name: "NULCharacters", diff: "\x00a\x00b\x00", want: "ab"},
+		{name: "AtTheLimit", diff: strings.Repeat("a", limit), want: strings.Repeat("a", limit)},
+		{name: "OverTheLimit", diff: strings.Repeat("a", limit+1), want: strings.Repeat("a", limit-len(cut)) + cut},
+		// NUL characters are removed before the length is measured.
+		{name: "AtTheLimitWithoutNULCharacters", diff: strings.Repeat("a\x00", limit), want: strings.Repeat("a", limit)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, foundations.CleanPlanDiff(tc.diff))
+		})
+	}
+
+	// A character of three bytes lies across the place of the cut.
+	t.Run("CutAtACharacterBoundary", func(t *testing.T) {
+		t.Parallel()
+
+		for offset := range 3 {
+			diff := strings.Repeat("a", offset) + strings.Repeat("\u20ac", limit/3+1)
+			got := foundations.CleanPlanDiff(diff)
+			require.True(t, utf8.ValidString(got), "offset %d", offset)
+			require.True(t, strings.HasSuffix(got, cut), "offset %d", offset)
+			require.LessOrEqual(t, len(got), limit, "offset %d", offset)
+			require.Greater(t, len(got), limit-3, "offset %d", offset)
+		}
+	})
 }

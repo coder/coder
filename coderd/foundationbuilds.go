@@ -24,7 +24,6 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/codersdk"
-	"github.com/coder/coder/v2/codersdk/wsrelated"
 	"github.com/coder/coder/v2/provisionersdk"
 )
 
@@ -65,19 +64,21 @@ func (api *API) foundationBuilds(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	builds, err := api.Database.GetFoundationBuildsByFoundationID(ctx, database.GetFoundationBuildsByFoundationIDParams{
-		FoundationID: foundation.ID,
-		AfterID:      pagination.AfterID,
-		// #nosec G115 - Pagination offsets are small and fit in int32
-		OffsetOpt: int32(pagination.Offset),
-		// #nosec G115 - Pagination limits are small and fit in int32
-		LimitOpt: int32(pagination.Limit),
+	builds, jobsByID, err := api.foundationBuildsWithJobs(ctx, func(tx database.Store) ([]database.FoundationBuild, error) {
+		return tx.GetFoundationBuildsByFoundationID(ctx, database.GetFoundationBuildsByFoundationIDParams{
+			FoundationID: foundation.ID,
+			AfterID:      pagination.AfterID,
+			// #nosec G115 - Pagination offsets are small and fit in int32
+			OffsetOpt: int32(pagination.Offset),
+			// #nosec G115 - Pagination limits are small and fit in int32
+			LimitOpt: int32(pagination.Limit),
+		})
 	})
 	if err != nil {
 		foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get foundation builds: %w", err))
 		return
 	}
-	apiBuilds, err := api.convertFoundationBuilds(ctx, builds)
+	apiBuilds, err := api.convertFoundationBuilds(ctx, builds, jobsByID)
 	if err != nil {
 		foundationshttp.WriteError(ctx, rw, err)
 		return
@@ -85,18 +86,14 @@ func (api *API) foundationBuilds(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, apiBuilds)
 }
 
-// convertFoundationBuilds converts builds with the jobs and the version
-// names they need, which it reads for all of them at once.
-func (api *API) convertFoundationBuilds(ctx context.Context, builds []database.FoundationBuild) ([]codersdk.FoundationBuild, error) {
+// convertFoundationBuilds converts builds with their jobs, by the job's ID,
+// and the version names they need, which it reads for all of them at once.
+func (api *API) convertFoundationBuilds(ctx context.Context, builds []database.FoundationBuild, jobsByID map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow) ([]codersdk.FoundationBuild, error) {
 	versionIDs := make([]uuid.UUID, 0, len(builds))
 	for _, build := range builds {
 		if !slices.Contains(versionIDs, build.FoundationVersionID) {
 			versionIDs = append(versionIDs, build.FoundationVersionID)
 		}
-	}
-	jobsByID, err := api.foundationBuildJobs(ctx, builds)
-	if err != nil {
-		return nil, err
 	}
 	versions, err := api.Database.GetFoundationVersionsByIDs(ctx, versionIDs)
 	if err != nil {
@@ -122,27 +119,50 @@ func (api *API) convertFoundationBuilds(ctx context.Context, builds []database.F
 	return apiBuilds, nil
 }
 
-// foundationBuildJobs returns the job of each build, with its place in the
-// queue, by the job's ID.
-func (api *API) foundationBuildJobs(ctx context.Context, builds []database.FoundationBuild) (map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow, error) {
-	jobIDs := make([]uuid.UUID, 0, len(builds))
-	for _, build := range builds {
-		jobIDs = append(jobIDs, build.JobID)
-	}
-	jobs, err := api.provisionerJobsByIDs(ctx, jobIDs, wsrelated.Job{QueuePosition: true})
-	if err != nil {
-		return nil, xerrors.Errorf("get provisioner jobs: %w", err)
-	}
-	jobsByID := make(map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow, len(jobs))
-	for _, job := range jobs {
-		jobsByID[job.ProvisionerJob.ID] = job
-	}
-	for _, build := range builds {
-		if _, ok := jobsByID[build.JobID]; !ok {
-			return nil, xerrors.Errorf("foundation build %s has no job", build.ID)
+// foundationBuildsWithJobs returns the builds that read returns, and the job
+// of each of them, with its place in the queue, by the job's ID.
+//
+// The result of a build stores the build's row and completes its job in one
+// transaction. Both reads run in one read-only transaction at repeatable
+// read, so a build and its job are read as of one moment: a job that is
+// completed comes with its build as the result left it.
+func (api *API) foundationBuildsWithJobs(ctx context.Context, read func(tx database.Store) ([]database.FoundationBuild, error)) ([]database.FoundationBuild, map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow, error) {
+	var (
+		builds   []database.FoundationBuild
+		jobsByID map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow
+	)
+	err := api.Database.InTx(func(tx database.Store) error {
+		var err error
+		builds, err = read(tx)
+		if err != nil {
+			return err
 		}
+		jobIDs := make([]uuid.UUID, 0, len(builds))
+		for _, build := range builds {
+			jobIDs = append(jobIDs, build.JobID)
+		}
+		jobs, err := tx.GetProvisionerJobsByIDsWithQueuePosition(ctx, database.GetProvisionerJobsByIDsWithQueuePositionParams{
+			IDs:             jobIDs,
+			StaleIntervalMS: provisionerdserver.StaleInterval.Milliseconds(),
+		})
+		if err != nil {
+			return xerrors.Errorf("get provisioner jobs: %w", err)
+		}
+		jobsByID = make(map[uuid.UUID]database.GetProvisionerJobsByIDsWithQueuePositionRow, len(jobs))
+		for _, job := range jobs {
+			jobsByID[job.ProvisionerJob.ID] = job
+		}
+		for _, build := range builds {
+			if _, ok := jobsByID[build.JobID]; !ok {
+				return xerrors.Errorf("foundation build %s has no job", build.ID)
+			}
+		}
+		return nil
+	}, &database.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, nil, err
 	}
-	return jobsByID, nil
+	return builds, jobsByID, nil
 }
 
 // @Summary Get foundation build
@@ -163,11 +183,19 @@ func (api *API) foundationBuild(rw http.ResponseWriter, r *http.Request) {
 		build      = httpmw.FoundationBuildParam(r)
 	)
 
-	jobs, err := api.foundationBuildJobs(ctx, []database.FoundationBuild{build})
+	// The build is read again, as of the moment its job is read at.
+	builds, jobs, err := api.foundationBuildsWithJobs(ctx, func(tx database.Store) ([]database.FoundationBuild, error) {
+		build, err := tx.GetFoundationBuildByID(ctx, build.ID)
+		if err != nil {
+			return nil, xerrors.Errorf("get foundation build: %w", err)
+		}
+		return []database.FoundationBuild{build}, nil
+	})
 	if err != nil {
 		foundationshttp.WriteError(ctx, rw, err)
 		return
 	}
+	build = builds[0]
 	job := jobs[build.JobID]
 	version, err := api.Database.GetFoundationVersionByID(ctx, build.FoundationVersionID)
 	if err != nil {
@@ -183,12 +211,16 @@ func (api *API) foundationBuild(rw http.ResponseWriter, r *http.Request) {
 	succeeded := job.ProvisionerJob.JobStatus == database.ProvisionerJobStatusSucceeded
 	switch build.Action {
 	case database.FoundationBuildActionPlan:
-		diff, err := api.Database.GetFoundationBuildPlanDiffByID(ctx, build.ID)
-		if err != nil {
-			foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get plan diff: %w", err))
-			return
+		// The diff is stored with the Plan's result and is read after the
+		// build and its job. It is given with a job that is completed.
+		if job.ProvisionerJob.CompletedAt.Valid {
+			diff, err := api.Database.GetFoundationBuildPlanDiffByID(ctx, build.ID)
+			if err != nil {
+				foundationshttp.WriteError(ctx, rw, xerrors.Errorf("get plan diff: %w", err))
+				return
+			}
+			apiBuild.PlanDiff = diff.PlanDiff.String
 		}
-		apiBuild.PlanDiff = diff.PlanDiff.String
 		if succeeded {
 			review, err := api.foundationPlanReview(ctx, foundation, build, job.ProvisionerJob)
 			if err != nil {

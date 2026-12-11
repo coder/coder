@@ -2,15 +2,40 @@ package provisionerdserver
 
 import (
 	"context"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 
+	"github.com/google/uuid"
+	"github.com/sqlc-dev/pqtype"
 	"golang.org/x/xerrors"
+	"storj.io/drpc/drpcerr"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/provisionerd/proto"
+	"github.com/coder/coder/v2/provisionersdk"
 	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
+)
+
+// The errors of the job of a foundation build that coderd fails when it
+// stores the build's result.
+const (
+	// foundationBuildNoError is for a build that its provisioner failed
+	// with no error.
+	foundationBuildNoError = "The provisioner failed the build and gave no error."
+	// foundationPlanNoPlanFile is for a Plan that its provisioner completed
+	// with no plan file.
+	foundationPlanNoPlanFile = "The provisioner returned no plan file."
+	// foundationPlanNoModuleFiles is for a Plan that its provisioner
+	// completed with the hash of a module archive that is not stored.
+	foundationPlanNoModuleFiles = "The provisioner returned a module archive that is not stored."
+	// foundationPlanNoSummary is for a Plan that its provisioner completed
+	// with a plan file and no summary of it.
+	foundationPlanNoSummary = "The provisioner returned no summary of the plan."
 )
 
 // acquireFoundationBuild returns the foundation build of the job as a
@@ -98,4 +123,272 @@ func convertFoundationBuildAction(action database.FoundationBuildAction) (proto.
 	default:
 		return 0, xerrors.Errorf("unknown foundation build action %q", action)
 	}
+}
+
+// errFoundationBuildJobCompleted is the answer of the stores of a foundation
+// build's result for a job that is completed: the result arrived before, or
+// coderd ended the build.
+var errFoundationBuildJobCompleted = xerrors.New("foundation build job is completed")
+
+// foundationResultRepeated answers the result of a foundation build whose
+// job is completed. Nothing is stored, and the daemon is answered as for a
+// result that was stored.
+func (s *server) foundationResultRepeated(ctx context.Context, jobID uuid.UUID) (*proto.Empty, error) {
+	data, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{EndOfLogs: true})
+	if err != nil {
+		return nil, xerrors.Errorf("marshal job log: %w", err)
+	}
+	err = s.Pubsub.Publish(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), data)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to publish end of job logs", slog.F("job_id", jobID), slog.Error(err))
+		return nil, xerrors.Errorf("publish end of job logs: %w", err)
+	}
+	s.jobFinished(jobID)
+	return &proto.Empty{}, nil
+}
+
+// refuseResult gives the answer to a job's result the error code
+// proto.ErrCodeResultRefused: the same result gets the same answer however
+// often it is sent.
+func refuseResult(err error) error {
+	return drpcerr.WithCode(err, proto.ErrCodeResultRefused)
+}
+
+// refuseResultOfMissingJob is refuseResult for the error of a read of the
+// result's job that found no job. Any other error is returned as it is.
+func refuseResultOfMissingJob(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return refuseResult(err)
+	}
+	return err
+}
+
+// foundationBuildOfJob returns the foundation build that the job runs. The
+// result of a foundation build for a job of another type is refused with
+// refuseResult.
+func (s *server) foundationBuildOfJob(ctx context.Context, job database.ProvisionerJob) (database.FoundationBuild, error) {
+	if job.Type != database.ProvisionerJobTypeFoundationBuild {
+		return database.FoundationBuild{}, refuseResult(xerrors.Errorf("job %s is a %s job, not a foundation build", job.ID, job.Type))
+	}
+	build, err := s.Database.GetFoundationBuildByJobID(ctx, job.ID)
+	if err != nil {
+		return database.FoundationBuild{}, xerrors.Errorf("get foundation build of job %s: %w", job.ID, err)
+	}
+	return build, nil
+}
+
+// completeFoundationBuildJob stores the result of a foundation build that
+// its provisioner daemon completed, and completes the job. What is stored
+// goes by the build's action. The error is errFoundationBuildJobCompleted
+// for a job that is completed.
+func (s *server) completeFoundationBuildJob(ctx context.Context, job database.ProvisionerJob, completed *proto.CompletedJob_FoundationBuild) error {
+	build, err := s.foundationBuildOfJob(ctx, job)
+	if err != nil {
+		return err
+	}
+	if job.CompletedAt.Valid {
+		return errFoundationBuildJobCompleted
+	}
+	switch build.Action {
+	case database.FoundationBuildActionPlan:
+		return s.completeFoundationPlan(ctx, job, build, completed)
+	default:
+		return xerrors.Errorf("unhandled foundation build action %q", build.Action)
+	}
+}
+
+// failFoundationBuildJob stores the result of a foundation build that its
+// provisioner daemon failed, and completes the job with the error and the
+// error code that the job holds. What is stored goes by the build's action.
+// The error is errFoundationBuildJobCompleted for a job that is completed.
+func (s *server) failFoundationBuildJob(ctx context.Context, job database.ProvisionerJob, failed *proto.FailedJob_FoundationBuild) error {
+	build, err := s.foundationBuildOfJob(ctx, job)
+	if err != nil {
+		return err
+	}
+	jobError := cleanFoundationJobText(job.Error)
+	job.ErrorCode = cleanFoundationJobText(job.ErrorCode)
+	if !jobError.Valid {
+		jobError = sql.NullString{String: foundationBuildNoError, Valid: true}
+	}
+	switch build.Action {
+	case database.FoundationBuildActionPlan:
+		return s.finishFoundationPlan(ctx, job.ID, build, foundationPlanResult{
+			planFile:      nil,
+			moduleFilesID: uuid.NullUUID{},
+			summary:       failed.GetPlanSummary(),
+			diff:          failed.GetPlanDiff(),
+			timings:       nil,
+			jobError:      jobError,
+			jobErrorCode:  job.ErrorCode,
+		})
+	default:
+		return xerrors.Errorf("unhandled foundation build action %q", build.Action)
+	}
+}
+
+// foundationPlanResult is what a Plan returned, and the error that its job
+// ends with.
+type foundationPlanResult struct {
+	planFile      []byte
+	moduleFilesID uuid.NullUUID
+	summary       *sdkproto.FoundationPlanSummary
+	diff          string
+	timings       []*sdkproto.Timing
+	jobError      sql.NullString
+	jobErrorCode  sql.NullString
+}
+
+// completeFoundationPlan stores the result of a Plan that its provisioner
+// daemon completed. A Plan with no plan file is stored as failed, and so is
+// one with no summary. A summary that lists nothing is a summary.
+func (s *server) completeFoundationPlan(ctx context.Context, job database.ProvisionerJob, build database.FoundationBuild, completed *proto.CompletedJob_FoundationBuild) error {
+	result := foundationPlanResult{
+		planFile:      completed.GetPlanFile(),
+		moduleFilesID: uuid.NullUUID{},
+		summary:       completed.GetPlanSummary(),
+		diff:          completed.GetPlanDiff(),
+		timings:       completed.GetTimings(),
+		jobError:      sql.NullString{},
+		jobErrorCode:  sql.NullString{},
+	}
+	if len(result.planFile) == 0 {
+		result.jobError = sql.NullString{String: foundationPlanNoPlanFile, Valid: true}
+		return s.finishFoundationPlan(ctx, job.ID, build, result)
+	}
+	if result.summary == nil {
+		result.jobError = sql.NullString{String: foundationPlanNoSummary, Valid: true}
+		return s.finishFoundationPlan(ctx, job.ID, build, result)
+	}
+	moduleFilesID, stored, err := s.foundationPlanModuleFiles(ctx, completed)
+	if err != nil {
+		return err
+	}
+	if !stored {
+		result.jobError = sql.NullString{String: foundationPlanNoModuleFiles, Valid: true}
+	}
+	result.moduleFilesID = moduleFilesID
+	return s.finishFoundationPlan(ctx, job.ID, build, result)
+}
+
+// foundationPlanModuleFiles returns the ID of the file that holds the module
+// archive of a Plan: the archive in the result, stored as a template
+// import's is, or the stored file with the hash in the result. The ID is not
+// valid when the result has neither. It reports false when the hash names
+// no stored file.
+func (s *server) foundationPlanModuleFiles(ctx context.Context, completed *proto.CompletedJob_FoundationBuild) (uuid.NullUUID, bool, error) {
+	if moduleFiles := completed.GetModuleFiles(); len(moduleFiles) > 0 {
+		id, err := s.ensureModuleFiles(ctx, moduleFiles)
+		if err != nil {
+			return uuid.NullUUID{}, false, err
+		}
+		return uuid.NullUUID{UUID: id, Valid: true}, true, nil
+	}
+	hash := completed.GetModuleFilesHash()
+	if len(hash) == 0 {
+		return uuid.NullUUID{}, true, nil
+	}
+	file, err := s.Database.GetFileByHashAndCreator(ctx, database.GetFileByHashAndCreatorParams{
+		Hash:      hex.EncodeToString(hash),
+		CreatedBy: uuid.Nil,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return uuid.NullUUID{}, false, nil
+		}
+		return uuid.NullUUID{}, false, xerrors.Errorf("get module files by hash: %w", err)
+	}
+	return uuid.NullUUID{UUID: file.ID, Valid: true}, true, nil
+}
+
+// cleanFoundationJobText returns a text of a failure as a job stores it:
+// cleaned with foundations.CleanText. A text that is empty then is not
+// valid.
+func cleanFoundationJobText(text sql.NullString) sql.NullString {
+	cleaned := foundations.CleanText(text.String)
+	return sql.NullString{String: cleaned, Valid: text.Valid && cleaned != ""}
+}
+
+// foundationJobTimings returns the timings of a foundation build as its job
+// stores them: those of provisionerJobTimings, with their texts cleaned with
+// foundations.CleanText.
+func foundationJobTimings(ctx context.Context, logger slog.Logger, jobID uuid.UUID, timings []*sdkproto.Timing) database.InsertProvisionerJobTimingsParams {
+	params := provisionerJobTimings(ctx, logger, jobID, timings)
+	for i := range params.Source {
+		params.Source[i] = foundations.CleanText(params.Source[i])
+		params.Action[i] = foundations.CleanText(params.Action[i])
+		params.Resource[i] = foundations.CleanText(params.Resource[i])
+	}
+	return params
+}
+
+// finishFoundationPlan stores what a Plan returned and completes its job, in
+// one transaction under a lock on the job's row. The plan file and the
+// module archive are stored for a Plan that succeeded. The error is
+// errFoundationBuildJobCompleted for a job that is completed.
+func (s *server) finishFoundationPlan(ctx context.Context, jobID uuid.UUID, build database.FoundationBuild, result foundationPlanResult) error {
+	summary := pqtype.NullRawMessage{}
+	if result.summary != nil {
+		raw, err := foundations.EncodePlanSummary(foundations.PlanSummaryFromProto(result.summary))
+		if err != nil {
+			return err
+		}
+		summary = pqtype.NullRawMessage{RawMessage: raw, Valid: true}
+	}
+	diff := foundations.CleanPlanDiff(result.diff)
+
+	return s.Database.InTx(func(tx database.Store) error {
+		job, err := tx.GetProvisionerJobByIDWithLock(ctx, jobID)
+		if err != nil {
+			return xerrors.Errorf("lock job %s: %w", jobID, err)
+		}
+		if job.CompletedAt.Valid {
+			return errFoundationBuildJobCompleted
+		}
+		planFile, moduleFilesID := result.planFile, result.moduleFilesID
+		if result.jobError.Valid || job.CanceledAt.Valid {
+			planFile, moduleFilesID = nil, uuid.NullUUID{}
+		}
+
+		now := s.timeNow()
+		rows, err := tx.UpdateFoundationBuildPlanResultByID(ctx, database.UpdateFoundationBuildPlanResultByIDParams{
+			PlanFile:      planFile,
+			PlanFileKeyID: sql.NullString{},
+			ModuleFilesID: moduleFilesID,
+			PlanSummary:   summary,
+			PlanDiff:      sql.NullString{String: diff, Valid: diff != ""},
+			PlanDiffKeyID: sql.NullString{},
+			UpdatedAt:     now,
+			ID:            build.ID,
+		})
+		if err != nil {
+			return xerrors.Errorf("store plan result of build %s: %w", build.ID, err)
+		}
+		if rows != 1 {
+			s.Logger.Error(ctx, "plan result of a foundation build was not stored",
+				slog.F("job_id", jobID),
+				slog.F("foundation_build_id", build.ID),
+				slog.F("rows", rows),
+			)
+			return xerrors.Errorf("store plan result of build %s: %d rows changed", build.ID, rows)
+		}
+		if len(result.timings) > 0 {
+			logger := s.Logger.With(slog.F("job_id", jobID), slog.F("foundation_build_id", build.ID))
+			_, err = tx.InsertProvisionerJobTimings(ctx, foundationJobTimings(ctx, logger, jobID, result.timings))
+			if err != nil {
+				return xerrors.Errorf("store timings of job %s: %w", jobID, err)
+			}
+		}
+		err = tx.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
+			ID:          jobID,
+			UpdatedAt:   now,
+			CompletedAt: sql.NullTime{Time: now, Valid: true},
+			Error:       result.jobError,
+			ErrorCode:   result.jobErrorCode,
+		})
+		if err != nil {
+			return xerrors.Errorf("complete job %s: %w", jobID, err)
+		}
+		return nil
+	}, nil)
 }

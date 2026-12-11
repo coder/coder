@@ -70,6 +70,14 @@ type foundationsTest struct {
 func newFoundationsTest(t *testing.T) *foundationsTest {
 	t.Helper()
 
+	return newFoundationsTestWithStore(t, func(store database.Store) database.Store { return store })
+}
+
+// newFoundationsTestWithStore is newFoundationsTest with a deployment that
+// reads and writes through the store that wrap returns.
+func newFoundationsTestWithStore(t *testing.T, wrap func(database.Store) database.Store) *foundationsTest {
+	t.Helper()
+
 	// The tests seed and inspect rows through db, which is the store
 	// without the authorization that the deployment wraps it in.
 	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
@@ -89,7 +97,7 @@ func newFoundationsTest(t *testing.T) *foundationsTest {
 		return audit.Map{}
 	})
 	ownerClient := coderdtest.New(t, &coderdtest.Options{
-		Database: db,
+		Database: wrap(db),
 		Pubsub:   ps,
 		Auditor:  auditor,
 		DeploymentValues: coderdtest.DeploymentValues(t, func(v *codersdk.DeploymentValues) {
