@@ -56,10 +56,11 @@ export const SetupPage: React.FC = () => {
 				error={createFirstUserMutation.error}
 				onSubmit={async (firstUser) => {
 					await createFirstUserMutation.mutateAsync(firstUser);
-					await signIn(firstUser.email, firstUser.password);
-					// Reload so the server renders the new user's metadata and a
-					// matching CSRF token.
-					location.href = "/templates/new/builder";
+					await signIn(
+						firstUser.email,
+						firstUser.password,
+						"/templates/new/builder",
+					);
 				}}
 			/>
 		</>

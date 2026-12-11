@@ -277,10 +277,7 @@ export const hasFirstUser = (userMetadata: MetadataState<User>) => {
 	});
 };
 
-/**
- * Signs in with a password. Callers reload the page afterwards so the server
- * renders the signed-in user, permissions, and a matching CSRF token.
- */
+/** Signs in with a password. Use `AuthProvider`'s `signIn`, which reloads. */
 export const login = () => {
 	return {
 		mutationFn: ({ email, password }: { email: string; password: string }) =>
