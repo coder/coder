@@ -13,20 +13,10 @@ type ToolCallDelta struct {
 }
 
 // ToolCallIndexer assigns non-negative slots to streamed tool call deltas,
-// including deltas that omit tool_calls[].index, such as those from Google's
-// OpenAI-compatible endpoint. Without an index, an index-keyed accumulator
-// defaults to 0 and merges parallel calls into one. The zero value is ready for
-// use; keep one per stream and feed deltas in stream order.
-//
-// Indexed deltas keep their index (clamped to 0 when negative) and update slot
-// tracking. For an index-less delta: a non-empty ID already seen in this stream
-// (indexed or index-less) routes to the first slot it appeared in; a delta with
-// no function name continues the latest slot (or gets next when none exists); a
-// named delta gets next. In real streams a call's opener carries its name and
-// ID and later deltas carry neither, so a name opens a call, an ID identifies
-// one, and a nameless delta continues one. ToolCallIndexer supplies only the
-// slot index; callers merge ID, name, and arguments. Limit: ID-less fragments
-// that repeat the function name on every chunk split into separate calls.
+// including deltas that omit tool_calls[].index. It supplies only the slot
+// index; callers merge ID, name, and arguments. The zero value is ready for
+// use; keep one per stream and feed deltas in stream order. Limit: ID-less
+// fragments that repeat the function name split into separate calls.
 type ToolCallIndexer struct {
 	next int64
 
