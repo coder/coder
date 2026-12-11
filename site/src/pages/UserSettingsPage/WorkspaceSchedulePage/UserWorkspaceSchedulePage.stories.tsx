@@ -23,6 +23,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof UserWorkspaceSchedulePage>;
 
+const mockNoSchedule = {
+	...MockUserDefaultWorkspaceSchedule,
+	autostart_schedule: "",
+	ttl_ms: undefined,
+};
+
 export const Default: Story = {
 	parameters: {
 		queries: [
@@ -39,7 +45,7 @@ export const NoSchedule: Story = {
 		queries: [
 			{
 				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
-				data: { autostart_schedule: "" },
+				data: mockNoSchedule,
 			},
 		],
 	},
