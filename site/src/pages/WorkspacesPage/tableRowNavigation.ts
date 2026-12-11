@@ -1,8 +1,15 @@
 import type React from "react";
 
-const getTabbables = (root: Element): HTMLElement[] =>
+const WORKSPACE_TABLE_FOCUSABLE_SELECTORS = [
+	"a[href]",
+	"button",
+	"input",
+	"[tabindex]",
+];
+
+const getWorkspaceTableFocusables = (root: Element): HTMLElement[] =>
 	Array.from(
-		root.querySelectorAll<HTMLElement>("a[href], button, input, [tabindex]"),
+		root.querySelectorAll<HTMLElement>(WORKSPACE_TABLE_FOCUSABLE_SELECTORS),
 	).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled"));
 
 type Column = {
@@ -25,7 +32,7 @@ const findTargetControl = (
 			if (!cell) {
 				continue;
 			}
-			const controls = getTabbables(cell);
+			const controls = getWorkspaceTableFocusables(cell);
 			if (controls.length > 0) {
 				const lastIndex = controls.length - 1;
 				return controls[
@@ -79,7 +86,7 @@ export const handleTableRowNavigation = (
 	event.stopPropagation();
 
 	const memory = columnMemory.get(tbody);
-	const controls = getTabbables(cell);
+	const controls = getWorkspaceTableFocusables(cell);
 	const column: Column =
 		memory?.control === target
 			? memory
