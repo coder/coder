@@ -1425,6 +1425,22 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 				cliui.Errorf(inv.Stderr, "Unexpected error, shutting down server: %s\n", exitErr)
 			}
 
+			// firstSignal is closed when the server has got a stop signal:
+			// here, if a signal began the stop.
+			firstSignal := FirstStopSignal(stopCtx, interruptCtx)
+			// foundationWait announces the wait for each job that a
+			// provisioner daemon runs and that its shutdown does not cancel.
+			foundationWait := NewFoundationWait(inv, logger, firstSignal)
+			announceWaits := func() {
+				for _, provisionerDaemon := range provisionerDaemons {
+					foundationWait.WaitsForJob(ctx, provisionerDaemon)
+				}
+			}
+			// A stop signal is a second one only after a first.
+			endWaitCtx, endWaitCancel := NotifyFoundationWaitEnd(ctx, inv, firstSignal, announceWaits)
+			defer endWaitCancel()
+			announceWaits()
+
 			// Begin clean shut down stage, we try to shut down services
 			// gracefully in an order that gives the best experience.
 			// This procedure should not differ greatly from the order
@@ -1468,6 +1484,9 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			// Shut down provisioners before waiting for WebSockets
 			// connections to close.
 			var wg sync.WaitGroup
+			// resultNotDelivered is the error of a daemon that closed with
+			// the result of a foundation build that coderd does not have.
+			var resultNotDelivered atomic.Pointer[provisionerd.ResultNotDeliveredError]
 			for i, provisionerDaemon := range provisionerDaemons {
 				id := i + 1
 				wg.Add(1)
@@ -1475,23 +1494,24 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 					defer wg.Done()
 
 					r.Verbosef(inv, "Shutting down provisioner daemon %d...", id)
-					timeout := 5 * time.Second
-					if waitForProvisionerJobs {
-						// It can last for a long time...
-						timeout = 30 * time.Minute
-					}
-
-					err := shutdownWithTimeout(func(ctx context.Context) error {
-						// We only want to cancel active jobs if we aren't exiting gracefully.
-						return provisionerDaemon.Shutdown(ctx, !waitForProvisionerJobs)
-					}, timeout)
+					// We only want to cancel active jobs if we aren't exiting gracefully.
+					waitEnded, err := shutdownProvisionerDaemon(logger, provisionerDaemon, !waitForProvisionerJobs, foundationWait, endWaitCtx.Done())
 					if err != nil {
-						cliui.Errorf(inv.Stderr, "Failed to shut down provisioner daemon %d: %s\n", id, err)
-						return
+						if !waitEnded {
+							cliui.Errorf(inv.Stderr, "Failed to shut down provisioner daemon %d: %s\n", id, err)
+							return
+						}
+						// The daemon closes now, while coderd takes the
+						// result of its job.
+						cliui.Warnf(inv.Stderr, "Provisioner daemon %d stops waiting for its job: %s\n", id, err)
 					}
-					err = provisionerDaemon.Close()
+					err = CloseProvisionerDaemon(inv, provisionerDaemon)
 					if err != nil {
 						cliui.Errorf(inv.Stderr, "Close provisioner daemon %d: %s\n", id, err)
+						var notDelivered provisionerd.ResultNotDeliveredError
+						if errors.As(err, &notDelivered) {
+							resultNotDelivered.Store(&notDelivered)
+						}
 						return
 					}
 					r.Verbosef(inv, "Gracefully shut down provisioner daemon %d", id)
@@ -1522,7 +1542,9 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			// Trigger context cancellation for any remaining services.
 			cancel()
 
-			switch {
+			switch notDelivered := resultNotDelivered.Load(); {
+			case notDelivered != nil:
+				return xerrors.Errorf("graceful shutdown: %w", *notDelivered)
 			case xerrors.Is(exitErr, context.DeadlineExceeded):
 				cliui.Warnf(inv.Stderr, "Graceful shutdown timed out")
 				// Errors here cause a significant number of benign CI failures.
@@ -1673,6 +1695,80 @@ func IsLocalURL(ctx context.Context, u *url.URL) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+const (
+	// provisionerJobCancelTimeout is how long the job of a built-in
+	// provisioner daemon gets to end after a shutdown canceled it.
+	provisionerJobCancelTimeout = 5 * time.Second
+	// provisionerJobWaitTimeout is how long a shutdown waits for the job
+	// of a built-in provisioner daemon that it does not cancel. Such a job
+	// can last for a long time.
+	provisionerJobWaitTimeout = 30 * time.Minute
+)
+
+// shutdownProvisionerDaemon shuts a built-in provisioner daemon down and
+// waits for its active job to end. A job that the shutdown canceled gets
+// provisionerJobCancelTimeout, and one that it did not cancel gets
+// provisionerJobWaitTimeout. The daemon cancels no job that
+// ShutdownWaitsForJob reports, whatever cancelActiveJob is. foundationWait
+// announces the wait for such a job and its end, and endWait ends that
+// wait. It reports whether the wait for such a job was ended: by endWait,
+// or by provisionerJobWaitTimeout.
+//
+//nolint:revive // cancelActiveJob is the flag of provisionerd.Server.Shutdown.
+func shutdownProvisionerDaemon(logger slog.Logger, provisionerDaemon *provisionerd.Server, cancelActiveJob bool, foundationWait *FoundationWait, endWait <-chan struct{}) (waitEnded bool, _ error) {
+	// The shutdown outlasts the context of the command.
+	ctx, cancel := context.WithTimeout(context.Background(), provisionerJobWaitTimeout)
+	defer cancel()
+
+	// The daemon is asked now and when the time of a canceled job has
+	// passed, so that a job it picked up since the stop signal counts.
+	// waiting is what it last answered, and endedByEndWait is set when
+	// endWait ended the wait for such a job.
+	var waiting, endedByEndWait atomic.Bool
+	waiting.Store(foundationWait.WaitsForJob(ctx, provisionerDaemon))
+	watching := make(chan struct{})
+	go func() {
+		defer close(watching)
+		canceledJobDeadline := time.NewTimer(provisionerJobCancelTimeout)
+		defer canceledJobDeadline.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-canceledJobDeadline.C:
+				waiting.Store(foundationWait.WaitsForJob(ctx, provisionerDaemon))
+				if waiting.Load() {
+					logger.Debug(ctx, "still waiting for a foundation build to finish")
+					continue
+				}
+				if cancelActiveJob {
+					cancel()
+					return
+				}
+			case <-endWait:
+				if foundationWait.WaitEnded(ctx, provisionerDaemon) {
+					endedByEndWait.Store(true)
+					cancel()
+					return
+				}
+				// A second signal ends no other wait.
+				endWait = nil
+			}
+		}
+	}()
+
+	err := provisionerDaemon.Shutdown(ctx, cancelActiveJob)
+	// The time for the wait ends it as endWait does.
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded) && waiting.Load()
+	cancel()
+	<-watching
+	if timedOut && !endedByEndWait.Load() {
+		// The end of the wait is announced as at the signal that ends it.
+		foundationWait.WaitEnded(ctx, provisionerDaemon)
+	}
+	return err != nil && (endedByEndWait.Load() || timedOut), err
 }
 
 func shutdownWithTimeout(shutdown func(context.Context) error, timeout time.Duration) error {

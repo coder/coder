@@ -1,0 +1,8 @@
+coder:
+  image:
+    tag: latest
+  terminationGracePeriodSeconds: 3600
+  # The Service renders a line that ends in a space, which the pre-commit
+  # hook refuses in a new file.
+  service:
+    enable: false

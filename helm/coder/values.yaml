@@ -280,6 +280,12 @@ coder:
   # Docs: https://coder.com/docs/admin/networking/workspace-proxies
   workspaceProxy: false
 
+  # coder.terminationGracePeriodSeconds -- Time in seconds that Kubernetes waits
+  # before it forcibly terminates the Coder pod. When the pod stops, Coder waits
+  # up to 30 minutes for the jobs that its built-in provisioner daemons run. A
+  # job that is still running when this time ends is stopped with the pod.
+  terminationGracePeriodSeconds: 60
+
   # coder.lifecycle -- container lifecycle handlers for the Coder container, allowing
   # for lifecycle events such as postStart and preStop events
   # See: https://kubernetes.io/docs/tasks/configure-pod-container/attach-handler-lifecycle-event/

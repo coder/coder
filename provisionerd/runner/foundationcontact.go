@@ -121,8 +121,18 @@ func (r *Runner) foundationHeartbeat(ctx context.Context) {
 		}
 		r.contactMutex.Unlock()
 
+		if r.notStopped.Err() != nil {
+			// The runner is stopped: nothing goes on.
+			return
+		}
 		if warnLines {
 			r.logger.Warn(ctx, "coderd answered the log lines of the foundation build with an error, sending them again", slog.Error(linesErr))
+		}
+		select {
+		case <-r.resultSet:
+			// The delivery of the result writes the lines on contact.
+			continue
+		default:
 		}
 
 		switch {
@@ -279,7 +289,8 @@ func (r *Runner) deliverFoundationResult(ctx context.Context, completedJob *prot
 	var resend resultResend
 	for retrier := retry.New(25*time.Millisecond, 5*time.Second); retrier.Wait(ctx); {
 		err := r.tryDeliverFoundationResult(ctx, completedJob, failedJob)
-		if err == nil {
+		if err == nil || ctx.Err() != nil {
+			// With the runner stopped, the result is not sent again.
 			return
 		}
 		warn := resend.failed(time.Now())

@@ -1199,6 +1199,9 @@ func createProvisionerd(t *testing.T, dialer provisionerd.Dialer, connector prov
 		Logger:         slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Named("provisionerd").Leveled(slog.LevelDebug),
 		UpdateInterval: 50 * time.Millisecond,
 		Connector:      connector,
+		// A test with a provisioner that does not answer a kill waits for
+		// this time.
+		KillOnCloseTimeout: 2 * time.Second,
 	})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)

@@ -45,6 +45,10 @@ type contactCoderd struct {
 	// refused is closed when coderd has refused a result.
 	refused     chan struct{}
 	refusedOnce sync.Once
+	// resultArrived is closed when a result has reached coderd, which may
+	// not have answered it yet.
+	resultArrived     chan struct{}
+	resultArrivedOnce sync.Once
 	// forbiddenDials receives one value for each dial answered 403.
 	forbiddenDials chan struct{}
 
@@ -67,10 +71,14 @@ type contactCoderd struct {
 	// results are the results the daemon sent, refused ones included.
 	results []protobuf.Message
 	waiters []*updateWaiter
+	// resultsHeld is not nil while coderd answers no result.
+	resultsHeld chan struct{}
 	// held is not nil while coderd takes its time: an update that
-	// heldMatch matches is answered once held is closed.
-	held      chan struct{}
-	heldMatch func(update *proto.UpdateJobRequest, refused bool) bool
+	// heldMatch matches is answered once held is closed, with an error
+	// when heldRefused is set.
+	held        chan struct{}
+	heldMatch   func(update *proto.UpdateJobRequest, refused bool) bool
+	heldRefused bool
 	// up is closed while coderd can be dialed.
 	up   chan struct{}
 	conn drpc.Conn
@@ -92,6 +100,7 @@ func newContactCoderd(t *testing.T, done <-chan struct{}, job *proto.AcquiredJob
 		acquire:        newAcquireOne(t, job),
 		taken:          make(chan protobuf.Message, 1),
 		refused:        make(chan struct{}),
+		resultArrived:  make(chan struct{}),
 		forbiddenDials: make(chan struct{}, 8),
 		answer:         &proto.UpdateJobResponse{},
 		resultRefusal:  xerrors.New("coderd refuses the result"),
@@ -119,11 +128,11 @@ func (c *contactCoderd) dial(ctx context.Context) (proto.DRPCProvisionerDaemonCl
 	client := createProvisionerDaemonClient(c.t, c.done, provisionerDaemonTestServer{
 		acquireJobWithCancel: c.acquire.acquireWithCancel,
 		updateJob:            c.updateJob,
-		completeJob: func(_ context.Context, completed *proto.CompletedJob) (*proto.Empty, error) {
-			return c.result(completed)
+		completeJob: func(ctx context.Context, completed *proto.CompletedJob) (*proto.Empty, error) {
+			return c.result(ctx, completed)
 		},
-		failJob: func(_ context.Context, failed *proto.FailedJob) (*proto.Empty, error) {
-			return c.result(failed)
+		failJob: func(ctx context.Context, failed *proto.FailedJob) (*proto.Empty, error) {
+			return c.result(ctx, failed)
 		},
 	})
 	c.conn = client.DRPCConn()
@@ -150,6 +159,7 @@ func (c *contactCoderd) updateJob(ctx context.Context, update *proto.UpdateJobRe
 		case <-ctx.Done():
 		}
 		c.mu.Lock()
+		refused = refused || c.heldRefused
 	}
 	if refused {
 		return nil, xerrors.New("coderd refuses the update")
@@ -158,9 +168,35 @@ func (c *contactCoderd) updateJob(ctx context.Context, update *proto.UpdateJobRe
 	return c.answer, nil
 }
 
-func (c *contactCoderd) result(result protobuf.Message) (*proto.Empty, error) {
+// holdResults has coderd answer no result until releaseResults.
+func (c *contactCoderd) holdResults() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.resultsHeld = make(chan struct{})
+}
+
+func (c *contactCoderd) releaseResults() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	close(c.resultsHeld)
+	c.resultsHeld = nil
+}
+
+func (c *contactCoderd) result(ctx context.Context, result protobuf.Message) (*proto.Empty, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.resultArrivedOnce.Do(func() { close(c.resultArrived) })
+	if held := c.resultsHeld; held != nil {
+		c.mu.Unlock()
+		select {
+		case <-held:
+			c.mu.Lock()
+		case <-ctx.Done():
+			// The daemon gave the call up, and coderd has no result.
+			c.mu.Lock()
+			return nil, ctx.Err()
+		}
+	}
 	c.results = append(c.results, result)
 	if c.refuseResults > 0 {
 		c.refuseResults--
@@ -224,6 +260,16 @@ func (c *contactCoderd) hold(match func(update *proto.UpdateJobRequest, refused 
 	defer c.mu.Unlock()
 	c.held = make(chan struct{})
 	c.heldMatch = match
+	c.heldRefused = false
+}
+
+// refuseHeld answers the updates that hold holds with an error.
+func (c *contactCoderd) refuseHeld() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.heldRefused = true
+	close(c.held)
+	c.held = nil
 }
 
 func (c *contactCoderd) release() {
@@ -480,6 +526,16 @@ func startApply(ctx context.Context, t *testing.T, sinks ...slog.Sink) (*contact
 // time that the daemon buffers log lines.
 func startApplyIntervals(ctx context.Context, t *testing.T, updateInterval, logBufferInterval time.Duration, sinks ...slog.Sink) (*contactCoderd, *contactProvisioner, *provisionerd.Server) {
 	t.Helper()
+	return startApplyOptions(ctx, t, func(options *provisionerd.Options) {
+		options.UpdateInterval = updateInterval
+		options.LogBufferInterval = logBufferInterval
+	}, sinks...)
+}
+
+// startApplyOptions is startApply with options of the daemon that configure
+// sets.
+func startApplyOptions(ctx context.Context, t *testing.T, configure func(*provisionerd.Options), sinks ...slog.Sink) (*contactCoderd, *contactProvisioner, *provisionerd.Server) {
+	t.Helper()
 
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
@@ -488,13 +544,14 @@ func startApplyIntervals(ctx context.Context, t *testing.T, updateInterval, logB
 	coderd := newContactCoderd(t, done, job)
 	provisioner := newContactProvisioner()
 
-	daemon := provisionerd.New(coderd.dial, &provisionerd.Options{
+	options := &provisionerd.Options{
 		Logger:              slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(sinks...).Named("provisionerd").Leveled(slog.LevelDebug),
-		UpdateInterval:      updateInterval,
-		LogBufferInterval:   logBufferInterval,
+		UpdateInterval:      50 * time.Millisecond,
 		ForceCancelInterval: forceCancelInterval,
 		Connector:           provisionerd.LocalProvisioners{"someprovisioner": provisioner.client(t)},
-	})
+	}
+	configure(options)
+	daemon := provisionerd.New(coderd.dial, options)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 		defer cancel()
@@ -633,6 +690,42 @@ func TestFoundationBuild_Contact(t *testing.T) {
 		size := strconv.Itoa(lineSize)
 		require.Equal(t, []string{"1:" + size, "2:" + size, "3:" + size, "s:5", "6:" + size}, got)
 		require.NoError(t, daemon.Close())
+	})
+
+	// Once the build has its result, the heartbeat writes no line on
+	// contact: a beat that was under way when the result came, and that
+	// coderd refuses after it, gives no line that the build goes on.
+	t.Run("NoContactLineWithResult", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		goingOn := newLogRecorder("coderd does not answer, the foundation build goes on")
+		answers := newLogRecorder("coderd answers again")
+		coderd, provisioner, daemon := startApply(ctx, t, goingOn, answers)
+		// Only a beat sends an update with no log lines.
+		beat := func(update *proto.UpdateJobRequest, _ bool) bool {
+			return len(update.GetLogs()) == 0
+		}
+
+		underWay := coderd.expectUpdates(1, beat)
+		coderd.hold(beat)
+		testutil.TryReceive(ctx, t, underWay.arrived)
+		// coderd does not take the result until the heartbeat has gone on,
+		// so the runner keeps the heartbeat.
+		coderd.setRefuseResults(math.MaxInt)
+		provisioner.complete(ctx, t, &sdkproto.ApplyComplete{State: []byte("new state")})
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			return daemon.ResultHeld()
+		}, testutil.IntervalFast)
+		// The next beat comes after the heartbeat has read the answer to
+		// this one.
+		next := coderd.expectUpdates(1, beat)
+		coderd.refuseHeld()
+		testutil.TryReceive(ctx, t, next.arrived)
+		coderd.setRefuseResults(0)
+
+		requireProto(t, completedApply("new state"), testutil.TryReceive(ctx, t, coderd.taken))
+		require.Empty(t, goingOn.recorded())
+		require.Empty(t, answers.recorded())
 	})
 
 	// coderd answers every update that carries log lines with an error. The
@@ -858,17 +951,23 @@ func TestFoundationBuild_Contact(t *testing.T) {
 	}
 
 	// A daemon that closes with a result that coderd refuses sends no
-	// failure in its place.
+	// failure in its place. When the time for the delivery has passed, the
+	// close has the error of a result that coderd does not have.
 	t.Run("ClosedWithResult", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
-		coderd, provisioner, daemon := startApply(ctx, t)
+		coderd, provisioner, daemon := startApplyOptions(ctx, t, func(options *provisionerd.Options) {
+			// The test waits for this time.
+			options.ResultDeliveryTimeout = testutil.IntervalSlow
+		})
 
 		coderd.setRefuseResults(math.MaxInt)
 		provisioner.complete(ctx, t, &sdkproto.ApplyComplete{State: []byte("new state")})
 		testutil.TryReceive(ctx, t, coderd.refused)
 
-		require.NoError(t, daemon.Close())
+		var notDelivered provisionerd.ResultNotDeliveredError
+		require.ErrorAs(t, daemon.Close(), &notDelivered)
+		require.Equal(t, "build", notDelivered.Job.FoundationBuildID)
 		for _, result := range coderd.sentResults() {
 			requireProto(t, completedApply("new state"), result)
 		}

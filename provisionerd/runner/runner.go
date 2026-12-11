@@ -88,6 +88,8 @@ type Runner struct {
 	// logLinesDropped is true once a log line of a foundation build was
 	// dropped because too many wait for coderd.
 	logLinesDropped bool
+	// resultSet is closed when the job first has a result.
+	resultSet chan struct{}
 	// linesRefused is true from the warning that coderd answered log lines
 	// of a foundation build with an error until coderd takes log lines.
 	// contactMutex guards it.
@@ -181,6 +183,7 @@ func New(
 
 	return &Runner{
 		killed:              killed,
+		resultSet:           make(chan struct{}),
 		tracer:              opts.Tracer,
 		metrics:             opts.Metrics,
 		job:                 job,
@@ -320,6 +323,9 @@ func (r *Runner) IsFoundationBuild() bool {
 func (r *Runner) Fail(ctx context.Context, f *proto.FailedJob) error {
 	f.JobId = r.job.JobId
 	r.setFoundationBuildType(f)
+	if build := f.GetFoundationBuild(); build != nil {
+		build.TerraformKilled = r.terraformKilled()
+	}
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	if !r.okToSend {
@@ -329,6 +335,10 @@ func (r *Runner) Fail(ctx context.Context, f *proto.FailedJob) error {
 	if r.IsFoundationBuild() && (r.failedJob != nil || r.completedJob != nil) {
 		// The build has its result, which coderd does not have yet. It is
 		// not replaced by this failure, and it ends with the runner.
+		if r.isFoundationRun() {
+			r.dropResultLocked(ctx)
+			return ErrResultDropped
+		}
 		r.logger.Warn(ctx, "stopping with the result of a foundation build that coderd does not have")
 		r.okToSend = false
 		r.stop()
@@ -337,6 +347,7 @@ func (r *Runner) Fail(ctx context.Context, f *proto.FailedJob) error {
 	}
 	if r.failedJob == nil {
 		r.failedJob = f
+		r.markResultLocked()
 		r.cond.Signal()
 	}
 	// here we keep the original failed reason if there already was one, but we hadn't yet sent it.  It is likely more
@@ -355,7 +366,18 @@ func (r *Runner) setComplete(c *proto.CompletedJob) {
 	defer r.mutex.Unlock()
 	if r.completedJob == nil {
 		r.completedJob = c
+		r.markResultLocked()
 		r.cond.Signal()
+	}
+}
+
+// markResultLocked records that the job has its result. The caller holds
+// r.mutex.
+func (r *Runner) markResultLocked() {
+	select {
+	case <-r.resultSet:
+	default:
+		close(r.resultSet)
 	}
 }
 
@@ -366,6 +388,7 @@ func (r *Runner) setFail(f *proto.FailedJob) {
 	if r.failedJob == nil {
 		f.JobId = r.job.JobId
 		r.failedJob = f
+		r.markResultLocked()
 		r.cond.Signal()
 	}
 }
@@ -383,6 +406,7 @@ func (r *Runner) ForceStop() {
 	// doesn't matter what we put here, since it won't get sent! Just need something to satisfy the condition in
 	// Start()
 	r.failedJob = &proto.FailedJob{}
+	r.markResultLocked()
 	r.cond.Signal()
 }
 

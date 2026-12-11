@@ -64,8 +64,18 @@ type Options struct {
 	ForceCancelInterval time.Duration
 	UpdateInterval      time.Duration
 	LogBufferInterval   time.Duration
-	Connector           Connector
-	InitConnectionCh    chan struct{} // only to be used in tests
+	// KillOnCloseTimeout, ResultDeliveryMinimum and ResultDeliveryTimeout
+	// are what a daemon that closes gives an Apply or a Destroy of a
+	// foundation: the first for the provisioner's answer to the kill, the
+	// third for coderd to take the result, and the second for the part of
+	// that time that only coderd's answer ends. The defaults are
+	// killOnCloseTimeout, DefaultResultDeliveryMinimum and
+	// DefaultResultDeliveryTimeout.
+	KillOnCloseTimeout    time.Duration
+	ResultDeliveryMinimum time.Duration
+	ResultDeliveryTimeout time.Duration
+	Connector             Connector
+	InitConnectionCh      chan struct{} // only to be used in tests
 }
 
 // New creates and starts a provisioner daemon.
@@ -81,6 +91,15 @@ func New(clientDialer Dialer, opts *Options) *Server {
 	}
 	if opts.LogBufferInterval == 0 {
 		opts.LogBufferInterval = 250 * time.Millisecond
+	}
+	if opts.KillOnCloseTimeout == 0 {
+		opts.KillOnCloseTimeout = killOnCloseTimeout
+	}
+	if opts.ResultDeliveryMinimum == 0 {
+		opts.ResultDeliveryMinimum = DefaultResultDeliveryMinimum
+	}
+	if opts.ResultDeliveryTimeout == 0 {
+		opts.ResultDeliveryTimeout = DefaultResultDeliveryTimeout
 	}
 	if opts.TracerProvider == nil {
 		opts.TracerProvider = trace.NewNoopTracerProvider()
@@ -286,7 +305,18 @@ func (p *Server) holdsFoundationBuild() bool {
 	return p.activeJob != nil && p.activeJob.IsFoundationBuild()
 }
 
+// client returns the client of the connection to coderd, once there is one.
+// A daemon that shuts down has none, but for the calls of a job that the
+// shutdown waits for: those get the client whenever one is offered.
 func (p *Server) client() (proto.DRPCProvisionerDaemonClient, bool) {
+	if p.ShutdownWaitsForJob() {
+		select {
+		case <-p.closeContext.Done():
+			return nil, false
+		case client := <-p.clientCh:
+			return client, true
+		}
+	}
 	select {
 	case <-p.closeContext.Done():
 		return nil, false
@@ -716,7 +746,8 @@ func (p *Server) isClosed() bool {
 }
 
 // Shutdown gracefully exists with the option to cancel the active job.
-// If false, it will wait for the job to complete.
+// If false, it will wait for the job to complete. A job that outlasts a
+// shutdown is waited for in both cases, see ShutdownWaitsForJob.
 //
 //nolint:revive
 func (p *Server) Shutdown(ctx context.Context, cancelActiveJob bool) error {
@@ -726,7 +757,7 @@ func (p *Server) Shutdown(ctx context.Context, cancelActiveJob bool) error {
 		close(p.shuttingDownCh)
 		p.shuttingDownB = true
 	}
-	if cancelActiveJob && p.activeJob != nil {
+	if cancelActiveJob && p.activeJob != nil && !p.activeJob.OutlastsShutdown() {
 		p.activeJob.Cancel()
 	}
 	p.mutex.Unlock()
@@ -740,14 +771,83 @@ func (p *Server) Shutdown(ctx context.Context, cancelActiveJob bool) error {
 	}
 }
 
-// Close ends the provisioner. It will mark any running jobs as failed.
+// ShutdownWaitsForJob reports whether the daemon runs a job that a shutdown
+// waits for and does not cancel.
+func (p *Server) ShutdownWaitsForJob() bool {
+	_, waits := p.ShutdownJob()
+	return waits
+}
+
+// ResultHeld reports whether the job that ShutdownWaitsForJob reports has
+// ended, with a result that is on its way to coderd.
+func (p *Server) ResultHeld() bool {
+	p.mutex.Lock()
+	activeJob := p.activeJob
+	p.mutex.Unlock()
+	return activeJob != nil && activeJob.OutlastsShutdown() && activeJob.HasResult()
+}
+
+// ShutdownJob returns what identifies the job that ShutdownWaitsForJob
+// reports, and whether the daemon runs one.
+func (p *Server) ShutdownJob() (runner.ShutdownJob, bool) {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if p.activeJob == nil {
+		return runner.ShutdownJob{}, false
+	}
+	return p.activeJob.ShutdownJob()
+}
+
+const (
+	// killOnCloseTimeout is how long a daemon that closes waits for the
+	// provisioner to return the result of an Apply or a Destroy of a
+	// foundation whose Terraform it asked to kill. It has two parts: the
+	// time that a provisioner may hold the kill back, and 5 s for the kill
+	// and the answer with what Terraform left behind.
+	killOnCloseTimeout = provisionersdk.KillWaitTimeout + 5*time.Second
+	// DefaultResultDeliveryTimeout is how long a daemon that closes waits
+	// for coderd to take the result of an Apply or a Destroy of a
+	// foundation.
+	DefaultResultDeliveryTimeout = 30 * time.Second
+	// DefaultResultDeliveryMinimum is the first part of that time, which
+	// only coderd's answer ends: a stop signal during it ends the delivery
+	// when it has passed. It is longer than a delivery takes when coderd
+	// answers, so that a key that is held or pressed again does not drop a
+	// result that coderd is about to take.
+	DefaultResultDeliveryMinimum = 5 * time.Second
+)
+
+// ResultNotDeliveredError is the error of a daemon that closed with the
+// result of an Apply or a Destroy of a foundation that coderd does not have.
+// The state that Terraform wrote is dropped with the result.
+type ResultNotDeliveredError struct {
+	Job runner.ShutdownJob
+}
+
+func (e ResultNotDeliveredError) Error() string {
+	return fmt.Sprintf("coderd does not have the result of the %s of foundation %q (build %s): the state that Terraform wrote is dropped with it",
+		e.Job.Action, e.Job.FoundationName, e.Job.FoundationBuildID)
+}
+
+// Close ends the provisioner. It will mark any running jobs as failed. An
+// Apply or a Destroy of a foundation is killed, and ends with the result
+// that its provisioner returns for it. See CloseWithDeliveryEnd.
 func (p *Server) Close() error {
+	return p.CloseWithDeliveryEnd(nil)
+}
+
+// CloseWithDeliveryEnd is Close with what ends the delivery of the result
+// of an Apply or a Destroy of a foundation early, once the delivery has
+// begun and has had Options.ResultDeliveryMinimum: an end within that time
+// is taken when it has passed. It returns a ResultNotDeliveredError when
+// the daemon closed with a result that coderd does not have.
+func (p *Server) CloseWithDeliveryEnd(end runner.DeliveryEnd) error {
 	p.opts.Logger.Info(p.closeContext, "closing provisionerd")
-	return p.closeWithError(nil)
+	return p.closeWithError(end, nil)
 }
 
 // closeWithError closes the provisioner; subsequent reads/writes will return the error err.
-func (p *Server) closeWithError(err error) error {
+func (p *Server) closeWithError(end runner.DeliveryEnd, err error) error {
 	p.mutex.Lock()
 	var activeJob *runner.Runner
 	first := false
@@ -764,15 +864,26 @@ func (p *Server) closeWithError(err error) error {
 		if err != nil {
 			errMsg = err.Error()
 		}
-		p.opts.Logger.Debug(p.closeContext, "failing active job because of close")
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		failErr := activeJob.Fail(ctx, &proto.FailedJob{Error: errMsg})
-		if failErr != nil {
-			activeJob.ForceStop()
+		job, _ := activeJob.ShutdownJob()
+		hasResult, delivered := activeJob.KillAndDeliver(end, p.opts.KillOnCloseTimeout, p.opts.ResultDeliveryMinimum, p.opts.ResultDeliveryTimeout)
+		if hasResult && !delivered && err == nil {
+			err = ResultNotDeliveredError{Job: job}
 		}
-		if err == nil {
-			err = failErr
+		if !hasResult {
+			p.opts.Logger.Debug(p.closeContext, "failing active job because of close")
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			failErr := activeJob.Fail(ctx, &proto.FailedJob{Error: errMsg})
+			if failErr != nil {
+				activeJob.ForceStop()
+			}
+			if errors.Is(failErr, runner.ErrResultDropped) {
+				// The result came after the time for it had ended.
+				failErr = ResultNotDeliveredError{Job: job}
+			}
+			if err == nil {
+				err = failErr
+			}
 		}
 	}
 

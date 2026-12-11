@@ -146,6 +146,10 @@ var testCases = []testCase{
 		expectedError: "",
 	},
 	{
+		name:          "termination_grace_period",
+		expectedError: "",
+	},
+	{
 		name:          "deployment_strategy",
 		expectedError: "",
 	},

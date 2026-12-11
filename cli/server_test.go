@@ -53,10 +53,13 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/telemetry"
 	"github.com/coder/coder/v2/coderd/userpassword"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/cryptorand"
+	"github.com/coder/coder/v2/provisioner/echo"
+	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/pty/ptytest"
 	"github.com/coder/coder/v2/tailnet/tailnettest"
 	"github.com/coder/coder/v2/testutil"
@@ -2453,6 +2456,331 @@ func TestServer_ProvisionerJobTypes(t *testing.T) {
 		err := inv.WithContext(ctx).Run()
 		require.ErrorContains(t, err, `job type "unknown" is not supported`)
 	})
+}
+
+// The server waits for a foundation Apply that one of its built-in
+// provisioner daemons runs when it gets an interrupt, and does not cancel
+// it. A second stop signal ends the wait.
+func TestServer_InterruptWaitsForFoundationApply(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("The command of the resource is a POSIX shell command.")
+	}
+
+	// overFourMiB is the size of the value of the resource padding. With it
+	// the state that Terraform returns, in the result of the Apply and in
+	// its failure, is larger than 4 MiB.
+	const overFourMiB = 5 << 20
+
+	for _, tc := range []struct {
+		name string
+		// secondSignal ends the wait. Without it the Apply is let finish.
+		secondSignal bool
+	}{
+		{name: "Finishes"},
+		{name: "SecondSignal", secondSignal: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitSuperLong)
+			dbURL, err := dbtestutil.Open(t)
+			require.NoError(t, err)
+			inv, cfg := clitest.New(t,
+				"server",
+				"--postgres-url", dbURL,
+				"--http-address", "127.0.0.1:0",
+				"--access-url", "http://example.com",
+				"--provisioner-daemons", "1",
+				"--provisioner-job-types", "foundation_build",
+				"--experiments", "foundations",
+				"--cache-dir", t.TempDir(),
+				"--verbose",
+			)
+			// The server registers the stop signals with the interrupt
+			// only after its first signal: they are then the second one.
+			interrupt := make(chan context.CancelFunc, 1)
+			secondSignal := make(chan context.CancelFunc, 4)
+			inv = inv.WithTestSignalNotifyContext(t, func(parent context.Context, signals ...os.Signal) (context.Context, context.CancelFunc) {
+				signalCtx, signal := context.WithCancel(parent)
+				switch {
+				case reflect.DeepEqual(cli.InterruptSignals, signals):
+					interrupt <- signal
+				case reflect.DeepEqual(cli.StopSignals, signals):
+					secondSignal <- signal
+				}
+				return signalCtx, signal
+			})
+			stdout := expecter.NewAttachedToInvocation(t, inv)
+			serverErr := make(chan error, 1)
+			go func() {
+				serverErr <- inv.WithContext(ctx).Run()
+			}()
+			client := codersdk.New(waitAccessURL(t, cfg))
+			owner := coderdtest.CreateFirstUser(t, client)
+			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
+			admin := codersdk.NewExperimentalClient(templateAdmin)
+
+			// The command of the second resource runs for as long as the
+			// file hold exists.
+			started := filepath.Join(t.TempDir(), "started")
+			hold := filepath.Join(t.TempDir(), "hold")
+			require.NoError(t, os.WriteFile(hold, nil, 0o600))
+			t.Cleanup(func() { _ = os.Remove(hold) })
+			foundation, err := admin.CreateFoundation(ctx, owner.OrganizationID, codersdk.CreateFoundationRequest{Name: "network"})
+			require.NoError(t, err)
+			// Terraform's range gives at most 1024 values.
+			const paddingParts = 1024
+			file, err := admin.Upload(ctx, codersdk.ContentTypeTar, bytes.NewReader(testutil.CreateTar(t, map[string]string{
+				"main.tf": fmt.Sprintf(`
+resource "terraform_data" "network" {
+  input = "10.0.0.0/16"
+}
+
+resource "terraform_data" "padding" {
+  input = join("", [for i in range(%d) : %q])
+}
+
+resource "terraform_data" "slow" {
+  depends_on = [terraform_data.network, terraform_data.padding]
+
+  provisioner "local-exec" {
+    command = "touch '%s'; while [ -e '%s' ]; do sleep 0.1; done"
+  }
+}
+`, paddingParts, strings.Repeat("x", overFourMiB/paddingParts), started, hold),
+			})))
+			require.NoError(t, err)
+			_, err = admin.CreateFoundationVersion(ctx, owner.OrganizationID, foundation.Name, codersdk.CreateFoundationVersionRequest{FileID: file.ID})
+			require.NoError(t, err)
+			plan, err := admin.CreateFoundationPlan(ctx, owner.OrganizationID, foundation.Name, codersdk.CreateFoundationPlanRequest{})
+			require.NoError(t, err)
+			testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+				plan, err = admin.FoundationBuild(ctx, owner.OrganizationID, foundation.Name, plan.ID.String())
+				return assert.NoError(t, err) && plan.Job.CompletedAt != nil
+			}, testutil.IntervalFast)
+			require.Equal(t, codersdk.ProvisionerJobSucceeded, plan.Job.Status, plan.Job.Error)
+			apply, err := admin.CreateFoundationApply(ctx, owner.OrganizationID, foundation.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: plan.ID})
+			require.NoError(t, err)
+			testutil.Eventually(ctx, t, func(context.Context) bool {
+				_, err := os.Stat(started)
+				return err == nil
+			}, testutil.IntervalFast)
+
+			testutil.TryReceive(ctx, t, interrupt)()
+			// The server says which build it waits for, on its output
+			// and in its log, before it shuts anything down.
+			stdout.ExpectMatch(ctx, fmt.Sprintf("Waiting for the apply of foundation %q (build %s) to finish. A further stop signal ends the wait and kills Terraform: the state that Terraform wrote is then saved only if coderd takes the result.", foundation.Name, apply.ID))
+			stdout.ExpectRegexMatch(ctx, "waiting for a foundation build to finish, a further stop signal ends the wait.*foundation_build_id="+apply.ID.String())
+			stdout.ExpectMatch(ctx, "Shutting down API server")
+			if tc.secondSignal {
+				testutil.TryReceive(ctx, t, secondSignal)()
+				stdout.ExpectMatch(ctx, fmt.Sprintf("Ending the wait for the apply of foundation %q (build %s): Terraform is killed", foundation.Name, apply.ID))
+			} else {
+				// The Apply runs on past the time that a canceled job
+				// gets.
+				stdout.ExpectMatch(ctx, "still waiting for a foundation build to finish")
+				require.NoError(t, os.Remove(hold))
+			}
+			require.NoError(t, testutil.TryReceive(ctx, t, serverErr))
+
+			// The server stored the result of the Apply before it exited.
+			sqlDB, err := cli.ConnectToPostgres(ctx, testutil.Logger(t), "postgres", dbURL, nil)
+			require.NoError(t, err)
+			defer sqlDB.Close()
+			db := database.New(sqlDB)
+			job, err := db.GetProvisionerJobByID(ctx, apply.Job.ID)
+			require.NoError(t, err)
+			require.True(t, job.CompletedAt.Valid)
+			stored, err := db.GetFoundationBuildProvisionerStateByID(ctx, apply.ID)
+			require.NoError(t, err)
+			var state struct {
+				Resources []struct {
+					Name string `json:"name"`
+				} `json:"resources"`
+			}
+			require.NoError(t, json.Unmarshal(stored.ProvisionerState, &state))
+			var resources []string
+			for _, resource := range state.Resources {
+				resources = append(resources, resource.Name)
+			}
+			require.Greater(t, len(stored.ProvisionerState), overFourMiB)
+			if tc.secondSignal {
+				// Terraform was killed while it created the last resource.
+				require.Equal(t, string(codersdk.TerraformKilled), job.ErrorCode.String)
+				require.ElementsMatch(t, []string{"network", "padding"}, resources)
+			} else {
+				require.False(t, job.Error.Valid, job.Error.String)
+				require.ElementsMatch(t, []string{"network", "padding", "slow"}, resources)
+			}
+		})
+	}
+}
+
+// The server cancels a workspace build that one of its built-in provisioner
+// daemons runs when it gets an interrupt.
+func TestServer_InterruptCancelsWorkspaceBuild(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+	dbURL, err := dbtestutil.Open(t)
+	require.NoError(t, err)
+	inv, cfg := clitest.New(t,
+		"server",
+		"--postgres-url", dbURL,
+		"--http-address", "127.0.0.1:0",
+		"--access-url", "http://example.com",
+		"--provisioner-daemons", "1",
+		"--provisioner-types", "echo",
+		"--cache-dir", t.TempDir(),
+	)
+	interrupt := make(chan context.CancelFunc, 1)
+	inv = inv.WithTestSignalNotifyContext(t, func(parent context.Context, signals ...os.Signal) (context.Context, context.CancelFunc) {
+		signalCtx, signal := context.WithCancel(parent)
+		if reflect.DeepEqual(cli.InterruptSignals, signals) {
+			interrupt <- signal
+		}
+		return signalCtx, signal
+	})
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- inv.WithContext(ctx).Run()
+	}()
+	client := codersdk.New(waitAccessURL(t, cfg))
+	owner := coderdtest.CreateFirstUser(t, client)
+	templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
+
+	// The apply step of the build logs a line and runs until it is
+	// canceled.
+	version := coderdtest.CreateTemplateVersion(t, templateAdmin, owner.OrganizationID, &echo.Responses{
+		Parse:          echo.ParseComplete,
+		ProvisionInit:  echo.InitComplete,
+		ProvisionPlan:  echo.PlanComplete,
+		ProvisionGraph: echo.GraphComplete,
+		ProvisionApply: []*proto.Response{{Type: &proto.Response_Log{
+			Log: &proto.Log{Level: proto.LogLevel_INFO, Output: "the apply runs"},
+		}}},
+	})
+	coderdtest.AwaitTemplateVersionJobCompleted(t, templateAdmin, version.ID)
+	template := coderdtest.CreateTemplate(t, templateAdmin, owner.OrganizationID, version.ID)
+	workspace := coderdtest.CreateWorkspace(t, templateAdmin, template.ID)
+	logs, closer, err := templateAdmin.WorkspaceBuildLogsAfter(ctx, workspace.LatestBuild.ID, 0)
+	require.NoError(t, err)
+	defer closer.Close()
+	for {
+		log := testutil.RequireReceive(ctx, t, logs)
+		if log.Output == "the apply runs" {
+			break
+		}
+	}
+
+	testutil.TryReceive(ctx, t, interrupt)()
+	require.NoError(t, testutil.TryReceive(ctx, t, serverErr))
+
+	sqlDB, err := cli.ConnectToPostgres(ctx, testutil.Logger(t), "postgres", dbURL, nil)
+	require.NoError(t, err)
+	defer sqlDB.Close()
+	job, err := database.New(sqlDB).GetProvisionerJobByID(ctx, workspace.LatestBuild.Job.ID)
+	require.NoError(t, err)
+	require.True(t, job.CompletedAt.Valid)
+	require.Equal(t, "canceled", job.Error.String)
+}
+
+// A second stop signal changes nothing when no foundation Apply or Destroy
+// runs: the server goes on waiting for the workspace build that one of its
+// built-in provisioner daemons runs.
+func TestServer_SecondSignalWithoutFoundationBuild(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("The command of the resource is a POSIX shell command.")
+	}
+
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+	dbURL, err := dbtestutil.Open(t)
+	require.NoError(t, err)
+	inv, cfg := clitest.New(t,
+		"server",
+		"--postgres-url", dbURL,
+		"--http-address", "127.0.0.1:0",
+		"--access-url", "http://example.com",
+		"--provisioner-daemons", "1",
+		"--cache-dir", t.TempDir(),
+	)
+	// A stop signal that is no interrupt has the server wait for the jobs
+	// of its daemons.
+	stop := make(chan context.CancelFunc, 1)
+	secondSignal := make(chan context.CancelFunc, 4)
+	inv = inv.WithTestSignalNotifyContext(t, func(parent context.Context, signals ...os.Signal) (context.Context, context.CancelFunc) {
+		signalCtx, signal := context.WithCancel(parent)
+		switch {
+		case reflect.DeepEqual(cli.StopSignalsNoInterrupt, signals):
+			stop <- signal
+		case reflect.DeepEqual(cli.StopSignals, signals):
+			secondSignal <- signal
+		}
+		return signalCtx, signal
+	})
+	stdout := expecter.NewAttachedToInvocation(t, inv)
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- inv.WithContext(ctx).Run()
+	}()
+	client := codersdk.New(waitAccessURL(t, cfg))
+	owner := coderdtest.CreateFirstUser(t, client)
+	templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
+
+	// The command of the resource runs when a workspace starts, for as long
+	// as the file hold exists. It answers the file ping with the file pong.
+	dir := t.TempDir()
+	started, hold, ping, pong := filepath.Join(dir, "started"), filepath.Join(dir, "hold"), filepath.Join(dir, "ping"), filepath.Join(dir, "pong")
+	require.NoError(t, os.WriteFile(hold, nil, 0o600))
+	t.Cleanup(func() { _ = os.Remove(hold) })
+	file, err := templateAdmin.Upload(ctx, codersdk.ContentTypeTar, bytes.NewReader(testutil.CreateTar(t, map[string]string{
+		"main.tf": fmt.Sprintf(`
+resource "terraform_data" "slow" {
+  provisioner "local-exec" {
+    command = "touch '%s'; while [ -e '%s' ]; do if [ -e '%s' ]; then touch '%s'; fi; sleep 0.1; done"
+  }
+}
+`, started, hold, ping, pong),
+	})))
+	require.NoError(t, err)
+	version, err := templateAdmin.CreateTemplateVersion(ctx, owner.OrganizationID, codersdk.CreateTemplateVersionRequest{
+		Name:          testutil.GetRandomName(t),
+		FileID:        file.ID,
+		StorageMethod: codersdk.ProvisionerStorageMethodFile,
+		Provisioner:   codersdk.ProvisionerTypeTerraform,
+	})
+	require.NoError(t, err)
+	coderdtest.AwaitTemplateVersionJobCompletedWithTimeout(t, templateAdmin, version.ID, testutil.WaitSuperLong)
+	template := coderdtest.CreateTemplate(t, templateAdmin, owner.OrganizationID, version.ID)
+	workspace := coderdtest.CreateWorkspace(t, templateAdmin, template.ID)
+	exists := func(path string) func(context.Context) bool {
+		return func(context.Context) bool {
+			_, err := os.Stat(path)
+			return err == nil
+		}
+	}
+	testutil.Eventually(ctx, t, exists(started), testutil.IntervalFast)
+
+	testutil.TryReceive(ctx, t, stop)()
+	testutil.TryReceive(ctx, t, secondSignal)()
+	// The build runs on after the second signal, and the server waits for
+	// it to the end.
+	require.NoError(t, os.WriteFile(ping, nil, 0o600))
+	testutil.Eventually(ctx, t, exists(pong), testutil.IntervalFast)
+	require.NoError(t, os.Remove(hold))
+	stdout.ExpectNoMatchBefore(ctx, "Failed to shut down provisioner daemon", "Waiting for WebSocket connections to close")
+	require.NoError(t, testutil.TryReceive(ctx, t, serverErr))
+
+	// The server stored the result of the build before it exited.
+	sqlDB, err := cli.ConnectToPostgres(ctx, testutil.Logger(t), "postgres", dbURL, nil)
+	require.NoError(t, err)
+	defer sqlDB.Close()
+	job, err := database.New(sqlDB).GetProvisionerJobByID(ctx, workspace.LatestBuild.Job.ID)
+	require.NoError(t, err)
+	require.True(t, job.CompletedAt.Valid)
+	require.False(t, job.Error.Valid, job.Error.String)
 }
 
 func TestServer_GracefulShutdown(t *testing.T) {

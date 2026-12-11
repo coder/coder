@@ -17,6 +17,7 @@ import (
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/provisionerd"
 	"github.com/coder/coder/v2/provisionerd/proto"
+	"github.com/coder/coder/v2/provisionerd/runner"
 	"github.com/coder/coder/v2/provisionersdk"
 	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
@@ -640,26 +641,55 @@ func TestFoundationBuild(t *testing.T) {
 	}
 }
 
-// A foundation build that the daemon fails because it closes has the type
-// of a foundation build.
-func TestFoundationBuild_Close(t *testing.T) {
-	t.Parallel()
+// foundationStep is what the provisioner does in the last step of a
+// foundation build: the plan step of a Plan, and the apply step of an Apply
+// or a Destroy. canceled is closed when the daemon cancels the step.
+type foundationStep struct {
+	plan  func(sess *provisionersdk.Session, canceled <-chan struct{}) *sdkproto.PlanComplete
+	apply func(sess *provisionersdk.Session, canceled <-chan struct{}) *sdkproto.ApplyComplete
+}
 
-	ctx := testutil.Context(t, testutil.WaitLong)
+// steppingBuild is a daemon that runs a foundation build whose provisioner
+// is in its last step, and what the daemon sends to coderd for it.
+type steppingBuild struct {
+	daemon    *provisionerd.Server
+	completed chan *proto.CompletedJob
+	failed    chan *proto.FailedJob
+	// updates gets a value for an update that arrives while it is read.
+	updates chan struct{}
+}
+
+// startFoundationStep has a daemon run a foundation build with the action,
+// and returns once the provisioner is in the build's last step.
+func startFoundationStep(ctx context.Context, t *testing.T, action proto.FoundationBuildAction, step foundationStep) *steppingBuild {
+	t.Helper()
+
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
-	applying := make(chan struct{})
-	failed := make(chan *proto.FailedJob, 1)
-	job := foundationJob(proto.FoundationBuildAction_FOUNDATION_APPLY)
+	stepping := make(chan struct{})
+	build := &steppingBuild{
+		completed: make(chan *proto.CompletedJob, 1),
+		failed:    make(chan *proto.FailedJob, 1),
+		updates:   make(chan struct{}),
+	}
+	job := foundationJob(action)
 	job.GetFoundationBuild().PlanFile = []byte("plan file")
-	daemon := createProvisionerd(t, func(context.Context) (proto.DRPCProvisionerDaemonClient, error) {
+	build.daemon = createProvisionerd(t, func(context.Context) (proto.DRPCProvisionerDaemonClient, error) {
 		return createProvisionerDaemonClient(t, done, provisionerDaemonTestServer{
 			acquireJobWithCancel: newAcquireOne(t, job).acquireWithCancel,
 			updateJob: func(context.Context, *proto.UpdateJobRequest) (*proto.UpdateJobResponse, error) {
+				select {
+				case build.updates <- struct{}{}:
+				default:
+				}
 				return &proto.UpdateJobResponse{}, nil
 			},
+			completeJob: func(_ context.Context, job *proto.CompletedJob) (*proto.Empty, error) {
+				build.completed <- job
+				return &proto.Empty{}, nil
+			},
 			failJob: func(_ context.Context, job *proto.FailedJob) (*proto.Empty, error) {
-				failed <- job
+				build.failed <- job
 				return &proto.Empty{}, nil
 			},
 		}), nil
@@ -668,21 +698,181 @@ func TestFoundationBuild_Close(t *testing.T) {
 			init: func(*provisionersdk.Session, *provisionersdk.InitRequest, <-chan struct{}) *sdkproto.InitComplete {
 				return &sdkproto.InitComplete{}
 			},
-			apply: func(s *provisionersdk.Session, _ *sdkproto.ApplyRequest, _ <-chan struct{}) *sdkproto.ApplyComplete {
-				close(applying)
-				<-s.Context().Done()
-				return &sdkproto.ApplyComplete{}
+			plan: func(sess *provisionersdk.Session, _ *sdkproto.PlanRequest, canceled <-chan struct{}) *sdkproto.PlanComplete {
+				close(stepping)
+				return step.plan(sess, canceled)
+			},
+			apply: func(sess *provisionersdk.Session, _ *sdkproto.ApplyRequest, canceled <-chan struct{}) *sdkproto.ApplyComplete {
+				close(stepping)
+				return step.apply(sess, canceled)
 			},
 		}),
 	})
 
-	testutil.TryReceive(ctx, t, applying)
-	require.NoError(t, daemon.Close())
-	requireProto(t, &proto.FailedJob{
+	testutil.TryReceive(ctx, t, stepping)
+	return build
+}
+
+// failedFoundationBuild is the failure of the job of foundationJob.
+func failedFoundationBuild(message string, build *proto.FailedJob_FoundationBuild) *proto.FailedJob {
+	return &proto.FailedJob{
 		JobId: "job",
-		Error: "provisioner daemon was shutdown gracefully",
-		Type:  &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{}},
-	}, testutil.TryReceive(ctx, t, failed))
+		Error: message,
+		Type:  &proto.FailedJob_FoundationBuild_{FoundationBuild: build},
+	}
+}
+
+// A daemon that closes kills the Terraform of an Apply or a Destroy, and
+// the build ends with what the provisioner returns for it. Every failure of
+// a foundation build has the type of one.
+func TestFoundationBuild_Close(t *testing.T) {
+	t.Parallel()
+
+	// The provisioner answers the kill with the state that Terraform wrote.
+	for _, action := range []proto.FoundationBuildAction{
+		proto.FoundationBuildAction_FOUNDATION_APPLY,
+		proto.FoundationBuildAction_FOUNDATION_DESTROY,
+	} {
+		t.Run(action.String(), func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			build := startFoundationStep(ctx, t, action, foundationStep{
+				apply: func(sess *provisionersdk.Session, canceled <-chan struct{}) *sdkproto.ApplyComplete {
+					select {
+					case <-sess.Killed():
+						return &sdkproto.ApplyComplete{Error: "killed", State: []byte("partial state")}
+					case <-sess.Context().Done():
+						return &sdkproto.ApplyComplete{Error: "the session ended"}
+					}
+				},
+			})
+
+			require.NoError(t, build.daemon.Close())
+			requireProto(t, failedFoundationBuild("killed", &proto.FailedJob_FoundationBuild{
+				State:           []byte("partial state"),
+				TerraformKilled: true,
+			}), testutil.TryReceive(ctx, t, build.failed))
+		})
+	}
+
+	// The provisioner does not answer the kill. The daemon fails the build
+	// itself, with the mark that Terraform was killed and no state.
+	t.Run("KillNotAnswered", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		build := startFoundationStep(ctx, t, proto.FoundationBuildAction_FOUNDATION_APPLY, foundationStep{
+			apply: func(sess *provisionersdk.Session, _ <-chan struct{}) *sdkproto.ApplyComplete {
+				<-sess.Context().Done()
+				return &sdkproto.ApplyComplete{}
+			},
+		})
+
+		require.NoError(t, build.daemon.Close())
+		requireProto(t, failedFoundationBuild("provisioner daemon was shutdown gracefully", &proto.FailedJob_FoundationBuild{
+			TerraformKilled: true,
+		}), testutil.TryReceive(ctx, t, build.failed))
+	})
+
+	// A Plan is failed as any other job is: nothing is killed for it.
+	t.Run("Plan", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		killed := make(chan struct{})
+		build := startFoundationStep(ctx, t, proto.FoundationBuildAction_FOUNDATION_PLAN, foundationStep{
+			plan: func(sess *provisionersdk.Session, _ <-chan struct{}) *sdkproto.PlanComplete {
+				select {
+				case <-sess.Killed():
+					close(killed)
+				case <-sess.Context().Done():
+				}
+				return &sdkproto.PlanComplete{}
+			},
+		})
+
+		require.NoError(t, build.daemon.Close())
+		requireProto(t, failedFoundationBuild("provisioner daemon was shutdown gracefully", &proto.FailedJob_FoundationBuild{}),
+			testutil.TryReceive(ctx, t, build.failed))
+		select {
+		case <-killed:
+			require.Fail(t, "the provisioner was asked to kill the Plan")
+		default:
+		}
+	})
+}
+
+// A shutdown of the daemon that cancels its active job waits for an Apply
+// and for a Destroy of a foundation, and cancels neither. It cancels a Plan.
+func TestFoundationBuild_Shutdown(t *testing.T) {
+	t.Parallel()
+
+	// canceledContext makes Shutdown return once it has begun.
+	canceledContext := func() context.Context {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		return ctx
+	}
+
+	for action, name := range map[proto.FoundationBuildAction]string{
+		proto.FoundationBuildAction_FOUNDATION_APPLY:   "apply",
+		proto.FoundationBuildAction_FOUNDATION_DESTROY: "destroy",
+	} {
+		t.Run(action.String(), func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			finish := make(chan struct{})
+			build := startFoundationStep(ctx, t, action, foundationStep{
+				apply: func(_ *provisionersdk.Session, canceled <-chan struct{}) *sdkproto.ApplyComplete {
+					select {
+					case <-canceled:
+						return &sdkproto.ApplyComplete{Error: "canceled"}
+					case <-finish:
+						return &sdkproto.ApplyComplete{State: []byte("new state")}
+					}
+				},
+			})
+
+			require.ErrorIs(t, build.daemon.Shutdown(canceledContext(), true), context.Canceled)
+			// The daemon names the build that the shutdown waits for.
+			job, waits := build.daemon.ShutdownJob()
+			require.True(t, waits)
+			require.Equal(t, runner.ShutdownJob{
+				JobID:             "job",
+				FoundationName:    "network",
+				FoundationBuildID: "build",
+				Action:            name,
+			}, job)
+			// A cancel would have reached the provisioner by the time the
+			// daemon has sent two more updates.
+			testutil.TryReceive(ctx, t, build.updates)
+			testutil.TryReceive(ctx, t, build.updates)
+			close(finish)
+
+			completed := testutil.TryReceive(ctx, t, build.completed)
+			require.Equal(t, []byte("new state"), completed.GetFoundationBuild().GetState())
+			require.NoError(t, build.daemon.Shutdown(ctx, true))
+			require.False(t, build.daemon.ShutdownWaitsForJob())
+		})
+	}
+
+	t.Run("Plan", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		build := startFoundationStep(ctx, t, proto.FoundationBuildAction_FOUNDATION_PLAN, foundationStep{
+			plan: func(sess *provisionersdk.Session, canceled <-chan struct{}) *sdkproto.PlanComplete {
+				select {
+				case <-canceled:
+					return &sdkproto.PlanComplete{Error: "canceled"}
+				case <-sess.Context().Done():
+					return &sdkproto.PlanComplete{Error: "the session ended"}
+				}
+			},
+		})
+
+		require.False(t, build.daemon.ShutdownWaitsForJob())
+		require.NoError(t, build.daemon.Shutdown(ctx, true))
+		requireProto(t, failedFoundationBuild("canceled", &proto.FailedJob_FoundationBuild{}),
+			testutil.TryReceive(ctx, t, build.failed))
+	})
 }
 
 // Every Plan of a template gets the outputs of the foundation that the

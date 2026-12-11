@@ -284,13 +284,61 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 				cliui.Errorf(inv.Stderr, "Unexpected error, shutting down server: %s\n", exitErr)
 			}
 
-			err = srv.Shutdown(ctx, !waitForProvisionerJobs)
-			if err != nil {
+			// firstSignal is closed when the command has got a stop signal:
+			// here, if a signal began the stop.
+			firstSignal := agpl.FirstStopSignal(stopCtx, interruptCtx)
+			// foundationWait announces the wait for a job that the daemon
+			// does not cancel.
+			foundationWait := agpl.NewFoundationWait(inv, logger, firstSignal)
+			announceWait := func() {
+				// A command whose own context is done does not wait.
+				if ctx.Err() != nil {
+					return
+				}
+				foundationWait.WaitsForJob(ctx, srv)
+			}
+			// A stop signal is a second one only after a first.
+			endWaitCtx, endWaitCancel := agpl.NotifyFoundationWaitEnd(ctx, inv, firstSignal, announceWait)
+			defer endWaitCancel()
+			announceWait()
+			waitCtx, cancelWait := context.WithCancel(ctx)
+			watching := make(chan struct{})
+			go func() {
+				defer close(watching)
+				// The daemon is asked again later, for a job that it picked
+				// up as the stop came.
+				recheck := time.NewTimer(agpl.FoundationWaitRecheckInterval)
+				defer recheck.Stop()
+				endWait := endWaitCtx.Done()
+				for {
+					select {
+					case <-recheck.C:
+						announceWait()
+					case <-endWait:
+						// A command whose own context is done does not
+						// wait, so no wait ends.
+						if ctx.Err() == nil && foundationWait.WaitEnded(ctx, srv) {
+							cancelWait()
+						}
+						// A further stop signal ends no other wait.
+						endWait = nil
+					case <-waitCtx.Done():
+						return
+					}
+				}
+			}()
+			err = srv.Shutdown(waitCtx, !waitForProvisionerJobs)
+			// The wait was ended when its context is done and the context
+			// of the command is not.
+			waitEnded := waitCtx.Err() != nil && ctx.Err() == nil
+			cancelWait()
+			<-watching
+			if err != nil && !waitEnded {
 				return xerrors.Errorf("shutdown: %w", err)
 			}
 
 			// Shutdown does not call close. Must call it manually.
-			err = srv.Close()
+			err = agpl.CloseProvisionerDaemon(inv, srv)
 			if err != nil {
 				return xerrors.Errorf("close server: %w", err)
 			}

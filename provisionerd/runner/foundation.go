@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"time"
 
+	"golang.org/x/xerrors"
 	protobuf "google.golang.org/protobuf/proto"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/provisionerd/proto"
@@ -19,6 +21,168 @@ const (
 	stageApplyFoundation   = "Applying foundation"
 	stageDestroyFoundation = "Destroying foundation"
 )
+
+// isFoundationRun reports whether the job is an Apply or a Destroy of a
+// foundation: a build in which Terraform writes the state.
+func (r *Runner) isFoundationRun() bool {
+	build := r.job.GetFoundationBuild()
+	return build != nil && build.GetAction() != proto.FoundationBuildAction_FOUNDATION_PLAN
+}
+
+// OutlastsShutdown reports whether a shutdown of the daemon waits for the
+// job and does not cancel it. That holds for an Apply and for a Destroy of a
+// foundation, and for no other job.
+func (r *Runner) OutlastsShutdown() bool {
+	return r.isFoundationRun()
+}
+
+// ShutdownJob identifies a job that outlasts a shutdown of its daemon.
+type ShutdownJob struct {
+	JobID             string
+	FoundationName    string
+	FoundationBuildID string
+	// Action is "apply" or "destroy".
+	Action string
+}
+
+// ShutdownJob returns what identifies the job, and whether the job
+// OutlastsShutdown.
+func (r *Runner) ShutdownJob() (ShutdownJob, bool) {
+	if !r.OutlastsShutdown() {
+		return ShutdownJob{}, false
+	}
+	build := r.job.GetFoundationBuild()
+	action := "apply"
+	if build.GetAction() == proto.FoundationBuildAction_FOUNDATION_DESTROY {
+		action = "destroy"
+	}
+	return ShutdownJob{
+		JobID:             r.job.GetJobId(),
+		FoundationName:    build.GetMetadata().GetFoundationName(),
+		FoundationBuildID: build.GetFoundationBuildId(),
+		Action:            action,
+	}, true
+}
+
+// HasResult reports whether the job has ended, with a result that coderd
+// may not have yet.
+func (r *Runner) HasResult() bool {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return r.failedJob != nil || r.completedJob != nil
+}
+
+// DeliveryEnd ends the delivery of the result of a foundation Apply or
+// Destroy that a closing daemon holds.
+type DeliveryEnd interface {
+	// DeliveryBegins is called when the delivery begins. The delivery
+	// ends early when the context is done, but not within its first
+	// minimum: a context that is done within it ends the delivery when it
+	// has passed. See Runner.KillAndDeliver. stop releases the context.
+	DeliveryBegins() (ctx context.Context, stop context.CancelFunc)
+}
+
+// ErrResultDropped is the error of a foundation build that ended with a
+// result that coderd does not have.
+var ErrResultDropped = xerrors.New("the result of the foundation build is dropped, with the state that Terraform wrote")
+
+// dropResultLocked ends a foundation build whose result coderd does not
+// have. The caller holds r.mutex.
+func (r *Runner) dropResultLocked(ctx context.Context) {
+	r.logger.Warn(ctx, "coderd does not have the result of the foundation build, dropping it with the state that Terraform wrote")
+	r.okToSend = false
+	r.stop()
+	close(r.done)
+}
+
+// KillAndDeliver ends an Apply or a Destroy of a foundation for a daemon
+// that closes. It reports whether the build has a result, and whether
+// coderd has that result.
+//
+// A build with no result is killed: the provisioner is asked to kill
+// Terraform and has killTimeout to return the result, which holds the state
+// that Terraform wrote and the mark that Terraform was killed. A result that
+// exists, from the kill or from before it, has deliveryTimeout to reach
+// coderd, and end, which may be nil, ends that time early, but not within
+// its first deliveryMinimum. end is asked when that time begins. A result
+// that coderd does not have then is dropped.
+//
+// For every other job, for a build that has ended, and for a kill that the
+// provisioner does not answer in time, it does nothing more and reports
+// false twice.
+func (r *Runner) KillAndDeliver(end DeliveryEnd, killTimeout, deliveryMinimum, deliveryTimeout time.Duration) (hasResult, delivered bool) {
+	if !r.isFoundationRun() {
+		return false, false
+	}
+	ctx := context.Background()
+	held := func() (ended, hasResult bool) {
+		r.mutex.Lock()
+		defer r.mutex.Unlock()
+		return !r.okToSend, r.failedJob != nil || r.completedJob != nil
+	}
+	ended, hasResult := held()
+	if ended {
+		return false, false
+	}
+	if !hasResult {
+		r.killOnce.Do(func() {
+			r.logger.Info(ctx, "the daemon closes, asking the provisioner to kill what it runs")
+			close(r.killed)
+		})
+		answer := time.NewTimer(killTimeout)
+		defer answer.Stop()
+		select {
+		case <-r.resultSet:
+		case <-answer.C:
+			// The answer may have come with the end of the time.
+			if _, hasResult = held(); !hasResult {
+				job, _ := r.ShutdownJob()
+				r.logger.Warn(ctx, "the provisioner did not answer the kill in time, the daemon fails the foundation build without the state that Terraform wrote",
+					slog.F("foundation", job.FoundationName),
+					slog.F("action", job.Action),
+					slog.F("timeout", killTimeout),
+				)
+				return false, false
+			}
+		}
+	}
+
+	endDelivery := context.Background()
+	if end != nil {
+		var stop context.CancelFunc
+		endDelivery, stop = end.DeliveryBegins()
+		defer stop()
+	}
+	delivery := time.NewTimer(deliveryTimeout)
+	defer delivery.Stop()
+	// Within the minimum only coderd's answer ends the delivery. An end
+	// that came meanwhile is taken when the minimum has passed.
+	minimum := time.NewTimer(deliveryMinimum)
+	defer minimum.Stop()
+	minimumPassed := minimum.C
+	var endTaken <-chan struct{}
+wait:
+	for {
+		select {
+		case <-r.done:
+			break wait
+		case <-delivery.C:
+			break wait
+		case <-minimumPassed:
+			minimumPassed, endTaken = nil, endDelivery.Done()
+		case <-endTaken:
+			break wait
+		}
+	}
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if !r.okToSend {
+		// coderd has the result, or refused it.
+		return true, true
+	}
+	r.dropResultLocked(ctx)
+	return true, false
+}
 
 // runFoundationBuild runs the Plan, the Apply or the Destroy of a
 // foundation. Every failure it returns has the type of a foundation build,
