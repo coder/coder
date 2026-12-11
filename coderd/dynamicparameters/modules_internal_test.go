@@ -21,7 +21,8 @@ func TestMissingModules(t *testing.T) {
 	const (
 		remoteCall = `{"ide":{"source":"registry.coder.com/coder/jetbrains/coder"}}`
 		localCall  = `{"base":{"source":"./modules/base"}}`
-		// Terraform installs a Windows-separator source as local too.
+		// Terraform installs this as local, but the renderer cannot resolve it
+		// without a modules.json entry.
 		windowsLocalCall = `{"base":{"source":".\\modules\\base"}}`
 		// A local module may call a remote one, which only the archive carries.
 		nestedRemote = `{"base":{"source":"./modules/base","module":{"module_calls":{"ide":{"source":"registry.coder.com/coder/jetbrains/coder"}}}}}`
@@ -68,7 +69,8 @@ func TestMissingModules(t *testing.T) {
 		{name: "remote module not in manifest", fsys: unlisted, plan: plan(remoteCall), expect: true},
 		{name: "unreadable manifest", fsys: malformed, plan: plan(remoteCall), expect: true},
 		{name: "local modules need no archive", fsys: noArchive, plan: plan(localCall), expect: false},
-		{name: "windows separator local modules need no archive", fsys: noArchive, plan: plan(windowsLocalCall), expect: false},
+		{name: "windows separator local module without manifest", fsys: noArchive, plan: plan(windowsLocalCall), expect: true},
+		{name: "windows separator local module in manifest", fsys: complete, plan: plan(windowsLocalCall), expect: false},
 		{name: "remote module nested under local present", fsys: complete, plan: plan(nestedRemote), expect: false},
 		{name: "remote module nested under local missing", fsys: noArchive, plan: plan(nestedRemote), expect: true},
 		{name: "no plan falls back to diagnostics", fsys: noArchive, plan: nil, expect: false},

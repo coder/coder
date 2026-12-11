@@ -34,9 +34,10 @@ func missingModules(fsys fs.FS, cachedPlan []byte) bool {
 	collectModuleCalls("", plan.Configuration.RootModule.ModuleCalls, calls)
 	remote := false
 	for _, source := range calls {
-		// Local sources start with ./ or ../, and Terraform also accepts the
-		// Windows separator. The plan reports the source as written.
-		if !isLocalModuleSource(source) {
+		// Only ./ and ../ sources resolve from the template archive alone.
+		// Terraform also installs .\ and ..\ sources as local, but the renderer
+		// joins paths with / and finds them only through a modules.json entry.
+		if !strings.HasPrefix(source, "./") && !strings.HasPrefix(source, "../") {
 			remote = true
 			break
 		}
@@ -69,15 +70,6 @@ func missingModules(fsys fs.FS, cachedPlan []byte) bool {
 			return true
 		}
 		if _, err := fs.Stat(fsys, dir); err != nil {
-			return true
-		}
-	}
-	return false
-}
-
-func isLocalModuleSource(source string) bool {
-	for _, prefix := range []string{"./", "../", `.\`, `..\`} {
-		if strings.HasPrefix(source, prefix) {
 			return true
 		}
 	}
