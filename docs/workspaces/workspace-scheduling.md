@@ -44,7 +44,7 @@ Workspaces you create from the dashboard get your default schedule.
 If you set a start or stop time when you create a workspace, for example with `coder create --start-at` or `--stop-after`, Coder doesn't use any part of your default.
 This includes `--stop-after 0s`, which uses the template's default autostop time.
 Workspaces that [Coder Agents](../coder-agents/index.md) creates don't get your default either.
-After that, the workspace keeps its own copy: changing your default later doesn't change it, unless you apply your default to existing workspaces.
+Once a workspace exists, it keeps its own copy: changing your default later doesn't change it, unless you [apply your default to existing workspaces](#apply-your-default-to-existing-workspaces).
 
 ### Apply your default to existing workspaces
 
