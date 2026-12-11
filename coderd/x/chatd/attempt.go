@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	"github.com/google/uuid"
 )
 
 type runnerActionKind string
@@ -30,10 +31,11 @@ type stepData struct {
 	// BatchRuntime. Audit metadata for the batch usage record.
 	BatchBilledCalls int
 
-	ToolCallCreatedAt    map[string]time.Time
-	ToolResultCreatedAt  map[string]time.Time
-	ReasoningStartedAt   []time.Time
-	ReasoningCompletedAt []time.Time
+	ToolCallCreatedAt           map[string]time.Time
+	ToolResultCreatedAt         map[string]time.Time
+	ToolResultMCPServerConfigID map[string]uuid.UUID
+	ReasoningStartedAt          []time.Time
+	ReasoningCompletedAt        []time.Time
 }
 
 // pendingDynamicToolCall describes a dynamic tool call parked for a user.

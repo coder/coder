@@ -9,6 +9,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -28,14 +29,7 @@ const (
 
 // unbilledSubagentToolNames excludes parent-side orchestration because
 // child chats bill their own runtime.
-var unbilledSubagentToolNames = map[string]bool{
-	spawnAgentToolName:         true,
-	"wait_agent":               true,
-	"message_agent":            true,
-	"interrupt_agent":          true,
-	"list_agents":              true,
-	listSubagentModelsToolName: true,
-}
+var unbilledSubagentToolNames = chatprompt.UnbilledSubagentToolNames
 
 type spawnAgentArgs struct {
 	Type            string `json:"type"`

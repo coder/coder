@@ -92,34 +92,34 @@ func buildCommitStepMessages(input buildCommitStepMessagesInput) (stepMessagesFo
 		messages = append(messages, assistantMessage(input.modelConfigID, contentVersion, assistantContent, input.step))
 	}
 
+	projectedInputs := make([]chatprompt.ProjectedToolResultInput, 0, len(toolResults))
 	for _, toolResult := range toolResults {
-		part := chatprompt.PartFromContentWithLogger(context.Background(), input.logger, toolResult)
-		applyToolMetadata(&part, input.toolNameToConfigID)
-		if part.ToolCallID != "" && input.step.ToolResultCreatedAt != nil {
-			if ts, ok := input.step.ToolResultCreatedAt[part.ToolCallID]; ok {
-				part.CreatedAt = &ts
-			}
+		var createdAt time.Time
+		if toolResult.ToolCallID != "" && input.step.ToolResultCreatedAt != nil {
+			createdAt = input.step.ToolResultCreatedAt[toolResult.ToolCallID]
 		}
-		content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{part})
-		if err != nil {
-			return stepMessagesForCommit{}, xerrors.Errorf("marshal tool result: %w", err)
+		var mcpConfigID uuid.UUID
+		if toolResult.ToolCallID != "" && input.step.ToolResultMCPServerConfigID != nil {
+			mcpConfigID = input.step.ToolResultMCPServerConfigID[toolResult.ToolCallID]
 		}
-		userResult, err := chattool.UserResultFromMetadata(toolResult.ClientMetadata)
-		if err != nil {
-			return stepMessagesForCommit{}, err
+		if mcpConfigID == uuid.Nil && toolResult.ToolName != "" && len(input.toolNameToConfigID) > 0 {
+			mcpConfigID = input.toolNameToConfigID[toolResult.ToolName]
 		}
-		visibility := database.ChatMessageVisibilityBoth
-		if len(userResult) > 0 {
-			visibility = database.ChatMessageVisibilityModel
-			userPart := part
-			userPart.Result = userResult
-			userContent, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{userPart})
-			if err != nil {
-				return stepMessagesForCommit{}, xerrors.Errorf("marshal user tool result: %w", err)
-			}
-			messages = append(messages, baseMessage(database.ChatMessageRoleTool, database.ChatMessageVisibilityUser, input.modelConfigID, contentVersion, userContent))
-		}
-		messages = append(messages, baseMessage(database.ChatMessageRoleTool, visibility, input.modelConfigID, contentVersion, content))
+		projectedInputs = append(projectedInputs, chatprompt.ProjectedToolResultInput{
+			Content:           toolResult,
+			MCPServerConfigID: mcpConfigID,
+			CreatedAt:         createdAt,
+		})
+	}
+	// Assistant parts already promoted attachments when assistantBlocks is
+	// non-empty; for tool-only steps, buildAssistantParts promoted them into
+	// the leading assistant message above.
+	projected, err := chatprompt.ProjectToolResultMessages(context.Background(), input.logger, projectedInputs, chatprompt.ProjectToolResultMessagesOptions{})
+	if err != nil {
+		return stepMessagesForCommit{}, err
+	}
+	for _, pm := range projected {
+		messages = append(messages, baseMessage(pm.Role, pm.Visibility, input.modelConfigID, contentVersion, pm.Content))
 	}
 
 	// Usage sums runtime_ms across rows, so the batch window is billed
@@ -282,18 +282,8 @@ func nullInt64IfNonZero(value int64) sql.NullInt64 {
 }
 
 // toolBatchUsagePartType marks the dedicated billing record for a local
-// tool batch. Internal to chatd: the row is persisted with model
-// visibility so it never reaches the API or SSE, and prompt replay drops
-// it because the part converts to no provider content.
-const toolBatchUsagePartType codersdk.ChatMessagePartType = "tool-batch-usage"
-
-// toolBatchUsagePayload is the audit payload stored on the usage record.
-// It duplicates the row's runtime_ms so the billed window survives in
-// content for debugging, alongside how many call intervals produced it.
-type toolBatchUsagePayload struct {
-	BilledMs    int64 `json:"billed_ms"`
-	BilledCalls int   `json:"billed_calls"`
-}
+// tool batch.
+const toolBatchUsagePartType = chatprompt.ToolBatchUsagePartType
 
 // batchUsageMessage builds the single model-invisible row that carries a
 // local tool batch's billed runtime. Usage sums runtime_ms across rows,
@@ -306,23 +296,9 @@ func batchUsageMessage(
 	runtime time.Duration,
 	billedCalls int,
 ) (chatstate.Message, bool, error) {
-	runtimeMs := runtime.Milliseconds()
-	if runtimeMs <= 0 {
-		return chatstate.Message{}, false, nil
-	}
-	payload, err := json.Marshal(toolBatchUsagePayload{
-		BilledMs:    runtimeMs,
-		BilledCalls: billedCalls,
-	})
-	if err != nil {
-		return chatstate.Message{}, false, xerrors.Errorf("marshal tool batch usage payload: %w", err)
-	}
-	content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{{
-		Type:   toolBatchUsagePartType,
-		Result: payload,
-	}})
-	if err != nil {
-		return chatstate.Message{}, false, xerrors.Errorf("marshal tool batch usage part: %w", err)
+	content, runtimeMs, ok, err := chatprompt.ToolBatchUsageMessage(runtime, billedCalls)
+	if err != nil || !ok {
+		return chatstate.Message{}, ok, err
 	}
 	msg := baseMessage(database.ChatMessageRoleTool, database.ChatMessageVisibilityModel, modelConfigID, contentVersion, content)
 	msg.RuntimeMs = sql.NullInt64{Int64: runtimeMs, Valid: true}
