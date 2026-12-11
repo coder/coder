@@ -1,5 +1,5 @@
 import { useFormik } from "formik";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import * as Yup from "yup";
 import type { AIModelTokenPrices } from "#/api/typesGenerated";
 import { Alert, AlertDescription } from "#/components/Alert/Alert";
@@ -51,6 +51,12 @@ const toMicros = (dollars: string): number | null =>
 		? null
 		: Math.round(Number(dollars) * MICROS_PER_DOLLAR);
 
+const samePrice = (
+	a: AIModelTokenPrices | null,
+	b: AIModelTokenPrices | null,
+): boolean =>
+	priceFields.every(([, key]) => (a?.[key] ?? null) === (b?.[key] ?? null));
+
 export type ModelPriceFormProps = {
 	/** The organization's price, or null when it has none. */
 	orgPrice: AIModelTokenPrices | null;
@@ -76,8 +82,10 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	error,
 }) => {
 	const firstInputRef = useRef<HTMLInputElement>(null);
+	// The price the form was last reset to, so a refetch mid-edit keeps the draft.
+	const [baselinePrice, setBaselinePrice] = useState(orgPrice);
 	const form = useFormik<PriceFormValues>({
-		initialValues: toFormValues(orgPrice),
+		initialValues: toFormValues(baselinePrice),
 		enableReinitialize: true,
 		validationSchema,
 		onSubmit: (values) => {
@@ -95,6 +103,10 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	).length;
 	const allBlank = blankCount === priceFields.length;
 	const isBusy = isSaving || isRemoving;
+	// While busy, the new price is this form's own save or removal.
+	if (!samePrice(orgPrice, baselinePrice) && (!form.dirty || isBusy)) {
+		setBaselinePrice(orgPrice);
+	}
 	// A successful save reseeds the form with the saved price, so dirty can turn
 	// false before isSaving does. Keep the buttons until the save settles.
 	const showEditActions = form.dirty || isSaving;
