@@ -139,14 +139,17 @@ const TemplateVersionEditorPage: React.FC = () => {
 	};
 
 	// Provisioner Tags
-	const [provisionerTags, setProvisionerTags] = useState<
-		Record<string, string>
-	>({});
-	useEffect(() => {
-		if (activeTemplateVersion?.job.tags) {
-			setProvisionerTags(activeTemplateVersion.job.tags);
-		}
-	}, [activeTemplateVersion?.job.tags]);
+	const [editedProvisionerTags, setEditedProvisionerTags] = useState<{
+		versionId: string;
+		tags: Record<string, string>;
+	}>();
+	let provisionerTags = activeTemplateVersion?.job.tags ?? {};
+	if (
+		editedProvisionerTags &&
+		editedProvisionerTags.versionId === activeTemplateVersion?.id
+	) {
+		provisionerTags = editedProvisionerTags.tags;
+	}
 
 	const error =
 		templateQuery.error ??
@@ -281,7 +284,10 @@ const TemplateVersionEditorPage: React.FC = () => {
 					}}
 					provisionerTags={provisionerTags}
 					onUpdateProvisionerTags={(tags) => {
-						setProvisionerTags(tags);
+						setEditedProvisionerTags({
+							versionId: activeTemplateVersion.id,
+							tags,
+						});
 					}}
 				/>
 			)}
