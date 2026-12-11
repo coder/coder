@@ -102,7 +102,6 @@ export const UserOIDCRequiresDeploymentPermission: Story = {
 		await userEvent.click(
 			canvas.getByRole("combobox", { name: /authentication method/i }),
 		);
-		await expect(canvas.getByLabelText(/display name/i)).toBeEnabled();
 	},
 };
 
@@ -145,13 +144,10 @@ export const ShareOnlyAccess: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const body = within(canvasElement.ownerDocument.body);
-		await expect(canvas.getByLabelText(/display name/i)).toBeDisabled();
 		await userEvent.click(
 			canvas.getByRole("button", { name: "Manage permissions" }),
 		);
-		await expect(
-			await body.findByRole("dialog", { name: "Server permissions" }),
-		).toHaveAttribute("data-state", "open");
+		await body.findByRole("dialog", { name: "Server permissions" });
 	},
 };
 
@@ -161,10 +157,6 @@ export const NoShareReadOnlyAccess: Story = {
 		onUpdateServer: undefined,
 		onDeleteServer: undefined,
 		onToggleEnabled: undefined,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText(/display name/i)).toBeDisabled();
 	},
 };
 

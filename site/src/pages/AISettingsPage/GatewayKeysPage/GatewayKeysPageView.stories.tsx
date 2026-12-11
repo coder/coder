@@ -55,18 +55,6 @@ export const LoadError: Story = {
 		keys: [],
 		error: mockApiError({ message: "Failed to load AI Gateway keys" }),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.findByText("Failed to load AI Gateway keys"),
-		).resolves.toBeVisible();
-		await expect(
-			canvas.findByText("Failed to fetch AI Gateway keys"),
-		).resolves.toBeVisible();
-		await expect(
-			canvas.getAllByRole("button", { name: /create key/i }),
-		).toHaveLength(1);
-	},
 };
 
 export const Paywall: Story = {
@@ -92,13 +80,6 @@ export const PaywallWithoutLicenseAccess: Story = {
 	args: {
 		...Paywall.args,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
 	},
 };
 

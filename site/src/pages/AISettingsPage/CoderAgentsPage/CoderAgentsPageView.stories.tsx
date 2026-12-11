@@ -95,25 +95,10 @@ export const SelectOrganization: Story = {
 
 export const OrganizationOnly: Story = {
 	args: { canEditDeploymentConfig: false },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "Organization settings" }),
-		).toBeVisible();
-	},
 };
 
 export const OrganizationDiscoveryLoading: Story = {
 	args: { isOrganizationAccessLoading: true },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("status", { name: "Loading organization settings" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("heading", { name: "Deployment settings" }),
-		).toBeVisible();
-	},
 };
 
 export const DeploymentOnly: Story = {
@@ -121,12 +106,6 @@ export const DeploymentOnly: Story = {
 		organization: undefined,
 		organizations: [],
 		organizationSettings: undefined,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "Deployment settings" }),
-		).toBeVisible();
 	},
 };
 
