@@ -23,7 +23,9 @@ import {
 	chatStoreKey,
 } from "#/api/queries/chats";
 import { permittedOrganizations } from "#/api/queries/organizations";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import { meAISpendKey, preferenceSettingsKey } from "#/api/queries/users";
+import { getWorkspaceQuotaQueryKey } from "#/api/queries/workspaceQuota";
+import { workspacesKey } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
@@ -41,8 +43,10 @@ import {
 	MockNoPermissions,
 	MockOrganization2,
 	MockPermissions,
+	MockUserAISpendStatus,
 	MockUserOwner,
 	MockUserPreferenceSettings,
+	MockWorkspaceQuota,
 	mockApiError,
 } from "#/testHelpers/entities";
 import {
@@ -531,6 +535,30 @@ export const WithChatList: Story = {
 
 // 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
 // a usable height next to the composer.
+export const WithUsageGauges: Story = {
+	beforeEach: WithChatList.beforeEach,
+	parameters: {
+		features: ["aibridge"],
+		queries: [
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: getWorkspaceQuotaQueryKey(
+					MockDefaultOrganization.name,
+					MockUserOwner.username,
+				),
+				data: { ...MockWorkspaceQuota, credits_consumed: 30 },
+			},
+			{
+				key: workspacesKey({
+					q: `owner:me organization:${MockDefaultOrganization.name}`,
+					limit: 0,
+				}),
+				data: { workspaces: [], count: 3 },
+			},
+		],
+	},
+};
+
 export const ShortMobileViewport: Story = {
 	beforeEach: WithChatList.beforeEach,
 	decorators: [

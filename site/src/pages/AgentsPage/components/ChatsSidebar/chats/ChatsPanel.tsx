@@ -633,9 +633,8 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					// indicators). Disable it so those controls stay clickable.
 					scrollThumbClassName="before:hidden"
 					viewportClassName={cn(
-						"mask-[linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
-						"[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
-						"sm:mask-none sm:[-webkit-mask-image:none]",
+						"mask-[linear-gradient(to_bottom,transparent_0,black_calc(var(--spacing)*5),black_calc(100%-var(--spacing)*5),transparent_100%)]",
+						"[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,black_calc(var(--spacing)*5),black_calc(100%-var(--spacing)*5),transparent_100%)]",
 					)}
 				>
 					<DragDropProvider
