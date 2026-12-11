@@ -52,17 +52,31 @@ const setup = (
 		.mockImplementation(async (organizationId) => getServers(organizationId));
 };
 
+// jsdom navigates a window only to a fragment of its current URL, so the
+// popup starts on the provider's page.
+const providerURL = "https://auth.example.com/authorize";
+const signInURL = `${providerURL}#flow`;
+
 // An iframe's window stands in for the sign-in popup that
 // window.open returns.
 const stubSignInPopup = () => {
 	const iframe = document.createElement("iframe");
+	iframe.src = providerURL;
 	document.body.appendChild(iframe);
 	const popup = iframe.contentWindow;
-	const open = vi.spyOn(window, "open").mockReturnValue(popup);
-	return { popup, open, removePopup: () => iframe.remove() };
+	if (!popup) {
+		throw new Error("iframe contentWindow unavailable");
+	}
+	vi.spyOn(window, "open").mockReturnValue(popup);
+	return { popup, removePopup: () => iframe.remove() };
 };
 
-const completeSignIn = (popup: Window | null, serverID: string) => {
+const mockConnect = () =>
+	vi
+		.spyOn(API.experimental, "connectMCPServerOAuth2")
+		.mockResolvedValue({ url: signInURL });
+
+const completeSignIn = (popup: Window, serverID: string) => {
 	act(() => {
 		window.dispatchEvent(
 			new MessageEvent("message", {
@@ -135,20 +149,24 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 		expect(available).toHaveFocus();
 	});
 
-	it("connects through the organization's popup and refreshes the list when sign-in completes", async () => {
+	it("connects the signed-in user in the organization and refreshes the list when sign-in completes", async () => {
 		const user = userEvent.setup();
 		const getServers = setup(() => [mockGitHubMCP]);
-		const { popup, open, removePopup } = stubSignInPopup();
+		const { popup, removePopup } = stubSignInPopup();
+		const connect = mockConnect();
 		renderPage();
 
 		await user.click(
 			await screen.findByRole("button", { name: "Connect GitHub" }),
 		);
-		expect(open).toHaveBeenCalledWith(
-			`/api/v2/organizations/${MockDefaultOrganization.id}/mcp-servers/${mockGitHubMCP.id}/oauth2/connect`,
-			"_blank",
-			"width=900,height=600",
+		await waitFor(() =>
+			expect(connect).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+				MockUserMember.id,
+				mockGitHubMCP.id,
+			),
 		);
+		await waitFor(() => expect(popup.location.href).toBe(signInURL));
 
 		getServers.mockResolvedValue([{ ...mockGitHubMCP, auth_connected: true }]);
 		completeSignIn(popup, mockGitHubMCP.id);
@@ -164,6 +182,7 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 				: [mockNotionMCP],
 		);
 		const { popup, removePopup } = stubSignInPopup();
+		mockConnect();
 		const toastSuccess = vi.spyOn(toast, "success");
 		renderPage();
 
@@ -188,6 +207,62 @@ describe("AgentSettingsMCPConnectionsPage", () => {
 		);
 		removePopup();
 	});
+
+	it("does not start a sign-in when the popup is blocked", async () => {
+		const user = userEvent.setup();
+		setup(() => [mockGitHubMCP]);
+		vi.spyOn(window, "open").mockReturnValue(null);
+		const connect = mockConnect();
+		renderPage();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Connect GitHub" }),
+		);
+		expect(connect).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{
+			cause: "the request fails",
+			startSignIn: () => Promise.reject(new Error("connect failed")),
+			message: "connect failed",
+		},
+		{
+			cause: "the sign-in URL is not http or https",
+			// oxlint-disable-next-line eslint/no-script-url -- Deliberately unsafe input exercises URL rejection.
+			startSignIn: () => Promise.resolve({ url: "javascript:alert(1)" }),
+			message: "MCP server OAuth2 authorization URL must use http or https.",
+		},
+	])(
+		"closes the popup, reports the error and allows a retry when $cause",
+		async ({ startSignIn, message }) => {
+			const user = userEvent.setup();
+			setup(() => [mockGitHubMCP]);
+			const { popup, removePopup } = stubSignInPopup();
+			const close = vi.spyOn(popup, "close");
+			// jsdom runs a javascript: URL that a window is sent to, so alert
+			// tells whether the page sent the popup to the URL.
+			const alert = vi.spyOn(popup, "alert").mockImplementation(() => {});
+			vi.spyOn(API.experimental, "connectMCPServerOAuth2").mockImplementation(
+				startSignIn,
+			);
+			const toastError = vi.spyOn(toast, "error");
+			renderPage();
+
+			await user.click(
+				await screen.findByRole("button", { name: "Connect GitHub" }),
+			);
+			await waitFor(() => expect(toastError).toHaveBeenCalledWith(message));
+			expect(close).toHaveBeenCalledTimes(1);
+			expect(alert).not.toHaveBeenCalled();
+
+			await user.click(
+				await screen.findByRole("button", { name: "Connect GitHub" }),
+			);
+			await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
+			removePopup();
+		},
+	);
 
 	it("disconnects after confirmation", async () => {
 		const user = userEvent.setup();

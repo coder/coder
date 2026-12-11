@@ -13,10 +13,34 @@ import (
 const MCPEndpoint = "/api/experimental/mcp/http"
 
 // MCPServerOAuth2ConnectURL returns the URL the user should visit to
-// start the OAuth2 flow for an MCP server. The frontend opens this
-// in a new window/popup.
+// start the OAuth2 flow for an MCP server.
+//
+// Deprecated: Use UserMCPServerOAuth2Connect.
 func (c *Client) MCPServerOAuth2ConnectURL(organizationID, id uuid.UUID) string {
 	return fmt.Sprintf("%s/api/v2/organizations/%s/mcp-servers/%s/oauth2/connect", c.URL.String(), organizationID, id)
+}
+
+type MCPServerOAuth2ConnectResponse struct {
+	// URL is the provider's authorization URL. The browser that visits it
+	// must hold the cookie set by this response.
+	URL string `json:"url"`
+}
+
+// UserMCPServerOAuth2Connect starts the OAuth2 flow that connects an MCP
+// server for user, who must be the caller or a service account. The callback
+// needs the cookie that the response sets, so the HTTP client must have a
+// cookie jar.
+func (c *Client) UserMCPServerOAuth2Connect(ctx context.Context, organizationID uuid.UUID, user string, id uuid.UUID) (MCPServerOAuth2ConnectResponse, error) {
+	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/members/%s/mcp-servers/%s/oauth2/connect", organizationID, user, id), nil)
+	if err != nil {
+		return MCPServerOAuth2ConnectResponse{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return MCPServerOAuth2ConnectResponse{}, ReadBodyAsError(res)
+	}
+	var resp MCPServerOAuth2ConnectResponse
+	return resp, ReadBodyAsJSON(res, &resp)
 }
 
 // MCPServerOAuth2DisconnectResponse reports whether the removed token
@@ -46,6 +70,21 @@ func (c *Client) MCPServerOAuth2DisconnectWithResponse(ctx context.Context, id u
 	if res.StatusCode == http.StatusNoContent {
 		return MCPServerOAuth2DisconnectResponse{}, nil
 	}
+	if res.StatusCode != http.StatusOK {
+		return MCPServerOAuth2DisconnectResponse{}, ReadBodyAsError(res)
+	}
+	var resp MCPServerOAuth2DisconnectResponse
+	return resp, ReadBodyAsJSON(res, &resp)
+}
+
+// UserMCPServerOAuth2Disconnect removes user's OAuth2 token for an MCP
+// server and reports the provider revocation outcome.
+func (c *Client) UserMCPServerOAuth2Disconnect(ctx context.Context, organizationID uuid.UUID, user string, id uuid.UUID) (MCPServerOAuth2DisconnectResponse, error) {
+	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/organizations/%s/members/%s/mcp-servers/%s/oauth2/disconnect", organizationID, user, id), nil)
+	if err != nil {
+		return MCPServerOAuth2DisconnectResponse{}, err
+	}
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return MCPServerOAuth2DisconnectResponse{}, ReadBodyAsError(res)
 	}

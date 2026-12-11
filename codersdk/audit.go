@@ -59,6 +59,8 @@ const (
 	ResourceTypeChatProjectMemory    ResourceType = "chat_project_memory"
 	ResourceTypeMCPServerConfig      ResourceType = "mcp_server_config"
 	ResourceTypeChatModelConfig      ResourceType = "chat_model_config"
+	//nolint:gosec // This is not a secret.
+	ResourceTypeMCPServerUserToken ResourceType = "mcp_server_user_token"
 	// ResourceTypeChatAutomation is an automation that sends a saved prompt
 	// to a chat as its owner.
 	ResourceTypeChatAutomation               ResourceType = "chat_automation"
@@ -151,6 +153,8 @@ func (r ResourceType) FriendlyString() string {
 		return "chat project memory"
 	case ResourceTypeMCPServerConfig:
 		return "mcp server config"
+	case ResourceTypeMCPServerUserToken:
+		return "mcp server user token"
 	case ResourceTypeChatModelConfig:
 		return "chat model config"
 	case ResourceTypeChatAutomation:

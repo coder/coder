@@ -262,4 +262,9 @@ func (api *API) registerOrganizationMemberChatRoutes(r chi.Router) {
 		r.Get("/", api.getUserChatPersonalModelOverrides)
 		r.Put("/{context}", api.putUserChatPersonalModelOverride)
 	})
+	r.Route("/mcp-servers/{mcpserverconfig}/oauth2", func(r chi.Router) {
+		r.Use(httpmw.ExtractMCPServerConfigParam(api.Database, api.HTTPAuth.Authorize, policy.ActionRead))
+		r.Post("/connect", api.userMCPServerOAuth2Connect)
+		r.Delete("/disconnect", api.userMCPServerOAuth2Disconnect)
+	})
 }

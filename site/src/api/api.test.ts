@@ -694,6 +694,25 @@ describe("api.ts", () => {
 			);
 			expect(axiosInstance.patch).toHaveBeenCalledWith(aclPath, update);
 		});
+
+		it("starts an MCP server sign-in with a POST to the member-nested path", async () => {
+			const response: TypesGen.MCPServerOAuth2ConnectResponse = {
+				url: "https://auth.example.com/authorize",
+			};
+			vi.spyOn(axiosInstance, "post").mockResolvedValueOnce({ data: response });
+
+			await expect(
+				API.experimental.connectMCPServerOAuth2(
+					organizationId,
+					"user/id",
+					"server/id",
+				),
+			).resolves.toStrictEqual(response);
+
+			expect(axiosInstance.post).toHaveBeenCalledWith(
+				"/api/v2/organizations/organization%2Fid/members/user%2Fid/mcp-servers/server%2Fid/oauth2/connect",
+			);
+		});
 	});
 
 	describe("user secrets endpoints", () => {

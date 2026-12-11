@@ -79,6 +79,18 @@ func (m OrganizationMember) Auditable(username string) AuditableOrganizationMemb
 	}
 }
 
+type AuditableMCPServerUserToken struct {
+	MCPServerUserToken
+	Username string `json:"username"`
+}
+
+func (u MCPServerUserToken) Auditable(username string) AuditableMCPServerUserToken {
+	return AuditableMCPServerUserToken{
+		MCPServerUserToken: u,
+		Username:           username,
+	}
+}
+
 // AuditableOrganizationSkill is the audit-log representation of an
 // organization skill. It is a separate type because audit decides per Go type
 // whether a resource requires an organization ID.

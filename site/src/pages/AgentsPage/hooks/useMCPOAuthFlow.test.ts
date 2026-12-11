@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement } from "react";
+import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { API } from "#/api/api";
 import { MockMCPServerConfig } from "#/testHelpers/chatEntities";
+import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { useMCPOAuthFlow } from "./useMCPOAuthFlow";
 
 const dispatchComplete = (
@@ -18,10 +22,15 @@ const dispatchComplete = (
 	});
 };
 
+// jsdom navigates a window only to a fragment of its current URL, so the
+// popup starts on the provider's page.
+const providerURL = "https://auth.example.com/authorize";
+
 // An iframe's window stands in for the popup so the hook sees a real
 // Window. jsdom does not implement Window.closed, so closing defines it.
 const createPopup = () => {
 	const iframe = document.createElement("iframe");
+	iframe.src = providerURL;
 	document.body.appendChild(iframe);
 	const popup = iframe.contentWindow;
 	if (!popup) {
@@ -33,11 +42,28 @@ const createPopup = () => {
 	};
 };
 
+const mockConnect = () =>
+	vi
+		.spyOn(API.experimental, "connectMCPServerOAuth2")
+		.mockResolvedValue({ url: `${providerURL}#flow` });
+
 const renderFlow = () => {
 	const onAuthComplete = vi.fn();
 	const onFlowSuccess = vi.fn();
-	const hook = renderHook(() =>
-		useMCPOAuthFlow({ organizationId: "org-1", onAuthComplete, onFlowSuccess }),
+	const queryClient = createTestQueryClient();
+	const hook = renderHook(
+		() =>
+			useMCPOAuthFlow({
+				organizationId: "org-1",
+				userId: "user-1",
+				onAuthComplete,
+				onFlowSuccess,
+				onStartError: vi.fn(),
+			}),
+		{
+			wrapper: ({ children }: React.PropsWithChildren) =>
+				createElement(QueryClientProvider, { client: queryClient }, children),
+		},
 	);
 	return { ...hook, onAuthComplete, onFlowSuccess };
 };
@@ -47,14 +73,15 @@ describe("useMCPOAuthFlow", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("opens the organization's connect path and reports the initiating popup's completion", () => {
+	it("opens a blank popup and reports the initiating popup's completion", () => {
 		const { popup } = createPopup();
 		const open = vi.spyOn(window, "open").mockReturnValue(popup);
+		mockConnect();
 		const { result, onAuthComplete, onFlowSuccess } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
 		expect(open).toHaveBeenCalledWith(
-			`/api/v2/organizations/org-1/mcp-servers/${MockMCPServerConfig.id}/oauth2/connect`,
+			"about:blank",
 			"_blank",
 			"width=900,height=600",
 		);
@@ -85,6 +112,7 @@ describe("useMCPOAuthFlow", () => {
 	it("does not report success for a completion about another server", () => {
 		const { popup } = createPopup();
 		vi.spyOn(window, "open").mockReturnValue(popup);
+		mockConnect();
 		const { result, onAuthComplete, onFlowSuccess } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
@@ -96,6 +124,7 @@ describe("useMCPOAuthFlow", () => {
 	it("reports success when the popup closes before its completion message arrives", async () => {
 		const { popup, closePopup } = createPopup();
 		vi.spyOn(window, "open").mockReturnValue(popup);
+		mockConnect();
 		const { result, onFlowSuccess } = renderFlow();
 
 		act(() => result.current.connect(MockMCPServerConfig));
