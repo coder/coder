@@ -21,9 +21,16 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 	const { user: me } = useAuthenticated();
 	const queryClient = useQueryClient();
 	const scheduleQuery = useQuery(userDefaultWorkspaceSchedule(me.id));
-	const updateMutation = useMutation(
-		updateUserDefaultWorkspaceSchedule(me.id, queryClient),
-	);
+	const saveSchedule = updateUserDefaultWorkspaceSchedule(me.id, queryClient);
+	const updateMutation = useMutation({
+		...saveSchedule,
+		// Set here rather than in mutate(), so the toast still shows when the
+		// user leaves the page before a delayed save finishes.
+		onSuccess: async () => {
+			toast.success("Workspace schedule saved.");
+			await saveSchedule.onSuccess();
+		},
+	});
 
 	return (
 		<>
@@ -49,11 +56,7 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 						schedule={scheduleQuery.data}
 						now={new Date()}
 						saveError={updateMutation.error}
-						onSave={(request) =>
-							updateMutation.mutate(request, {
-								onSuccess: () => toast.success("Workspace schedule saved."),
-							})
-						}
+						onSave={(request) => updateMutation.mutate(request)}
 					/>
 				</>
 			)}
