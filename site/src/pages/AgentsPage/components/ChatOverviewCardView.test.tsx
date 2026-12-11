@@ -160,42 +160,6 @@ describe("ChatOverviewCardView live section order", () => {
 	});
 });
 
-describe("ChatOverviewCardView section handle", () => {
-	beforeEach(stubDragDom);
-
-	it("opens its menu from a screen reader's click, but not from a Space drag", async () => {
-		const user = userEvent.setup();
-		const { onReorderSections } = renderCard();
-		const handle = screen.getByRole("button", { name: "Reorder Repositories" });
-
-		act(() => handle.focus());
-		await user.keyboard("[Space]");
-		await screen.findByText("Picked up section Repositories.");
-		await user.keyboard("[Space]");
-		await screen.findByText("Section Repositories was dropped.");
-		expect(handle).toHaveAttribute("aria-expanded", "false");
-
-		// A press on the handle closes the open menu and its click never
-		// reaches the handle.
-		await user.click(handle);
-		await user.click(handle);
-		expect(handle).toHaveAttribute("aria-expanded", "false");
-
-		// Assistive technology clicks with no pointer press and a click count
-		// of 0.
-		fireEvent.click(handle);
-		await user.click(
-			await screen.findByRole("menuitem", { name: "Move down" }),
-		);
-		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
-			"pull_requests",
-			"repositories",
-			"subagents",
-			"attachments",
-		]);
-	});
-});
-
 describe("ChatOverviewCardView", () => {
 	it.each<{ name: RegExp; target: OverviewTarget }>([
 		{
@@ -253,6 +217,29 @@ describe("ChatOverviewCardView", () => {
 		expect(onReorderSections).not.toHaveBeenCalled();
 
 		await user.click(screen.getByRole("menuitem", { name: "Move down" }));
+		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"pull_requests",
+			"repositories",
+			"subagents",
+			"attachments",
+		]);
+	});
+
+	it("opens its menu from a screen reader's click after a press closed it", async () => {
+		const user = userEvent.setup();
+		const { onReorderSections } = renderCard();
+		const handle = screen.getByRole("button", { name: "Reorder Repositories" });
+		// The closing press's click never reaches the handle.
+		await user.click(handle);
+		await user.click(handle);
+
+		// Assistive technology clicks with no pointer press and a click count
+		// of 0.
+		fireEvent.click(handle);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Move down" }),
+		);
+
 		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
 			"pull_requests",
 			"repositories",

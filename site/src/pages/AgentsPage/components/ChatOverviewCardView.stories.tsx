@@ -151,6 +151,17 @@ export const SectionMoveMenu: Story = {
 	},
 };
 
+/** A press on the handle while its menu is open closes the menu. */
+export const SectionMoveMenuClosedByHandle: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Repositories" }).focus();
+		const handle = canvas.getByRole("button", { name: "Reorder Repositories" });
+		await userEvent.click(handle);
+		await userEvent.click(handle);
+	},
+};
+
 /** Until the saved order loads, a section has no reorder controls to show. */
 export const SectionWithoutSavedOrder: Story = {
 	args: { onReorderSections: undefined },
@@ -167,6 +178,17 @@ export const SectionDragged: Story = {
 		const canvas = within(canvasElement);
 		canvas.getByRole("button", { name: "Pull requests" }).focus();
 		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		await userEvent.keyboard("[Space]");
+	},
+};
+
+/** Space picks a section up and drops it without opening the move menu. */
+export const SectionDroppedWithKeyboard: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		await userEvent.keyboard("[Space]");
 		await userEvent.keyboard("[Space]");
 	},
 };
