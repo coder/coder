@@ -665,7 +665,8 @@ offlinedocs/out/index.html: offlinedocs/node_modules/.installed FORCE
 	node scripts/check-toolchain.mjs
 	pnpm install --frozen-lockfile
 	docs_version="$$(node scripts/docs-version.mjs "$(VERSION)")"
-	DOCS_ROOT="$(CURDIR)/docs" DOCS_VERSION="$$docs_version" pnpm export
+	docs_ref="$$(node scripts/docs-version.mjs --ref "$(VERSION)")"
+	DOCS_ROOT="$(CURDIR)/docs" DOCS_VERSION="$$docs_version" DOCS_REF="$$docs_ref" DOCS_SOURCE_REPO=https://github.com/coder/coder pnpm export
 
 build/coder_docs_$(VERSION).tgz: offlinedocs/out/index.html
 	tar -czf "$@" -C offlinedocs/out .
@@ -835,6 +836,11 @@ lint/go:
 	paralleltestctx -custom-funcs="testutil.Context,chatdTestContext" ./...
 	go run ./scripts/intxcheck ./...
 .PHONY: lint/go
+
+# `helm dependency update` in lint/helm briefly creates and deletes
+# helm/<chart>/tmpcharts-<pid> inside the Go module, which fails any concurrent
+# Go package walk of ./... that lists the directory before Helm removes it.
+lint/go lint/go/new-code: | lint/helm
 
 # Revision whose merge base with HEAD bounds the lines lint/go/new-code checks.
 GO_LINT_NEW_CODE_BASE ?= origin/main

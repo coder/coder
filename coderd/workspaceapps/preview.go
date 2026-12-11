@@ -4,9 +4,13 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/site"
@@ -30,6 +34,13 @@ func (s *Server) servePreview(rw http.ResponseWriter, r *http.Request, host stri
 		return
 	}
 
+	// Prepare already refused page loads, so a sign-in never runs as the
+	// top-level document.
+	if r.URL.Query().Has(previewhost.SignInParam) {
+		s.signInPreview(rw, r, host)
+		return
+	}
+
 	token, ok := ResolveRequest(rw, r, ResolveRequestOptions{
 		Logger:              s.Logger,
 		Cookies:             s.cookies,
@@ -46,8 +57,9 @@ func (s *Server) servePreview(rw http.ResponseWriter, r *http.Request, host stri
 			AgentNameOrID:     app.AgentName,
 			AppSlugOrPort:     app.AppSlugOrPort,
 		},
-		AppPath:  r.URL.Path,
-		AppQuery: r.URL.RawQuery,
+		AppPath:              r.URL.Path,
+		AppQuery:             r.URL.RawQuery,
+		PreviewSessionCookie: s.PreviewHosts.SessionCookieName(),
 	})
 	if !ok {
 		return
@@ -58,6 +70,36 @@ func (s *Server) servePreview(rw http.ResponseWriter, r *http.Request, host stri
 	chi.Chain(middlewares...).HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		s.proxyWorkspaceApp(rw, r, *token, r.URL.Path, app)
 	}).ServeHTTP(rw, r)
+}
+
+// signInPreview trades coderd's sign-in payload for a session cookie
+// on this preview host only, then reloads the page without the payload.
+func (s *Server) signInPreview(rw http.ResponseWriter, r *http.Request, host string) {
+	ctx := r.Context()
+	var payload PreviewSignInPayload
+	err := jwtutils.Decrypt(ctx, s.APIKeyEncryptionKeycache, r.URL.Query().Get(previewhost.SignInParam), &payload)
+	// The whole host is compared: a host:port split would read text after a
+	// ":" in the payload's host as a port.
+	if err == nil && !strings.EqualFold(payload.Host, host) {
+		err = xerrors.Errorf("payload is for host %q", payload.Host)
+	}
+	if err != nil {
+		s.Logger.Debug(ctx, "invalid preview sign-in", slog.Error(err))
+		writePreviewError(rw, r, s.DashboardURL, http.StatusBadRequest, "This preview sign-in is invalid or expired. Reopen the preview from Coder.")
+		return
+	}
+
+	http.SetCookie(rw, s.PreviewHosts.SessionCookie(payload.APIKey, s.CookiesConfig))
+
+	// Like originLocalURL, but RawPath keeps the request's escaping, such as
+	// a %2F inside a name, so the preview reloads at exactly its path.
+	redirectURL := &url.URL{
+		Path:    "/" + strings.TrimLeft(r.URL.Path, `/\`),
+		RawPath: "/" + strings.TrimLeft(r.URL.EscapedPath(), `/\`),
+	}
+	redirectURL.RawQuery, _ = stripQueryParam(r.URL.RawQuery, previewhost.SignInParam)
+	rw.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(rw, r, redirectURL.String(), http.StatusSeeOther)
 }
 
 func writePreviewError(rw http.ResponseWriter, r *http.Request, dashboardURL *url.URL, status int, description string) {

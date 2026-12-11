@@ -25,6 +25,16 @@ var (
 		Type: "ai_gateway_key",
 	}
 
+	// ResourceAIModelConfig
+	// Valid Actions
+	//  - "ActionCreate" :: create an AI Governance model
+	//  - "ActionDelete" :: delete an AI Governance model
+	//  - "ActionRead" :: read AI Governance models and their configuration
+	//  - "ActionUpdate" :: update an AI Governance model and its configuration
+	ResourceAIModelConfig = Object{
+		Type: "ai_model_config",
+	}
+
 	// ResourceAiModelPrice
 	// Valid Actions
 	//  - "ActionRead" :: read AI model prices
@@ -127,6 +137,17 @@ var (
 	//  - "ActionUpdate" :: update chat title or settings
 	ResourceChat = Object{
 		Type: "chat",
+	}
+
+	// ResourceChatAutomation
+	// Valid Actions
+	//  - "ActionCreate" :: create a new chat automation
+	//  - "ActionDelete" :: delete a chat automation
+	//  - "ActionRead" :: read chat automations
+	//  - "ActionRun" :: run a chat automation now
+	//  - "ActionUpdate" :: update, enable or disable a chat automation
+	ResourceChatAutomation = Object{
+		Type: "chat_automation",
 	}
 
 	// ResourceChatModelConfig
@@ -563,6 +584,7 @@ func AllResources() []Objecter {
 	return []Objecter{
 		ResourceWildcard,
 		ResourceAIGatewayKey,
+		ResourceAIModelConfig,
 		ResourceAiModelPrice,
 		ResourceAIProvider,
 		ResourceAiSeat,
@@ -574,6 +596,7 @@ func AllResources() []Objecter {
 		ResourceBoundaryLog,
 		ResourceBoundaryUsage,
 		ResourceChat,
+		ResourceChatAutomation,
 		ResourceChatModelConfig,
 		ResourceChatProject,
 		ResourceChatProjectMemory,
@@ -632,6 +655,7 @@ func AllActions() []policy.Action {
 		policy.ActionRead,
 		policy.ActionReadPersonal,
 		policy.ActionReadSecret,
+		policy.ActionRun,
 		policy.ActionSSH,
 		policy.ActionShare,
 		policy.ActionUnassign,

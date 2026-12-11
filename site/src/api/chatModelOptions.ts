@@ -15,6 +15,7 @@ export type FieldSchema = {
 	description?: string;
 	/** Optional display label override. When absent, derive from json_name. */
 	label?: string;
+	unset_label?: string;
 	/** Whether this field is required when configuring the provider. */
 	required: boolean;
 	/** Hint for how the frontend should render the input control. */

@@ -807,9 +807,12 @@ export const SidebarCollapsed: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			await canvas.findByRole("button", { name: "Collapse sidebar" }),
+			await canvas.findByRole("button", { name: "Toggle sidebar" }),
 		);
-		await canvas.findByRole("button", { name: "Expand sidebar" });
+		await canvas.findByRole("button", {
+			name: "Toggle sidebar",
+			expanded: false,
+		});
 	},
 };
 
@@ -836,10 +839,11 @@ export const CollapsedSidebarZoom200DesktopWithAgent: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			await canvas.findByRole("button", { name: "Collapse sidebar" }),
+			await canvas.findByRole("button", { name: "Toggle sidebar" }),
 		);
 		await canvas.findByRole("button", {
-			name: "Expand sidebar",
+			name: "Toggle sidebar",
+			expanded: false,
 		});
 	},
 };
