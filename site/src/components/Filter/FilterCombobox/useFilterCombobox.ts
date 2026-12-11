@@ -41,6 +41,11 @@ const isSameChipPart = (
 	other: { token: string; pill: boolean },
 ) => part.token === other.token && part.pill === other.pill;
 
+/** The last chip removal, kept until the next highlight or edit. */
+type ChipRemoval =
+	| { kind: "removed"; token: string; pill: boolean }
+	| { kind: "cleared" };
+
 // Shorter prefixes would list the category for ordinary searches such as `sh`.
 const SCOPE_MATCH_MIN_QUERY_LENGTH = 3;
 
@@ -422,6 +427,7 @@ export const useFilterCombobox = ({
 		dispatch({ type: "close" });
 	};
 	const inputRef = useRef<HTMLInputElement | null>(null);
+	const [chipRemoval, setChipRemoval] = useState<ChipRemoval | null>(null);
 
 	const queryClient = useQueryClient();
 	// cancelTypedTextLookup bumps this, so a typed-text lookup that resolves
@@ -1037,6 +1043,10 @@ export const useFilterCombobox = ({
 		) {
 			return;
 		}
+		const [scopeChip] = scopeChipsOf(category, lastEmittedChips());
+		if (scopeChip !== undefined) {
+			setChipRemoval({ kind: "removed", token: scopeChip, pill: true });
+		}
 		rewriteScopeKey(toggle.widenedKey, category.key);
 	};
 
@@ -1409,6 +1419,7 @@ export const useFilterCombobox = ({
 	};
 
 	const handleInputValueChange = (nextValue: string) => {
+		setChipRemoval(null);
 		cancelTypedTextLookup();
 		const typedCategory = parseTypedCategoryPrefix(
 			nextValue,
@@ -1495,11 +1506,13 @@ export const useFilterCombobox = ({
 		}
 		dispatch({ type: "clear" });
 		emitQuery("");
+		setChipRemoval({ kind: "cleared" });
 	};
 
 	// Chip removal leaves the popup, the input, and a pending typed-text lookup
 	// untouched.
 	const handleRemoveChip = (token: string) => {
+		setChipRemoval({ kind: "removed", token, pill: false });
 		emitQueryKeepingLookup(
 			composeFilterQuery(
 				lastEmittedChips().filter((entry) => entry !== token),
@@ -1558,6 +1571,7 @@ export const useFilterCombobox = ({
 			input.selectionEnd === input.value.length
 		) {
 			event.preventDefault();
+			setChipRemoval(null);
 			setChipHighlight({ kind: "all" });
 			return true;
 		}
@@ -1638,6 +1652,7 @@ export const useFilterCombobox = ({
 			chips.length > 0
 		) {
 			event.preventDefault();
+			setChipRemoval(null);
 			setChipHighlight(chipParts(chips).at(-1) ?? null);
 			return;
 		}
@@ -1807,6 +1822,8 @@ export const useFilterCombobox = ({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
+		chipHighlight,
+		chipRemoval,
 		isChipHighlighted: (token: string, pill: boolean) =>
 			chipHighlight?.kind === "all" ||
 			(chipHighlight?.kind === "part" &&

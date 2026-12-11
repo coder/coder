@@ -2831,13 +2831,19 @@ describe("FilterCombobox", () => {
 					initialValue: "user:alice",
 				});
 				await user.click(input);
-				await user.keyboard("{Backspace}{Backspace}");
+				await user.keyboard("{Backspace}");
+				await expectStatus(
+					"include shared on owner:alice selected. Press Backspace to remove it.",
+				);
+				await user.keyboard("{Backspace}");
 				await waitFor(() =>
 					expect(onChange).toHaveBeenLastCalledWith("owner:alice"),
 				);
+				await expectStatus("Removed include shared on owner:alice.");
 				await user.keyboard("{Backspace}{Backspace}");
 
 				await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+				await expectStatus("Removed owner:alice.");
 			});
 
 			it.each([
@@ -3124,17 +3130,34 @@ describe("FilterCombobox", () => {
 		expect(input).not.toHaveFocus();
 	});
 
-	it("clears every chip with Cmd or Ctrl+A then Backspace", async () => {
+	it("clears every chip with Cmd or Ctrl+A then Backspace and announces it after the menu closes", async () => {
 		const { user, onChange, input } = setup(
 			[ownerCategory, statusCategory, attributesCategory],
 			{ initialValue: "owner:alice status:running outdated:true" },
 		);
 
 		await user.click(input);
-		await user.keyboard(`${SELECT_ALL}{Backspace}`);
+		await user.keyboard(`{Escape}${SELECT_ALL}`);
+		await expectStatus(
+			"All 3 filters selected. Press Backspace to clear them.",
+		);
+		await user.keyboard("{Backspace}");
 
 		expect(onChange).toHaveBeenLastCalledWith("");
 		expect(input).toHaveFocus();
+		await expectStatus("All filters cleared.");
+	});
+
+	it("describes the applied filters and chip keys on the input", () => {
+		const { input } = setup([scopedOwnerCategory, statusCategory], {
+			initialValue: "user:alice status:running",
+		});
+
+		expect(input).toHaveAccessibleDescription(
+			expect.stringContaining(
+				"Filters applied: owner:alice include shared, status:running.",
+			),
+		);
 	});
 
 	it("selects typed text before chips with Cmd or Ctrl+A", async () => {
@@ -3179,10 +3202,13 @@ describe("FilterCombobox", () => {
 		expect(onChange).not.toHaveBeenCalled();
 		// Left stops at the first chip, then Right steps past the scope pill.
 		await user.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
-		await user.keyboard("{ArrowRight}{ArrowRight}{Backspace}");
+		await user.keyboard("{ArrowRight}{ArrowRight}");
+		await expectStatus("status:running selected.");
+		await user.keyboard("{Backspace}");
 
 		expect(onChange).toHaveBeenLastCalledWith("user:alice outdated:true");
 		expect(input).toHaveFocus();
+		await expectStatus("Removed status:running.");
 	});
 
 	it.each<[string, (harness: ReturnType<typeof setup>) => Promise<void>]>([
