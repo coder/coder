@@ -24260,6 +24260,74 @@ func TestFoundationBuildResultStores(t *testing.T) {
 	}
 }
 
+func TestGetFoundationJobPayloadSizes(t *testing.T) {
+	t.Parallel()
+
+	f := newFoundationBuildFixture(t)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	// A second version of the foundation with files of 5 bytes.
+	file := dbgen.File(t, f.db, database.File{Hash: uuid.NewString(), CreatedBy: f.user.ID, Data: []byte("files")})
+	version := dbgen.FoundationVersion(t, f.db, database.FoundationVersion{
+		FoundationID:   f.foundation.ID,
+		OrganizationID: f.org.ID,
+		FileID:         file.ID,
+		CreatedBy:      f.user.ID,
+	})
+	plan := f.build(t, database.FoundationBuildTable{
+		Action:   database.FoundationBuildActionPlan,
+		PlanFile: []byte("a plan file"),
+	}, foundationJobSucceeded)
+	apply := f.build(t, database.FoundationBuildTable{
+		Action:           database.FoundationBuildActionApply,
+		ProvisionerState: []byte("a state"),
+	}, foundationJobSucceeded)
+	nullID := func(id uuid.UUID) uuid.NullUUID { return uuid.NullUUID{UUID: id, Valid: true} }
+
+	sizes, err := f.db.GetFoundationJobPayloadSizes(ctx, database.GetFoundationJobPayloadSizesParams{
+		FoundationVersionID: version.ID,
+		PlanBuildID:         nullID(plan.ID),
+		StateBuildID:        nullID(apply.ID),
+	})
+	require.NoError(t, err)
+	require.Equal(t, database.GetFoundationJobPayloadSizesRow{
+		FoundationID:      f.foundation.ID,
+		OrganizationID:    f.org.ID,
+		VersionFilesBytes: 5,
+		PlanFileBytes:     11,
+		StateBytes:        7,
+	}, sizes)
+
+	// A build that is not named counts 0, and so does one that holds no
+	// such payload: the Apply holds no plan file, and the Plan no state.
+	for _, arg := range []database.GetFoundationJobPayloadSizesParams{
+		{FoundationVersionID: version.ID},
+		{FoundationVersionID: version.ID, PlanBuildID: nullID(apply.ID), StateBuildID: nullID(plan.ID)},
+	} {
+		sizes, err = f.db.GetFoundationJobPayloadSizes(ctx, arg)
+		require.NoError(t, err)
+		require.EqualValues(t, 5, sizes.VersionFilesBytes)
+		require.Zero(t, sizes.PlanFileBytes)
+		require.Zero(t, sizes.StateBytes)
+	}
+
+	// The builds of another foundation count 0 with a version of this one.
+	other, otherVersion := f.newFoundation(t)
+	sizes, err = f.db.GetFoundationJobPayloadSizes(ctx, database.GetFoundationJobPayloadSizesParams{
+		FoundationVersionID: otherVersion.ID,
+		PlanBuildID:         nullID(plan.ID),
+		StateBuildID:        nullID(apply.ID),
+	})
+	require.NoError(t, err)
+	require.Equal(t, database.GetFoundationJobPayloadSizesRow{
+		FoundationID:   other.ID,
+		OrganizationID: f.org.ID,
+	}, sizes)
+
+	_, err = f.db.GetFoundationJobPayloadSizes(ctx, database.GetFoundationJobPayloadSizesParams{FoundationVersionID: uuid.New()})
+	require.ErrorIs(t, err, sql.ErrNoRows)
+}
+
 func TestGetFoundationBuildsByFoundationID(t *testing.T) {
 	t.Parallel()
 

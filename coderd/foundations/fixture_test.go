@@ -140,6 +140,24 @@ func (f fixture) foundation(t *testing.T, seed database.Foundation) testFoundati
 	}
 }
 
+// foundationWithFiles inserts a foundation whose version has the given
+// files.
+func (f fixture) foundationWithFiles(t *testing.T, files []byte) testFoundation {
+	t.Helper()
+
+	foundation := dbgen.Foundation(t, f.seedDB, database.Foundation{OrganizationID: f.org.ID, CreatedBy: f.admin.ID})
+	file := dbgen.File(t, f.seedDB, database.File{Hash: uuid.NewString(), CreatedBy: f.admin.ID, Data: files})
+	return testFoundation{
+		f:          f,
+		Foundation: foundation,
+		version: dbgen.FoundationVersion(t, f.seedDB, database.FoundationVersion{
+			FoundationID: foundation.ID,
+			FileID:       file.ID,
+			CreatedBy:    f.admin.ID,
+		}),
+	}
+}
+
 // jobBase is the time the jobs of a test are placed around.
 var jobBase = dbtime.Now().Add(-time.Hour)
 

@@ -121,17 +121,21 @@ func CleanPlanDiff(diff string) string {
 
 // ReviewPlan returns the refusal that a request to run the Plan would get
 // now, or nil when the Plan can be run: as an Apply for a normal Plan, as a
-// Destroy for a destroy Plan. planJob is the Plan's job, and dependents are
-// the foundation's dependent workspace counts by template.
+// Destroy for a destroy Plan. planJob is the Plan's job, payload is what
+// Summary.RunPayload returns for the Plan, and dependents are the
+// foundation's dependent workspace counts by template.
 //
 // Nothing is locked, so the answer is for display: it can be out of date by
 // the time such a request arrives. Locked.CheckRun decides then.
-func (s Summary) ReviewPlan(foundation database.Foundation, plan database.FoundationBuild, planJob database.ProvisionerJob, dependents []database.GetFoundationDependentWorkspaceCountsByTemplateRow) error {
+func (s Summary) ReviewPlan(foundation database.Foundation, plan database.FoundationBuild, planJob database.ProvisionerJob, payload JobPayload, dependents []database.GetFoundationDependentWorkspaceCountsByTemplateRow) error {
 	action := database.FoundationBuildActionApply
 	if plan.PlanMode.Valid && plan.PlanMode.FoundationPlanMode == database.FoundationPlanModeDestroy {
 		action = database.FoundationBuildActionDestroy
 	}
 	if err := s.checkRun(plan, planJob, action); err != nil {
+		return err
+	}
+	if err := CheckJobFits(payload); err != nil {
 		return err
 	}
 	if action == database.FoundationBuildActionDestroy && foundation.PreventDestroyWithWorkspaces && hasDependentWorkspaces(dependents) {
@@ -153,7 +157,8 @@ func hasDependentWorkspaces(templates []database.GetFoundationDependentWorkspace
 }
 
 // checkRun returns the refusal for running the Plan as an Apply or a Destroy
-// of the summary's foundation. It does not cover destroy protection.
+// of the summary's foundation. It does not cover the size of the job or
+// destroy protection.
 func (s Summary) checkRun(plan database.FoundationBuild, planJob database.ProvisionerJob, action database.FoundationBuildAction) error {
 	var mode database.FoundationPlanMode
 	switch action {

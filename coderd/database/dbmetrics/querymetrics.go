@@ -2504,6 +2504,14 @@ func (m queryMetricsStore) GetFoundationDependentWorkspaceCountsByTemplate(ctx c
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationJobPayloadSizes(ctx context.Context, arg database.GetFoundationJobPayloadSizesParams) (database.GetFoundationJobPayloadSizesRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationJobPayloadSizes(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetFoundationJobPayloadSizes").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationJobPayloadSizes").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationSummariesByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetFoundationSummariesByIDsRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationSummariesByIDs(ctx, ids)

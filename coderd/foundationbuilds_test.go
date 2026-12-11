@@ -706,6 +706,32 @@ func TestPostFoundationApply(t *testing.T) {
 		require.Empty(t, applies(ctx, t, foundation))
 	})
 
+	// The version's files alone are as large as a build's job carries, and
+	// the Plan has a plan file.
+	t.Run("TooLarge", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.versionWithFiles(t, foundation, make([]byte, foundations.MaxJobPayloadBytes))
+		plan := ft.finishedBuild(t, version, normalPlan, 0)
+
+		_, err := apply(ctx, ft.admin, foundation, plan.ID)
+		sdkErr := requireStatus(t, err, http.StatusBadRequest)
+		require.Equal(t, "The build is too large for a provisioner.", sdkErr.Message)
+		require.Contains(t, sdkErr.Detail, fmt.Sprintf("files (%d bytes)", foundations.MaxJobPayloadBytes))
+		require.Empty(t, applies(ctx, t, foundation))
+
+		// A caller who can only read the foundation sees why.
+		build, err := ft.reader.FoundationBuild(ctx, ft.orgID, foundation.Name, plan.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, &codersdk.FoundationPlanReview{
+			CanApply:      false,
+			BlockedReason: codersdk.FoundationPlanBlockedReasonTooLarge,
+			Templates:     []codersdk.FoundationTemplate{},
+		}, build.PlanReview)
+	})
+
 	t.Run("StalePlan", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -1983,6 +2009,20 @@ func TestPutFoundationState(t *testing.T) {
 		require.Equal(t, "The state is too large.", sdkErr.Message)
 		require.Len(t, sdkErr.Validations, 1)
 		require.Equal(t, "state", sdkErr.Validations[0].Field)
+		require.Empty(t, ft.builds(ctx, t, foundation))
+	})
+
+	// The state fits, and not together with the version's files.
+	t.Run("TooLargeWithTheVersionsFiles", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.versionWithFiles(t, foundation, make([]byte, foundations.MaxJobPayloadBytes))
+		_, err := push(ctx, ft.applier, foundation, codersdk.SetFoundationStateRequest{State: foundationStateFile, VersionID: &version.ID})
+		sdkErr := requireStatus(t, err, http.StatusBadRequest)
+		require.Equal(t, "The build is too large for a provisioner.", sdkErr.Message)
+		require.Contains(t, sdkErr.Detail, fmt.Sprintf("the state (%d bytes)", len(foundationStateFile)))
 		require.Empty(t, ft.builds(ctx, t, foundation))
 	})
 

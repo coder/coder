@@ -121,6 +121,17 @@ func (e StateTooLargeError) Error() string {
 	return fmt.Sprintf("state is %d bytes, and at most %d are stored", e.Size, MaxStateBytes)
 }
 
+// JobTooLargeError refuses a build whose job would not fit in a message to a
+// provisioner daemon: the version's files, the state and the plan file hold
+// more than MaxJobPayloadBytes together.
+type JobTooLargeError struct {
+	Payload JobPayload
+}
+
+func (e JobTooLargeError) Error() string {
+	return fmt.Sprintf("job payload is %d bytes, and at most %d fit", e.Payload.Bytes(), MaxJobPayloadBytes)
+}
+
 // StateLineageError refuses a state whose lineage is not that of the state
 // before it.
 type StateLineageError struct {

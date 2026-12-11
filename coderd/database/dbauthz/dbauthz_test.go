@@ -3678,6 +3678,12 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().GetFoundationBuildPlanDiffByID(gomock.Any(), id).Return(row, nil).AnyTimes()
 		check.Args(id).Asserts(rbac.ResourceFoundation.WithID(row.FoundationID).InOrg(row.OrganizationID), policy.ActionRead).Returns(row)
 	}))
+	s.Run("GetFoundationJobPayloadSizes", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		arg := database.GetFoundationJobPayloadSizesParams{FoundationVersionID: uuid.New()}
+		row := testutil.Fake(s.T(), faker, database.GetFoundationJobPayloadSizesRow{})
+		dbm.EXPECT().GetFoundationJobPayloadSizes(gomock.Any(), arg).Return(row, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceFoundation.WithID(row.FoundationID).InOrg(row.OrganizationID), policy.ActionRead).Returns(row)
+	}))
 	s.Run("GetFoundationBuildOutputsByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		id := uuid.New()
 		row := testutil.Fake(s.T(), faker, database.GetFoundationBuildOutputsByIDRow{})

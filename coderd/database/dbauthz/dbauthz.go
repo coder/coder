@@ -4458,6 +4458,10 @@ func (q *querier) GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Co
 	return q.db.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundationID)
 }
 
+func (q *querier) GetFoundationJobPayloadSizes(ctx context.Context, arg database.GetFoundationJobPayloadSizesParams) (database.GetFoundationJobPayloadSizesRow, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationJobPayloadSizes)(ctx, arg)
+}
+
 func (q *querier) GetFoundationSummariesByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetFoundationSummariesByIDsRow, error) {
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetFoundationSummariesByIDs)(ctx, ids)
 }

@@ -33,6 +33,7 @@ func TestSummary_ReviewPlan(t *testing.T) {
 		summary    foundations.Summary
 		plan       database.FoundationBuild
 		job        database.ProvisionerJob
+		payload    foundations.JobPayload
 		dependents []database.GetFoundationDependentWorkspaceCountsByTemplateRow
 	}
 	base := func() inputs {
@@ -67,8 +68,10 @@ func TestSummary_ReviewPlan(t *testing.T) {
 				CompletedAt: minute(11),
 				JobStatus:   database.ProvisionerJobStatusSucceeded,
 			},
+			payload: foundations.JobPayload{VersionFilesBytes: 1024, StateBytes: 1024, PlanFileBytes: 1024},
 		}
 	}
+	tooLarge := foundations.JobPayload{VersionFilesBytes: 1024, StateBytes: foundations.MaxJobPayloadBytes, PlanFileBytes: 1024}
 	inProgress := foundations.InProgressBuild{ID: uuid.UUID{6}, Number: 6, Action: actionApply}
 	// One template is attached and has no workspace. The other has one.
 	attachedOnly := database.GetFoundationDependentWorkspaceCountsByTemplateRow{TemplateID: uuid.UUID{7}, Attached: true}
@@ -255,13 +258,36 @@ func TestSummary_ReviewPlan(t *testing.T) {
 			},
 			want: foundations.ErrPlanStale,
 		},
+		{
+			name:   "TooLarge",
+			change: func(in *inputs) { in.payload = tooLarge },
+			want:   foundations.JobTooLargeError{Payload: tooLarge},
+		},
+		{
+			// A stale Plan needs a new Plan, whatever its size.
+			name: "StaleAndTooLarge",
+			change: func(in *inputs) {
+				in.payload = tooLarge
+				in.plan.InputStateBuildID = uuid.NullUUID{}
+			},
+			want: foundations.ErrPlanStale,
+		},
+		{
+			name: "DestroyPlanTooLargeWithDependents",
+			change: func(in *inputs) {
+				in.payload = tooLarge
+				in.plan.PlanMode = planModeDestroy
+				in.dependents = dependents
+			},
+			want: foundations.JobTooLargeError{Payload: tooLarge},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			in := base()
 			tc.change(&in)
-			err := in.summary.ReviewPlan(in.foundation, in.plan, in.job, in.dependents)
+			err := in.summary.ReviewPlan(in.foundation, in.plan, in.job, in.payload, in.dependents)
 			switch {
 			case tc.wantError:
 				require.Error(t, err)

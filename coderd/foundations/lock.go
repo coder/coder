@@ -245,6 +245,8 @@ func (l *Locked) foundationNotFound(ctx context.Context, foundationID uuid.UUID)
 //     succeeded and holds no state, and no later build holds state.
 //   - ErrPlanStale when the state changed, or an Apply or a Destroy ran,
 //     since the Plan started.
+//   - JobTooLargeError when the files of the Plan's version, the current
+//     state and the plan file hold more than MaxJobPayloadBytes together.
 //   - ErrDestroyProtected for a Destroy while workspaces depend on the
 //     foundation and prevent_destroy_with_workspaces is on.
 func (l *Locked) CheckRun(ctx context.Context, planBuildID uuid.UUID, action database.FoundationBuildAction) (database.FoundationBuild, error) {
@@ -277,6 +279,13 @@ func (l *Locked) CheckRun(ctx context.Context, planBuildID uuid.UUID, action dat
 	}
 
 	if err := summary.checkRun(plan, jobs[0], action); err != nil {
+		return database.FoundationBuild{}, err
+	}
+	payload, err := summary.RunPayload(ctx, l.tx, plan)
+	if err != nil {
+		return database.FoundationBuild{}, err
+	}
+	if err := CheckJobFits(payload); err != nil {
 		return database.FoundationBuild{}, err
 	}
 	if action == database.FoundationBuildActionDestroy {
@@ -471,8 +480,10 @@ func ReturnedStateRefusal(err error) (string, bool) {
 
 // StatePush is a request to replace the state of a foundation.
 type StatePush struct {
-	// State is what the pushed state file holds.
-	State State
+	// State is what the pushed state file holds, and StateBytes the size of
+	// the file in bytes.
+	State      State
+	StateBytes int64
 	// ExpectedStateBuildID is the build the pusher takes to hold the current
 	// state. It is not valid when the pusher takes the foundation to have
 	// none.
@@ -500,6 +511,8 @@ type StatePush struct {
 //     or that the caller cannot read.
 //   - ErrVersionNotOfFoundation when the push names a version that is not a
 //     version of the foundation.
+//   - JobTooLargeError when the pushed state and the version's files hold
+//     more than MaxJobPayloadBytes together.
 func (l *Locked) CheckStatePush(ctx context.Context, push StatePush) (database.FoundationVersion, error) {
 	summary, err := l.Summary(ctx)
 	if err != nil {
@@ -534,7 +547,21 @@ func (l *Locked) CheckStatePush(ctx context.Context, push StatePush) (database.F
 	if !versionID.Valid {
 		return database.FoundationVersion{}, ErrStatePushNeedsVersion
 	}
-	return l.version(ctx, versionID.UUID)
+	version, err := l.version(ctx, versionID.UUID)
+	if err != nil {
+		return database.FoundationVersion{}, err
+	}
+	// The Plan of the push carries the version's files and the pushed
+	// state.
+	payload, err := jobPayload(ctx, l.tx, version.ID, uuid.NullUUID{}, uuid.NullUUID{})
+	if err != nil {
+		return database.FoundationVersion{}, err
+	}
+	payload.StateBytes = push.StateBytes
+	if err := CheckJobFits(payload); err != nil {
+		return database.FoundationVersion{}, err
+	}
+	return version, nil
 }
 
 // stateOfBuild reads the state that a build holds.

@@ -4705,6 +4705,21 @@ func (mr *MockStoreMockRecorder) GetFoundationDependentWorkspaceCountsByTemplate
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationDependentWorkspaceCountsByTemplate", reflect.TypeOf((*MockStore)(nil).GetFoundationDependentWorkspaceCountsByTemplate), ctx, foundationID)
 }
 
+// GetFoundationJobPayloadSizes mocks base method.
+func (m *MockStore) GetFoundationJobPayloadSizes(ctx context.Context, arg database.GetFoundationJobPayloadSizesParams) (database.GetFoundationJobPayloadSizesRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationJobPayloadSizes", ctx, arg)
+	ret0, _ := ret[0].(database.GetFoundationJobPayloadSizesRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationJobPayloadSizes indicates an expected call of GetFoundationJobPayloadSizes.
+func (mr *MockStoreMockRecorder) GetFoundationJobPayloadSizes(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationJobPayloadSizes", reflect.TypeOf((*MockStore)(nil).GetFoundationJobPayloadSizes), ctx, arg)
+}
+
 // GetFoundationSummariesByIDs mocks base method.
 func (m *MockStore) GetFoundationSummariesByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetFoundationSummariesByIDsRow, error) {
 	m.ctrl.T.Helper()

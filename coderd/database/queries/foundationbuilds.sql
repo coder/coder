@@ -166,6 +166,47 @@ FROM
 WHERE
 	id = @id :: uuid;
 
+-- name: GetFoundationJobPayloadSizes :one
+-- Returns the sizes in bytes, as they are stored, of what the job of a build
+-- of the given version carries: the version's files, the plan file of the
+-- given Plan and the state of the given build. A build that is not named,
+-- that is not a build of the version's foundation, or that holds no such
+-- payload counts 0.
+SELECT
+	fv.foundation_id,
+	fv.organization_id,
+	octet_length(f.data) :: bigint AS version_files_bytes,
+	COALESCE(
+		(
+			SELECT
+				octet_length(pb.plan_file)
+			FROM
+				foundation_builds AS pb
+			WHERE
+				pb.id = sqlc.narg('plan_build_id') :: uuid
+				AND pb.foundation_id = fv.foundation_id
+		),
+		0
+	) :: bigint AS plan_file_bytes,
+	COALESCE(
+		(
+			SELECT
+				octet_length(sb.provisioner_state)
+			FROM
+				foundation_builds AS sb
+			WHERE
+				sb.id = sqlc.narg('state_build_id') :: uuid
+				AND sb.foundation_id = fv.foundation_id
+		),
+		0
+	) :: bigint AS state_bytes
+FROM
+	foundation_versions AS fv
+INNER JOIN
+	files AS f ON f.id = fv.file_id
+WHERE
+	fv.id = @foundation_version_id :: uuid;
+
 -- name: HasFoundationBuildsUsingModuleFileInOrg :one
 -- Reports whether a build of a foundation of the given organization names
 -- the given file as the module archive of its Plan.

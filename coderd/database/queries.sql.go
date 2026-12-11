@@ -18420,6 +18420,75 @@ func (q *sqlQuerier) GetFoundationBuildsByFoundationID(ctx context.Context, arg 
 	return items, nil
 }
 
+const getFoundationJobPayloadSizes = `-- name: GetFoundationJobPayloadSizes :one
+SELECT
+	fv.foundation_id,
+	fv.organization_id,
+	octet_length(f.data) :: bigint AS version_files_bytes,
+	COALESCE(
+		(
+			SELECT
+				octet_length(pb.plan_file)
+			FROM
+				foundation_builds AS pb
+			WHERE
+				pb.id = $1 :: uuid
+				AND pb.foundation_id = fv.foundation_id
+		),
+		0
+	) :: bigint AS plan_file_bytes,
+	COALESCE(
+		(
+			SELECT
+				octet_length(sb.provisioner_state)
+			FROM
+				foundation_builds AS sb
+			WHERE
+				sb.id = $2 :: uuid
+				AND sb.foundation_id = fv.foundation_id
+		),
+		0
+	) :: bigint AS state_bytes
+FROM
+	foundation_versions AS fv
+INNER JOIN
+	files AS f ON f.id = fv.file_id
+WHERE
+	fv.id = $3 :: uuid
+`
+
+type GetFoundationJobPayloadSizesParams struct {
+	PlanBuildID         uuid.NullUUID `db:"plan_build_id" json:"plan_build_id"`
+	StateBuildID        uuid.NullUUID `db:"state_build_id" json:"state_build_id"`
+	FoundationVersionID uuid.UUID     `db:"foundation_version_id" json:"foundation_version_id"`
+}
+
+type GetFoundationJobPayloadSizesRow struct {
+	FoundationID      uuid.UUID `db:"foundation_id" json:"foundation_id"`
+	OrganizationID    uuid.UUID `db:"organization_id" json:"organization_id"`
+	VersionFilesBytes int64     `db:"version_files_bytes" json:"version_files_bytes"`
+	PlanFileBytes     int64     `db:"plan_file_bytes" json:"plan_file_bytes"`
+	StateBytes        int64     `db:"state_bytes" json:"state_bytes"`
+}
+
+// Returns the sizes in bytes, as they are stored, of what the job of a build
+// of the given version carries: the version's files, the plan file of the
+// given Plan and the state of the given build. A build that is not named,
+// that is not a build of the version's foundation, or that holds no such
+// payload counts 0.
+func (q *sqlQuerier) GetFoundationJobPayloadSizes(ctx context.Context, arg GetFoundationJobPayloadSizesParams) (GetFoundationJobPayloadSizesRow, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationJobPayloadSizes, arg.PlanBuildID, arg.StateBuildID, arg.FoundationVersionID)
+	var i GetFoundationJobPayloadSizesRow
+	err := row.Scan(
+		&i.FoundationID,
+		&i.OrganizationID,
+		&i.VersionFilesBytes,
+		&i.PlanFileBytes,
+		&i.StateBytes,
+	)
+	return i, err
+}
+
 const hasFoundationBuildsUsingModuleFileInOrg = `-- name: HasFoundationBuildsUsingModuleFileInOrg :one
 SELECT
 	EXISTS (

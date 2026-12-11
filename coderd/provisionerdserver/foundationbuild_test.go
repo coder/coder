@@ -801,7 +801,7 @@ func TestCompleteJob_FoundationPlan(t *testing.T) {
 		after, err := foundations.SummaryByID(ctx, f.db, f.foundation.ID)
 		require.NoError(t, err)
 		require.Equal(t, before, after)
-		require.NoError(t, after.ReviewPlan(f.foundation, stored.build, stored.job, nil))
+		require.NoError(t, after.ReviewPlan(f.foundation, stored.build, stored.job, foundations.JobPayload{}, nil))
 		// A Plan gets no audit entry.
 		require.Empty(t, f.auditor.AuditLogs())
 	})
@@ -1288,7 +1288,7 @@ func TestFailJob_FoundationPlan(t *testing.T) {
 		// The Plan cannot be applied.
 		foundationSummary, err := foundations.SummaryByID(ctx, f.db, f.foundation.ID)
 		require.NoError(t, err)
-		require.ErrorIs(t, foundationSummary.ReviewPlan(f.foundation, stored.build, stored.job, nil), foundations.ErrNotSucceededPlan)
+		require.ErrorIs(t, foundationSummary.ReviewPlan(f.foundation, stored.build, stored.job, foundations.JobPayload{}, nil), foundations.ErrNotSucceededPlan)
 	})
 
 	t.Run("WithNothing", func(t *testing.T) {

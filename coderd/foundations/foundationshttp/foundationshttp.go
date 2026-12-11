@@ -47,6 +47,7 @@ func refusal(err error) (int, codersdk.Response, bool) {
 		inProgress        foundations.BuildInProgressError
 		stateInvalid      foundations.StateInvalidError
 		stateTooLarge     foundations.StateTooLargeError
+		jobTooLarge       foundations.JobTooLargeError
 		stateLineage      foundations.StateLineageError
 		stateSerial       foundations.StateSerialError
 		stateBuild        foundations.StateBuildChangedError
@@ -161,6 +162,12 @@ func refusal(err error) (int, codersdk.Response, bool) {
 				Field:  "state",
 				Detail: fmt.Sprintf("Is %d bytes, and a state file may hold at most %d.", stateTooLarge.Size, foundations.MaxStateBytes),
 			}},
+		}, true
+	case errors.As(err, &jobTooLarge):
+		return http.StatusBadRequest, codersdk.Response{
+			Message: "The build is too large for a provisioner.",
+			Detail: fmt.Sprintf("The version's files (%d bytes), the state (%d bytes) and the plan file (%d bytes) hold %d bytes together, and a build carries at most %d.",
+				jobTooLarge.Payload.VersionFilesBytes, jobTooLarge.Payload.StateBytes, jobTooLarge.Payload.PlanFileBytes, jobTooLarge.Payload.Bytes(), foundations.MaxJobPayloadBytes),
 		}, true
 	case errors.As(err, &stateLineage):
 		return http.StatusBadRequest, codersdk.Response{
@@ -314,12 +321,17 @@ func refusal(err error) (int, codersdk.Response, bool) {
 // PlanBlockedReason returns why a Plan cannot be run, from the refusal that
 // Summary.ReviewPlan gave it. It reports false for any other error.
 func PlanBlockedReason(err error) (codersdk.FoundationPlanBlockedReason, bool) {
-	var inProgress foundations.BuildInProgressError
+	var (
+		inProgress  foundations.BuildInProgressError
+		jobTooLarge foundations.JobTooLargeError
+	)
 	switch {
 	case errors.Is(err, foundations.ErrPlanStale), errors.Is(err, foundations.ErrPlanFileMissing), errors.Is(err, foundations.ErrStateNotStored):
 		return codersdk.FoundationPlanBlockedReasonStale, true
 	case errors.As(err, &inProgress):
 		return codersdk.FoundationPlanBlockedReasonBuildInProgress, true
+	case errors.As(err, &jobTooLarge):
+		return codersdk.FoundationPlanBlockedReasonTooLarge, true
 	case errors.Is(err, foundations.ErrDestroyProtected):
 		return codersdk.FoundationPlanBlockedReasonDestroyProtection, true
 	default:

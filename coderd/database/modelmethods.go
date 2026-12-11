@@ -558,6 +558,11 @@ func (r GetFoundationBuildPlanFileByIDRow) RBACObject() rbac.Object {
 		InOrg(r.OrganizationID)
 }
 
+func (r GetFoundationJobPayloadSizesRow) RBACObject() rbac.Object {
+	return rbac.ResourceFoundation.WithID(r.FoundationID).
+		InOrg(r.OrganizationID)
+}
+
 func (g Group) RBACObject() rbac.Object {
 	return rbac.ResourceGroup.WithID(g.ID).
 		InOrg(g.OrganizationID).

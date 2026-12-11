@@ -375,6 +375,7 @@ func (api *API) putFoundationState(rw http.ResponseWriter, r *http.Request) {
 	}
 	push := foundations.StatePush{
 		State:                state,
+		StateBytes:           int64(len(req.State)),
 		ExpectedStateBuildID: uuid.NullUUID{},
 		Force:                req.Force,
 		VersionID:            uuid.NullUUID{},
@@ -444,12 +445,16 @@ func (api *API) foundationPlanReview(ctx context.Context, foundation database.Fo
 	if err != nil {
 		return codersdk.FoundationPlanReview{}, xerrors.Errorf("get dependent workspace counts: %w", err)
 	}
+	payload, err := summary.RunPayload(ctx, api.Database, plan)
+	if err != nil {
+		return codersdk.FoundationPlanReview{}, err
+	}
 	review := codersdk.FoundationPlanReview{
 		CanApply:      true,
 		BlockedReason: "",
 		Templates:     convertFoundationTemplates(dependents),
 	}
-	if err := summary.ReviewPlan(foundation, plan, planJob, dependents); err != nil {
+	if err := summary.ReviewPlan(foundation, plan, planJob, payload, dependents); err != nil {
 		reason, ok := foundationshttp.PlanBlockedReason(err)
 		if !ok {
 			return codersdk.FoundationPlanReview{}, xerrors.Errorf("review plan build %s: %w", plan.ID, err)

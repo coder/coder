@@ -751,6 +751,12 @@ type sqlcQuerier interface {
 	// or canceling and pins one of the foundation's builds. A workspace whose
 	// latest build is anything else is in dependent_workspaces only.
 	GetFoundationDependentWorkspaceCountsByTemplate(ctx context.Context, foundationID uuid.UUID) ([]GetFoundationDependentWorkspaceCountsByTemplateRow, error)
+	// Returns the sizes in bytes, as they are stored, of what the job of a build
+	// of the given version carries: the version's files, the plan file of the
+	// given Plan and the state of the given build. A build that is not named,
+	// that is not a build of the version's foundation, or that holds no such
+	// payload counts 0.
+	GetFoundationJobPayloadSizes(ctx context.Context, arg GetFoundationJobPayloadSizesParams) (GetFoundationJobPayloadSizesRow, error)
 	// Returns one row for each of the given foundations that exists, deleted or
 	// not, with its latest version and the builds that its status, its outputs
 	// and its state are derived from:

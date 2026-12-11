@@ -211,7 +211,14 @@ func (ft *foundationsTest) foundation(t *testing.T) database.Foundation {
 // version inserts a version of the foundation, with a file of its own.
 func (ft *foundationsTest) version(t *testing.T, foundation database.Foundation) database.FoundationVersion {
 	t.Helper()
-	file := dbgen.File(t, ft.db, database.File{CreatedBy: ft.userID, Hash: uuid.NewString()})
+	return ft.versionWithFiles(t, foundation, nil)
+}
+
+// versionWithFiles inserts a version of the foundation whose file holds the
+// given data.
+func (ft *foundationsTest) versionWithFiles(t *testing.T, foundation database.Foundation, data []byte) database.FoundationVersion {
+	t.Helper()
+	file := dbgen.File(t, ft.db, database.File{CreatedBy: ft.userID, Hash: uuid.NewString(), Data: data})
 	return dbgen.FoundationVersion(t, ft.db, database.FoundationVersion{
 		FoundationID: foundation.ID,
 		FileID:       file.ID,

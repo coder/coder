@@ -114,6 +114,13 @@ func TestWriteError(t *testing.T) {
 			wantMessage: "The Plan is stale.",
 		},
 		{
+			name:        "JobTooLarge",
+			err:         foundations.JobTooLargeError{Payload: foundations.JobPayload{VersionFilesBytes: 11, StateBytes: 22, PlanFileBytes: 33}},
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "The build is too large for a provisioner.",
+			wantDetail:  []string{"files (11 bytes)", "state (22 bytes)", "plan file (33 bytes)", "66 bytes together", "at most 33488896"},
+		},
+		{
 			name: "BuildRunning",
 			err: foundations.BuildInProgressError{Build: foundations.InProgressBuild{
 				ID: buildID, Number: 7, Action: database.FoundationBuildActionDestroy, PickedUp: true, LastHeartbeatAt: heartbeatAt,
