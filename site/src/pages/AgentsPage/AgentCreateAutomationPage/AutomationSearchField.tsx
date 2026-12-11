@@ -1,7 +1,7 @@
-import { ChevronDownIcon } from "lucide-react";
 import { Button } from "#/components/Button/Button";
 import {
 	Combobox,
+	ComboboxButton,
 	ComboboxContent,
 	ComboboxEmpty,
 	ComboboxInput,
@@ -47,10 +47,7 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 	loadingMore,
 	onLoadMore,
 }: AutomationSearchFieldProps) => {
-	const selectedLabel = value
-		? (options.find((option) => option.value === value)?.label ??
-			"Selected option unavailable")
-		: (noneLabel ?? placeholder);
+	const selectedOption = options.find((option) => option.value === value);
 
 	return (
 		<FormField
@@ -69,22 +66,22 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 					}}
 				>
 					<ComboboxTrigger asChild>
-						<Button
+						<ComboboxButton
 							id={controlId}
 							aria-invalid={invalid}
 							aria-describedby={describedBy}
 							type="button"
-							variant="outline"
-							className="w-full justify-between truncate"
+							className="w-full min-w-0"
 							disabled={disabled || (loading && options.length === 0)}
-						>
-							<span className="truncate">
-								{loading && options.length === 0
+							selectedOption={selectedOption}
+							placeholder={
+								loading && options.length === 0
 									? `Loading ${label.toLowerCase()}...`
-									: selectedLabel}
-							</span>
-							<ChevronDownIcon aria-hidden className="size-4 shrink-0" />
-						</Button>
+									: value
+										? "Selected option unavailable"
+										: (noneLabel ?? placeholder)
+							}
+						/>
 					</ComboboxTrigger>
 					<ComboboxContent
 						aria-label={`${label} options`}

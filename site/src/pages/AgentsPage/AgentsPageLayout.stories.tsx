@@ -492,23 +492,33 @@ export const CreateAutomationResourceError: Story = {
 	},
 };
 
+const mockCreatedAutomation: TypesGen.ChatAutomation = {
+	...MockChatAutomation,
+	name: "Daily review",
+	prompt: "Summarize the open pull requests.",
+	target_mode: "new_chat",
+	target_chat_id: null,
+	target_chat: null,
+	new_chat_model_config_id: MockDefaultChatModel.id,
+	schedule_cron: "0 9 * * 1-5",
+};
+
 export const CreateAutomationSaved: Story = {
 	...CreateAutomationDefault,
 	beforeEach: () => {
-		spyOn(API.experimental, "createChatAutomation").mockResolvedValue({
-			...MockNewChatAutomation,
-			name: "Daily review",
-		});
+		spyOn(API.experimental, "createChatAutomation").mockResolvedValue(
+			mockCreatedAutomation,
+		);
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.type(
 			await canvas.findByRole("textbox", { name: /^Name\b/ }),
-			"Daily review",
+			mockCreatedAutomation.name,
 		);
 		await userEvent.type(
 			canvas.getByRole("textbox", { name: /^Prompt\b/ }),
-			"Summarize the open pull requests.",
+			mockCreatedAutomation.prompt,
 		);
 		await userEvent.click(canvas.getByRole("button", { name: /^Model\b/ }));
 		await userEvent.click(
