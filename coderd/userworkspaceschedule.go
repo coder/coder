@@ -1,6 +1,7 @@
 package coderd
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -80,7 +81,7 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		user = httpmw.UserParam(r)
 	)
 
-	var req codersdk.UpdateUserDefaultWorkspaceScheduleRequest
+	var req defaultWorkspaceScheduleRequestBody
 	if !httpapi.Read(ctx, rw, r, &req) {
 		return
 	}
@@ -127,4 +128,17 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		return
 	}
 	httpapi.Write(ctx, rw, http.StatusOK, sched)
+}
+
+// defaultWorkspaceScheduleRequestBody rejects a null body, which would
+// otherwise decode to an empty request and clear the saved default.
+type defaultWorkspaceScheduleRequestBody struct {
+	codersdk.UpdateUserDefaultWorkspaceScheduleRequest
+}
+
+func (b *defaultWorkspaceScheduleRequestBody) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return xerrors.New("request body must be an object, not null")
+	}
+	return json.Unmarshal(data, &b.UpdateUserDefaultWorkspaceScheduleRequest)
 }

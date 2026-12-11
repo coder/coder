@@ -1,6 +1,7 @@
 package coderd_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -50,10 +51,22 @@ func TestUserDefaultWorkspaceSchedule(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, sched, got)
 
+		// A null body is rejected instead of clearing the default.
+		res, err := member.Request(ctx, http.MethodPut, "/api/v2/users/me/workspace-schedule", json.RawMessage("null"))
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		got, err = member.UserDefaultWorkspaceSchedule(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, sched, got)
+
 		// Both off clears the default.
 		sched, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{})
 		require.NoError(t, err)
 		require.Equal(t, codersdk.UserDefaultWorkspaceSchedule{}, sched)
+		got, err = member.UserDefaultWorkspaceSchedule(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, sched, got)
 
 		for field, req := range map[string]codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
 			"autostart_schedule": {AutostartSchedule: "not a cron"},
