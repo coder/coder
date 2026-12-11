@@ -399,15 +399,8 @@ func TestReadSkillTool(t *testing.T) {
 
 		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
 			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill")),
-			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-				return skillspkg.ParsedSkill{
-					Skill: skillspkg.Skill{
-						Name:        "my-skill",
-						Description: "test",
-						Source:      skillspkg.SourcePersonal,
-					},
-					Body: "Personal instructions.",
-				}, nil
+			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (string, error) {
+				return "Personal instructions.", nil
 			},
 		})
 
@@ -431,16 +424,9 @@ func TestReadSkillTool(t *testing.T) {
 		var loadedName string
 		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
 			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill")),
-			LoadStoredSkillBody: func(_ context.Context, skill skillspkg.Skill) (skillspkg.ParsedSkill, error) {
+			LoadStoredSkillBody: func(_ context.Context, skill skillspkg.Skill) (string, error) {
 				loadedName = skill.Name
-				return skillspkg.ParsedSkill{
-					Skill: skillspkg.Skill{
-						Name:        "my-skill",
-						Description: "test",
-						Source:      skillspkg.SourcePersonal,
-					},
-					Body: "Personal instructions.",
-				}, nil
+				return "Personal instructions.", nil
 			},
 		})
 
@@ -519,16 +505,9 @@ func TestReadSkillTool(t *testing.T) {
 				skillSource(skillspkg.SourcePersonal, "deploy"),
 				skillSource(skillspkg.SourceWorkspace, "deploy"),
 			),
-			LoadStoredSkillBody: func(_ context.Context, skill skillspkg.Skill) (skillspkg.ParsedSkill, error) {
+			LoadStoredSkillBody: func(_ context.Context, skill skillspkg.Skill) (string, error) {
 				require.Equal(t, "deploy", skill.Name)
-				return skillspkg.ParsedSkill{
-					Skill: skillspkg.Skill{
-						Name:        "deploy",
-						Description: "personal deploy",
-						Source:      skillspkg.SourcePersonal,
-					},
-					Body: "Personal deploy instructions.",
-				}, nil
+				return "Personal deploy instructions.", nil
 			},
 		})
 
@@ -559,8 +538,8 @@ func TestReadSkillTool(t *testing.T) {
 
 		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
 			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "missing-skill")),
-			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-				return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (string, error) {
+				return "", skillspkg.ErrSkillNotFound
 			},
 		})
 
@@ -579,8 +558,8 @@ func TestReadSkillTool(t *testing.T) {
 
 		tool := chattool.ReadSkill(chattool.ReadSkillOptions{
 			ResolveAlias: lookupSkills(skillSource(skillspkg.SourcePersonal, "my-skill")),
-			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error) {
-				return skillspkg.ParsedSkill{}, xerrors.New("synthetic private storage failure")
+			LoadStoredSkillBody: func(context.Context, skillspkg.Skill) (string, error) {
+				return "", xerrors.New("synthetic private storage failure")
 			},
 		})
 

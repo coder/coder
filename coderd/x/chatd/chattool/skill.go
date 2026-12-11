@@ -351,7 +351,7 @@ type ReadSkillOptions struct {
 	// organization, or project skill. It returns skillspkg.ErrSkillNotFound
 	// when the skill is gone, disabled, or no longer readable by the chat
 	// owner.
-	LoadStoredSkillBody func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error)
+	LoadStoredSkillBody func(context.Context, skillspkg.Skill) (string, error)
 }
 
 // ReadSkillArgs are the parameters accepted by read_skill.
@@ -393,7 +393,7 @@ func ReadSkill(options ReadSkillOptions) fantasy.AgentTool {
 						"stored skill loader is not configured",
 					), nil
 				}
-				content, err := options.LoadStoredSkillBody(ctx, resolved.Skill)
+				body, err := options.LoadStoredSkillBody(ctx, resolved.Skill)
 				if err != nil {
 					if xerrors.Is(err, skillspkg.ErrSkillNotFound) {
 						return skillNotFoundResponse(args.Name), nil
@@ -404,7 +404,7 @@ func ReadSkill(options ReadSkillOptions) fantasy.AgentTool {
 				}
 				return toolResponse(map[string]any{
 					"name":  args.Name,
-					"body":  content.Body,
+					"body":  body,
 					"files": []string{},
 				}), nil
 			case skillspkg.SourceWorkspace:

@@ -93,15 +93,15 @@ func (p *Server) resolveSkillInvocations(
 	loadSkill := func(part codersdk.ChatMessagePart) (invokedSkill, error) {
 		switch part.SkillSource {
 		case codersdk.ChatSkillSourcePersonal:
-			parsed, err := p.loadPersonalSkillBody(ctx, chat.OwnerID, part.SkillName, skillLoaderUser)
-			return invokedSkill{body: parsed.Body}, err
+			body, err := p.loadPersonalSkillBody(ctx, chat.OwnerID, part.SkillName, skillLoaderUser)
+			return invokedSkill{body: body}, err
 		case codersdk.ChatSkillSourceOrganization:
 			owner, err := loadOwner()
 			if err != nil {
 				return invokedSkill{}, err
 			}
-			parsed, err := p.loadOrganizationSkillBody(ctx, owner, chat.OwnerID, chat.OrganizationID, part.SkillName, skillLoaderUser)
-			return invokedSkill{body: parsed.Body}, err
+			body, err := p.loadOrganizationSkillBody(ctx, owner, chat.OwnerID, chat.OrganizationID, part.SkillName, skillLoaderUser)
+			return invokedSkill{body: body}, err
 		case codersdk.ChatSkillSourceProject:
 			// Read as chatd behind the chat owner's project usability check,
 			// like project skill loading for turns.
@@ -111,8 +111,8 @@ func (p *Server) resolveSkillInvocations(
 			if !projectID.Valid {
 				return invokedSkill{}, skillspkg.ErrSkillNotFound
 			}
-			parsed, err := p.loadProjectSkillBody(chatdCtx, projectID.UUID, part.SkillName, skillLoaderUser)
-			return invokedSkill{body: parsed.Body}, err
+			body, err := p.loadProjectSkillBody(chatdCtx, projectID.UUID, part.SkillName, skillLoaderUser)
+			return invokedSkill{body: body}, err
 		case codersdk.ChatSkillSourceWorkspace:
 			skills, err := loadWorkspaceSkills()
 			if err != nil {

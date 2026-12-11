@@ -779,7 +779,7 @@ func (p *Server) buildTurnEnvironment(
 			return workspaceSkills
 		},
 		ResolveAlias: resolveSkillAlias,
-		LoadStoredSkillBody: func(ctx context.Context, skill skillspkg.Skill) (skillspkg.ParsedSkill, error) {
+		LoadStoredSkillBody: func(ctx context.Context, skill skillspkg.Skill) (string, error) {
 			switch skill.Source {
 			case skillspkg.SourceOrganization:
 				return p.loadOrganizationSkillBody(ctx, owner, chat.OwnerID, chat.OrganizationID, skill.Name, skillLoaderModel)
@@ -2355,27 +2355,12 @@ func (p *Server) fetchPersonalSkillMetadata(
 	return personalSkills, nil
 }
 
-func parseStoredSkill(content string, source skillspkg.Source) (skillspkg.ParsedSkill, error) {
-	parsed, err := codersdk.ParseStoredSkillContent(content)
-	if err != nil {
-		return skillspkg.ParsedSkill{}, err
-	}
-	return skillspkg.ParsedSkill{
-		Skill: skillspkg.Skill{
-			Name:        parsed.Name,
-			Description: parsed.Description,
-			Source:      source,
-		},
-		Body: parsed.Body,
-	}, nil
-}
-
 func (p *Server) loadPersonalSkillBody(
 	ctx context.Context,
 	userID uuid.UUID,
 	name string,
 	loader skillLoader,
-) (skillspkg.ParsedSkill, error) {
+) (string, error) {
 	row, err := p.db.GetUserSkillByUserIDAndName(
 		userSkillContext(ctx, userID),
 		database.GetUserSkillByUserIDAndNameParams{
@@ -2385,29 +2370,29 @@ func (p *Server) loadPersonalSkillBody(
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+			return "", skillspkg.ErrSkillNotFound
 		}
 		p.logger.Error(ctx, "load personal skill body failed",
 			slog.F("user_id", userID),
 			slog.F("name", name),
 			slog.Error(err),
 		)
-		return skillspkg.ParsedSkill{}, xerrors.Errorf("load personal skill body: %w", err)
+		return "", xerrors.Errorf("load personal skill body: %w", err)
 	}
 	if loader.hides(row.Enabled, row.ModelInvocable) {
-		return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+		return "", skillspkg.ErrSkillNotFound
 	}
 
-	parsed, err := parseStoredSkill(row.Content, skillspkg.SourcePersonal)
+	parsed, err := codersdk.ParseStoredSkillContent(row.Content)
 	if err != nil {
 		p.logger.Error(ctx, "parse personal skill body failed",
 			slog.F("user_id", userID),
 			slog.F("name", name),
 			slog.Error(err),
 		)
-		return skillspkg.ParsedSkill{}, xerrors.Errorf("parse personal skill body: %w", err)
+		return "", xerrors.Errorf("parse personal skill body: %w", err)
 	}
-	return parsed, nil
+	return parsed.Body, nil
 }
 
 // chatOwnerSubject returns the chat owner's real RBAC subject, with their
@@ -2466,7 +2451,7 @@ func (p *Server) loadOrganizationSkillBody(
 	organizationID uuid.UUID,
 	name string,
 	loader skillLoader,
-) (skillspkg.ParsedSkill, error) {
+) (string, error) {
 	//nolint:gocritic // Org skill ACLs are evaluated against the chat owner.
 	ownerCtx := dbauthz.As(ctx, owner)
 	row, err := p.db.GetOrganizationSkillByOrganizationIDAndName(
@@ -2479,17 +2464,17 @@ func (p *Server) loadOrganizationSkillBody(
 	if err != nil {
 		// A skill that is no longer shared with the owner is not authorized.
 		if errors.Is(err, sql.ErrNoRows) || dbauthz.IsNotAuthorizedError(err) {
-			return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+			return "", skillspkg.ErrSkillNotFound
 		}
 		p.logger.Error(ctx, "load organization skill body failed",
 			slog.F("organization_id", organizationID),
 			slog.F("name", name),
 			slog.Error(err),
 		)
-		return skillspkg.ParsedSkill{}, xerrors.Errorf("load organization skill body: %w", err)
+		return "", xerrors.Errorf("load organization skill body: %w", err)
 	}
 	if loader.hides(row.Enabled, row.ModelInvocable) {
-		return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+		return "", skillspkg.ErrSkillNotFound
 	}
 	// Re-check at load time so an opt-out made mid-chat applies to the
 	// next load.
@@ -2498,22 +2483,22 @@ func (p *Server) loadOrganizationSkillBody(
 		UserID:         ownerID,
 	})
 	if err != nil {
-		return skillspkg.ParsedSkill{}, xerrors.Errorf("get organization skill member preferences: %w", err)
+		return "", xerrors.Errorf("get organization skill member preferences: %w", err)
 	}
 	if prefs.Excludes(row.ID) {
-		return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+		return "", skillspkg.ErrSkillNotFound
 	}
 
-	parsed, err := parseStoredSkill(row.Content, skillspkg.SourceOrganization)
+	parsed, err := codersdk.ParseStoredSkillContent(row.Content)
 	if err != nil {
 		p.logger.Error(ctx, "parse organization skill body failed",
 			slog.F("organization_id", organizationID),
 			slog.F("name", name),
 			slog.Error(err),
 		)
-		return skillspkg.ParsedSkill{}, xerrors.Errorf("parse organization skill body: %w", err)
+		return "", xerrors.Errorf("parse organization skill body: %w", err)
 	}
-	return parsed, nil
+	return parsed.Body, nil
 }
 
 // fetchProjectSkillMetadata lists the enabled, model-invocable skills of a
@@ -2552,36 +2537,36 @@ func (p *Server) loadProjectSkillBody(
 	projectID uuid.UUID,
 	name string,
 	loader skillLoader,
-) (skillspkg.ParsedSkill, error) {
+) (string, error) {
 	row, err := p.db.GetProjectSkillByProjectIDAndName(ctx, database.GetProjectSkillByProjectIDAndNameParams{
 		ProjectID: projectID,
 		Name:      name,
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+			return "", skillspkg.ErrSkillNotFound
 		}
 		p.logger.Error(ctx, "load project skill body failed",
 			slog.F("project_id", projectID),
 			slog.F("name", name),
 			slog.Error(err),
 		)
-		return skillspkg.ParsedSkill{}, xerrors.Errorf("load project skill body: %w", err)
+		return "", xerrors.Errorf("load project skill body: %w", err)
 	}
 	if loader.hides(row.Enabled, row.ModelInvocable) {
-		return skillspkg.ParsedSkill{}, skillspkg.ErrSkillNotFound
+		return "", skillspkg.ErrSkillNotFound
 	}
 
-	parsed, err := parseStoredSkill(row.Content, skillspkg.SourceProject)
+	parsed, err := codersdk.ParseStoredSkillContent(row.Content)
 	if err != nil {
 		p.logger.Error(ctx, "parse project skill body failed",
 			slog.F("project_id", projectID),
 			slog.F("name", name),
 			slog.Error(err),
 		)
-		return skillspkg.ParsedSkill{}, xerrors.Errorf("parse project skill body: %w", err)
+		return "", xerrors.Errorf("parse project skill body: %w", err)
 	}
-	return parsed, nil
+	return parsed.Body, nil
 }
 
 func (p *Server) appendRootChatTools(

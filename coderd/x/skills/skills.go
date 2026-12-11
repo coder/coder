@@ -40,13 +40,6 @@ type Skill struct {
 	Source      Source
 }
 
-// ParsedSkill is a parsed skill with the Markdown body after frontmatter.
-// Body has HTML comments stripped and surrounding whitespace trimmed.
-type ParsedSkill struct {
-	Skill
-	Body string
-}
-
 // ResolvedSkill is a skill with the alias exposed to chat tools.
 type ResolvedSkill struct {
 	Skill
