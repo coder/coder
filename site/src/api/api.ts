@@ -124,6 +124,22 @@ export const watchChatDesktop = (chatId: string): WebSocket => {
 	return socket;
 };
 
+export const watchAppPreview = (
+	workspaceId: string,
+	agentName: string,
+	previewSlug: string,
+): OneWayWebSocket<TypesGen.AppPreviewWatchEvent> => {
+	const token = API.getSessionToken();
+	return new OneWayWebSocket({
+		apiRoute: `/api/experimental/workspaces/${encodePathSegment(workspaceId)}/app-previews/watch`,
+		searchParams: {
+			agent_name: agentName,
+			preview_slug: previewSlug,
+			...(token ? { [SessionTokenCookie]: token } : {}),
+		},
+	});
+};
+
 export const watchAgentContainers = (
 	agentId: string,
 ): OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse> => {

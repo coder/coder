@@ -21,6 +21,10 @@ type PreviewFrameProps = {
 	/** The preview to show, through the selected workspace proxy. */
 	preview: Omit<AppPreviewSignInRequest, "region_id">;
 	title: string;
+	/** Changing it reloads the frame. */
+	revision?: number;
+	/** Optional controls rendered in the toolbar next to Reload. */
+	toolbarActions?: React.ReactNode;
 };
 
 /**
@@ -32,6 +36,8 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 	workspaceId,
 	preview,
 	title,
+	revision,
+	toolbarActions,
 }) => {
 	const { proxy } = useProxy();
 	const request = { ...preview, region_id: proxy.proxy?.id };
@@ -47,24 +53,26 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 						{new URL(address.origin).host}
 					</span>
 				)}
-				<Button
-					size="icon"
-					variant="subtle"
-					className="ml-auto"
-					aria-label="Reload preview"
-					onClick={() => {
-						setReloadCount((count) => count + 1);
-						if (addressQuery.isError) {
-							void addressQuery.refetch();
-						}
-					}}
-				>
-					<RefreshCwIcon />
-				</Button>
+				<div className="ml-auto flex items-center gap-1">
+					{toolbarActions}
+					<Button
+						size="icon"
+						variant="subtle"
+						aria-label="Reload preview"
+						onClick={() => {
+							setReloadCount((count) => count + 1);
+							if (addressQuery.isError) {
+								void addressQuery.refetch();
+							}
+						}}
+					>
+						<RefreshCwIcon />
+					</Button>
+				</div>
 			</div>
 			{address ? (
 				<SignInOnRequestFrame
-					key={reloadCount}
+					key={`${reloadCount}-${revision}`}
 					address={address}
 					workspaceId={workspaceId}
 					request={request}

@@ -36,6 +36,24 @@ type AppPreviewSignInResponse struct {
 	Sandbox string `json:"sandbox"`
 }
 
+// PreviewWatchUnavailableCloseCode is the WebSocket close status code sent by
+// coderd when a preview cannot be watched: it is not a published file
+// preview, or the workspace agent does not support watching. Clients should
+// not reconnect after receiving this code.
+const PreviewWatchUnavailableCloseCode = 4004
+
+// AppPreviewWatchEvent is sent over the preview watch WebSocket on connect
+// and whenever the published preview's on-disk revision changes.
+type AppPreviewWatchEvent struct {
+	// Revision is an opaque fingerprint of the preview's served files. Compare
+	// only for equality; it is not ordered.
+	Revision string `json:"revision"`
+	// Truncated is true when some served subdirectories are not watched
+	// (because they are excluded dependency dirs, exceed the watcher's
+	// directory limit, or failed to re-watch).
+	Truncated bool `json:"truncated,omitempty"`
+}
+
 // AppPreviewAddress returns where a preview loads, without signing in.
 func (c *ExperimentalClient) AppPreviewAddress(ctx context.Context, workspaceID uuid.UUID, req AppPreviewSignInRequest) (AppPreviewSignInResponse, error) {
 	return c.previewFrame(ctx, fmt.Sprintf("/api/experimental/workspaces/%s/app-previews/address", workspaceID), req)
