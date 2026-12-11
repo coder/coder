@@ -504,6 +504,10 @@ When they diverge, the divergence is intentional and serves the reader.
 The same pattern is common in mature docs sites.
 AWS, Microsoft Learn, and GitHub Docs all pair task-focused H1s with shorter noun-focused sidebar titles.
 
+Sibling sidebar titles, the entries under the same parent, share one grammatical shape.
+Use all nouns, such as `Rancher`, `OpenShift`, and `Air-gapped K3s`, or all tasks, not a mix.
+A reader scanning the tree compares siblings, and a mixed list reads as unrelated pages.
+
 **Do**:
 
 | Sidebar title | H1                                             |
