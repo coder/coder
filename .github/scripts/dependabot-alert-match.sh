@@ -13,10 +13,20 @@
 # vulnerable version ranges. Requiring the old version to be below it skips
 # alerts that were already fixed before the PR.
 #
+# GitHub closes the alerts a few seconds after the merge, which is when this
+# script runs. Right after that change, a state-filtered alert list can leave
+# the alerts out: on #33032 the run returned matched=false, and a re-run of
+# the same run a day later returned matched=true. So the query has no state
+# filter (state is filtered here instead), and the check is retried before it
+# reports no match.
+#
 # Inputs (environment):
-#   PR_NUMBER  the merged pull request
-#   REPO       owner/name, defaults to GITHUB_REPOSITORY
-#   GH_TOKEN   token that can read pull requests and Dependabot alerts
+#   PR_NUMBER          the merged pull request
+#   REPO               owner/name, defaults to GITHUB_REPOSITORY
+#   GH_TOKEN           token that can read pull requests and Dependabot alerts
+#   MATCH_ATTEMPTS     how many times to check before reporting no match
+#                      (default 3)
+#   MATCH_RETRY_DELAY  seconds to wait between checks (default 30)
 #
 # Writes matched=true|false and alerts=<comma-separated alert numbers> to
 # GITHUB_OUTPUT when it is set. Outside Actions it also prints the matched
@@ -31,6 +41,8 @@ set -euo pipefail
 
 : "${PR_NUMBER:?PR_NUMBER is required}"
 REPO="${REPO:-${GITHUB_REPOSITORY:?REPO or GITHUB_REPOSITORY is required}}"
+MATCH_ATTEMPTS="${MATCH_ATTEMPTS:-3}"
+MATCH_RETRY_DELAY="${MATCH_RETRY_DELAY:-30}"
 
 # log_local_only MESSAGE: prints only outside Actions. Actions logs are public,
 # and these lines say which bump fixed which alert before release branches are
@@ -91,31 +103,52 @@ if [[ -z "${files}" ]]; then
 	exit 1
 fi
 
-matched=()
-while IFS=$'\t' read -r name version; do
+while IFS=$'\t' read -r name _; do
 	[[ -z "${name}" ]] && continue
-	old=$(awk -F'\t' -v n="${name}" '$1 == n { print $2; exit }' <<<"${olds}")
-	if [[ -z "${old}" ]]; then
+	if ! awk -F'\t' -v n="${name}" '$1 == n { found = 1 } END { exit !found }' <<<"${olds}"; then
 		echo "::warning::No old version for ${name} in PR #${PR_NUMBER}; matching on the new version only."
 	fi
-	# Assigned first, not read through < <(...): set -e ignores a failure in a
-	# process substitution, and a 403 or rate limit would look like no alerts.
-	alert_rows=$(
-		gh api --paginate -X GET "repos/${REPO}/dependabot/alerts" \
-			-f state=open,fixed -f package="${name}" -f per_page=100 \
-			--jq '.[] | [.number, .dependency.manifest_path, (.security_vulnerability.first_patched_version.identifier // "")] | @tsv'
-	)
-	while IFS=$'\t' read -r number manifest patched; do
-		[[ -z "${number}" || -z "${patched}" ]] && continue
-		grep -qxF -- "${manifest}" <<<"${files}" || continue
-		version_le "${patched}" "${version}" || continue
-		if [[ -n "${old}" ]] && ! version_lt "${old}" "${patched}"; then
-			continue
-		fi
-		log_local_only "Alert #${number}: ${name} ${old:-?} to ${version} fixes ${manifest} (patched in ${patched})."
-		matched+=("${number}")
-	done <<<"${alert_rows}"
 done <<<"${deps}"
+
+# find_matches: sets matched to the numbers of the open or fixed alerts that
+# the PR fixed.
+find_matches() {
+	matched=()
+	local name version old alert_rows number manifest patched
+	while IFS=$'\t' read -r name version; do
+		[[ -z "${name}" ]] && continue
+		old=$(awk -F'\t' -v n="${name}" '$1 == n { print $2; exit }' <<<"${olds}")
+		# Assigned first, not read through < <(...): set -e ignores a failure in a
+		# process substitution, and a 403 or rate limit would look like no alerts.
+		alert_rows=$(
+			gh api --paginate -X GET "repos/${REPO}/dependabot/alerts" \
+				-f package="${name}" -f per_page=100 \
+				--jq '.[] | select(.state == "open" or .state == "fixed") | [.number, .dependency.manifest_path, (.security_vulnerability.first_patched_version.identifier // "")] | @tsv'
+		)
+		while IFS=$'\t' read -r number manifest patched; do
+			[[ -z "${number}" || -z "${patched}" ]] && continue
+			grep -qxF -- "${manifest}" <<<"${files}" || continue
+			version_le "${patched}" "${version}" || continue
+			if [[ -n "${old}" ]] && ! version_lt "${old}" "${patched}"; then
+				continue
+			fi
+			log_local_only "Alert #${number}: ${name} ${old:-?} to ${version} fixes ${manifest} (patched in ${patched})."
+			matched+=("${number}")
+		done <<<"${alert_rows}"
+	done <<<"${deps}"
+}
+
+# Most Dependabot PRs fix no alert, so a run without a match takes
+# (MATCH_ATTEMPTS - 1) * MATCH_RETRY_DELAY seconds longer. The retry message
+# says nothing about alerts or packages, so it's safe in the public log.
+for ((attempt = 1; ; attempt++)); do
+	find_matches
+	if ((${#matched[@]} > 0 || attempt >= MATCH_ATTEMPTS)); then
+		break
+	fi
+	echo "No match on attempt ${attempt} of ${MATCH_ATTEMPTS}; retrying in ${MATCH_RETRY_DELAY}s." >&2
+	sleep "${MATCH_RETRY_DELAY}"
+done
 
 result=false
 if ((${#matched[@]} > 0)); then

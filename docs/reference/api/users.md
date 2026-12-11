@@ -871,11 +871,11 @@ Status Code **200**
 
 #### Enumerated Values
 
-| Property     | Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `type`       | `*`, `ai_gateway_key`, `ai_model_price`, `ai_provider`, `ai_seat`, `aibridge_interception`, `api_key`, `assign_org_role`, `assign_role`, `audit_log`, `boundary_log`, `boundary_usage`, `chat`, `chat_model_config`, `chat_project`, `chat_project_memory`, `connection_log`, `crypto_key`, `debug_info`, `deployment_config`, `deployment_stats`, `file`, `group`, `group_member`, `idpsync_settings`, `inbox_notification`, `license`, `mcp_server_config`, `notification_message`, `notification_preference`, `notification_template`, `oauth2_app`, `oauth2_app_code_token`, `oauth2_app_secret`, `organization`, `organization_member`, `organization_skill`, `prebuilt_workspace`, `provisioner_daemon`, `provisioner_jobs`, `replicas`, `system`, `tailnet_coordinator`, `template`, `usage_event`, `user`, `user_secret`, `user_skill`, `webpush_subscription`, `workspace`, `workspace_agent_devcontainers`, `workspace_agent_resource_monitor`, `workspace_build_orchestration`, `workspace_dormant`, `workspace_proxy`, `workspace_secret` |
-| `login_type` | ``, `github`, `none`, `oauth2_provider_app`, `oidc`, `password`, `token`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `scope`      | `all`, `application_connect`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Property     | Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `type`       | `*`, `ai_gateway_key`, `ai_model_config`, `ai_model_price`, `ai_provider`, `ai_seat`, `aibridge_interception`, `api_key`, `assign_org_role`, `assign_role`, `audit_log`, `boundary_log`, `boundary_usage`, `chat`, `chat_automation`, `chat_model_config`, `chat_project`, `chat_project_memory`, `connection_log`, `crypto_key`, `debug_info`, `deployment_config`, `deployment_stats`, `file`, `group`, `group_member`, `idpsync_settings`, `inbox_notification`, `license`, `mcp_server_config`, `notification_message`, `notification_preference`, `notification_template`, `oauth2_app`, `oauth2_app_code_token`, `oauth2_app_secret`, `organization`, `organization_member`, `organization_skill`, `prebuilt_workspace`, `provisioner_daemon`, `provisioner_jobs`, `replicas`, `system`, `tailnet_coordinator`, `template`, `usage_event`, `user`, `user_secret`, `user_skill`, `webpush_subscription`, `workspace`, `workspace_agent_devcontainers`, `workspace_agent_resource_monitor`, `workspace_build_orchestration`, `workspace_dormant`, `workspace_proxy`, `workspace_secret` |
+| `login_type` | ``, `github`, `none`, `oauth2_provider_app`, `oidc`, `password`, `token`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `scope`      | `all`, `application_connect`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -1344,7 +1344,7 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/preferences \
 
 `GET /api/v2/users/{user}/preferences`
 
-Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, and the send shortcut.
+Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, and the order of the chat overview sections.
 You can read your own settings, and reading another user's settings requires permission to read personal user data.
 
 ### Parameters
@@ -1359,7 +1359,11 @@ You can read your own settings, and reading another user's settings requires per
 
 ```json
 {
+  "agent_chat_overview_open": true,
   "agent_chat_send_shortcut": "enter",
+  "chat_overview_section_order": [
+    "string"
+  ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
   "shell_tool_display_mode": "auto",
@@ -1397,7 +1401,11 @@ You can update your own settings, and updating another user's settings requires 
 
 ```json
 {
+  "agent_chat_overview_open": true,
   "agent_chat_send_shortcut": "enter",
+  "chat_overview_section_order": [
+    "string"
+  ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
   "shell_tool_display_mode": "auto",
@@ -1407,10 +1415,10 @@ You can update your own settings, and updating another user's settings requires 
 
 ### Parameters
 
-| Name   | In   | Type                                                                                                   | Required | Description                                                                                                                                                                                                                                                                                           |
-|--------|------|--------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `user` | path | string                                                                                                 | true     | User ID, username, or `me` for the authenticated user.                                                                                                                                                                                                                                                |
-| `body` | body | [codersdk.UpdateUserPreferenceSettingsRequest](schemas.md#codersdkupdateuserpreferencesettingsrequest) | true     | New preference settings. `thinking_display_mode` accepts `auto`, `preview`, `always_expanded`, or `always_collapsed`. `shell_tool_display_mode` and `code_diff_display_mode` accept `auto`, `always_expanded`, or `always_collapsed`. `agent_chat_send_shortcut` accepts `enter` or `modifier_enter`. |
+| Name   | In   | Type                                                                                                   | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+|--------|------|--------------------------------------------------------------------------------------------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `user` | path | string                                                                                                 | true     | User ID, username, or `me` for the authenticated user.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `body` | body | [codersdk.UpdateUserPreferenceSettingsRequest](schemas.md#codersdkupdateuserpreferencesettingsrequest) | true     | New preference settings. `thinking_display_mode` accepts `auto`, `preview`, `always_expanded`, or `always_collapsed`. `shell_tool_display_mode` and `code_diff_display_mode` accept `auto`, `always_expanded`, or `always_collapsed`. `agent_chat_send_shortcut` accepts `enter` or `modifier_enter`. `chat_overview_section_order` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order. |
 
 ### Example responses
 
@@ -1418,7 +1426,11 @@ You can update your own settings, and updating another user's settings requires 
 
 ```json
 {
+  "agent_chat_overview_open": true,
   "agent_chat_send_shortcut": "enter",
+  "chat_overview_section_order": [
+    "string"
+  ],
   "code_diff_display_mode": "auto",
   "collapse_assistant_steps": true,
   "shell_tool_display_mode": "auto",
@@ -1768,5 +1780,45 @@ You can't suspend yourself or a user with the Owner role.
 | Status | Meaning                                                 | Description | Schema                                   |
 |--------|---------------------------------------------------------|-------------|------------------------------------------|
 | 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.User](schemas.md#codersdkuser) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get user default workspace schedule
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/users/{user}/workspace-schedule \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/users/{user}/workspace-schedule`
+
+Returns the schedule that the user's new workspaces get when created without one, or an empty schedule if none is saved.
+
+### Parameters
+
+| Name   | In   | Type   | Required | Description          |
+|--------|------|--------|----------|----------------------|
+| `user` | path | string | true     | User ID, name, or me |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                   |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.UserDefaultWorkspaceSchedule](schemas.md#codersdkuserdefaultworkspaceschedule) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).

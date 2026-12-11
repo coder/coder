@@ -34,6 +34,7 @@ import { COPY_FAILED_MESSAGE } from "#/hooks/useClipboard";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
@@ -1415,61 +1416,11 @@ describe("ChatsSidebar move to project", () => {
 	});
 });
 
-// dnd-kit uses browser APIs that jsdom lacks. spyOn cannot stub a missing
-// member, so stubDragDom adds them and removes them after each test.
-const stubDragDom = () => {
-	vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
-	const stubs = [
-		[document, { getAnimations: () => [], elementFromPoint: () => null }],
-		[
-			Element.prototype,
-			{
-				getAnimations: () => [],
-				animate: () => ({ finished: Promise.resolve() }),
-			},
-		],
-	] as const;
-	for (const [target, members] of stubs) {
-		Object.assign(target, members);
-	}
-	return () => {
-		for (const [target, members] of stubs) {
-			for (const key of Object.keys(members)) {
-				Reflect.deleteProperty(target, key);
-			}
-		}
-		vi.unstubAllGlobals();
-	};
-};
-
 const nextFrame = () =>
 	act(
 		() =>
 			new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
 	);
-
-// jsdom has no layout. dnd-kit measures the dragged element on each move to
-// find the target under it, so its box follows dnd-kit's --dnd-* properties.
-const mockLayout = (layout: (element: Element) => DOMRect) => {
-	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-		function (this: Element) {
-			if (!(this instanceof HTMLElement) || !this.dataset.dndDragging) {
-				return layout(this);
-			}
-			const px = (name: string) =>
-				Number.parseFloat(this.style.getPropertyValue(`--dnd-${name}`)) || 0;
-			const [, translateY = "0"] = this.style
-				.getPropertyValue("--dnd-translate")
-				.split(" ");
-			return DOMRect.fromRect({
-				x: px("left"),
-				y: px("top") + Number.parseFloat(translateY),
-				width: px("width"),
-				height: px("height"),
-			});
-		},
-	);
-};
 
 describe("ChatsSidebar project drops", () => {
 	beforeEach(stubDragDom);
@@ -1523,7 +1474,7 @@ describe("ChatsSidebar project drops", () => {
 				height: 300,
 			},
 		];
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			const held = targets.filter(({ node }) => element.contains(node));
 			if (held.length > 1) {
 				return box(-40 - scrollTop(), 640);
@@ -1701,7 +1652,7 @@ describe("ChatsSidebar project drops", () => {
 		const chatsHeading = screen.getByRole("heading", { name: "Chats" });
 		// Chats holds the row here and needs its own box, and the folder links
 		// that layoutDropTargets needs do not render.
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			if (element.contains(chatsHeading)) {
 				return box(200, 300);
 			}
@@ -1943,7 +1894,7 @@ describe("ChatsSidebar project drops", () => {
 			const chatsHeading = screen.getByRole("heading", { name: "Chats" });
 			const rowLink = screen.getByRole("link", { name: /Free chat/ });
 			// The Billing folder renders only once the section opens.
-			mockLayout((element) => {
+			mockDragLayout((element) => {
 				const billing = screen.queryByRole("link", { name: "Billing" });
 				const held = [pinnedToggle, billing, chatsHeading].filter(
 					(node) => node && element.contains(node),
@@ -2097,7 +2048,7 @@ describe("ChatsSidebar pinned reordering", () => {
 	const layoutSortableRows = (
 		rows = screen.getAllByRole("link", { description: DRAG_INSTRUCTIONS }),
 	) => {
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			const held = rows.filter((row) => element.contains(row));
 			if (held.length > 1) {
 				return DOMRect.fromRect({ width: 300, height: 600 });

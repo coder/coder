@@ -268,7 +268,8 @@ func (api *API) aiProvidersCreate(rw http.ResponseWriter, r *http.Request) {
 			BaseUrl:     req.BaseURL,
 			Settings:    settings,
 			// SettingsKeyID is set by the dbcrypt wrapper.
-			SettingsKeyID: sql.NullString{},
+			SettingsKeyID:       sql.NullString{},
+			SupportsKeylessAuth: req.Settings.KeylessAuth(),
 		})
 		if txErr != nil {
 			return txErr
@@ -457,7 +458,8 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 			BaseUrl:     ptr.NilToDefault(req.BaseURL, old.BaseUrl),
 			Settings:    settings,
 			// SettingsKeyID is set by the dbcrypt wrapper.
-			SettingsKeyID: sql.NullString{},
+			SettingsKeyID:       sql.NullString{},
+			SupportsKeylessAuth: merged.KeylessAuth(),
 		}
 
 		updated, err = tx.UpdateAIProvider(ctx, params)
