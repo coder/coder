@@ -11,9 +11,10 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestVersionReleaseCandidate(t *testing.T) {
+func Test_RootCmd_version(t *testing.T) {
 	t.Parallel()
 
+	// TestVersion covers a build with no release candidate.
 	info := &versionInfo{
 		Version:          "v2.41.0+4f1c2ab",
 		ReleaseCandidate: "v2.41.0-rc.1",
@@ -27,7 +28,7 @@ func TestVersionReleaseCandidate(t *testing.T) {
 		expected string
 	}{
 		{
-			name: "Text",
+			name: "ReleaseCandidateText",
 			args: []string{"--output=text"},
 			expected: `Coder v2.41.0+4f1c2ab (v2.41.0-rc.1) Tue Jan  5 17:02:11 UTC 2027
 https://github.com/coder/coder/commit/4f1c2ab
@@ -36,7 +37,7 @@ Full build of Coder, supports the server subcommand.
 `,
 		},
 		{
-			name: "JSON",
+			name: "ReleaseCandidateJSON",
 			args: []string{"--output=json"},
 			expected: `{
   "version": "v2.41.0+4f1c2ab",
