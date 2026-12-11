@@ -124,6 +124,15 @@ export const EditableNoPrice: Story = {
 	},
 };
 
+export const EditedPrice: Story = {
+	args: { priceEditing: mockPriceEditing },
+	play: async () => {
+		const input = screen.getByLabelText("Input");
+		await userEvent.clear(input);
+		await userEvent.type(input, "2");
+	},
+};
+
 export const InvalidPrice: Story = {
 	args: { priceEditing: mockPriceEditing },
 	play: async () => {
@@ -148,5 +157,11 @@ export const SavePriceError: Story = {
 			...mockPriceEditing,
 			error: mockApiError({ message: "Failed to save the price." }),
 		},
+	},
+	// A failed save leaves the edits in place, so Save and Cancel stay visible.
+	play: async () => {
+		const input = screen.getByLabelText("Input");
+		await userEvent.clear(input);
+		await userEvent.type(input, "2");
 	},
 };

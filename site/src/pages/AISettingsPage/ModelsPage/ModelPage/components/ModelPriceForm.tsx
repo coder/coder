@@ -1,4 +1,5 @@
 import { useFormik } from "formik";
+import { useRef } from "react";
 import * as Yup from "yup";
 import type { AIModelTokenPrices } from "#/api/typesGenerated";
 import { Alert, AlertDescription } from "#/components/Alert/Alert";
@@ -74,6 +75,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	isRemoving,
 	error,
 }) => {
+	const firstInputRef = useRef<HTMLInputElement>(null);
 	const form = useFormik<PriceFormValues>({
 		initialValues: toFormValues(orgPrice),
 		enableReinitialize: true,
@@ -93,11 +95,14 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	).length;
 	const allBlank = blankCount === priceFields.length;
 	const isBusy = isSaving || isRemoving;
+	// A successful save reseeds the form with the saved price, so dirty can turn
+	// false before isSaving does. Keep the buttons until the save settles.
+	const showEditActions = form.dirty || isSaving;
 
 	return (
 		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-				{priceFields.map(([label, key]) => {
+				{priceFields.map(([label, key], index) => {
 					const fieldId = `org-price-${key}`;
 					const fieldError = form.touched[key] ? form.errors[key] : undefined;
 					return (
@@ -106,6 +111,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 							<InputGroup>
 								<InputGroupAddon align="inline-start">$</InputGroupAddon>
 								<InputGroupInput
+									ref={index === 0 ? firstInputRef : undefined}
 									id={fieldId}
 									name={key}
 									inputMode="decimal"
@@ -148,13 +154,29 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 			)}
 			{Boolean(error) && <ErrorAlert error={error} />}
 			<div className="flex flex-wrap items-center gap-3">
-				<Button
-					type="submit"
-					disabled={isBusy || !form.dirty || !form.isValid || allBlank}
-				>
-					{isSaving && <Spinner loading className="size-4" />}
-					Save price
-				</Button>
+				{showEditActions && (
+					<>
+						<Button
+							type="submit"
+							disabled={isBusy || !form.isValid || allBlank}
+						>
+							{isSaving && <Spinner loading className="size-4" />}
+							Save price
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={isBusy}
+							onClick={() => {
+								form.resetForm();
+								// Cancel unmounts itself, so move focus back to the form.
+								firstInputRef.current?.focus();
+							}}
+						>
+							Cancel
+						</Button>
+					</>
+				)}
 				{orgPrice && (
 					<Button
 						type="button"
