@@ -785,7 +785,7 @@ const EVERY_TOOL_ASSISTANT_TURN = {
 			tool_call_id: "every-spawn-general",
 			tool_name: "spawn_agent",
 			result: {
-				chat_id: "every-general-child",
+				chat_id: "00000000-0000-4000-8000-000000000019",
 				type: "general",
 				title: "Workspace diagnostics",
 				status: "completed",
@@ -807,7 +807,7 @@ const EVERY_TOOL_ASSISTANT_TURN = {
 			tool_call_id: "every-spawn-explore",
 			tool_name: "spawn_explore_agent",
 			result: {
-				chat_id: "every-explore-child",
+				chat_id: "00000000-0000-4000-8000-000000000018",
 				type: "explore",
 				status: "completed",
 				duration_ms: 4100,
@@ -829,7 +829,7 @@ const EVERY_TOOL_ASSISTANT_TURN = {
 			tool_call_id: "every-spawn-desktop",
 			tool_name: "spawn_computer_use_agent",
 			result: {
-				chat_id: "every-desktop-child",
+				chat_id: "00000000-0000-4000-8000-000000000017",
 				type: "computer_use",
 				title: "Visual regression check",
 				status: "completed",
@@ -842,14 +842,17 @@ const EVERY_TOOL_ASSISTANT_TURN = {
 			type: "tool-call",
 			tool_call_id: "every-message-agent",
 			tool_name: "message_agent",
-			args: { chat_id: "every-general-child", message: "continue" },
+			args: {
+				chat_id: "00000000-0000-4000-8000-000000000019",
+				message: "continue",
+			},
 		},
 		{
 			type: "tool-result",
 			tool_call_id: "every-message-agent",
 			tool_name: "message_agent",
 			result: {
-				chat_id: "every-general-child",
+				chat_id: "00000000-0000-4000-8000-000000000019",
 				type: "general",
 				status: "running",
 			},
@@ -860,14 +863,14 @@ const EVERY_TOOL_ASSISTANT_TURN = {
 			type: "tool-call",
 			tool_call_id: "every-wait-agent",
 			tool_name: "wait_agent",
-			args: { chat_id: "every-general-child" },
+			args: { chat_id: "00000000-0000-4000-8000-000000000019" },
 		},
 		{
 			type: "tool-result",
 			tool_call_id: "every-wait-agent",
 			tool_name: "wait_agent",
 			result: {
-				chat_id: "every-general-child",
+				chat_id: "00000000-0000-4000-8000-000000000019",
 				type: "general",
 				status: "completed",
 				report: "Diagnostics finished; logs were uploaded.",
@@ -879,14 +882,14 @@ const EVERY_TOOL_ASSISTANT_TURN = {
 			type: "tool-call",
 			tool_call_id: "every-interrupt-agent",
 			tool_name: "interrupt_agent",
-			args: { chat_id: "every-explore-child" },
+			args: { chat_id: "00000000-0000-4000-8000-000000000018" },
 		},
 		{
 			type: "tool-result",
 			tool_call_id: "every-interrupt-agent",
 			tool_name: "interrupt_agent",
 			result: {
-				chat_id: "every-explore-child",
+				chat_id: "00000000-0000-4000-8000-000000000018",
 				type: "explore",
 				status: "completed",
 				interrupted: true,
@@ -1883,7 +1886,7 @@ export const WithSubagentCards: Story = {
 								tool_call_id: "tool-subagent-1",
 								tool_name: "spawn_agent",
 								result: {
-									chat_id: "child-chat-1",
+									chat_id: "00000000-0000-4000-8000-000000000016",
 									title: "Child agent",
 									status: "running",
 								},
@@ -1951,7 +1954,7 @@ export const WithComputerUseAgent: Story = {
 									tool_call_id: "tool-desktop-1",
 									tool_name: "spawn_computer_use_agent",
 									result: {
-										chat_id: "desktop-child-1",
+										chat_id: "00000000-0000-4000-8000-000000000004",
 										title: "Visual regression check",
 										status: "completed",
 										duration_ms: "12400",
@@ -2001,7 +2004,7 @@ export const WithMixedSubagentTranscript: Story = {
 								tool_call_id: "legacy-spawn",
 								tool_name: "spawn_agent",
 								result: {
-									chat_id: "legacy-child",
+									chat_id: "00000000-0000-4000-8000-000000000020",
 									title: "Legacy helper",
 									status: "completed",
 								},
@@ -2017,7 +2020,7 @@ export const WithMixedSubagentTranscript: Story = {
 								tool_call_id: "unified-spawn",
 								tool_name: "spawn_agent",
 								result: {
-									chat_id: "explore-child",
+									chat_id: "00000000-0000-4000-8000-000000000007",
 									type: "explore",
 									status: "completed",
 								},
@@ -2026,14 +2029,14 @@ export const WithMixedSubagentTranscript: Story = {
 								type: "tool-call",
 								tool_call_id: "unified-wait",
 								tool_name: "wait_agent",
-								args: { chat_id: "explore-child" },
+								args: { chat_id: "00000000-0000-4000-8000-000000000007" },
 							},
 							{
 								type: "tool-result",
 								tool_call_id: "unified-wait",
 								tool_name: "wait_agent",
 								result: {
-									chat_id: "explore-child",
+									chat_id: "00000000-0000-4000-8000-000000000007",
 									type: "explore",
 									status: "completed",
 								},
@@ -2042,14 +2045,14 @@ export const WithMixedSubagentTranscript: Story = {
 								type: "tool-call",
 								tool_call_id: "legacy-interrupt",
 								tool_name: "interrupt_agent",
-								args: { chat_id: "legacy-child" },
+								args: { chat_id: "00000000-0000-4000-8000-000000000020" },
 							},
 							{
 								type: "tool-result",
 								tool_call_id: "legacy-interrupt",
 								tool_name: "interrupt_agent",
 								result: {
-									chat_id: "legacy-child",
+									chat_id: "00000000-0000-4000-8000-000000000020",
 									type: "general",
 									status: "completed",
 									interrupted: "true",
@@ -2833,7 +2836,7 @@ export const WithWaitAgentComputerUseVNC: Story = {
 									tool_call_id: "tool-spawn-desktop",
 									tool_name: "spawn_computer_use_agent",
 									result: {
-										chat_id: "desktop-child-1",
+										chat_id: "00000000-0000-4000-8000-000000000004",
 										title: "Visual check",
 										status: "completed",
 									},
@@ -2862,7 +2865,8 @@ export const WithWaitAgentComputerUseVNC: Story = {
 									type: "tool-call",
 									tool_call_id: "tool-wait-desktop",
 									tool_name: "wait_agent",
-									args_delta: '{"chat_id":"desktop-child-1"}',
+									args_delta:
+										'{"chat_id":"00000000-0000-4000-8000-000000000004"}',
 								},
 							},
 						},

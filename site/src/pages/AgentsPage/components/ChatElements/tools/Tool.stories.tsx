@@ -265,16 +265,16 @@ const allToolShowcaseItems: ToolShowcaseItem[] = [
 		name: "spawn_agent",
 		args: { title: "Repository review", prompt: "Review the code." },
 		result: {
-			chat_id: "bot-child",
+			chat_id: "00000000-0000-4000-8000-000000000001",
 			title: "Repository review",
 			status: "completed",
 		},
 	},
 	{
 		name: "wait_agent",
-		args: { chat_id: "bot-child" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000001" },
 		result: {
-			chat_id: "bot-child",
+			chat_id: "00000000-0000-4000-8000-000000000001",
 			title: "Repository review",
 			status: "completed",
 			report: "No issues found.",
@@ -282,19 +282,33 @@ const allToolShowcaseItems: ToolShowcaseItem[] = [
 	},
 	{
 		name: "message_agent",
-		args: { chat_id: "bot-child", message: "Check icon consistency." },
-		result: { chat_id: "bot-child", status: "completed" },
+		args: {
+			chat_id: "00000000-0000-4000-8000-000000000001",
+			message: "Check icon consistency.",
+		},
+		result: {
+			chat_id: "00000000-0000-4000-8000-000000000001",
+			status: "completed",
+		},
 	},
 	{
 		name: "interrupt_agent",
-		args: { chat_id: "bot-child" },
-		result: { chat_id: "bot-child", status: "completed" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000001" },
+		result: {
+			chat_id: "00000000-0000-4000-8000-000000000001",
+			status: "completed",
+		},
 	},
 	{
 		name: "spawn_computer_use_agent",
 		args: { prompt: "Inspect the UI." },
-		result: { chat_id: "desktop-child", status: "completed" },
-		subagentVariants: new Map([["desktop-child", "computer_use"]]),
+		result: {
+			chat_id: "00000000-0000-4000-8000-000000000003",
+			status: "completed",
+		},
+		subagentVariants: new Map([
+			["00000000-0000-4000-8000-000000000003", "computer_use"],
+		]),
 	},
 	{
 		name: "read_file",
@@ -444,7 +458,7 @@ export const SubagentRewrittenByHook: Story = {
 		},
 		hookRewritten: true,
 		result: {
-			chat_id: "child-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000002",
 			title: "Workspace diagnostics",
 			status: "completed",
 		},
@@ -639,7 +653,7 @@ export const SubagentRunning: Story = {
 			prompt: "Collect logs and summarize why startup failed.",
 		},
 		result: {
-			chat_id: "child-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000002",
 			title: "Workspace diagnostics",
 			status: "pending",
 		},
@@ -648,7 +662,7 @@ export const SubagentRunning: Story = {
 		const canvas = within(canvasElement);
 		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
 			"href",
-			"/agents/child-chat-id",
+			"/agents/00000000-0000-4000-8000-000000000002",
 		);
 	},
 };
@@ -674,7 +688,7 @@ export const SubagentSpawnWithModelAndEffort: Story = {
 			reasoning_effort: "high",
 		},
 		result: {
-			chat_id: "child-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000002",
 			title: "Workspace diagnostics",
 			status: "completed",
 		},
@@ -699,7 +713,7 @@ export const SubagentSpawnWithModelDefaultEffort: Story = {
 			model_config_id: "8b29eba2-53a9-4c9a-95bb-b0326ac0a2fe",
 		},
 		result: {
-			chat_id: "child-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000002",
 			title: "Workspace diagnostics",
 			status: "completed",
 		},
@@ -726,7 +740,7 @@ export const SubagentSpawnWithEffortOnly: Story = {
 			reasoning_effort: "high",
 		},
 		result: {
-			chat_id: "child-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000002",
 			title: "Workspace diagnostics",
 			status: "completed",
 		},
@@ -751,7 +765,7 @@ export const SubagentSpawnWithUnknownModelConfig: Story = {
 			model_config_id: "00000000-0000-0000-0000-000000000000",
 		},
 		result: {
-			chat_id: "child-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000002",
 			title: "Workspace diagnostics",
 			status: "completed",
 		},
@@ -777,7 +791,7 @@ export const ExploreSubagentRunning: Story = {
 			prompt: "Read the repository and summarize the auth flow.",
 		},
 		result: {
-			chat_id: "explore-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000006",
 			status: "pending",
 		},
 	},
@@ -785,7 +799,7 @@ export const ExploreSubagentRunning: Story = {
 		const canvas = within(canvasElement);
 		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
 			"href",
-			"/agents/explore-chat-id",
+			"/agents/00000000-0000-4000-8000-000000000006",
 		);
 		expect(
 			canvas.getByRole("button", { name: /Spawning Explore agent/ }),
@@ -797,13 +811,16 @@ export const SubagentAwaitLinkCard: Story = {
 	args: {
 		name: "wait_agent",
 		args: { title: "Sub-agent" },
-		result: { chat_id: "child-chat-id", status: "pending" },
+		result: {
+			chat_id: "00000000-0000-4000-8000-000000000002",
+			status: "pending",
+		},
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
 			"href",
-			"/agents/child-chat-id",
+			"/agents/00000000-0000-4000-8000-000000000002",
 		);
 	},
 };
@@ -812,13 +829,16 @@ export const SubagentMessageLinkCard: Story = {
 	args: {
 		name: "message_agent",
 		args: { title: "Sub-agent" },
-		result: { chat_id: "child-chat-id", status: "pending" },
+		result: {
+			chat_id: "00000000-0000-4000-8000-000000000002",
+			status: "pending",
+		},
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
 			"href",
-			"/agents/child-chat-id",
+			"/agents/00000000-0000-4000-8000-000000000002",
 		);
 	},
 };
@@ -828,7 +848,7 @@ export const SubagentFailedWithCompletedChild: Story = {
 		name: "spawn_agent",
 		args: undefined,
 		result: {
-			chat_id: "child-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000002",
 			status: "completed",
 			error: "Unable to spawn agent",
 		},
@@ -842,7 +862,7 @@ export const SubagentAwaitPreferredTitle: Story = {
 		name: "wait_agent",
 		args: { title: "Fallback title" },
 		result: {
-			chat_id: "child-chat-id",
+			chat_id: "00000000-0000-4000-8000-000000000002",
 			title: "Delegated child title",
 			status: "completed",
 		},
@@ -852,7 +872,7 @@ export const SubagentAwaitPreferredTitle: Story = {
 		expect(canvas.getByText("Delegated child title")).toBeInTheDocument();
 		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
 			"href",
-			"/agents/child-chat-id",
+			"/agents/00000000-0000-4000-8000-000000000002",
 		);
 		expect(canvas.queryByText("Fallback title")).toBeNull();
 	},
@@ -868,7 +888,7 @@ export const SpawnSubagentGeneralRunning: Story = {
 			prompt: "Collect logs and summarize why startup failed.",
 		},
 		result: {
-			chat_id: "spawn-general-child",
+			chat_id: "00000000-0000-4000-8000-000000000014",
 			type: "general",
 			status: "pending",
 		},
@@ -885,7 +905,7 @@ export const SpawnSubagentGeneralCompleted: Story = {
 			prompt: "Collect logs and summarize why startup failed.",
 		},
 		result: {
-			chat_id: "spawn-general-child",
+			chat_id: "00000000-0000-4000-8000-000000000014",
 			type: "general",
 			title: "Workspace diagnostics",
 			status: "completed",
@@ -902,7 +922,7 @@ export const SpawnSubagentExploreRunning: Story = {
 			prompt: "Read the repository and summarize the auth flow.",
 		},
 		result: {
-			chat_id: "spawn-explore-child",
+			chat_id: "00000000-0000-4000-8000-000000000013",
 			type: "explore",
 			status: "pending",
 		},
@@ -918,7 +938,7 @@ export const SpawnSubagentExploreCompleted: Story = {
 			prompt: "Read the repository and summarize the auth flow.",
 		},
 		result: {
-			chat_id: "spawn-explore-child",
+			chat_id: "00000000-0000-4000-8000-000000000013",
 			type: "explore",
 			status: "completed",
 		},
@@ -936,7 +956,7 @@ export const SpawnSubagentComputerUseRunning: Story = {
 				"Open the browser and check for visual regressions on the dashboard page.",
 		},
 		result: {
-			chat_id: "spawn-desktop-child",
+			chat_id: "00000000-0000-4000-8000-000000000012",
 			type: "computer_use",
 			status: "pending",
 		},
@@ -945,7 +965,7 @@ export const SpawnSubagentComputerUseRunning: Story = {
 		(Story) => (
 			<DesktopPanelContext.Provider
 				value={{
-					desktopChatId: "spawn-desktop-child",
+					desktopChatId: "00000000-0000-4000-8000-000000000012",
 					onOpenDesktop: fn(),
 				}}
 			>
@@ -966,7 +986,7 @@ export const SpawnSubagentComputerUseCompleted: Story = {
 				"Open the browser and check for visual regressions on the dashboard page.",
 		},
 		result: {
-			chat_id: "spawn-desktop-child",
+			chat_id: "00000000-0000-4000-8000-000000000012",
 			type: "computer_use",
 			title: "Visual regression check",
 			status: "completed",
@@ -978,9 +998,14 @@ export const WaitAgentExploreStreamingFromHistory: Story = {
 	args: {
 		name: "wait_agent",
 		status: "running",
-		args: { chat_id: "explore-child" },
-		result: { chat_id: "explore-child", status: "pending" },
-		subagentVariants: new Map([["explore-child", "explore"]]),
+		args: { chat_id: "00000000-0000-4000-8000-000000000007" },
+		result: {
+			chat_id: "00000000-0000-4000-8000-000000000007",
+			status: "pending",
+		},
+		subagentVariants: new Map([
+			["00000000-0000-4000-8000-000000000007", "explore"],
+		]),
 	},
 };
 
@@ -988,9 +1013,12 @@ export const MessageAgentExploreStreamingFromResult: Story = {
 	args: {
 		name: "message_agent",
 		status: "running",
-		args: { chat_id: "message-child", message: "continue" },
+		args: {
+			chat_id: "00000000-0000-4000-8000-000000000010",
+			message: "continue",
+		},
 		result: {
-			chat_id: "message-child",
+			chat_id: "00000000-0000-4000-8000-000000000010",
 			type: "explore",
 			status: "pending",
 		},
@@ -1003,9 +1031,9 @@ export const InterruptAgentExploreCompleted: Story = {
 	args: {
 		name: "interrupt_agent",
 		status: "completed",
-		args: { chat_id: "interrupt-child" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000009" },
 		result: {
-			chat_id: "interrupt-child",
+			chat_id: "00000000-0000-4000-8000-000000000009",
 			type: "explore",
 			status: "completed",
 			interrupted: true,
@@ -1018,10 +1046,14 @@ export const WaitAgentFailedWhileChildRunning: Story = {
 		name: "wait_agent",
 		status: "error",
 		isError: true,
-		args: { chat_id: "review-child" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000011" },
 		result: { error: "Unable to wait for agent" },
-		subagentTitles: new Map([["review-child", "Repo review"]]),
-		subagentStatusOverrides: new Map([["review-child", "running"]]),
+		subagentTitles: new Map([
+			["00000000-0000-4000-8000-000000000011", "Repo review"],
+		]),
+		subagentStatusOverrides: new Map([
+			["00000000-0000-4000-8000-000000000011", "running"],
+		]),
 	},
 };
 
@@ -1036,7 +1068,10 @@ export const MessageAgentFailedWhileChildRunning: Story = {
 	args: {
 		...WaitAgentFailedWhileChildRunning.args,
 		name: "message_agent",
-		args: { chat_id: "review-child", message: "Check error handling" },
+		args: {
+			chat_id: "00000000-0000-4000-8000-000000000011",
+			message: "Check error handling",
+		},
 		result: { error: "Unable to message agent" },
 	},
 };
@@ -1052,7 +1087,9 @@ export const InterruptAgentFailedWhileChildRunning: Story = {
 export const WaitAgentFailedWhileChildCompleted: Story = {
 	args: {
 		...WaitAgentFailedWhileChildRunning.args,
-		subagentStatusOverrides: new Map([["review-child", "completed"]]),
+		subagentStatusOverrides: new Map([
+			["00000000-0000-4000-8000-000000000011", "completed"],
+		]),
 	},
 };
 
@@ -1066,7 +1103,7 @@ export const ListAgentsCompleted: Story = {
 		result: {
 			agents: [
 				{
-					chat_id: "agent-1",
+					chat_id: "00000000-0000-4000-8000-000000000021",
 					title: "Repository review",
 					type: "general",
 					status: "completed",
@@ -1074,7 +1111,7 @@ export const ListAgentsCompleted: Story = {
 					updated_at: "2026-04-21T00:05:00.000Z",
 				},
 				{
-					chat_id: "agent-2",
+					chat_id: "00000000-0000-4000-8000-000000000022",
 					title: "Inspect repository",
 					type: "explore",
 					status: "running",
@@ -1082,7 +1119,7 @@ export const ListAgentsCompleted: Story = {
 					updated_at: "2026-04-21T00:06:00.000Z",
 				},
 				{
-					chat_id: "agent-3",
+					chat_id: "00000000-0000-4000-8000-000000000023",
 					title: "Drive the desktop",
 					type: "computer_use",
 					status: "pending",
@@ -2272,7 +2309,7 @@ export const SubagentWaitTimedOut: Story = {
 		name: "wait_agent",
 		status: "error",
 		isError: true,
-		args: { chat_id: "timed-out-child" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000015" },
 		result: "timed out waiting for delegated subagent completion",
 	},
 };
@@ -2283,9 +2320,11 @@ export const SubagentWaitTimedOutTitleFromMap: Story = {
 		name: "wait_agent",
 		status: "error",
 		isError: true,
-		args: { chat_id: "timed-out-child" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000015" },
 		result: "timed out waiting for delegated subagent completion",
-		subagentTitles: new Map([["timed-out-child", "Refactor auth module"]]),
+		subagentTitles: new Map([
+			["00000000-0000-4000-8000-000000000015", "Refactor auth module"],
+		]),
 	},
 };
 
@@ -2294,9 +2333,9 @@ export const SubagentWaitTimedOutStructured: Story = {
 		name: "wait_agent",
 		status: "completed",
 		isError: false,
-		args: { chat_id: "timed-out-child" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000015" },
 		result: {
-			chat_id: "timed-out-child",
+			chat_id: "00000000-0000-4000-8000-000000000015",
 			title: "Fix login bug",
 			status: "running",
 			timed_out: true,
@@ -2314,7 +2353,7 @@ export const SubagentSpawnError: Story = {
 			prompt: "Run the pending migrations.",
 		},
 		result: {
-			chat_id: "failed-child",
+			chat_id: "00000000-0000-4000-8000-000000000008",
 			error: "workspace not found",
 			status: "error",
 		},
@@ -2326,9 +2365,9 @@ export const SubagentWaitError: Story = {
 		name: "wait_agent",
 		status: "error",
 		isError: true,
-		args: { chat_id: "error-child" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000005" },
 		result: {
-			chat_id: "error-child",
+			chat_id: "00000000-0000-4000-8000-000000000005",
 			error: "subagent crashed unexpectedly",
 			status: "error",
 			title: "Lint codebase",
@@ -2350,7 +2389,7 @@ export const SpawnComputerUseAgentRunning: Story = {
 				"Open the browser and check for visual regressions on the dashboard page.",
 		},
 		result: {
-			chat_id: "desktop-child-1",
+			chat_id: "00000000-0000-4000-8000-000000000004",
 			title: "Visual regression check",
 			status: "pending",
 		},
@@ -2367,7 +2406,7 @@ export const SpawnComputerUseAgentCompleted: Story = {
 				"Open the browser and check for visual regressions on the dashboard page.",
 		},
 		result: {
-			chat_id: "desktop-child-1",
+			chat_id: "00000000-0000-4000-8000-000000000004",
 			title: "Visual regression check",
 			status: "completed",
 		},
@@ -2378,7 +2417,7 @@ export const SpawnComputerUseAgentCompleted: Story = {
 		expect(canvas.getByText(/Visual regression check/)).toBeInTheDocument();
 		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
 			"href",
-			"/agents/desktop-child-1",
+			"/agents/00000000-0000-4000-8000-000000000004",
 		);
 	},
 };
@@ -2389,7 +2428,7 @@ export const SpawnComputerUseAgentError: Story = {
 		status: "error",
 		isError: true,
 		result: {
-			chat_id: "desktop-child-1",
+			chat_id: "00000000-0000-4000-8000-000000000004",
 			status: "error",
 		},
 	},
@@ -2404,19 +2443,21 @@ export const WaitAgentComputerUseRunning: Story = {
 		name: "wait_agent",
 		status: "running",
 		args: {
-			chat_id: "desktop-child-1",
+			chat_id: "00000000-0000-4000-8000-000000000004",
 		},
 		result: {
-			chat_id: "desktop-child-1",
+			chat_id: "00000000-0000-4000-8000-000000000004",
 			status: "pending",
 		},
-		subagentVariants: new Map([["desktop-child-1", "computer_use"]]),
+		subagentVariants: new Map([
+			["00000000-0000-4000-8000-000000000004", "computer_use"],
+		]),
 	},
 	decorators: [
 		(Story) => (
 			<DesktopPanelContext.Provider
 				value={{
-					desktopChatId: "desktop-child-1",
+					desktopChatId: "00000000-0000-4000-8000-000000000004",
 					onOpenDesktop: fn(),
 				}}
 			>
@@ -2429,7 +2470,9 @@ export const WaitAgentComputerUseRunning: Story = {
 export const WaitAgentComputerUseFailedWhileChildRunning: Story = {
 	args: {
 		...WaitAgentFailedWhileChildRunning.args,
-		subagentVariants: new Map([["review-child", "computer_use"]]),
+		subagentVariants: new Map([
+			["00000000-0000-4000-8000-000000000011", "computer_use"],
+		]),
 	},
 };
 
@@ -2437,20 +2480,22 @@ export const WaitAgentComputerUseCompletedNoRecording: Story = {
 	args: {
 		name: "wait_agent",
 		status: "completed",
-		args: { chat_id: "desktop-child-1" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000004" },
 		result: {
-			chat_id: "desktop-child-1",
+			chat_id: "00000000-0000-4000-8000-000000000004",
 			title: "Set up environment",
 			status: "waiting",
 			report: "Configured the dev environment.",
 		},
-		subagentVariants: new Map([["desktop-child-1", "computer_use"]]),
+		subagentVariants: new Map([
+			["00000000-0000-4000-8000-000000000004", "computer_use"],
+		]),
 	},
 	decorators: [
 		(Story) => (
 			<DesktopPanelContext.Provider
 				value={{
-					desktopChatId: "desktop-child-1",
+					desktopChatId: "00000000-0000-4000-8000-000000000004",
 					onOpenDesktop: fn(),
 				}}
 			>
@@ -2465,14 +2510,16 @@ export const WaitAgentComputerUseTimedOutNoRecording: Story = {
 		name: "wait_agent",
 		status: "error",
 		isError: true,
-		args: { chat_id: "desktop-child-1" },
+		args: { chat_id: "00000000-0000-4000-8000-000000000004" },
 		result: {
-			chat_id: "desktop-child-1",
+			chat_id: "00000000-0000-4000-8000-000000000004",
 			title: "Set up environment",
 			status: "pending",
 			error: "timed out waiting for agent",
 		},
-		subagentVariants: new Map([["desktop-child-1", "computer_use"]]),
+		subagentVariants: new Map([
+			["00000000-0000-4000-8000-000000000004", "computer_use"],
+		]),
 	},
 };
 
@@ -3277,7 +3324,10 @@ export const AllToolIconsTranscript: Story = {
 	render: () => (
 		<ChatWorkspaceContext value={{ workspaceId: "test-workspace-id" }}>
 			<DesktopPanelContext.Provider
-				value={{ desktopChatId: "desktop-child", onOpenDesktop: fn() }}
+				value={{
+					desktopChatId: "00000000-0000-4000-8000-000000000003",
+					onOpenDesktop: fn(),
+				}}
 			>
 				<div className="flex flex-col gap-2">
 					<BlockList
@@ -3369,7 +3419,10 @@ export const PolicyBadgeCoversEveryRenderer: Story = {
 	render: () => (
 		<ChatWorkspaceContext value={{ workspaceId: "test-workspace-id" }}>
 			<DesktopPanelContext.Provider
-				value={{ desktopChatId: "desktop-child", onOpenDesktop: fn() }}
+				value={{
+					desktopChatId: "00000000-0000-4000-8000-000000000003",
+					onOpenDesktop: fn(),
+				}}
 			>
 				<div className="flex flex-col gap-2">
 					{allToolShowcaseItems.map((tool, index) => (

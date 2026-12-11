@@ -20,22 +20,22 @@ describe("buildAgentProjectPath", () => {
 });
 
 describe("safeBuildAgentChatPath", () => {
-	it("returns a path for a safe chat ID", () => {
-		expect(safeBuildAgentChatPath({ chatId: "child-chat-id" })).toBe(
-			"/agents/child-chat-id",
+	const chatId = "00000000-0000-4000-8000-000000000001";
+
+	it("returns a path for a UUID chat ID", () => {
+		expect(safeBuildAgentChatPath({ chatId })).toBe(`/agents/${chatId}`);
+	});
+
+	it("recovers a leading UUID from a malformed chat ID", () => {
+		expect(safeBuildAgentChatPath({ chatId: `${chatId}? no` })).toBe(
+			`/agents/${chatId}`,
 		);
 	});
 
-	it("recovers a leading safe segment from a malformed chat ID", () => {
-		expect(
-			safeBuildAgentChatPath({
-				chatId: ["8f3a6131-1ce8-46f5-9", "b", "a8-4a36-beb2? no"].join(""),
-			}),
-		).toBe(["/agents/8f3a6131-1ce8-46f5-9", "b", "a8-4a36-beb2"].join(""));
-	});
-
-	it("returns null when no safe chat ID is recoverable", () => {
+	it("returns null when the chat ID is not a UUID", () => {
 		expect(safeBuildAgentChatPath({ chatId: "? no" })).toBeNull();
 		expect(safeBuildAgentChatPath({ chatId: "chat/id" })).toBeNull();
+		expect(safeBuildAgentChatPath({ chatId: "PENDING" })).toBeNull();
+		expect(safeBuildAgentChatPath({ chatId: "PENDING? no" })).toBeNull();
 	});
 });
