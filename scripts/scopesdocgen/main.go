@@ -37,6 +37,7 @@ var exampleScopes = []rbac.ScopeName{
 
 const intro = `A scope limits what an API key can do.
 A scoped key never exceeds the permissions of the user who created it: Coder checks the scope and the user's roles on every request, so a scope narrows access and never widens it.
+A key with any scope except ` + "`coder:application_connect`" + ` can also read the user data of its owner, such as the username, email, and roles.
 
 Pass ` + "`--scope`" + ` once per scope when you create a token:
 

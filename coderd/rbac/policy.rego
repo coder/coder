@@ -332,7 +332,8 @@ scope_allow if {
 scope_allow if {
 	# User scope permissions must be allowed by the scope, and not denied
 	# by the site. The object *must not* be owned by an organization.
-	object_is_included_in_scope_allow_list
+	# The allow list does not apply at this level, so a key with an allow
+	# list keeps its user-level grants.
 	not scope_site = -1
 
 	scope_user = 1

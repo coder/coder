@@ -1326,6 +1326,19 @@ func TestUpdateUserEmailExperimental(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	require.Equal(t, http.StatusConflict, apiErr.StatusCode())
 
+	// A token that cannot read the target gets the same answer as for an unknown email.
+	token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+		Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeWorkspaceRead},
+	})
+	require.NoError(t, err)
+	scopedClient := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+	err = scopedClient.UpdateUserEmail(ctx, codersdk.UpdateUserEmailRequest{
+		OldEmail: conflictTarget.Email,
+		NewEmail: fmt.Sprintf("new-%s@example.com", uuid.NewString()),
+	})
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+
 	// Login type, status, and the target's owner role do not prevent updates.
 	for _, tc := range []struct {
 		name      string
@@ -2171,6 +2184,43 @@ func TestGetUser(t *testing.T) {
 		user, err := client.User(ctx, exp.Username)
 		require.NoError(t, err)
 		require.Equal(t, exp.ID, user.ID)
+	})
+
+	t.Run("ScopedToken", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, other := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+
+		token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeWorkspaceRead},
+		})
+		require.NoError(t, err)
+		scoped := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+
+		user, err := scoped.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, firstUser.UserID, user.ID)
+
+		// The owner's roles can read every user, so only the token can cause this 404.
+		_, err = scoped.User(ctx, other.ID.String())
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
+
+		token, err = client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			AllowList: []codersdk.APIAllowListTarget{codersdk.AllowResourceTarget(codersdk.ResourceWorkspace, uuid.New())},
+		})
+		require.NoError(t, err)
+		allowListed := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+
+		_, err = allowListed.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+
+		// The allow list still blocks every other action on the owner.
+		err = allowListed.UpdateUserPassword(ctx, codersdk.Me, codersdk.UpdateUserPasswordRequest{})
+		require.ErrorAs(t, err, &sdkErr)
+		require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
 	})
 }
 
