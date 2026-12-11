@@ -127,6 +127,31 @@ describe("LoginPage", () => {
 		expect(loginRequest).not.toHaveBeenCalled();
 	});
 
+	it("sends one login request when Sign in is clicked repeatedly", async () => {
+		const loginRequest = vi.fn();
+		server.use(
+			http.post("/api/v2/users/login", () => {
+				loginRequest();
+				return HttpResponse.json(
+					{ session_token: "test-session-token" },
+					{ status: 201 },
+				);
+			}),
+		);
+		render(<LoginPage />);
+		await waitForLoaderToBeRemoved();
+		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
+		await userEvent.type(screen.getByLabelText(/Password/), "password");
+		const signIn = screen.getByRole("button", { name: "Sign in" });
+		await userEvent.dblClick(signIn);
+		// The stubbed location never loads the destination.
+		await waitFor(() => expect(locationHrefSpy).toHaveBeenCalledWith("/"));
+
+		await userEvent.click(signIn);
+
+		expect(loginRequest).toHaveBeenCalledTimes(1);
+	});
+
 	it("redirects to the setup page if there is no first user", async () => {
 		// Given
 		server.use(
