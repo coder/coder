@@ -38,7 +38,7 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 	description,
 	children,
 }) => (
-	<section className="flex flex-col gap-6 border-b border-border p-6">
+	<section className="flex flex-col gap-6 border-b p-6">
 		<div className="flex flex-col gap-1">
 			<h2 className="m-0 text-xl font-semibold text-content-primary">
 				{title}
@@ -114,7 +114,7 @@ const ScheduleSelect: React.FC<ScheduleSelectProps> = ({
 			</Label>
 			<Select {...selectProps}>
 				<SelectTrigger id={id} className={cn("justify-start gap-2", className)}>
-					{Icon && <Icon className="size-4 shrink-0 text-content-secondary" />}
+					{Icon && <Icon className="size-4 shrink-0" />}
 					<SelectValue className="flex-1 truncate text-left">
 						{selectProps.value && formatValue(selectProps.value)}
 					</SelectValue>
@@ -142,7 +142,7 @@ export const StartTimeSelect: React.FC<FieldProps<string>> = (props) => (
 		options={startTimeOptions(props.value)}
 		formatOption={formatStartTime}
 		icon={ClockIcon}
-		className="w-42"
+		className="w-[165px]"
 	/>
 );
 
@@ -186,7 +186,7 @@ export const StopAfterSelect: React.FC<FieldProps<number>> = ({
 		onValueChange={(hours) => onValueChange(Number(hours))}
 		options={stopAfterOptions(value).map(String)}
 		formatOption={(hours) => formatHours(Number(hours))}
-		className="w-42"
+		className="w-[165px]"
 	/>
 );
 
