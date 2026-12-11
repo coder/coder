@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/openai/openai-go/v3"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/xerrors"
@@ -236,6 +237,7 @@ var openAIStreamErrorCategories = map[string]recorder.ErrorType{
 func categorizeOpenAIError(err error) *recorder.ErrorType {
 	var status int
 	var envErr *intercept.ResponseError
+	var sdkErr *openai.Error
 	switch {
 	case errors.As(err, &envErr):
 		status = envErr.StatusCode
@@ -244,12 +246,10 @@ func categorizeOpenAIError(err error) *recorder.ErrorType {
 				return &category
 			}
 		}
+	case errors.As(err, &sdkErr):
+		status = sdkErr.StatusCode
 	default:
-		apiErr := intercept.ResponseErrorFromAPIError(err)
-		if apiErr == nil {
-			return nil
-		}
-		status = apiErr.StatusCode
+		return nil
 	}
 	t := recorder.ErrorTypeFromStatus(status)
 	// OpenAI returns 503 when its engine is overloaded, which is a more
