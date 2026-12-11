@@ -320,7 +320,7 @@ describe("LicenseCard", () => {
 		});
 
 		expect(getStatusValue()).toHaveTextContent("Expired");
-		expect(getSeatsValue()).toHaveTextContent("— / 1,000");
+		expect(getSeatsValue()).toHaveTextContent("\u2014 / 1,000");
 	});
 
 	it("keeps an expired AI Governance license active and exceeded during grace period", () => {
@@ -350,7 +350,7 @@ describe("LicenseCard", () => {
 		});
 
 		expect(getStatusValue()).toHaveTextContent("Not started");
-		expect(getSeatsValue()).toHaveTextContent("— / 1,000");
+		expect(getSeatsValue()).toHaveTextContent("\u2014 / 1,000");
 	});
 
 	it("hides merged AI Governance seat usage on a non-winning lower-limit license", () => {
@@ -365,7 +365,7 @@ describe("LicenseCard", () => {
 		});
 
 		expect(getStatusValue()).toHaveTextContent("Active");
-		expect(getSeatsValue()).toHaveTextContent("— / 500");
+		expect(getSeatsValue()).toHaveTextContent("\u2014 / 500");
 	});
 
 	it("does not render the AI Governance add-on section for Enterprise licenses", () => {
