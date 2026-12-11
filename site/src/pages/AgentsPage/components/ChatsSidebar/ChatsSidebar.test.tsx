@@ -1345,6 +1345,48 @@ describe("ChatsSidebar sections", () => {
 		).toBeTruthy();
 	});
 
+	it("lets the list take its new order once the pointer rests", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		const queryClient = createTestQueryClient();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			updated_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
+		const renderChats = (chats: readonly Chat[]) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar {...defaultProps} chats={chats} />
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockRecentChat, mockOlderChat]));
+
+		await user.hover(screen.getByTestId("agents-tree-node-recent-chat"));
+		// Fake timers hold back the render that the hover scheduled.
+		await act(async () => {});
+		rerender(
+			renderChats([
+				{ ...mockOlderChat, updated_at: new Date(now).toISOString() },
+				mockRecentChat,
+			]),
+		);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (1)",
+		);
+
+		await act(() => vi.advanceTimersByTimeAsync(5000));
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+	});
+
 	it("shows a next page's rows in their status section while the pointer is over the list", async () => {
 		const user = userEvent.setup();
 		const queryClient = createTestQueryClient();
