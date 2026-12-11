@@ -488,7 +488,7 @@ func newWSRelatedFixture() wsrelatedFixture {
 		InitiatorByUsername:     "initiator",
 	}
 
-	input := json.RawMessage(`{"template_version_id":"` + uuid.NewString() + `","workspace_build_id":"` + f.build.ID.String() + `"}`)
+	input := json.RawMessage(`{"template_version_id":"` + uuid.NewString() + `","workspace_build_id":"` + f.build.ID.String() + `","foundation_build_id":"` + uuid.NewString() + `"}`)
 	f.job = database.GetProvisionerJobsByIDsWithQueuePositionRow{
 		ID:        jobID,
 		CreatedAt: now,

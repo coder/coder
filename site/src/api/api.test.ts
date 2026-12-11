@@ -195,6 +195,52 @@ describe("api.ts", () => {
 		});
 	});
 
+	describe("cancelProvisionerJob", () => {
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		const mockFoundationBuildJob: TypesGen.ProvisionerJob = {
+			...MockProvisionerJob,
+			type: "foundation_build",
+			input: { foundation_build_id: "test-foundation-build" },
+			metadata: {
+				...MockProvisionerJob.metadata,
+				foundation_id: "test-foundation",
+			},
+		};
+
+		it("cancels a foundation build through its foundation", async () => {
+			const response: TypesGen.Response = {
+				message: "The build was canceled.",
+			};
+			const patch = vi
+				.spyOn(axiosInstance, "patch")
+				.mockResolvedValueOnce({ data: response });
+
+			const result = await API.cancelProvisionerJob(mockFoundationBuildJob);
+
+			expect(patch).toHaveBeenCalledWith(
+				`/api/experimental/organizations/${mockFoundationBuildJob.organization_id}/foundations/test-foundation/builds/test-foundation-build/cancel`,
+			);
+			expect(result).toStrictEqual(response);
+		});
+
+		it("sends nothing for a foundation build with no foundation", async () => {
+			const patch = vi.spyOn(axiosInstance, "patch");
+
+			await expect(
+				API.cancelProvisionerJob({
+					...mockFoundationBuildJob,
+					metadata: MockProvisionerJob.metadata,
+				}),
+			).rejects.toThrow(
+				"Foundation ID and build ID are required to cancel this job",
+			);
+			expect(patch).not.toHaveBeenCalled();
+		});
+	});
+
 	describe("getURLWithSearchParams - workspaces", () => {
 		it.each<[string, TypesGen.WorkspaceFilter | undefined, string]>([
 			["/api/v2/workspaces", undefined, "/api/v2/workspaces"],

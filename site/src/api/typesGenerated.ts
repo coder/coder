@@ -9877,6 +9877,7 @@ export interface ProvisionerJob {
 export interface ProvisionerJobInput {
 	readonly template_version_id?: string;
 	readonly workspace_build_id?: string;
+	readonly foundation_build_id?: string;
 	readonly error?: string;
 }
 
@@ -9906,6 +9907,11 @@ export interface ProvisionerJobMetadata {
 	readonly workspace_id?: string;
 	readonly workspace_name?: string;
 	readonly workspace_build_transition?: WorkspaceTransition;
+	/**
+	 * FoundationID is the foundation whose build a foundation_build job runs.
+	 */
+	readonly foundation_id?: string;
+	readonly foundation_name?: string;
 }
 
 // From codersdk/provisionerdaemons.go

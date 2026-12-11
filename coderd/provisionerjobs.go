@@ -447,6 +447,10 @@ func convertProvisionerJobWithQueuePosition(pj database.GetProvisionerJobsByOrga
 	if pj.WorkspaceBuildTransition.Valid {
 		job.Metadata.WorkspaceBuildTransition = codersdk.WorkspaceTransition(pj.WorkspaceBuildTransition.WorkspaceTransition)
 	}
+	if pj.FoundationID.Valid {
+		job.Metadata.FoundationID = &pj.FoundationID.UUID
+		job.Metadata.FoundationName = pj.FoundationName
+	}
 	return job
 }
 

@@ -3104,7 +3104,9 @@ class ApiMethods {
 		return res.data;
 	};
 
-	cancelProvisionerJob = async (job: TypesGen.ProvisionerJob) => {
+	cancelProvisionerJob = async (
+		job: TypesGen.ProvisionerJob,
+	): Promise<TypesGen.Response> => {
 		switch (job.type) {
 			case "workspace_build":
 				if (!job.input.workspace_build_id) {
@@ -3125,6 +3127,18 @@ class ApiMethods {
 				return this.cancelTemplateVersionDryRun(
 					job.input.template_version_id,
 					job.id,
+				);
+
+			case "foundation_build":
+				if (!job.metadata.foundation_id || !job.input.foundation_build_id) {
+					throw new Error(
+						"Foundation ID and build ID are required to cancel this job",
+					);
+				}
+				return this.experimental.cancelFoundationBuild(
+					job.organization_id,
+					job.metadata.foundation_id,
+					job.input.foundation_build_id,
 				);
 		}
 	};
@@ -4528,6 +4542,17 @@ class ExperimentalApiMethods {
 			await this.axios.delete<TypesGen.MCPServerOAuth2DisconnectResponse>(
 				mcpServerOAuth2DisconnectPath(id),
 			);
+		return response.data;
+	};
+
+	cancelFoundationBuild = async (
+		organizationId: string,
+		foundationId: string,
+		buildId: string,
+	): Promise<TypesGen.Response> => {
+		const response = await this.axios.patch<TypesGen.Response>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/foundations/${encodePathSegment(foundationId)}/builds/${encodePathSegment(buildId)}/cancel`,
+		);
 		return response.data;
 	};
 }

@@ -191,6 +191,15 @@ func (r *RootCmd) provisionerJobsCancel() *serpent.Command {
 			case codersdk.ProvisionerJobTypeWorkspaceBuild:
 				_, _ = fmt.Fprintf(inv.Stdout, "Canceling workspace build job %s...\n", job.ID)
 				err = client.CancelWorkspaceBuild(ctx, ptr.NilToEmpty(job.Input.WorkspaceBuildID), codersdk.CancelWorkspaceBuildParams{})
+			case codersdk.ProvisionerJobTypeFoundationBuild:
+				_, _ = fmt.Fprintf(inv.Stdout, "Canceling foundation build job %s...\n", job.ID)
+				_, err = codersdk.NewExperimentalClient(client).CancelFoundationBuild(
+					ctx,
+					org.ID,
+					ptr.NilToEmpty(job.Metadata.FoundationID).String(),
+					ptr.NilToEmpty(job.Input.FoundationBuildID).String(),
+					codersdk.CancelFoundationBuildOptions{Force: false},
+				)
 			default:
 				return xerrors.Errorf("cancel provisioner job: jobs of type %q cannot be canceled with this command", job.Type)
 			}

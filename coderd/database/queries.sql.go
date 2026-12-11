@@ -29463,7 +29463,10 @@ SELECT
 	COALESCE(w.name, '') AS workspace_name,
 	-- Include the name of the provisioner_daemon associated to the job
 	COALESCE(pd.name, '') AS worker_name,
-	wb.transition as workspace_build_transition
+	wb.transition as workspace_build_transition,
+	-- Include the foundation of a foundation build job.
+	f.id AS foundation_id,
+	COALESCE(f.name, '') AS foundation_name
 FROM
 	provisioner_jobs pj
 LEFT JOIN
@@ -29491,6 +29494,17 @@ LEFT JOIN
 LEFT JOIN
 	-- Join to get the daemon name corresponding to the job's worker_id
 	provisioner_daemons pd ON pd.id = pj.worker_id
+LEFT JOIN
+	-- Join to get the foundation whose build the job runs.
+	foundation_builds fb ON (
+		fb.job_id = pj.id
+		AND fb.organization_id = pj.organization_id
+	)
+LEFT JOIN
+	foundations f ON (
+		f.id = fb.foundation_id
+		AND f.organization_id = pj.organization_id
+	)
 WHERE
 	pj.organization_id = $1::uuid
 	AND (COALESCE(array_length($2::uuid[], 1), 0) = 0 OR pj.id = ANY($2::uuid[]))
@@ -29509,7 +29523,9 @@ GROUP BY
 	w.id,
 	w.name,
 	pd.name,
-	wb.transition
+	wb.transition,
+	f.id,
+	f.name
 ORDER BY
 	pj.created_at DESC
 LIMIT
@@ -29539,6 +29555,8 @@ type GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisionerRow
 	WorkspaceName            string                  `db:"workspace_name" json:"workspace_name"`
 	WorkerName               string                  `db:"worker_name" json:"worker_name"`
 	WorkspaceBuildTransition NullWorkspaceTransition `db:"workspace_build_transition" json:"workspace_build_transition"`
+	FoundationID             uuid.NullUUID           `db:"foundation_id" json:"foundation_id"`
+	FoundationName           string                  `db:"foundation_name" json:"foundation_name"`
 }
 
 func (q *sqlQuerier) GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisioner(ctx context.Context, arg GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisionerParams) ([]GetProvisionerJobsByOrganizationAndStatusWithQueuePositionAndProvisionerRow, error) {
@@ -29591,6 +29609,8 @@ func (q *sqlQuerier) GetProvisionerJobsByOrganizationAndStatusWithQueuePositionA
 			&i.WorkspaceName,
 			&i.WorkerName,
 			&i.WorkspaceBuildTransition,
+			&i.FoundationID,
+			&i.FoundationName,
 		); err != nil {
 			return nil, err
 		}

@@ -35,6 +35,11 @@ func TestProvisionerJobs(t *testing.T) {
 			IncludeProvisionerDaemon: false,
 			Database:                 db,
 			Pubsub:                   ps,
+			// A foundation build is canceled through a route of the
+			// experiment.
+			DeploymentValues: coderdtest.DeploymentValues(t, func(v *codersdk.DeploymentValues) {
+				v.Experiments = []string{string(codersdk.ExperimentFoundations)}
+			}),
 		})
 		owner := coderdtest.CreateFirstUser(t, client)
 		templateAdminClient, templateAdmin := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
@@ -130,9 +135,49 @@ func TestProvisionerJobs(t *testing.T) {
 		// Test helper to create a foundation build job with a predefined input.
 		prepareFoundationBuildJob := func(t *testing.T) database.ProvisionerJob {
 			t.Helper()
-			input, err := json.Marshal(map[string]string{"foundation_build_id": uuid.NewString()})
+			buildID := uuid.New()
+			input, err := json.Marshal(map[string]string{"foundation_build_id": buildID.String()})
 			require.NoError(t, err)
-			return prepareJob(t, database.ProvisionerJobTypeFoundationBuild, input)
+			// A provisioner holds the job, so a cancel with no force leaves
+			// the build to it.
+			job := dbgen.ProvisionerJob(t, db, coderdAPI.Pubsub, database.ProvisionerJob{
+				InitiatorID: member.ID,
+				Input:       input,
+				Type:        database.ProvisionerJobTypeFoundationBuild,
+				StartedAt:   sql.NullTime{Time: coderdAPI.Clock.Now().Add(-time.Minute), Valid: true},
+				WorkerID:    uuid.NullUUID{UUID: uuid.New(), Valid: true},
+				Tags:        database.StringMap{provisionersdk.TagOwner: "", provisionersdk.TagScope: provisionersdk.ScopeOrganization, "foo": uuid.NewString()},
+			})
+			foundation := dbgen.Foundation(t, db, database.Foundation{
+				OrganizationID: owner.OrganizationID,
+				CreatedBy:      owner.UserID,
+			})
+			foundationVersion := dbgen.FoundationVersion(t, db, database.FoundationVersion{
+				FoundationID: foundation.ID,
+				FileID:       dbgen.File(t, db, database.File{CreatedBy: owner.UserID, Hash: uuid.NewString()}).ID,
+				CreatedBy:    owner.UserID,
+			})
+			dbgen.FoundationBuild(t, db, database.FoundationBuildTable{
+				ID:                  buildID,
+				FoundationID:        foundation.ID,
+				FoundationVersionID: foundationVersion.ID,
+				InitiatorID:         member.ID,
+				JobID:               job.ID,
+			})
+			return job
+		}
+
+		// Test helper to create a foundation build job that has completed.
+		prepareEndedFoundationBuildJob := func(t *testing.T) database.ProvisionerJob {
+			t.Helper()
+			job := prepareFoundationBuildJob(t)
+			now := coderdAPI.Clock.Now()
+			require.NoError(t, db.UpdateProvisionerJobWithCompleteByID(testutil.Context(t, testutil.WaitShort), database.UpdateProvisionerJobWithCompleteByIDParams{
+				ID:          job.ID,
+				UpdatedAt:   now,
+				CompletedAt: sql.NullTime{Time: now, Valid: true},
+			}))
+			return job
 		}
 
 		// Run the cancellation test suite.
@@ -149,7 +194,9 @@ func TestProvisionerJobs(t *testing.T) {
 			{"TemplateAdmin", templateAdminClient, "WorkspaceBuild", prepareWorkspaceBuildJob, false},
 			{"TemplateAdmin", templateAdminClient, "TemplateVersionImport", prepareTemplateVersionImportJob, true},
 			{"TemplateAdmin", templateAdminClient, "TemplateVersionImportDryRun", prepareTemplateVersionImportJobDryRun, false},
-			{"TemplateAdmin", templateAdminClient, "FoundationBuild", prepareFoundationBuildJob, false},
+			{"TemplateAdmin", templateAdminClient, "FoundationBuild", prepareFoundationBuildJob, true},
+			{"TemplateAdmin", templateAdminClient, "FoundationBuildEnded", prepareEndedFoundationBuildJob, false},
+			{"Member", memberClient, "FoundationBuild", prepareFoundationBuildJob, false},
 			{"Member", memberClient, "WorkspaceBuild", prepareWorkspaceBuildJob, false},
 			{"Member", memberClient, "TemplateVersionImport", prepareTemplateVersionImportJob, false},
 			{"Member", memberClient, "TemplateVersionImportDryRun", prepareTemplateVersionImportJobDryRun, false},
@@ -179,6 +226,10 @@ func TestProvisionerJobs(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, tt.wantCancelled, job.CanceledAt.Valid, "job.CanceledAt.Valid")
 				assert.Equal(t, tt.wantCancelled, job.CanceledAt.Time.After(job.StartedAt.Time), "job.CanceledAt.Time")
+				if tt.wantCancelled && job.Type == database.ProvisionerJobTypeFoundationBuild {
+					// The cancel has no force: the build is not ended.
+					assert.False(t, job.CompletedAt.Valid, "job.CompletedAt.Valid")
+				}
 				if tt.wantCancelled {
 					assert.Contains(t, buf.String(), "Job canceled")
 				} else {

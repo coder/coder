@@ -1970,6 +1970,35 @@ func TestPatchFoundationBuildCancel(t *testing.T) {
 	})
 }
 
+// TestFoundationBuildProvisionerJob reads the job of a foundation build
+// through the job routes of the organization.
+func TestFoundationBuildProvisionerJob(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	foundation := ft.foundation(t)
+	ft.version(t, foundation)
+	plan, err := ft.planner.CreateFoundationPlan(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationPlanRequest{})
+	require.NoError(t, err)
+
+	requireFoundationJob := func(t *testing.T, job codersdk.ProvisionerJob) {
+		t.Helper()
+		require.Equal(t, plan.Job.ID, job.ID)
+		require.Equal(t, codersdk.ProvisionerJobTypeFoundationBuild, job.Type)
+		require.Equal(t, &plan.ID, job.Input.FoundationBuildID)
+		require.Equal(t, codersdk.ProvisionerJobMetadata{FoundationID: &foundation.ID, FoundationName: foundation.Name}, job.Metadata)
+	}
+	job, err := ft.admin.OrganizationProvisionerJob(ctx, ft.orgID, plan.Job.ID)
+	require.NoError(t, err)
+	requireFoundationJob(t, job)
+
+	jobs, err := ft.admin.OrganizationProvisionerJobs(ctx, ft.orgID, &codersdk.OrganizationProvisionerJobsOptions{IDs: []uuid.UUID{plan.Job.ID}})
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	requireFoundationJob(t, jobs[0])
+}
+
 func TestFoundationBuildState(t *testing.T) {
 	t.Parallel()
 

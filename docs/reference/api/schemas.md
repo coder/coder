@@ -10790,11 +10790,14 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -15155,11 +15158,14 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
   "input": {
     "error": "string",
+    "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
     "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
     "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
   },
   "logs_overflowed": true,
   "metadata": {
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+    "foundation_name": "string",
     "template_display_name": "string",
     "template_icon": "string",
     "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -15216,6 +15222,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 ```json
 {
   "error": "string",
+  "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
   "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
   "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
 }
@@ -15226,6 +15233,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 | Name                  | Type   | Required | Restrictions | Description |
 |-----------------------|--------|----------|--------------|-------------|
 | `error`               | string | false    |              |             |
+| `foundation_build_id` | string | false    |              |             |
 | `template_version_id` | string | false    |              |             |
 | `workspace_build_id`  | string | false    |              |             |
 
@@ -15257,6 +15265,8 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ```json
 {
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+  "foundation_name": "string",
   "template_display_name": "string",
   "template_icon": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -15270,16 +15280,18 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ### Properties
 
-| Name                         | Type                                                         | Required | Restrictions | Description |
-|------------------------------|--------------------------------------------------------------|----------|--------------|-------------|
-| `template_display_name`      | string                                                       | false    |              |             |
-| `template_icon`              | string                                                       | false    |              |             |
-| `template_id`                | string                                                       | false    |              |             |
-| `template_name`              | string                                                       | false    |              |             |
-| `template_version_name`      | string                                                       | false    |              |             |
-| `workspace_build_transition` | [codersdk.WorkspaceTransition](#codersdkworkspacetransition) | false    |              |             |
-| `workspace_id`               | string                                                       | false    |              |             |
-| `workspace_name`             | string                                                       | false    |              |             |
+| Name                         | Type                                                         | Required | Restrictions | Description                                                              |
+|------------------------------|--------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------|
+| `foundation_id`              | string                                                       | false    |              | Foundation ID is the foundation whose build a foundation_build job runs. |
+| `foundation_name`            | string                                                       | false    |              |                                                                          |
+| `template_display_name`      | string                                                       | false    |              |                                                                          |
+| `template_icon`              | string                                                       | false    |              |                                                                          |
+| `template_id`                | string                                                       | false    |              |                                                                          |
+| `template_name`              | string                                                       | false    |              |                                                                          |
+| `template_version_name`      | string                                                       | false    |              |                                                                          |
+| `workspace_build_transition` | [codersdk.WorkspaceTransition](#codersdkworkspacetransition) | false    |              |                                                                          |
+| `workspace_id`               | string                                                       | false    |              |                                                                          |
+| `workspace_name`             | string                                                       | false    |              |                                                                          |
 
 ## codersdk.ProvisionerJobStatus
 
@@ -17530,11 +17542,14 @@ Restarts will only happen on weekdays in this list on weeks which line up with W
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -20170,11 +20185,14 @@ If the schedule is empty, the user will be updated to use the default schedule.|
       "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
       "input": {
         "error": "string",
+        "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
         "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
         "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
       },
       "logs_overflowed": true,
       "metadata": {
+        "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+        "foundation_name": "string",
         "template_display_name": "string",
         "template_icon": "string",
         "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -21535,11 +21553,14 @@ If the schedule is empty, the user will be updated to use the default schedule.|
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -22466,11 +22487,14 @@ If the schedule is empty, the user will be updated to use the default schedule.|
           "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
           "input": {
             "error": "string",
+            "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
             "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
             "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
           },
           "logs_overflowed": true,
           "metadata": {
+            "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+            "foundation_name": "string",
             "template_display_name": "string",
             "template_icon": "string",
             "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",

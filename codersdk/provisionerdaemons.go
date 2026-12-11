@@ -137,6 +137,7 @@ func ProvisionerJobStatusEnums() []ProvisionerJobStatus {
 type ProvisionerJobInput struct {
 	TemplateVersionID *uuid.UUID `json:"template_version_id,omitempty" format:"uuid" table:"template version id"`
 	WorkspaceBuildID  *uuid.UUID `json:"workspace_build_id,omitempty" format:"uuid" table:"workspace build id"`
+	FoundationBuildID *uuid.UUID `json:"foundation_build_id,omitempty" format:"uuid" table:"foundation build id"`
 	Error             string     `json:"error,omitempty" table:"-"`
 }
 
@@ -150,6 +151,9 @@ type ProvisionerJobMetadata struct {
 	WorkspaceID              *uuid.UUID          `json:"workspace_id,omitempty" format:"uuid" table:"workspace id"`
 	WorkspaceName            string              `json:"workspace_name,omitempty" table:"workspace name"`
 	WorkspaceBuildTransition WorkspaceTransition `json:"workspace_build_transition,omitempty" table:"workspace build transition"`
+	// FoundationID is the foundation whose build a foundation_build job runs.
+	FoundationID   *uuid.UUID `json:"foundation_id,omitempty" format:"uuid" table:"foundation id"`
+	FoundationName string     `json:"foundation_name,omitempty" table:"foundation name"`
 }
 
 // ProvisionerJobType represents the type of job.

@@ -516,11 +516,14 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/templat
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -621,11 +624,14 @@ Returns the template version that precedes the named version.
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -749,11 +755,14 @@ curl -X POST http://coder-server:8080/api/v2/organizations/{organization}/templa
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -1392,11 +1401,14 @@ curl -X GET http://coder-server:8080/api/v2/templates/{template}/versions \
       "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
       "input": {
         "error": "string",
+        "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
         "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
         "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
       },
       "logs_overflowed": true,
       "metadata": {
+        "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+        "foundation_name": "string",
         "template_display_name": "string",
         "template_icon": "string",
         "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -1471,10 +1483,13 @@ Status Code **200**
 | `»» initiator_id`                | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
 | `»» input`                       | [codersdk.ProvisionerJobInput](schemas.md#codersdkprovisionerjobinput)       | false    |              |                                                                                                                                                                     |
 | `»»» error`                      | string                                                                       | false    |              |                                                                                                                                                                     |
+| `»»» foundation_build_id`        | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
 | `»»» template_version_id`        | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
 | `»»» workspace_build_id`         | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
 | `»» logs_overflowed`             | boolean                                                                      | false    |              |                                                                                                                                                                     |
 | `»» metadata`                    | [codersdk.ProvisionerJobMetadata](schemas.md#codersdkprovisionerjobmetadata) | false    |              |                                                                                                                                                                     |
+| `»»» foundation_id`              | string(uuid)                                                                 | false    |              | Foundation ID is the foundation whose build a foundation_build job runs.                                                                                            |
+| `»»» foundation_name`            | string                                                                       | false    |              |                                                                                                                                                                     |
 | `»»» template_display_name`      | string                                                                       | false    |              |                                                                                                                                                                     |
 | `»»» template_icon`              | string                                                                       | false    |              |                                                                                                                                                                     |
 | `»»» template_id`                | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
@@ -1675,11 +1690,14 @@ curl -X GET http://coder-server:8080/api/v2/templates/{template}/versions/{templ
       "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
       "input": {
         "error": "string",
+        "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
         "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
         "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
       },
       "logs_overflowed": true,
       "metadata": {
+        "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+        "foundation_name": "string",
         "template_display_name": "string",
         "template_icon": "string",
         "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -1754,10 +1772,13 @@ Status Code **200**
 | `»» initiator_id`                | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
 | `»» input`                       | [codersdk.ProvisionerJobInput](schemas.md#codersdkprovisionerjobinput)       | false    |              |                                                                                                                                                                     |
 | `»»» error`                      | string                                                                       | false    |              |                                                                                                                                                                     |
+| `»»» foundation_build_id`        | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
 | `»»» template_version_id`        | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
 | `»»» workspace_build_id`         | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
 | `»» logs_overflowed`             | boolean                                                                      | false    |              |                                                                                                                                                                     |
 | `»» metadata`                    | [codersdk.ProvisionerJobMetadata](schemas.md#codersdkprovisionerjobmetadata) | false    |              |                                                                                                                                                                     |
+| `»»» foundation_id`              | string(uuid)                                                                 | false    |              | Foundation ID is the foundation whose build a foundation_build job runs.                                                                                            |
+| `»»» foundation_name`            | string                                                                       | false    |              |                                                                                                                                                                     |
 | `»»» template_display_name`      | string                                                                       | false    |              |                                                                                                                                                                     |
 | `»»» template_icon`              | string                                                                       | false    |              |                                                                                                                                                                     |
 | `»»» template_id`                | string(uuid)                                                                 | false    |              |                                                                                                                                                                     |
@@ -1848,11 +1869,14 @@ curl -X GET http://coder-server:8080/api/v2/templateversions/{templateversion} \
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -1960,11 +1984,14 @@ curl -X PATCH http://coder-server:8080/api/v2/templateversions/{templateversion}
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
     "input": {
       "error": "string",
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
       "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
       "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
     },
     "logs_overflowed": true,
     "metadata": {
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+      "foundation_name": "string",
       "template_display_name": "string",
       "template_icon": "string",
       "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -2160,11 +2187,14 @@ curl -X POST http://coder-server:8080/api/v2/templateversions/{templateversion}/
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
   "input": {
     "error": "string",
+    "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
     "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
     "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
   },
   "logs_overflowed": true,
   "metadata": {
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+    "foundation_name": "string",
     "template_display_name": "string",
     "template_icon": "string",
     "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
@@ -2236,11 +2266,14 @@ curl -X GET http://coder-server:8080/api/v2/templateversions/{templateversion}/d
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
   "input": {
     "error": "string",
+    "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
     "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
     "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
   },
   "logs_overflowed": true,
   "metadata": {
+    "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1",
+    "foundation_name": "string",
     "template_display_name": "string",
     "template_icon": "string",
     "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",

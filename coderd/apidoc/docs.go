@@ -32832,6 +32832,10 @@ const docTemplate = `{
                 "error": {
                     "type": "string"
                 },
+                "foundation_build_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "template_version_id": {
                     "type": "string",
                     "format": "uuid"
@@ -32869,6 +32873,14 @@ const docTemplate = `{
         "codersdk.ProvisionerJobMetadata": {
             "type": "object",
             "properties": {
+                "foundation_id": {
+                    "description": "FoundationID is the foundation whose build a foundation_build job runs.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "foundation_name": {
+                    "type": "string"
+                },
                 "template_display_name": {
                     "type": "string"
                 },
