@@ -194,15 +194,21 @@ func (api *API) applyDefaultScheduleToWorkspaces(ctx context.Context, tx databas
 		if change.new.AutostartSchedule == change.old.AutostartSchedule {
 			change.new.NextStartAt = change.old.NextStartAt
 		}
-		if err := tx.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
-			ID:                workspace.ID,
-			AutostartSchedule: change.new.AutostartSchedule,
-			NextStartAt:       change.new.NextStartAt,
-		}); err != nil {
-			return nil, xerrors.Errorf("update workspace autostart: %w", err)
+		// Write only what changed, so a stale read does not restore a value
+		// the template admin changed meanwhile, such as an enforced TTL.
+		if change.new.AutostartSchedule != change.old.AutostartSchedule || change.new.NextStartAt != change.old.NextStartAt {
+			if err := tx.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
+				ID:                workspace.ID,
+				AutostartSchedule: change.new.AutostartSchedule,
+				NextStartAt:       change.new.NextStartAt,
+			}); err != nil {
+				return nil, xerrors.Errorf("update workspace autostart: %w", err)
+			}
 		}
-		if err := tx.UpdateWorkspaceTTL(ctx, database.UpdateWorkspaceTTLParams{ID: workspace.ID, Ttl: change.new.Ttl}); err != nil {
-			return nil, xerrors.Errorf("update workspace ttl: %w", err)
+		if change.new.Ttl != change.old.Ttl {
+			if err := tx.UpdateWorkspaceTTL(ctx, database.UpdateWorkspaceTTLParams{ID: workspace.ID, Ttl: change.new.Ttl}); err != nil {
+				return nil, xerrors.Errorf("update workspace ttl: %w", err)
+			}
 		}
 		changes = append(changes, change)
 	}
