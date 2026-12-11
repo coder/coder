@@ -218,6 +218,11 @@ func (api *API) applyDefaultScheduleToWorkspaces(ctx context.Context, tx databas
 		if err := withDefaultSchedule(api.Clock.Now(), sched, templateSchedule, &change.new); err != nil {
 			return nil, err
 		}
+		// A start that is due but not yet picked up by the lifecycle
+		// executor would otherwise move to the next day.
+		if change.new.AutostartSchedule == change.old.AutostartSchedule {
+			change.new.NextStartAt = change.old.NextStartAt
+		}
 		if err := tx.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
 			ID:                workspace.ID,
 			AutostartSchedule: change.new.AutostartSchedule,
