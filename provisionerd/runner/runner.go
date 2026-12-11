@@ -82,6 +82,29 @@ type Runner struct {
 	// of a Cancel().  However, when someone calls Fail() or ForceStop(), we might not send the
 	// terminal message, but okToSend is set to false regardless.
 	okToSend bool
+	// heldLogBytes is the size of the output of the log lines of a foundation
+	// build that coderd does not have yet.
+	heldLogBytes int
+	// logLinesDropped is true once a log line of a foundation build was
+	// dropped because too many wait for coderd.
+	logLinesDropped bool
+	// linesRefused is true from the warning that coderd answered log lines
+	// of a foundation build with an error until coderd takes log lines.
+	// contactMutex guards it.
+	linesRefused bool
+
+	// The following are used in a foundation build only. See
+	// foundationcontact.go.
+	//
+	// contactMutex is held while coderd is sent a message of the build, and
+	// mutex is not. Lock order: contactMutex, then mutex.
+	contactMutex sync.Mutex
+	// killed is closed when coderd has ended the build.
+	killed   chan struct{}
+	killOnce sync.Once
+	// cancelSent and killSent record what the provisioner was asked.
+	cancelSent atomic.Bool
+	killSent   atomic.Bool
 }
 
 type Metrics struct {
@@ -151,7 +174,13 @@ func New(
 		)
 	}
 
+	var killed chan struct{}
+	if job.GetFoundationBuild() != nil {
+		killed = make(chan struct{})
+	}
+
 	return &Runner{
+		killed:              killed,
 		tracer:              opts.Tracer,
 		metrics:             opts.Metrics,
 		job:                 job,
@@ -222,12 +251,24 @@ func (r *Runner) Run() {
 	defer r.stop()
 
 	go r.doCleanFinish(ctx)
-	go r.heartbeatRoutine(ctx)
+	if r.IsFoundationBuild() {
+		go r.foundationHeartbeat(ctx)
+	} else {
+		go r.heartbeatRoutine(ctx)
+	}
 	for r.failedJob == nil && r.completedJob == nil {
 		r.cond.Wait()
 	}
 	if !r.okToSend {
 		// nothing else to do.
+		return
+	}
+	if r.IsFoundationBuild() {
+		completedJob, failedJob := r.completedJob, r.failedJob
+		// The mutex is not held while coderd is talked to.
+		r.mutex.Unlock()
+		r.deliverFoundationResult(ctx, completedJob, failedJob)
+		r.mutex.Lock()
 		return
 	}
 	if r.failedJob != nil {
@@ -268,6 +309,11 @@ func (r *Runner) Done() <-chan struct{} {
 	return r.done
 }
 
+// IsFoundationBuild reports whether the job is a foundation build.
+func (r *Runner) IsFoundationBuild() bool {
+	return r.job.GetFoundationBuild() != nil
+}
+
 // Fail immediately halts updates and, if the job is not complete sends FailJob to the coder server. Running goroutines
 // are canceled but complete asynchronously (although they are prevented from further updating the job to the coder
 // server). The provided context sets how long to keep trying to send the FailJob.
@@ -280,6 +326,15 @@ func (r *Runner) Fail(ctx context.Context, f *proto.FailedJob) error {
 		return nil // already done
 	}
 	r.Cancel()
+	if r.IsFoundationBuild() && (r.failedJob != nil || r.completedJob != nil) {
+		// The build has its result, which coderd does not have yet. It is
+		// not replaced by this failure, and it ends with the runner.
+		r.logger.Warn(ctx, "stopping with the result of a foundation build that coderd does not have")
+		r.okToSend = false
+		r.stop()
+		close(r.done)
+		return nil
+	}
 	if r.failedJob == nil {
 		r.failedJob = f
 		r.cond.Signal()
@@ -371,6 +426,10 @@ func (r *Runner) update(ctx context.Context, u *proto.UpdateJobRequest) (*proto.
 		attribute.Int64("user_variable_values_len", int64(len(u.UserVariableValues))),
 		attribute.Int64("readme_len", int64(len(u.Readme))),
 	)
+
+	if r.IsFoundationBuild() {
+		return r.updateFoundationLocked(ctx, u)
+	}
 
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
@@ -1165,6 +1224,13 @@ func (r *Runner) startTrace(ctx context.Context, name string, opts ...trace.Span
 func (r *Runner) queueLog(ctx context.Context, log *proto.Log) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
+	flush := r.flushQueuedLogs
+	if r.IsFoundationBuild() {
+		if !r.holdLogLineLocked(ctx, log) {
+			return
+		}
+		flush = r.tryFlushFoundationLogs
+	}
 	r.queuedLogs = append(r.queuedLogs, log)
 	if r.flushLogsTimer != nil {
 		r.flushLogsTimer.Reset(r.logBufferInterval)
@@ -1173,15 +1239,20 @@ func (r *Runner) queueLog(ctx context.Context, log *proto.Log) {
 	// This can be configurable if there are a ton of logs.
 	if len(r.queuedLogs) > 100 {
 		// Flushing logs requires a lock, so this can happen async.
-		go r.flushQueuedLogs(ctx)
+		go flush(ctx)
 		return
 	}
 	r.flushLogsTimer = time.AfterFunc(r.logBufferInterval, func() {
-		r.flushQueuedLogs(ctx)
+		flush(ctx)
 	})
 }
 
 func (r *Runner) flushQueuedLogs(ctx context.Context) {
+	if r.IsFoundationBuild() {
+		// A foundation build does not wait for coderd. Its log lines go
+		// with a heartbeat or ahead of the result.
+		return
+	}
 	r.mutex.Lock()
 	if r.flushLogsTimer != nil {
 		r.flushLogsTimer.Stop()

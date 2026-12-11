@@ -239,8 +239,9 @@ connectLoop:
 				return
 			}
 			var sdkErr *codersdk.Error
-			// If something is wrong with our auth, stop trying to connect.
-			if errors.As(err, &sdkErr) && sdkErr.StatusCode() == http.StatusForbidden {
+			// If something is wrong with our auth, stop trying to connect,
+			// unless a foundation build or its result is held.
+			if errors.As(err, &sdkErr) && sdkErr.StatusCode() == http.StatusForbidden && !p.holdsFoundationBuild() {
 				p.opts.Logger.Error(p.closeContext, "not authorized to dial coderd", slog.Error(err))
 				return
 			}
@@ -275,6 +276,14 @@ connectLoop:
 			}
 		}
 	}
+}
+
+// holdsFoundationBuild reports whether the daemon runs a foundation build, or
+// holds the result of one that coderd does not have yet.
+func (p *Server) holdsFoundationBuild() bool {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	return p.activeJob != nil && p.activeJob.IsFoundationBuild()
 }
 
 func (p *Server) client() (proto.DRPCProvisionerDaemonClient, bool) {

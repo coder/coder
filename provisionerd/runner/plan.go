@@ -21,20 +21,7 @@ func (r *Runner) plan(ctx context.Context, stage string, req *sdkproto.PlanReque
 
 	nevermind := make(chan struct{})
 	defer close(nevermind)
-	go func() {
-		select {
-		case <-nevermind:
-			return
-		case <-r.notStopped.Done():
-			return
-		case <-r.notCanceled.Done():
-			_ = r.session.Send(&sdkproto.Request{
-				Type: &sdkproto.Request_Cancel{
-					Cancel: &sdkproto.CancelRequest{},
-				},
-			})
-		}
-	}()
+	go r.forwardCancel(nevermind)
 
 	for {
 		msg, err := r.session.Recv()

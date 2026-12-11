@@ -31,8 +31,9 @@ func (r *Runner) runFoundationBuild(ctx context.Context) (*proto.CompletedJob, *
 	if failedJob != nil {
 		r.setFoundationBuildType(failedJob)
 		if size := protobuf.Size(failedJob); size > drpcsdk.MaxProvisionerMessageSize {
-			return nil, r.foundationResultTooLarge(size, failedJob.GetFoundationBuild().GetTimings())
+			failedJob = r.foundationResultTooLarge(size, failedJob.GetFoundationBuild().GetTimings())
 		}
+		failedJob.GetFoundationBuild().TerraformKilled = r.terraformKilled()
 		return nil, failedJob
 	}
 	if size := foundationResultSize(completedJob); size > drpcsdk.MaxProvisionerMessageSize {
@@ -94,7 +95,6 @@ func (r *Runner) planFoundation(ctx context.Context, build *proto.AcquiredJob_Fo
 		})
 	}
 
-	r.flushQueuedLogs(ctx)
 	return &proto.CompletedJob{
 		JobId: r.job.JobId,
 		Type: &proto.CompletedJob_FoundationBuild_{
@@ -160,7 +160,6 @@ func (r *Runner) applyFoundation(ctx context.Context, build *proto.AcquiredJob_F
 	if build.GetAction() == proto.FoundationBuildAction_FOUNDATION_APPLY {
 		result.Outputs = applyComplete.GetFoundationOutputs()
 	}
-	r.flushQueuedLogs(ctx)
 	return &proto.CompletedJob{
 		JobId: r.job.JobId,
 		Type:  &proto.CompletedJob_FoundationBuild_{FoundationBuild: result},
