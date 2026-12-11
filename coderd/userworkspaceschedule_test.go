@@ -137,7 +137,7 @@ func TestApplyDefaultScheduleToExistingWorkspaces(t *testing.T) {
 	auditor := audit.NewMock()
 	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true, Auditor: auditor})
 	owner := coderdtest.CreateFirstUser(t, client)
-	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
 	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
@@ -158,9 +158,19 @@ func TestApplyDefaultScheduleToExistingWorkspaces(t *testing.T) {
 	auditor.ResetLogs()
 	req.ApplyToExistingWorkspaces = true
 	req.ExcludedWorkspaceIDs = []uuid.UUID{excluded.ID}
+	// Only the member can apply their default, so an admin is refused and
+	// nothing is saved.
+	_, err = client.UpdateUserDefaultWorkspaceSchedule(ctx, memberUser.ID.String(), req)
+	var sdkErr *codersdk.Error
+	require.ErrorAs(t, err, &sdkErr)
+	require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
+	saved, err := member.UserDefaultWorkspaceSchedule(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.False(t, saved.ApplyToExistingWorkspaces)
+
 	_, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, req)
 	require.NoError(t, err)
-	saved, err := member.UserDefaultWorkspaceSchedule(ctx, codersdk.Me)
+	saved, err = member.UserDefaultWorkspaceSchedule(ctx, codersdk.Me)
 	require.NoError(t, err)
 	require.True(t, saved.ApplyToExistingWorkspaces)
 	require.Equal(t, req.ExcludedWorkspaceIDs, saved.ExcludedWorkspaceIDs)

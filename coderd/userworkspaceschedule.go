@@ -69,7 +69,7 @@ func (api *API) userDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.Req
 
 // @Summary Update user default workspace schedule
 // @Description Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.
-// @Description While apply_to_existing_workspaces is true, each save also copies the schedule onto the user's existing workspaces, except those in excluded_workspace_ids.
+// @Description While apply_to_existing_workspaces is true, each save also copies the schedule onto the user's existing workspaces, except those in excluded_workspace_ids. Only the user can set it, and it returns `403` for anyone else.
 // @ID update-user-default-workspace-schedule
 // @Security CoderSessionToken
 // @Accept json
@@ -103,6 +103,14 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid time until shutdown.",
 			Validations: []codersdk.ValidationError{{Field: "ttl_ms", Detail: err.Error()}},
+		})
+		return
+	}
+	// Another user, such as a User Admin, can save the default but may not
+	// see the user's workspaces, so applying it would silently skip them.
+	if req.ApplyToExistingWorkspaces && httpmw.APIKey(r).UserID != user.ID {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Only the user can apply their default schedule to their existing workspaces.",
 		})
 		return
 	}
