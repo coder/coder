@@ -25,8 +25,13 @@ type Algorithm string
 const (
 	// AlgorithmEd25519 is the Edwards-curve Digital Signature Algorithm using Curve25519
 	AlgorithmEd25519 Algorithm = "ed25519"
-	// AlgorithmECDSA is the Digital Signature Algorithm (DSA) using NIST Elliptic Curve
+	// AlgorithmECDSA is the Elliptic Curve Digital Signature Algorithm
+	// (ECDSA) using the NIST P-256 curve.
 	AlgorithmECDSA Algorithm = "ecdsa"
+	// AlgorithmECDSAP384 is ECDSA using the NIST P-384 curve.
+	AlgorithmECDSAP384 Algorithm = "ecdsa-p384"
+	// AlgorithmECDSAP521 is ECDSA using the NIST P-521 curve.
+	AlgorithmECDSAP521 Algorithm = "ecdsa-p521"
 	// AlgorithmRSA4096 is the venerable Rivest-Shamir-Adleman algorithm
 	// and creates a key with a fixed size of 4096-bit.
 	AlgorithmRSA4096 Algorithm = "rsa4096"
@@ -44,18 +49,27 @@ func entropy() io.Reader {
 	return bufio.NewReader(rand.Reader)
 }
 
+// Algorithms returns every algorithm accepted by ParseAlgorithm and
+// Generate.
+func Algorithms() []Algorithm {
+	return []Algorithm{
+		AlgorithmEd25519,
+		AlgorithmECDSA,
+		AlgorithmECDSAP384,
+		AlgorithmECDSAP521,
+		AlgorithmRSA4096,
+	}
+}
+
 // ParseAlgorithm returns a valid Algorithm or error if input is not a valid.
 func ParseAlgorithm(t string) (Algorithm, error) {
-	ok := []string{
-		string(AlgorithmEd25519),
-		string(AlgorithmECDSA),
-		string(AlgorithmRSA4096),
-	}
-
-	for _, a := range ok {
-		if strings.EqualFold(a, t) {
-			return Algorithm(a), nil
+	algos := Algorithms()
+	ok := make([]string, 0, len(algos))
+	for _, a := range algos {
+		if strings.EqualFold(string(a), t) {
+			return a, nil
 		}
+		ok = append(ok, string(a))
 	}
 
 	return "", xerrors.Errorf(`invalid key type: %s, must be one of: %s`, t, strings.Join(ok, ","))
@@ -68,7 +82,11 @@ func Generate(algo Algorithm) (privateKey string, publicKey string, err error) {
 	case AlgorithmEd25519:
 		return ed25519KeyGen()
 	case AlgorithmECDSA:
-		return ecdsaKeyGen()
+		return ecdsaKeyGen(elliptic.P256())
+	case AlgorithmECDSAP384:
+		return ecdsaKeyGen(elliptic.P384())
+	case AlgorithmECDSAP521:
+		return ecdsaKeyGen(elliptic.P521())
 	case AlgorithmRSA4096:
 		return rsa4096KeyGen()
 	default:
@@ -97,9 +115,9 @@ func ed25519KeyGen() (privateKey string, publicKey string, err error) {
 	}, privateKeyRaw)
 }
 
-// ecdsaKeyGen returns an ECDSA-based SSH private key.
-func ecdsaKeyGen() (privateKey string, publicKey string, err error) {
-	privateKeyRaw, err := ecdsa.GenerateKey(elliptic.P256(), entropy())
+// ecdsaKeyGen returns an ECDSA-based SSH private key on the given curve.
+func ecdsaKeyGen(curve elliptic.Curve) (privateKey string, publicKey string, err error) {
+	privateKeyRaw, err := ecdsa.GenerateKey(curve, entropy())
 	if err != nil {
 		return "", "", xerrors.Errorf("generate ecdsa private key: %w", err)
 	}

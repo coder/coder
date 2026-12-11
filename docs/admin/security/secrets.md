@@ -30,6 +30,7 @@ Often, this workflow is simply:
 Coder generates SSH key pairs for each user.
 This can be used as an authentication mechanism for git providers or other tools.
 Within workspaces, git will attempt to use this key within workspaces via the `$GIT_SSH_COMMAND` environment variable.
+To choose the key type that Coder generates, refer to [Change the SSH key algorithm](../external-auth.md#change-the-ssh-key-algorithm).
 
 Users can view their public key in their account settings:
 

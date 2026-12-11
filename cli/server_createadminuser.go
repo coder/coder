@@ -315,7 +315,7 @@ func (r *RootCmd) newCreateAdminUserCommand() *serpent.Command {
 		serpent.Option{
 			Env:         "CODER_SSH_KEYGEN_ALGORITHM",
 			Flag:        "ssh-keygen-algorithm",
-			Description: "The algorithm to use for generating ssh keys. Accepted values are \"ed25519\", \"ecdsa\", or \"rsa4096\".",
+			Description: "The algorithm to use for generating ssh keys. Accepted values are \"ed25519\", \"ecdsa\", \"ecdsa-p384\", \"ecdsa-p521\", or \"rsa4096\".",
 			Default:     "ed25519",
 			Value:       serpent.StringOf(&newUserSSHKeygenAlgorithm),
 		},
