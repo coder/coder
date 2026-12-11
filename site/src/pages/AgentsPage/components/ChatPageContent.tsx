@@ -65,6 +65,7 @@ import {
 	TerminalStatusRow,
 } from "./ChatConversation/LiveStreamTail";
 import { deriveLiveStatus } from "./ChatConversation/liveStatusModel";
+import { MessageClockProvider } from "./ChatConversation/MessageTimestamp";
 import {
 	buildSubagentMaps,
 	getPendingToolCallIDs,
@@ -216,35 +217,37 @@ export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 					hasTranscriptRows={parsedMessages.length > 0}
 					onFetchMoreMessages={onFetchMoreMessages}
 				>
-					{/* VNC sessions for completed agents may already be
-					   terminated, so inline desktop previews are disabled
-					   via showDesktopPreviews={false} to avoid a perpetual
-					   "disconnected" state. The MonitorIcon variant still
-					   renders correctly. */}
-					<ConversationTimeline
-						hasMoreMessages={hasMoreMessages}
-						chatStatus={chatStatus}
-						organizationId={organizationId}
-						parsedMessages={parsedMessages}
-						chatFiles={chatFiles}
-						initialActiveTurnMaxMessageId={initialActiveTurnMaxMessageId}
-						streamState={liveStreamState}
-						streamTools={streamTools}
-						liveStatus={liveStatus}
-						subagentStatusOverrides={subagentStatusOverrides}
-						subagentTitles={subagentTitles}
-						subagentVariants={subagentVariants}
-						onEditUserMessage={onEditUserMessage}
-						editingMessageId={editingMessageId}
-						onImplementPlan={onImplementPlan}
-						onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
-						isChatCompleted={isChatCompleted}
-						hasActiveStream={hasStream}
-						isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
-						urlTransform={urlTransform}
-						mcpServers={mcpServers}
-						showDesktopPreviews={false}
-					/>
+					<MessageClockProvider>
+						{/* VNC sessions for completed agents may already be
+						   terminated, so inline desktop previews are disabled
+						   via showDesktopPreviews={false} to avoid a perpetual
+						   "disconnected" state. The MonitorIcon variant still
+						   renders correctly. */}
+						<ConversationTimeline
+							hasMoreMessages={hasMoreMessages}
+							chatStatus={chatStatus}
+							organizationId={organizationId}
+							parsedMessages={parsedMessages}
+							chatFiles={chatFiles}
+							initialActiveTurnMaxMessageId={initialActiveTurnMaxMessageId}
+							streamState={liveStreamState}
+							streamTools={streamTools}
+							liveStatus={liveStatus}
+							subagentStatusOverrides={subagentStatusOverrides}
+							subagentTitles={subagentTitles}
+							subagentVariants={subagentVariants}
+							onEditUserMessage={onEditUserMessage}
+							editingMessageId={editingMessageId}
+							onImplementPlan={onImplementPlan}
+							onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
+							isChatCompleted={isChatCompleted}
+							hasActiveStream={hasStream}
+							isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
+							urlTransform={urlTransform}
+							mcpServers={mcpServers}
+							showDesktopPreviews={false}
+						/>
+					</MessageClockProvider>
 					<TerminalStatusRow liveStatus={liveStatus} />
 				</ChatMessageScroller>
 				{/* The empty state sits outside the scroller content, which holds

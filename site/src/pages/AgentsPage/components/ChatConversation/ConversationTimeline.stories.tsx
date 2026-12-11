@@ -19,8 +19,9 @@ import { MessageScroller } from "#/vendor/message-scroller";
 import { getChatFileURL } from "../../utils/chatAttachments";
 import { ChatMessageScroller } from "../ChatMessageScroller";
 import { ConversationTimeline } from "./ConversationTimeline";
+import { MessageClockProvider } from "./MessageTimestamp";
 import { parseMessagesWithMergedTools } from "./messageParsing";
-import { buildLiveStatus } from "./storyFixtures";
+import { buildLiveStatus, buildStreamRenderState } from "./storyFixtures";
 import type { ParsedMessageEntry } from "./types";
 
 // The timeline renders scroller items, so every story needs the scroller
@@ -55,6 +56,16 @@ const baseMessage = {
 	chat_id: "story-chat",
 	created_at: "2026-03-10T00:00:00.000Z",
 } as const;
+
+const minutesAfterBaseMessage = (minutes: number) =>
+	Date.parse(baseMessage.created_at) + minutes * 60_000;
+
+// A pinned clock keeps message times the same in every capture.
+const withPinnedMessageClock: Decorator = (Story) => (
+	<MessageClockProvider now={minutesAfterBaseMessage(5)}>
+		<Story />
+	</MessageClockProvider>
+);
 
 const askUserQuestionPayload = {
 	questions: [
@@ -461,7 +472,7 @@ const defaultArgs: Omit<
 const meta: Meta<typeof ConversationTimeline> = {
 	title: "pages/AgentsPage/ChatConversation/ConversationTimeline",
 	component: ConversationTimeline,
-	decorators: [withMessageScroller],
+	decorators: [withMessageScroller, withPinnedMessageClock],
 	parameters: {
 		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
 	},
@@ -1826,6 +1837,68 @@ export const AssistantMessageCopyButton: Story = {
 				],
 			},
 		]),
+	},
+};
+
+const earlierTurnCreatedAt = new Date(
+	minutesAfterBaseMessage(-180),
+).toISOString();
+
+/** Only the newest message shows its time without hover or focus. */
+export const MessageTimes: Story = {
+	args: buildStoryArgs(
+		buildUserMessage({
+			id: 1,
+			text: "Explain this code",
+			createdAt: earlierTurnCreatedAt,
+		}),
+		{
+			...baseMessage,
+			created_at: earlierTurnCreatedAt,
+			id: 2,
+			role: "assistant",
+			content: [buildTextPart("It checks the JWT token on every request.")],
+		},
+		buildUserMessage({ id: 3, text: "Can it cache the result?" }),
+		{
+			...baseMessage,
+			id: 4,
+			role: "assistant",
+			content: [buildTextPart("Yes, keyed by the token's expiry.")],
+		},
+	),
+};
+
+/** Keyboard focus on an older message's Copy button reveals its time. */
+export const OlderMessageTimeOnCopyFocus: Story = {
+	...MessageTimes,
+	play: async ({ canvasElement }) => {
+		const [, olderAssistantCopy] = within(canvasElement).getAllByRole(
+			"button",
+			{ name: "Copy message" },
+		);
+		olderAssistantCopy.focus();
+		await screen.findByRole("tooltip");
+	},
+};
+
+export const MessageTimeFullDate: Story = {
+	...MessageTimes,
+	play: async ({ canvasElement }) => {
+		await userEvent.hover(
+			within(canvasElement).getByRole("button", { name: /^5m/ }),
+		);
+		await screen.findByRole("tooltip");
+	},
+};
+
+/** A live reply is the newest row and has no Copy, so no time shows. */
+export const MessageTimeHiddenWhileStreaming: Story = {
+	args: {
+		...buildStoryArgs(buildUserMessage({ text: "Explain this code" })),
+		...buildStreamRenderState([buildTextPart("It checks the JWT token")]),
+		chatStatus: "running",
+		hasActiveStream: true,
 	},
 };
 
