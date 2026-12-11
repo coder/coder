@@ -1,0 +1,33 @@
+{
+	"$schema": "./node_modules/fallow/schema.json",
+	"ignoreFindings": [
+		"**/*Generated.ts",
+		// Vendored upstream code keeps its upstream exports.
+		"src/vendor/**"
+	],
+	"ignoreBinaries": ["protoc", "terraform"],
+	"ignoreDependencies": [
+		"@babel/plugin-syntax-typescript",
+		"@shadcn/lint",
+		"@tailwindcss/typography",
+		"ts-proto"
+	],
+	"health": {
+		"ignore": ["**/*Generated.ts", "src/vendor/**"]
+	},
+	"duplicates": {
+		"ignore": ["**/*Generated.ts", "src/vendor/**"]
+	},
+	"typeAware": {
+		"enabled": true
+	},
+	"rules": {
+		// Exporting every type a public signature references widens module
+		// surface without a consumer.
+		"private-type-leaks": "off"
+	},
+	"audit": {
+		// Growing a function that is already over a threshold fails like a new one.
+		"worsened": "error"
+	}
+}
