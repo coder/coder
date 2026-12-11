@@ -34,6 +34,14 @@ type AppPreviewSignInResponse struct {
 	Origin string `json:"origin"`
 	// Sandbox is the iframe sandbox to frame the preview with.
 	Sandbox string `json:"sandbox"`
+	// Watchable reports whether the preview supports file-change watching.
+	Watchable bool `json:"watchable,omitempty"`
+}
+
+// AppPreviewWatchEvent is sent over the preview watch WebSocket on connect
+// and whenever the published preview's on-disk revision changes.
+type AppPreviewWatchEvent struct {
+	Revision string `json:"revision"`
 }
 
 // AppPreviewAddress returns where a preview loads, without signing in.

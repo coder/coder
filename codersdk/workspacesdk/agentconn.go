@@ -117,6 +117,7 @@ type AgentConn interface {
 	ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgentListeningPortsResponse, error)
 	Netcheck(ctx context.Context) (healthsdk.AgentNetcheckReport, error)
 	OpenPreview(ctx context.Context, request OpenPreviewRequest) (OpenPreviewResponse, error)
+	WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error)
 	Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error)
 	ProcessOutput(ctx context.Context, id string, opts *ProcessOutputOptions) (ProcessOutputResponse, error)
 	PrometheusMetrics(ctx context.Context) ([]byte, error)
@@ -1567,6 +1568,33 @@ func (c *agentConn) OpenPreview(ctx context.Context, req OpenPreviewRequest) (Op
 	}
 	var resp OpenPreviewResponse
 	return resp, decodeAgentJSON(res, &resp)
+}
+
+// WatchPreview opens a WebSocket to the agent's preview file watcher and
+// streams change events until the context is canceled or the closer is closed.
+func (c *agentConn) WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error) {
+ctx, span := tracing.StartSpan(ctx)
+defer span.End()
+
+host := net.JoinHostPort(c.agentAddress().String(), strconv.Itoa(AgentHTTPAPIServerPort))
+url := fmt.Sprintf("http://%s/api/v0/previews/watch/%s", host, id)
+
+conn, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+	HTTPClient:      c.apiClient(ctx),
+	CompressionMode: websocket.CompressionNoContextTakeover,
+})
+if err != nil {
+	if res == nil {
+		return nil, nil, err
+	}
+	return nil, nil, readAgentError(res)
+}
+if res != nil && res.Body != nil {
+	defer res.Body.Close()
+}
+
+d := wsjson.NewDecoder[codersdk.AppPreviewWatchEvent](conn, websocket.MessageText, logger)
+return d.Chan(), d, nil
 }
 
 // StartProcess starts a new process on the workspace agent.

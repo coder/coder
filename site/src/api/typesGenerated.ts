@@ -1952,6 +1952,19 @@ export interface AppPreviewSignInResponse {
 	 * Sandbox is the iframe sandbox to frame the preview with.
 	 */
 	readonly sandbox: string;
+	/**
+	 * Watchable reports whether the preview supports file-change watching.
+	 */
+	readonly watchable?: boolean;
+}
+
+// From codersdk/apppreviews.go
+/**
+ * AppPreviewWatchEvent is sent over the preview watch WebSocket on connect
+ * and whenever the published preview's on-disk revision changes.
+ */
+export interface AppPreviewWatchEvent {
+	readonly revision: string;
 }
 
 // From codersdk/deployment.go

@@ -28,6 +28,7 @@ func NewAPI() *API {
 func (api *API) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Post("/", api.handlePublish)
+	r.Get("/watch/{id}", api.handleWatch)
 	r.Get("/{id}/*", api.handleServe)
 	r.Head("/{id}/*", api.handleServe)
 	return r
