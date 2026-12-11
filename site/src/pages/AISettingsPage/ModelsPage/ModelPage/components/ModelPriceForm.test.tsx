@@ -8,7 +8,7 @@ import { ModelPriceForm, type ModelPriceFormProps } from "./ModelPriceForm";
 const renderForm = (props: Partial<ModelPriceFormProps> = {}) => {
 	const onSave = vi.fn();
 	const onRemove = vi.fn();
-	renderComponent(
+	const form = (current: Partial<ModelPriceFormProps>) => (
 		<ModelPriceForm
 			orgPrice={null}
 			onSave={onSave}
@@ -16,10 +16,16 @@ const renderForm = (props: Partial<ModelPriceFormProps> = {}) => {
 			isSaving={false}
 			isRemoving={false}
 			error={undefined}
-			{...props}
-		/>,
+			{...current}
+		/>
 	);
-	return { onSave, onRemove };
+	const { rerender } = renderComponent(form(props));
+	return {
+		onSave,
+		onRemove,
+		rerenderForm: (next: Partial<ModelPriceFormProps>) =>
+			rerender(form({ ...props, ...next })),
+	};
 };
 
 describe("ModelPriceForm", () => {
@@ -93,5 +99,42 @@ describe("ModelPriceForm", () => {
 			...mockAIModelOrgPrice,
 			cache_write_price: 0,
 		});
+	});
+
+	it("keeps an edit when the price changes elsewhere, and takes it on cancel", async () => {
+		const user = userEvent.setup();
+		const { rerenderForm } = renderForm({ orgPrice: mockAIModelOrgPrice });
+
+		rerenderForm({
+			orgPrice: { ...mockAIModelOrgPrice, output_price: 7_000_000 },
+		});
+		expect(screen.getByLabelText("Output")).toHaveValue("7");
+
+		await user.clear(screen.getByLabelText("Input"));
+		await user.type(screen.getByLabelText("Input"), "99");
+		rerenderForm({
+			orgPrice: { ...mockAIModelOrgPrice, output_price: 6_000_000 },
+		});
+		expect(screen.getByLabelText("Input")).toHaveValue("99");
+		expect(screen.getByLabelText("Output")).toHaveValue("7");
+
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(screen.getByLabelText("Input")).toHaveValue("1");
+		expect(screen.getByLabelText("Output")).toHaveValue("6");
+	});
+
+	it("takes the saved price after its own save", async () => {
+		const user = userEvent.setup();
+		const { rerenderForm } = renderForm({ orgPrice: mockAIModelOrgPrice });
+		const mockSavedPrice = { ...mockAIModelOrgPrice, input_price: 2_000_000 };
+
+		await user.clear(screen.getByLabelText("Input"));
+		await user.type(screen.getByLabelText("Input"), "2");
+		rerenderForm({ isSaving: true, orgPrice: mockSavedPrice });
+		rerenderForm({ isSaving: false, orgPrice: mockSavedPrice });
+		// With no edits left, a later change elsewhere is taken as well.
+		rerenderForm({ orgPrice: { ...mockSavedPrice, output_price: 5_000_000 } });
+
+		expect(screen.getByLabelText("Output")).toHaveValue("5");
 	});
 });
