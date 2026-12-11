@@ -182,17 +182,19 @@ export const AgentAutomationsPageView: React.FC<
 				description="Manage automations for your agents."
 				badge={<Badge variant="purple">Experimental</Badge>}
 				action={
-					<Button disabled>
-						<PlusIcon />
-						Create automation
+					<Button asChild>
+						<Link to="/agents/automations/new">
+							<PlusIcon />
+							Create automation
+						</Link>
 					</Button>
 				}
 			/>
 			<div className="flex flex-col gap-4">
 				<p className="m-0 text-sm text-content-secondary">
-					This preview supports viewing and deleting automations. Creation,
-					editing, manual runs, and enabling or disabling automations are not
-					available yet.
+					This preview supports creating scheduled automations and viewing or
+					deleting automations. Editing, manual runs, and changing an existing
+					automation’s enabled state are not available in this UI yet.
 				</p>
 				{loadErrors.map(({ organization, error, isRetrying }) => (
 					<div key={organization.id} className="flex flex-col gap-2">
