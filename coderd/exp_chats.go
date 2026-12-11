@@ -456,7 +456,7 @@ func (api *API) chatsByWorkspace(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary List chats
-// @Description Lists chats, ordering pinned chats first and the rest by most recent update.
+// @Description Lists chats, ordering pinned chats first and the rest by when their latest turn started, newest first. With a `search:` term, the rest are ordered by most recent update.
 // @Description By default it returns only the non-archived chats you own, so use `q` to include archived chats or chats shared with you, for example `source:shared_with_me`.
 // @Description It returns up to 50 chats unless you set `limit`, and each result is a root chat with its sub-agent chats in `children`.
 // @ID list-chats

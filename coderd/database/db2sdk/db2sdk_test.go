@@ -905,6 +905,7 @@ func TestChat_AllFieldsPopulated(t *testing.T) {
 		Summary:             sql.NullString{String: "summarized the whole chat", Valid: true},
 		CreatedAt:           now,
 		UpdatedAt:           now,
+		TurnStartedAt:       now,
 		Archived:            true,
 		UserACL:             database.ChatACL{uuid.NewString(): database.ChatACLEntry{}},
 		PinOrder:            1,

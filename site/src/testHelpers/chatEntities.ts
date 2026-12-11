@@ -31,6 +31,7 @@ export const MockChat: Chat = {
 	summary: null,
 	created_at: MOCK_TIMESTAMP,
 	updated_at: MOCK_TIMESTAMP,
+	turn_started_at: MOCK_TIMESTAMP,
 	archived: false,
 	shared: false,
 	pin_order: 0,

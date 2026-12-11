@@ -2401,6 +2401,15 @@ export interface Chat {
 	readonly diff_statuses?: readonly ChatDiffStatus[];
 	readonly created_at: string;
 	readonly updated_at: string;
+	/**
+	 * When the chat's latest turn started: set on creation and when the
+	 * chat goes from waiting, error or paused to running, interrupting or
+	 * requires_action. The chat list sorts unpinned chats by it, newest
+	 * first, except for `search:` queries, which sort by `updated_at`.
+	 * Unlike `updated_at`, retries, ownership changes and other writes
+	 * that keep the turn do not change it.
+	 */
+	readonly turn_started_at: string;
 	readonly archived: boolean;
 	/**
 	 * True when this chat's root chat has explicit user or group ACL entries.
@@ -4149,7 +4158,8 @@ export interface ChatProjectSummary {
 	 */
 	readonly own_needs_attention: boolean;
 	/**
-	 * LastActivityAt is the latest update to one of the caller's chats.
+	 * LastActivityAt is when the latest turn started on one of the caller's
+	 * chats, the key the chat list sorts by.
 	 */
 	readonly last_activity_at?: string;
 }

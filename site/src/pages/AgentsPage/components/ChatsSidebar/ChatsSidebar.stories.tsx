@@ -88,6 +88,9 @@ const buildChat = (overrides: Partial<Chat> = {}): Chat => ({
 	last_model_config_id: defaultModelConfigs[0].id,
 	created_at: oneWeekAgo,
 	updated_at: oneWeekAgo,
+	// A story dates its chat with updated_at alone, and the date sections
+	// follow turn_started_at.
+	turn_started_at: overrides.updated_at ?? oneWeekAgo,
 	...overrides,
 });
 
@@ -792,6 +795,36 @@ export const SectionHeadersCollapse: Story = {
 			name: "Collapse Today section",
 		});
 		await userEvent.click(todayToggle);
+	},
+};
+
+/**
+ * Date sections follow when each chat's turn started, while the row time
+ * shows its latest update, so a turn started this week and still being
+ * updated sits in its turn's section and reads as updated today.
+ */
+export const SectionsFollowTurnStart: Story = {
+	args: {
+		chats: [
+			buildChat({
+				id: "turn-started-today",
+				title: "Started today",
+				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
+			}),
+			buildChat({
+				id: "turn-started-this-week",
+				title: "Started this week, updated today",
+				updated_at: todayTimestamp,
+				turn_started_at: thisWeekTimestamp,
+			}),
+		],
+	},
+	parameters: {
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents" },
+			routing: agentsRouting,
+		}),
 	},
 };
 

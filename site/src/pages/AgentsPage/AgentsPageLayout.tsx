@@ -516,8 +516,8 @@ const AgentsPageLayout: React.FC = () => {
 						) {
 							void invalidateChatListQueries(queryClient);
 						} else if (isRootStatusChange) {
-							// The server moves the chat to the top of its lists. A list
-							// that loaded the chat sorts it there.
+							// A chat that starts a turn moves to the top of its lists. A
+							// list that loaded the chat sorts it there.
 							void invalidateChatListsMissingChat(queryClient, updatedChat, {
 								isOwnProjectChat: isOwnProjectChat(
 									queryClient,

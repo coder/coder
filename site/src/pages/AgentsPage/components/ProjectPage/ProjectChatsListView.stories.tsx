@@ -106,14 +106,14 @@ type Story = StoryObj<typeof ProjectChatsListView>;
 
 export const Populated: Story = {};
 
-const mockRecentlyActiveChat: Chat = {
+const mockLatestTurnChat: Chat = {
 	...chats[3],
-	updated_at: "2024-01-01T00:10:00Z",
+	turn_started_at: "2024-01-01T00:10:00Z",
 };
 
-/** The chat with the newest activity comes last in the given list. */
-export const SortedByRecentActivity: Story = {
-	args: { chats: [...chats.slice(0, 3), mockRecentlyActiveChat] },
+/** The chat with the newest turn comes last in the given list. */
+export const SortedByTurnStart: Story = {
+	args: { chats: [...chats.slice(0, 3), mockLatestTurnChat] },
 };
 
 const mockPinnedRunningChat: Chat = { ...chats[0], pin_order: 2 };

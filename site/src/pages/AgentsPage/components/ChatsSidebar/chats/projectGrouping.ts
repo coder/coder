@@ -4,7 +4,7 @@ import type {
 	ChatProjectSummary,
 	Organization,
 } from "#/api/typesGenerated";
-import { compareChatsByRecentActivity } from "../../../utils/chatListOrder";
+import { compareChatsByTurnStart } from "../../../utils/chatListOrder";
 import { isOwnPinnedChat } from "../../../utils/pinnedChats";
 import { canManageChat } from "../../ChatActionsMenuItems";
 
@@ -99,7 +99,7 @@ export const mergeProjectFolderChats = ({
 	}
 	// The folder merges two lists, so ties fall back to the server's ID order.
 	return [...chatsById.values()].sort(
-		(a, b) => compareChatsByRecentActivity(a, b) || b.id.localeCompare(a.id),
+		(a, b) => compareChatsByTurnStart(a, b) || b.id.localeCompare(a.id),
 	);
 };
 

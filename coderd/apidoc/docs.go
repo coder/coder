@@ -3953,7 +3953,7 @@ const docTemplate = `{
         },
         "/api/v2/chats": {
             "get": {
-                "description": "Lists chats, ordering pinned chats first and the rest by most recent update.\nBy default it returns only the non-archived chats you own, so use ` + "`" + `q` + "`" + ` to include archived chats or chats shared with you, for example ` + "`" + `source:shared_with_me` + "`" + `.\nIt returns up to 50 chats unless you set ` + "`" + `limit` + "`" + `, and each result is a root chat with its sub-agent chats in ` + "`" + `children` + "`" + `.",
+                "description": "Lists chats, ordering pinned chats first and the rest by when their latest turn started, newest first. With a ` + "`" + `search:` + "`" + ` term, the rest are ordered by most recent update.\nBy default it returns only the non-archived chats you own, so use ` + "`" + `q` + "`" + ` to include archived chats or chats shared with you, for example ` + "`" + `source:shared_with_me` + "`" + `.\nIt returns up to 50 chats unless you set ` + "`" + `limit` + "`" + `, and each result is a root chat with its sub-agent chats in ` + "`" + `children` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -23413,6 +23413,11 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "turn_started_at": {
+                    "description": "When the chat's latest turn started: set on creation and when the\nchat goes from waiting, error or paused to running, interrupting or\nrequires_action. The chat list sorts unpinned chats by it, newest\nfirst, except for ` + "`" + `search:` + "`" + ` queries, which sort by ` + "`" + `updated_at` + "`" + `.\nUnlike ` + "`" + `updated_at` + "`" + `, retries, ownership changes and other writes\nthat keep the turn do not change it.",
+                    "type": "string",
+                    "format": "date-time"
+                },
                 "updated_at": {
                     "type": "string",
                     "format": "date-time"
@@ -25647,7 +25652,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "last_activity_at": {
-                    "description": "LastActivityAt is the latest update to one of the caller's chats.",
+                    "description": "LastActivityAt is when the latest turn started on one of the caller's\nchats, the key the chat list sorts by.",
                     "type": "string",
                     "format": "date-time"
                 },

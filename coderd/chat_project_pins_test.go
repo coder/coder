@@ -210,7 +210,7 @@ func TestChatProjectSummaries(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
+	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
 	client, api := newChatProjectClientWithAPI(t, func(options *coderdtest.Options) {
 		options.Database, options.Pubsub = db, ps
 	})
@@ -255,28 +255,33 @@ func TestChatProjectSummaries(t *testing.T) {
 	stopping := share("Summary Stopping")
 	interrupting := newChat(stopping, me, database.ChatStatusInterrupting, false, none)
 	idle := share("Summary Idle")
+	// Last activity is the latest turn start, so a later update that
+	// starts no turn does not count.
+	_, err := sqlDB.ExecContext(ctx,
+		`UPDATE chats SET updated_at = turn_started_at + INTERVAL '1 hour' WHERE id = $1`, running.ID)
+	require.NoError(t, err)
 
 	type summary struct {
 		chats, unread      int64
 		running, attention bool
 		lastActivity       time.Time
 	}
-	latestUpdate := func(chats ...database.Chat) time.Time {
+	latestTurn := func(chats ...database.Chat) time.Time {
 		var latest time.Time
 		for _, chat := range chats {
 			fetched, err := client.GetChat(ctx, chat.ID)
 			require.NoError(t, err)
-			if fetched.UpdatedAt.After(latest) {
-				latest = fetched.UpdatedAt.UTC()
+			if fetched.TurnStartedAt.After(latest) {
+				latest = fetched.TurnStartedAt.UTC()
 			}
 		}
 		return latest
 	}
 	summaries := chatProjectSummariesByID(ctx, t, client)
 	for project, want := range map[uuid.UUID]summary{
-		busy.ID:     {3, 1, true, true, latestUpdate(unread, running, paused)},
-		quiet.ID:    {1, 0, false, false, latestUpdate(read)},
-		stopping.ID: {1, 0, true, false, latestUpdate(interrupting)},
+		busy.ID:     {3, 1, true, true, latestTurn(unread, running, paused)},
+		quiet.ID:    {1, 0, false, false, latestTurn(read)},
+		stopping.ID: {1, 0, true, false, latestTurn(interrupting)},
 		idle.ID:     {0, 0, false, false, time.Time{}},
 	} {
 		got := summaries[project]
