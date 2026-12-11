@@ -269,18 +269,18 @@ Examples:
 - Good: `feat(coderd): add feature X`
 - Bad: `feat(coderd): added feature X` (past tense)
 
-Scopes must reference a real path in the repository (a directory or file stem)
-and must contain all changed files, except files under `docs/`. For example,
-use `coderd/database` if all changes are within that directory. If changes
-span multiple top-level directories, omit the scope.
+Scopes are optional. When provided, a scope must reference a real path in the
+repository (a directory, file, or file stem) containing all changed files,
+except files under `docs/`. For example, use `coderd/database` if all changes
+are within that directory. For cross-cutting changes, use a broader enclosing
+scope (such as `coderd` for `coderd/database` and `coderd/httpapi`) or omit the
+scope; omit the scope when changes span multiple top-level directories.
 
 A good rule of thumb for writing good commit messages is to recite:
 [If applied, this commit will ...](https://cbea.ms/git-commit/).
 
-**Note:** We lint PR titles to ensure they follow the Conventional Commits
-specification, however, it's still possible to merge PRs on GitHub with a badly
-formatted title. Take care when merging single-commit PRs as GitHub may prefer
-to use the original commit title instead of the PR title.
+**Note:** PRs are squash-merged using the PR title and body as the default
+commit message, and CI lints PR titles against Conventional Commits.
 
 ### Backporting fixes to release branches
 
