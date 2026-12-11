@@ -975,6 +975,8 @@ func New(options *Options) *API {
 				PreviewsUnavailable:            api.previewsUnavailable,
 				PreviewHosts:                   api.previewHosts,
 				Experiments:                    experiments,
+				AutomationsEnabled:             api.chatAutomationsEnabled,
+				AccessURL:                      options.AccessURL,
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,
 				CreateWorkspace:                api.chatCreateWorkspace,
@@ -1807,6 +1809,7 @@ func New(options *Options) *API {
 						r.Put("/appearance", api.putUserAppearanceSettings)
 						r.Get("/preferences", api.userPreferenceSettings)
 						r.Put("/preferences", api.putUserPreferenceSettings)
+						r.Get("/workspace-schedule", api.userDefaultWorkspaceSchedule)
 
 						r.Route("/password", func(r chi.Router) {
 							r.Use(httpmw.RateLimit(options.LoginRateLimit, time.Minute))
