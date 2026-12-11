@@ -43,10 +43,9 @@ var (
 	// ErrSkillInvocationKeyInvalid indicates that the frontmatter spells
 	// disable-model-invocation in a way that cannot be set to true or false.
 	ErrSkillInvocationKeyInvalid = xerrors.New("invalid disable-model-invocation key")
-	// ErrSkillFrontmatterNameRequired is returned by ParseSkillFrontmatter when
-	// the frontmatter is missing a required name field.
-	ErrSkillFrontmatterNameRequired = xerrors.New("frontmatter missing required 'name' field")
 )
+
+var errSkillFrontmatterNameRequired = xerrors.New("frontmatter missing required 'name' field")
 
 // ParsedSkillContent is the name, description, and body read from the
 // content of a skill.
@@ -110,7 +109,7 @@ func ParseStoredSkillContent(content string) (ParsedSkillContent, error) {
 
 	name, description, body, err := ParseSkillFrontmatter(content)
 	if err != nil {
-		if xerrors.Is(err, ErrSkillFrontmatterNameRequired) {
+		if xerrors.Is(err, errSkillFrontmatterNameRequired) {
 			return ParsedSkillContent{}, xerrors.Errorf("frontmatter must contain a 'name' field: %w", ErrInvalidSkillName)
 		}
 		return ParsedSkillContent{}, xerrors.Errorf("parse skill frontmatter: %w", err)
@@ -190,10 +189,10 @@ func ParseSkillFrontmatter(content string) (name, description, body string, err 
 
 	name, ok, err := frontmatterStringField(frontmatter, "name")
 	if err != nil {
-		return "", "", "", xerrors.Errorf("%w: %v", ErrSkillFrontmatterNameRequired, err)
+		return "", "", "", xerrors.Errorf("%w: %v", errSkillFrontmatterNameRequired, err)
 	}
 	if !ok || name == "" {
-		return "", "", "", xerrors.Errorf("%w", ErrSkillFrontmatterNameRequired)
+		return "", "", "", xerrors.Errorf("%w", errSkillFrontmatterNameRequired)
 	}
 	description, _, err = frontmatterStringField(frontmatter, "description")
 	if err != nil {

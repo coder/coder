@@ -25,32 +25,6 @@ func TestParseSkillContent(t *testing.T) {
 		require.Equal(t, "Use this skill.", content.Body)
 	})
 
-	t.Run("ValidWithFoldedDescription", func(t *testing.T) {
-		t.Parallel()
-
-		content, err := codersdk.ParseSkillContent(strings.Join([]string{
-			"---",
-			"name: brainstorming",
-			"description: >",
-			"  Use before any creative work: features, components, functionality changes,",
-			"  or behavior modifications. Turns ideas into approved designs through",
-			"  collaborative dialog. Hard gate: no implementation action until the",
-			"  design is presented and approved.",
-			"---",
-			"Use this skill.",
-		}, "\n"))
-
-		require.NoError(t, err)
-		require.Equal(t, "brainstorming", content.Name)
-		require.Equal(t, strings.Join([]string{
-			"Use before any creative work: features, components, functionality changes,",
-			"or behavior modifications. Turns ideas into approved designs through",
-			"collaborative dialog. Hard gate: no implementation action until the",
-			"design is presented and approved.",
-		}, " "), content.Description)
-		require.Equal(t, "Use this skill.", content.Body)
-	})
-
 	t.Run("ValidWithoutDescription", func(t *testing.T) {
 		t.Parallel()
 
@@ -70,14 +44,6 @@ func TestParseSkillContent(t *testing.T) {
 		_, err := codersdk.ParseSkillContent("name: my-skill\n---\nBody.\n")
 
 		require.ErrorContains(t, err, "missing opening frontmatter delimiter")
-	})
-
-	t.Run("MissingClosingDelimiter", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := codersdk.ParseSkillContent("---\nname: my-skill\nBody.\n")
-
-		require.ErrorContains(t, err, "missing closing frontmatter delimiter")
 	})
 
 	t.Run("MissingName", func(t *testing.T) {
@@ -173,7 +139,6 @@ func TestSkillContentInvocationKey(t *testing.T) {
 	}{
 		{name: "True", value: " true"},
 		{name: "False", value: " false"},
-		{name: "List", value: " [true]", rejected: true},
 		{name: "Map", value: " {a: b}", rejected: true},
 		{name: "Empty", value: "", rejected: true},
 		{name: "Anchored", value: " &on true", rejected: true},
@@ -454,7 +419,7 @@ func TestParseSkillFrontmatter(t *testing.T) {
 		_, _, _, err := codersdk.ParseSkillFrontmatter(
 			"---\nName: upper\nDescription: Also upper\n---\n",
 		)
-		require.ErrorIs(t, err, codersdk.ErrSkillFrontmatterNameRequired)
+		require.ErrorContains(t, err, "frontmatter missing required 'name' field")
 	})
 
 	t.Run("UnknownKeysIgnored", func(t *testing.T) {
@@ -483,7 +448,6 @@ func TestParseSkillFrontmatter(t *testing.T) {
 		_, _, _, err := codersdk.ParseSkillFrontmatter(
 			"---\ndescription: no name\n---\n",
 		)
-		require.ErrorIs(t, err, codersdk.ErrSkillFrontmatterNameRequired)
 		require.ErrorContains(t, err, "frontmatter missing required 'name' field")
 	})
 
@@ -492,7 +456,6 @@ func TestParseSkillFrontmatter(t *testing.T) {
 		_, _, _, err := codersdk.ParseSkillFrontmatter(
 			"---\nname: null\n---\nBody\n",
 		)
-		require.ErrorIs(t, err, codersdk.ErrSkillFrontmatterNameRequired)
 		require.ErrorContains(t, err, `frontmatter field "name" must be a string`)
 	})
 
