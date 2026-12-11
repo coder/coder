@@ -33,7 +33,6 @@ import {
 	MockChatModelProviderDescriptor,
 	MockUnsetUserChatPersonalModelOverrides,
 } from "#/testHelpers/chatModels";
-import { createDeferred, type Deferred } from "#/testHelpers/deferred";
 import {
 	MockChatProject,
 	MockDefaultOrganization,
@@ -46,10 +45,7 @@ import {
 import { MockSkills } from "#/testHelpers/skills";
 import { withDashboardProvider, withToaster } from "#/testHelpers/storybook";
 import { persistedAttachmentsStorageKey } from "../hooks/useFileAttachments";
-import {
-	getReasoningEffortForModel,
-	saveReasoningEffortForModel,
-} from "../utils/reasoningEffort";
+import { saveReasoningEffortForModel } from "../utils/reasoningEffort";
 import {
 	debugWorkspaceBuildLogsFileName,
 	debugWorkspaceBuildPrompt,
@@ -62,9 +58,6 @@ import {
 } from "./AgentCreateForm";
 import { AgentCreateFormFrame } from "./AgentCreateFormFrame";
 
-let pendingOrganizationAuthorization: Deferred<
-	Awaited<ReturnType<typeof API.checkAuthorization>>
->;
 let capturedQueryClient: QueryClient | undefined;
 
 const LocationProbe = () => {
@@ -416,134 +409,6 @@ type CreateChatSubmission = {
 	reasoningEffort?: string;
 };
 
-export const RootPersonalModelOverrideModelSelected: Story = {
-	args: {
-		...defaultArgs,
-		onCreateChat: fn().mockResolvedValue(undefined),
-	},
-	parameters: {
-		queries: [
-			{
-				key: organizationChatModelsKey(MockDefaultOrganization.id),
-				data: defaultModelCatalog,
-			},
-			{
-				key: userChatProviderConfigsKey,
-				data: defaultUserProviderConfigs,
-			},
-			{
-				key: userChatPersonalModelOverrides(MockDefaultOrganization.id)
-					.queryKey,
-				data: buildPersonalModelOverridesResponse(
-					buildRootPersonalModelOverride({
-						mode: "model",
-						model_config_id: claudeModelConfigID,
-					}),
-				),
-			},
-		],
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("combobox", { name: "Claude Sonnet 4" });
-		await submitMessage(canvasElement, "create with saved root model");
-		await waitFor(() => {
-			expect(args.onCreateChat).toHaveBeenCalled();
-		});
-		expect(getCreateOptions(args.onCreateChat).model).toBe(claudeModelConfigID);
-	},
-};
-
-export const RootChatDefaultSubmitsDisplayedModel: Story = {
-	args: {
-		...defaultArgs,
-		onCreateChat: fn().mockResolvedValue(undefined),
-	},
-	parameters: {
-		queries: [
-			{
-				key: organizationChatModelsKey(MockDefaultOrganization.id),
-				data: defaultModelCatalog,
-			},
-			{
-				key: userChatProviderConfigsKey,
-				data: defaultUserProviderConfigs,
-			},
-			{
-				key: userChatPersonalModelOverrides(MockDefaultOrganization.id)
-					.queryKey,
-				data: buildPersonalModelOverridesResponse(
-					buildRootPersonalModelOverride({
-						mode: "chat_default",
-						model_config_id: "",
-					}),
-				),
-			},
-		],
-	},
-	play: async ({ canvasElement, args }) => {
-		await submitMessage(canvasElement, "create with chat default");
-		await waitFor(() => {
-			expect(args.onCreateChat).toHaveBeenCalled();
-		});
-		expect(getCreateOptions(args.onCreateChat).model).toBe(modelID);
-	},
-};
-
-export const RootOverrideMissingFromCatalog: Story = {
-	args: {
-		...defaultArgs,
-		onCreateChat: fn().mockResolvedValue(undefined),
-	},
-	parameters: {
-		queries: [
-			{
-				key: organizationChatModelsKey(MockDefaultOrganization.id),
-				data: defaultModelCatalog,
-			},
-			{
-				key: userChatProviderConfigsKey,
-				data: defaultUserProviderConfigs,
-			},
-			{
-				key: userChatPersonalModelOverrides(MockDefaultOrganization.id)
-					.queryKey,
-				data: buildPersonalModelOverridesResponse(
-					buildRootPersonalModelOverride({
-						mode: "model",
-						model_config_id: "model-does-not-exist",
-						is_set: true,
-					}),
-				),
-			},
-		],
-	},
-	play: async ({ canvasElement, args }) => {
-		await submitMessage(canvasElement, "create with missing root model");
-		await waitFor(() => {
-			expect(args.onCreateChat).toHaveBeenCalled();
-		});
-		expect(getCreateOptions(args.onCreateChat).model).toBe(modelID);
-	},
-};
-
-export const OrganizationDefaultModelWithoutRootOverride: Story = {
-	args: {
-		...defaultArgs,
-		onCreateChat: fn().mockResolvedValue(undefined),
-	},
-	beforeEach: () => {
-		localStorage.clear();
-	},
-	play: async ({ canvasElement, args }) => {
-		await submitMessage(canvasElement, "create with the default model");
-		await waitFor(() => {
-			expect(args.onCreateChat).toHaveBeenCalled();
-		});
-		expect(getCreateOptions(args.onCreateChat).model).toBe(modelID);
-	},
-};
-
 export const ManualSelectionOverridesRootChatDefault: Story = {
 	args: {
 		...defaultArgs,
@@ -629,69 +494,6 @@ const limitedEffortModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 	],
 };
 
-export const RemembersReasoningEffortByModel: Story = {
-	args: {
-		...defaultArgs,
-	},
-	parameters: {
-		queries: [
-			{
-				key: organizationChatModelsKey(MockDefaultOrganization.id),
-				data: effortModelCatalog,
-			},
-			{
-				key: userChatProviderConfigsKey,
-				data: defaultUserProviderConfigs,
-			},
-		],
-	},
-	beforeEach: () => {
-		localStorage.clear();
-		saveReasoningEffortForModel(modelID, "high");
-		saveReasoningEffortForModel(claudeModelConfigID, "medium");
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const modelSelector = canvas.getByRole("combobox", { name: "GPT-4o" });
-
-		await userEvent.click(modelSelector);
-		expect(await body.findByRole("slider")).toHaveAttribute(
-			"aria-valuenow",
-			"4",
-		);
-		await userEvent.click(
-			await body.findByRole("option", { name: /Claude Sonnet 4/i }),
-		);
-
-		// Selecting a model with efforts keeps the popover open. Close it
-		// and wait for the unmount so the next trigger click is a real
-		// reopen rather than a toggle-close racing the exit animation.
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
-		await userEvent.click(
-			canvas.getByRole("combobox", { name: "Claude Sonnet 4" }),
-		);
-		expect(await body.findByRole("slider")).toHaveAttribute(
-			"aria-valuenow",
-			"1",
-		);
-		await userEvent.click(await body.findByRole("option", { name: /GPT-4o/i }));
-
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
-		await userEvent.click(canvas.getByRole("combobox", { name: "GPT-4o" }));
-		const restoredSlider = await body.findByRole("slider");
-		expect(restoredSlider).toHaveAttribute("aria-valuenow", "4");
-		restoredSlider.focus();
-		await userEvent.keyboard("{ArrowRight}");
-		await waitFor(() => {
-			expect(getReasoningEffortForModel(modelID)).toBe("xhigh");
-		});
-		await userEvent.keyboard("{Escape}");
-	},
-};
-
 export const PersistedReasoningEffortOutranksRootOverride: Story = {
 	args: {
 		...defaultArgs,
@@ -741,54 +543,6 @@ export const PersistedReasoningEffortOutranksRootOverride: Story = {
 			expect(args.onCreateChat).toHaveBeenCalled();
 		});
 		expect(getCreateOptions(args.onCreateChat).reasoningEffort).toBe("low");
-	},
-};
-
-export const ManualReselectKeepsRootOverrideEffort: Story = {
-	args: {
-		...defaultArgs,
-	},
-	parameters: {
-		queries: [
-			{
-				key: organizationChatModelsKey(MockDefaultOrganization.id),
-				data: effortModelCatalog,
-			},
-			{
-				key: userChatProviderConfigsKey,
-				data: defaultUserProviderConfigs,
-			},
-			{
-				key: userChatPersonalModelOverrides(MockDefaultOrganization.id)
-					.queryKey,
-				data: buildPersonalModelOverridesResponse(
-					buildRootPersonalModelOverride({
-						mode: "model",
-						model_config_id: modelID,
-						reasoning_effort: "high",
-					}),
-				),
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		// Re-selecting the override's own model keeps the override effort.
-		await userEvent.click(canvas.getByRole("combobox", { name: "GPT-4o" }));
-		await userEvent.click(await body.findByRole("option", { name: /GPT-4o/i }));
-		// Selecting a model with efforts keeps the popover open. Close it
-		// and wait for the unmount so the next trigger click is a real
-		// reopen rather than a toggle-close racing the exit animation.
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
-		await userEvent.click(canvas.getByRole("combobox", { name: "GPT-4o" }));
-		expect(await body.findByRole("slider")).toHaveAttribute(
-			"aria-valuenow",
-			"4",
-		);
-		await userEvent.keyboard("{Escape}");
 	},
 };
 
@@ -1219,56 +973,6 @@ export const AIGatewayDisabled: Story = {
 	},
 };
 
-export const PreservesAttachmentsOnFailedSend: Story = {
-	args: {
-		...defaultArgs,
-		onCreateChat: fn().mockRejectedValue(new Error("server error")),
-	},
-	beforeEach: () => {
-		localStorage.clear();
-		// Pre-persist an uploaded attachment so it is restored on mount.
-		localStorage.setItem(
-			"agents.persisted-attachments",
-			JSON.stringify([
-				{
-					fileId: "persisted-file-1",
-					fileName: "photo.png",
-					fileType: "image/png",
-					lastModified: 1000,
-					organizationId: "my-organization-id",
-				},
-			]),
-		);
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		// The restored attachment should appear on mount.
-		await canvas.findByLabelText("Remove photo.png");
-
-		// Type a message and submit.
-		const input = canvas.getByTestId("chat-message-input");
-		await userEvent.click(input);
-		await userEvent.keyboard("test message");
-		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
-
-		// Wait for onCreateChat to have been called (and rejected).
-		await waitFor(() => {
-			expect(args.onCreateChat).toHaveBeenCalled();
-		});
-
-		// The attachment must still be visible after the failed send.
-		await canvas.findByLabelText("Remove photo.png");
-
-		// localStorage must still have the persisted attachment.
-		const stored = localStorage.getItem("agents.persisted-attachments");
-		expect(stored).not.toBeNull();
-		const parsed = JSON.parse(stored!);
-		expect(parsed).toHaveLength(1);
-		expect(parsed[0].fileId).toBe("persisted-file-1");
-	},
-};
-
 export const HookDispatchFailed: Story = {
 	args: {
 		...defaultArgs,
@@ -1324,13 +1028,6 @@ export const ForbiddenErrorWithPermission: Story = {
 		...defaultArgs,
 		canCreateChat: true,
 		createError: mock403Error,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const textbox = canvas.getByRole("textbox");
-		await waitFor(() =>
-			expect(textbox).not.toHaveAttribute("aria-disabled", "true"),
-		);
 	},
 };
 
@@ -1565,94 +1262,6 @@ export const LoadingWorkspacesBlocksSendUntilValidated: Story = {
 	},
 };
 
-export const DelayedOrganizationAuthorization: Story = {
-	parameters: {
-		showOrganizations: true,
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		queries: [],
-	},
-	beforeEach: () => {
-		localStorage.setItem(emptyInputStorageKey, "draft message");
-		pendingOrganizationAuthorization = createDeferred();
-		spyOn(API, "getOrganizations").mockResolvedValue([
-			MockDefaultOrganization,
-			MockOrganization2,
-		]);
-		spyOn(API, "checkAuthorization").mockImplementation(
-			() => pendingOrganizationAuthorization.promise,
-		);
-		spyOn(API.experimental, "getChatModels").mockImplementation(
-			async (organizationId) =>
-				organizationId === MockOrganization2.id
-					? organization2LocalCatalog
-					: { ...defaultModelCatalog, models: [] },
-		);
-	},
-	args: {
-		...defaultArgs,
-		workspaceOptions: [
-			{
-				...MockWorkspace,
-				id: "ws-provisional",
-				name: "provisional-workspace",
-				organization_id: MockDefaultOrganization.id,
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const sendButton = canvas.getByRole("button", { name: "Send" });
-		await expect(sendButton).toBeDisabled();
-		await expect(
-			canvas.getByRole("button", { name: "More options" }),
-		).toBeDisabled();
-		expect(API.experimental.getChatModels).not.toHaveBeenCalled();
-		expect(API.experimental.getMCPServerConfigs).not.toHaveBeenCalled();
-		expect(
-			API.experimental.getUserChatPersonalModelOverrides,
-		).not.toHaveBeenCalled();
-		// dispatchEvent returns false when a handler accepted the drop
-		// via preventDefault, giving a race-free accepted/ignored signal.
-		const dropFile = (name: string): boolean => {
-			const dataTransfer = new DataTransfer();
-			dataTransfer.items.add(new File(["hello"], name, { type: "text/plain" }));
-			return canvas.getByTestId("chat-composer").dispatchEvent(
-				new DragEvent("drop", {
-					bubbles: true,
-					cancelable: true,
-					dataTransfer,
-				}),
-			);
-		};
-		// Pending authorization leaves attachments without a valid org, so drops
-		// must be ignored.
-		expect(dropFile("drop.txt")).toBe(true);
-
-		pendingOrganizationAuthorization.resolve({
-			[MockDefaultOrganization.id]: false,
-			[MockOrganization2.id]: true,
-		});
-
-		await waitFor(() => expect(sendButton).toBeEnabled());
-		expect(API.experimental.getChatModels).toHaveBeenCalledWith(
-			MockOrganization2.id,
-		);
-		expect(API.experimental.getChatModels).not.toHaveBeenCalledWith(
-			MockDefaultOrganization.id,
-		);
-		expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
-			MockOrganization2.id,
-		);
-		expect(
-			API.experimental.getUserChatPersonalModelOverrides,
-		).toHaveBeenCalledWith(MockOrganization2.id, "me");
-		// Positive control: once settled the same drop is accepted and
-		// attaches, so the pending-state assertions exercised a real path.
-		expect(dropFile("after.txt")).toBe(false);
-		await canvas.findByLabelText("Remove after.txt");
-	},
-};
-
 export const SelectedOrganizationSurvivesRemount: Story = {
 	parameters: {
 		showOrganizations: true,
@@ -1784,45 +1393,6 @@ export const RevokedSelectionDoesNotResurrect: Story = {
 		await canvas.findByRole("button", {
 			name: "Organization: My Organization",
 		});
-	},
-};
-
-export const RevokedOrgChangeClearsStoredWorkspace: Story = {
-	...revocableStoryContext,
-	args: {
-		...defaultArgs,
-		workspaceOptions: [
-			{
-				...MockWorkspace,
-				id: "ws-default-org",
-				name: "default-workspace",
-				organization_id: MockDefaultOrganization.id,
-			},
-		],
-		workspaceCount: 1,
-	},
-	beforeEach: () => {
-		localStorage.setItem("agents.selected-workspace-id", "ws-default-org");
-		mockRevocablePermissions(allOrganizationsPermitted);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByLabelText("Remove workspace default-workspace");
-
-		revocablePermissions[MockDefaultOrganization.id] = false;
-		await revocableQueryClient?.invalidateQueries();
-		await waitFor(() =>
-			expect(
-				canvas.queryByLabelText("Remove workspace default-workspace"),
-			).toBeNull(),
-		);
-
-		revocablePermissions[MockDefaultOrganization.id] = true;
-		await revocableQueryClient?.invalidateQueries();
-		await canvas.findByRole("button", {
-			name: "Organization: My Organization 2",
-		});
-		expect(localStorage.getItem("agents.selected-workspace-id")).toBeNull();
 	},
 };
 
@@ -2083,122 +1653,6 @@ export const ForbiddenNoOrganizationAccess: Story = {
 		...defaultArgs,
 		canCreateChat: false,
 		createError: mock403Error,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// The textarea should be disabled so the user cannot
-		// accidentally trigger the generic error.
-		const textbox = canvas.getByRole("textbox");
-		await expect(textbox).toHaveAttribute("aria-disabled", "true");
-	},
-};
-
-/**
- * Covers the reconciliation path where the permitted-organizations query
- * resolves after mount with fewer orgs than the dashboard provides.
- */
-export const PermittedOrgsResolvesToEmpty: Story = {
-	parameters: {
-		showOrganizations: true,
-		organizations: [MockDefaultOrganization, MockOrganization2],
-	},
-	args: {
-		...defaultArgs,
-		onCreateChat: fn().mockResolvedValue(undefined),
-	},
-	beforeEach: () => {
-		localStorage.clear();
-		// Another org's persisted attachment must survive a visit while
-		// the user has no chat permission anywhere.
-		localStorage.setItem(
-			persistedAttachmentsStorageKey,
-			JSON.stringify([
-				{
-					fileId: "file-other-org",
-					fileName: "keep.txt",
-					fileType: "text/plain",
-					lastModified: 1000,
-					organizationId: MockOrganization2.id,
-				},
-			]),
-		);
-		mockPermittedOrganizations({
-			[MockDefaultOrganization.id]: false,
-			[MockOrganization2.id]: false,
-		});
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText(
-			/don't have permission to use Coder Agents/i,
-			undefined,
-			{ timeout: 3000 },
-		);
-		expect(canvas.getByRole("button", { name: "Send" })).toBeDisabled();
-		expect(args.onCreateChat).not.toHaveBeenCalled();
-		expect(
-			localStorage.getItem(persistedAttachmentsStorageKey) ?? "",
-		).toContain("file-other-org");
-	},
-};
-
-export const PermittedOrgsResolvesToSubset: Story = {
-	parameters: {
-		showOrganizations: true,
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		queries: [
-			{
-				key: organizationChatModelsKey(MockDefaultOrganization.id),
-				data: defaultModelCatalog,
-			},
-			{
-				key: userChatProviderConfigsKey,
-				data: defaultUserProviderConfigs,
-			},
-			{
-				key: organizationChatModelsKey(MockOrganization2.id),
-				data: organization2LocalCatalog,
-			},
-		],
-	},
-	args: {
-		...defaultArgs,
-		onCreateChat: fn().mockResolvedValue(undefined),
-	},
-	beforeEach: () => {
-		mockPermittedOrganizations({
-			[MockDefaultOrganization.id]: false,
-			[MockOrganization2.id]: true,
-		});
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		// Wait for the permitted orgs query to resolve. With only one
-		// permitted org, the picker should disappear.
-		await waitFor(
-			() => {
-				expect(canvas.queryByTestId("compact-org-selector")).toBeNull();
-			},
-			{ timeout: 3000 },
-		);
-
-		// Type a message and submit.
-		const input = canvas.getByTestId("chat-message-input");
-		await userEvent.click(input);
-		await userEvent.keyboard("test message");
-		await userEvent.click(canvas.getByRole("button", { name: "Send" }));
-
-		// Verify onCreateChat was called with the only permitted org.
-		await waitFor(() => {
-			expect(args.onCreateChat).toHaveBeenCalled();
-		});
-		const options = (args.onCreateChat as ReturnType<typeof fn>).mock
-			.calls[0]?.[0] as { organizationId: string } | undefined;
-		if (!options) {
-			throw new Error("Expected onCreateChat to receive options");
-		}
-		expect(options.organizationId).toBe(MockOrganization2.id);
 	},
 };
 

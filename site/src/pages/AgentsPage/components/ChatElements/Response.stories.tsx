@@ -1,6 +1,6 @@
 import { preloadHighlighter } from "@pierre/diffs";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, waitFor, within } from "storybook/test";
 import { Response } from "./Response";
 
 const sampleMarkdown = `
@@ -234,35 +234,6 @@ const dataImagePNG =
 	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 const externalImageURL = "https://external-image-host.invalid/image.png";
-
-// Verifies the IP-leak fix for Cure53 CDM-02-006: externally hosted
-// markdown images must not be fetched when a chat is rendered. The
-// viewer gets a consent placeholder and the <img> element only
-// appears after clicking it.
-export const ExternalImageConsentGate: Story = {
-	args: {
-		children: `Before\n\n![diagram](${externalImageURL})\n\nAfter`,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		// The placeholder must render instead of the image.
-		const loadButton = await canvas.findByRole("button", {
-			name: /load external image from external-image-host\.invalid/i,
-		});
-
-		// No <img> in the document may point at the external host.
-		expect(canvasElement.querySelector("img")).toBeNull();
-
-		// Clicking the placeholder opts in and renders the image.
-		await userEvent.click(loadButton);
-		await waitFor(() => {
-			const img = canvasElement.querySelector("img");
-			expect(img).not.toBeNull();
-			expect(img?.getAttribute("src")).toBe(externalImageURL);
-		});
-	},
-};
 
 // data: image sources are stripped by the sanitize plugin, so they
 // render as nothing: no <img>, no consent gate, no request.

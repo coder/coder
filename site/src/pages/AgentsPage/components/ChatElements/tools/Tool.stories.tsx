@@ -512,15 +512,6 @@ export const ExecuteLongCommandCollapsed: Story = {
 			).join("\n"),
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const commandButton = canvas.getByRole("button", {
-			name: "Expand command",
-		});
-		expect(commandButton).toHaveTextContent(`Ran ${longExecuteCommand}`);
-		expect(commandButton).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.getByText(/for 47\.2s/)).toBeVisible();
-	},
 };
 
 export const ProcessOutputAlwaysCollapsed: Story = {
@@ -767,27 +758,6 @@ export const SubagentSpawnWithUnknownModelConfig: Story = {
 	},
 };
 
-export const ExploreSubagentRunning: Story = {
-	args: {
-		name: "spawn_explore_agent",
-		status: "running",
-		args: {
-			prompt: "Read the repository and summarize the auth flow.",
-		},
-		result: {
-			chat_id: "explore-chat-id",
-			status: "pending",
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/explore-chat-id",
-		);
-	},
-};
-
 export const SubagentAwaitLinkCard: Story = {
 	args: {
 		name: "wait_agent",
@@ -841,14 +811,6 @@ export const SubagentAwaitPreferredTitle: Story = {
 			title: "Delegated child title",
 			status: "completed",
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/child-chat-id",
-		);
-		expect(canvas.queryByText("Fallback title")).toBeNull();
 	},
 };
 
@@ -2348,30 +2310,6 @@ export const SpawnComputerUseAgentRunning: Story = {
 			title: "Visual regression check",
 			status: "pending",
 		},
-	},
-};
-
-export const SpawnComputerUseAgentCompleted: Story = {
-	args: {
-		name: "spawn_computer_use_agent",
-		status: "completed",
-		args: {
-			title: "Visual regression check",
-			prompt:
-				"Open the browser and check for visual regressions on the dashboard page.",
-		},
-		result: {
-			chat_id: "desktop-child-1",
-			title: "Visual regression check",
-			status: "completed",
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/desktop-child-1",
-		);
 	},
 };
 

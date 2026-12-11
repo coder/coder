@@ -42,20 +42,33 @@ const mockNewestLoadedMessage: TypesGen.ChatMessage = {
 const renderPanel = ({
 	isVisible = true,
 	hasMoreMessages = true,
+	aibridgeEnabled = true,
 }: {
 	isVisible?: boolean;
 	hasMoreMessages?: boolean;
+	aibridgeEnabled?: boolean;
 } = {}) => {
 	const store = createChatStore();
 	store.upsertDurableMessages([
 		mockOldestLoadedMessage,
 		mockNewestLoadedMessage,
 	]);
+	const entitlements: TypesGen.Entitlements = {
+		...MockEntitlements,
+		has_license: true,
+		features: {
+			...MockEntitlements.features,
+			aibridge: {
+				enabled: aibridgeEnabled,
+				entitlement: aibridgeEnabled ? "entitled" : "not_entitled",
+			},
+		},
+	};
 	renderComponent(
 		<QueryClientProvider client={createTestQueryClient()}>
 			<DashboardContext.Provider
 				value={{
-					entitlements: MockEntitlements,
+					entitlements,
 					experiments: [],
 					appearance: MockAppearanceConfig,
 					buildInfo: MockBuildInfo,
@@ -187,5 +200,80 @@ describe("ChatSummaryPanel attachments", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull(),
 		);
+	});
+});
+
+describe("ChatSummaryPanel queries", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("fetches chat cost using root_chat_id for subagents", async () => {
+		const rootChatId = "root-chat-id";
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue({
+			...MockChat,
+			parent_chat_id: "parent-chat-id",
+			root_chat_id: rootChatId,
+		});
+		const getChatCost = vi
+			.spyOn(API.experimental, "getChatCost")
+			.mockResolvedValue({
+				chat_id: rootChatId,
+				total_cost_micros: 1_250_000,
+				request_count: 8,
+				unpriced_request_count: 0,
+			});
+
+		renderPanel({ hasMoreMessages: false });
+
+		await screen.findByText("$1.25");
+		expect(getChatCost).toHaveBeenCalledWith(
+			rootChatId,
+			expect.any(AbortSignal),
+		);
+		expect(getChatCost).not.toHaveBeenCalledWith(
+			MockChat.id,
+			expect.any(AbortSignal),
+		);
+	});
+
+	it("skips chat and cost requests while hidden", () => {
+		const getChat = vi
+			.spyOn(API.experimental, "getChat")
+			.mockResolvedValue({ ...MockChat, summary: "Should never be fetched." });
+		const getChatCost = vi
+			.spyOn(API.experimental, "getChatCost")
+			.mockResolvedValue({
+				chat_id: MockChat.id,
+				total_cost_micros: 1_250_000,
+				request_count: 8,
+				unpriced_request_count: 0,
+			});
+
+		renderPanel({ isVisible: false, hasMoreMessages: false });
+
+		expect(getChat).not.toHaveBeenCalled();
+		expect(getChatCost).not.toHaveBeenCalled();
+	});
+
+	it("skips cost request when aibridge is disabled", async () => {
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue({
+			...MockChat,
+			summary: "Gateway is off here.",
+		});
+		const getChatCost = vi
+			.spyOn(API.experimental, "getChatCost")
+			.mockResolvedValue({
+				chat_id: MockChat.id,
+				total_cost_micros: 1_250_000,
+				request_count: 8,
+				unpriced_request_count: 0,
+			});
+
+		renderPanel({ hasMoreMessages: false, aibridgeEnabled: false });
+
+		await screen.findByText("Gateway is off here.");
+		expect(getChatCost).not.toHaveBeenCalled();
+		expect(screen.queryByText("Cost:")).toBeNull();
 	});
 });

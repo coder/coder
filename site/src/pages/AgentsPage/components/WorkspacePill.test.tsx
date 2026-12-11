@@ -5,12 +5,18 @@ import { API } from "#/api/api";
 import { SESSION_TOKEN_PLACEHOLDER } from "#/modules/apps/apps";
 import {
 	MockBuildInfo,
+	MockHealthyWildWorkspaceProxy,
+	MockListeningPortsResponse,
+	MockSharedPortsResponse,
 	MockWorkspace,
 	MockWorkspaceAgent,
 	MockWorkspaceApp,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import { WorkspacePill } from "./WorkspacePill";
+
+const originalMatchMedia = window.matchMedia;
 
 const mockTokenApp = {
 	...MockWorkspaceApp,
@@ -65,5 +71,91 @@ describe("WorkspacePill", () => {
 		await user.keyboard("{Enter}");
 
 		expect(getApiKey).toHaveBeenCalledTimes(1);
+	});
+
+	it("invokes onRemoveWorkspace when Detach workspace is clicked", async () => {
+		const onRemoveWorkspace = vi.fn();
+		renderWithAuth(
+			<WorkspacePill
+				workspace={MockWorkspace}
+				agent={MockWorkspaceAgent}
+				chatId="chat-id"
+				onRemoveWorkspace={onRemoveWorkspace}
+			/>,
+		);
+		const user = userEvent.setup();
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: `${MockWorkspace.name} workspace menu`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Detach workspace" }),
+		);
+
+		expect(onRemoveWorkspace).toHaveBeenCalledTimes(1);
+	});
+
+	it("navigates the mobile inline ports panel, manages focus, and resets to the root view after Escape", async () => {
+		vi.stubGlobal("matchMedia", (query: string) => {
+			const result = originalMatchMedia(query);
+			return query === belowMdViewportMediaQuery
+				? { ...result, matches: true }
+				: result;
+		});
+		vi.spyOn(API, "getWorkspaceProxies").mockResolvedValue({
+			regions: [MockHealthyWildWorkspaceProxy],
+		});
+		vi.spyOn(API, "getAgentListeningPorts").mockResolvedValue(
+			MockListeningPortsResponse,
+		);
+		vi.spyOn(API, "getWorkspaceAgentSharedPorts").mockResolvedValue(
+			MockSharedPortsResponse,
+		);
+
+		renderWithAuth(
+			<WorkspacePill
+				workspace={MockWorkspace}
+				agent={{ ...MockWorkspaceAgent, name: "a-workspace-agent" }}
+				chatId="chat-id"
+			/>,
+		);
+		const user = userEvent.setup();
+
+		const menuButton = await screen.findByRole("button", {
+			name: `${MockWorkspace.name} workspace menu`,
+		});
+		await user.click(menuButton);
+
+		await user.click(
+			await screen.findByRole("menuitem", { name: /Ports \(\d+\)/ }),
+		);
+		await waitFor(() => {
+			expect(screen.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
+			expect(
+				screen.queryByRole("menuitem", { name: "View workspace" }),
+			).toBeNull();
+		});
+
+		await user.click(screen.getByRole("menuitem", { name: /Back/ }));
+		await waitFor(() => {
+			expect(screen.getByRole("menuitem", { name: /Ports/ })).toHaveFocus();
+			expect(screen.queryByText("Listening ports")).toBeNull();
+		});
+
+		await user.click(screen.getByRole("menuitem", { name: /Ports \(\d+\)/ }));
+		await waitFor(() => {
+			expect(screen.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
+		});
+
+		await user.keyboard("{Escape}");
+		await waitFor(() => {
+			expect(screen.queryByText("Listening ports")).toBeNull();
+		});
+
+		await user.click(menuButton);
+		await screen.findByRole("menuitem", { name: "View workspace" });
+		expect(screen.queryByText("Listening ports")).toBeNull();
 	});
 });

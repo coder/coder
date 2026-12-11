@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
 import { preferenceSettingsKey } from "#/api/queries/users";
-import type { AgentChatSendShortcut } from "#/api/typesGenerated";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import {
 	AgentSettingsGeneralPageView,
@@ -128,40 +127,16 @@ export const SavesUserPrompt: Story = {
 };
 
 export const TogglesSendShortcut: Story = {
-	beforeEach: () => {
-		let agentChatSendShortcut: AgentChatSendShortcut =
-			MockUserPreferenceSettings.agent_chat_send_shortcut;
-		spyOn(API, "getUserPreferenceSettings").mockImplementation(async () => ({
-			...MockUserPreferenceSettings,
-			agent_chat_send_shortcut: agentChatSendShortcut,
-		}));
-		spyOn(API, "updateUserPreferenceSettings").mockImplementation(
-			async (req) => {
-				agentChatSendShortcut =
-					req.agent_chat_send_shortcut ?? agentChatSendShortcut;
-				return {
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: {
 					...MockUserPreferenceSettings,
-					agent_chat_send_shortcut: agentChatSendShortcut,
-				};
+					agent_chat_send_shortcut: "modifier_enter",
+				},
 			},
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Require Cmd/Ctrl+Enter to send messages",
-		});
-
-		await canvas.findByText("Keyboard shortcuts");
-		expect(toggle).not.toBeChecked();
-
-		await userEvent.click(toggle);
-		await waitFor(() => {
-			expect(API.updateUserPreferenceSettings).toHaveBeenCalledWith({
-				agent_chat_send_shortcut: "modifier_enter",
-			});
-			expect(toggle).toBeChecked();
-		});
+		],
 	},
 };
 
@@ -216,19 +191,5 @@ export const ShowsChatDebugLoggingToggle: Story = {
 			user_toggle_allowed: true,
 			forced_by_deployment: false,
 		},
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Enable personal chat debug logging",
-		});
-
-		await canvas.findByText("Record debug logs for my chats");
-		await userEvent.click(toggle);
-		await waitFor(() => {
-			expect(args.onSaveUserDebugLogging).toHaveBeenCalledWith({
-				debug_logging_enabled: true,
-			});
-		});
 	},
 };

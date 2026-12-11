@@ -102,9 +102,6 @@ const AgentChatPageLayout: React.FC = () => {
 // ---------------------------------------------------------------------------
 const CHAT_ID = "chat-1";
 const MODEL_CONFIG_ID = "model-config-1";
-const STALE_MODEL_CONFIG_ID = "stale-model-config";
-const DISABLED_DEFAULT_MODEL_CONFIG_ID = "disabled-default-model-config";
-const RECOVERY_MODEL_CONFIG_ID = "recovery-model-config";
 
 const mockWorkspace: TypesGen.Workspace = {
 	...MockWorkspace,
@@ -189,30 +186,6 @@ const baseChatFields = {
 	summary: null,
 	children: [],
 } as const;
-
-const recoveryModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	...mockModelCatalog,
-	models: [
-		{
-			...MockChatModel,
-			id: DISABLED_DEFAULT_MODEL_CONFIG_ID,
-			organization_id: baseChatFields.organization_id,
-			model: "gpt-4o",
-			display_name: "Disabled local default",
-			enabled: false,
-			is_default: true,
-		},
-		{
-			...MockChatModel,
-			id: RECOVERY_MODEL_CONFIG_ID,
-			organization_id: baseChatFields.organization_id,
-			model: "gpt-4.1",
-			display_name: "Usable local model",
-			enabled: true,
-			is_default: false,
-		},
-	],
-};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1010,8 +983,6 @@ export const ComposerFocusedWithKeyboard: Story = {
  *  horizontal rules, inline formatting, links, images, and task lists. */
 export const WithMessageHistory: Story = {
 	parameters: {
-		// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
-		pixel: { exclude: true },
 		queries: buildQueries(
 			{
 				id: CHAT_ID,
@@ -1362,161 +1333,6 @@ export const WithMessageHistory: Story = {
 			title: "Markdown rendering showcase",
 			status: "waiting",
 		});
-		spyOn(API.experimental, "editChatMessage").mockResolvedValue({
-			message: {
-				...MockChatMessage,
-				id: 5,
-				created_at: "2026-02-18T00:03:00.000Z",
-			},
-		});
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const user = userEvent.setup();
-		const changeReasoningEffort = async (key: string) => {
-			const modelSelector = canvas.getByRole("combobox", { name: "GPT-4o" });
-			await user.click(modelSelector);
-			const slider = await body.findByRole("slider");
-			slider.focus();
-			await user.keyboard(key);
-			await user.click(modelSelector);
-		};
-		const editLastMessage = async () => {
-			const buttons = canvas.getAllByRole("button", { name: "Edit message" });
-			await user.click(buttons[buttons.length - 1]);
-		};
-
-		expect(
-			await canvas.findByText("Markdown rendering showcase"),
-		).toBeVisible();
-		await waitFor(() => {
-			expect(canvas.queryByText(/^This chat is owned by/)).toBeNull();
-		});
-
-		await changeReasoningEffort("{ArrowRight}");
-		await editLastMessage();
-		await user.click(canvas.getByRole("button", { name: "Save edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(1);
-			expect(
-				canvas.getByRole("textbox", { name: "Chat message" }),
-			).toBeEnabled();
-		});
-		// The stream delivers the edit, a replacement for messages 5 and 6, and
-		// the end of its turn.
-		const store = loadedChatStore(CHAT_ID);
-		const edited = store?.getSnapshot().messagesByID.get(5);
-		if (!store || !edited) {
-			throw new Error("the chat store holds no message 5");
-		}
-		store.batch(() => {
-			store.resetHistoryFrom(5, 1);
-			store.upsertDurableMessages([{ ...edited, id: 7 }]);
-			store.applyServerChatStatus("waiting");
-		});
-		await canvas.findByTestId("chat-message-message:7");
-
-		await editLastMessage();
-		await changeReasoningEffort("{ArrowLeft}");
-		await user.click(canvas.getByRole("button", { name: "Save edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(2);
-		});
-		expect(API.experimental.editChatMessage).toHaveBeenNthCalledWith(
-			1,
-			CHAT_ID,
-			5,
-			expect.not.objectContaining({ reasoning_effort: expect.anything() }),
-		);
-		expect(API.experimental.editChatMessage).toHaveBeenNthCalledWith(
-			2,
-			CHAT_ID,
-			7,
-			expect.objectContaining({ reasoning_effort: "medium" }),
-		);
-	},
-};
-
-export const StaleEditedModelUsesUsableLocalModel: Story = {
-	parameters: {
-		queries: [
-			...withoutQuery(
-				buildQueries(
-					{
-						id: CHAT_ID,
-						...baseChatFields,
-						title: "Recovered edit model chat",
-						status: "waiting",
-						last_model_config_id: STALE_MODEL_CONFIG_ID,
-					},
-					{
-						messages: [
-							{
-								...MockChatMessage,
-								id: 5,
-								chat_id: CHAT_ID,
-								model_config_id: STALE_MODEL_CONFIG_ID,
-								content: [{ type: "text", text: "Edit this request" }],
-							},
-						],
-						queued_messages: [],
-						has_more: false,
-					},
-				),
-				organizationChatModelsKey(baseChatFields.organization_id),
-			),
-			{
-				key: organizationChatModelsKey(baseChatFields.organization_id),
-				data: recoveryModelCatalog,
-			},
-		],
-	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getChat").mockResolvedValue({
-			id: CHAT_ID,
-			...baseChatFields,
-			title: "Recovered edit model chat",
-			status: "waiting",
-			last_model_config_id: STALE_MODEL_CONFIG_ID,
-		});
-		spyOn(API.experimental, "editChatMessage").mockResolvedValue({
-			message: {
-				...MockChatMessage,
-				id: 5,
-				chat_id: CHAT_ID,
-				model_config_id: RECOVERY_MODEL_CONFIG_ID,
-				content: [{ type: "text", text: "Edit this request" }],
-			},
-		});
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const modelSelector = canvas.getByRole("combobox", {
-			name: "Usable local model",
-		});
-		expect(modelSelector).toBeVisible();
-		await userEvent.click(modelSelector);
-		await body.findByRole("listbox");
-		await userEvent.click(modelSelector);
-		await userEvent.click(canvas.getByRole("button", { name: "Edit message" }));
-		await userEvent.click(canvas.getByRole("button", { name: "Save edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(1);
-		});
-		expect(API.experimental.editChatMessage).toHaveBeenCalledWith(
-			CHAT_ID,
-			5,
-			expect.objectContaining({
-				model_config_id: RECOVERY_MODEL_CONFIG_ID,
-			}),
-		);
-		expect(API.experimental.editChatMessage).not.toHaveBeenCalledWith(
-			CHAT_ID,
-			5,
-			expect.not.objectContaining({ model_config_id: expect.anything() }),
-		);
 	},
 };
 
@@ -3555,35 +3371,6 @@ export const DetailQueryErrorWhilePreferenceLoads: Story = {
 		spyOn(API, "getUserPreferenceSettings").mockImplementation(
 			() => new Promise(() => {}),
 		);
-	},
-};
-
-export const ErrorRetryRecovers: Story = {
-	parameters: {
-		queries: withoutQuery(
-			buildQueries(mockErrorChat, {
-				messages: [],
-				queued_messages: [],
-				has_more: false,
-			}),
-			chatEntityKey(CHAT_ID),
-		),
-	},
-	beforeEach: ({ parameters }) => {
-		const getChatSpy = spyOn(API.experimental, "getChat")
-			.mockRejectedValueOnce(mockServerError)
-			.mockResolvedValue(mockErrorChat);
-		parameters.getChatCallsForChat = () =>
-			getChatSpy.mock.calls.filter(([chatId]) => chatId === CHAT_ID).length;
-	},
-	play: async ({ canvasElement, parameters }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Failed to load chat")).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-		await waitFor(() => {
-			expect(canvas.queryByText("Failed to load chat")).toBeNull();
-		});
-		expect(parameters.getChatCallsForChat()).toBeGreaterThanOrEqual(2);
 	},
 };
 

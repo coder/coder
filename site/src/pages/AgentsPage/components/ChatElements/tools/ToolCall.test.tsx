@@ -353,3 +353,44 @@ describe("ToolCall.Scrollable", () => {
 		expect(log().scrollTop).toBe(40);
 	});
 });
+
+describe("ToolCall.Root disclosure", () => {
+	it("toggles expanded state and dynamic aria-label via Enter and Space", async () => {
+		const user = userEvent.setup();
+		render(
+			<ToolCall.Root
+				status="completed"
+				hasContent
+				ariaLabel={(expanded) =>
+					expanded ? "Collapse read file" : "Expand read file"
+				}
+			>
+				<ToolCall.Header iconName="read_file" label="Read README.md" />
+				<ToolCall.Content>
+					<div>File contents</div>
+				</ToolCall.Content>
+			</ToolCall.Root>,
+		);
+
+		await user.tab();
+		const expandButton = screen.getByRole("button", {
+			name: "Expand read file",
+		});
+		expect(expandButton).toHaveFocus();
+		expect(expandButton).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByText("File contents")).toBeNull();
+
+		await user.keyboard("{Enter}");
+		const collapseButton = screen.getByRole("button", {
+			name: "Collapse read file",
+		});
+		expect(collapseButton).toHaveAttribute("aria-expanded", "true");
+		expect(screen.getByText("File contents").textContent).toBe("File contents");
+
+		await user.keyboard(" ");
+		expect(
+			screen.getByRole("button", { name: "Expand read file" }),
+		).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByText("File contents")).toBeNull();
+	});
+});
