@@ -114,8 +114,8 @@ const (
 	// has not finished.
 	FoundationPlanBlockedReasonBuildInProgress FoundationPlanBlockedReason = "build_in_progress"
 	// FoundationPlanBlockedReasonDestroyProtection means the Plan is a
-	// destroy Plan, workspaces depend on the foundation, and
-	// PreventDestroyWithWorkspaces is on.
+	// destroy Plan or removes every resource, workspaces depend on the
+	// foundation, and PreventDestroyWithWorkspaces is on.
 	FoundationPlanBlockedReasonDestroyProtection FoundationPlanBlockedReason = "destroy_protection"
 	// FoundationPlanBlockedReasonTooLarge means the version's files, the
 	// state and the plan file together are too large to hand to a

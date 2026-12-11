@@ -156,7 +156,7 @@ func TestWriteError(t *testing.T) {
 			err:         foundations.ErrDestroyProtected,
 			wantStatus:  http.StatusConflict,
 			wantMessage: "Workspaces depend on this foundation.",
-			wantDetail:  []string{"prevent_destroy_with_workspaces", "the number of dependent workspaces of each template", "plan_review"},
+			wantDetail:  []string{"prevent_destroy_with_workspaces", "an Apply whose Plan removes every resource", "the number of dependent workspaces of each template", "plan_review"},
 		},
 		{
 			name:        "StateInvalid",

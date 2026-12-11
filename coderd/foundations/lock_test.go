@@ -296,6 +296,16 @@ func TestLocked_CheckRun(t *testing.T) {
 			InputStateBuildID: nullUUID(stateBuild.ID),
 		}, succeededJob(minute(2), minute(3)))
 	}
+	// planThatChanges returns a normal Plan like planOf's, whose summary
+	// lists one resource for each of the given lists of actions.
+	planThatChanges := func(t *testing.T, foundation testFoundation, stateBuild database.FoundationBuild, actions ...[]string) database.FoundationBuild {
+		return foundation.build(t, database.FoundationBuildTable{
+			Action:            actionPlan,
+			PlanMode:          planModeNormal,
+			InputStateBuildID: nullUUID(stateBuild.ID),
+			PlanSummary:       planSummary(t, actions...),
+		}, succeededJob(minute(2), minute(3)))
+	}
 
 	type testCase struct {
 		// foundation is the foundation that is locked, planBuildID the
@@ -437,6 +447,30 @@ func TestLocked_CheckRun(t *testing.T) {
 		"ApplyWithDependents": func(ctx context.Context, t *testing.T) testCase {
 			foundation, apply := appliedFoundation(t)
 			plan := planOf(t, foundation, apply, planModeNormal)
+			foundation.dependentWorkspace(ctx, t)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply}
+		},
+		"ApplyThatRemovesEveryResourceWithDependents": func(ctx context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planThatChanges(t, foundation, apply, []string{"delete"}, []string{"delete"})
+			foundation.dependentWorkspace(ctx, t)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrDestroyProtected}
+		},
+		"ApplyThatRemovesEveryResource": func(_ context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planThatChanges(t, foundation, apply, []string{"delete"})
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply}
+		},
+		"ApplyThatRemovesEveryResourceWithDependentsAndNoProtection": func(ctx context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planThatChanges(t, foundation, apply, []string{"delete"})
+			foundation.dependentWorkspace(ctx, t)
+			foundation.disableDestroyProtection(ctx, t)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply}
+		},
+		"ApplyThatKeepsAResourceWithDependents": func(ctx context.Context, t *testing.T) testCase {
+			foundation, apply := appliedFoundation(t)
+			plan := planThatChanges(t, foundation, apply, []string{"delete"}, []string{"delete", "create"})
 			foundation.dependentWorkspace(ctx, t)
 			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply}
 		},

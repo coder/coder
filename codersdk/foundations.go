@@ -36,8 +36,9 @@ type Foundation struct {
 	// ProvisionerTags select the provisioners that run the foundation's
 	// builds.
 	ProvisionerTags map[string]string `json:"provisioner_tags"`
-	// PreventDestroyWithWorkspaces refuses a Destroy and a delete while
-	// workspaces depend on the foundation.
+	// PreventDestroyWithWorkspaces refuses a Destroy, an Apply whose Plan
+	// removes every resource, and a delete, while workspaces depend on the
+	// foundation.
 	PreventDestroyWithWorkspaces bool      `json:"prevent_destroy_with_workspaces"`
 	CreatedByID                  uuid.UUID `json:"created_by_id" format:"uuid"`
 	CreatedAt                    time.Time `json:"created_at" format:"date-time"`

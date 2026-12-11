@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
@@ -77,6 +78,10 @@ func TestSummary_ReviewPlan(t *testing.T) {
 	attachedOnly := database.GetFoundationDependentWorkspaceCountsByTemplateRow{TemplateID: uuid.UUID{7}, Attached: true}
 	withWorkspace := database.GetFoundationDependentWorkspaceCountsByTemplateRow{TemplateID: uuid.UUID{8}, DependentWorkspaces: 1, StoppedWorkspaces: 1}
 	dependents := []database.GetFoundationDependentWorkspaceCountsByTemplateRow{attachedOnly, withWorkspace}
+	// The summary of a Plan that removes each resource it lists, and of one
+	// that leaves one as it is.
+	removesEveryResource := planSummary(t, []string{"delete"}, []string{"delete"})
+	keepsAResource := planSummary(t, []string{"delete"}, []string{"no-op"})
 
 	for _, tc := range []struct {
 		name   string
@@ -217,9 +222,61 @@ func TestSummary_ReviewPlan(t *testing.T) {
 			change: func(in *inputs) { in.summary.Finished.CompletedAt = planStartedAt.Time.Add(-time.Second) },
 		},
 		{
-			// An Apply is not held back by destroy protection.
+			// The Plan stores no summary.
 			name:   "NormalPlanWithDependents",
 			change: func(in *inputs) { in.dependents = dependents },
+		},
+		{
+			name: "NormalPlanThatRemovesEveryResourceWithDependents",
+			change: func(in *inputs) {
+				in.plan.PlanSummary = removesEveryResource
+				in.dependents = dependents
+			},
+			want: foundations.ErrDestroyProtected,
+		},
+		{
+			name:   "NormalPlanThatRemovesEveryResource",
+			change: func(in *inputs) { in.plan.PlanSummary = removesEveryResource },
+		},
+		{
+			name: "NormalPlanThatRemovesEveryResourceWithAnAttachedTemplateThatHasNoWorkspace",
+			change: func(in *inputs) {
+				in.plan.PlanSummary = removesEveryResource
+				in.dependents = []database.GetFoundationDependentWorkspaceCountsByTemplateRow{attachedOnly}
+			},
+		},
+		{
+			name: "NormalPlanThatRemovesEveryResourceWithDependentsAndNoProtection",
+			change: func(in *inputs) {
+				in.plan.PlanSummary = removesEveryResource
+				in.dependents = dependents
+				in.foundation.PreventDestroyWithWorkspaces = false
+			},
+		},
+		{
+			name: "NormalPlanThatKeepsAResourceWithDependents",
+			change: func(in *inputs) {
+				in.plan.PlanSummary = keepsAResource
+				in.dependents = dependents
+			},
+		},
+		{
+			// A stale Plan is reported before destroy protection.
+			name: "NormalPlanThatRemovesEveryResourceStaleWithDependents",
+			change: func(in *inputs) {
+				in.plan.PlanSummary = removesEveryResource
+				in.dependents = dependents
+				in.plan.InputStateBuildID = uuid.NullUUID{}
+			},
+			want: foundations.ErrPlanStale,
+		},
+		{
+			name: "NormalPlanWithASummaryThatCannotBeRead",
+			change: func(in *inputs) {
+				in.plan.PlanSummary = pqtype.NullRawMessage{RawMessage: []byte(`[]`), Valid: true}
+				in.dependents = dependents
+			},
+			wantError: true,
 		},
 		{
 			name:   "DestroyPlan",
@@ -325,6 +382,36 @@ func TestParsePlanSummary(t *testing.T) {
 
 	_, err = foundations.ParsePlanSummary([]byte(`["null_resource.a"]`))
 	require.Error(t, err)
+}
+
+func TestPlanSummary_RemovesEveryResource(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// actions are the actions of each resource that the Plan lists.
+		actions [][]string
+		want    bool
+	}{
+		{name: "NoResource", actions: nil, want: false},
+		{name: "OneDeleted", actions: [][]string{{"delete"}}, want: true},
+		{name: "AllDeleted", actions: [][]string{{"delete"}, {"delete"}, {"delete"}}, want: true},
+		{name: "OneLeftAsItIs", actions: [][]string{{"delete"}, {"no-op"}}, want: false},
+		{name: "OneCreated", actions: [][]string{{"delete"}, {"create"}}, want: false},
+		{name: "OneUpdated", actions: [][]string{{"update"}, {"delete"}}, want: false},
+		{name: "OneReplaced", actions: [][]string{{"delete"}, {"delete", "create"}}, want: false},
+		{name: "OneReplacedCreateFirst", actions: [][]string{{"delete"}, {"create", "delete"}}, want: false},
+		{name: "OneForgotten", actions: [][]string{{"delete"}, {"forget"}}, want: false},
+		{name: "OneWithNoAction", actions: [][]string{{"delete"}, {}}, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			summary, err := foundations.ParsePlanSummary(planSummary(t, tc.actions...).RawMessage)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, summary.RemovesEveryResource())
+		})
+	}
 }
 
 func TestPlanSummaryFromProto(t *testing.T) {

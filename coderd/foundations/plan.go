@@ -54,6 +54,26 @@ func ParsePlanSummary(raw []byte) (PlanSummary, error) {
 	return summary, nil
 }
 
+// planActionDelete is Terraform's change action for a resource that a Plan
+// destroys.
+const planActionDelete = "delete"
+
+// RemovesEveryResource reports whether the Plan leaves no resource: it lists
+// at least one resource, and each resource it lists has delete as its only
+// action. A resource that the Plan replaces is not removed, and neither is
+// one that it leaves as it is.
+func (s PlanSummary) RemovesEveryResource() bool {
+	if len(s.ResourceChanges) == 0 {
+		return false
+	}
+	for _, change := range s.ResourceChanges {
+		if len(change.Actions) != 1 || change.Actions[0] != planActionDelete {
+			return false
+		}
+	}
+	return true
+}
+
 // EncodePlanSummary encodes a summary as a Plan stores it.
 func EncodePlanSummary(summary PlanSummary) ([]byte, error) {
 	raw, err := json.Marshal(summary)
@@ -138,10 +158,33 @@ func (s Summary) ReviewPlan(foundation database.Foundation, plan database.Founda
 	if err := CheckJobFits(payload); err != nil {
 		return err
 	}
-	if action == database.FoundationBuildActionDestroy && foundation.PreventDestroyWithWorkspaces && hasDependentWorkspaces(dependents) {
+	destroys, err := runDestroysEverything(plan, action)
+	if err != nil {
+		return err
+	}
+	if destroys && foundation.PreventDestroyWithWorkspaces && hasDependentWorkspaces(dependents) {
 		return ErrDestroyProtected
 	}
 	return nil
+}
+
+// runDestroysEverything reports whether running the Plan as the given action
+// leaves the foundation with no resource: a Destroy does, and so does an
+// Apply of a Plan whose summary removes every resource. Destroy protection
+// holds back a run that does. A Plan that stores no summary is not known
+// to, and its Apply is not held back.
+func runDestroysEverything(plan database.FoundationBuild, action database.FoundationBuildAction) (bool, error) {
+	if action == database.FoundationBuildActionDestroy {
+		return true, nil
+	}
+	if !plan.PlanSummary.Valid {
+		return false, nil
+	}
+	summary, err := ParsePlanSummary(plan.PlanSummary.RawMessage)
+	if err != nil {
+		return false, xerrors.Errorf("plan build %s: %w", plan.ID, err)
+	}
+	return summary.RemovesEveryResource(), nil
 }
 
 // hasDependentWorkspaces reports whether one of the templates has workspaces

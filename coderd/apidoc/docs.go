@@ -28801,7 +28801,7 @@ const docTemplate = `{
                     }
                 },
                 "prevent_destroy_with_workspaces": {
-                    "description": "PreventDestroyWithWorkspaces refuses a Destroy and a delete while\nworkspaces depend on the foundation.",
+                    "description": "PreventDestroyWithWorkspaces refuses a Destroy, an Apply whose Plan\nremoves every resource, and a delete, while workspaces depend on the\nfoundation.",
                     "type": "boolean"
                 },
                 "provisioner": {

@@ -154,7 +154,7 @@ func refusal(err error) (int, codersdk.Response, bool) {
 	case errors.Is(err, foundations.ErrDestroyProtected):
 		return http.StatusConflict, codersdk.Response{
 			Message: "Workspaces depend on this foundation.",
-			Detail:  "prevent_destroy_with_workspaces is on. The foundation's templates give the number of dependent workspaces of each template, and so does the plan_review of a destroy Plan.",
+			Detail:  "prevent_destroy_with_workspaces is on. It refuses a Destroy, an Apply whose Plan removes every resource, and a delete. The foundation's templates give the number of dependent workspaces of each template, and so does the plan_review of a Plan.",
 		}, true
 	case errors.As(err, &stateInvalid):
 		return http.StatusBadRequest, codersdk.Response{

@@ -3,10 +3,12 @@ package coderd_test
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/audit"
@@ -15,6 +17,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/codersdk"
@@ -273,6 +276,25 @@ func (ft *foundationsTest) build(t *testing.T, version database.FoundationVersio
 		seed.PlanFile = []byte("plan file")
 	}
 	return dbgen.FoundationBuild(t, ft.db, seed)
+}
+
+// foundationPlanSummary returns the summary of a Plan as a build stores it.
+// The Plan lists one resource for each of the given lists of actions.
+func foundationPlanSummary(t *testing.T, actions ...[]string) pqtype.NullRawMessage {
+	t.Helper()
+	summary := foundations.PlanSummary{
+		ResourceChanges: make([]foundations.PlanResourceChange, 0, len(actions)),
+		OutputChanges:   []foundations.PlanOutputChange{},
+	}
+	for i, resourceActions := range actions {
+		summary.ResourceChanges = append(summary.ResourceChanges, foundations.PlanResourceChange{
+			Address: fmt.Sprintf("null_resource.r%d", i),
+			Actions: resourceActions,
+		})
+	}
+	raw, err := foundations.EncodePlanSummary(summary)
+	require.NoError(t, err)
+	return pqtype.NullRawMessage{RawMessage: raw, Valid: true}
 }
 
 // caller returns a client of a new member of the organization whose only

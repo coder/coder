@@ -58,8 +58,9 @@ var (
 	// ErrStatePushNeedsVersion refuses a state push that names no version
 	// when the foundation has no state, and so no version to default to.
 	ErrStatePushNeedsVersion = xerrors.New("state push names no version and the foundation has no state")
-	// ErrDestroyProtected refuses a Destroy and a delete while workspaces
-	// depend on the foundation and prevent_destroy_with_workspaces is on.
+	// ErrDestroyProtected refuses a Destroy, an Apply whose Plan removes
+	// every resource, and a delete, while workspaces depend on the
+	// foundation and prevent_destroy_with_workspaces is on.
 	ErrDestroyProtected = xerrors.New("workspaces depend on the foundation")
 	// ErrBuildStateNotFound refuses a read of the state of a build that
 	// holds none.

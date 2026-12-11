@@ -6674,8 +6674,9 @@ export interface Foundation {
 	 */
 	readonly provisioner_tags: Record<string, string>;
 	/**
-	 * PreventDestroyWithWorkspaces refuses a Destroy and a delete while
-	 * workspaces depend on the foundation.
+	 * PreventDestroyWithWorkspaces refuses a Destroy, an Apply whose Plan
+	 * removes every resource, and a delete, while workspaces depend on the
+	 * foundation.
 	 */
 	readonly prevent_destroy_with_workspaces: boolean;
 	readonly created_by_id: string;

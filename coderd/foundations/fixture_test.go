@@ -3,6 +3,7 @@ package foundations_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -330,6 +331,26 @@ var (
 	planModeNormal  = database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeNormal, Valid: true}
 	planModeDestroy = database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeDestroy, Valid: true}
 )
+
+// planSummary returns the summary of a Plan as a build stores it. The Plan
+// lists one resource for each of the given lists of actions.
+func planSummary(t *testing.T, actions ...[]string) pqtype.NullRawMessage {
+	t.Helper()
+
+	summary := foundations.PlanSummary{
+		ResourceChanges: make([]foundations.PlanResourceChange, 0, len(actions)),
+		OutputChanges:   []foundations.PlanOutputChange{},
+	}
+	for i, resourceActions := range actions {
+		summary.ResourceChanges = append(summary.ResourceChanges, foundations.PlanResourceChange{
+			Address: fmt.Sprintf("null_resource.r%d", i),
+			Actions: resourceActions,
+		})
+	}
+	raw, err := foundations.EncodePlanSummary(summary)
+	require.NoError(t, err)
+	return pqtype.NullRawMessage{RawMessage: raw, Valid: true}
+}
 
 func nullUUID(id uuid.UUID) uuid.NullUUID {
 	return uuid.NullUUID{UUID: id, Valid: true}

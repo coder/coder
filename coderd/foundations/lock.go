@@ -247,8 +247,9 @@ func (l *Locked) foundationNotFound(ctx context.Context, foundationID uuid.UUID)
 //     since the Plan started.
 //   - JobTooLargeError when the files of the Plan's version, the current
 //     state and the plan file hold more than MaxJobPayloadBytes together.
-//   - ErrDestroyProtected for a Destroy while workspaces depend on the
-//     foundation and prevent_destroy_with_workspaces is on.
+//   - ErrDestroyProtected for a Destroy, and for an Apply whose Plan
+//     removes every resource, while workspaces depend on the foundation and
+//     prevent_destroy_with_workspaces is on.
 func (l *Locked) CheckRun(ctx context.Context, planBuildID uuid.UUID, action database.FoundationBuildAction) (database.FoundationBuild, error) {
 	plan, err := l.tx.GetFoundationBuildByID(ctx, planBuildID)
 	if err != nil {
@@ -288,7 +289,11 @@ func (l *Locked) CheckRun(ctx context.Context, planBuildID uuid.UUID, action dat
 	if err := CheckJobFits(payload); err != nil {
 		return database.FoundationBuild{}, err
 	}
-	if action == database.FoundationBuildActionDestroy {
+	destroys, err := runDestroysEverything(plan, action)
+	if err != nil {
+		return database.FoundationBuild{}, err
+	}
+	if destroys {
 		if err := l.CheckDestroyProtection(ctx); err != nil {
 			return database.FoundationBuild{}, err
 		}

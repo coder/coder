@@ -827,6 +827,45 @@ func TestPostFoundationApply(t *testing.T) {
 		require.Len(t, applies(ctx, t, foundation), 1)
 	})
 
+	// An Apply whose Plan removes every resource is held back as a Destroy
+	// is, while workspaces depend on the foundation.
+	t.Run("RemovesEveryResource", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		removesEveryResource := normalPlan
+		removesEveryResource.PlanSummary = foundationPlanSummary(t, []string{"delete"}, []string{"delete"})
+		foundation := ft.foundation(t)
+		plan := ft.finishedBuild(t, ft.version(t, foundation), removesEveryResource, 0)
+		ft.dependentWorkspace(ctx, t, foundation)
+
+		_, err := apply(ctx, ft.applier, foundation, plan.ID)
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, "Workspaces depend on this foundation.", sdkErr.Message)
+		require.Contains(t, sdkErr.Detail, "an Apply whose Plan removes every resource")
+		require.Empty(t, applies(ctx, t, foundation))
+
+		// With the protection off the same request goes ahead.
+		_, err = ft.db.UpdateFoundationPreventDestroyWithWorkspacesByID(ctx, database.UpdateFoundationPreventDestroyWithWorkspacesByIDParams{
+			ID:                           foundation.ID,
+			PreventDestroyWithWorkspaces: false,
+			UpdatedAt:                    dbtime.Now(),
+		})
+		require.NoError(t, err)
+		_, err = apply(ctx, ft.applier, foundation, plan.ID)
+		require.NoError(t, err)
+		require.Len(t, applies(ctx, t, foundation), 1)
+
+		// A Plan that replaces a resource leaves it.
+		keepsAResource := normalPlan
+		keepsAResource.PlanSummary = foundationPlanSummary(t, []string{"delete"}, []string{"delete", "create"})
+		protected := ft.foundation(t)
+		protectedPlan := ft.finishedBuild(t, ft.version(t, protected), keepsAResource, 0)
+		ft.dependentWorkspace(ctx, t, protected)
+		_, err = apply(ctx, ft.applier, protected, protectedPlan.ID)
+		require.NoError(t, err)
+	})
+
 	t.Run("RefusedCallers", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -1421,6 +1460,41 @@ func TestFoundationBuild(t *testing.T) {
 			CanApply:  true,
 			Templates: templates,
 		}, review(ctx, t, foundation, destroyPlan))
+	})
+
+	// A normal Plan that removes every resource is reviewed as a destroy
+	// Plan is.
+	t.Run("PlanThatRemovesEveryResourceWithDependentWorkspaces", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, version, stateBuild := applied(t)
+		readState := uuid.NullUUID{UUID: stateBuild.ID, Valid: true}
+		removesEveryResource := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			InputStateBuildID: readState,
+			PlanSummary:       foundationPlanSummary(t, []string{"delete"}),
+		}, 2)
+		keepsAResource := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:            database.FoundationBuildActionPlan,
+			InputStateBuildID: readState,
+			PlanSummary:       foundationPlanSummary(t, []string{"delete"}, []string{"no-op"}),
+		}, 2)
+		require.True(t, review(ctx, t, foundation, removesEveryResource).CanApply)
+
+		ft.dependentWorkspace(ctx, t, foundation)
+		blocked := review(ctx, t, foundation, removesEveryResource)
+		require.False(t, blocked.CanApply)
+		require.Equal(t, codersdk.FoundationPlanBlockedReasonDestroyProtection, blocked.BlockedReason)
+		require.True(t, review(ctx, t, foundation, keepsAResource).CanApply)
+
+		_, err := ft.db.UpdateFoundationPreventDestroyWithWorkspacesByID(ctx, database.UpdateFoundationPreventDestroyWithWorkspacesByIDParams{
+			ID:                           foundation.ID,
+			PreventDestroyWithWorkspaces: false,
+			UpdatedAt:                    dbtime.Now(),
+		})
+		require.NoError(t, err)
+		require.True(t, review(ctx, t, foundation, removesEveryResource).CanApply)
 	})
 
 	// The review carries each count of each template, also of one that is
