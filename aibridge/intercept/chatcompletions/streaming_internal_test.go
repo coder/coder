@@ -383,7 +383,7 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 func TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect(t *testing.T) {
 	t.Parallel()
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitShort)
 	t.Cleanup(cancel)
 	disconnect := sync.OnceFunc(cancel)
 
@@ -420,6 +420,7 @@ func TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect(t *t
 	interceptor.Setup(logger, rec, nil)
 
 	_ = interceptor.ProcessRequest(&disconnectingWriter{header: http.Header{}, disconnect: disconnect}, httpReq)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
 
 	usages := rec.RecordedToolUsages()
 	require.Len(t, usages, 1)
