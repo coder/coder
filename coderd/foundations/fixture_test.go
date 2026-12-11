@@ -194,6 +194,15 @@ func failedJob(startedAt, completedAt sql.NullTime, errorCode string) database.P
 	return job
 }
 
+// forceCanceledJob was picked up and then ended by a forced cancel.
+func forceCanceledJob(startedAt, endedAt sql.NullTime) database.ProvisionerJob {
+	job := runningJob(startedAt)
+	job.CanceledAt = endedAt
+	job.CompletedAt = endedAt
+	job.ErrorCode = sql.NullString{String: foundations.JobErrorCodeTerraformKilled, Valid: true}
+	return job
+}
+
 // canceledWhileQueuedJob completed without being picked up.
 func canceledWhileQueuedJob(at sql.NullTime) database.ProvisionerJob {
 	return database.ProvisionerJob{

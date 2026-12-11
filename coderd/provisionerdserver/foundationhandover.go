@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,6 +13,8 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/foundations"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/provisionersdk"
 )
 
@@ -35,14 +38,30 @@ func isFoundationGone(err error) bool {
 // build whose job is completed. The job is left as it is.
 var errFoundationBuildEnded = xerrors.New("the foundation build has ended")
 
+// handOverFailure says how far the hand-over of a job got before it failed.
+type handOverFailure int
+
+const (
+	// handOverNotSent is a hand-over that failed before the job was sent. No
+	// provisioner daemon has the job.
+	handOverNotSent handOverFailure = iota
+	// handOverSendFailed is a hand-over whose send failed. The daemon may
+	// hold the job all the same.
+	handOverSendFailed
+)
+
 // failFoundationBuildHandOver fails the job of a foundation build that is
 // not handed to a provisioner daemon. message is the job's error and a line
 // in the build's log, and the followers of the log are told that it ended.
 // It locks the job's row, and leaves a job that is completed as it is.
 //
+// After handOverNotSent, a job that is completed awaits no result of a
+// daemon, as foundations.ExpectNoLateResult has it. After
+// handOverSendFailed it goes on awaiting one.
+//
 // It runs on a context of its own, so that the job is failed when the
 // session's context is canceled.
-func (s *server) failFoundationBuildHandOver(jobID uuid.UUID, message string) error {
+func (s *server) failFoundationBuildHandOver(jobID uuid.UUID, message string, failure handOverFailure) error {
 	//nolint:gocritic // Provisionerd has specific authz rules.
 	ctx := dbauthz.AsProvisionerd(context.Background())
 	var (
@@ -57,7 +76,10 @@ func (s *server) failFoundationBuildHandOver(jobID uuid.UUID, message string) er
 			return xerrors.Errorf("lock job %s: %w", jobID, err)
 		}
 		if err == nil && job.CompletedAt.Valid {
-			return nil
+			if failure == handOverSendFailed {
+				return nil
+			}
+			return foundations.ExpectNoLateResult(ctx, tx, job)
 		}
 		now := s.timeNow()
 		logsAfter, err = insertFoundationHandOverLog(ctx, tx, jobID, now, message)
@@ -84,6 +106,60 @@ func (s *server) failFoundationBuildHandOver(jobID uuid.UUID, message string) er
 		s.publishFoundationHandOverEnd(ctx, jobID, logsAfter)
 	}
 	return nil
+}
+
+// foundationRunNotSent is the line in the log of an Apply or a Destroy whose
+// hand-over to its provisioner daemon could not be sent.
+const foundationRunNotSent = "The connection to the provisioner daemon broke while the build was handed to it. The build was ended."
+
+// endFoundationRunNotSent ends the job of an Apply or a Destroy whose
+// hand-over could not be sent as a forced cancel ends it. The daemon may
+// hold the build all the same: it is told to stop, and what it returns is
+// stored as foundations.StoreLateResult stores it. The cause is a line in
+// the build's log, and the followers of the log are told that it ended.
+//
+// It returns false, and ends nothing, for a job that is no Apply or Destroy
+// of a foundation, for a job that is completed, and when it could not end
+// the job.
+func (s *server) endFoundationRunNotSent(logger slog.Logger, job database.ProvisionerJob) bool {
+	if job.Type != database.ProvisionerJobTypeFoundationBuild {
+		return false
+	}
+	//nolint:gocritic // Provisionerd has specific authz rules.
+	ctx := dbauthz.AsProvisionerd(context.Background())
+	build, err := s.Database.GetFoundationBuildByJobID(ctx, job.ID)
+	if err != nil {
+		logger.Error(s.lifecycleCtx, "get foundation build of a job that was not sent", slog.Error(err))
+		return false
+	}
+	if build.Action != database.FoundationBuildActionApply && build.Action != database.FoundationBuildActionDestroy {
+		return false
+	}
+	foundation, err := s.Database.GetFoundationByID(ctx, build.FoundationID)
+	if err != nil {
+		logger.Error(s.lifecycleCtx, "get foundation of a job that was not sent", slog.Error(err))
+		return false
+	}
+
+	var logsAfter int64
+	err = foundations.WithLock(ctx, s.Database, s.Authorizer, foundation, policy.ActionApply, func(tx database.Store, locked *foundations.Locked) error {
+		now := s.timeNow()
+		_, err := locked.ForceCancel(ctx, build, now)
+		if err != nil {
+			return err
+		}
+		logsAfter, err = insertFoundationHandOverLog(ctx, tx, job.ID, now, foundationRunNotSent)
+		return err
+	})
+	if errors.Is(err, foundations.ErrBuildEnded) {
+		return false
+	}
+	if err != nil {
+		logger.Error(s.lifecycleCtx, "end foundation build that was not sent", slog.Error(err))
+		return false
+	}
+	s.publishFoundationHandOverEnd(ctx, job.ID, logsAfter)
+	return true
 }
 
 // insertFoundationHandOverLog writes the line into the job's log, and

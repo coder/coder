@@ -4584,6 +4584,14 @@ func (m queryMetricsStore) HasProvisionerDaemonMakingProgress(ctx context.Contex
 	return r0, r1
 }
 
+func (m queryMetricsStore) HasProvisionerJobLogWithOutputPrefix(ctx context.Context, arg database.HasProvisionerJobLogWithOutputPrefixParams) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.HasProvisionerJobLogWithOutputPrefix(ctx, arg)
+	m.queryLatencies.WithLabelValues("HasProvisionerJobLogWithOutputPrefix").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasProvisionerJobLogWithOutputPrefix").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Context, arg database.HasTemplateVersionsUsingCachedModuleFileInOrgParams) (bool, error) {
 	start := time.Now()
 	r0, r1 := m.s.HasTemplateVersionsUsingCachedModuleFileInOrg(ctx, arg)
@@ -6454,6 +6462,14 @@ func (m queryMetricsStore) UpdateProvisionerJobByID(ctx context.Context, arg dat
 	r0 := m.s.UpdateProvisionerJobByID(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateProvisionerJobByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateProvisionerJobByID").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) UpdateProvisionerJobErrorCodeByID(ctx context.Context, arg database.UpdateProvisionerJobErrorCodeByIDParams) error {
+	start := time.Now()
+	r0 := m.s.UpdateProvisionerJobErrorCodeByID(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateProvisionerJobErrorCodeByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateProvisionerJobErrorCodeByID").Inc()
 	return r0
 }
 

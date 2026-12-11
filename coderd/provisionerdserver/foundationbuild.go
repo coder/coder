@@ -189,20 +189,22 @@ func (s *server) completeFoundationBuildJob(ctx context.Context, job database.Pr
 	if err != nil {
 		return err
 	}
-	if job.CompletedAt.Valid {
-		return errFoundationBuildJobCompleted
-	}
 	switch build.Action {
 	case database.FoundationBuildActionPlan:
+		if job.CompletedAt.Valid {
+			return errFoundationBuildJobCompleted
+		}
 		return s.completeFoundationPlan(ctx, job, build, completed)
 	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
 		return s.finishFoundationRun(ctx, job.ID, build, foundationRunResult{
-			completed:    true,
-			state:        completed.GetState(),
-			outputs:      completed.GetOutputs(),
-			timings:      completed.GetTimings(),
-			jobError:     sql.NullString{},
-			jobErrorCode: sql.NullString{},
+			completed:       true,
+			state:           completed.GetState(),
+			outputs:         completed.GetOutputs(),
+			timings:         completed.GetTimings(),
+			killReported:    true,
+			terraformKilled: false,
+			jobError:        sql.NullString{},
+			jobErrorCode:    sql.NullString{},
 		})
 	default:
 		return xerrors.Errorf("unhandled foundation build action %q", build.Action)
@@ -246,12 +248,14 @@ func (s *server) failFoundationBuildJob(ctx context.Context, job database.Provis
 		})
 	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
 		return s.finishFoundationRun(ctx, job.ID, build, foundationRunResult{
-			completed:    false,
-			state:        failed.GetState(),
-			outputs:      nil,
-			timings:      nil,
-			jobError:     jobError,
-			jobErrorCode: jobErrorCode,
+			completed:       false,
+			state:           failed.GetState(),
+			outputs:         nil,
+			timings:         nil,
+			killReported:    failed != nil,
+			terraformKilled: failed.GetTerraformKilled(),
+			jobError:        jobError,
+			jobErrorCode:    jobErrorCode,
 		})
 	default:
 		return xerrors.Errorf("unhandled foundation build action %q", build.Action)
@@ -433,12 +437,17 @@ const foundationRunLogStage = "Storing the result"
 type foundationRunResult struct {
 	// completed is true when the provisioner daemon completed the job, and
 	// false when it failed the job.
-	completed    bool
-	state        []byte
-	outputs      []*sdkproto.FoundationOutput
-	timings      []*sdkproto.Timing
-	jobError     sql.NullString
-	jobErrorCode sql.NullString
+	completed bool
+	state     []byte
+	outputs   []*sdkproto.FoundationOutput
+	timings   []*sdkproto.Timing
+	// killReported is true when the result says whether Terraform was
+	// killed, and terraformKilled is what it says. A failure with no type
+	// does not say.
+	killReported    bool
+	terraformKilled bool
+	jobError        sql.NullString
+	jobErrorCode    sql.NullString
 }
 
 // finishFoundationRun stores what an Apply or a Destroy returned and
@@ -449,8 +458,12 @@ type foundationRunResult struct {
 // Apply that its provisioner daemon completed stores its outputs, unless a
 // cancel was requested. A build that its daemon completed and whose state or
 // outputs are refused ends failed, with the refusal as its job's error. Each
-// refusal is a line in the build's log. The error is
-// errFoundationBuildJobCompleted for a job that is completed.
+// refusal is a line in the build's log.
+//
+// The error is errFoundationBuildJobCompleted for a job that is completed.
+// What foundations.StoreLateResult stores of the result is stored before
+// that, and a state that it does not save is a line in the server's log.
+// The result for a completed job of a deleted foundation is dropped.
 func (s *server) finishFoundationRun(ctx context.Context, jobID uuid.UUID, build database.FoundationBuild, result foundationRunResult) error {
 	foundation, err := s.Database.GetFoundationByID(ctx, build.FoundationID)
 	if err != nil {
@@ -461,6 +474,10 @@ func (s *server) finishFoundationRun(ctx context.Context, jobID uuid.UUID, build
 		ended     database.ProvisionerJob
 		refusals  []string
 		logsAfter int64
+		// late is true when the job was completed before this result, and
+		// lateRefusal is why its state was not saved.
+		late        bool
+		lateRefusal string
 	)
 	err = foundations.WithLock(ctx, s.Database, s.Authorizer, foundation, policy.ActionApply, func(tx database.Store, locked *foundations.Locked) error {
 		job, err := tx.GetProvisionerJobByIDWithLock(ctx, jobID)
@@ -468,7 +485,46 @@ func (s *server) finishFoundationRun(ctx context.Context, jobID uuid.UUID, build
 			return xerrors.Errorf("lock job %s: %w", jobID, err)
 		}
 		if job.CompletedAt.Valid {
-			return errFoundationBuildJobCompleted
+			late = true
+			now := s.timeNow()
+			stored, err := locked.StoreLateResult(ctx, build, foundations.LateResult{
+				State:           result.state,
+				KillReported:    result.killReported,
+				TerraformKilled: result.terraformKilled,
+			}, now)
+			var notSaved foundations.LateStateNotSavedError
+			if errors.As(err, &notSaved) {
+				s.Logger.Error(ctx, "late result of a foundation build was not stored",
+					slog.F("job_id", jobID),
+					slog.F("foundation_build_id", build.ID),
+					slog.F("rows", notSaved.Rows),
+				)
+			}
+			if err != nil {
+				return err
+			}
+			if !stored.Awaited {
+				s.Logger.Info(ctx, "result for a completed foundation build is dropped",
+					slog.F("job_id", jobID),
+					slog.F("foundation_build_id", build.ID),
+				)
+			}
+			if stored.StateRefusal != "" {
+				lateRefusal = stored.StateRefusal
+				// The log of an ended job holds one such line.
+				written, err := foundationRunLogWritten(ctx, tx, jobID)
+				if err != nil {
+					return err
+				}
+				if !written {
+					refusals = append(refusals, stored.StateRefusal)
+					logsAfter, err = insertFoundationRunLogs(ctx, tx, jobID, now, refusals)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			return nil
 		}
 		jobError := result.jobError
 
@@ -536,21 +592,10 @@ func (s *server) finishFoundationRun(ctx context.Context, jobID uuid.UUID, build
 			}
 		}
 		if len(refusals) > 0 {
-			//nolint:exhaustruct // One entry per refusal is appended below.
-			logs := database.InsertProvisionerJobLogsParams{JobID: jobID}
-			for i, refusal := range refusals {
-				// Each line gets its own time, so that the lines sort.
-				logs.CreatedAt = append(logs.CreatedAt, now.Add(time.Duration(i)*time.Millisecond))
-				logs.Source = append(logs.Source, database.LogSourceProvisionerDaemon)
-				logs.Level = append(logs.Level, database.LogLevelError)
-				logs.Stage = append(logs.Stage, foundationRunLogStage)
-				logs.Output = append(logs.Output, refusal)
-			}
-			inserted, err := tx.InsertProvisionerJobLogs(ctx, logs)
+			logsAfter, err = insertFoundationRunLogs(ctx, tx, jobID, now, refusals)
 			if err != nil {
-				return xerrors.Errorf("write log of job %s: %w", jobID, err)
+				return err
 			}
-			logsAfter = inserted[0].ID - 1
 		}
 		err = tx.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
 			ID:          jobID,
@@ -569,14 +614,75 @@ func (s *server) finishFoundationRun(ctx context.Context, jobID uuid.UUID, build
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			// WithLock finds no row of a foundation that is deleted. The
+			// result for a job that is completed is dropped then.
+			job, jobErr := s.Database.GetProvisionerJobByID(ctx, jobID)
+			if jobErr != nil {
+				return xerrors.Errorf("get job %s: %w", jobID, jobErr)
+			}
+			if job.CompletedAt.Valid {
+				s.Logger.Warn(ctx, "late result of a foundation build is dropped: its foundation is deleted",
+					slog.F("job_id", jobID),
+					slog.F("foundation_build_id", build.ID),
+				)
+				return errFoundationBuildJobCompleted
+			}
+		}
 		return err
 	}
 
 	if len(refusals) > 0 {
 		s.publishFoundationRunLogs(ctx, jobID, logsAfter)
 	}
+	if lateRefusal != "" {
+		s.Logger.Warn(ctx, "late state of a foundation build is refused",
+			slog.F("job_id", jobID),
+			slog.F("foundation_build_id", build.ID),
+			slog.F("reason", lateRefusal),
+		)
+	}
+	if late {
+		return errFoundationBuildJobCompleted
+	}
 	s.foundationRunEnded(ctx, foundation, build, ended)
 	return nil
+}
+
+// insertFoundationRunLogs writes one line for each refusal into the job's
+// log, and returns the ID of the log before the first of them.
+func insertFoundationRunLogs(ctx context.Context, tx database.Store, jobID uuid.UUID, now time.Time, refusals []string) (int64, error) {
+	//nolint:exhaustruct // One entry per refusal is appended below.
+	logs := database.InsertProvisionerJobLogsParams{JobID: jobID}
+	for i, refusal := range refusals {
+		// Each line gets its own time, so that the lines sort.
+		logs.CreatedAt = append(logs.CreatedAt, now.Add(time.Duration(i)*time.Millisecond))
+		logs.Source = append(logs.Source, database.LogSourceProvisionerDaemon)
+		logs.Level = append(logs.Level, database.LogLevelError)
+		logs.Stage = append(logs.Stage, foundationRunLogStage)
+		logs.Output = append(logs.Output, refusal)
+	}
+	inserted, err := tx.InsertProvisionerJobLogs(ctx, logs)
+	if err != nil {
+		return 0, xerrors.Errorf("write log of job %s: %w", jobID, err)
+	}
+	return inserted[0].ID - 1, nil
+}
+
+// foundationRunLogWritten reports whether the job's log holds a line that
+// insertFoundationRunLogs wrote for a state that was not saved: a line of
+// its source and stage that starts with foundations.ReturnedStateRefusalStart.
+func foundationRunLogWritten(ctx context.Context, tx database.Store, jobID uuid.UUID) (bool, error) {
+	written, err := tx.HasProvisionerJobLogWithOutputPrefix(ctx, database.HasProvisionerJobLogWithOutputPrefixParams{
+		JobID:        jobID,
+		Source:       database.LogSourceProvisionerDaemon,
+		Stage:        foundationRunLogStage,
+		OutputPrefix: foundations.ReturnedStateRefusalStart,
+	})
+	if err != nil {
+		return false, xerrors.Errorf("read log of job %s: %w", jobID, err)
+	}
+	return written, nil
 }
 
 // publishFoundationRunLogs tells the followers of the job's log that lines

@@ -10,25 +10,31 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/stretchr/testify/assert"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 	protobuf "google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"storj.io/drpc/drpcerr"
 
+	"cdr.dev/slog/v3"
+	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
+	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/provisionerd/proto"
@@ -185,20 +191,7 @@ func (f foundationFixture) runningTemplateImport(t *testing.T) database.Provisio
 func (f foundationFixture) logNotifications(t *testing.T, jobID uuid.UUID) <-chan provisionersdk.ProvisionerJobLogsNotifyMessage {
 	t.Helper()
 
-	published := make(chan provisionersdk.ProvisionerJobLogsNotifyMessage, 8)
-	cancel, err := f.ps.Subscribe(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), func(ctx context.Context, raw []byte) {
-		var message provisionersdk.ProvisionerJobLogsNotifyMessage
-		if !assert.NoError(t, json.Unmarshal(raw, &message)) {
-			return
-		}
-		select {
-		case published <- message:
-		case <-ctx.Done():
-		}
-	})
-	require.NoError(t, err)
-	t.Cleanup(cancel)
-	return published
+	return jobLogNotifications(t, f.ps, jobID)
 }
 
 // foundationStateFile is a Terraform state file with no resources.
@@ -238,6 +231,35 @@ func (f foundationFixture) run(t *testing.T, action database.FoundationBuildActi
 		PlanBuildID:       nullID(plan.ID),
 		InputStateBuildID: input,
 	}, job)
+}
+
+// forceCancel ends the build with a forced cancel, as a template admin of
+// the foundation's organization.
+func (f foundationFixture) forceCancel(ctx context.Context, t *testing.T, build database.FoundationBuild) {
+	t.Helper()
+
+	ctx = dbauthz.As(ctx, rbac.Subject{
+		ID:     f.user.ID.String(),
+		Roles:  rbac.RoleIdentifiers{rbac.RoleMember(), rbac.ScopedRoleOrgTemplateAdmin(f.foundation.OrganizationID)},
+		Groups: []string{},
+		Scope:  rbac.ScopeAll,
+	})
+	auth := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+	err := foundations.WithLock(ctx, f.db, auth, f.foundation, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+		_, err := locked.ForceCancel(ctx, build, dbtime.Now())
+		return err
+	})
+	require.NoError(t, err)
+}
+
+// heartbeat sends an update for the build's job with no logs, as the
+// fixture's daemon.
+func (f foundationFixture) heartbeat(ctx context.Context, t *testing.T, build database.FoundationBuild) *proto.UpdateJobResponse {
+	t.Helper()
+
+	response, err := f.srv.UpdateJob(ctx, &proto.UpdateJobRequest{JobId: build.JobID.String()})
+	require.NoError(t, err)
+	return response
 }
 
 // storedRun is an Apply or a Destroy and its job as they are stored, and
@@ -2090,5 +2112,543 @@ func TestFailJob_FoundationRun(t *testing.T) {
 		require.Equal(t, nullID(first.ID), stored.summary.StateBuildID)
 		require.Len(t, stored.logs, 1)
 		require.Equal(t, "The build's state was not saved: it has another lineage than the state that the build read.", stored.logs[0].Output)
+	})
+}
+
+// requireLogged requires that the server's log holds one entry with the
+// message, at the level, whose fields are those of want.
+func requireLogged(t *testing.T, sink *recordingSlogSink, level slog.Level, message string, want map[string]any) {
+	t.Helper()
+	requireLoggedEach(t, sink, level, message, []map[string]any{want})
+}
+
+// requireLoggedEach requires that the server's log holds one entry with the
+// message for each of want, in that order, at the level and with those
+// fields.
+func requireLoggedEach(t *testing.T, sink *recordingSlogSink, level slog.Level, message string, want []map[string]any) {
+	t.Helper()
+
+	var got []map[string]any
+	for _, entry := range sink.Entries() {
+		if entry.Message != message {
+			continue
+		}
+		require.Equal(t, level, entry.Level)
+		got = append(got, slogFieldsByName(entry.Fields))
+	}
+	require.Equal(t, want, got, "entries with the message %q", message)
+}
+
+// TestFoundationBuild_ForceCanceled covers a build that a forced cancel
+// ended while a provisioner daemon held its job: what the daemon's next
+// update is answered, and what is stored of the result that it returns
+// afterwards.
+func TestFoundationBuild_ForceCanceled(t *testing.T) {
+	t.Parallel()
+
+	const actionApply = database.FoundationBuildActionApply
+	const killed = string(codersdk.TerraformKilled)
+	earlierOutputs := []byte(`{"region": {"type": "string", "sensitive": false, "value": "eu"}}`)
+	wantEarlier := []foundations.Output{{Name: "region", Type: json.RawMessage(`"string"`), Value: json.RawMessage(`"eu"`)}}
+	fail := func(ctx context.Context, f foundationFixture, build database.FoundationBuild, result *proto.FailedJob_FoundationBuild) error {
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{
+			JobId: build.JobID.String(),
+			Error: "terraform apply: signal: killed",
+			Type:  &proto.FailedJob_FoundationBuild_{FoundationBuild: result},
+		})
+		return err
+	}
+	complete := func(ctx context.Context, f foundationFixture, build database.FoundationBuild, result *proto.CompletedJob_FoundationBuild) error {
+		_, err := f.srv.CompleteJob(ctx, &proto.CompletedJob{
+			JobId: build.JobID.String(),
+			Type:  &proto.CompletedJob_FoundationBuild_{FoundationBuild: result},
+		})
+		return err
+	}
+	// canceledApply inserts an Apply that read the state of an earlier
+	// Apply, and ends it with a forced cancel while the fixture's daemon
+	// holds it.
+	canceledApply := func(ctx context.Context, t *testing.T, f foundationFixture) (first, apply database.FoundationBuild) {
+		first = f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply = f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		f.forceCancel(ctx, t, apply)
+		return first, apply
+	}
+
+	// The daemon is told to stop once the job is canceled and completed.
+	t.Run("Stop", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		response := f.heartbeat(ctx, t, apply)
+		require.False(t, response.Canceled)
+		require.False(t, response.Stop)
+
+		// A cancel request leaves the build to its daemon.
+		require.NoError(t, f.db.UpdateProvisionerJobWithCancelByID(ctx, database.UpdateProvisionerJobWithCancelByIDParams{
+			ID:          apply.JobID,
+			CanceledAt:  sql.NullTime{Time: dbtime.Now(), Valid: true},
+			CompletedAt: sql.NullTime{},
+		}))
+		response = f.heartbeat(ctx, t, apply)
+		require.True(t, response.Canceled)
+		require.False(t, response.Stop)
+
+		f.forceCancel(ctx, t, apply)
+		response = f.heartbeat(ctx, t, apply)
+		require.True(t, response.Canceled)
+		require.True(t, response.Stop)
+
+		// A job that ended with no cancel, as one that the reaper ended.
+		ended := runningFoundationJob()
+		ended.CompletedAt = sql.NullTime{Time: dbtime.Now(), Valid: true}
+		ended.Error = sql.NullString{String: "the job went quiet", Valid: true}
+		plan := f.build(t, f.version, database.FoundationBuildTable{}, ended)
+		response = f.heartbeat(ctx, t, plan)
+		require.False(t, response.Canceled)
+		require.False(t, response.Stop)
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, stored.job.JobStatus)
+		require.Equal(t, killed, stored.job.ErrorCode.String)
+		require.Nil(t, stored.summary.InProgress)
+		require.Equal(t, codersdk.FoundationStatusFailed, stored.summary.Status())
+		require.True(t, stored.summary.StateMayBeIncomplete())
+		require.Equal(t, nullID(first.ID), stored.summary.StateBuildID)
+		require.Equal(t, wantEarlier, stored.published)
+	})
+
+	// The daemon killed Terraform and returns the state it was left with.
+	t.Run("LateFailure", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		_, apply := canceledApply(ctx, t, f)
+		canceled := f.storedRun(ctx, t, apply.ID)
+
+		// A failure with no type does not say whether Terraform was killed.
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{JobId: apply.JobID.String(), Error: "an error"})
+		require.NoError(t, err)
+		require.Equal(t, canceled, f.storedRun(ctx, t, apply.ID))
+
+		logNotifications := f.logNotifications(t, apply.JobID)
+		state := foundationStateFile("a", 2)
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: state, TerraformKilled: true}))
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, state, stored.state)
+		require.Equal(t, canceled.job, stored.job)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, stored.job.JobStatus)
+		require.Equal(t, killed, stored.job.ErrorCode.String)
+		require.Empty(t, stored.logs)
+		require.Equal(t, nullID(apply.ID), stored.summary.StateBuildID)
+		require.Equal(t, codersdk.FoundationStatusFailed, stored.summary.Status())
+		require.True(t, stored.summary.StateMayBeIncomplete())
+		require.Empty(t, f.auditor.AuditLogs())
+	})
+
+	// Terraform had failed by itself when the daemon was told to stop.
+	t.Run("LateFailureWithNoKill", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		_, apply := canceledApply(ctx, t, f)
+		state := foundationStateFile("a", 2)
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: state}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, state, stored.state)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, stored.job.JobStatus)
+		require.False(t, stored.job.ErrorCode.Valid)
+		require.False(t, stored.job.Error.Valid)
+		require.False(t, stored.summary.StateMayBeIncomplete())
+	})
+
+	// Terraform had finished when the daemon was told to stop.
+	t.Run("LateCompletion", func(t *testing.T) {
+		t.Parallel()
+		logSink := &recordingSlogSink{}
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(logSink)
+		f := newFoundationFixture(t, &overrides{provisionerdLogger: &logger})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first, apply := canceledApply(ctx, t, f)
+		canceled := f.storedRun(ctx, t, apply.ID)
+		state := foundationStateFile("a", 2)
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{
+			State:   state,
+			Outputs: []*sdkproto.FoundationOutput{{Name: "region", Type: []byte(`"string"`), Value: []byte(`"us"`)}},
+		}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, state, stored.state)
+		require.False(t, stored.job.ErrorCode.Valid)
+		canceled.job.ErrorCode = sql.NullString{}
+		require.Equal(t, canceled.job, stored.job)
+		require.False(t, stored.build.HasOutputs)
+		require.Equal(t, nullID(first.ID), stored.summary.AppliedBuildID)
+		require.Equal(t, wantEarlier, stored.published)
+		require.Equal(t, nullID(apply.ID), stored.summary.StateBuildID)
+		require.Equal(t, codersdk.FoundationStatusFailed, stored.summary.Status())
+		require.False(t, stored.summary.StateMayBeIncomplete())
+		require.Empty(t, f.auditor.AuditLogs())
+
+		// Nothing is stored of a further result. The server's log says once
+		// that a result was dropped.
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: foundationStateFile("a", 3), TerraformKilled: true}))
+		require.Equal(t, stored, f.storedRun(ctx, t, apply.ID))
+		requireLogged(t, logSink, slog.LevelInfo, "result for a completed foundation build is dropped",
+			map[string]any{"job_id": apply.JobID, "foundation_build_id": apply.ID})
+		// No state was refused.
+		requireLoggedEach(t, logSink, slog.LevelWarn, "late state of a foundation build is refused", nil)
+	})
+
+	// The store of the late state changes no row.
+	t.Run("LateStateThatIsNotStored", func(t *testing.T) {
+		t.Parallel()
+		logSink := &recordingSlogSink{}
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(logSink)
+		failures := &atomic.Int32{}
+		f := newFoundationFixture(t, &overrides{provisionerdLogger: &logger, wrapStore: func(store database.Store) database.Store {
+			return resultStoreFails{Store: store, failures: failures, err: nil}
+		}})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		_, apply := canceledApply(ctx, t, f)
+		failures.Store(1)
+		err := fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: foundationStateFile("a", 2), TerraformKilled: true})
+		require.ErrorContains(t, err, "0 rows changed")
+		require.Empty(t, f.storedRun(ctx, t, apply.ID).state)
+		requireLogged(t, logSink, slog.LevelError, "late result of a foundation build was not stored",
+			map[string]any{"job_id": apply.JobID, "foundation_build_id": apply.ID, "rows": int64(0)})
+	})
+
+	// The daemon picks up a new Apply after the forced cancel, and then
+	// returns the result of the canceled one.
+	t.Run("LateCompletionAfterALaterApplyWasPickedUp", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first, apply := canceledApply(ctx, t, f)
+		later := f.run(t, actionApply, nullID(first.ID), database.ProvisionerJob{})
+		job, err := f.srv.AcquireJob(ctx, nil)
+		require.NoError(t, err)
+		require.Equal(t, later.ID.String(), job.GetFoundationBuild().GetFoundationBuildId())
+
+		state := foundationStateFile("a", 2)
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{State: state}))
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, state, stored.state)
+		require.Equal(t, killed, stored.job.ErrorCode.String)
+		require.Equal(t, later.ID, stored.summary.InProgress.ID)
+	})
+
+	// The daemon's key is deleted while it holds the Apply. Its session
+	// ends once the result of the canceled Apply is in.
+	t.Run("SessionEndsAfterTheLateResult", func(t *testing.T) {
+		t.Parallel()
+		keyID := uuid.New()
+		sessionCanceled := make(chan struct{})
+		f := newFoundationFixture(t, &overrides{
+			keyID:         keyID,
+			sessionCancel: sync.OnceFunc(func() { close(sessionCanceled) }),
+		})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), database.ProvisionerJob{})
+		job, err := f.srv.AcquireJob(ctx, nil)
+		require.NoError(t, err)
+		require.Equal(t, apply.JobID.String(), job.JobId)
+		f.forceCancel(ctx, t, apply)
+
+		require.NoError(t, f.db.DeleteProvisionerKey(dbauthz.AsProvisionerd(ctx), keyID))
+		_, err = f.srv.AcquireJob(ctx, nil)
+		require.ErrorIs(t, err, provisionerdserver.ErrProvisionerKeyDeleted)
+		select {
+		case <-sessionCanceled:
+			require.FailNow(t, "the session ended while the daemon held the job")
+		default:
+		}
+
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: foundationStateFile("a", 2), TerraformKilled: true}))
+		testutil.TryReceive(ctx, t, sessionCanceled)
+	})
+
+	// A later build holds state, and goes on holding the current state.
+	t.Run("LateStateOfAnOlderBuild", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		_, apply := canceledApply(ctx, t, f)
+		later := f.applied(t, foundationStateFile("a", 5), nil)
+		state := foundationStateFile("a", 2)
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: state, TerraformKilled: true}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, state, stored.state)
+		require.Equal(t, nullID(later.ID), stored.summary.StateBuildID)
+	})
+
+	// The Plan of a queued Apply read the state from before the canceled
+	// Apply. The late state is the current state when the Apply is picked
+	// up.
+	t.Run("QueuedApplyAfterTheLateState", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first, apply := canceledApply(ctx, t, f)
+		queued := f.run(t, actionApply, nullID(first.ID), database.ProvisionerJob{})
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: foundationStateFile("a", 2), TerraformKilled: true}))
+
+		job := f.refused(ctx, t, queued.JobID)
+		require.Equal(t, "The foundation's state changed after the Plan read it. Run a new Plan.", job.Error.String)
+	})
+
+	// The refusal is a line of the build's log, and the daemon is answered
+	// as for a result that was stored. Each refusal is a line of the
+	// server's log.
+	t.Run("LateStateIsRefused", func(t *testing.T) {
+		t.Parallel()
+		logSink := &recordingSlogSink{}
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(logSink)
+		f := newFoundationFixture(t, &overrides{provisionerdLogger: &logger})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first, apply := canceledApply(ctx, t, f)
+		// The log holds the line of a stage, which the daemon writes, and a
+		// line of its provisioner.
+		_, err := f.srv.UpdateJob(ctx, &proto.UpdateJobRequest{
+			JobId: apply.JobID.String(),
+			Logs: []*proto.Log{{
+				Source: proto.LogSource_PROVISIONER_DAEMON,
+				Level:  sdkproto.LogLevel_INFO,
+				Stage:  "Applying foundation",
+			}, {
+				Source: proto.LogSource_PROVISIONER,
+				Level:  sdkproto.LogLevel_INFO,
+				Stage:  "Applying foundation",
+				Output: "a line of Terraform",
+			}},
+		})
+		require.NoError(t, err)
+		logNotifications := f.logNotifications(t, apply.JobID)
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: foundationStateFile("b", 2), TerraformKilled: true}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.False(t, stored.build.HasState)
+		require.Equal(t, nullID(first.ID), stored.summary.StateBuildID)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, stored.job.JobStatus)
+		require.Equal(t, killed, stored.job.ErrorCode.String)
+		require.Len(t, stored.logs, 3)
+		require.Equal(t, "The build's state was not saved: it has another lineage than the state that the build read.", stored.logs[2].Output)
+		require.Equal(t, database.LogLevelError, stored.logs[2].Level)
+		require.Equal(t, "Storing the result", stored.logs[2].Stage)
+		require.Equal(t, provisionersdk.ProvisionerJobLogsNotifyMessage{CreatedAfter: stored.logs[2].ID - 1},
+			testutil.TryReceive(ctx, t, logNotifications))
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+
+		// Further late states that are refused add no line.
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: foundationStateFile("b", 3), TerraformKilled: true}))
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: []byte("no state file"), TerraformKilled: true}))
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+		require.Equal(t, stored, f.storedRun(ctx, t, apply.ID))
+
+		logged := func(reason string) map[string]any {
+			return map[string]any{"job_id": apply.JobID, "foundation_build_id": apply.ID, "reason": reason}
+		}
+		requireLoggedEach(t, logSink, slog.LevelWarn, "late state of a foundation build is refused", []map[string]any{
+			logged("The build's state was not saved: it has another lineage than the state that the build read."),
+			logged("The build's state was not saved: it has another lineage than the state that the build read."),
+			logged("The build's state was not saved: it is not a Terraform state file, it is not JSON."),
+		})
+	})
+
+	// The daemon sent a line that has the stage, the source or the start of
+	// the text of the refusal line. With two of the three the refusal is
+	// written to the build's log. A line with all three counts as the
+	// refusal line. The server's log holds the refusal in each case.
+	t.Run("LateStateIsRefusedAfterALineOfTheDaemon", func(t *testing.T) {
+		t.Parallel()
+
+		const refusal = "The build's state was not saved: it has another lineage than the state that the build read."
+		for _, tc := range []struct {
+			name string
+			line *proto.Log
+			// written is true when the refusal is written to the build's
+			// log.
+			written bool
+		}{
+			{name: "OtherText", written: true, line: &proto.Log{
+				Source: proto.LogSource_PROVISIONER_DAEMON,
+				Level:  sdkproto.LogLevel_INFO,
+				Stage:  "Storing the result",
+				Output: "a line of the daemon",
+			}},
+			{name: "OtherStage", written: true, line: &proto.Log{
+				Source: proto.LogSource_PROVISIONER_DAEMON,
+				Level:  sdkproto.LogLevel_INFO,
+				Stage:  "Applying foundation",
+				Output: "The build's state was not saved: a line of the daemon",
+			}},
+			{name: "OtherSource", written: true, line: &proto.Log{
+				Source: proto.LogSource_PROVISIONER,
+				Level:  sdkproto.LogLevel_INFO,
+				Stage:  "Storing the result",
+				Output: "The build's state was not saved: a line of the provisioner",
+			}},
+			// The text is in the line, and the line does not start with it.
+			{name: "TextNotAtTheStart", written: true, line: &proto.Log{
+				Source: proto.LogSource_PROVISIONER_DAEMON,
+				Level:  sdkproto.LogLevel_INFO,
+				Stage:  "Storing the result",
+				Output: "a line of the daemon. The build's state was not saved: ",
+			}},
+			{name: "AllThree", written: false, line: &proto.Log{
+				Source: proto.LogSource_PROVISIONER_DAEMON,
+				Level:  sdkproto.LogLevel_INFO,
+				Stage:  "Storing the result",
+				Output: "The build's state was not saved: a line of the daemon",
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				logSink := &recordingSlogSink{}
+				logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(logSink)
+				f := newFoundationFixture(t, &overrides{provisionerdLogger: &logger})
+				ctx := testutil.Context(t, testutil.WaitShort)
+
+				_, apply := canceledApply(ctx, t, f)
+				_, err := f.srv.UpdateJob(ctx, &proto.UpdateJobRequest{JobId: apply.JobID.String(), Logs: []*proto.Log{tc.line}})
+				require.NoError(t, err)
+				require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: foundationStateFile("b", 2), TerraformKilled: true}))
+
+				logs := f.storedRun(ctx, t, apply.ID).logs
+				require.Equal(t, tc.line.Output, logs[0].Output)
+				if tc.written {
+					require.Len(t, logs, 2)
+					require.Equal(t, refusal, logs[1].Output)
+					require.Equal(t, "Storing the result", logs[1].Stage)
+					require.Equal(t, database.LogSourceProvisionerDaemon, logs[1].Source)
+				} else {
+					require.Len(t, logs, 1)
+				}
+				requireLogged(t, logSink, slog.LevelWarn, "late state of a foundation build is refused",
+					map[string]any{"job_id": apply.JobID, "foundation_build_id": apply.ID, "reason": refusal})
+			})
+		}
+	})
+
+	// The refusal line of one build's job does not count for another build.
+	t.Run("LateStateIsRefusedForTwoBuilds", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		for range 2 {
+			_, apply := canceledApply(ctx, t, f)
+			require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: foundationStateFile("b", 2), TerraformKilled: true}))
+
+			logs := f.storedRun(ctx, t, apply.ID).logs
+			require.Len(t, logs, 1)
+			require.Equal(t, "The build's state was not saved: it has another lineage than the state that the build read.", logs[0].Output)
+		}
+	})
+
+	// Another daemon held the job.
+	t.Run("ResultOfAnotherDaemon", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		job := runningFoundationJob()
+		job.WorkerID = nullID(uuid.New())
+		apply := f.run(t, actionApply, nullID(first.ID), job)
+		f.forceCancel(ctx, t, apply)
+		canceled := f.storedRun(ctx, t, apply.ID)
+
+		state := foundationStateFile("a", 2)
+		for _, err := range []error{
+			fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: state}),
+			complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{State: state}),
+		} {
+			require.ErrorContains(t, err, "you don't own this job")
+			require.Equal(t, proto.ErrCodeResultRefused, drpcerr.Code(err))
+		}
+		require.Equal(t, canceled, f.storedRun(ctx, t, apply.ID))
+	})
+
+	// The foundation was deleted after the forced cancel. The daemon is
+	// answered as for a result that was stored.
+	t.Run("DeletedFoundation", func(t *testing.T) {
+		t.Parallel()
+		logSink := &recordingSlogSink{}
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(logSink)
+		f := newFoundationFixture(t, &overrides{provisionerdLogger: &logger})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		_, apply := canceledApply(ctx, t, f)
+		require.NoError(t, f.db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			UpdatedAt: dbtime.Now(),
+			ID:        f.foundation.ID,
+		}))
+		logNotifications := f.logNotifications(t, apply.JobID)
+		state := foundationStateFile("a", 2)
+		require.NoError(t, fail(ctx, f, apply, &proto.FailedJob_FoundationBuild{State: state, TerraformKilled: true}))
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+		requireLogged(t, logSink, slog.LevelWarn, "late result of a foundation build is dropped: its foundation is deleted",
+			map[string]any{"job_id": apply.JobID, "foundation_build_id": apply.ID})
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{State: state}))
+
+		build, err := f.db.GetFoundationBuildByID(ctx, apply.ID)
+		require.NoError(t, err)
+		require.False(t, build.HasState)
+		job, err := f.db.GetProvisionerJobByID(ctx, apply.JobID)
+		require.NoError(t, err)
+		require.Equal(t, killed, job.ErrorCode.String)
+	})
+
+	// The daemon of a Plan is told to stop too, and what it returns
+	// afterwards is dropped.
+	t.Run("Plan", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		plan := f.build(t, f.version, database.FoundationBuildTable{}, runningFoundationJob())
+		f.forceCancel(ctx, t, plan)
+		response := f.heartbeat(ctx, t, plan)
+		require.True(t, response.Canceled)
+		require.True(t, response.Stop)
+		canceled := f.storedPlan(ctx, t, plan.ID)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, canceled.job.JobStatus)
+		require.False(t, canceled.job.ErrorCode.Valid)
+
+		moduleFiles := []byte("a module archive")
+		require.NoError(t, complete(ctx, f, plan, &proto.CompletedJob_FoundationBuild{
+			PlanFile:    []byte("a plan file"),
+			PlanSummary: &sdkproto.FoundationPlanSummary{},
+			PlanDiff:    "a diff",
+			ModuleFiles: moduleFiles,
+		}))
+		require.NoError(t, fail(ctx, f, plan, &proto.FailedJob_FoundationBuild{PlanDiff: "a diff", TerraformKilled: true}))
+		require.Equal(t, canceled, f.storedPlan(ctx, t, plan.ID))
+		hash := sha256.Sum256(moduleFiles)
+		_, err := f.db.GetFileByHashAndCreator(ctx, database.GetFileByHashAndCreatorParams{
+			Hash:      hex.EncodeToString(hash[:]),
+			CreatedBy: uuid.Nil,
+		})
+		require.ErrorIs(t, err, sql.ErrNoRows, "the module archive is not stored")
 	})
 }

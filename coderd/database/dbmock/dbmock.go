@@ -8635,6 +8635,21 @@ func (mr *MockStoreMockRecorder) HasProvisionerDaemonMakingProgress(ctx, arg any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasProvisionerDaemonMakingProgress", reflect.TypeOf((*MockStore)(nil).HasProvisionerDaemonMakingProgress), ctx, arg)
 }
 
+// HasProvisionerJobLogWithOutputPrefix mocks base method.
+func (m *MockStore) HasProvisionerJobLogWithOutputPrefix(ctx context.Context, arg database.HasProvisionerJobLogWithOutputPrefixParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasProvisionerJobLogWithOutputPrefix", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasProvisionerJobLogWithOutputPrefix indicates an expected call of HasProvisionerJobLogWithOutputPrefix.
+func (mr *MockStoreMockRecorder) HasProvisionerJobLogWithOutputPrefix(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasProvisionerJobLogWithOutputPrefix", reflect.TypeOf((*MockStore)(nil).HasProvisionerJobLogWithOutputPrefix), ctx, arg)
+}
+
 // HasTemplateVersionsUsingCachedModuleFileInOrg mocks base method.
 func (m *MockStore) HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Context, arg database.HasTemplateVersionsUsingCachedModuleFileInOrgParams) (bool, error) {
 	m.ctrl.T.Helper()
@@ -12208,6 +12223,20 @@ func (m *MockStore) UpdateProvisionerJobByID(ctx context.Context, arg database.U
 func (mr *MockStoreMockRecorder) UpdateProvisionerJobByID(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProvisionerJobByID", reflect.TypeOf((*MockStore)(nil).UpdateProvisionerJobByID), ctx, arg)
+}
+
+// UpdateProvisionerJobErrorCodeByID mocks base method.
+func (m *MockStore) UpdateProvisionerJobErrorCodeByID(ctx context.Context, arg database.UpdateProvisionerJobErrorCodeByIDParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateProvisionerJobErrorCodeByID", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateProvisionerJobErrorCodeByID indicates an expected call of UpdateProvisionerJobErrorCodeByID.
+func (mr *MockStoreMockRecorder) UpdateProvisionerJobErrorCodeByID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProvisionerJobErrorCodeByID", reflect.TypeOf((*MockStore)(nil).UpdateProvisionerJobErrorCodeByID), ctx, arg)
 }
 
 // UpdateProvisionerJobLogsLength mocks base method.

@@ -2,6 +2,7 @@ package provisionerdserver_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"sync/atomic"
 	"testing"
@@ -12,7 +13,9 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionerd/proto"
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -108,14 +111,146 @@ func (f foundationFixture) requireHandOverLog(ctx context.Context, t *testing.T,
 	require.True(t, testutil.RequireReceive(ctx, t, published).EndOfLogs)
 }
 
+// handOverHooks are run by a store of atHandOver.
+type handOverHooks struct {
+	// beforePickUp runs once, when the hand-over reads the job's build.
+	// That is after a daemon claimed the job and before the pick-up.
+	beforePickUp func()
+	// afterPickUp runs once, when the hand-over reads the version's files.
+	// That is after the pick-up. The read then fails with errFilesRead.
+	afterPickUp func()
+}
+
+// errFilesRead is the error of the read of a version's files that
+// handOverHooks.afterPickUp ran at.
+var errFilesRead = xerrors.New("the files cannot be read")
+
+// atHandOver is a store that runs its hooks at the reads of a hand-over.
+type atHandOver struct {
+	database.Store
+	hooks *handOverHooks
+}
+
+func (s atHandOver) GetFoundationBuildByID(ctx context.Context, id uuid.UUID) (database.FoundationBuild, error) {
+	if hook := s.hooks.beforePickUp; hook != nil {
+		s.hooks.beforePickUp = nil
+		hook()
+	}
+	return s.Store.GetFoundationBuildByID(ctx, id)
+}
+
+func (s atHandOver) GetFileByID(ctx context.Context, id uuid.UUID) (database.File, error) {
+	if hook := s.hooks.afterPickUp; hook != nil {
+		s.hooks.afterPickUp = nil
+		hook()
+		return database.File{}, errFilesRead
+	}
+	return s.Store.GetFileByID(ctx, id)
+}
+
+// A forced cancel ends a build after a daemon claimed its job and before the
+// daemon is handed the build.
+func TestAcquireJob_FoundationBuildForceCanceled(t *testing.T) {
+	t.Parallel()
+
+	const (
+		actionPlan  = database.FoundationBuildActionPlan
+		actionApply = database.FoundationBuildActionApply
+		killed      = string(codersdk.TerraformKilled)
+	)
+	for _, tc := range []struct {
+		name   string
+		action database.FoundationBuildAction
+		// stateChanged is true when another build holds the current state
+		// than the one the Apply's Plan read, which refuses the pick-up.
+		stateChanged bool
+		// afterPickUp is true when the cancel comes after the pick-up, and
+		// the hand-over then fails before the build is sent.
+		afterPickUp bool
+	}{
+		{name: "Plan", action: actionPlan},
+		// No daemon has the Apply, so its job does not await a result.
+		{name: "Apply", action: actionApply},
+		{name: "ApplyThatThePickUpRefuses", action: actionApply, stateChanged: true},
+		{name: "ApplyAfterThePickUp", action: actionApply, afterPickUp: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hooks := &handOverHooks{}
+			f := newFoundationFixture(t, &overrides{wrapStore: func(store database.Store) database.Store {
+				return atHandOver{Store: store, hooks: hooks}
+			}})
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			first := f.applied(t, foundationStateFile("a", 1), nil)
+			var build database.FoundationBuild
+			switch {
+			case tc.action == actionPlan:
+				build = f.build(t, f.version, database.FoundationBuildTable{}, database.ProvisionerJob{})
+			case tc.stateChanged:
+				plan := f.build(t, f.version, database.FoundationBuildTable{
+					InputStateBuildID: nullID(first.ID),
+					PlanFile:          []byte("the plan file"),
+				}, succeededFoundationJob())
+				pushed := uuid.New()
+				f.build(t, f.version, database.FoundationBuildTable{
+					ID:                pushed,
+					InputStateBuildID: nullID(pushed),
+					ProvisionerState:  foundationStateFile("b", 7),
+				}, succeededFoundationJob())
+				build = f.build(t, f.version, database.FoundationBuildTable{
+					Action:      actionApply,
+					PlanBuildID: nullID(plan.ID),
+				}, database.ProvisionerJob{})
+			default:
+				build = f.run(t, tc.action, nullID(first.ID), database.ProvisionerJob{})
+			}
+
+			var canceled database.ProvisionerJob
+			cancel := func() {
+				f.forceCancel(ctx, t, build)
+				var err error
+				canceled, err = f.db.GetProvisionerJobByID(ctx, build.JobID)
+				require.NoError(t, err)
+			}
+			if tc.afterPickUp {
+				hooks.afterPickUp = cancel
+			} else {
+				hooks.beforePickUp = cancel
+			}
+			acquired, err := f.srv.AcquireJob(ctx, nil)
+			require.ErrorContains(t, err, "request job was invalidated")
+			require.Nil(t, acquired)
+
+			require.Equal(t, database.ProvisionerJobStatusCanceled, canceled.JobStatus)
+			require.Equal(t, nullID(f.daemon.ID), canceled.WorkerID)
+			if tc.action == actionApply {
+				require.Equal(t, killed, canceled.ErrorCode.String)
+			}
+			job, err := f.db.GetProvisionerJobByID(ctx, build.JobID)
+			require.NoError(t, err)
+			require.False(t, job.ErrorCode.Valid)
+			canceled.ErrorCode = sql.NullString{}
+			require.Equal(t, canceled, job)
+			logs, err := f.db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{JobID: build.JobID, CreatedAfter: 0})
+			require.NoError(t, err)
+			require.Empty(t, logs)
+		})
+	}
+}
+
 // sendFails is the stream of a daemon that acquires a job, whose send of the
-// job fails.
+// job fails. before runs before the send fails, when it is set.
 type sendFails struct {
 	*fakeStream
-	err error
+	err    error
+	before func()
 }
 
 func (s sendFails) Send(*proto.AcquiredJob) error {
+	if s.before != nil {
+		s.before()
+	}
 	return s.err
 }
 
@@ -139,5 +274,122 @@ func TestAcquireJobWithCancel_FoundationBuildNotSent(t *testing.T) {
 		require.Equal(t, database.ProvisionerJobStatusFailed, job.JobStatus)
 		require.Equal(t, "connection to provisioner daemon broken", job.Error.String)
 		f.requireHandOverLog(ctx, t, plan.JobID, published, "connection to provisioner daemon broken")
+	})
+
+	// The daemon may hold an Apply or a Destroy all the same. The build is
+	// ended as a forced cancel ends it, and what the daemon returns is saved.
+	for _, tc := range []struct {
+		name   string
+		action database.FoundationBuildAction
+		// result sends the daemon's result for the job with the state.
+		result func(ctx context.Context, f foundationFixture, jobID string, state []byte) error
+	}{
+		{
+			name:   "ApplyThatCompletes",
+			action: database.FoundationBuildActionApply,
+			result: func(ctx context.Context, f foundationFixture, jobID string, state []byte) error {
+				_, err := f.srv.CompleteJob(ctx, &proto.CompletedJob{
+					JobId: jobID,
+					Type:  &proto.CompletedJob_FoundationBuild_{FoundationBuild: &proto.CompletedJob_FoundationBuild{State: state}},
+				})
+				return err
+			},
+		},
+		{
+			name:   "DestroyThatFails",
+			action: database.FoundationBuildActionDestroy,
+			result: func(ctx context.Context, f foundationFixture, jobID string, state []byte) error {
+				_, err := f.srv.FailJob(ctx, &proto.FailedJob{
+					JobId: jobID,
+					Error: "terraform destroy: signal: killed",
+					Type:  &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{State: state, TerraformKilled: true}},
+				})
+				return err
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFoundationFixture(t, nil)
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			first := f.applied(t, foundationStateFile("a", 1), nil)
+			run := f.run(t, tc.action, nullID(first.ID), database.ProvisionerJob{})
+			published := jobLogNotifications(t, f.ps, run.JobID)
+			err := f.srv.AcquireJobWithCancel(sendFails{fakeStream: newFakeStream(ctx), err: sendErr})
+			require.ErrorIs(t, err, sendErr)
+
+			ended := f.storedRun(ctx, t, run.ID)
+			require.Equal(t, database.ProvisionerJobStatusCanceled, ended.job.JobStatus)
+			require.True(t, ended.job.CompletedAt.Valid)
+			require.False(t, ended.job.Error.Valid)
+			require.Equal(t, string(codersdk.TerraformKilled), ended.job.ErrorCode.String)
+			require.Empty(t, ended.state)
+			f.requireHandOverLog(ctx, t, run.JobID, published,
+				"The connection to the provisioner daemon broke while the build was handed to it. The build was ended.")
+			response := f.heartbeat(ctx, t, run)
+			require.True(t, response.Canceled)
+			require.True(t, response.Stop)
+
+			state := foundationStateFile("a", 2)
+			require.NoError(t, tc.result(ctx, f, run.JobID.String(), state))
+			require.Equal(t, state, f.storedRun(ctx, t, run.ID).state)
+		})
+	}
+
+	// A forced cancel ends the Apply after the hand-over is built and before
+	// its send fails. The daemon may hold the Apply, so the job goes on
+	// awaiting its result.
+	t.Run("ApplyForceCanceledBeforeTheSend", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), nil)
+		apply := f.run(t, database.FoundationBuildActionApply, nullID(first.ID), database.ProvisionerJob{})
+		var canceled database.ProvisionerJob
+		err := f.srv.AcquireJobWithCancel(sendFails{fakeStream: newFakeStream(ctx), err: sendErr, before: func() {
+			f.forceCancel(ctx, t, apply)
+			canceled = f.storedRun(ctx, t, apply.ID).job
+		}})
+		require.ErrorIs(t, err, sendErr)
+		require.Equal(t, string(codersdk.TerraformKilled), canceled.ErrorCode.String)
+		require.Equal(t, canceled, f.storedRun(ctx, t, apply.ID).job)
+
+		state := foundationStateFile("a", 2)
+		_, err = f.srv.FailJob(ctx, &proto.FailedJob{
+			JobId: apply.JobID.String(),
+			Error: "terraform apply: signal: killed",
+			Type:  &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{State: state, TerraformKilled: true}},
+		})
+		require.NoError(t, err)
+		require.Equal(t, state, f.storedRun(ctx, t, apply.ID).state)
+	})
+
+	// A job of another type fails as it did.
+	t.Run("TemplateImport", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		pending := dbgen.ProvisionerJob(t, f.db, f.ps, database.ProvisionerJob{
+			OrganizationID: f.daemon.OrganizationID,
+			InitiatorID:    f.user.ID,
+			FileID:         f.version.FileID,
+			Provisioner:    database.ProvisionerTypeEcho,
+			StorageMethod:  database.ProvisionerStorageMethodFile,
+			Type:           database.ProvisionerJobTypeTemplateVersionImport,
+			Tags:           f.daemon.Tags,
+		})
+		err := f.srv.AcquireJobWithCancel(sendFails{fakeStream: newFakeStream(ctx), err: sendErr})
+		require.ErrorIs(t, err, sendErr)
+
+		job, err := f.db.GetProvisionerJobByID(ctx, pending.ID)
+		require.NoError(t, err)
+		require.Equal(t, database.ProvisionerJobStatusFailed, job.JobStatus)
+		require.Equal(t, "connection to provisioner daemon broken", job.Error.String)
+		logs, err := f.db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{JobID: pending.ID, CreatedAfter: 0})
+		require.NoError(t, err)
+		require.Empty(t, logs)
 	})
 }

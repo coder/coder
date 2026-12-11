@@ -28807,6 +28807,42 @@ func (q *sqlQuerier) GetProvisionerLogsAfterID(ctx context.Context, arg GetProvi
 	return items, nil
 }
 
+const hasProvisionerJobLogWithOutputPrefix = `-- name: HasProvisionerJobLogWithOutputPrefix :one
+SELECT
+	EXISTS (
+		SELECT
+			1
+		FROM
+			provisioner_job_logs
+		WHERE
+			job_id = $1 :: uuid
+			AND source = $2 :: log_source
+			AND stage = $3 :: text
+			AND starts_with(output, $4 :: text)
+	)
+`
+
+type HasProvisionerJobLogWithOutputPrefixParams struct {
+	JobID        uuid.UUID `db:"job_id" json:"job_id"`
+	Source       LogSource `db:"source" json:"source"`
+	Stage        string    `db:"stage" json:"stage"`
+	OutputPrefix string    `db:"output_prefix" json:"output_prefix"`
+}
+
+// Reports whether the job's log holds a line of the given source and stage
+// whose output starts with the given text.
+func (q *sqlQuerier) HasProvisionerJobLogWithOutputPrefix(ctx context.Context, arg HasProvisionerJobLogWithOutputPrefixParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasProvisionerJobLogWithOutputPrefix,
+		arg.JobID,
+		arg.Source,
+		arg.Stage,
+		arg.OutputPrefix,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertProvisionerJobLogs = `-- name: InsertProvisionerJobLogs :many
 INSERT INTO
 	provisioner_job_logs
@@ -29973,6 +30009,26 @@ type UpdateProvisionerJobByIDParams struct {
 
 func (q *sqlQuerier) UpdateProvisionerJobByID(ctx context.Context, arg UpdateProvisionerJobByIDParams) error {
 	_, err := q.db.ExecContext(ctx, updateProvisionerJobByID, arg.ID, arg.UpdatedAt)
+	return err
+}
+
+const updateProvisionerJobErrorCodeByID = `-- name: UpdateProvisionerJobErrorCodeByID :exec
+UPDATE
+	provisioner_jobs
+SET
+	error_code = $1 :: text
+WHERE
+	id = $2 :: uuid
+`
+
+type UpdateProvisionerJobErrorCodeByIDParams struct {
+	ErrorCode sql.NullString `db:"error_code" json:"error_code"`
+	ID        uuid.UUID      `db:"id" json:"id"`
+}
+
+// Writes the error code of a job and nothing else. NULL clears it.
+func (q *sqlQuerier) UpdateProvisionerJobErrorCodeByID(ctx context.Context, arg UpdateProvisionerJobErrorCodeByIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateProvisionerJobErrorCodeByID, arg.ErrorCode, arg.ID)
 	return err
 }
 

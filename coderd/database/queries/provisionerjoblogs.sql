@@ -9,6 +9,22 @@ WHERE
 		id > @created_after
 	) ORDER BY id ASC;
 
+-- name: HasProvisionerJobLogWithOutputPrefix :one
+-- Reports whether the job's log holds a line of the given source and stage
+-- whose output starts with the given text.
+SELECT
+	EXISTS (
+		SELECT
+			1
+		FROM
+			provisioner_job_logs
+		WHERE
+			job_id = @job_id :: uuid
+			AND source = @source :: log_source
+			AND stage = @stage :: text
+			AND starts_with(output, @output_prefix :: text)
+	);
+
 -- name: InsertProvisionerJobLogs :many
 INSERT INTO
 	provisioner_job_logs

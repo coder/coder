@@ -6634,6 +6634,15 @@ func (q *querier) HasProvisionerDaemonMakingProgress(ctx context.Context, arg da
 	return q.db.HasProvisionerDaemonMakingProgress(ctx, arg)
 }
 
+func (q *querier) HasProvisionerJobLogWithOutputPrefix(ctx context.Context, arg database.HasProvisionerJobLogWithOutputPrefixParams) (bool, error) {
+	// Authorized read on job lets the actor also read the logs.
+	_, err := q.GetProvisionerJobByID(ctx, arg.JobID)
+	if err != nil {
+		return false, err
+	}
+	return q.db.HasProvisionerJobLogWithOutputPrefix(ctx, arg)
+}
+
 func (q *querier) HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Context, arg database.HasTemplateVersionsUsingCachedModuleFileInOrgParams) (bool, error) {
 	// This query authorizes provisioner module-file downloads. The caller
 	// must be able to read files in the target organization; the actual
@@ -8912,6 +8921,24 @@ func (q *querier) UpdateProvisionerJobByID(ctx context.Context, arg database.Upd
 	return q.db.UpdateProvisionerJobByID(ctx, arg)
 }
 
+func (q *querier) UpdateProvisionerJobErrorCodeByID(ctx context.Context, arg database.UpdateProvisionerJobErrorCodeByIDParams) error {
+	job, err := q.db.GetProvisionerJobByID(ctx, arg.ID)
+	if err != nil {
+		return err
+	}
+	if job.Type != database.ProvisionerJobTypeFoundationBuild {
+		return xerrors.Errorf("the error code of a %q job is not written on its own", job.Type)
+	}
+	build, err := q.db.GetFoundationBuildByJobID(ctx, arg.ID)
+	if err != nil {
+		return err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionApply, build); err != nil {
+		return err
+	}
+	return q.db.UpdateProvisionerJobErrorCodeByID(ctx, arg)
+}
+
 func (q *querier) UpdateProvisionerJobLogsLength(ctx context.Context, arg database.UpdateProvisionerJobLogsLengthParams) error {
 	// Not sure what the rbac should be here, going with this for now
 	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceProvisionerJobs); err != nil {
@@ -8991,6 +9018,19 @@ func (q *querier) UpdateProvisionerJobWithCancelByID(ctx context.Context, arg da
 			if err != nil {
 				return err
 			}
+		}
+	case database.ProvisionerJobTypeFoundationBuild:
+		build, err := q.db.GetFoundationBuildByJobID(ctx, arg.ID)
+		if err != nil {
+			return err
+		}
+		// A Plan is canceled with update, an Apply or a Destroy with apply.
+		action := policy.ActionApply
+		if build.Action == database.FoundationBuildActionPlan {
+			action = policy.ActionUpdate
+		}
+		if err := q.authorizeContext(ctx, action, build); err != nil {
+			return err
 		}
 	default:
 		return xerrors.Errorf("unknown job type: %q", job.Type)

@@ -1326,6 +1326,9 @@ type sqlcQuerier interface {
 	// does not check heartbeat or eligibility, so callers must pass only online,
 	// eligible daemons.
 	HasProvisionerDaemonMakingProgress(ctx context.Context, arg HasProvisionerDaemonMakingProgressParams) (bool, error)
+	// Reports whether the job's log holds a line of the given source and stage
+	// whose output starts with the given text.
+	HasProvisionerJobLogWithOutputPrefix(ctx context.Context, arg HasProvisionerJobLogWithOutputPrefixParams) (bool, error)
 	// Reports whether the given file is referenced as cached module files by any
 	// template version in the given organization. Used to authorize provisioner
 	// module-file downloads so a daemon cannot read another organization's cached
@@ -1897,6 +1900,8 @@ type sqlcQuerier interface {
 	UpdateProjectSkillByProjectIDAndName(ctx context.Context, arg UpdateProjectSkillByProjectIDAndNameParams) (Skill, error)
 	UpdateProvisionerDaemonLastSeenAt(ctx context.Context, arg UpdateProvisionerDaemonLastSeenAtParams) error
 	UpdateProvisionerJobByID(ctx context.Context, arg UpdateProvisionerJobByIDParams) error
+	// Writes the error code of a job and nothing else. NULL clears it.
+	UpdateProvisionerJobErrorCodeByID(ctx context.Context, arg UpdateProvisionerJobErrorCodeByIDParams) error
 	UpdateProvisionerJobLogsLength(ctx context.Context, arg UpdateProvisionerJobLogsLengthParams) error
 	UpdateProvisionerJobLogsOverflowed(ctx context.Context, arg UpdateProvisionerJobLogsOverflowedParams) error
 	UpdateProvisionerJobWithCancelByID(ctx context.Context, arg UpdateProvisionerJobWithCancelByIDParams) error

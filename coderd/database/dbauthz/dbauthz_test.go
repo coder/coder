@@ -2689,6 +2689,26 @@ func (s *MethodTestSuite) TestProvisionerJob() {
 		dbm.EXPECT().UpdateProvisionerJobWithCancelByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(v.RBACObject(tpl), []policy.Action{policy.ActionRead, policy.ActionUpdate}).Returns()
 	}))
+	s.Run("FoundationPlan/UpdateProvisionerJobWithCancelByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeFoundationBuild})
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{JobID: j.ID, Action: database.FoundationBuildActionPlan})
+		arg := database.UpdateProvisionerJobWithCancelByIDParams{ID: j.ID}
+		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), j.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().UpdateProvisionerJobWithCancelByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(b, policy.ActionUpdate).Returns()
+	}))
+	for _, action := range []database.FoundationBuildAction{database.FoundationBuildActionApply, database.FoundationBuildActionDestroy} {
+		s.Run("Foundation"+string(action)+"/UpdateProvisionerJobWithCancelByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+			j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeFoundationBuild})
+			b := testutil.Fake(s.T(), faker, database.FoundationBuild{JobID: j.ID, Action: action})
+			arg := database.UpdateProvisionerJobWithCancelByIDParams{ID: j.ID}
+			dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+			dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), j.ID).Return(b, nil).AnyTimes()
+			dbm.EXPECT().UpdateProvisionerJobWithCancelByID(gomock.Any(), arg).Return(nil).AnyTimes()
+			check.Args(arg).Asserts(b, policy.ActionApply).Returns()
+		}))
+	}
 	s.Run("UpdatePrebuildProvisionerJobWithCancel", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		arg := database.UpdatePrebuildProvisionerJobWithCancelParams{
 			PresetID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
@@ -2712,6 +2732,20 @@ func (s *MethodTestSuite) TestProvisionerJob() {
 		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
 		dbm.EXPECT().GetProvisionerLogsAfterID(gomock.Any(), arg).Return([]database.ProvisionerJobLog{}, nil).AnyTimes()
 		check.Args(arg).Asserts(ws, policy.ActionRead).Returns([]database.ProvisionerJobLog{})
+	}))
+	s.Run("HasProvisionerJobLogWithOutputPrefix", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeFoundationBuild})
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{JobID: j.ID})
+		arg := database.HasProvisionerJobLogWithOutputPrefixParams{
+			JobID:        j.ID,
+			Source:       database.LogSourceProvisionerDaemon,
+			Stage:        "Storing the result",
+			OutputPrefix: "The build's state was not saved: ",
+		}
+		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), j.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().HasProvisionerJobLogWithOutputPrefix(gomock.Any(), arg).Return(true, nil).AnyTimes()
+		check.Args(arg).Asserts(b, policy.ActionRead).Returns(true)
 	}))
 	s.Run("Build/GetProvisionerJobByIDWithLock", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
@@ -5966,6 +6000,21 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		arg := database.UpdateProvisionerJobByIDParams{ID: j.ID, UpdatedAt: dbtime.Now()}
 		dbm.EXPECT().UpdateProvisionerJobByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceProvisionerJobs, policy.ActionUpdate)
+	}))
+	s.Run("UpdateProvisionerJobErrorCodeByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeFoundationBuild})
+		b := testutil.Fake(s.T(), faker, database.FoundationBuild{JobID: j.ID})
+		arg := database.UpdateProvisionerJobErrorCodeByIDParams{ID: j.ID, ErrorCode: sql.NullString{String: "TERRAFORM_KILLED", Valid: true}}
+		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+		dbm.EXPECT().GetFoundationBuildByJobID(gomock.Any(), j.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().UpdateProvisionerJobErrorCodeByID(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(b, policy.ActionApply).Returns()
+	}))
+	s.Run("JobOfAnotherType/UpdateProvisionerJobErrorCodeByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{Type: database.ProvisionerJobTypeWorkspaceBuild})
+		arg := database.UpdateProvisionerJobErrorCodeByIDParams{ID: j.ID, ErrorCode: sql.NullString{}}
+		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
+		check.Args(arg).Asserts().Errors(xerrors.New(`the error code of a "workspace_build" job is not written on its own`))
 	}))
 	s.Run("UpdateProvisionerJobLogsLength", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{})

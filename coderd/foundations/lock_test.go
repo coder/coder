@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -795,6 +797,457 @@ func TestLocked_CheckReturnedState(t *testing.T) {
 				require.Equal(t, tc.wantRefusal, refusal)
 			default:
 				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestLocked_ForceCancel(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	now := dbtime.Now()
+	killed := sql.NullString{String: foundations.JobErrorCodeTerraformKilled, Valid: true}
+	requireTime := func(t *testing.T, want time.Time, got sql.NullTime) {
+		t.Helper()
+		require.True(t, got.Valid)
+		require.WithinDuration(t, want, got.Time, 0)
+	}
+
+	type testCase struct {
+		foundation testFoundation
+		// locked is the foundation whose row is locked, when it is not
+		// foundation.
+		locked *testFoundation
+		build  database.FoundationBuild
+		// caller is what the caller may do with the foundation. A template
+		// admin calls when it is empty.
+		caller []policy.Action
+		// wantCanceledAt is when the job was canceled, when that is not
+		// now. wantErrorCode is the job's error code afterwards.
+		wantCanceledAt sql.NullTime
+		wantErrorCode  sql.NullString
+		// wantRefusal is the refusal. wantNotAuthorized is set when the
+		// caller may not end the build, and wantError when the answer is
+		// another error.
+		wantRefusal       error
+		wantNotAuthorized bool
+		wantError         bool
+	}
+	running := func(t *testing.T, action database.FoundationBuildAction) (testFoundation, database.FoundationBuild) {
+		foundation := f.foundation(t, database.Foundation{})
+		return foundation, foundation.build(t, database.FoundationBuildTable{Action: action}, runningJob(minute(2)))
+	}
+	for name, setup := range map[string]func(t *testing.T) testCase{
+		"Apply": func(t *testing.T) testCase {
+			foundation, apply := running(t, actionApply)
+			return testCase{foundation: foundation, build: apply, wantErrorCode: killed}
+		},
+		"Destroy": func(t *testing.T) testCase {
+			foundation, destroy := running(t, actionDestroy)
+			return testCase{foundation: foundation, build: destroy, caller: []policy.Action{policy.ActionRead, policy.ActionApply}, wantErrorCode: killed}
+		},
+		"Plan": func(t *testing.T) testCase {
+			foundation, plan := running(t, actionPlan)
+			return testCase{foundation: foundation, build: plan, caller: []policy.Action{policy.ActionRead, policy.ActionUpdate}}
+		},
+		// No provisioner holds the job.
+		"QueuedApply": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			apply := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, queuedJob())
+			return testCase{foundation: foundation, build: apply}
+		},
+		"AfterACancelRequest": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			job := runningJob(minute(2))
+			job.CanceledAt = minute(3)
+			apply := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, job)
+			return testCase{foundation: foundation, build: apply, wantCanceledAt: minute(3), wantErrorCode: killed}
+		},
+		"Ended": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			apply := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, succeededJob(minute(2), minute(3)))
+			return testCase{foundation: foundation, build: apply, wantRefusal: foundations.ErrBuildEnded}
+		},
+		"EndedByAForcedCancel": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			apply := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, forceCanceledJob(minute(2), minute(3)))
+			return testCase{foundation: foundation, build: apply, wantRefusal: foundations.ErrBuildEnded}
+		},
+		"ApplyByACallerWhoMayNotApply": func(t *testing.T) testCase {
+			foundation, apply := running(t, actionApply)
+			return testCase{foundation: foundation, build: apply, caller: []policy.Action{policy.ActionRead, policy.ActionUpdate}, wantNotAuthorized: true}
+		},
+		"PlanByACallerWhoMayNotUpdate": func(t *testing.T) testCase {
+			foundation, plan := running(t, actionPlan)
+			return testCase{foundation: foundation, build: plan, caller: []policy.Action{policy.ActionRead, policy.ActionApply}, wantNotAuthorized: true}
+		},
+		"BuildOfAnotherFoundation": func(t *testing.T) testCase {
+			foundation, apply := running(t, actionApply)
+			other := f.foundation(t, database.Foundation{})
+			return testCase{foundation: foundation, locked: &other, build: apply, wantError: true}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			tc := setup(t)
+			callerCtx := f.asAdmin(ctx)
+			if len(tc.caller) > 0 {
+				callerCtx = f.as(ctx, tc.caller...)
+			}
+			locked := tc.foundation
+			if tc.locked != nil {
+				locked = *tc.locked
+			}
+			before := tc.foundation.job(ctx, t, tc.build)
+			var got foundations.ForceCanceled
+			// The lock is taken for a read. What the caller may end is
+			// decided by what ForceCancel writes.
+			err := f.withLock(callerCtx, locked, policy.ActionRead, func(_ database.Store, locked *foundations.Locked) error {
+				var err error
+				got, err = locked.ForceCancel(callerCtx, tc.build, now)
+				return err
+			})
+			after := tc.foundation.job(ctx, t, tc.build)
+			if tc.wantRefusal != nil || tc.wantNotAuthorized || tc.wantError {
+				require.Error(t, err)
+				require.Equal(t, tc.wantRefusal != nil, errors.Is(err, foundations.ErrBuildEnded), "got %v", err)
+				require.Equal(t, tc.wantNotAuthorized, dbauthz.IsNotAuthorizedError(err), "got %v", err)
+				require.Equal(t, foundations.ForceCanceled{}, got)
+				require.Equal(t, before, after, "a refused cancel changes nothing")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, before.WorkerID, got.WorkerID)
+			if before.WorkerID.Valid {
+				require.WithinDuration(t, before.UpdatedAt, got.LastHeartbeatAt, 0)
+			} else {
+				require.Zero(t, got.LastHeartbeatAt)
+			}
+
+			require.Equal(t, database.ProvisionerJobStatusCanceled, after.JobStatus)
+			wantCanceledAt := now
+			if tc.wantCanceledAt.Valid {
+				wantCanceledAt = tc.wantCanceledAt.Time
+			}
+			requireTime(t, wantCanceledAt, after.CanceledAt)
+			requireTime(t, now, after.CompletedAt)
+			require.Equal(t, tc.wantErrorCode, after.ErrorCode)
+			require.False(t, after.Error.Valid)
+			require.Equal(t, before.WorkerID, after.WorkerID)
+		})
+	}
+
+	// The build that the foundation waited for has ended.
+	t.Run("TheFoundationAfterwards", func(t *testing.T) {
+		t.Parallel()
+		ctx := f.asAdmin(testutil.Context(t, testutil.WaitShort))
+
+		foundation := f.foundation(t, database.Foundation{})
+		first := foundation.build(t, database.FoundationBuildTable{
+			Action:           actionApply,
+			ProvisionerState: []byte(`{"version": 4, "serial": 1, "lineage": "a", "resources": []}`),
+		}, succeededJob(minute(0), minute(1)))
+		apply := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, runningJob(minute(2)))
+
+		var inProgress foundations.BuildInProgressError
+		err := f.withLock(ctx, foundation, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+			return locked.CheckNoBuildInProgress(ctx)
+		})
+		require.ErrorAs(t, err, &inProgress)
+
+		err = f.withLock(ctx, foundation, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+			_, err := locked.ForceCancel(ctx, apply, now)
+			return err
+		})
+		require.NoError(t, err)
+
+		var summary foundations.Summary
+		err = f.withLock(ctx, foundation, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+			if err := locked.CheckNoBuildInProgress(ctx); err != nil {
+				return err
+			}
+			var err error
+			summary, err = locked.Summary(ctx)
+			return err
+		})
+		require.NoError(t, err)
+		require.Nil(t, summary.InProgress)
+		require.Equal(t, apply.ID, summary.Finished.ID)
+		require.Equal(t, codersdk.FoundationStatusFailed, summary.Status())
+		require.True(t, summary.StateMayBeIncomplete())
+		require.Equal(t, nullUUID(first.ID), summary.StateBuildID)
+	})
+}
+
+func TestLocked_StoreLateResult(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	now := dbtime.Now()
+	stateFile := func(lineage string, serial int) []byte {
+		return []byte(fmt.Sprintf(`{"version": 4, "serial": %d, "lineage": %q, "resources": []}`, serial, lineage))
+	}
+	killed := sql.NullString{String: foundations.JobErrorCodeTerraformKilled, Valid: true}
+	// withJob returns a build of the given action with the given job, of a
+	// foundation whose build 1 holds the state with the serial 3, which the
+	// build read.
+	withJob := func(t *testing.T, action database.FoundationBuildAction, job database.ProvisionerJob) (testFoundation, database.FoundationBuild) {
+		foundation := f.foundation(t, database.Foundation{})
+		first := foundation.build(t, database.FoundationBuildTable{
+			Action:           actionApply,
+			ProvisionerState: stateFile("a", 3),
+		}, succeededJob(minute(0), minute(1)))
+		build := foundation.build(t, database.FoundationBuildTable{
+			Action:            action,
+			InputStateBuildID: nullUUID(first.ID),
+		}, job)
+		return foundation, build
+	}
+	// canceled returns an Apply that a forced cancel ended while a
+	// provisioner held it.
+	canceled := func(t *testing.T) (testFoundation, database.FoundationBuild) {
+		return withJob(t, actionApply, forceCanceledJob(minute(2), minute(3)))
+	}
+	var (
+		stateAndKill = foundations.LateResult{State: stateFile("a", 4), KillReported: true, TerraformKilled: true}
+		stateNoKill  = foundations.LateResult{State: stateFile("a", 4), KillReported: true, TerraformKilled: false}
+		saved        = foundations.LateResultStored{Awaited: true, StateSaved: true}
+	)
+
+	type testCase struct {
+		foundation testFoundation
+		// locked is the foundation whose row is locked, when it is not
+		// foundation.
+		locked *testFoundation
+		build  database.FoundationBuild
+		// results arrive one after the other, and want is what the last
+		// of them stored.
+		results []foundations.LateResult
+		want    foundations.LateResultStored
+		// wantState is the state that the build holds afterwards, and
+		// wantErrorCode the error code of its job.
+		wantState     []byte
+		wantErrorCode sql.NullString
+		// wantStateBuild is the build that holds the current state
+		// afterwards, when it is another build.
+		wantStateBuild uuid.NullUUID
+		wantError      bool
+	}
+	for name, setup := range map[string]func(t *testing.T) testCase{
+		"StateAndKill": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateAndKill},
+				want:    saved, wantState: stateAndKill.State, wantErrorCode: killed,
+			}
+		},
+		"Destroy": func(t *testing.T) testCase {
+			foundation, destroy := withJob(t, actionDestroy, forceCanceledJob(minute(2), minute(3)))
+			return testCase{
+				foundation: foundation, build: destroy,
+				results: []foundations.LateResult{stateAndKill},
+				want:    saved, wantState: stateAndKill.State, wantErrorCode: killed,
+			}
+		},
+		"StateAndNoKill": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateNoKill},
+				want:    saved, wantState: stateNoKill.State,
+			}
+		},
+		"NoKillAndNoState": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{{KillReported: true, TerraformKilled: false}},
+				want:    foundations.LateResultStored{Awaited: true},
+			}
+		},
+		// A failure with no type does not say whether Terraform was killed.
+		"KillNotReported": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{{}},
+				want:    foundations.LateResultStored{Awaited: true}, wantErrorCode: killed,
+			}
+		},
+		"StateIsRefused": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{{State: stateFile("b", 4), KillReported: true, TerraformKilled: true}},
+				want: foundations.LateResultStored{
+					Awaited:      true,
+					StateRefusal: "The build's state was not saved: it has another lineage than the state that the build read.",
+				},
+				wantErrorCode: killed,
+			}
+		},
+		// The state of the first result stays.
+		"BuildHoldsState": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateAndKill, {State: stateFile("b", 9), KillReported: true, TerraformKilled: true}},
+				want:    foundations.LateResultStored{Awaited: true}, wantState: stateAndKill.State, wantErrorCode: killed,
+			}
+		},
+		// With the error code gone, nothing more is stored for the build.
+		"AfterNoKillWasReported": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{{KillReported: true, TerraformKilled: false}, stateAndKill},
+				want:    foundations.LateResultStored{},
+			}
+		},
+		"LaterApplyIsPickedUp": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, runningJob(minute(5)))
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateNoKill},
+				want:    saved, wantState: stateNoKill.State, wantErrorCode: killed,
+			}
+		},
+		// The later Destroy holds the current state.
+		"LaterDestroyFinished": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			later := foundation.build(t, database.FoundationBuildTable{
+				Action:           actionDestroy,
+				ProvisionerState: stateFile("a", 7),
+			}, succeededJob(minute(5), minute(6)))
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateNoKill},
+				want:    saved, wantState: stateNoKill.State, wantErrorCode: killed,
+				wantStateBuild: nullUUID(later.ID),
+			}
+		},
+		"LaterApplyIsQueued": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, queuedJob())
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateNoKill},
+				want:    saved, wantState: stateNoKill.State,
+			}
+		},
+		"LaterApplyWasCanceledWhileQueued": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, canceledWhileQueuedJob(minute(5)))
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateNoKill},
+				want:    saved, wantState: stateNoKill.State,
+			}
+		},
+		"LaterPlanIsPickedUp": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			foundation.build(t, database.FoundationBuildTable{Action: actionPlan}, runningJob(minute(5)))
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateNoKill},
+				want:    saved, wantState: stateNoKill.State,
+			}
+		},
+		// A state was pushed after the forced cancel. The build that carries
+		// it holds the current state.
+		"LaterBuildHoldsState": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			id := uuid.New()
+			foundation.build(t, database.FoundationBuildTable{
+				ID:                id,
+				Action:            actionPlan,
+				InputStateBuildID: nullUUID(id),
+				ProvisionerState:  stateFile("a", 9),
+			}, queuedJob())
+			return testCase{
+				foundation: foundation, build: apply,
+				results: []foundations.LateResult{stateNoKill},
+				want:    saved, wantState: stateNoKill.State,
+				wantStateBuild: nullUUID(id),
+			}
+		},
+		// Its provisioner daemon ended the Apply, and reported the kill.
+		"EndedByItsDaemon": func(t *testing.T) testCase {
+			foundation, apply := withJob(t, actionApply, failedJob(minute(2), minute(3), foundations.JobErrorCodeTerraformKilled))
+			return testCase{
+				foundation: foundation, build: apply,
+				results:       []foundations.LateResult{stateNoKill},
+				wantErrorCode: killed,
+			}
+		},
+		// A canceled Apply that its provisioner daemon completed.
+		"CanceledAndCompletedByItsDaemon": func(t *testing.T) testCase {
+			job := forceCanceledJob(minute(2), minute(3))
+			job.ErrorCode = sql.NullString{}
+			foundation, apply := withJob(t, actionApply, job)
+			return testCase{foundation: foundation, build: apply, results: []foundations.LateResult{stateAndKill}}
+		},
+		"BuildOfAnotherFoundation": func(t *testing.T) testCase {
+			foundation, apply := canceled(t)
+			other := f.foundation(t, database.Foundation{})
+			return testCase{
+				foundation: foundation, locked: &other, build: apply,
+				results:   []foundations.LateResult{{KillReported: true, TerraformKilled: false}},
+				wantError: true, wantErrorCode: killed,
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// A provisioner daemon returns the result.
+			ctx := dbauthz.AsProvisionerd(testutil.Context(t, testutil.WaitShort))
+
+			tc := setup(t)
+			locked := tc.foundation
+			if tc.locked != nil {
+				locked = *tc.locked
+			}
+			before := tc.foundation.job(ctx, t, tc.build)
+			var (
+				got foundations.LateResultStored
+				err error
+			)
+			for _, result := range tc.results {
+				err = f.withLock(ctx, locked, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+					var err error
+					got, err = locked.StoreLateResult(ctx, tc.build, result, now)
+					return err
+				})
+			}
+			if tc.wantError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.want, got)
+
+			state, err := f.seedDB.GetFoundationBuildProvisionerStateByID(ctx, tc.build.ID)
+			require.NoError(t, err)
+			require.Equal(t, string(tc.wantState), string(state.ProvisionerState))
+			build, err := f.seedDB.GetFoundationBuildByID(ctx, tc.build.ID)
+			require.NoError(t, err)
+			require.False(t, build.HasOutputs)
+
+			after := tc.foundation.job(ctx, t, tc.build)
+			require.Equal(t, tc.wantErrorCode, after.ErrorCode)
+			// Nothing else of the job changes.
+			after.ErrorCode = before.ErrorCode
+			require.Equal(t, before, after)
+
+			if tc.wantStateBuild.Valid {
+				summary, err := foundations.SummaryByID(ctx, f.seedDB, tc.foundation.ID)
+				require.NoError(t, err)
+				require.Equal(t, tc.wantStateBuild, summary.StateBuildID)
 			}
 		})
 	}

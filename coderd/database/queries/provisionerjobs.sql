@@ -331,6 +331,15 @@ SET
 WHERE
 	id = $1;
 
+-- name: UpdateProvisionerJobErrorCodeByID :exec
+-- Writes the error code of a job and nothing else. NULL clears it.
+UPDATE
+	provisioner_jobs
+SET
+	error_code = sqlc.narg('error_code') :: text
+WHERE
+	id = @id :: uuid;
+
 -- name: UpdateProvisionerJobWithCompleteByID :exec
 UPDATE
 	provisioner_jobs

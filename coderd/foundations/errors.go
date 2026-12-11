@@ -36,6 +36,8 @@ var (
 	// ErrFoundationDeleted refuses to hand a build of a deleted foundation
 	// to a provisioner.
 	ErrFoundationDeleted = xerrors.New("foundation is deleted")
+	// ErrBuildEnded refuses a cancel of a build whose job is completed.
+	ErrBuildEnded = xerrors.New("build has ended")
 	// ErrPlanStale refuses a Plan after the state changed, or an Apply or a
 	// Destroy ran, since the Plan started.
 	ErrPlanStale = xerrors.New("plan is stale")

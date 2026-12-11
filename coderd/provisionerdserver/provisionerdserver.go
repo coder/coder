@@ -564,7 +564,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 		logger.Error(streamCtx, "recv error and failed to cancel acquire job", slog.Error(recvErr))
 		// Well, this is awkward.  We hit an error receiving from the stream, but didn't cancel before we locked a job
 		// in the database.  We need to mark this job as failed so the end user can retry if they want to.
-		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken")
+		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken", handOverNotSent)
 		s.jobFinished(je.job.ID)
 		return recvErr
 	}
@@ -579,8 +579,11 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 	if err != nil {
 		s.Logger.Error(streamCtx, "failed to send job", slog.Error(err))
 		// The job was locked but never delivered, so mark it failed instead of
-		// leaving it assigned to a worker that does not have it.
-		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken")
+		// leaving it assigned to a worker that does not have it. An Apply or
+		// a Destroy of a foundation is ended by endFoundationRunNotSent.
+		if !s.endFoundationRunNotSent(logger, je.job) {
+			s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken", handOverSendFailed)
+		}
 		s.jobFinished(je.job.ID)
 		return err
 	}
@@ -590,10 +593,10 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 // failAcquiredJob marks a job that was claimed but never delivered to the
 // daemon as failed. It uses a fresh context so the update succeeds even when
 // the session context is canceled. The job of a foundation build is failed
-// by failFoundationBuildHandOver.
-func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob, message string) {
+// by failFoundationBuildHandOver, which failure is for.
+func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob, message string, failure handOverFailure) {
 	if job.Type == database.ProvisionerJobTypeFoundationBuild {
-		if err := s.failFoundationBuildHandOver(job.ID, message); err != nil {
+		if err := s.failFoundationBuildHandOver(job.ID, message, failure); err != nil {
 			logger.Error(s.lifecycleCtx, "error updating failed job", slog.Error(err))
 		}
 		return
@@ -628,7 +631,7 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 	// failed by failFoundationBuildHandOver.
 	failJob := func(errorMessage string) error {
 		if job.Type == database.ProvisionerJobTypeFoundationBuild {
-			if err := s.failFoundationBuildHandOver(job.ID, errorMessage); err != nil {
+			if err := s.failFoundationBuildHandOver(job.ID, errorMessage, handOverNotSent); err != nil {
 				return xerrors.Errorf("update provisioner job: %w", err)
 			}
 			return xerrors.Errorf("request job was invalidated: %s", errorMessage)
@@ -1275,6 +1278,7 @@ func (s *server) UpdateJob(ctx context.Context, request *proto.UpdateJobRequest)
 				}
 				return &proto.UpdateJobResponse{
 					Canceled: job.CanceledAt.Valid,
+					Stop:     jobStopped(job),
 				}, nil
 			}
 			s.Logger.Error(ctx, "failed to update logs length", slog.F("job_id", parsedID), slog.Error(err))
@@ -1387,12 +1391,21 @@ func (s *server) UpdateJob(ctx context.Context, request *proto.UpdateJobRequest)
 		return &proto.UpdateJobResponse{
 			Canceled:       job.CanceledAt.Valid,
 			VariableValues: variableValues,
+			Stop:           jobStopped(job),
 		}, nil
 	}
 
 	return &proto.UpdateJobResponse{
 		Canceled: job.CanceledAt.Valid,
+		Stop:     jobStopped(job),
 	}, nil
+}
+
+// jobStopped reports whether the job was ended while its provisioner daemon
+// still held it: it is canceled and completed. The daemon that sends an
+// update for such a job is answered with stop.
+func jobStopped(job database.ProvisionerJob) bool {
+	return job.CanceledAt.Valid && job.CompletedAt.Valid
 }
 
 func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.Empty, error) {
@@ -1417,12 +1430,11 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 	if job.Type == database.ProvisionerJobTypeFoundationBuild && failJob.Type != nil && !isFoundationResult {
 		return nil, refuseResult(xerrors.Errorf("a foundation build job is failed with the result of a foundation build, got %T", failJob.Type))
 	}
-	if job.CompletedAt.Valid {
-		if job.Type == database.ProvisionerJobTypeFoundationBuild {
-			return s.foundationResultRepeated(ctx, jobID)
-		}
+	if job.CompletedAt.Valid && job.Type != database.ProvisionerJobTypeFoundationBuild {
 		return nil, xerrors.Errorf("job already completed")
 	}
+	// The stores of a foundation build's result decide what a result for a
+	// completed job changes. They read the job again under its lock.
 	job.CompletedAt = sql.NullTime{
 		Time:  s.timeNow(),
 		Valid: true,

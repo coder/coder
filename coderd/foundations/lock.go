@@ -316,7 +316,9 @@ type PickUp struct {
 // current state.
 //
 // It locks the row of the build's job. For a job that is completed it
-// returns a PickUp that says Ended, and reads and records nothing more.
+// returns a PickUp that says Ended, and reads and records nothing more. It
+// takes JobErrorCodeTerraformKilled off such a job when ForceCancel left
+// it there: no provisioner daemon has the build.
 //
 // It refuses with:
 //   - ErrStateNotStored while the newest Apply or Destroy that finished
@@ -334,6 +336,9 @@ func (l *Locked) PickUp(ctx context.Context, build database.FoundationBuild, now
 		return PickUp{}, xerrors.Errorf("lock job of build %s: %w", build.ID, err)
 	}
 	if job.CompletedAt.Valid {
+		if err := ExpectNoLateResult(ctx, l.tx, job); err != nil {
+			return PickUp{}, err
+		}
 		return PickUp{Ended: true, State: nil, PlanFile: nil, PlanModuleFilesID: uuid.NullUUID{}}, nil
 	}
 	summary, err := l.Summary(ctx)
@@ -454,6 +459,10 @@ func (l *Locked) CheckReturnedState(ctx context.Context, build database.Foundati
 	return CheckStateContinues(&read, returned)
 }
 
+// ReturnedStateRefusalStart is what every text of ReturnedStateRefusal
+// starts with.
+const ReturnedStateRefusalStart = "The build's state was not saved: "
+
 // ReturnedStateRefusal returns why the state that a build returned is not
 // saved, as the build's job and its log say it, and false when err is no
 // refusal of CheckReturnedState.
@@ -466,16 +475,217 @@ func ReturnedStateRefusal(err error) (string, bool) {
 	)
 	switch {
 	case errors.As(err, &tooLarge):
-		return fmt.Sprintf("The build's state was not saved: it is %d bytes, and at most %d are stored.", tooLarge.Size, MaxStateBytes), true
+		return fmt.Sprintf(ReturnedStateRefusalStart+"it is %d bytes, and at most %d are stored.", tooLarge.Size, MaxStateBytes), true
 	case errors.As(err, &invalid):
-		return fmt.Sprintf("The build's state was not saved: it is not a Terraform state file, %s.", invalid.Reason), true
+		return fmt.Sprintf(ReturnedStateRefusalStart+"it is not a Terraform state file, %s.", invalid.Reason), true
 	case errors.As(err, &lineage):
-		return "The build's state was not saved: it has another lineage than the state that the build read.", true
+		return ReturnedStateRefusalStart + "it has another lineage than the state that the build read.", true
 	case errors.As(err, &serial):
-		return fmt.Sprintf("The build's state was not saved: it has the serial %d, and the state that the build read has %d.", serial.Next, serial.Previous), true
+		return fmt.Sprintf(ReturnedStateRefusalStart+"it has the serial %d, and the state that the build read has %d.", serial.Next, serial.Previous), true
 	default:
 		return "", false
 	}
+}
+
+// ForceCanceled is what a forced cancel of a build ended.
+type ForceCanceled struct {
+	// WorkerID is the provisioner daemon that held the build's job. It is
+	// not valid when none did.
+	WorkerID uuid.NullUUID
+	// LastHeartbeatAt is when that daemon last updated the job.
+	LastHeartbeatAt time.Time
+}
+
+// ForceCancel ends the build at once: its job is canceled and completed,
+// whether or not a provisioner daemon holds it. The job keeps the time of an
+// earlier cancel request.
+//
+// The job of an Apply or a Destroy that a daemon holds also gets the error
+// code JobErrorCodeTerraformKilled. From then on StoreLateResult stores what
+// the daemon still returns for the build.
+//
+// It refuses with ErrBuildEnded when the build's job is completed.
+func (l *Locked) ForceCancel(ctx context.Context, build database.FoundationBuild, now time.Time) (ForceCanceled, error) {
+	if build.FoundationID != l.foundation.ID {
+		return ForceCanceled{}, xerrors.Errorf("build %s is not a build of foundation %s", build.ID, l.foundation.ID)
+	}
+	job, err := l.tx.GetProvisionerJobByIDWithLock(ctx, build.JobID)
+	if err != nil {
+		return ForceCanceled{}, xerrors.Errorf("lock job of build %s: %w", build.ID, err)
+	}
+	if job.CompletedAt.Valid {
+		return ForceCanceled{}, ErrBuildEnded
+	}
+	canceledAt := job.CanceledAt
+	if !canceledAt.Valid {
+		canceledAt = sql.NullTime{Time: now, Valid: true}
+	}
+	err = l.tx.UpdateProvisionerJobWithCancelByID(ctx, database.UpdateProvisionerJobWithCancelByIDParams{
+		ID:          job.ID,
+		CanceledAt:  canceledAt,
+		CompletedAt: sql.NullTime{Time: now, Valid: true},
+	})
+	if err != nil {
+		return ForceCanceled{}, xerrors.Errorf("end job of build %s: %w", build.ID, err)
+	}
+	if job.WorkerID.Valid && isRun(build.Action) {
+		err = l.tx.UpdateProvisionerJobErrorCodeByID(ctx, database.UpdateProvisionerJobErrorCodeByIDParams{
+			ErrorCode: sql.NullString{String: JobErrorCodeTerraformKilled, Valid: true},
+			ID:        job.ID,
+		})
+		if err != nil {
+			return ForceCanceled{}, xerrors.Errorf("mark job of build %s: %w", build.ID, err)
+		}
+	}
+	canceled := ForceCanceled{WorkerID: job.WorkerID, LastHeartbeatAt: time.Time{}}
+	if job.WorkerID.Valid {
+		canceled.LastHeartbeatAt = job.UpdatedAt
+	}
+	return canceled, nil
+}
+
+// isRun reports whether the action is an Apply or a Destroy.
+func isRun(action database.FoundationBuildAction) bool {
+	return action == database.FoundationBuildActionApply || action == database.FoundationBuildActionDestroy
+}
+
+// LateResult is what a provisioner daemon returns for an Apply or a Destroy
+// after the build's job was ended.
+type LateResult struct {
+	// State is the Terraform state file in the result. It is empty when
+	// the result has none.
+	State []byte
+	// KillReported is true when the result says whether Terraform was
+	// killed, and TerraformKilled is what it says.
+	KillReported    bool
+	TerraformKilled bool
+}
+
+// LateResultStored is what StoreLateResult did with a late result.
+type LateResultStored struct {
+	// Awaited is true when the build's job was ended by a forced cancel
+	// and awaited what its daemon returns. Nothing is stored when it is
+	// false.
+	Awaited bool
+	// StateSaved is true when the state in the result was saved on the
+	// build.
+	StateSaved bool
+	// StateRefusal is why the state in the result was not saved, as
+	// ReturnedStateRefusal words it. It is empty when the state was saved,
+	// the result has none, or the build holds one.
+	StateRefusal string
+}
+
+// LateStateNotSavedError is the error of StoreLateResult when the store of
+// the state changed Rows rows, and not the one of the build.
+type LateStateNotSavedError struct {
+	BuildID uuid.UUID
+	Rows    int64
+}
+
+func (e LateStateNotSavedError) Error() string {
+	return fmt.Sprintf("save state of build %s: %d rows changed", e.BuildID, e.Rows)
+}
+
+// StoreLateResult stores what a provisioner daemon returns for an Apply or a
+// Destroy whose job a forced cancel ended while the daemon held it. It locks
+// the job's row and decides under that lock.
+//
+// The state is saved on the build when the build holds none and
+// CheckReturnedState passes. A result that says Terraform was not killed
+// takes JobErrorCodeTerraformKilled off the job, unless a provisioner daemon
+// picked up a later Apply or Destroy of the foundation. With the code gone, a
+// further result for the build stores nothing. The job's outcome and the
+// build's outputs stay as they are.
+func (l *Locked) StoreLateResult(ctx context.Context, build database.FoundationBuild, result LateResult, now time.Time) (LateResultStored, error) {
+	if build.FoundationID != l.foundation.ID {
+		return LateResultStored{}, xerrors.Errorf("build %s is not a build of foundation %s", build.ID, l.foundation.ID)
+	}
+	job, err := l.tx.GetProvisionerJobByIDWithLock(ctx, build.JobID)
+	if err != nil {
+		return LateResultStored{}, xerrors.Errorf("lock job of build %s: %w", build.ID, err)
+	}
+	if !awaitsLateResult(job) {
+		return LateResultStored{}, nil
+	}
+	stored := LateResultStored{Awaited: true, StateSaved: false, StateRefusal: ""}
+
+	// The build as it is now: an earlier late result may have saved state.
+	build, err = l.tx.GetFoundationBuildByID(ctx, build.ID)
+	if err != nil {
+		return LateResultStored{}, xerrors.Errorf("get build %s: %w", build.ID, err)
+	}
+	if len(result.State) > 0 && !build.HasState {
+		err := l.CheckReturnedState(ctx, build, result.State)
+		refusal, refused := ReturnedStateRefusal(err)
+		switch {
+		case err == nil:
+			rows, err := l.tx.UpdateFoundationBuildStateAndOutputsByID(ctx, database.UpdateFoundationBuildStateAndOutputsByIDParams{
+				ProvisionerState:      result.State,
+				ProvisionerStateKeyID: sql.NullString{},
+				Outputs:               nil,
+				OutputsKeyID:          sql.NullString{},
+				UpdatedAt:             now,
+				ID:                    build.ID,
+			})
+			if err != nil {
+				return LateResultStored{}, xerrors.Errorf("save state of build %s: %w", build.ID, err)
+			}
+			if rows != 1 {
+				return LateResultStored{}, LateStateNotSavedError{BuildID: build.ID, Rows: rows}
+			}
+			stored.StateSaved = true
+		case refused:
+			stored.StateRefusal = refusal
+		default:
+			return LateResultStored{}, err
+		}
+	}
+
+	if result.KillReported && !result.TerraformKilled {
+		summary, err := l.Summary(ctx)
+		if err != nil {
+			return LateResultStored{}, err
+		}
+		laterPickedUp := (summary.InProgress != nil && summary.InProgress.PickedUp) ||
+			(summary.Finished != nil && summary.Finished.Number > build.BuildNumber)
+		if !laterPickedUp {
+			err = l.tx.UpdateProvisionerJobErrorCodeByID(ctx, database.UpdateProvisionerJobErrorCodeByIDParams{
+				ErrorCode: sql.NullString{},
+				ID:        job.ID,
+			})
+			if err != nil {
+				return LateResultStored{}, xerrors.Errorf("unmark job of build %s: %w", build.ID, err)
+			}
+		}
+	}
+	return stored, nil
+}
+
+// awaitsLateResult reports whether ForceCancel ended the job while a
+// provisioner daemon held it, and no result has said since that Terraform
+// was not killed. Only ForceCancel leaves JobErrorCodeTerraformKilled on a
+// job that has no error.
+func awaitsLateResult(job database.ProvisionerJob) bool {
+	return !job.Error.Valid && job.ErrorCode.String == JobErrorCodeTerraformKilled
+}
+
+// ExpectNoLateResult takes JobErrorCodeTerraformKilled off a job that
+// ForceCancel left it on. It is for a build that no provisioner daemon was
+// handed, so that no result comes for it. job is the job as tx read it when
+// it locked the job's row. A job that awaits no result is left as it is.
+func ExpectNoLateResult(ctx context.Context, tx database.Store, job database.ProvisionerJob) error {
+	if !awaitsLateResult(job) {
+		return nil
+	}
+	err := tx.UpdateProvisionerJobErrorCodeByID(ctx, database.UpdateProvisionerJobErrorCodeByIDParams{
+		ErrorCode: sql.NullString{},
+		ID:        job.ID,
+	})
+	if err != nil {
+		return xerrors.Errorf("unmark job %s: %w", job.ID, err)
+	}
+	return nil
 }
 
 // StatePush is a request to replace the state of a foundation.
