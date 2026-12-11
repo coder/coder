@@ -244,15 +244,15 @@ Patch releases use the same two workflows as the first release of a minor versio
 
 The run publishes the following:
 
-| Artifact                | Published as                                                                                                                                   |
-|-------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
-| GitHub prerelease       | `vX.Y.Z-rc.N`, with assets named with the final version, such as `coder_X.Y.Z_linux_amd64.tar.gz` and the release chart `coder_helm_X.Y.Z.tgz` |
-| Container image         | `ghcr.io/coder/coder:vX.Y.Z-rc.N`                                                                                                              |
-| Helm charts             | Chart version `X.Y.Z-rc.N`, in `https://helm.coder.com/v2` and `oci://ghcr.io/coder/chart`                                                     |
-| Standalone CLI binaries | `https://releases.coder.com/coder-cli/X.Y.Z-rc.N/`                                                                                             |
+| Artifact                | Published as                                                                                                                                     |
+|-------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| GitHub prerelease       | `vX.Y.Z-rc.N`, with assets named with the release version, such as `coder_X.Y.Z_linux_amd64.tar.gz` and the release chart `coder_helm_X.Y.Z.tgz` |
+| Container image         | `ghcr.io/coder/coder:vX.Y.Z-rc.N`                                                                                                                |
+| Helm charts             | Chart version `X.Y.Z-rc.N`, in `https://helm.coder.com/v2` and `oci://ghcr.io/coder/chart`                                                       |
+| Standalone CLI binaries | `https://releases.coder.com/coder-cli/X.Y.Z-rc.N/`                                                                                               |
 
-A candidate is built with the final version.
-The first line of the `coder version` output shows the final version and doesn't name the candidate, as in this example:
+A candidate is built with the release version.
+The first line of the `coder version` output shows the release version and doesn't name the candidate, as in this example:
 
 ```txt
 Coder v2.41.0+4f1c2ab Tue Jan  5 17:02:11 UTC 2027
