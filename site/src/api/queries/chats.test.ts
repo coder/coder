@@ -2535,6 +2535,29 @@ describe("infiniteChats", () => {
 		);
 	});
 
+	it("starts the next page after a row that a created chat prepended", async () => {
+		const fullPage = Array.from({ length: PAGE_LIMIT }, (_, i) =>
+			makeChat(`chat-${i}`),
+		);
+		const getChats = vi
+			.mocked(API.experimental.getChats)
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce([]);
+		const queryClient = createTestQueryClient();
+		await queryClient.fetchInfiniteQuery(infiniteChats());
+		prependToInfiniteChatsCache(queryClient, makeChat("created-chat"));
+
+		await new InfiniteQueryObserver(
+			queryClient,
+			infiniteChats(),
+		).fetchNextPage();
+
+		expect(getChats).toHaveBeenLastCalledWith(
+			{ limit: PAGE_LIMIT, offset: PAGE_LIMIT + 1, q: "archived:false" },
+			expect.any(AbortSignal),
+		);
+	});
+
 	it("builds q from archived, prStatuses, chatStatus, and sources", async () => {
 		vi.mocked(API.experimental.getChats).mockResolvedValue([]);
 
