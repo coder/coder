@@ -56,7 +56,7 @@ func (*responsesExtractor) RewriteRequest(reqBody []byte) ([]byte, error) {
 
 // ExtractResponse returns an empty result, so the interception end is
 // classified from the response status and raw body.
-// TODO: extract blocking and streaming responses.
+// TODO: extract blocking and streaming responses. https://linear.app/codercom/issue/AIGOV-618
 func (*responsesExtractor) ExtractResponse(context.Context, int, http.Header, []byte) (ResponseResult, error) {
 	return ResponseResult{}, nil
 }

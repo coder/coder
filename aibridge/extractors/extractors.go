@@ -19,6 +19,8 @@ import (
 
 // Extractor provides a way to extract facts from a request and response body.
 // It is request-scoped. Each method runs at most once, in declaration order.
+// Methods only parse the bytes they are given and do no I/O, so they do not
+// observe ctx cancellation. ctx carries the request's log fields.
 type Extractor interface {
 	// ExtractRequest adds Model and CorrelatingToolCallID to the start record.
 	ExtractRequest(ctx context.Context, reqBody []byte, start *recorder.InterceptionRecord) error
