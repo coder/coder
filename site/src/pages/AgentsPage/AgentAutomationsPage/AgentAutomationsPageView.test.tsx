@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import type { ChatAutomation } from "#/api/typesGenerated";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
 import {
 	MockChatAutomation,
+	MockEventChatAutomation,
 	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
 import { MockDefaultOrganization } from "#/testHelpers/entities";
@@ -14,14 +16,18 @@ import themes, { DEFAULT_THEME } from "#/theme";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
 const renderView = (
-	onDeleteAutomation: (automation: typeof MockChatAutomation) => void,
+	onDeleteAutomation: (automation: ChatAutomation) => void,
+	automations: readonly ChatAutomation[] = [
+		MockChatAutomation,
+		MockNewChatAutomation,
+	],
 ) =>
 	render(
 		<QueryClientProvider client={createTestQueryClient()}>
 			<ThemeOverride theme={themes[DEFAULT_THEME]}>
 				<MemoryRouter>
 					<AgentAutomationsPageView
-						automations={[MockChatAutomation, MockNewChatAutomation]}
+						automations={automations}
 						organizations={[MockDefaultOrganization]}
 						isLoading={false}
 						loadErrors={[]}
@@ -36,16 +42,24 @@ const renderView = (
 
 describe("AgentAutomationsPageView", () => {
 	it.each([
-		["status:disabled", MockNewChatAutomation],
-		["release", MockNewChatAutomation],
-		[`owner:${MockChatAutomation.owner.username}`, MockChatAutomation],
-		["status:enabled", MockChatAutomation],
+		{ filter: "status:disabled", selected: MockNewChatAutomation },
+		{ filter: "release", selected: MockNewChatAutomation },
+		{
+			filter: `owner:${MockChatAutomation.owner.username}`,
+			selected: MockChatAutomation,
+		},
+		{ filter: "status:enabled", selected: MockChatAutomation },
+		{
+			filter: "pull_request.opened",
+			selected: MockEventChatAutomation,
+			automations: [MockChatAutomation, MockEventChatAutomation],
+		},
 	])(
-		"filters %s before invoking the selected row action",
-		async (filter, selected) => {
+		"filters $filter before invoking the selected row action",
+		async ({ filter, selected, automations }) => {
 			const user = userEvent.setup();
 			const onDeleteAutomation = vi.fn();
-			renderView(onDeleteAutomation);
+			renderView(onDeleteAutomation, automations);
 			await user.type(
 				screen.getByRole("combobox", { name: /Search and filter automations/ }),
 				`${filter}{Enter}`,

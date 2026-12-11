@@ -244,7 +244,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 		<div className="relative flex size-full min-h-0 border-r overflow-hidden">
 			<ChatsPanel
 				chatProjectsEnabled={chatProjectsEnabled}
-					chatAutomationsEnabled={experiments.includes("chat-automations")}
+				chatAutomationsEnabled={experiments.includes("chat-automations")}
 				pinnedProjects={pinnedProjects}
 				projectSummaries={projectSummaries}
 				organizations={organizations}
@@ -284,7 +284,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 					!activeChatId &&
 					sidebarView.panel === "chats" &&
 					!sidebarView.projectId &&
-						!sidebarView.projectsPage &&
+					!sidebarView.projectsPage &&
 					location.pathname !== "/agents/automations"
 				}
 				isProjectsActive={

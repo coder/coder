@@ -597,25 +597,25 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					onClick={onBeforeNewAgent}
 					disabled={isCreating}
 				/>
-					{chatProjectsEnabled && (
-						<SettingsNavItem
-							icon={FoldersIcon}
+				{chatProjectsEnabled && (
+					<SettingsNavItem
+						icon={FoldersIcon}
 						label="Projects"
 						active={isProjectsActive}
 						ref={(element) => {
-								projectsNavItemRef.current = element;
-							}}
+							projectsNavItemRef.current = element;
+						}}
 						to={{ pathname: "/agents/projects", search: locationSearch }}
-						/>
-					)}
+					/>
+				)}
 				{chatAutomationsEnabled && (
-						<SettingsNavItem
-							icon={RotateCwFadingClockIcon}
-							label="Automations"
-							active={location.pathname === "/agents/automations"}
-							to={{ pathname: "/agents/automations", search: locationSearch }}
-						/>
-					)}
+					<SettingsNavItem
+						icon={RotateCwFadingClockIcon}
+						label="Automations"
+						active={location.pathname === "/agents/automations"}
+						to={{ pathname: "/agents/automations", search: locationSearch }}
+					/>
+				)}
 				{onOpenSearchDialog && (
 					<SettingsNavItem
 						icon={SearchIcon}

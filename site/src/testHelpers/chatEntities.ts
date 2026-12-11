@@ -76,6 +76,7 @@ export const MockChatAutomation: ChatAutomation = {
 		"Review open pull requests and summarize anything that needs attention.",
 	schedule_cron: "*/5 * * * *",
 	schedule_time_zone: "UTC",
+	event: null,
 	schedule_next_run_at: null,
 	next_run_times: [],
 	last_run: null,
@@ -101,6 +102,23 @@ export const MockNewChatAutomation: ChatAutomation = {
 	target_chat: null,
 	new_chat_model_config_id: "model-config-1",
 	schedule_cron: "0 9 * * 5",
+};
+
+export const MockEventChatAutomation: ChatAutomation = {
+	...MockChatAutomation,
+	id: "pr-opened",
+	name: "PR opened",
+	prompt: "Summarize new pull requests and highlight changes needing review.",
+	kind: "mcp_event",
+	schedule_cron: null,
+	schedule_time_zone: null,
+	event: {
+		mcp_server_config_id: "mcp-server-1",
+		event_name: "pull_request.opened",
+		arguments: {},
+		delivery: "webhook",
+		state: "active",
+	},
 };
 
 export const mockChatCost = (

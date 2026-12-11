@@ -7,6 +7,7 @@ import {
 	PencilIcon,
 	PlayIcon,
 	PlusIcon,
+	RadioIcon,
 	TrashIcon,
 	UserIcon,
 } from "lucide-react";
@@ -57,12 +58,16 @@ const automationOwnerName = (owner: ChatAutomation["owner"]) =>
 const automationStatus = (automation: ChatAutomation) =>
 	automation.enabled ? "enabled" : "disabled";
 
-const scheduleLabel = (automation: ChatAutomation) =>
-	automation.schedule_cron
+const triggerLabel = (automation: ChatAutomation) => {
+	if (automation.kind === "mcp_event") {
+		return "MCP event";
+	}
+	return automation.schedule_cron
 		? cronstrue.toString(automation.schedule_cron, {
 				throwExceptionOnParseError: false,
 			})
 		: "Schedule unavailable";
+};
 
 const automationStatuses = {
 	enabled: { label: "Enabled", variant: "success" },
@@ -154,7 +159,8 @@ export const AgentAutomationsPageView: React.FC<
 			automation.name,
 			automation.prompt,
 			automationOwnerName(automation.owner),
-			`${scheduleLabel(automation)} ${automation.schedule_time_zone ?? ""}`,
+			`${triggerLabel(automation)} ${automation.schedule_time_zone ?? ""}`,
+			automation.event?.event_name ?? "",
 		].some((value) =>
 			value.toLocaleLowerCase("en-US").includes(normalizedQuery),
 		);
@@ -233,7 +239,7 @@ export const AgentAutomationsPageView: React.FC<
 								{organizations.length > 1 && (
 									<TableHead>Organization</TableHead>
 								)}
-								<TableHead>Schedule</TableHead>
+								<TableHead>Trigger</TableHead>
 								<TableHead>
 									<span className="sr-only">Actions</span>
 								</TableHead>
@@ -332,12 +338,20 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 			)}
 			<TableCell className="min-w-48 max-w-64">
 				<div className="flex items-start gap-3">
-					<CalendarClockIcon className="mt-0.5 size-4 shrink-0" />
+					{automation.kind === "mcp_event" ? (
+						<RadioIcon className="mt-0.5 size-4 shrink-0" />
+					) : (
+						<CalendarClockIcon className="mt-0.5 size-4 shrink-0" />
+					)}
 					<div className="min-w-0">
 						<div className="text-content-primary">
-							{scheduleLabel(automation)}
+							{triggerLabel(automation)}
 						</div>
-						<div>{automation.schedule_time_zone || "Unknown time zone"}</div>
+						<div className="break-words">
+							{automation.kind === "mcp_event"
+								? automation.event?.event_name || "Event unavailable"
+								: automation.schedule_time_zone || "Unknown time zone"}
+						</div>
 					</div>
 				</div>
 			</TableCell>

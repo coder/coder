@@ -3,6 +3,7 @@ import { fn, screen, userEvent, within } from "storybook/test";
 import type { ChatAutomation } from "#/api/typesGenerated";
 import {
 	MockChatAutomation,
+	MockEventChatAutomation,
 	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
 import {
@@ -32,7 +33,11 @@ const meta = {
 	title: "pages/AgentsPage/AgentAutomationsPageView",
 	component: AgentAutomationsPageView,
 	args: {
-		automations: [MockChatAutomation, MockNewChatAutomation],
+		automations: [
+			MockChatAutomation,
+			MockNewChatAutomation,
+			MockEventChatAutomation,
+		],
 		organizations: [MockDefaultOrganization],
 		isLoading: false,
 		loadErrors: [],

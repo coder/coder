@@ -177,7 +177,7 @@ const agentsRouting = {
 				},
 			],
 		},
-			{ path: "projects", element: <ProjectsPage /> },
+		{ path: "projects", element: <ProjectsPage /> },
 		{ path: "automations", element: <AgentAutomationsPage /> },
 		{ path: "projects/:projectId", element: <AgentCreatePage /> },
 		{ path: ":agentId", element: <div /> },
