@@ -9006,11 +9006,11 @@ func (q *querier) UpdateProvisionerDaemonLastSeenAt(ctx context.Context, arg dat
 	return q.db.UpdateProvisionerDaemonLastSeenAt(ctx, arg)
 }
 
-func (q *querier) UpdateProvisionerJobByID(ctx context.Context, arg database.UpdateProvisionerJobByIDParams) error {
+func (q *querier) UpdateProvisionerJobHeartbeat(ctx context.Context, arg database.UpdateProvisionerJobHeartbeatParams) (database.ProvisionerJob, error) {
 	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceProvisionerJobs); err != nil {
-		return err
+		return database.ProvisionerJob{}, err
 	}
-	return q.db.UpdateProvisionerJobByID(ctx, arg)
+	return q.db.UpdateProvisionerJobHeartbeat(ctx, arg)
 }
 
 func (q *querier) UpdateProvisionerJobLogsLength(ctx context.Context, arg database.UpdateProvisionerJobLogsLengthParams) error {

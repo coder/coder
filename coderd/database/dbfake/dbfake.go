@@ -346,6 +346,7 @@ func (b WorkspaceBuildBuilder) doInTX() WorkspaceResponse {
 	case database.ProvisionerJobStatusRunning:
 		b.logger.Debug(context.Background(), "acquiring the provisioner job")
 		startedAt := takeFirstTime(b.jobStartedAt, dbtime.Now())
+		workerID := uuid.New()
 		j, err := b.db.AcquireProvisionerJob(ownerCtx, database.AcquireProvisionerJobParams{
 			OrganizationID: job.OrganizationID,
 			StartedAt: sql.NullTime{
@@ -353,7 +354,7 @@ func (b WorkspaceBuildBuilder) doInTX() WorkspaceResponse {
 				Valid: true,
 			},
 			WorkerID: uuid.NullUUID{
-				UUID:  uuid.New(),
+				UUID:  workerID,
 				Valid: true,
 			},
 			Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
@@ -363,8 +364,9 @@ func (b WorkspaceBuildBuilder) doInTX() WorkspaceResponse {
 		require.Equal(b.t, job.ID, j.ID, "acquired wrong provisioner job")
 		b.logger.Debug(context.Background(), "acquired provisioner job", slog.F("job_id", job.ID))
 		if !b.jobUpdatedAt.IsZero() {
-			err = b.db.UpdateProvisionerJobByID(ownerCtx, database.UpdateProvisionerJobByIDParams{
+			_, err = b.db.UpdateProvisionerJobHeartbeat(ownerCtx, database.UpdateProvisionerJobHeartbeatParams{
 				ID:        job.ID,
+				WorkerID:  workerID,
 				UpdatedAt: b.jobUpdatedAt,
 			})
 			require.NoError(b.t, err, "update job updated_at")

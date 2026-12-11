@@ -29430,23 +29430,50 @@ func (q *sqlQuerier) InsertProvisionerJobTimings(ctx context.Context, arg Insert
 	return items, nil
 }
 
-const updateProvisionerJobByID = `-- name: UpdateProvisionerJobByID :exec
+const updateProvisionerJobHeartbeat = `-- name: UpdateProvisionerJobHeartbeat :one
 UPDATE
 	provisioner_jobs
 SET
-	updated_at = $2
+	updated_at = $1
 WHERE
-	id = $1
+	id = $2
+	AND worker_id = $3 :: uuid
+RETURNING id, created_at, updated_at, started_at, canceled_at, completed_at, error, organization_id, initiator_id, provisioner, storage_method, type, input, worker_id, file_id, tags, error_code, trace_metadata, job_status, logs_length, logs_overflowed
 `
 
-type UpdateProvisionerJobByIDParams struct {
-	ID        uuid.UUID `db:"id" json:"id"`
+type UpdateProvisionerJobHeartbeatParams struct {
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	ID        uuid.UUID `db:"id" json:"id"`
+	WorkerID  uuid.UUID `db:"worker_id" json:"worker_id"`
 }
 
-func (q *sqlQuerier) UpdateProvisionerJobByID(ctx context.Context, arg UpdateProvisionerJobByIDParams) error {
-	_, err := q.db.ExecContext(ctx, updateProvisionerJobByID, arg.ID, arg.UpdatedAt)
-	return err
+func (q *sqlQuerier) UpdateProvisionerJobHeartbeat(ctx context.Context, arg UpdateProvisionerJobHeartbeatParams) (ProvisionerJob, error) {
+	row := q.db.QueryRowContext(ctx, updateProvisionerJobHeartbeat, arg.UpdatedAt, arg.ID, arg.WorkerID)
+	var i ProvisionerJob
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartedAt,
+		&i.CanceledAt,
+		&i.CompletedAt,
+		&i.Error,
+		&i.OrganizationID,
+		&i.InitiatorID,
+		&i.Provisioner,
+		&i.StorageMethod,
+		&i.Type,
+		&i.Input,
+		&i.WorkerID,
+		&i.FileID,
+		&i.Tags,
+		&i.ErrorCode,
+		&i.TraceMetadata,
+		&i.JobStatus,
+		&i.LogsLength,
+		&i.LogsOverflowed,
+	)
+	return i, err
 }
 
 const updateProvisionerJobWithCancelByID = `-- name: UpdateProvisionerJobWithCancelByID :exec

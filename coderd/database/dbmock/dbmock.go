@@ -12177,18 +12177,19 @@ func (mr *MockStoreMockRecorder) UpdateProvisionerDaemonLastSeenAt(ctx, arg any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProvisionerDaemonLastSeenAt", reflect.TypeOf((*MockStore)(nil).UpdateProvisionerDaemonLastSeenAt), ctx, arg)
 }
 
-// UpdateProvisionerJobByID mocks base method.
-func (m *MockStore) UpdateProvisionerJobByID(ctx context.Context, arg database.UpdateProvisionerJobByIDParams) error {
+// UpdateProvisionerJobHeartbeat mocks base method.
+func (m *MockStore) UpdateProvisionerJobHeartbeat(ctx context.Context, arg database.UpdateProvisionerJobHeartbeatParams) (database.ProvisionerJob, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateProvisionerJobByID", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret := m.ctrl.Call(m, "UpdateProvisionerJobHeartbeat", ctx, arg)
+	ret0, _ := ret[0].(database.ProvisionerJob)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
-// UpdateProvisionerJobByID indicates an expected call of UpdateProvisionerJobByID.
-func (mr *MockStoreMockRecorder) UpdateProvisionerJobByID(ctx, arg any) *gomock.Call {
+// UpdateProvisionerJobHeartbeat indicates an expected call of UpdateProvisionerJobHeartbeat.
+func (mr *MockStoreMockRecorder) UpdateProvisionerJobHeartbeat(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProvisionerJobByID", reflect.TypeOf((*MockStore)(nil).UpdateProvisionerJobByID), ctx, arg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProvisionerJobHeartbeat", reflect.TypeOf((*MockStore)(nil).UpdateProvisionerJobHeartbeat), ctx, arg)
 }
 
 // UpdateProvisionerJobLogsLength mocks base method.

@@ -41,6 +41,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
+	"github.com/coder/coder/v2/coderd/database/dbmetrics"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
@@ -1065,7 +1066,7 @@ func TestUpdateJob(t *testing.T) {
 		_, err = srv.UpdateJob(ctx, &proto.UpdateJobRequest{
 			JobId: uuid.NewString(),
 		})
-		require.ErrorContains(t, err, "no rows in result set")
+		require.ErrorContains(t, err, "job is not running on this provisioner daemon")
 	})
 	t.Run("NotRunning", func(t *testing.T) {
 		t.Parallel()
@@ -1091,7 +1092,7 @@ func TestUpdateJob(t *testing.T) {
 		_, err = srv.UpdateJob(ctx, &proto.UpdateJobRequest{
 			JobId: job.ID.String(),
 		})
-		require.ErrorContains(t, err, "job isn't running yet")
+		require.ErrorContains(t, err, "job is not running on this provisioner daemon")
 	})
 	// This test prevents runners from updating jobs they don't own!
 	t.Run("NotOwner", func(t *testing.T) {
@@ -1132,7 +1133,7 @@ func TestUpdateJob(t *testing.T) {
 		_, err = srv.UpdateJob(ctx, &proto.UpdateJobRequest{
 			JobId: job.ID.String(),
 		})
-		require.ErrorContains(t, err, "you don't own this job")
+		require.ErrorContains(t, err, "job is not running on this provisioner daemon")
 	})
 
 	setupJob := func(t *testing.T, db database.Store, srvID, orgID uuid.UUID, tags database.StringMap) (templateVersionID, jobID uuid.UUID) {
@@ -1184,12 +1185,35 @@ func TestUpdateJob(t *testing.T) {
 
 	t.Run("Success", func(t *testing.T) {
 		t.Parallel()
-		srv, db, _, pd := setup(t, false, &overrides{})
+		clock := quartz.NewMock(t)
+		reg := prometheus.NewRegistry()
+		srv, db, _, pd := setup(t, false, &overrides{
+			clock:        clock,
+			queryMetrics: reg,
+			heartbeatFn:  func(context.Context) error { return nil },
+		})
 		_, job := setupJob(t, db, pd.ID, pd.OrganizationID, pd.Tags)
 		_, err := srv.UpdateJob(ctx, &proto.UpdateJobRequest{
 			JobId: job.String(),
 		})
 		require.NoError(t, err)
+
+		families, err := reg.Gather()
+		require.NoError(t, err)
+		queries := map[string]uint64{}
+		for _, family := range families {
+			if family.GetName() != "coderd_db_query_latencies_seconds" {
+				continue
+			}
+			for _, metric := range family.GetMetric() {
+				queries[metric.GetLabel()[0].GetValue()] = metric.GetHistogram().GetSampleCount()
+			}
+		}
+		require.Equal(t, map[string]uint64{"UpdateProvisionerJobHeartbeat": 1}, queries)
+
+		got, err := db.GetProvisionerJobByID(ctx, job)
+		require.NoError(t, err)
+		require.True(t, got.UpdatedAt.Equal(clock.Now()), "updated_at %s, want %s", got.UpdatedAt, clock.Now())
 	})
 
 	t.Run("Logs", func(t *testing.T) {
@@ -1487,7 +1511,7 @@ func TestFailJob(t *testing.T) {
 		})
 		require.ErrorContains(t, err, "invalid UUID")
 
-		_, err = srv.UpdateJob(ctx, &proto.UpdateJobRequest{
+		_, err = srv.FailJob(ctx, &proto.FailedJob{
 			JobId: uuid.NewString(),
 		})
 		require.ErrorContains(t, err, "no rows in result set")
@@ -5273,6 +5297,7 @@ type overrides struct {
 	provisionerdLogger          *slog.Logger
 	keyID                       uuid.UUID
 	sessionCancel               context.CancelFunc
+	queryMetrics                prometheus.Registerer
 }
 
 func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisionerDaemonServer, database.Store, pubsub.Pubsub, database.ProvisionerDaemon) {
@@ -5390,7 +5415,11 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 	// Use an authz wrapped database for the server to ensure permission checks
 	// work.
 	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
-	serverDB := dbauthz.New(db, authorizer, logger, coderdtest.AccessControlStorePointer())
+	serverDB := db
+	if ov.queryMetrics != nil {
+		serverDB = dbmetrics.NewQueryMetrics(serverDB, logger, ov.queryMetrics)
+	}
+	serverDB = dbauthz.New(serverDB, authorizer, logger, coderdtest.AccessControlStorePointer())
 	srv, err := provisionerdserver.NewServer(
 		ov.ctx,
 		proto.CurrentVersion.String(),
