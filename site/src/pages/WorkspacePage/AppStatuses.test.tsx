@@ -10,6 +10,7 @@ import {
 	MockWorkspaceApp,
 	MockWorkspaceAppStatus,
 } from "#/testHelpers/entities";
+import { captureLocationHref } from "#/testHelpers/location";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { AppStatuses } from "./AppStatuses";
 
@@ -22,18 +23,7 @@ const mockTokenApp = {
 
 const renderAppStatuses = () => {
 	vi.spyOn(API, "getApiKey").mockResolvedValue({ key: "minted-key" });
-	const navigate = vi.fn<(url: string) => void>();
-	const { origin, href } = location;
-	// jsdom can't navigate to custom protocols, so capture the assignment.
-	vi.stubGlobal("location", {
-		origin,
-		get href() {
-			return href;
-		},
-		set href(url: string) {
-			navigate(url);
-		},
-	});
+	const navigate = captureLocationHref();
 	renderWithAuth(
 		<AppStatuses
 			workspace={MockWorkspace}
@@ -45,7 +35,6 @@ const renderAppStatuses = () => {
 
 describe("AppStatuses", () => {
 	afterEach(() => {
-		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 	});
 
