@@ -159,6 +159,67 @@ func TestEcho(t *testing.T) {
 			complete.GetGraph().Resources[0].Name)
 	})
 
+	// A foundation build applies the plan file of its request, with no Plan
+	// in its session.
+	t.Run("FoundationApply", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
+		defer cancel()
+
+		data, err := echo.Tar(&echo.Responses{
+			ProvisionApply: []*proto.Response{{Type: &proto.Response_Apply{Apply: &proto.ApplyComplete{
+				State: []byte("state"),
+				FoundationOutputs: []*proto.FoundationOutput{{
+					Name:  "cidr",
+					Type:  []byte(`"string"`),
+					Value: []byte(`"10.0.0.0/16"`),
+				}},
+			}}}},
+		})
+		require.NoError(t, err)
+		apply := func(t *testing.T, config *proto.Config, request *proto.ApplyRequest, plan bool) *proto.ApplyComplete {
+			t.Helper()
+			client, err := api.Session(ctx)
+			require.NoError(t, err)
+			defer client.Close()
+			err = client.Send(&proto.Request{Type: &proto.Request_Config{Config: config}})
+			require.NoError(t, err)
+			err = client.Send(&proto.Request{Type: &proto.Request_Init{Init: &proto.InitRequest{
+				TemplateSourceArchive: data,
+			}}})
+			require.NoError(t, err)
+			_, err = client.Recv()
+			require.NoError(t, err)
+			if plan {
+				err = client.Send(&proto.Request{Type: &proto.Request_Plan{Plan: &proto.PlanRequest{}}})
+				require.NoError(t, err)
+				_, err = client.Recv()
+				require.NoError(t, err)
+			}
+			err = client.Send(&proto.Request{Type: &proto.Request_Apply{Apply: request}})
+			require.NoError(t, err)
+			complete, err := client.Recv()
+			require.NoError(t, err)
+			require.NotNil(t, complete.GetApply(), "got %T", complete.Type)
+			return complete.GetApply()
+		}
+		foundationBuild := &proto.Config{FoundationBuild: true}
+
+		applied := apply(t, foundationBuild, &proto.ApplyRequest{FoundationPlanFile: []byte("plan file")}, false)
+		require.Empty(t, applied.GetError())
+		require.Equal(t, "state", string(applied.GetState()))
+		require.Equal(t, "cidr", applied.GetFoundationOutputs()[0].GetName())
+
+		applied = apply(t, foundationBuild, &proto.ApplyRequest{}, false)
+		require.Equal(t, "the request has no plan file", applied.GetError())
+		require.Empty(t, applied.GetState())
+
+		// Outside a foundation build no request has a plan file.
+		applied = apply(t, &proto.Config{}, &proto.ApplyRequest{}, true)
+		require.Empty(t, applied.GetError())
+		require.Equal(t, "state", string(applied.GetState()))
+	})
+
 	t.Run("ProvisionStop", func(t *testing.T) {
 		t.Parallel()
 

@@ -1221,7 +1221,7 @@ func createProvisionerDaemonClient(t *testing.T, done <-chan struct{}, server pr
 			return &proto.Empty{}, nil
 		}
 	}
-	clientPipe, serverPipe := drpcsdk.MemTransportPipe()
+	clientPipe, serverPipe := drpcsdk.ProvisionerMemTransportPipe()
 	t.Cleanup(func() {
 		_ = clientPipe.Close()
 		_ = serverPipe.Close()
@@ -1230,7 +1230,7 @@ func createProvisionerDaemonClient(t *testing.T, done <-chan struct{}, server pr
 	err := proto.DRPCRegisterProvisionerDaemon(mux, &server)
 	require.NoError(t, err)
 	srv := drpcserver.NewWithOptions(mux, drpcserver.Options{
-		Manager: drpcsdk.DefaultDRPCOptions(nil),
+		Manager: drpcsdk.ProvisionerDRPCOptions(),
 	})
 	ctx, cancelFunc := context.WithCancel(context.Background())
 	closed := make(chan struct{})
@@ -1259,7 +1259,7 @@ func createProvisionerDaemonClient(t *testing.T, done <-chan struct{}, server pr
 // to the server implementation provided.
 func createProvisionerClient(t *testing.T, done <-chan struct{}, server provisionerTestServer) sdkproto.DRPCProvisionerClient {
 	t.Helper()
-	clientPipe, serverPipe := drpcsdk.MemTransportPipe()
+	clientPipe, serverPipe := drpcsdk.ProvisionerMemTransportPipe()
 	t.Cleanup(func() {
 		_ = clientPipe.Close()
 		_ = serverPipe.Close()

@@ -401,10 +401,16 @@ func (p *Server) acquireAndRunOne(client proto.DRPCProvisionerDaemonClient) erro
 	p.opts.Connector.Connect(ctx, job, respCh)
 	resp := <-respCh
 	if resp.Error != nil {
-		err := p.FailJob(ctx, &proto.FailedJob{
+		failedJob := &proto.FailedJob{
 			JobId: job.JobId,
 			Error: fmt.Sprintf("failed to connect to provisioner: %s", resp.Error),
-		})
+		}
+		if job.GetFoundationBuild() != nil {
+			failedJob.Type = &proto.FailedJob_FoundationBuild_{
+				FoundationBuild: &proto.FailedJob_FoundationBuild{},
+			}
+		}
+		err := p.FailJob(ctx, failedJob)
 		if err != nil {
 			p.opts.Logger.Error(ctx, "failed to report provisioner job failed", slog.F("job_id", job.JobId), slog.Error(err))
 		}
@@ -665,6 +671,22 @@ func (p *Server) CompleteJob(ctx context.Context, in *proto.CompletedJob) error 
 			if err != nil {
 				return err
 			}
+		}
+	}
+
+	// The module archive of a foundation Plan is uploaded first when the
+	// result does not fit with it. The runner has checked that it fits
+	// without.
+	if fb, ok := in.Type.(*proto.CompletedJob_FoundationBuild_); ok {
+		build := fb.FoundationBuild
+		if len(build.ModuleFiles) > 0 && protobuf.Size(in) > drpcsdk.MaxProvisionerMessageSize {
+			moduleFilesHash := sha256.Sum256(build.ModuleFiles)
+			err := p.UploadModuleFiles(ctx, build.ModuleFiles)
+			if err != nil {
+				return err
+			}
+			build.ModuleFiles = nil
+			build.ModuleFilesHash = moduleFilesHash[:]
 		}
 	}
 

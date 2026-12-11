@@ -144,6 +144,12 @@ func New(
 			slog.F("workspace_transition", strings.ToLower(build.Metadata.WorkspaceTransition.String())),
 		)
 	}
+	if build := job.GetFoundationBuild(); build != nil {
+		logger = logger.With(
+			slog.F("foundation_build_id", build.GetFoundationBuildId()),
+			slog.F("foundation_build_action", build.GetAction().String()),
+		)
+	}
 
 	return &Runner{
 		tracer:              opts.Tracer,
@@ -267,6 +273,7 @@ func (r *Runner) Done() <-chan struct{} {
 // server). The provided context sets how long to keep trying to send the FailJob.
 func (r *Runner) Fail(ctx context.Context, f *proto.FailedJob) error {
 	f.JobId = r.job.JobId
+	r.setFoundationBuildType(f)
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	if !r.okToSend {
@@ -452,6 +459,12 @@ func (r *Runner) do(ctx context.Context) (*proto.CompletedJob, *proto.FailedJob)
 			slog.F("variable_values", redactVariableValues(jobType.WorkspaceBuild.VariableValues)),
 		)
 		return r.runWorkspaceBuild(ctx)
+	case *proto.AcquiredJob_FoundationBuild_:
+		r.logger.Debug(context.Background(), "acquired job is foundation build",
+			slog.F("state_length", len(jobType.FoundationBuild.GetState())),
+			slog.F("plan_file_length", len(jobType.FoundationBuild.GetPlanFile())),
+		)
+		return r.runFoundationBuild(ctx)
 	default:
 		return nil, r.failedJobf("unknown job type %q; ensure your provisioner daemon is up-to-date",
 			reflect.TypeOf(r.job.Type).String())
@@ -531,7 +544,7 @@ func (r *Runner) runTemplateImport(ctx context.Context) (*proto.CompletedJob, *p
 	}
 
 	// Initialize the Terraform working directory
-	initResp, failedInit := r.init(ctx, false, r.job.GetTemplateSourceArchive(), nil)
+	initResp, failedInit := r.init(ctx, false, r.job.GetTemplateSourceArchive(), nil, nil)
 	if failedInit != nil {
 		return nil, failedInit
 	}
@@ -791,7 +804,7 @@ func (r *Runner) runTemplateDryRun(ctx context.Context) (*proto.CompletedJob, *p
 	}
 
 	// Initialize the Terraform working directory
-	initResp, failedJob := r.init(ctx, false, r.job.GetTemplateSourceArchive(), nil)
+	initResp, failedJob := r.init(ctx, false, r.job.GetTemplateSourceArchive(), nil, nil)
 	if failedJob != nil {
 		return nil, failedJob
 	}
@@ -926,7 +939,7 @@ func (r *Runner) runWorkspaceBuild(ctx context.Context) (*proto.CompletedJob, *p
 	}
 
 	// Initialize the Terraform working directory
-	initComplete, failedJob := r.init(ctx, true, r.job.GetTemplateSourceArchive(), cachedModulesTar)
+	initComplete, failedJob := r.init(ctx, true, r.job.GetTemplateSourceArchive(), cachedModulesTar, nil)
 	if failedJob != nil {
 		return nil, failedJob
 	}
@@ -1130,11 +1143,13 @@ func (r *Runner) failedJobf(format string, args ...interface{}) *proto.FailedJob
 			break
 		}
 	}
-	return &proto.FailedJob{
+	failedJob := &proto.FailedJob{
 		JobId:     r.job.JobId,
 		Error:     message,
 		ErrorCode: code,
 	}
+	r.setFoundationBuildType(failedJob)
+	return failedJob
 }
 
 func (r *Runner) startTrace(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {

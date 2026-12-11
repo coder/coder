@@ -11,8 +11,11 @@ import (
 	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 )
 
+// init sends the files to the provisioner. state is set in a foundation
+// build only.
+//
 //nolint:revive
-func (r *Runner) init(ctx context.Context, omitModules bool, templateArchive []byte, moduleTar []byte) (*sdkproto.InitComplete, *proto.FailedJob) {
+func (r *Runner) init(ctx context.Context, omitModules bool, templateArchive []byte, moduleTar []byte, state []byte) (*sdkproto.InitComplete, *proto.FailedJob) {
 	ctx, span := r.startTrace(ctx, tracing.FuncName())
 	defer span.End()
 
@@ -33,6 +36,7 @@ func (r *Runner) init(ctx context.Context, omitModules bool, templateArchive []b
 		TemplateSourceArchive: templateArchive,
 		OmitModuleFiles:       omitModules,
 		InitialModuleTarHash:  hash,
+		State:                 state,
 	}}})
 	if err != nil {
 		return nil, r.failedJobf("send init request: %v", err)

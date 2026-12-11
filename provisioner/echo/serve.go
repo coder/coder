@@ -279,6 +279,10 @@ func (*echo) Plan(sess *provisionersdk.Session, req *proto.PlanRequest, canceled
 
 // Apply reads requests from the provided directory to stream responses.
 func (*echo) Apply(sess *provisionersdk.Session, req *proto.ApplyRequest, canceledOrComplete <-chan struct{}) *proto.ApplyComplete {
+	// A foundation build applies the plan file of its request.
+	if sess.Config.GetFoundationBuild() && len(req.GetFoundationPlanFile()) == 0 {
+		return provisionersdk.ApplyErrorf("the request has no plan file")
+	}
 	responses, err := readResponses(
 		sess,
 		strings.ToLower(req.GetMetadata().GetWorkspaceTransition().String()),
