@@ -77,4 +77,21 @@ describe("ModelPriceForm", () => {
 		expect(onRemove).toHaveBeenCalledOnce();
 		expect(onSave).not.toHaveBeenCalled();
 	});
+
+	it("discards cancelled edits, so a later save sends only new ones", async () => {
+		const user = userEvent.setup();
+		const { onSave } = renderForm({ orgPrice: mockAIModelOrgPrice });
+
+		await user.clear(screen.getByLabelText("Input"));
+		await user.type(screen.getByLabelText("Input"), "99");
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(screen.getByLabelText("Input")).toHaveFocus();
+		await user.type(screen.getByLabelText("Cache write"), "0");
+		await user.click(screen.getByRole("button", { name: "Save price" }));
+
+		expect(onSave).toHaveBeenCalledWith({
+			...mockAIModelOrgPrice,
+			cache_write_price: 0,
+		});
+	});
 });
