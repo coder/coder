@@ -234,6 +234,13 @@ export const organizationPermissionChecks = (organizationId: string) =>
 			},
 			action: "read",
 		},
+		editAIModelConfigs: {
+			object: {
+				resource_type: "ai_model_config",
+				organization_id: organizationId,
+			},
+			action: "update",
+		},
 	}) as const satisfies Record<string, AuthorizationCheck>;
 
 /**
