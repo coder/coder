@@ -374,7 +374,7 @@ func (a *agent) TailnetConn() *tailnet.Conn {
 // entries. This preserves the "set it on the template" workflow
 // while the user-facing CLI for source CRUD ships in a
 // follow-up.
-func initialContextSources(cfg agentcontextconfig.Config, workingDir func() string) []agentcontext.Source {
+func initialContextSources(envInfo usershell.EnvInfoer, cfg agentcontextconfig.Config, workingDir func() string) []agentcontext.Source {
 	base := ""
 	if workingDir != nil {
 		base = workingDir()
@@ -392,13 +392,13 @@ func initialContextSources(cfg agentcontextconfig.Config, workingDir func() stri
 		seen[path] = struct{}{}
 		sources = append(sources, agentcontext.Source{Path: path})
 	}
-	for _, p := range agentcontextconfig.ResolvePaths(cfg.InstructionsDirs, base) {
+	for _, p := range agentcontextconfig.ResolvePaths(envInfo, cfg.InstructionsDirs, base) {
 		add(p)
 	}
-	for _, p := range agentcontextconfig.ResolvePaths(cfg.SkillsDirs, base) {
+	for _, p := range agentcontextconfig.ResolvePaths(envInfo, cfg.SkillsDirs, base) {
 		add(p)
 	}
-	for _, p := range agentcontextconfig.ResolvePaths(cfg.MCPConfigFiles, base) {
+	for _, p := range agentcontextconfig.ResolvePaths(envInfo, cfg.MCPConfigFiles, base) {
 		add(p)
 	}
 	return sources
@@ -470,7 +470,7 @@ func (a *agent) init() {
 	a.mcpManager = agentmcp.NewManager(a.gracefulCtx, a.logger.Named("mcp"), a.execer, a.filesystem, a.envInfo, a.updateCommandEnv, workingDirFn)
 	a.acpManager = agentacp.NewManager(a.gracefulCtx, agentacp.Options{Logger: a.logger.Named("acp"), Clock: a.clock, Execer: a.execer, Filesystem: a.filesystem, EnvInfo: a.envInfo, UpdateEnv: a.updateCommandEnv, WorkingDir: workingDirFn})
 	a.acpAPI = agentacp.NewAPI(a.acpManager)
-	a.contextConfigAPI = agentcontextconfig.NewAPI(workingDirFn, a.contextConfig)
+	a.contextConfigAPI = agentcontextconfig.NewAPI(workingDirFn, a.contextConfig, agentcontextconfig.WithEnvInfo(a.envInfo))
 	a.mcpAPI = agentmcp.NewAPI(a.mcpManager)
 
 	// agentcontext.Manager is the new consolidated resolver,
@@ -481,8 +481,9 @@ func (a *agent) init() {
 	a.contextManager = agentcontext.NewManager(agentcontext.ManagerOptions{
 		Logger:         a.logger.Named("agentcontext"),
 		Clock:          a.clock,
+		EnvInfo:        a.envInfo,
 		WorkingDir:     workingDirFn,
-		InitialSources: initialContextSources(a.contextConfig, workingDirFn),
+		InitialSources: initialContextSources(a.envInfo, a.contextConfig, workingDirFn),
 		// The manager surfaces MCP servers and their tools as
 		// KindMCPServer resources by reading the shared MCP engine's
 		// catalog (a.mcpManager). That engine owns the single set of
@@ -1290,7 +1291,7 @@ func (a *agent) handleManifest(manifestOK *checkpoint) func(ctx context.Context,
 		// event. The Trigger result is handled by the Manager.Run
 		// loop, which respects gracefulCtx cancellation during
 		// shutdown.
-		a.contextManager.SeedSources(initialContextSources(a.contextConfig, func() string {
+		a.contextManager.SeedSources(initialContextSources(a.envInfo, a.contextConfig, func() string {
 			return manifest.Directory
 		}))
 		a.contextManager.Trigger()
@@ -2394,10 +2395,9 @@ lifecycleWaitLoop:
 	return nil
 }
 
-// expandPathToAbs converts a path to an absolute path. It primarily resolves
-// the home directory and any environment variables that may be set. The home
-// directory is resolved through the agent's EnvInfoer so the injected
-// environment is honored.
+// expandPathToAbs converts a path to an absolute path. It resolves the home
+// directory and environment variables through the agent's EnvInfoer so the
+// injected environment is honored.
 func (a *agent) expandPathToAbs(path string) (string, error) {
 	if path == "" {
 		return "", nil
@@ -2409,7 +2409,7 @@ func (a *agent) expandPathToAbs(path string) (string, error) {
 		}
 		path = filepath.Join(home, path[1:])
 	}
-	path = os.ExpandEnv(path)
+	path = usershell.ExpandEnv(a.envInfo, path)
 
 	if !filepath.IsAbs(path) {
 		home, err := a.envInfo.HomeDir()
