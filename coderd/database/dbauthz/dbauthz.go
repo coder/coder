@@ -485,6 +485,28 @@ var (
 		}.WithCachedASTValue()
 	}
 
+	// The cap on chat automations counts an owner's automations across
+	// organizations, an object that no organization-scoped grant matches.
+	subjectChatAutomationCounter = func(ownerID uuid.UUID) rbac.Subject {
+		return rbac.Subject{
+			Type:         rbac.SubjectTypeChatAutomationCounter,
+			FriendlyName: "Chat Automation Counter",
+			ID:           ownerID.String(),
+			Roles: rbac.Roles([]rbac.Role{
+				{
+					Identifier:  rbac.RoleIdentifier{Name: "chatautomationcounter"},
+					DisplayName: "Chat Automation Counter",
+					Site:        []rbac.Permission{},
+					User: rbac.Permissions(map[string][]policy.Action{
+						rbac.ResourceChatAutomation.Type: {policy.ActionRead},
+					}),
+					ByOrgID: map[string]rbac.OrgPermissions{},
+				},
+			}),
+			Scope: rbac.ScopeAll,
+		}.WithCachedASTValue()
+	}
+
 	subjectChatdKeyMinter = func(userID uuid.UUID) rbac.Subject {
 		return rbac.Subject{
 			Type:         rbac.SubjectTypeChatdKeyMinter,
@@ -734,6 +756,7 @@ var (
 					rbac.ResourceApiKey.Type:               {policy.ActionRead}, // Validate API keys.
 					rbac.ResourceAibridgeInterception.Type: {policy.ActionCreate, policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
 					rbac.ResourceAiModelPrice.Type:         {policy.ActionRead, policy.ActionUpdate},     // Read: per-interception cost lookup. Update: startup price seeder.
+					rbac.ResourceAIModelConfig.Type:        {policy.ActionRead},                          // Required to look up organization prices per interception.
 					rbac.ResourceAiSeat.Type:               {policy.ActionCreate},                        // Required for UpsertAISeatState.
 					rbac.ResourceAIProvider.Type:           {policy.ActionRead, policy.ActionReadSecret}, // Required to load the provider snapshot (and per-provider keys) at startup.
 					rbac.ResourceGroup.Type:                {policy.ActionRead},                          // Required to read the effective group.
@@ -827,8 +850,10 @@ var (
 				Identifier:  rbac.RoleIdentifier{Name: "chatd"},
 				DisplayName: "Chat Daemon",
 				Site: rbac.Permissions(map[string][]policy.Action{
-					rbac.ResourceAIProvider.Type:        {policy.ActionRead, policy.ActionReadSecret},
-					rbac.ResourceChat.Type:              {policy.ActionCreate, policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
+					rbac.ResourceChat.Type: {policy.ActionCreate, policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
+					// Runs read automations and record their schedule and
+					// outcome.
+					rbac.ResourceChatAutomation.Type:    {policy.ActionRead, policy.ActionUpdate},
 					rbac.ResourceChatProject.Type:       {policy.ActionRead},
 					rbac.ResourceChatProjectMemory.Type: {policy.ActionCreate, policy.ActionRead, policy.ActionDelete},
 					rbac.ResourceChatModelConfig.Type:   {policy.ActionRead},
@@ -992,6 +1017,13 @@ func AsSubAgentAPI(ctx context.Context, orgID uuid.UUID, userID uuid.UUID) conte
 // keys owned by the specified user, and nothing else.
 func AsAPIKeyRevoker(ctx context.Context, userID uuid.UUID) context.Context {
 	return As(ctx, subjectAPIKeyRevoker(userID))
+}
+
+// AsChatAutomationCounter returns a context with an actor that can read the
+// chat automations that the specified user owns, in every organization, and
+// nothing else. Use it only to count them for the per-owner limit.
+func AsChatAutomationCounter(ctx context.Context, ownerID uuid.UUID) context.Context {
+	return As(ctx, subjectChatAutomationCounter(ownerID))
 }
 
 // AsChatdKeyMinter returns a context with an actor that manages the synthetic
@@ -1863,6 +1895,19 @@ func (q *querier) authorizeChatProjectMemory(ctx context.Context, action policy.
 	return q.authorizeContext(ctx, action, memory.RBACObject(project))
 }
 
+// authorizeAutomationUpdate runs write when the actor may update the
+// automation that owns a subscription row.
+func (q *querier) authorizeAutomationUpdate(ctx context.Context, automationID uuid.UUID, write func() error) error {
+	automation, err := q.db.GetChatAutomationByID(ctx, automationID)
+	if err != nil {
+		return err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, automation); err != nil {
+		return err
+	}
+	return write()
+}
+
 func (q *querier) AcquireExternalAuthLinkRefreshLease(ctx context.Context, arg database.AcquireExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
 	fetch := func(ctx context.Context, arg database.AcquireExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
 		return q.db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{UserID: arg.UserID, ProviderID: arg.ProviderID})
@@ -1904,6 +1949,14 @@ func (q *querier) ActivityBumpWorkspace(ctx context.Context, arg database.Activi
 		return q.db.GetWorkspaceByID(ctx, arg.WorkspaceID)
 	}
 	return update(q.log, q.auth, fetch, q.db.ActivityBumpWorkspace)(ctx, arg)
+}
+
+func (q *querier) AdvanceChatAutomationNextRunAt(ctx context.Context, arg database.AdvanceChatAutomationNextRunAtParams) error {
+	// Only the scheduler moves the schedule cursor.
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return err
+	}
+	return q.db.AdvanceChatAutomationNextRunAt(ctx, arg)
 }
 
 func (q *querier) AllUserIDs(ctx context.Context, includeSystem bool) ([]uuid.UUID, error) {
@@ -2021,6 +2074,36 @@ func (q *querier) CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Con
 	return q.db.CalculateAIBridgeInterceptionsTelemetrySummary(ctx, arg)
 }
 
+func (q *querier) ClaimChatAutomationInboxDrains(ctx context.Context, arg database.ClaimChatAutomationInboxDrainsParams) ([]database.ChatAutomationMCPSubscription, error) {
+	// Only the automation loop of chatd writes subscriptions and their inbox.
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return nil, err
+	}
+	return q.db.ClaimChatAutomationInboxDrains(ctx, arg)
+}
+
+func (q *querier) ClaimDueChatAutomationMCPPolls(ctx context.Context, arg database.ClaimDueChatAutomationMCPPollsParams) ([]database.ClaimDueChatAutomationMCPPollsRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return nil, err
+	}
+	return q.db.ClaimDueChatAutomationMCPPolls(ctx, arg)
+}
+
+func (q *querier) ClaimDueChatAutomationSchedules(ctx context.Context, arg database.ClaimDueChatAutomationSchedulesParams) ([]database.ChatAutomation, error) {
+	// The claim spans every owner and advances the rows that it returns.
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return nil, err
+	}
+	return q.db.ClaimDueChatAutomationSchedules(ctx, arg)
+}
+
+func (q *querier) ClaimDueChatAutomationWebhookRenewals(ctx context.Context, arg database.ClaimDueChatAutomationWebhookRenewalsParams) ([]database.ChatAutomationMCPSubscription, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return nil, err
+	}
+	return q.db.ClaimDueChatAutomationWebhookRenewals(ctx, arg)
+}
+
 func (q *querier) ClaimMCPServerUserTokenRefresh(ctx context.Context, arg database.ClaimMCPServerUserTokenRefreshParams) (time.Time, error) {
 	tok, err := q.db.GetMCPServerUserTokenByID(ctx, arg.ID)
 	if err != nil {
@@ -2122,6 +2205,15 @@ func (q *querier) CountAIBridgeSessions(ctx context.Context, arg database.CountA
 	return q.db.CountAuthorizedAIBridgeSessions(ctx, arg, prep)
 }
 
+func (q *querier) CountActiveChatsByAutomationID(ctx context.Context, automationID uuid.UUID) (int64, error) {
+	// The chats of one automation share its owner, but the count is a
+	// scheduler check, so it needs read on every chat.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceChat); err != nil {
+		return 0, err
+	}
+	return q.db.CountActiveChatsByAutomationID(ctx, automationID)
+}
+
 func (q *querier) CountAuditLogs(ctx context.Context, arg database.CountAuditLogsParams) (int64, error) {
 	// Shortcut if the user is an owner. The SQL filter is noticeable,
 	// and this is an easy win for owners. Which is the common case.
@@ -2134,6 +2226,15 @@ func (q *querier) CountAuditLogs(ctx context.Context, arg database.CountAuditLog
 		return 0, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
 	}
 	return q.db.CountAuthorizedAuditLogs(ctx, arg, prep)
+}
+
+func (q *querier) CountChatAutomationsByOwnerID(ctx context.Context, ownerID uuid.UUID) (int64, error) {
+	// The count spans organizations, so the object has no organization and
+	// organization-scoped grants do not match it.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceChatAutomation.WithOwner(ownerID.String())); err != nil {
+		return 0, err
+	}
+	return q.db.CountChatAutomationsByOwnerID(ctx, ownerID)
 }
 
 func (q *querier) CountChatCapacityActiveByPool(ctx context.Context, arg database.CountChatCapacityActiveByPoolParams) (database.CountChatCapacityActiveByPoolRow, error) {
@@ -2200,6 +2301,13 @@ func (q *querier) CountOIDCLinkedIDsByIssuer(ctx context.Context) ([]database.Co
 		return nil, err
 	}
 	return q.db.CountOIDCLinkedIDsByIssuer(ctx)
+}
+
+func (q *querier) CountPendingChatAutomationInboxRows(ctx context.Context, arg database.CountPendingChatAutomationInboxRowsParams) (int32, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return 0, err
+	}
+	return q.db.CountPendingChatAutomationInboxRows(ctx, arg)
 }
 
 func (q *querier) CountPendingNonActivePrebuilds(ctx context.Context) ([]database.CountPendingNonActivePrebuildsRow, error) {
@@ -2322,6 +2430,10 @@ func (q *querier) DeleteApplicationConnectAPIKeysByUserID(ctx context.Context, u
 		return err
 	}
 	return q.db.DeleteApplicationConnectAPIKeysByUserID(ctx, userID)
+}
+
+func (q *querier) DeleteChatAutomationByID(ctx context.Context, id uuid.UUID) error {
+	return deleteQ(q.log, q.auth, q.db.GetChatAutomationByID, q.db.DeleteChatAutomationByID)(ctx, id)
 }
 
 func (q *querier) DeleteChatContextResourcesByChatID(ctx context.Context, chatID uuid.UUID) error {
@@ -2627,6 +2739,13 @@ func (q *querier) DeleteOldBoundarySessions(ctx context.Context, arg database.De
 	return q.db.DeleteOldBoundarySessions(ctx, arg)
 }
 
+func (q *querier) DeleteOldChatAutomationInboxRows(ctx context.Context, arg database.DeleteOldChatAutomationInboxRowsParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.DeleteOldChatAutomationInboxRows(ctx, arg)
+}
+
 func (q *querier) DeleteOldChatDebugRuns(ctx context.Context, arg database.DeleteOldChatDebugRunsParams) (int64, error) {
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
 		return 0, err
@@ -2690,12 +2809,8 @@ func (q *querier) DeleteOldWorkspaceBuildOrchestrations(ctx context.Context, arg
 	return q.db.DeleteOldWorkspaceBuildOrchestrations(ctx, arg)
 }
 
-// TODO: ai_model_configs holds AI Governance configuration for a model, not
-// only its prices. Authorize it, and the other organization model config
-// queries, against a resource that represents that configuration instead of
-// ResourceAiModelPrice.
 func (q *querier) DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg database.DeleteOrganizationAIProviderModelConfigParams) (int64, error) {
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceAiModelPrice.InOrg(arg.OrganizationID)); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
 		return 0, err
 	}
 	return q.db.DeleteOrganizationAIProviderModelConfig(ctx, arg)
@@ -3112,7 +3227,7 @@ func (q *querier) GetAIGatewayKeyByHashedSecret(ctx context.Context, hashedSecre
 func (q *querier) GetAIModelPriceForProvider(ctx context.Context, arg database.GetAIModelPriceForProviderParams) (database.GetAIModelPriceForProviderRow, error) {
 	object := rbac.ResourceAiModelPrice
 	if arg.OrganizationID.Valid {
-		object = object.InOrg(arg.OrganizationID.UUID)
+		object = rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID.UUID)
 	}
 	if err := q.authorizeContext(ctx, policy.ActionRead, object); err != nil {
 		return database.GetAIModelPriceForProviderRow{}, err
@@ -3134,13 +3249,6 @@ func (q *querier) GetAIProviderByID(ctx context.Context, id uuid.UUID) (database
 	return q.db.GetAIProviderByID(ctx, id)
 }
 
-func (q *querier) GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
-	if err := q.authorizeContext(ctx, policy.ActionReadSecret, rbac.ResourceAIProvider); err != nil {
-		return database.AIProvider{}, err
-	}
-	return q.db.GetAIProviderByIDForReferenceLock(ctx, id)
-}
-
 func (q *querier) GetAIProviderByName(ctx context.Context, name string) (database.AIProvider, error) {
 	if err := q.authorizeContext(ctx, policy.ActionReadSecret, rbac.ResourceAIProvider); err != nil {
 		return database.AIProvider{}, err
@@ -3153,13 +3261,6 @@ func (q *querier) GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (datab
 		return database.AIProviderKey{}, err
 	}
 	return q.db.GetAIProviderKeyByID(ctx, id)
-}
-
-func (q *querier) GetAIProviderKeyPresence(ctx context.Context, arg []uuid.UUID) ([]uuid.UUID, error) {
-	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
-		return nil, err
-	}
-	return q.db.GetAIProviderKeyPresence(ctx, arg)
 }
 
 func (q *querier) GetAIProviderKeys(ctx context.Context, includeDeleted bool) ([]database.AIProviderKey, error) {
@@ -3187,11 +3288,25 @@ func (q *querier) GetAIProviderKeysByProviderIDs(ctx context.Context, providerID
 	return q.db.GetAIProviderKeysByProviderIDs(ctx, providerIDs)
 }
 
-func (q *querier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.GetAIProviderSummariesRow, error) {
+func (q *querier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.AIProviderSummary, error) {
 	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
 		return nil, err
 	}
 	return q.db.GetAIProviderSummaries(ctx, includeDeleted)
+}
+
+func (q *querier) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
+		return database.AIProviderSummary{}, err
+	}
+	return q.db.GetAIProviderSummaryByID(ctx, id)
+}
+
+func (q *querier) GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	if err := q.authorizeAIProviderMetadata(ctx); err != nil {
+		return database.AIProviderSummary{}, err
+	}
+	return q.db.GetAIProviderSummaryByIDForReferenceLock(ctx, id)
 }
 
 func (q *querier) GetAIProviders(ctx context.Context, arg database.GetAIProvidersParams) ([]database.AIProvider, error) {
@@ -3389,6 +3504,41 @@ func (q *querier) GetChatAutoArchiveDays(ctx context.Context, defaultAutoArchive
 		return 0, ErrNoActor
 	}
 	return q.db.GetChatAutoArchiveDays(ctx, defaultAutoArchiveDays)
+}
+
+func (q *querier) GetChatAutomationByID(ctx context.Context, id uuid.UUID) (database.ChatAutomation, error) {
+	return fetch(q.log, q.auth, q.db.GetChatAutomationByID)(ctx, id)
+}
+
+func (q *querier) GetChatAutomationMCPSubscriptionsByAutomationIDs(ctx context.Context, automationIDs []uuid.UUID) ([]database.ChatAutomationMCPSubscription, error) {
+	// Callers pass the IDs of automations that they already read.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceChatAutomation); err != nil {
+		return nil, err
+	}
+	return q.db.GetChatAutomationMCPSubscriptionsByAutomationIDs(ctx, automationIDs)
+}
+
+func (q *querier) GetChatAutomationWebhookSecret(ctx context.Context, automationID uuid.UUID) (database.ChatAutomationWebhookSecret, error) {
+	// Only the webhook receiver and renewal of chatd read secrets.
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return database.ChatAutomationWebhookSecret{}, err
+	}
+	return q.db.GetChatAutomationWebhookSecret(ctx, automationID)
+}
+
+func (q *querier) GetChatAutomationWebhookSecrets(ctx context.Context) ([]database.ChatAutomationWebhookSecret, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return nil, err
+	}
+	return q.db.GetChatAutomationWebhookSecrets(ctx)
+}
+
+func (q *querier) GetChatAutomationsByOrganizationID(ctx context.Context, arg database.GetChatAutomationsByOrganizationIDParams) ([]database.ChatAutomation, error) {
+	prepared, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceChatAutomation.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedChatAutomationsByOrganizationID(ctx, arg, prepared)
 }
 
 func (q *querier) GetChatByID(ctx context.Context, id uuid.UUID) (database.Chat, error) {
@@ -4756,7 +4906,7 @@ func (q *querier) GetOldUnlinkedChatFileIDs(ctx context.Context, arg database.Ge
 }
 
 func (q *querier) GetOrganizationAIProviderModelConfig(ctx context.Context, arg database.GetOrganizationAIProviderModelConfigParams) (database.AIModelConfig, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAiModelPrice.InOrg(arg.OrganizationID)); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
 		return database.AIModelConfig{}, err
 	}
 	return q.db.GetOrganizationAIProviderModelConfig(ctx, arg)
@@ -4883,6 +5033,13 @@ func (q *querier) GetParameterSchemasByJobID(ctx context.Context, jobID uuid.UUI
 		return nil, err
 	}
 	return q.db.GetParameterSchemasByJobID(ctx, jobID)
+}
+
+func (q *querier) GetPendingChatAutomationInboxRows(ctx context.Context, arg database.GetPendingChatAutomationInboxRowsParams) ([]database.ChatAutomationEventInbox, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceChatAutomation); err != nil {
+		return nil, err
+	}
+	return q.db.GetPendingChatAutomationInboxRows(ctx, arg)
 }
 
 func (q *querier) GetPrebuildMetrics(ctx context.Context) ([]database.GetPrebuildMetricsRow, error) {
@@ -5131,6 +5288,10 @@ func (q *querier) GetQuotaConsumedForUser(ctx context.Context, params database.G
 		return -1, err
 	}
 	return q.db.GetQuotaConsumedForUser(ctx, params)
+}
+
+func (q *querier) GetReadableChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.Chat, error) {
+	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetReadableChatsByIDs)(ctx, ids)
 }
 
 func (q *querier) GetRegularWorkspaceCreateMetrics(ctx context.Context) ([]database.GetRegularWorkspaceCreateMetricsRow, error) {
@@ -5549,7 +5710,7 @@ func (q *querier) GetUnexpiredLicenses(ctx context.Context) ([]database.License,
 func (q *querier) GetUnpricedAIModels(ctx context.Context, arg database.GetUnpricedAIModelsParams) ([]database.GetUnpricedAIModelsRow, error) {
 	object := rbac.ResourceAiModelPrice
 	if arg.OrganizationID.Valid {
-		object = object.InOrg(arg.OrganizationID.UUID)
+		object = rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID.UUID)
 	}
 	if err := q.authorizeContext(ctx, policy.ActionRead, object); err != nil {
 		return nil, err
@@ -5752,6 +5913,17 @@ func (q *querier) GetUserCount(ctx context.Context, includeSystem bool) (int64, 
 		return 0, err
 	}
 	return q.db.GetUserCount(ctx, includeSystem)
+}
+
+func (q *querier) GetUserDefaultWorkspaceSchedule(ctx context.Context, userID uuid.UUID) (string, error) {
+	u, err := q.db.GetUserByID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, u); err != nil {
+		return "", err
+	}
+	return q.db.GetUserDefaultWorkspaceSchedule(ctx, userID)
 }
 
 func (q *querier) GetUserEveryoneFallbackGroup(ctx context.Context, arg database.GetUserEveryoneFallbackGroupParams) (uuid.UUID, error) {
@@ -6644,6 +6816,82 @@ func (q *querier) InsertBoundarySession(ctx context.Context, arg database.Insert
 
 func (q *querier) InsertChat(ctx context.Context, arg database.InsertChatParams) (database.Chat, error) {
 	return insert(q.log, q.auth, rbac.ResourceChat.WithOwner(arg.OwnerID.String()).InOrg(arg.OrganizationID), q.db.InsertChat)(ctx, arg)
+}
+
+func (q *querier) InsertChatAutomation(ctx context.Context, arg database.InsertChatAutomationParams) (database.ChatAutomation, error) {
+	act, ok := ActorFromContext(ctx)
+	if !ok {
+		return database.ChatAutomation{}, ErrNoActor
+	}
+	// Every run acts as the owner, so only the owner may create an
+	// automation. The checks below then hold for the owner too, because
+	// the actor is the owner.
+	if act.ID != arg.OwnerID.String() {
+		return database.ChatAutomation{}, logNotAuthorizedError(ctx, q.log, NotAuthorizedError{
+			Err: xerrors.New("only the owner may create a chat automation"),
+		})
+	}
+	object := rbac.ResourceChatAutomation.InOrg(arg.OrganizationID).WithOwner(arg.OwnerID.String())
+	if err := q.authorizeContext(ctx, policy.ActionCreate, object); err != nil {
+		return database.ChatAutomation{}, err
+	}
+	// Every run sends a message to the target chat, so the owner must be
+	// allowed to write to it.
+	if arg.TargetChatID.Valid {
+		chat, err := q.db.GetChatByID(ctx, arg.TargetChatID.UUID)
+		if err != nil {
+			return database.ChatAutomation{}, err
+		}
+		if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+			return database.ChatAutomation{}, err
+		}
+	}
+	// The automation shows the title of its creating chat.
+	if arg.CreatedByChatID.Valid {
+		if _, err := q.GetChatByID(ctx, arg.CreatedByChatID.UUID); err != nil {
+			return database.ChatAutomation{}, err
+		}
+	}
+	if arg.NewChatModelConfigID.Valid {
+		if _, err := q.GetChatModelConfigByID(ctx, arg.NewChatModelConfigID.UUID); err != nil {
+			return database.ChatAutomation{}, err
+		}
+	}
+	if arg.ProjectID.Valid {
+		if _, err := q.GetChatProjectByID(ctx, arg.ProjectID.UUID); err != nil {
+			return database.ChatAutomation{}, err
+		}
+	}
+	return q.db.InsertChatAutomation(ctx, arg)
+}
+
+func (q *querier) InsertChatAutomationInboxEvents(ctx context.Context, arg database.InsertChatAutomationInboxEventsParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return 0, err
+	}
+	return q.db.InsertChatAutomationInboxEvents(ctx, arg)
+}
+
+func (q *querier) InsertChatAutomationInboxNotice(ctx context.Context, arg database.InsertChatAutomationInboxNoticeParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return err
+	}
+	return q.db.InsertChatAutomationInboxNotice(ctx, arg)
+}
+
+func (q *querier) InsertChatAutomationMCPSubscription(ctx context.Context, arg database.InsertChatAutomationMCPSubscriptionParams) (database.ChatAutomationMCPSubscription, error) {
+	automation, err := q.db.GetChatAutomationByID(ctx, arg.AutomationID)
+	if err != nil {
+		return database.ChatAutomationMCPSubscription{}, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, automation); err != nil {
+		return database.ChatAutomationMCPSubscription{}, err
+	}
+	return q.db.InsertChatAutomationMCPSubscription(ctx, arg)
+}
+
+func (q *querier) InsertChatAutomationWebhookSecret(ctx context.Context, arg database.InsertChatAutomationWebhookSecretParams) error {
+	return q.authorizeAutomationUpdate(ctx, arg.AutomationID, func() error { return q.db.InsertChatAutomationWebhookSecret(ctx, arg) })
 }
 
 func (q *querier) InsertChatDebugRun(ctx context.Context, arg database.InsertChatDebugRunParams) (database.ChatDebugRun, error) {
@@ -7685,6 +7933,13 @@ func (q *querier) MarkAllInboxNotificationsAsRead(ctx context.Context, arg datab
 	return q.db.MarkAllInboxNotificationsAsRead(ctx, arg)
 }
 
+func (q *querier) MarkChatAutomationInboxDelivered(ctx context.Context, arg database.MarkChatAutomationInboxDeliveredParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return 0, err
+	}
+	return q.db.MarkChatAutomationInboxDelivered(ctx, arg)
+}
+
 func (q *querier) MarkChatsContextDirtyByAgent(ctx context.Context, arg database.MarkChatsContextDirtyByAgentParams) ([]database.MarkChatsContextDirtyByAgentRow, error) {
 	// System-level operation: the dirty fan-out runs across every active
 	// chat for the agent in response to a context push.
@@ -7820,6 +8075,17 @@ func (q *querier) ReorderChatProjectPins(ctx context.Context, arg database.Reord
 	return q.db.ReorderChatProjectPins(ctx, arg)
 }
 
+func (q *querier) ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpServerConfigID uuid.UUID) error {
+	config, err := q.db.GetMCPServerConfigByID(ctx, mcpServerConfigID)
+	if err != nil {
+		return err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, config); err != nil {
+		return err
+	}
+	return q.db.ResetChatAutomationMCPSubscriptions(ctx, mcpServerConfigID)
+}
+
 func (q *querier) RevokeDBCryptKey(ctx context.Context, activeKeyDigest string) error {
 	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
 		return err
@@ -7833,6 +8099,17 @@ func (q *querier) SelectUsageEventsForPublishing(ctx context.Context, arg time.T
 		return nil, err
 	}
 	return q.db.SelectUsageEventsForPublishing(ctx, arg)
+}
+
+func (q *querier) SetChatAutomationMCPDrainAfter(ctx context.Context, arg database.SetChatAutomationMCPDrainAfterParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return err
+	}
+	return q.db.SetChatAutomationMCPDrainAfter(ctx, arg)
+}
+
+func (q *querier) SetChatAutomationWebhookRenewAt(ctx context.Context, arg database.SetChatAutomationWebhookRenewAtParams) error {
+	return q.authorizeAutomationUpdate(ctx, arg.AutomationID, func() error { return q.db.SetChatAutomationWebhookRenewAt(ctx, arg) })
 }
 
 func (q *querier) SetChatContextSnapshot(ctx context.Context, arg database.SetChatContextSnapshotParams) error {
@@ -7902,6 +8179,13 @@ func (q *querier) SyncAgentChatsContextLiveResources(ctx context.Context, agentI
 		return nil, err
 	}
 	return q.db.SyncAgentChatsContextLiveResources(ctx, agentID)
+}
+
+func (q *querier) TerminateChatAutomationMCPSubscription(ctx context.Context, arg database.TerminateChatAutomationMCPSubscriptionParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return 0, err
+	}
+	return q.db.TerminateChatAutomationMCPSubscription(ctx, arg)
 }
 
 func (q *querier) TryAcquireLock(ctx context.Context, id int64) (bool, error) {
@@ -8021,6 +8305,37 @@ func (q *querier) UpdateChatACLByID(ctx context.Context, arg database.UpdateChat
 	}
 
 	return fetchAndExec(q.log, q.auth, policy.ActionShare, fetch, q.db.UpdateChatACLByID)(ctx, arg)
+}
+
+func (q *querier) UpdateChatAutomationEnabled(ctx context.Context, arg database.UpdateChatAutomationEnabledParams) (database.ChatAutomation, error) {
+	fetch := func(ctx context.Context, arg database.UpdateChatAutomationEnabledParams) (database.ChatAutomation, error) {
+		return q.db.GetChatAutomationByID(ctx, arg.ID)
+	}
+	return updateWithReturn(q.log, q.auth, fetch, q.db.UpdateChatAutomationEnabled)(ctx, arg)
+}
+
+func (q *querier) UpdateChatAutomationLastRun(ctx context.Context, arg database.UpdateChatAutomationLastRunParams) (int64, error) {
+	// Only a run records its outcome.
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return 0, err
+	}
+	return q.db.UpdateChatAutomationLastRun(ctx, arg)
+}
+
+func (q *querier) UpdateChatAutomationMCPCursor(ctx context.Context, arg database.UpdateChatAutomationMCPCursorParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return 0, err
+	}
+	return q.db.UpdateChatAutomationMCPCursor(ctx, arg)
+}
+
+func (q *querier) UpdateChatAutomationWebhookGrant(ctx context.Context, arg database.UpdateChatAutomationWebhookGrantParams) (int64, error) {
+	var updated int64
+	err := q.authorizeAutomationUpdate(ctx, arg.AutomationID, func() (err error) {
+		updated, err = q.db.UpdateChatAutomationWebhookGrant(ctx, arg)
+		return err
+	})
+	return updated, err
 }
 
 func (q *querier) UpdateChatBuildAgentBinding(ctx context.Context, arg database.UpdateChatBuildAgentBindingParams) (database.Chat, error) {
@@ -8386,6 +8701,13 @@ func (q *querier) UpdateEncryptedAIProviderSettings(ctx context.Context, arg dat
 		return database.AIProvider{}, err
 	}
 	return q.db.UpdateEncryptedAIProviderSettings(ctx, arg)
+}
+
+func (q *querier) UpdateEncryptedChatAutomationWebhookSecret(ctx context.Context, arg database.UpdateEncryptedChatAutomationWebhookSecretParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
+		return err
+	}
+	return q.db.UpdateEncryptedChatAutomationWebhookSecret(ctx, arg)
 }
 
 func (q *querier) UpdateEncryptedChatMCPServerHeaders(ctx context.Context, arg database.UpdateEncryptedChatMCPServerHeadersParams) error {
@@ -9043,6 +9365,17 @@ func (q *querier) UpdateUserCollapseAssistantSteps(ctx context.Context, arg data
 		return false, err
 	}
 	return q.db.UpdateUserCollapseAssistantSteps(ctx, arg)
+}
+
+func (q *querier) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg database.UpdateUserDefaultWorkspaceScheduleParams) (database.UserConfig, error) {
+	u, err := q.db.GetUserByID(ctx, arg.UserID)
+	if err != nil {
+		return database.UserConfig{}, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, u); err != nil {
+		return database.UserConfig{}, err
+	}
+	return q.db.UpdateUserDefaultWorkspaceSchedule(ctx, arg)
 }
 
 func (q *querier) UpdateUserDeletedByID(ctx context.Context, id uuid.UUID) error {
@@ -9931,7 +10264,7 @@ func (q *querier) UpsertOAuth2GithubDefaultEligible(ctx context.Context, eligibl
 }
 
 func (q *querier) UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg database.UpsertOrganizationAIProviderModelConfigParams) error {
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceAiModelPrice.InOrg(arg.OrganizationID)); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
 		return err
 	}
 	return q.db.UpsertOrganizationAIProviderModelConfig(ctx, arg)
@@ -10244,6 +10577,10 @@ func (q *querier) GetAuthorizedChats(ctx context.Context, arg database.GetChatsP
 
 func (q *querier) GetAuthorizedChatsByChatFileID(ctx context.Context, fileID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.Chat, error) {
 	return q.db.GetAuthorizedChatsByChatFileID(ctx, fileID, prepared)
+}
+
+func (q *querier) GetAuthorizedChatAutomationsByOrganizationID(ctx context.Context, arg database.GetChatAutomationsByOrganizationIDParams, prepared rbac.PreparedAuthorized) ([]database.ChatAutomation, error) {
+	return q.db.GetAuthorizedChatAutomationsByOrganizationID(ctx, arg, prepared)
 }
 
 func (q *querier) GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ChatModelConfig, error) {

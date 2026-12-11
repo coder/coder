@@ -2,6 +2,7 @@ import type * as TypesGen from "#/api/typesGenerated";
 import { findWorkspaceAppWithAgent } from "#/modules/apps/workspaceApps";
 import { findWorkspaceAgent, getMatchingAgentOrFirst } from "#/utils/workspace";
 import type { UserRightPanelTab } from "../../utils/rightPanelTabs";
+import { useCloseTab } from "../ChatsSidebar/tabs/SidebarTabView";
 import { TerminalPanel } from "../TerminalPanel";
 import { AppPanel } from "./AppPanel";
 import { PortPreviewPanel } from "./PortPreviewPanel";
@@ -16,7 +17,13 @@ type UserTabPanelProps = {
 	isPending: boolean;
 	/** For a preview tab, changing it loads the preview again. */
 	previewReloadCount: number;
+	canAutoFocus: boolean;
 	onTerminalReady: (tabId: string) => void;
+	onTerminalShellExit: (
+		tabId: string,
+		hadFocus: boolean,
+		nextActiveTabId: string | undefined,
+	) => void;
 };
 
 /**
@@ -31,8 +38,12 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 	wildcardHostname,
 	isPending,
 	previewReloadCount,
+	canAutoFocus,
 	onTerminalReady,
+	onTerminalShellExit,
 }) => {
+	const closeTab = useCloseTab();
+
 	switch (tab.kind) {
 		case "terminal":
 			return workspace && workspaceAgent ? (
@@ -41,7 +52,12 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 					reconnectionToken={tab.reconnectionToken}
 					initialCommand={tab.initialCommand}
 					isPending={isPending}
+					canAutoFocus={canAutoFocus}
 					onReady={() => onTerminalReady(tab.id)}
+					onShellExit={(hadFocus) => {
+						const nextActiveTabId = closeTab(tab.id);
+						onTerminalShellExit(tab.id, hadFocus, nextActiveTabId);
+					}}
 					workspace={workspace}
 					workspaceAgent={workspaceAgent}
 				/>

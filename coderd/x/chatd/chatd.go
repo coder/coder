@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -204,6 +205,10 @@ type Server struct {
 
 	aibridgeTransportFactory *atomic.Pointer[aibridge.TransportFactory]
 	experiments              codersdk.Experiments
+	// automationsEnabled reports whether chat automations run for an
+	// owner. Nil means that no automation runs.
+	automationsEnabled func(ctx context.Context, ownerID uuid.UUID) bool
+	accessURL          *url.URL
 
 	// thinkingDropBlock holds the thinkingDropBlockKey of each provider and
 	// model that accepted Anthropic's thinking drop_block control.
@@ -290,6 +295,7 @@ func (p *Server) resolveAdvisorModelOverride(
 func (p *Server) newAdvisorRuntime(
 	ctx context.Context,
 	chat database.Chat,
+	chatModel modelCallSource,
 	advisorCfg advisorRuntimeConfig,
 	priorUses int,
 	modelOpts modelBuildOptions,
@@ -329,15 +335,15 @@ func (p *Server) newAdvisorRuntime(
 	}
 	if !ok {
 		// Without a usable override the advisor runs on the chat model,
-		// resolved with the advisor's output cap and the config's default
+		// with the advisor's output cap and the config's default
 		// reasoning effort. The configured advisor effort applies only to
 		// the override model it was tuned for.
-		advisor, err = p.resolveModelCall(ctx, modelCallSpec{
+		advisor, err = p.newModelCall(ctx, modelCallSpec{
 			purpose:         "advisor",
 			chat:            chat,
 			maxOutputTokens: &maxOutputTokens,
 			buildOptions:    modelOpts,
-		})
+		}, chatModel)
 		if err != nil {
 			logger.Warn(
 				ctx,
@@ -444,6 +450,12 @@ type CreateOptions struct {
 	InlineMCPServers   []codersdk.InlineMCPServerRequest
 	Labels             database.StringMap
 	DynamicTools       json.RawMessage
+	// AutomationID is the chat automation whose run creates the chat. Its
+	// initial user message carries it too.
+	AutomationID uuid.NullUUID
+	// BeforeInsert, when set, runs first in the transaction that inserts
+	// the chat, after the prompt-submit hooks. Its error is returned as is.
+	BeforeInsert func(store database.Store) error
 }
 
 // SendMessageBusyBehavior controls what happens when a chat is already active.
@@ -469,6 +481,12 @@ type SendMessageOptions struct {
 	MCPServerIDs    *[]uuid.UUID
 	// InlineMCPServers replaces the inline MCP servers. nil: no change.
 	InlineMCPServers *[]codersdk.InlineMCPServerRequest
+	// AutomationID is the chat automation whose run sends the message.
+	AutomationID uuid.NullUUID
+	// BeforeSend, when set, runs first in the transaction that sends the
+	// message, under the chat row lock and after the prompt-submit hooks,
+	// with the locked chat. Its error is returned as is and sends nothing.
+	BeforeSend func(store database.Store, snapshot *chatstate.ChatSnapshot) error
 }
 
 // SendMessageResult contains the outcome of user message processing.
@@ -530,7 +548,7 @@ type PromoteQueuedOptions struct {
 // forcedMCPServerConfigsForOwner filters enabled Force On configs
 // through the chat owner's ACL so availability cannot widen access.
 func forcedMCPServerConfigsForOwner(ctx context.Context, store database.Store, organizationID, ownerID uuid.UUID) ([]database.MCPServerConfig, error) {
-	owner, _, err := httpmw.UserRBACSubject(ctx, store, ownerID, rbac.ScopeAll)
+	owner, err := loadChatOwner(ctx, store, ownerID)
 	if err != nil {
 		return nil, xerrors.Errorf("load chat owner authorization: %w", err)
 	}
@@ -751,7 +769,9 @@ func (p *Server) CreateChat(ctx context.Context, opts CreateOptions) (database.C
 		if marshalErr != nil {
 			return database.Chat{}, xerrors.Errorf("marshal initial user content: %w", marshalErr)
 		}
-		initialMessages = append(initialMessages, userMessage(userContent, opts.ModelConfigID, cmp.Or(opts.CreatedBy, opts.OwnerID), opts.ReasoningEffort))
+		message := userMessage(userContent, opts.ModelConfigID, cmp.Or(opts.CreatedBy, opts.OwnerID), opts.ReasoningEffort)
+		message.AutomationID = opts.AutomationID
+		initialMessages = append(initialMessages, message)
 	}
 
 	result, err := chatstate.CreateChatWithID(ctx, p.db, p.pubsub, chatID, chatstate.CreateChatInput{
@@ -783,6 +803,8 @@ func (p *Server) CreateChat(ctx context.Context, opts CreateOptions) (database.C
 		FileIDs:         chatprompt.FileIDs(contentParts),
 		InitialStatus:   initialStatus,
 		MaxFileLinks:    p.chatLimits.MaxAttachmentsPerChat,
+		AutomationID:    opts.AutomationID,
+		BeforeInsert:    opts.BeforeInsert,
 	})
 	if err != nil {
 		return database.Chat{}, err
@@ -823,12 +845,29 @@ func callerModelConfigContext(
 		actor.Type == rbac.SubjectTypeUser && actor.ID == ownerID.String() {
 		return ctx, nil
 	}
-	actor, _, err := httpmw.UserRBACSubject(ctx, store, ownerID, rbac.ScopeAll)
+	actor, err := loadChatOwner(ctx, store, ownerID)
 	if err != nil {
 		return nil, xerrors.Errorf("load model config authorization: %w", err)
 	}
 	//nolint:gocritic // Background Chatd work must use the chat owner's model ACLs.
 	return dbauthz.As(ctx, actor), nil
+}
+
+type chatOwnerContextKey struct{}
+
+// withChatOwner returns a context that carries the chat owner's subject, so
+// reads made for that owner under it do not load the owner's roles again.
+func withChatOwner(ctx context.Context, owner rbac.Subject) context.Context {
+	return context.WithValue(ctx, chatOwnerContextKey{}, owner)
+}
+
+// loadChatOwner returns the chat owner's subject with their roles and groups.
+func loadChatOwner(ctx context.Context, store database.Store, ownerID uuid.UUID) (rbac.Subject, error) {
+	if owner, ok := ctx.Value(chatOwnerContextKey{}).(rbac.Subject); ok && owner.ID == ownerID.String() {
+		return owner, nil
+	}
+	owner, _, err := httpmw.UserRBACSubject(ctx, store, ownerID, rbac.ScopeAll)
+	return owner, err
 }
 
 // requireEnabledChatModelConfig rechecks enabled state inside the daemon.
@@ -1125,7 +1164,10 @@ func (p *Server) generateManualTitleCandidate(
 	)
 	finishDebugRun(err)
 	if err != nil {
-		return "", xerrors.Errorf("generate manual title: %w", err)
+		// Label the error with the configured provider, as the chat loop
+		// does, so user-facing messages name the provider.
+		classified := chaterror.Classify(err).WithProvider(resolved.resolvedProvider)
+		return "", xerrors.Errorf("generate manual title: %w", chaterror.WithClassification(err, classified))
 	}
 
 	return title, nil
@@ -1245,8 +1287,15 @@ type Config struct {
 	Clock                          quartz.Clock
 	AIBridgeTransportFactory       *atomic.Pointer[aibridge.TransportFactory]
 	Experiments                    codersdk.Experiments
-	PrometheusRegistry             prometheus.Registerer
-	TracerProvider                 trace.TracerProvider
+	// AutomationsEnabled reports whether chat automations run for an
+	// owner, the user-scoped chat-automations experiment. Nil starts no
+	// automation loop.
+	AutomationsEnabled func(ctx context.Context, ownerID uuid.UUID) bool
+	// AccessURL is where MCP servers send the webhook deliveries of event
+	// subscriptions. Without a public https one, subscriptions poll.
+	AccessURL          *url.URL
+	PrometheusRegistry prometheus.Registerer
+	TracerProvider     trace.TracerProvider
 
 	AgentCapacityUnlock AgentCapacityUnlock
 
@@ -1374,6 +1423,8 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		},
 		aibridgeTransportFactory: cfg.AIBridgeTransportFactory,
 		experiments:              cfg.Experiments,
+		automationsEnabled:       cfg.AutomationsEnabled,
+		accessURL:                cfg.AccessURL,
 		inFlightChatStaleAfter:   inFlightChatStaleAfter,
 		streamSilenceTimeout:     streamSilenceTimeout,
 		usageTracker:             cfg.UsageTracker,
@@ -1704,89 +1755,6 @@ type runChatResult struct {
 	HistoryTipMessageID int64
 }
 
-func (p *Server) aiProviderConfig(ctx context.Context, provider database.AIProvider) (chatprovider.ConfiguredProvider, error) {
-	keys, err := p.db.GetAIProviderKeysByProviderID(ctx, provider.ID)
-	if err != nil {
-		return chatprovider.ConfiguredProvider{}, xerrors.Errorf("get AI provider keys: %w", err)
-	}
-	return p.aiProviderConfigFromKeys(provider, keys)
-}
-
-func (p *Server) aiProviderConfigFromKeys(provider database.AIProvider, keys []database.AIProviderKey) (chatprovider.ConfiguredProvider, error) {
-	if !provider.Enabled {
-		return chatprovider.ConfiguredProvider{}, xerrors.Errorf("AI provider %s is disabled", provider.ID)
-	}
-	settings, err := db2sdk.AIProviderSettings(provider.Settings)
-	if err != nil {
-		return chatprovider.ConfiguredProvider{}, xerrors.Errorf("decode AI provider settings: %w", err)
-	}
-
-	apiKey := ""
-	// GetAIProviderKeysByProviderID orders keys oldest first. chatd consumes
-	// one provider-scoped key because runtime provider config has one API key slot.
-	for _, key := range keys {
-		if key.APIKey != "" {
-			apiKey = key.APIKey
-			break
-		}
-	}
-	return chatprovider.ConfiguredProvider{
-		ProviderID:                 provider.ID,
-		Provider:                   string(provider.Type),
-		APIKey:                     apiKey,
-		BaseURL:                    provider.BaseUrl,
-		CentralAPIKeyEnabled:       true,
-		AllowUserAPIKey:            p.allowBYOK,
-		AllowCentralAPIKeyFallback: true,
-		SupportsAmbientCredentials: settings.ClaudePlatformAWS != nil,
-	}, nil
-}
-
-func (p *Server) resolveUserProviderAPIKeysForProvider(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	provider database.AIProvider,
-) (chatprovider.ProviderAPIKeys, error) {
-	configuredProvider, err := p.aiProviderConfig(ctx, provider)
-	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, err
-	}
-	userKeys := []chatprovider.UserProviderKey{}
-	if p.allowBYOK {
-		userKey, err := p.db.GetUserAIProviderKeyByProviderID(ctx, database.GetUserAIProviderKeyByProviderIDParams{
-			UserID:       ownerID,
-			AIProviderID: provider.ID,
-		})
-		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
-			return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get user AI provider key: %w", err)
-		}
-		if err == nil {
-			userKeys = append(userKeys, chatprovider.UserProviderKey{
-				ChatProviderID: userKey.AIProviderID,
-				APIKey:         userKey.APIKey,
-			})
-		}
-	}
-	keys, _ := chatprovider.ResolveUserProviderKeys(
-		chatprovider.ProviderAPIKeys{},
-		[]chatprovider.ConfiguredProvider{configuredProvider},
-		userKeys,
-	)
-	return keys, nil
-}
-
-func (p *Server) resolveUserProviderAPIKeys(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	selectedAIProviderID uuid.UUID,
-) (chatprovider.ProviderAPIKeys, error) {
-	provider, err := p.db.GetAIProviderByID(ctx, selectedAIProviderID)
-	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get AI provider: %w", err)
-	}
-	return p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
-}
-
 var errModelConfigOutsideOrganization = xerrors.Errorf("%w: model config belongs to another organization", sql.ErrNoRows)
 
 func (p *Server) resolveModelConfigForOrganization(
@@ -1794,15 +1762,15 @@ func (p *Server) resolveModelConfigForOrganization(
 	ownerID uuid.UUID,
 	organizationID uuid.UUID,
 	modelConfigID uuid.UUID,
-) (database.ChatModelConfig, string, error) {
-	modelConfig, providerName, err := p.resolveModelConfigAndNormalizedProvider(ctx, ownerID, modelConfigID)
+) (database.ChatModelConfig, database.AIProviderSummary, error) {
+	modelConfig, provider, err := p.resolveModelConfigAndProvider(ctx, ownerID, modelConfigID)
 	if err != nil {
-		return database.ChatModelConfig{}, "", err
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, err
 	}
 	if modelConfig.OrganizationID != organizationID {
-		return database.ChatModelConfig{}, "", errModelConfigOutsideOrganization
+		return database.ChatModelConfig{}, database.AIProviderSummary{}, errModelConfigOutsideOrganization
 	}
-	return modelConfig, providerName, nil
+	return modelConfig, provider, nil
 }
 
 // resolveModelConfig looks up the chat's enabled model config by its
