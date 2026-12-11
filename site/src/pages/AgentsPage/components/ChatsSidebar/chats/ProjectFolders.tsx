@@ -63,7 +63,6 @@ export type ProjectFoldersProps = {
 	/** The Pinned section lists these, so folders only count them. */
 	readonly pinnedChatsByProjectId: ReadonlyMap<string, readonly Chat[]>;
 	readonly chatListInput: ChatListInput;
-	/** Keeps each open folder's chats in place, as the sidebar list does. */
 	readonly isOrderFrozen: boolean;
 	/**
 	 * Summaries count all of the user's active chats, so folders hide the

@@ -6,9 +6,8 @@ type UseStableOrderOptions<T> = {
 	/** While true, items that stay in the list keep their positions. */
 	readonly frozen: boolean;
 	/**
-	 * Builds a kept row from its frozen copy and its current value. Defaults
-	 * to the current value, so only the position is frozen. Pass this to
-	 * freeze more, such as the section a row is listed under.
+	 * Builds a kept row from its frozen copy and its current value. Defaults to
+	 * the current value; pass it to freeze more, such as a row's section.
 	 */
 	readonly keep?: (frozenItem: T, item: T) => T;
 	/**
@@ -25,12 +24,13 @@ type UseStableOrderOptions<T> = {
 	 * Restarts the frozen order from the current items when it changes, as
 	 * after the user picks new filters while the list is frozen.
 	 */
-	readonly resetKey?: string;
+	readonly resetKey: string;
 };
 
+// React Compiler cannot compile an arrow function written as a parameter
+// default, so the defaults live here.
 const keepCurrent = <T>(_frozenItem: T, item: T): T => item;
-
-const sameSection = () => 0;
+const singleSection = () => 0;
 
 const haveSameIds = <T>(
 	a: readonly T[],
@@ -40,16 +40,12 @@ const haveSameIds = <T>(
 
 type FrozenOrder<T> = {
 	readonly items: readonly T[];
-	readonly resetKey: string | undefined;
+	readonly resetKey: string;
 };
 
 /**
- * Keeps a list's rows from moving while `frozen` is true, as while the
- * pointer is over the list, so a row does not slide away from the cursor.
- * Rows still update their contents, rows that leave the list disappear,
- * and new rows are held back or placed as {@link reconcileStableOrder}
- * describes. Once `frozen` turns false, the list takes the order of `items`
- * again.
+ * Holds a list's row order while `frozen` is true, so a row does not slide
+ * away from the pointer. {@link reconcileStableOrder} places new rows.
  */
 export const useStableOrder = <T>(
 	items: readonly T[],
@@ -58,7 +54,7 @@ export const useStableOrder = <T>(
 		frozen,
 		keep = keepCurrent,
 		showsWhileFrozen,
-		sectionIndexOf = sameSection,
+		sectionIndexOf = singleSection,
 		resetKey,
 	}: UseStableOrderOptions<T>,
 ): readonly T[] => {
@@ -86,30 +82,4 @@ export const useStableOrder = <T>(
 		setFrozenOrder({ items: ordered, resetKey });
 	}
 	return ordered;
-};
-
-/**
- * Reports whether the pointer is over a list or keyboard focus is in it, as
- * a reason to hold its order with {@link useStableOrder}. Spread `listProps`
- * onto the list's container.
- */
-export const useListInteraction = () => {
-	const [isPointerInList, setIsPointerInList] = useState(false);
-	const [isKeyboardFocusInList, setIsKeyboardFocusInList] = useState(false);
-	return {
-		isInteracting: isPointerInList || isKeyboardFocusInList,
-		listProps: {
-			onPointerEnter: () => setIsPointerInList(true),
-			onPointerLeave: () => setIsPointerInList(false),
-			// Focus from a click stays in the list after the pointer leaves, and
-			// would keep the list frozen, so only keyboard focus counts.
-			onFocus: (event: React.FocusEvent) =>
-				setIsKeyboardFocusInList(event.target.matches(":focus-visible")),
-			onBlur: (event: React.FocusEvent) => {
-				if (!event.currentTarget.contains(event.relatedTarget)) {
-					setIsKeyboardFocusInList(false);
-				}
-			},
-		},
-	};
 };
