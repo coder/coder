@@ -157,9 +157,10 @@ describe("LoginPage", () => {
 		await screen.findByText("Setup");
 	});
 
-	it("navigates to the home page after successful password login", async () => {
-		// Given - user is NOT signed in
+	it("reloads to the home page after password login without checking authorization", async () => {
+		// Given - user is NOT signed in, and the page's CSRF token is stale
 		let loggedIn = false;
+		const authcheckRequest = vi.fn();
 		server.use(
 			http.get("/api/v2/users/me", () => {
 				if (!loggedIn) {
@@ -175,6 +176,13 @@ describe("LoginPage", () => {
 				return HttpResponse.json({
 					session_token: "test-session-token",
 				});
+			}),
+			http.post("/api/v2/authcheck", () => {
+				authcheckRequest();
+				return new HttpResponse(
+					"Something is wrong with your CSRF token. Please refresh the page. If this error persists, try clearing your cookies.",
+					{ status: 400 },
+				);
 			}),
 		);
 
@@ -199,11 +207,13 @@ describe("LoginPage", () => {
 
 		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
 		await userEvent.type(screen.getByLabelText(/Password/), "password");
-		fireEvent.click(await screen.findByText("Sign in"));
+		await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-		// Then - the component uses React Router navigation for standard
-		// redirects so the new session cookie is picked up by the next route.
-		await screen.findByText("Home");
+		// Then - only the reloaded page, with a fresh CSRF token, loads
+		// permissions.
+		await waitFor(() => expect(locationHrefSpy).toHaveBeenCalledWith("/"));
+		expect(authcheckRequest).not.toHaveBeenCalled();
+		expect(screen.queryByText("Home")).not.toBeInTheDocument();
 	});
 
 	it("does not follow a protocol-relative redirect after password login (CDM-02-001)", async () => {
@@ -253,15 +263,13 @@ describe("LoginPage", () => {
 		await userEvent.type(screen.getByLabelText(/Password/), "password");
 		fireEvent.click(await screen.findByText("Sign in"));
 
-		// Then - the malicious redirect must be replaced with the fallback
-		// path on both navigation paths (hard reload and SPA navigation).
+		// Then - the malicious redirect must be replaced with the fallback path.
 		await waitFor(() => {
 			expect(locationHrefSpy).toHaveBeenCalledWith("/");
 		});
 		expect(locationHrefSpy).not.toHaveBeenCalledWith(
 			expect.stringContaining("//cure53.de"),
 		);
-		await screen.findByText("Home");
 	});
 
 	it("redirects to /oauth2/authorize via server-side redirect when signed in", async () => {

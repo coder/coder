@@ -7,7 +7,6 @@ import type {
 import { API } from "#/api/api";
 import { isApiError } from "#/api/errors";
 import type {
-	AuthorizationRequest,
 	GenerateAPIKeyResponse,
 	GetUsersResponse,
 	MinimalUser,
@@ -31,7 +30,6 @@ import {
 } from "#/hooks/useEmbeddedMetadata";
 import type { UsePaginatedQueryOptions } from "#/hooks/usePaginatedQuery";
 import { prepareQuery } from "#/utils/filters";
-import { getAuthorizationKey } from "./authCheck";
 import { invalidateGroupMembersAISpend } from "./groups";
 import { cachedQuery } from "./util";
 
@@ -279,40 +277,14 @@ export const hasFirstUser = (userMetadata: MetadataState<User>) => {
 	});
 };
 
-export const login = (
-	authorization: AuthorizationRequest,
-	queryClient: QueryClient,
-) => {
+/**
+ * Signs in with a password. Callers reload the page afterwards so the server
+ * renders the signed-in user, permissions, and a matching CSRF token.
+ */
+export const login = () => {
 	return {
-		mutationFn: async (credentials: { email: string; password: string }) =>
-			loginFn({ ...credentials, authorization }),
-		onSuccess: async (data: Awaited<ReturnType<typeof loginFn>>) => {
-			queryClient.setQueryData(meKey, data.user);
-			queryClient.setQueryData(
-				getAuthorizationKey(authorization),
-				data.permissions,
-			);
-		},
-	};
-};
-
-const loginFn = async ({
-	email,
-	password,
-	authorization,
-}: {
-	email: string;
-	password: string;
-	authorization: AuthorizationRequest;
-}) => {
-	await API.login(email, password);
-	const [user, permissions] = await Promise.all([
-		API.getAuthenticatedUser(),
-		API.checkAuthorization(authorization),
-	]);
-	return {
-		user,
-		permissions,
+		mutationFn: ({ email, password }: { email: string; password: string }) =>
+			API.login(email, password),
 	};
 };
 
