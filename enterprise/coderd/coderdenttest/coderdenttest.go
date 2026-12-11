@@ -407,7 +407,7 @@ func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uui
 		return nil
 	}
 
-	provisionerClient, provisionerSrv := drpcsdk.MemTransportPipe()
+	provisionerClient, provisionerSrv := drpcsdk.ProvisionerMemTransportPipe()
 	ctx, cancelFunc := context.WithCancel(context.Background())
 	serveDone := make(chan struct{})
 	testutil.Cleanup(t, func() {

@@ -2556,7 +2556,7 @@ func (api *API) CreateInMemoryTaggedProvisionerDaemon(dialCtx context.Context, n
 	}
 
 	tracer := api.TracerProvider.Tracer(tracing.TracerName)
-	clientSession, serverSession := drpcsdk.MemTransportPipe()
+	clientSession, serverSession := drpcsdk.ProvisionerMemTransportPipe()
 	defer func() {
 		if err != nil {
 			_ = clientSession.Close()
@@ -2649,7 +2649,7 @@ func (api *API) CreateInMemoryTaggedProvisionerDaemon(dialCtx context.Context, n
 	}
 	server := drpcsdk.NewServer(logger, &tracing.DRPCHandler{Handler: mux},
 		drpcserver.Options{
-			Manager: drpcsdk.DefaultDRPCOptions(nil),
+			Manager: provisionerdserver.DRPCOptions(daemon.JobTypes),
 			Log: func(err error) {
 				if xerrors.Is(err, io.EOF) {
 					return

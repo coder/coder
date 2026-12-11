@@ -1018,6 +1018,34 @@ func TestAcquireJob(t *testing.T) {
 			require.NoError(t, err)
 			require.JSONEq(t, string(want), string(got))
 		})
+		t.Run(tc.name+"_TemplateVersionImportTooLarge", func(t *testing.T) {
+			t.Parallel()
+			srv, db, ps, pd := setup(t, false, nil)
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			// The job is larger than drpcsdk.MaxMessageSize by its files
+			// alone, and smaller than the connection carries.
+			user := dbgen.User(t, db, database.User{})
+			file := dbgen.File(t, db, database.File{
+				CreatedBy: user.ID,
+				Data:      make([]byte, drpcsdk.MaxMessageSize),
+			})
+			templateImport := dbgen.ProvisionerJob(t, db, ps, database.ProvisionerJob{
+				FileID:        file.ID,
+				InitiatorID:   user.ID,
+				Provisioner:   database.ProvisionerTypeEcho,
+				StorageMethod: database.ProvisionerStorageMethodFile,
+				Type:          database.ProvisionerJobTypeTemplateVersionImport,
+				Tags:          pd.Tags,
+			})
+
+			_, err := tc.acquire(ctx, srv)
+			require.ErrorContains(t, err, "payload was too big")
+			templateImport, err = db.GetProvisionerJobByID(ctx, templateImport.ID)
+			require.NoError(t, err)
+			require.True(t, templateImport.CompletedAt.Valid)
+			require.Regexp(t, fmt.Sprintf(`^payload was too big: \d+ > %d$`, drpcsdk.MaxMessageSize), templateImport.Error.String)
+		})
 	}
 }
 

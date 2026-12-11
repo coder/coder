@@ -143,6 +143,47 @@ func TestProvisionerSDK(t *testing.T) {
 			require.NoError(t, err)
 		}
 	})
+
+	t.Run("MessageOverFourMiB", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		client, server := drpcsdk.ProvisionerMemTransportPipe()
+		defer client.Close()
+		defer server.Close()
+
+		serveCtx, cancel := context.WithCancel(ctx)
+		served := make(chan error, 1)
+		go func() {
+			served <- provisionersdk.Serve(serveCtx, stateEchoServer{}, &provisionersdk.ServeOptions{
+				Listener:      server,
+				WorkDirectory: t.TempDir(),
+			})
+		}()
+		defer func() {
+			cancel()
+			require.NoError(t, testutil.RequireReceive(ctx, t, served))
+		}()
+
+		api := proto.NewDRPCProvisionerClient(client)
+		s, err := api.Session(ctx)
+		require.NoError(t, err)
+		err = s.Send(&proto.Request{Type: &proto.Request_Config{Config: &proto.Config{}}})
+		require.NoError(t, err)
+		err = s.Send(&proto.Request{Type: &proto.Request_Init{Init: &proto.InitRequest{}}})
+		require.NoError(t, err)
+		_, err = s.Recv()
+		require.NoError(t, err)
+
+		// The provisioner reads the request, and its client the response.
+		state := make([]byte, drpcsdk.MaxMessageSize+1)
+		err = s.Send(&proto.Request{Type: &proto.Request_Plan{Plan: &proto.PlanRequest{State: state}}})
+		require.NoError(t, err)
+		msg, err := s.Recv()
+		require.NoError(t, err)
+		require.Len(t, msg.GetPlan().GetPlan(), len(state))
+		require.NoError(t, s.Close())
+	})
 }
 
 var _ provisionersdk.Server = unimplementedServer{}
@@ -167,4 +208,13 @@ func (unimplementedServer) Plan(_ *provisionersdk.Session, _ *proto.PlanRequest,
 
 func (unimplementedServer) Apply(_ *provisionersdk.Session, _ *proto.ApplyRequest, _ <-chan struct{}) *proto.ApplyComplete {
 	return &proto.ApplyComplete{Error: "unimplemented"}
+}
+
+// stateEchoServer answers a Plan with the state of its request.
+type stateEchoServer struct {
+	unimplementedServer
+}
+
+func (stateEchoServer) Plan(_ *provisionersdk.Session, r *proto.PlanRequest, _ <-chan struct{}) *proto.PlanComplete {
+	return &proto.PlanComplete{Plan: r.GetState()}
 }

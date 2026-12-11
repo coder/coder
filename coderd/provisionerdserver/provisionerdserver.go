@@ -1009,8 +1009,8 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 	default:
 		return nil, failJob(fmt.Sprintf("unsupported storage method: %s", job.StorageMethod))
 	}
-	if protobuf.Size(protoJob) > drpcsdk.MaxMessageSize {
-		return nil, failJob(fmt.Sprintf("payload was too big: %d > %d", protobuf.Size(protoJob), drpcsdk.MaxMessageSize))
+	if maxSize := maxAcquiredJobSize(job.Type); protobuf.Size(protoJob) > maxSize {
+		return nil, failJob(fmt.Sprintf("payload was too big: %d > %d", protobuf.Size(protoJob), maxSize))
 	}
 
 	// Record the time the job spent waiting in the queue.
@@ -1024,6 +1024,16 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 	}
 
 	return protoJob, err
+}
+
+// maxAcquiredJobSize is the size of the largest job of the given type that
+// is handed to a provisioner daemon. A foundation build may be as large as
+// the connection carries. Every other job stops at drpcsdk.MaxMessageSize.
+func maxAcquiredJobSize(jobType database.ProvisionerJobType) int {
+	if jobType == database.ProvisionerJobTypeFoundationBuild {
+		return drpcsdk.MaxProvisionerMessageSize
+	}
+	return drpcsdk.MaxMessageSize
 }
 
 func (s *server) includeLastVariableValues(ctx context.Context, templateVersionID uuid.UUID, userVariableValues []codersdk.VariableValue) ([]codersdk.VariableValue, error) {

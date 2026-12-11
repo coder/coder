@@ -1722,7 +1722,7 @@ func newProvisionerDaemon(
 	for _, provisionerType := range provisionerTypes {
 		switch provisionerType {
 		case codersdk.ProvisionerTypeEcho:
-			echoClient, echoServer := drpcsdk.MemTransportPipe()
+			echoClient, echoServer := drpcsdk.ProvisionerMemTransportPipe()
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -1756,7 +1756,7 @@ func newProvisionerDaemon(
 			}
 
 			tracer := coderAPI.TracerProvider.Tracer(tracing.TracerName)
-			terraformClient, terraformServer := drpcsdk.MemTransportPipe()
+			terraformClient, terraformServer := drpcsdk.ProvisionerMemTransportPipe()
 			wg.Add(1)
 			pproflabel.Go(ctx, pproflabel.Service(pproflabel.ServiceTerraformProvisioner), func(ctx context.Context) {
 				defer wg.Done()

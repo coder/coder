@@ -93,7 +93,7 @@ func Serve(ctx context.Context, server Server, options *ServeOptions) error {
 		return xerrors.Errorf("register provisioner: %w", err)
 	}
 	srv := drpcsdk.NewServer(options.Logger, &tracing.DRPCHandler{Handler: mux}, drpcserver.Options{
-		Manager: drpcsdk.DefaultDRPCOptions(nil),
+		Manager: drpcsdk.ProvisionerDRPCOptions(),
 	})
 
 	if options.Listener != nil {

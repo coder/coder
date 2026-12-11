@@ -825,7 +825,7 @@ func NewTaggedProvisionerDaemon(t testing.TB, coderAPI *coderd.API, name string,
 	// seems t.TempDir() is not safe to call from a different goroutine
 	workDir := t.TempDir()
 
-	echoClient, echoServer := drpcsdk.MemTransportPipe()
+	echoClient, echoServer := drpcsdk.ProvisionerMemTransportPipe()
 	ctx, cancelFunc := context.WithCancel(context.Background())
 	testutil.Cleanup(t, func() {
 		_ = echoClient.Close()

@@ -27,9 +27,12 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/provisioner/echo"
+	provisionerdproto "github.com/coder/coder/v2/provisionerd/proto"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/tailnet"
 	tailnetproto "github.com/coder/coder/v2/tailnet/proto"
@@ -674,4 +677,51 @@ func TestRateLimitPathNormalization(t *testing.T) {
 		"double-slash variant must share the canonical path's rate-limit bucket")
 	require.Equal(t, http.StatusTooManyRequests, post("/api/v2/users///validate-password"),
 		"triple-slash variant must share the canonical path's rate-limit bucket")
+}
+
+// An in-memory provisioner daemon accepts no foundation build, and coderd
+// reads no message larger than drpcsdk.MaxMessageSize from it.
+func TestInMemoryProvisionerDaemonMessageSize(t *testing.T) {
+	t.Parallel()
+
+	client, _, api := coderdtest.NewWithAPI(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+	templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The import job of a template version waits for a daemon.
+	version := coderdtest.CreateTemplateVersion(t, templateAdmin, owner.OrganizationID, nil)
+	daemon, err := api.CreateInMemoryProvisionerDaemon(ctx, "message-size", []codersdk.ProvisionerType{codersdk.ProvisionerTypeEcho})
+	require.NoError(t, err)
+	defer daemon.DRPCConn().Close()
+	acquire, err := daemon.AcquireJobWithCancel(ctx)
+	require.NoError(t, err)
+	job, err := acquire.Recv()
+	require.NoError(t, err)
+	require.Equal(t, version.Job.ID.String(), job.GetJobId())
+	require.NoError(t, acquire.Close())
+
+	// coderd reads a message of half that size from the same daemon.
+	response, err := daemon.UpdateJob(ctx, &provisionerdproto.UpdateJobRequest{
+		JobId: job.GetJobId(),
+		TemplateVariables: []*proto.TemplateVariable{{
+			Name:         "fits",
+			Type:         "string",
+			DefaultValue: strings.Repeat("a", drpcsdk.MaxMessageSize/2),
+			Sensitive:    true,
+		}},
+	})
+	require.NoError(t, err)
+	require.Len(t, response.GetVariableValues(), 1)
+
+	_, err = daemon.UpdateJob(ctx, &provisionerdproto.UpdateJobRequest{
+		JobId: job.GetJobId(),
+		TemplateVariables: []*proto.TemplateVariable{{
+			Name:         "large",
+			Type:         "string",
+			DefaultValue: strings.Repeat("a", drpcsdk.MaxMessageSize+1),
+			Sensitive:    true,
+		}},
+	})
+	require.Error(t, err)
 }

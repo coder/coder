@@ -410,7 +410,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 	server := drpcsdk.NewServer(logger, mux, drpcserver.Options{
-		Manager: drpcsdk.DefaultDRPCOptions(nil),
+		Manager: provisionerdserver.DRPCOptions(jobTypes),
 		Log: func(err error) {
 			if xerrors.Is(err, io.EOF) {
 				return

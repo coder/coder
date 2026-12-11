@@ -513,10 +513,45 @@ func (p *Server) UpdateJob(ctx context.Context, in *proto.UpdateJobRequest) (*pr
 }
 
 func (p *Server) FailJob(ctx context.Context, in *proto.FailedJob) error {
+	if size := protobuf.Size(in); in.GetFoundationBuild() == nil && size > drpcsdk.MaxMessageSize {
+		tooLarge := resultTooLarge(in.GetJobId(), size)
+		switch in.Type.(type) {
+		case *proto.FailedJob_WorkspaceBuild_:
+			tooLarge.Type = &proto.FailedJob_WorkspaceBuild_{WorkspaceBuild: &proto.FailedJob_WorkspaceBuild{}}
+		case *proto.FailedJob_TemplateImport_:
+			tooLarge.Type = &proto.FailedJob_TemplateImport_{TemplateImport: &proto.FailedJob_TemplateImport{}}
+		case *proto.FailedJob_TemplateDryRun_:
+			tooLarge.Type = &proto.FailedJob_TemplateDryRun_{TemplateDryRun: &proto.FailedJob_TemplateDryRun{}}
+		}
+		in = tooLarge
+	}
 	_, err := clientDoWithRetries(ctx, p.client, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.Empty, error) {
 		return client.FailJob(ctx, in)
 	})
 	return err
+}
+
+// resultTooLarge is the failure of a job whose result is larger than
+// drpcsdk.MaxMessageSize. That is the limit for the result of every job but
+// a foundation build, whose result the runner tests. The caller gives the
+// failure the type of the result it replaces.
+func resultTooLarge(jobID string, size int) *proto.FailedJob {
+	return &proto.FailedJob{
+		JobId: jobID,
+		Error: fmt.Sprintf("payload was too big: %d > %d", size, drpcsdk.MaxMessageSize),
+	}
+}
+
+// completedJobSize returns the size of the result as it is sent. The module
+// files of a template import that make it too large are uploaded first, and
+// are then not part of it.
+func completedJobSize(in *proto.CompletedJob) int {
+	size := protobuf.Size(in)
+	moduleFiles := len(in.GetTemplateImport().GetModuleFiles())
+	if size > drpcsdk.MaxMessageSize && size-moduleFiles < drpcsdk.MaxMessageSize {
+		return size - moduleFiles
+	}
+	return size
 }
 
 // UploadModuleFiles will insert a file into the database of coderd.
@@ -603,6 +638,18 @@ func (p *Server) DownloadFile(ctx context.Context, request *proto.FileRequest) (
 }
 
 func (p *Server) CompleteJob(ctx context.Context, in *proto.CompletedJob) error {
+	if size := completedJobSize(in); in.GetFoundationBuild() == nil && size > drpcsdk.MaxMessageSize {
+		tooLarge := resultTooLarge(in.GetJobId(), size)
+		switch in.Type.(type) {
+		case *proto.CompletedJob_WorkspaceBuild_:
+			tooLarge.Type = &proto.FailedJob_WorkspaceBuild_{WorkspaceBuild: &proto.FailedJob_WorkspaceBuild{}}
+		case *proto.CompletedJob_TemplateImport_:
+			tooLarge.Type = &proto.FailedJob_TemplateImport_{TemplateImport: &proto.FailedJob_TemplateImport{}}
+		case *proto.CompletedJob_TemplateDryRun_:
+			tooLarge.Type = &proto.FailedJob_TemplateDryRun_{TemplateDryRun: &proto.FailedJob_TemplateDryRun{}}
+		}
+		return p.FailJob(ctx, tooLarge)
+	}
 	// If the moduleFiles exceed the max message size, we need to upload them separately.
 	if ti, ok := in.Type.(*proto.CompletedJob_TemplateImport_); ok {
 		messageSize := protobuf.Size(in)

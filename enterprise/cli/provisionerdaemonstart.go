@@ -172,7 +172,7 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 				return err
 			}
 
-			terraformClient, terraformServer := drpcsdk.MemTransportPipe()
+			terraformClient, terraformServer := drpcsdk.ProvisionerMemTransportPipe()
 			go func() {
 				<-ctx.Done()
 				_ = terraformClient.Close()

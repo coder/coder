@@ -191,7 +191,7 @@ func (r *remoteConnector) handleConn(conn net.Conn) {
 	w.respCh <- agpl.ConnectResponse{
 		Job: w.job,
 		Client: sdkproto.NewDRPCProvisionerClient(drpcconn.NewWithOptions(tlsConn, drpcconn.Options{
-			Manager: drpcsdk.DefaultDRPCOptions(nil),
+			Manager: drpcsdk.ProvisionerDRPCOptions(),
 		})),
 	}
 }

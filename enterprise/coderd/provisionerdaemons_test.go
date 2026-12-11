@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -75,6 +76,80 @@ func TestProvisionerDaemonServe(t *testing.T) {
 			assert.Equal(t, proto.CurrentVersion.String(), daemons[0].APIVersion)
 		}
 	})
+
+	// coderd reads a message larger than drpcsdk.MaxMessageSize from a
+	// daemon that accepts foundation builds, and from no other.
+	for _, tc := range []struct {
+		name     string
+		jobTypes []codersdk.ProvisionerJobType
+		wantRead bool
+	}{
+		{
+			name: "MessageOverFourMiB",
+			jobTypes: []codersdk.ProvisionerJobType{
+				codersdk.ProvisionerJobTypeTemplateVersionImport,
+				codersdk.ProvisionerJobTypeFoundationBuild,
+			},
+			wantRead: true,
+		},
+		{
+			name:     "MessageOverFourMiBNoFoundationBuilds",
+			jobTypes: []codersdk.ProvisionerJobType{codersdk.ProvisionerJobTypeTemplateVersionImport},
+		},
+		{name: "MessageOverFourMiBNoJobTypes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client, user := coderdenttest.New(t, &coderdenttest.Options{LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureExternalProvisionerDaemons: 1,
+				},
+			}})
+			templateAdminClient, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleTemplateAdmin())
+			ctx := testutil.Context(t, testutil.WaitLong)
+
+			// The import job of a template version waits for a daemon.
+			version := coderdtest.CreateTemplateVersion(t, templateAdminClient, user.OrganizationID, nil)
+			srv, err := templateAdminClient.ServeProvisionerDaemon(ctx, codersdk.ServeProvisionerDaemonRequest{
+				Name:         testutil.MustRandString(t, 63),
+				Organization: user.OrganizationID,
+				Provisioners: []codersdk.ProvisionerType{
+					codersdk.ProvisionerTypeEcho,
+				},
+				Tags:     map[string]string{},
+				JobTypes: tc.jobTypes,
+			})
+			require.NoError(t, err)
+			defer srv.DRPCConn().Close()
+			acquire, err := srv.AcquireJobWithCancel(ctx)
+			require.NoError(t, err)
+			job, err := acquire.Recv()
+			require.NoError(t, err)
+			require.Equal(t, version.Job.ID.String(), job.GetJobId())
+			require.NoError(t, acquire.Close())
+
+			// coderd reads the default of a template variable in the
+			// request, and its answer carries the variable's value, which is
+			// that default.
+			value := strings.Repeat("a", drpcsdk.MaxMessageSize+1)
+			response, err := srv.UpdateJob(ctx, &proto.UpdateJobRequest{
+				JobId: job.GetJobId(),
+				TemplateVariables: []*sdkproto.TemplateVariable{{
+					Name:         "large",
+					Type:         "string",
+					DefaultValue: value,
+					Sensitive:    true,
+				}},
+			})
+			if !tc.wantRead {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, response.GetVariableValues(), 1)
+			require.Len(t, response.GetVariableValues()[0].GetValue(), len(value))
+		})
+	}
 
 	t.Run("NoVersion", func(t *testing.T) {
 		t.Parallel()
