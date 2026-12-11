@@ -193,13 +193,26 @@ Where the card appears depends on the room the chat has:
   To hide the card again, select **Toggle overview**, press <kbd>Esc</kbd>, or select anywhere outside the card.
   Coder doesn't save this choice.
 
-Select a row to open the matching tab in the right panel, or select a sub-agent to open its chat.
+Select a repository or a pull request to open the **Git** tab in the right panel, or select a sub-agent to open its chat.
 What the card does when a row opens the right panel depends on where the card is:
 
 - A card beside the conversation stays if the chat still has room for it.
   If the chat is now too narrow, the card hides, and it returns when you close the right panel.
 - A card over the conversation hides.
   If the right panel is already open, the card stays, so you can select another row.
+
+The attachments section lists the files that users and the agent attached to the chat, and its heading counts them.
+When the [attachment limit](#file-attachments) has deleted some of the chat's files, the section leaves them out and shows the note **Older attachments are removed.**
+PNG, JPEG, GIF, and WebP images appear as thumbnails, and other files appear as rows.
+Select a thumbnail to open the image in the chat.
+Select a plain text, Markdown, CSV, or JSON file to open it in the chat, or select any other file to download it.
+To download an image or a file that opens in the chat, select its download button, which appears when you point to the file or move the focus to it.
+The section shows up to 6 images and 3 files.
+To show the rest, select the button that counts them, such as **Show 4 more**.
+
+When the files come from more than one source (you, other users, or the agent), a filter appears in the section's heading.
+Each file row then says who added its file, such as **Added by you** or **Created by agent**.
+Select the filter, and then select **You** for your files, **Team** for the files of other users, **Agent** for the agent's files, or **All** for every file.
 
 Select a section's heading to collapse or expand that section.
 Your browser remembers the collapsed sections of each chat.

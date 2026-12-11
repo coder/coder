@@ -23,6 +23,9 @@ import {
 
 type MoveSection = (from: number, to: number) => void;
 
+/** Rows a list section shows until its toggle shows all of them. */
+export const OVERVIEW_MAX_LIST_ROWS = 3;
+
 /** What every section of the card takes, whatever its rows are. */
 export type ChatOverviewCardSectionProps = React.PropsWithChildren<{
 	section: OverviewSectionId;
@@ -35,8 +38,12 @@ export type ChatOverviewCardSectionProps = React.PropsWithChildren<{
 	 * cannot change, which leaves the section without reorder controls.
 	 */
 	onMove: MoveSection | undefined;
+	/** The heading's text, in place of the section's name. */
+	title?: string;
 	/** Follows the section's name in its heading. */
 	detail?: string;
+	/** Controls for the section's rows, at the right of the heading. */
+	actions?: React.ReactNode;
 	collapsed: boolean;
 	onToggle: () => void;
 }>;
@@ -143,17 +150,25 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 
 type SectionFrameProps = Pick<
 	ChatOverviewCardSectionProps,
-	"section" | "detail" | "collapsed" | "onToggle" | "children"
+	| "section"
+	| "title"
+	| "detail"
+	| "actions"
+	| "collapsed"
+	| "onToggle"
+	| "children"
 > & {
 	sectionRef?: React.RefCallback<HTMLElement>;
 	isDragging?: boolean;
-	/** Sits at the right of the heading. */
+	/** Sits at the right of the heading, after `actions`. */
 	controls?: React.ReactNode;
 };
 
 const SectionFrame: React.FC<SectionFrameProps> = ({
 	section,
+	title,
 	detail,
+	actions,
 	collapsed,
 	onToggle,
 	sectionRef,
@@ -179,12 +194,13 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 					<h3 id={headingId} className="m-0 flex min-w-0 flex-1">
 						<CollapsibleTrigger className="flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-left text-xs font-medium leading-6 text-content-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link">
 							<span className="truncate">
-								{overviewSectionNames[section]}
+								{title ?? overviewSectionNames[section]}
 								{detail && ` · ${detail}`}
 							</span>
 							<ChevronIcon aria-hidden className="size-3.5 shrink-0" />
 						</CollapsibleTrigger>
 					</h3>
+					{actions}
 					{controls}
 				</div>
 				<CollapsibleContent className="flex flex-col">
@@ -194,6 +210,35 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 		</Collapsible>
 	);
 };
+
+type ChatOverviewCardRowsToggleProps = {
+	section: OverviewSectionId;
+	hiddenCount: number;
+	showAll: boolean;
+	onToggle: () => void;
+};
+
+/**
+ * Shows and hides the rows past a section's cap. Hidden text adds the section
+ * to its name.
+ */
+export const ChatOverviewCardRowsToggle: React.FC<
+	ChatOverviewCardRowsToggleProps
+> = ({ section, hiddenCount, showAll, onToggle }) => (
+	<Button
+		variant="outline"
+		size="sm"
+		aria-expanded={showAll}
+		onClick={onToggle}
+		className="mx-1.5 mt-1"
+	>
+		{showAll ? "Show fewer" : `Show ${hiddenCount} more`}
+		<span className="sr-only">
+			{" "}
+			{overviewSectionNames[section].toLowerCase()}
+		</span>
+	</Button>
+);
 
 type MoveSectionButtonProps = {
 	label: string;
