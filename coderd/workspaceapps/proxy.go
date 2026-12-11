@@ -494,7 +494,21 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 				return
 			}
 
-			// Step 2: Get the request Host.
+			// Step 2: Route preview requests from the received Host before
+			// consulting X-Forwarded-Host. A preview page can set
+			// X-Forwarded-Host on same-origin fetches, which a trusted proxy
+			// that forwards it untouched would otherwise let escape preview
+			// isolation.
+			if _, _, ok := appurl.ParsePreviewHostname(s.HostnameRegex, r.Host); ok {
+				if s.PreviewHosts != nil {
+					s.servePreview(rw, r, r.Host, middlewares)
+					return
+				}
+				writeInvalidPreviewHostname(rw, r, s.DashboardURL)
+				return
+			}
+
+			// Step 3: Get the request Host.
 			host := httpmw.EffectiveHost(s.RealIPConfig, r)
 			if host == "" {
 				if r.URL.Path == "/derp" {
@@ -517,7 +531,16 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 				return
 			}
 
-			// Steps 3-6: Parse application from subdomain.
+			// A preview host's session cookie is host-only and never belongs on
+			// a non-preview route. Its presence here means a preview request
+			// was routed away from its preview host (for example via a spoofed
+			// X-Forwarded-Host behind a Host-rewriting proxy).
+			if s.hasPreviewSessionCookie(r) {
+				writeFromOtherPreview(rw, r, s.DashboardURL)
+				return
+			}
+
+			// Steps 4-6: Parse application from subdomain.
 			app, ok := s.parseHostname(rw, r, next, host)
 			if !ok {
 				return
@@ -527,12 +550,7 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 			// without preview hosts answers a preview host as an invalid app
 			// URL, so the response does not mention previews.
 			if _, isPreview := appurl.ParsePreviewSlug(app.AppSlugOrPort); isPreview {
-				site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
-					Status:      http.StatusBadRequest,
-					Title:       "Invalid Application URL",
-					Description: "Could not parse subdomain application URL.",
-					Actions:     []site.Action{{URL: s.DashboardURL.String(), Text: "Back to site"}},
-				})
+				writeInvalidPreviewHostname(rw, r, s.DashboardURL)
 				return
 			}
 

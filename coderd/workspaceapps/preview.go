@@ -10,9 +10,11 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/previewhost"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/site"
 )
 
@@ -21,6 +23,12 @@ import (
 // preview policy, and proxyWorkspaceApp applies the same policy to proxied
 // responses, WebSocket upgrades included.
 func (s *Server) servePreview(rw http.ResponseWriter, r *http.Request, host string, middlewares []func(http.Handler) http.Handler) {
+	// Overwrite any client-supplied X-Forwarded-Host so it never leaks to the
+	// previewed server or influences downstream host lookups.
+	if len(r.Header.Values(httpapi.XForwardedHostHeader)) > 0 {
+		r.Header.Set(httpapi.XForwardedHostHeader, host)
+	}
+
 	rw, app, refusal := s.PreviewHosts.Prepare(rw, r, host)
 	if refusal != nil {
 		writePreviewError(rw, r, s.DashboardURL, refusal.Status, refusal.Description)
@@ -134,4 +142,26 @@ func writePreviewSignedOut(rw http.ResponseWriter, r *http.Request, dashboardURL
 
 func writeFromOtherPreview(rw http.ResponseWriter, r *http.Request, dashboardURL *url.URL) {
 	writePreviewError(rw, r, dashboardURL, previewhost.FromOtherPreviewRefusal.Status, previewhost.FromOtherPreviewRefusal.Description)
+}
+
+func writeInvalidPreviewHostname(rw http.ResponseWriter, r *http.Request, dashboardURL *url.URL) {
+	site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
+		Status:      http.StatusBadRequest,
+		Title:       "Invalid Application URL",
+		Description: "Could not parse subdomain application URL.",
+		Actions:     []site.Action{{URL: dashboardURL.String(), Text: "Back to site"}},
+	})
+}
+
+// hasPreviewSessionCookie reports whether r carries the preview host's session
+// cookie.
+func (s *Server) hasPreviewSessionCookie(r *http.Request) bool {
+	// On HTTPS deployments only the __Host- name is checked so a sibling
+	// subdomain cannot toss an unprefixed Domain cookie to lock out other apps.
+	name := "__Host-" + codersdk.PreviewSessionTokenCookie
+	if s.PreviewHosts != nil {
+		name = s.PreviewHosts.SessionCookieName()
+	}
+	_, err := r.Cookie(name)
+	return err == nil
 }

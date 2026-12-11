@@ -81,11 +81,46 @@ type PreviewSignInPayload struct {
 	jwtutils.RegisteredClaims
 	// Host is the preview host the payload signs in to.
 	Host string `json:"host"`
-	// APIKey is an application_connect API key of the workspace owner.
+	// APIKey is a signed PreviewSessionToken bound to the preview.
 	APIKey string `json:"api_key"`
 }
 
-const previewSignInAudience = "coder_preview"
+const (
+	previewSignInAudience  = "coder_preview"
+	previewSessionAudience = "coder_preview_session"
+)
+
+// PreviewSessionToken binds an application_connect API key to one preview in
+// one workspace.
+type PreviewSessionToken struct {
+	jwtutils.RegisteredClaims
+	APIKey      string    `json:"api_key"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	AgentName   string    `json:"agent_name"`
+	PreviewSlug string    `json:"preview_slug"`
+}
+
+// Fill sets the token's issuer, audience, and validity window up to expiresAt.
+func (p *PreviewSessionToken) Fill(now, expiresAt time.Time) {
+	p.Issuer = "coderd"
+	p.Audience = jwt.Audience{previewSessionAudience}
+	p.Expiry = jwt.NewNumericDate(expiresAt)
+	p.NotBefore = jwt.NewNumericDate(now.Add(-time.Minute))
+}
+
+// Validate checks the token's issuer, audience, validity window, and required
+// preview binding fields.
+func (p PreviewSessionToken) Validate(ex jwt.Expected) error {
+	if p.NotBefore == nil || p.Expiry == nil {
+		return xerrors.New("not before and expiry are required")
+	}
+	if p.APIKey == "" || p.WorkspaceID == uuid.Nil || p.AgentName == "" || p.PreviewSlug == "" {
+		return xerrors.New("api_key, workspace_id, agent_name, and preview_slug are required")
+	}
+	ex.Issuer = "coderd"
+	ex.AnyAudience = jwt.Audience{previewSessionAudience}
+	return p.RegisteredClaims.Validate(ex)
+}
 
 // Fill sets the payload's issuer and audience and makes it valid for one
 // minute, plus up to one minute of clock leeway between coderd and the

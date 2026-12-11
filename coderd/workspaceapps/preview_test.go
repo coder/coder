@@ -3,6 +3,7 @@ package workspaceapps_test
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
@@ -66,6 +68,9 @@ func previewUpstream(t *testing.T) *url.URL {
 	})
 	r.Get("/cookies", func(rw http.ResponseWriter, r *http.Request) {
 		_, _ = rw.Write([]byte(r.Header.Get("Cookie")))
+	})
+	r.Get("/xfh", func(rw http.ResponseWriter, r *http.Request) {
+		_, _ = rw.Write([]byte(strings.Join(r.Header.Values(httpapi.XForwardedHostHeader), ",")))
 	})
 	r.Get("/early-hints", func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Link", "<https://other.example.com/x.js>; rel=preload; as=script")
@@ -609,4 +614,186 @@ func TestHandleSubdomainPreviewIsolation(t *testing.T) {
 	// A request from a non-preview origin still reaches the app's own auth.
 	serve("app--workspace--user--apps.test.coder.com", http.Header{"Origin": {"https://other--workspace--user--apps.test.coder.com"}})
 	require.Equal(t, 1, provider.issueCalls)
+}
+
+func TestHandleSubdomainPreviewForwardedHostIsolation(t *testing.T) {
+	t.Parallel()
+
+	trustedProxy := &httpmw.RealIPConfig{
+		TrustedOrigins: []*net.IPNet{{
+			IP:   net.ParseIP("10.0.0.1"),
+			Mask: net.CIDRMask(32, 32),
+		}},
+	}
+	dashboardURL, err := url.Parse(previewDashboard)
+	require.NoError(t, err)
+	hostnameRegex, err := appurl.CompileHostnamePattern(previewPattern)
+	require.NoError(t, err)
+	hosting, err := previewhost.Strict(previewPattern, dashboardURL, dashboardURL)
+	require.NoError(t, err)
+
+	t.Run("PreviewHostIgnoresSpoofedXForwardedHost", func(t *testing.T) {
+		t.Parallel()
+		upstream := previewUpstream(t)
+		otherPreview := "preview--3000--agent--workspace--user--apps.test.coder.com"
+		for _, tc := range []struct {
+			name string
+			xfh  []string
+		}{
+			{name: "RegularApp", xfh: []string{"app--workspace--user--apps.test.coder.com"}},
+			{name: "Dashboard", xfh: []string{"dashboard.test.coder.com"}},
+			{name: "OtherPreview", xfh: []string{otherPreview}},
+			{name: "EmptyFirstLine", xfh: []string{"", "app--workspace--user--apps.test.coder.com"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitShort)
+				var issued workspaceapps.IssueTokenRequest
+				provider := &fakeSignedTokenProvider{
+					token: previewToken(previewHost),
+					issue: func(rw http.ResponseWriter, req workspaceapps.IssueTokenRequest) {
+						issued = req
+						rw.WriteHeader(http.StatusUnauthorized)
+					},
+				}
+				srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
+					Logger:              testutil.Logger(t),
+					DashboardURL:        dashboardURL,
+					AccessURL:           dashboardURL,
+					Hostname:            previewPattern,
+					HostnameRegex:       hostnameRegex,
+					PreviewHosts:        hosting,
+					RealIPConfig:        trustedProxy,
+					SignedTokenProvider: provider,
+					AgentProvider:       &fakeAgentProvider{upstream: upstream},
+				})
+
+				req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://"+previewHost+"/xfh", nil)
+				req.Host = previewHost
+				req.RemoteAddr = "10.0.0.1:1234"
+				req.Header.Set("Sec-Fetch-Dest", "iframe")
+				req.Header[httpapi.XForwardedHostHeader] = tc.xfh
+				nextCalled := false
+				rec := httptest.NewRecorder()
+				httpmw.ExtractRealIP(srv.RealIPConfig)(srv.HandleSubdomain()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+					nextCalled = true
+				}))).ServeHTTP(rec, req)
+
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.False(t, nextCalled)
+				require.Zero(t, provider.issueCalls, "spoofed XFH resolved to %+v", issued.AppRequest)
+				require.Equal(t, []string{previewCSP}, rec.Header().Values("Content-Security-Policy"))
+				require.Equal(t, previewHost, rec.Body.String())
+			})
+		}
+	})
+
+	t.Run("PreviewHostWithoutHostingFailsClosedWithSpoofedXFH", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		provider := &fakeSignedTokenProvider{}
+		srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
+			Logger:              testutil.Logger(t),
+			DashboardURL:        dashboardURL,
+			AccessURL:           dashboardURL,
+			Hostname:            previewPattern,
+			HostnameRegex:       hostnameRegex,
+			RealIPConfig:        trustedProxy,
+			SignedTokenProvider: provider,
+		})
+
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://"+previewHost+"/", nil)
+		req.Host = previewHost
+		req.RemoteAddr = "10.0.0.1:1234"
+		req.Header.Set(httpapi.XForwardedHostHeader, "app--workspace--user--apps.test.coder.com")
+		nextCalled := false
+		rec := httptest.NewRecorder()
+		srv.HandleSubdomain()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			nextCalled = true
+		})).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		require.False(t, nextCalled)
+		require.Zero(t, provider.issueCalls)
+		require.Zero(t, provider.fromRequestCalls)
+	})
+
+	t.Run("PreviewCookieRejectedOnNonPreviewRoutes", func(t *testing.T) {
+		t.Parallel()
+		const hostPrefixed = "__Host-" + codersdk.PreviewSessionTokenCookie
+		for _, tc := range []struct {
+			name        string
+			previewHost *previewhost.Hosts
+			xfh         string
+			cookieName  string
+			wantStatus  int
+			wantNext    bool
+			wantIssue   int
+		}{
+			{
+				name:        "HostPrefixedToRegularApp",
+				previewHost: hosting,
+				xfh:         "app--workspace--user--apps.test.coder.com",
+				cookieName:  hostPrefixed,
+				wantStatus:  http.StatusForbidden,
+			},
+			{
+				name:        "HostPrefixedToDashboard",
+				previewHost: hosting,
+				xfh:         "dashboard.test.coder.com",
+				cookieName:  hostPrefixed,
+				wantStatus:  http.StatusForbidden,
+			},
+			{
+				name:       "HostPrefixedWithoutHosting",
+				xfh:        "app--workspace--user--apps.test.coder.com",
+				cookieName: hostPrefixed,
+				wantStatus: http.StatusForbidden,
+			},
+			{
+				// An unprefixed cookie can be tossed via Domain on HTTPS; it must
+				// not lock out legitimate app or dashboard requests.
+				name:        "UnprefixedCookieIgnoredOnHTTPS",
+				previewHost: hosting,
+				xfh:         "dashboard.test.coder.com",
+				cookieName:  codersdk.PreviewSessionTokenCookie,
+				wantStatus:  http.StatusNoContent,
+				wantNext:    true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitShort)
+				provider := &fakeSignedTokenProvider{}
+				srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
+					Logger:              testutil.Logger(t),
+					DashboardURL:        dashboardURL,
+					AccessURL:           dashboardURL,
+					Hostname:            previewPattern,
+					HostnameRegex:       hostnameRegex,
+					PreviewHosts:        tc.previewHost,
+					RealIPConfig:        trustedProxy,
+					SignedTokenProvider: provider,
+				})
+
+				// Simulate a Host-rewriting reverse proxy forwarding a preview's
+				// host-only session cookie with a spoofed X-Forwarded-Host.
+				req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://internal.local/", nil)
+				req.Host = "internal.local"
+				req.RemoteAddr = "10.0.0.1:1234"
+				req.Header.Set(httpapi.XForwardedHostHeader, tc.xfh)
+				req.AddCookie(&http.Cookie{Name: tc.cookieName, Value: "session"})
+				nextCalled := false
+				rec := httptest.NewRecorder()
+				srv.HandleSubdomain()(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+					nextCalled = true
+					rw.WriteHeader(http.StatusNoContent)
+				})).ServeHTTP(rec, req)
+
+				require.Equal(t, tc.wantStatus, rec.Code, rec.Body.String())
+				require.Equal(t, tc.wantNext, nextCalled)
+				require.Equal(t, tc.wantIssue, provider.issueCalls)
+			})
+		}
+	})
 }

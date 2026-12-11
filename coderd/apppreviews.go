@@ -21,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/jwtutils"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
@@ -45,11 +46,11 @@ import (
 // @Router /api/experimental/workspaces/{workspace}/app-previews/address [post]
 // @x-apidocgen {"skip": true}
 func (api *API) postAppPreviewAddress(rw http.ResponseWriter, r *http.Request) {
-	previewURL, hosts, ok := api.resolvePreview(rw, r)
+	resolved, ok := api.resolvePreview(rw, r)
 	if !ok {
 		return
 	}
-	httpapi.Write(r.Context(), rw, http.StatusOK, previewFrame(previewURL, hosts))
+	httpapi.Write(r.Context(), rw, http.StatusOK, previewFrame(resolved.url, resolved.hosts))
 }
 
 // postAppPreviewSignIn returns a URL that signs the browser in to one preview
@@ -68,12 +69,14 @@ func (api *API) postAppPreviewAddress(rw http.ResponseWriter, r *http.Request) {
 // @x-apidocgen {"skip": true}
 func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	previewURL, hosts, ok := api.resolvePreview(rw, r)
+	resolved, ok := api.resolvePreview(rw, r)
 	if !ok {
 		return
 	}
 
-	key, err := api.createAppConnectKey(ctx, httpmw.APIKey(r))
+	key, expiresAt, err := api.createAppConnectKey(ctx, httpmw.APIKey(r), database.AllowList{
+		{Type: rbac.ResourceWorkspace.Type, ID: resolved.workspaceID.String()},
+	})
 	if errors.Is(err, apikey.ErrExceedsCaller) {
 		httpapi.ResourceNotFound(rw)
 		return
@@ -82,11 +85,26 @@ func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 		httpapi.InternalServerError(rw, err)
 		return
 	}
-	payload := workspaceapps.PreviewSignInPayload{
-		Host:   previewURL.Host,
-		APIKey: key,
+
+	now := api.Clock.Now()
+	session := workspaceapps.PreviewSessionToken{
+		APIKey:      key,
+		WorkspaceID: resolved.workspaceID,
+		AgentName:   resolved.agentName,
+		PreviewSlug: resolved.previewSlug,
 	}
-	payload.Fill(api.Clock.Now())
+	session.Fill(now, expiresAt)
+	sessionToken, err := jwtutils.Sign(ctx, api.AppSigningKeyCache, session)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+
+	payload := workspaceapps.PreviewSignInPayload{
+		Host:   resolved.url.Host,
+		APIKey: sessionToken,
+	}
+	payload.Fill(now)
 	token, err := jwtutils.Encrypt(ctx, api.AppEncryptionKeyCache, payload)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
@@ -95,33 +113,41 @@ func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 
 	// Append the token so the preview gets its query byte for byte once the
 	// preview host strips the token.
-	if previewURL.RawQuery != "" {
-		previewURL.RawQuery += "&"
+	if resolved.url.RawQuery != "" {
+		resolved.url.RawQuery += "&"
 	}
-	previewURL.RawQuery += previewhost.SignInParam + "=" + url.QueryEscape(token)
-	httpapi.Write(ctx, rw, http.StatusOK, previewFrame(previewURL, hosts))
+	resolved.url.RawQuery += previewhost.SignInParam + "=" + url.QueryEscape(token)
+	httpapi.Write(ctx, rw, http.StatusOK, previewFrame(resolved.url, resolved.hosts))
+}
+
+type resolvedPreview struct {
+	url         *url.URL
+	hosts       *previewhost.Hosts
+	workspaceID uuid.UUID
+	agentName   string
+	previewSlug string
 }
 
 // resolvePreview reads a request for a preview of a workspace the caller owns
 // and returns the preview's URL in the chosen region. When it refuses, it
 // writes the response and returns false.
-func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.URL, *previewhost.Hosts, bool) {
+func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (resolvedPreview, bool) {
 	ctx := r.Context()
 	apiKey := httpmw.APIKey(r)
 	if !api.Experiments.Enabled(codersdk.ExperimentOpenPreview) || !api.Authorize(r, policy.ActionCreate, apiKey) {
 		httpapi.ResourceNotFound(rw)
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 	if errors.Is(api.previewsUnavailable, previewhost.ErrHostPrefixCookieOff) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Previews require --host-prefix-cookie. An administrator can enable it.",
 		})
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 
 	var req codersdk.AppPreviewSignInRequest
 	if !httpapi.Read(ctx, rw, r, &req) {
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 
 	workspace := httpmw.WorkspaceParam(r)
@@ -129,43 +155,43 @@ func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.UR
 	// workspace owner may, even when the workspace is shared.
 	if workspace.OwnerID != apiKey.UserID {
 		httpapi.ResourceNotFound(rw)
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 
 	if _, ok := appurl.ParsePreviewSlug(req.PreviewSlug); !ok {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: fmt.Sprintf("Invalid preview slug %q.", req.PreviewSlug),
 		})
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, workspace.ID)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 	i := slices.IndexFunc(agents, func(agent database.WorkspaceAgent) bool { return agent.Name == req.AgentName })
 	if i < 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: fmt.Sprintf("The workspace has no agent named %q.", req.AgentName),
 		})
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 
 	hosts, err := api.previewHostsFor(ctx, req.RegionID)
 	if crossSite, ok := errors.AsType[crossSiteError](err); ok {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: string(crossSite)})
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 	if errors.Is(err, errRegionWithoutPreviews) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "This region does not serve previews.",
 			Detail:  err.Error(),
 		})
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 	previewURL, err := hosts.URL(appurl.ApplicationURL{
 		AppSlugOrPort: req.PreviewSlug,
@@ -178,10 +204,16 @@ func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.UR
 			Message: "Invalid preview address.",
 			Detail:  err.Error(),
 		})
-		return nil, nil, false
+		return resolvedPreview{}, false
 	}
 
-	return previewURL, hosts, true
+	return resolvedPreview{
+		url:         previewURL,
+		hosts:       hosts,
+		workspaceID: workspace.ID,
+		agentName:   req.AgentName,
+		previewSlug: req.PreviewSlug,
+	}, true
 }
 
 // previewFrame returns how the dashboard frames the preview at previewURL.

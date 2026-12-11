@@ -134,6 +134,36 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		Request: appReq,
 	}
 
+	// Check preview gates before validating credentials so disabled or invalid
+	// preview requests fail closed without touching the database.
+	_, isPreview := appurl.ParsePreviewSlug(appReq.AppSlugOrPort)
+	if isPreview && (!p.Experiments.Enabled(codersdk.ExperimentOpenPreview) || appReq.AccessMethod != AccessMethodSubdomain) {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews require the open-preview experiment and a subdomain app URL")
+		return nil, "", false
+	}
+	// This also refuses workspace proxies' previews, whose tokens coderd
+	// issues here.
+	if err := previewhost.CheckCookieConfig(p.DeploymentValues.HTTPCookies); isPreview && err != nil {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, err.Error())
+		return nil, "", false
+	}
+
+	sessionToken := issueReq.SessionToken
+	var previewSession PreviewSessionToken
+	if isPreview {
+		if sessionToken == "" {
+			writePreviewSignedOut(rw, r, p.DashboardURL)
+			return nil, "", false
+		}
+		err := jwtutils.Verify(ctx, p.Keycache, sessionToken, &previewSession)
+		if err != nil {
+			p.Logger.Debug(ctx, "invalid preview session token", slog.Error(err))
+			writePreviewSignedOut(rw, r, p.DashboardURL)
+			return nil, "", false
+		}
+		sessionToken = previewSession.APIKey
+	}
+
 	// We use the regular API apiKey extraction middleware fn here to avoid any
 	// differences in behavior between the two.
 	apiKey, authz, ok := httpmw.ExtractAPIKey(rw, r, httpmw.ExtractAPIKeyConfig{
@@ -146,7 +176,7 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		// redirected to the login page or app auth endpoint using code below.
 		Optional: true,
 		SessionTokenFunc: func(_ *http.Request) string {
-			return issueReq.SessionToken
+			return sessionToken
 		},
 	})
 	if !ok {
@@ -155,17 +185,6 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 
 	aReq.apiKey = apiKey // Update audit request.
 
-	_, isPreview := appurl.ParsePreviewSlug(appReq.AppSlugOrPort)
-	if isPreview && (!p.Experiments.Enabled(codersdk.ExperimentOpenPreview) || appReq.AccessMethod != AccessMethodSubdomain) {
-		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews require the open-preview experiment and a subdomain app URL")
-		return nil, "", false
-	}
-	// This also refuses workspace proxies' previews, whose tokens coderd
-	// issues here.
-	if err := previewhost.CheckCookieConfig(p.DeploymentValues.HTTPCookies); isPreview && err != nil {
-		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, err.Error())
-		return nil, "", false
-	}
 	// A preview signs in only from the dashboard. The auth redirect below
 	// would set the cookie for the whole app wildcard, and the wrapper's
 	// frame-src blocks its cross-origin hop anyway.
@@ -196,6 +215,17 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	// workspace is shared with. This check refuses them.
 	if isPreview && apiKey.UserID != dbReq.Workspace.OwnerID {
 		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews open only for the workspace owner")
+		return nil, "", false
+	}
+
+	// Each preview session token is bound to one workspace, agent, and preview
+	// slug so a preview cannot reuse its cookie on another preview host.
+	// Returning the signed-out page lets the dashboard re-sign in if a
+	// workspace is deleted and recreated with the same name.
+	if isPreview && (previewSession.WorkspaceID != dbReq.Workspace.ID ||
+		!strings.EqualFold(previewSession.AgentName, dbReq.Agent.Name) ||
+		!strings.EqualFold(previewSession.PreviewSlug, appReq.AppSlugOrPort)) {
+		writePreviewSignedOut(rw, r, p.DashboardURL)
 		return nil, "", false
 	}
 
