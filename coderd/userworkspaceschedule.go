@@ -239,6 +239,13 @@ func (api *API) applyDefaultScheduleToWorkspaces(ctx context.Context, tx databas
 				return nil, xerrors.Errorf("update workspace ttl: %w", err)
 			}
 		}
+		// Database triggers can change the row, for example clearing the next
+		// start of a dormant workspace, so audit what was saved.
+		saved, err := tx.GetWorkspaceByID(ctx, workspace.ID)
+		if err != nil {
+			return nil, xerrors.Errorf("get updated workspace: %w", err)
+		}
+		change.new = saved.WorkspaceTable()
 		changes = append(changes, change)
 	}
 	return changes, nil

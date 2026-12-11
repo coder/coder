@@ -252,3 +252,51 @@ func TestApplyDefaultScheduleKeepsPendingStart(t *testing.T) {
 	require.NoError(t, err)
 	require.WithinDuration(t, due, *got.NextStartAt, time.Second)
 }
+
+func TestApplyDefaultScheduleAuditsSavedDormantWorkspace(t *testing.T) {
+	t.Parallel()
+
+	// Record the next start each workspace audit log shows.
+	auditor := audit.NewMockWithDiffFn(func(_, newVal any) audit.Map {
+		ws, ok := newVal.(database.WorkspaceTable)
+		if !ok {
+			return audit.Map{}
+		}
+		return audit.Map{"next_start_at": {New: ws.NextStartAt.Valid}}
+	})
+	client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true, Auditor: auditor})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	workspace := coderdtest.CreateWorkspace(t, member, template.ID)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, member, workspace.LatestBuild.ID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	err := member.UpdateWorkspaceDormancy(ctx, workspace.ID, codersdk.UpdateWorkspaceDormancy{Dormant: true})
+	require.NoError(t, err)
+
+	auditor.ResetLogs()
+	_, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{
+		AutostartSchedule:         "CRON_TZ=UTC 0 7 * * 1-5",
+		ApplyToExistingWorkspaces: true,
+	}})
+	require.NoError(t, err)
+
+	// The database clears the next start of a dormant workspace, and the
+	// audit log matches the saved workspace.
+	got, err := member.Workspace(ctx, workspace.ID)
+	require.NoError(t, err)
+	require.Nil(t, got.NextStartAt)
+	var found bool
+	for _, log := range auditor.AuditLogs() {
+		if log.ResourceID != workspace.ID {
+			continue
+		}
+		found = true
+		var diff audit.Map
+		require.NoError(t, json.Unmarshal(log.Diff, &diff))
+		require.Equal(t, false, diff["next_start_at"].New)
+	}
+	require.True(t, found)
+}
