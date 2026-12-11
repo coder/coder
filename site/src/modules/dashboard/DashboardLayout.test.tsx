@@ -23,6 +23,7 @@ const renderDashboardLayout = async ({
 	limit,
 	permissions = MockPermissions,
 	organizationChecks = false,
+	organizationPermissions,
 	warnings,
 	children = [{ element: <h1>Test page</h1> }],
 }: {
@@ -33,6 +34,7 @@ const renderDashboardLayout = async ({
 	permissions?: typeof MockPermissions;
 	/** Answer for authorization checks keyed by organization id. */
 	organizationChecks?: boolean;
+	organizationPermissions?: Record<string, boolean>;
 	warnings?: string[];
 	children?: RouteObject[];
 }) => {
@@ -64,6 +66,17 @@ const renderDashboardLayout = async ({
 			"/api/v2/authcheck",
 			async ({ request }) => {
 				const { checks } = await request.json();
+				const orgPrefix = `${MockDefaultOrganization.id}.`;
+				if (Object.keys(checks).some((key) => key.startsWith(orgPrefix))) {
+					return HttpResponse.json(
+						Object.fromEntries(
+							Object.keys(checks).map((key) => [
+								key,
+								organizationPermissions?.[key.slice(orgPrefix.length)] ?? false,
+							]),
+						),
+					);
+				}
 				return HttpResponse.json(
 					MockDefaultOrganization.id in checks
 						? Object.fromEntries(
@@ -136,6 +149,24 @@ test("navigates an organization group member reader to AI settings from Admin se
 	);
 	await user.click(await screen.findByRole("menuitem", { name: "AI" }));
 	await screen.findByRole("heading", { name: "AI settings" });
+	expect(router.state.location.pathname).toBe("/ai/settings");
+});
+
+test("navigates a member with organization shareMCPServerConfig permission to AI settings", async () => {
+	const { router } = await renderDashboardLayout({
+		permissions: MockNoPermissions,
+		organizationPermissions: { shareMCPServerConfig: true },
+		children: [
+			{ path: "/ai/settings", element: <h1>AI settings for sharers</h1> },
+		],
+	});
+
+	const user = userEvent.setup();
+	await user.click(
+		await screen.findByRole("button", { name: "Admin settings" }),
+	);
+	await user.click(await screen.findByRole("menuitem", { name: "AI" }));
+	await screen.findByRole("heading", { name: "AI settings for sharers" });
 	expect(router.state.location.pathname).toBe("/ai/settings");
 });
 

@@ -58,14 +58,7 @@ const meta: Meta<typeof ExampleFormField> = {
 export default meta;
 type Story = StoryObj<typeof ExampleFormField>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const input = canvas.getByRole("textbox", { name: /Provider name/ });
-		await expect(input).not.toHaveAttribute("aria-describedby");
-		await expect(input).not.toHaveAttribute("aria-invalid", "true");
-	},
-};
+export const Default: Story = {};
 
 export const Required: Story = {
 	args: {

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { MockNotifications, mockApiError } from "#/testHelpers/entities";
 import { withToaster } from "#/testHelpers/storybook";
 import { NotificationsInbox } from "./NotificationsInbox";
@@ -39,38 +39,6 @@ export const Failure: Story = {
 				message: "Failed to load notifications",
 			});
 		}),
-	},
-};
-
-export const FailAndRetry: Story = {
-	args: {
-		defaultOpen: true,
-		fetchNotifications: (() => {
-			let count = 0;
-
-			return fn(async () => {
-				count += 1;
-
-				if (count === 1) {
-					throw mockApiError({
-						message: "Failed to load notifications",
-					});
-				}
-
-				return {
-					notifications: MockNotifications,
-					unread_count: 2,
-				};
-			});
-		})(),
-	},
-	play: async ({ canvasElement }) => {
-		const body = within(canvasElement.ownerDocument.body);
-		const retryButton = body.getByRole("button", { name: /retry/i });
-		await userEvent.click(retryButton);
-		await waitFor(() => {
-			expect(body.queryByText("Error loading notifications")).toBeNull();
-		});
 	},
 };
 

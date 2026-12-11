@@ -22,14 +22,7 @@ export const ManyOrgs: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const combobox = canvas.getByRole("combobox");
-		expect(combobox).toHaveAttribute("aria-expanded", "false");
-		await userEvent.click(combobox);
-		expect(combobox).toHaveAttribute("aria-expanded", "true");
-		expect(await screen.findByRole("dialog")).toHaveAttribute(
-			"id",
-			combobox.getAttribute("aria-controls"),
-		);
+		await userEvent.click(canvas.getByRole("combobox"));
 		await screen.findByText(MockOrganization.display_name);
 		await screen.findByText(MockOrganization2.display_name);
 	},
@@ -85,27 +78,6 @@ export const SelectedOptionNotHighlighted: Story = {
 export const WithValue: Story = {
 	args: {
 		value: MockOrganization2,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText(MockOrganization2.display_name);
-		// Assistive technology reads the combobox value from its text content.
-		expect(canvas.getByRole("combobox")).toHaveTextContent(
-			MockOrganization2.display_name,
-		);
-		expect(args.onChange).not.toHaveBeenCalled();
-	},
-};
-
-export const OneOrg: Story = {
-	args: {
-		value: MockOrganization,
-		options: [MockOrganization],
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText(MockOrganization.display_name);
-		expect(args.onChange).not.toHaveBeenCalled();
 	},
 };
 

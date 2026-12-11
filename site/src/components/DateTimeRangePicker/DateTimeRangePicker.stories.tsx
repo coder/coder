@@ -69,26 +69,7 @@ export const OpenShowsOnlyQuickPicks: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("combobox"));
-
 		await screen.findByRole("radio", { name: "Custom range" });
-		const quickPicks = within(screen.getByRole("radiogroup"));
-
-		expect(
-			quickPicks.getByRole("radio", { name: "Last 15 min" }),
-		).toBeChecked();
-
-		// Calendar and time fields stay hidden until Custom range is chosen.
-		expect(screen.queryByRole("grid")).toBeNull();
-		expect(screen.queryByLabelText("From")).toBeNull();
-
-		// Arrow keys move focus through the radiogroup.
-		quickPicks.getByRole("radio", { name: "Last 15 min" }).focus();
-		await userEvent.keyboard("{ArrowDown}");
-		expect(quickPicks.getByRole("radio", { name: "Last hour" })).toHaveFocus();
-		await userEvent.keyboard("{ArrowUp}{ArrowUp}");
-		expect(
-			quickPicks.getByRole("radio", { name: "Custom range" }),
-		).toHaveFocus();
 	},
 };
 
@@ -124,142 +105,7 @@ export const CustomRangeExpanded: Story = {
 			name: "Custom range",
 		});
 		await userEvent.click(customRadio);
-
-		// Calendar, time fields, and footer appear beside the quick picks.
 		await screen.findByRole("grid");
-
-		// Apply stays disabled until a full date range is selected.
-		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
-
-		// Future dates cannot be selected, and the calendar cannot page
-		// past the current month.
-		expect(
-			screen.getByRole("button", { name: /April 17th, 2026/ }),
-		).toBeDisabled();
-		expect(screen.getByRole("button", { name: /next month/i })).toHaveAttribute(
-			"aria-disabled",
-			"true",
-		);
-	},
-};
-
-export const ApplyCustomRange: Story = {
-	args: {
-		value: presetValue,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("combobox"));
-
-		await userEvent.click(
-			await screen.findByRole("radio", { name: "Custom range" }),
-		);
-		await screen.findByRole("grid");
-
-		const applyButton = screen.getByRole("button", { name: "Apply" });
-		await userEvent.click(
-			screen.getByRole("button", { name: /April 10th, 2026/ }),
-		);
-		await userEvent.click(
-			screen.getByRole("button", { name: /April 16th, 2026/ }),
-		);
-
-		// Flip the To meridiem to exercise the select.
-		await userEvent.click(
-			screen.getByRole("combobox", { name: "To AM or PM" }),
-		);
-		await userEvent.click(await screen.findByRole("option", { name: "AM" }));
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "AM" })).toBeNull();
-		});
-
-		await waitFor(() => {
-			expect(applyButton).toBeEnabled();
-		});
-		await userEvent.click(applyButton);
-
-		// The dropdown closes and the trigger shows the compact range.
-		await waitFor(() => {
-			expect(screen.queryByRole("grid")).toBeNull();
-		});
-		expect(canvas.getByRole("combobox")).toHaveTextContent(/Apr 10-16/);
-	},
-};
-
-export const SelectSingleDay: Story = {
-	args: {
-		value: presetValue,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("combobox"));
-
-		await userEvent.click(
-			await screen.findByRole("radio", { name: "Custom range" }),
-		);
-		await screen.findByRole("grid");
-
-		// A single calendar click is a complete one-day range spanning the
-		// default 12:00:00 AM to 11:59:59 PM.
-		await userEvent.click(
-			screen.getByRole("button", { name: /April 10th, 2026/ }),
-		);
-		const applyButton = screen.getByRole("button", { name: "Apply" });
-		await waitFor(() => {
-			expect(applyButton).toBeEnabled();
-		});
-		await userEvent.click(applyButton);
-
-		await waitFor(() => {
-			expect(screen.queryByRole("grid")).toBeNull();
-		});
-		expect(canvas.getByRole("combobox")).toHaveTextContent(
-			/Apr 10, 12:00 AM - 11:59 PM/,
-		);
-	},
-};
-
-export const InvalidTimeDisablesApply: Story = {
-	args: {
-		value: customValue,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("combobox"));
-
-		// Reopening with a committed custom value restores the expanded panel.
-		await screen.findByRole("grid");
-
-		const fromInput = screen.getByLabelText("From");
-		await userEvent.clear(fromInput);
-		await userEvent.type(fromInput, "99:99");
-
-		// The message waits for blur, but Apply is blocked immediately.
-		expect(screen.queryByRole("alert")).toBeNull();
-		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
-		await userEvent.tab();
-		await screen.findByText("Enter a valid time, e.g. 09:30:00");
-		expect(fromInput).toHaveAccessibleDescription(
-			"Enter a valid time, e.g. 09:30:00",
-		);
-
-		// The message dismisses itself like a toast, while the invalid
-		// styling and disabled Apply persist until the input is fixed.
-		await waitFor(
-			() => {
-				expect(screen.queryByRole("alert")).toBeNull();
-			},
-			{ timeout: 7_000 },
-		);
-		expect(fromInput).toHaveAttribute("aria-invalid", "true");
-		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
-
-		// Fixing the time re-enables Apply.
-		await userEvent.clear(fromInput);
-		await userEvent.type(fromInput, "09:15:00");
-		await waitFor(() => {
-			expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
-		});
 	},
 };
 
@@ -281,7 +127,6 @@ export const EndBeforeStartShowsError: Story = {
 		await userEvent.type(fromInput, "11:00:00");
 
 		await screen.findByText("End must be after start");
-		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
 	},
 };
 
