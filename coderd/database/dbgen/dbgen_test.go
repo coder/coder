@@ -166,7 +166,7 @@ func TestGenerator(t *testing.T) {
 			Deleted:           w.Deleted,
 			Name:              w.Name,
 			AutostartSchedule: w.AutostartSchedule,
-			Ttl:               w.Ttl,
+			TTL:               w.TTL,
 			LastUsedAt:        w.LastUsedAt,
 			DormantAt:         w.DormantAt,
 			DeletingAt:        w.DeletingAt,

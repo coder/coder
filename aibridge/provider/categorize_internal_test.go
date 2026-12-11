@@ -1,9 +1,13 @@
 package provider
 
 import (
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/anthropics/anthropic-sdk-go/shared"
+	"github.com/openai/openai-go/v3"
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/xerrors"
 
@@ -94,6 +98,21 @@ func TestOpenAICategorizeError(t *testing.T) {
 	t.Parallel()
 
 	p := &OpenAI{}
+	t.Run("SDK status without reading the body", func(t *testing.T) {
+		t.Parallel()
+		const payload = "upstream unavailable"
+		body := strings.NewReader(payload)
+		err := &openai.Error{
+			StatusCode: http.StatusServiceUnavailable,
+			Response:   &http.Response{Body: io.NopCloser(body)},
+		}
+		assert.Equal(t, ptr(recorder.ErrorTypeOverloaded), p.CategorizeError(err))
+		assert.Equal(t, len(payload), body.Len())
+	})
+
+	envelope := func(status int, typ string) *intercept.ResponseError {
+		return intercept.NewResponseError("", typ, "", status, 0)
+	}
 	cases := []struct {
 		name string
 		err  error
@@ -109,6 +128,12 @@ func TestOpenAICategorizeError(t *testing.T) {
 		{"503 is overloaded", &intercept.ResponseError{StatusCode: 503}, ptr(recorder.ErrorTypeOverloaded)},
 		// Anthropic's 529 is just another 5xx for OpenAI, not "overloaded".
 		{"529 is a generic server error", &intercept.ResponseError{StatusCode: statusOverloaded}, ptr(recorder.ErrorTypeServerError)},
+		{"status takes precedence", envelope(429, "server_error"), ptr(recorder.ErrorTypeRateLimited)},
+		{"invalid request event", envelope(0, "invalid_request_error"), ptr(recorder.ErrorTypeBadRequest)},
+		{"rate limit event", envelope(0, intercept.OpenAIErrTypeRateLimit), ptr(recorder.ErrorTypeRateLimited)},
+		{"API error event", envelope(0, intercept.OpenAIErrTypeAPI), ptr(recorder.ErrorTypeServerError)},
+		{"server error event", envelope(0, "server_error"), ptr(recorder.ErrorTypeServerError)},
+		{"unrecognized event error type", envelope(0, "future_error"), ptr(recorder.ErrorTypeUnknown)},
 		{"not this provider", xerrors.New("mystery"), nil},
 	}
 

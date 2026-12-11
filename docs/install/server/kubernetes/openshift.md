@@ -1,5 +1,5 @@
 ---
-title: OpenShift
+title: Install Coder on OpenShift
 description: Install Coder on a Red Hat OpenShift cluster using Helm, with the required security context settings.
 icon_path: ./images/icons/openshift.svg
 ---
@@ -76,7 +76,7 @@ coder:
 ### 3. Configure the Coder service, connection URLs, and cache values
 
 To establish a connection to PostgreSQL, set the `CODER_PG_CONNECTION_URL` value.
-[See our Helm documentation](./kubernetes/index.md) on configuring the PostgreSQL connection URL as a secret.
+[Visit the Helm documentation](./index.md) on configuring the PostgreSQL connection URL as a secret.
 Additionally, if accessing Coder over a hostname, set the `CODER_ACCESS_URL` value.
 
 By default, Coder creates the cache directory in `/home/coder/.cache`.
@@ -315,5 +315,5 @@ This template should be ready to use straight away.
 
 ## Next steps
 
-- [Create your first template](../../templates/template-from-scratch.md)
-- [Control plane configuration](../../admin/setup/index.md)
+- [Create your first template](../../../templates/template-from-scratch.md)
+- [Control plane configuration](../../../admin/setup/index.md)

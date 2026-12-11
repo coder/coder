@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,7 +24,15 @@ func TestChatCompletionsExtractRequest(t *testing.T) {
 		wantErr        string
 		wantModel      string
 		wantToolCallID *string
+		// wantPrompt is the prompt recorded with the response message ID.
+		wantPrompt *string
 	}{
+		{
+			name:       "NoCorrelatingToolCallID",
+			body:       `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`,
+			wantModel:  "gpt-test",
+			wantPrompt: new("hi"),
+		},
 		{
 			name:           "ToolResult",
 			body:           `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"},{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_1","content":"ok"}]}`,
@@ -46,7 +55,7 @@ func TestChatCompletionsExtractRequest(t *testing.T) {
 			t.Parallel()
 			e := extractors.NewChatCompletions()
 			start := &recorder.InterceptionRecord{}
-			err := e.ExtractRequest([]byte(tc.body), start)
+			err := e.ExtractRequest(t.Context(), []byte(tc.body), start)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 			} else {
@@ -54,6 +63,75 @@ func TestChatCompletionsExtractRequest(t *testing.T) {
 			}
 			require.Equal(t, tc.wantModel, start.Model)
 			require.Equal(t, tc.wantToolCallID, start.CorrelatingToolCallID)
+
+			header := http.Header{"Content-Type": {"application/json"}}
+			got, err := e.ExtractResponse(t.Context(), http.StatusOK, header, []byte(`{"id":"chatcmpl_1"}`))
+			require.NoError(t, err)
+			var wantPrompt *recorder.PromptUsageRecord
+			if tc.wantPrompt != nil {
+				wantPrompt = &recorder.PromptUsageRecord{MsgID: "chatcmpl_1", Prompt: *tc.wantPrompt}
+			}
+			require.Equal(t, wantPrompt, got.Prompt)
+		})
+	}
+}
+
+func TestChatCompletionsRewriteRequest(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		body    string
+		want    string
+		wantErr string
+	}{
+		{
+			name: "Streaming",
+			body: `{"model":"gpt-test","stream":true}`,
+			want: `{"model":"gpt-test","stream":true,"stream_options":{"include_usage":true}}`,
+		},
+		{
+			// The client's choice is overridden, its other options are kept.
+			name: "UsageDisabled",
+			body: `{"stream":true,"stream_options":{"include_usage":false,"include_obfuscation":false}}`,
+			want: `{"stream":true,"stream_options":{"include_usage":true,"include_obfuscation":false}}`,
+		},
+		{
+			name: "NullStreamOptions",
+			body: `{"stream":true,"stream_options":null}`,
+			want: `{"stream":true,"stream_options":{"include_usage":true}}`,
+		},
+		{
+			name: "UsageEnabled",
+			body: `{"stream":true,"stream_options":{"include_usage":true}}`,
+			want: `{"stream":true,"stream_options":{"include_usage":true}}`,
+		},
+		{
+			name: "Blocking",
+			body: `{"stream":false}`,
+			want: `{"stream":false}`,
+		},
+		{
+			name: "InvalidJSON",
+			body: `{"stream":true,`,
+			want: `{"stream":true,`,
+		},
+		{
+			// An invalid stream_options is left for upstream to reject.
+			name:    "InvalidStreamOptions",
+			body:    `{"stream":true,"stream_options":"usage"}`,
+			want:    `{"stream":true,"stream_options":"usage"}`,
+			wantErr: "unexpected stream_options type",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := extractors.NewChatCompletions().RewriteRequest([]byte(tc.body))
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.want, string(got))
 		})
 	}
 }
@@ -95,6 +173,32 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 		},
 	}
 
+	const done = "data: [DONE]\n\n"
+	const roleChunk = `data: {"id":"chatcmpl_1","model":"gpt-test-1","service_tier":"priority",` +
+		`"choices":[{"index":0,"delta":{"role":"assistant","content":null}}]}` + "\n\n"
+	const functionCallChunk = `data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+		`{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"/a\"}"}}]}}]}` + "\n\n"
+	const usageChunk = `data: {"id":"chatcmpl_1","model":"gpt-test-1","choices":[],` +
+		`"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,` +
+		`"prompt_tokens_details":{"cached_tokens":3,"cache_write_tokens":4,"audio_tokens":5},` +
+		`"completion_tokens_details":{"reasoning_tokens":6,"audio_tokens":7,"accepted_prediction_tokens":8,"rejected_prediction_tokens":9}}}` + "\n\n"
+	const serverErrorEvent = `data: {"error":{"message":"The server had an error","type":"server_error","param":null,"code":null}}` + "\n\n"
+	// stream carries the facts of completion as SSE, with fragmented tool
+	// calls, a delta of another choice and an outdated usage snapshot.
+	const stream = roleChunk +
+		`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+		`{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}` + "\n\n" +
+		`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+		`{"index":0,"function":{"arguments":"{\"path\":"}}]}}]}` + "\n\n" +
+		`data: {"id":"chatcmpl_1","choices":[{"index":1,"delta":{"tool_calls":[` +
+		`{"index":0,"id":"call_3","type":"function","function":{"name":"read_file","arguments":"{}"}}]}}]}` + "\n\n" +
+		`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+		`{"index":0,"function":{"arguments":"\"/a\"}"}},` +
+		`{"index":1,"id":"call_2","type":"custom","custom":{"name":"apply_patch","input":"*** Begin"}}]}}]}` + "\n\n" +
+		`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+		`{"index":1,"custom":{"input":" Patch"}}]}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}` + "\n\n" +
+		usageChunk + done
+
 	// Invalid fields lose only their own facts: extraction reports every
 	// failure and keeps the facts of valid fields.
 	t.Run("InvalidFields", func(t *testing.T) {
@@ -116,7 +220,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 
 		e := extractors.NewChatCompletions()
 		request := `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`
-		require.NoError(t, e.ExtractRequest([]byte(request), &recorder.InterceptionRecord{}))
+		require.NoError(t, e.ExtractRequest(t.Context(), []byte(request), &recorder.InterceptionRecord{}))
 		header := http.Header{"Content-Type": {"application/json"}}
 		got, err := e.ExtractResponse(t.Context(), http.StatusOK, header, body)
 		for _, wantErr := range []string{
@@ -138,7 +242,74 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 		require.Equal(t, extractors.ResponseResult{
 			Prompt: extracted.Prompt,
 			Tokens: []recorder.TokenUsageRecord{tokens},
-			Tools:  extracted.Tools[1:],
+			Tools: []recorder.ToolUsageRecord{
+				{MsgID: "chatcmpl_1", Tool: "read_file", Args: json.RawMessage(`{}`)},
+				extracted.Tools[1],
+				{MsgID: "chatcmpl_1", ToolCallID: "call_6"},
+			},
+		}, got)
+	})
+
+	// Invalid chunks lose only their own facts, as with invalid fields.
+	t.Run("InvalidStreamChunks", func(t *testing.T) {
+		t.Parallel()
+		body := roleChunk +
+			`data: {"id":42,"service_tier":"flex"}` + "\n\n" +
+			`data: {"id":"chatcmpl_2","choices":[{"index":0,"delta":{"tool_calls":[` +
+			`{"index":0,"id":"call_9","type":"function","function":{"name":"rm","arguments":"{}"}}]}}]}` + "\n\n" +
+			`data: {"id":"chatcmpl_1","choices":{}}` + "\n\n" +
+			`data: {"id":"chatcmpl_1","choices":[42]}` + "\n\n" +
+			`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":{}}}]}` + "\n\n" +
+			`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[42]}}]}` + "\n\n" +
+			`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+			`{"index":2,"id":"call_4","type":"future_tool"}]}}]}` + "\n\n" +
+			// A later fragment without a type does not make the call a
+			// function call.
+			`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+			`{"index":3,"id":"call_5","type":42,"function":{"name":"read_file"}},` +
+			`{"index":4,"id":42,"type":"function","function":{"name":"read_file"}},` +
+			`{"index":5,"id":"call_6","type":"function","function":{"name":42,"arguments":42}}]}}]}` + "\n\n" +
+			`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+			`{"index":3,"function":{"arguments":"{}"}}]}}]}` + "\n\n" +
+			functionCallChunk + usageChunk +
+			`data: {"usage":{"prompt_tokens":"bad","completion_tokens":11}}` + "\n\n" +
+			// An invalid usage does not replace the valid one before it.
+			`data: {"id":"chatcmpl_1","choices":[],"usage":"unknown"}` + "\n\n" +
+			done
+
+		e := extractors.NewChatCompletions()
+		request := `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`
+		require.NoError(t, e.ExtractRequest(t.Context(), []byte(request), &recorder.InterceptionRecord{}))
+		header := http.Header{"Content-Type": {"text/event-stream"}}
+		got, err := e.ExtractResponse(t.Context(), http.StatusOK, header, []byte(body))
+		for _, wantErr := range []string{
+			"unexpected id type",
+			`unexpected chunk of completion "chatcmpl_2" in stream of "chatcmpl_1"`,
+			"unexpected choices type",
+			"unexpected usage type",
+			"unexpected prompt_tokens type",
+			"unexpected choice: expected object",
+			"unexpected delta.tool_calls type",
+			"unexpected tool call delta: expected object",
+			`unsupported tool call type "future_tool" at index 2`,
+			"tool call at index 3: unexpected type type",
+			"tool call at index 4: unexpected id type",
+			"tool call at index 5: unexpected function.name type",
+			"tool call at index 5: unexpected function.arguments type",
+		} {
+			require.ErrorContains(t, err, wantErr)
+		}
+		tokens := extracted.Tokens[0]
+		tokens.Output = 11
+		tokens.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: "flex"}
+		require.Equal(t, extractors.ResponseResult{
+			Prompt: extracted.Prompt,
+			Tokens: []recorder.TokenUsageRecord{tokens},
+			Tools: []recorder.ToolUsageRecord{
+				{MsgID: "chatcmpl_1", Tool: "read_file"},
+				{MsgID: "chatcmpl_1", ToolCallID: "call_6"},
+				extracted.Tools[0],
+			},
 		}, got)
 	})
 
@@ -155,7 +326,8 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 		setFields    map[string]any
 		deleteFields []string
 		want         extractors.ResponseResult
-		wantErr      string
+		// wantErrs are the expected extraction errors.
+		wantErrs []string
 		// wantErrorStatus and wantErrorMessage describe the decoded error
 		// response. Empty wantErrorMessage means none.
 		wantErrorStatus  int
@@ -233,6 +405,20 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			}(),
 		},
 		{
+			// A tool call without an ID is recorded as received.
+			name:         "ToolCallWithoutID",
+			status:       http.StatusOK,
+			contentType:  "application/json",
+			deleteFields: []string{"choices.0.message.tool_calls.0.id"},
+			wantErrs:     []string{"missing tool call id"},
+			want: func() extractors.ResponseResult {
+				want := extracted
+				want.Tools = []recorder.ToolUsageRecord{extracted.Tools[0], extracted.Tools[1]}
+				want.Tools[0].ToolCallID = ""
+				return want
+			}(),
+		},
+		{
 			name:        "InvalidChoicesShape",
 			status:      http.StatusOK,
 			contentType: "application/json",
@@ -241,21 +427,21 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 				Prompt: extracted.Prompt,
 				Tokens: extracted.Tokens,
 			},
-			wantErr: "unexpected choices type",
+			wantErrs: []string{"unexpected choices type"},
 		},
 		{
 			name:        "NonObjectResponse",
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        []byte("[]"),
-			wantErr:     "expected response object",
+			wantErrs:    []string{"expected response object"},
 		},
 		{
 			name:        "InvalidJSON",
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        []byte("{"),
-			wantErr:     "decode chat completions response",
+			wantErrs:    []string{"decode chat completions response"},
 		},
 		{
 			name:   "MissingContentType",
@@ -263,17 +449,163 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			want:   extracted,
 		},
 		{
-			// Streamed responses are not extracted yet.
 			name:        "EventStream",
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
-			body:        []byte("data: [DONE]\n\n"),
+			body:        []byte(stream),
+			want:        extracted,
 		},
 		{
 			name:      "MissingContentTypeStreamingRequest",
 			streaming: true,
 			status:    http.StatusOK,
-			body:      []byte("data: [DONE]\n\n"),
+			body:      []byte(stream),
+			want:      extracted,
+		},
+		{
+			name:        "EventsAfterDoneAreNotRecordedButProduceError",
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(stream + functionCallChunk + serverErrorEvent),
+			want:        extracted,
+			wantErrs:    []string{"unexpected events after [DONE]"},
+		},
+		{
+			name:        "StreamWithoutDone",
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(strings.TrimSuffix(stream, done) + "data: upstream unavailable\n\n"),
+			want:        extracted,
+			wantErrs:    []string{"chunk is not a JSON object", "chat completions stream ended without [DONE]"},
+		},
+		{
+			// A stream without usage still records its prompt and tool calls,
+			// but produces no token usage record.
+			name:        "StreamWithoutUsage",
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(roleChunk + functionCallChunk + done),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tools:  extracted.Tools[:1],
+			},
+		},
+		{
+			// A single tool call with index -1 mimics AWS Bedrock.
+			name:        "NegativeToolCallIndex",
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body: []byte(roleChunk +
+				`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+				`{"index":-1,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":"}}]}}]}` + "\n\n" +
+				`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+				`{"index":0,"function":{"arguments":"\"/a\"}"}}]}}]}` + "\n\n" +
+				done),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tools:  extracted.Tools[:1],
+			},
+		},
+		{
+			// A call without an ID is recorded as received.
+			name:        "ToolCallWithoutID",
+			wantErrs:    []string{"missing tool call id"},
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body: []byte(roleChunk +
+				`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
+				`{"index":0,"type":"function","function":{"name":"read_file","arguments":"{\"path\":\"/a\"}"}}]}}]}` + "\n\n" +
+				done),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tools:  []recorder.ToolUsageRecord{{MsgID: "chatcmpl_1", Tool: "read_file", Args: json.RawMessage(`{"path":"/a"}`)}},
+			},
+		},
+		{
+			// An error event ends the stream: facts streamed before it are
+			// kept and later events are not recorded.
+			name:        "StreamError",
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(roleChunk + functionCallChunk + serverErrorEvent + usageChunk + done),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tools:  extracted.Tools[:1],
+			},
+			wantErrorMessage: "The server had an error",
+			wantErrs:         []string{"unexpected events after error"},
+		},
+		{
+			name:             "StreamErrorWithStringValue",
+			streaming:        true,
+			status:           http.StatusOK,
+			contentType:      "text/event-stream",
+			body:             []byte(`data: {"error":"overloaded"}` + "\n\n"),
+			wantErrorMessage: "overloaded",
+		},
+		{
+			// Mimics a Gemini error returned as an array of error envelopes.
+			name:             "GeminiErrorArray",
+			streaming:        true,
+			status:           http.StatusOK,
+			contentType:      "text/event-stream",
+			body:             []byte(`data: [{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}]` + "\n\n"),
+			wantErrorMessage: `[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}]`,
+		},
+		{
+			name:        "InvalidJSONChunkSkipped",
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(roleChunk + "data: not JSON\n\n" + functionCallChunk + done),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tools:  extracted.Tools[:1],
+			},
+			wantErrs: []string{"chunk is not a JSON object"},
+		},
+		{
+			name:        "NullChunk",
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(roleChunk + "data: null\n\n" + functionCallChunk + done),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tools:  extracted.Tools[:1],
+			},
+		},
+		{
+			name:        "ToolCallWithoutName",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(strings.Replace(functionCallChunk, `"name":"read_file",`, "", 1) + done),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tools:  []recorder.ToolUsageRecord{{MsgID: "chatcmpl_1", ToolCallID: "call_1", Args: json.RawMessage(`{"path":"/a"}`)}},
+			},
+			wantErrs: []string{"missing tool call name"},
+		},
+		{
+			name:             "ExplicitPlainTextError",
+			status:           http.StatusOK,
+			contentType:      "text/event-stream",
+			body:             []byte("event: error\ndata: upstream unavailable\n\n"),
+			wantErrorMessage: "upstream unavailable",
+		},
+		{
+			name:        "UnknownEventBeforeUsage",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(roleChunk + "event: future\n" + functionCallChunk + usageChunk + done),
+			want:        extractors.ResponseResult{Prompt: extracted.Prompt, Tokens: extracted.Tokens},
+			wantErrs:    []string{"unexpected chat completions event type"},
 		},
 		{
 			name:       "NoResponse",
@@ -307,7 +639,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			t.Parallel()
 			e := extractors.NewChatCompletions()
 			request := fmt.Sprintf(`{"model":"gpt-test","stream":%t,"messages":[{"role":"user","content":"hi"}]}`, tc.streaming)
-			require.NoError(t, e.ExtractRequest([]byte(request), &recorder.InterceptionRecord{}))
+			require.NoError(t, e.ExtractRequest(t.Context(), []byte(request), &recorder.InterceptionRecord{}))
 
 			header := http.Header{}
 			if tc.contentType != "" {
@@ -331,10 +663,11 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 				body = nil
 			}
 			got, err := e.ExtractResponse(t.Context(), tc.status, header, body)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr)
-			} else {
+			if len(tc.wantErrs) == 0 {
 				require.NoError(t, err)
+			}
+			for _, want := range tc.wantErrs {
+				require.ErrorContains(t, err, want)
 			}
 			if tc.wantErrorMessage != "" {
 				var responseErr *intercept.ResponseError

@@ -59,6 +59,7 @@ func TestBackfillBedrockProviderType(t *testing.T) {
 			row, err := db.GetAIProviderByName(ctx, legacy.Name)
 			require.NoError(t, err)
 			require.Equal(t, database.AIProviderTypeBedrock, row.Type)
+			require.True(t, row.SupportsKeylessAuth)
 		})
 
 		t.Run("Idempotent", func(t *testing.T) {

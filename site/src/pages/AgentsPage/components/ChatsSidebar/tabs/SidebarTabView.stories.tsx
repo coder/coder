@@ -1,8 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
+import { Outlet } from "react-router";
 import { fn, userEvent, within } from "storybook/test";
+import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { Button } from "#/components/Button/Button";
+import { RightPanelToggle } from "../../RightPanel/RightPanel";
 import { SidebarTab, SidebarTabView } from "./SidebarTabView";
 
 const makePanelContent = (label: string) => (
@@ -46,6 +49,8 @@ const addTabButton = (disabled?: boolean) => (
 	</Button>
 );
 
+const panelToggle = <RightPanelToggle isOpen onToggle={fn()} />;
+
 const meta: Meta<typeof SidebarTabView> = {
 	title: "pages/AgentsPage/SidebarTabView",
 	component: SidebarTabView,
@@ -56,6 +61,7 @@ const meta: Meta<typeof SidebarTabView> = {
 		isPanelOpen: true,
 		isExpanded: false,
 		onToggleExpanded: fn(),
+		panelToggle,
 	},
 	decorators: [
 		(Story) => (
@@ -113,6 +119,29 @@ export const ExpandedWithTitle: Story = {
 	],
 };
 
+/** An expanded panel covers the chat, so it offers the sidebar toggle. */
+export const ExpandedWithSidebarCollapsed: Story = {
+	...ExpandedWithTitle,
+	parameters: {
+		reactRouter: reactRouterParameters({
+			routing: [
+				{
+					path: "/",
+					element: (
+						<Outlet
+							context={{
+								isSidebarCollapsed: true,
+								onToggleSidebarCollapsed: fn(),
+							}}
+						/>
+					),
+					children: [{ index: true, useStoryElement: true }],
+				},
+			],
+		}),
+	},
+};
+
 export const NarrowPanel: Story = {
 	decorators: [
 		(Story) => (
@@ -148,6 +177,7 @@ export const CloseableTabs: Story = {
 				isPanelOpen
 				isExpanded={false}
 				onToggleExpanded={() => {}}
+				panelToggle={panelToggle}
 				addTabControl={() => addTabButton()}
 			>
 				{gitTab}

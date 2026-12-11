@@ -8,12 +8,31 @@ export type GitView =
 	| { type: "remote"; refId: string }
 	| { type: "local"; repoRoot: string };
 
+/** A request from outside the Git panel to show `view`, once per `id`. */
+export type GitViewRequest = { id: number; view: GitView };
+
 /**
  * The view id for a tracked ref. Rows without origin and branch share the
  * empty-key id.
  */
 export const viewIdFor = (status: ChatDiffStatus): string =>
 	`remote:${status.remote_origin ?? ""}:${status.git_branch ?? ""}`;
+
+/** The view id of the chat's primary ref, or "remote" without one. */
+export const primaryRefIdFor = (primary: ChatDiffStatus | undefined): string =>
+	primary ? viewIdFor(primary) : "remote";
+
+/**
+ * Whether the Git panel can show a tracked ref. The API reads an empty
+ * selector as the primary ref, so a keyless legacy row is selectable only as
+ * the primary.
+ */
+export const isSelectableRef = (
+	status: ChatDiffStatus,
+	primaryRefId: string,
+): boolean =>
+	viewIdFor(status) === primaryRefId ||
+	Boolean(status.remote_origin || status.git_branch);
 
 /** Added and deleted line counts of one diff. */
 export type DiffStats = {

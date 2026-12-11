@@ -8,102 +8,170 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-func TestRewriteGoogleCompatThinkingConfig(t *testing.T) {
+func TestGoogleCompatThinkingConfig(t *testing.T) {
 	t.Parallel()
 
-	thinkingConfig := func(payload map[string]any) map[string]any {
-		extraBody, _ := payload["extra_body"].(map[string]any)
-		google, _ := extraBody["google"].(map[string]any)
-		config, _ := google["thinking_config"].(map[string]any)
-		return config
+	tests := []struct {
+		name      string
+		modelID   string
+		reasoning *bool
+		effort    *string
+		pinned    *codersdk.ChatModelGoogleThinkingConfig
+		want      map[string]any
+	}{
+		{
+			name:    "Gemini3EffortBecomesThinkingLevel",
+			modelID: "gemini-3-flash-preview",
+			effort:  new("medium"),
+			want:    map[string]any{"include_thoughts": true, "thinking_level": "medium"},
+		},
+		{
+			name:    "Gemini3ProClampsUnsupportedLevel",
+			modelID: "gemini-3.0-pro",
+			effort:  new("minimal"),
+			want:    map[string]any{"include_thoughts": true, "thinking_level": "low"},
+		},
+		{
+			name:    "PreGemini3EffortBecomesThinkingBudget",
+			modelID: "gemini-2.5-flash-preview-09-2025",
+			effort:  new("medium"),
+			want:    map[string]any{"include_thoughts": true, "thinking_budget": 8192},
+		},
+		{
+			name:    "PreGemini3ProEffortBecomesThinkingBudget",
+			modelID: "gemini-2.5-pro-preview-06-05",
+			effort:  new("xhigh"),
+			want:    map[string]any{"include_thoughts": true, "thinking_budget": 24576},
+		},
+		{
+			// Flash can disable thinking; Pro rejects budget 0 ("This model
+			// only works in thinking mode", verified live) so none clamps to
+			// low.
+			name:    "EffortNoneBudgetFlash",
+			modelID: "gemini-2.5-flash",
+			effort:  new("none"),
+			want:    map[string]any{"include_thoughts": true, "thinking_budget": 0},
+		},
+		{
+			name:    "EffortNoneBudgetPro",
+			modelID: "gemini-2.5-pro",
+			effort:  new("none"),
+			want:    map[string]any{"include_thoughts": true, "thinking_budget": 1024},
+		},
+		{
+			name:    "NoEffortStillIncludesThoughts",
+			modelID: "gemini-2.5-flash-lite",
+			want:    map[string]any{"include_thoughts": true},
+		},
+		{
+			name:    "ProviderPrefixedModelID",
+			modelID: "google/gemini-3.1-pro-preview",
+			effort:  new("high"),
+			want:    map[string]any{"include_thoughts": true, "thinking_level": "high"},
+		},
+		{
+			name:    "NonGeminiNil",
+			modelID: "gpt-4o",
+			effort:  new("high"),
+		},
+		{
+			name:    "PinnedLevelClampedWithThoughtsDefaultOn",
+			modelID: "gemini-3.0-pro",
+			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("minimal")},
+			want:    map[string]any{"include_thoughts": true, "thinking_level": "low"},
+		},
+		{
+			name:    "PinnedBudgetWithExplicitThoughtsOff",
+			modelID: "gemini-2.5-flash",
+			pinned: &codersdk.ChatModelGoogleThinkingConfig{
+				ThinkingBudget:  new(int64(2048)),
+				IncludeThoughts: new(false),
+			},
+			want: map[string]any{"include_thoughts": false, "thinking_budget": int64(2048)},
+		},
+		{
+			name:    "PinnedLevelDroppedForBudgetModels",
+			modelID: "gemini-2.5-flash",
+			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("high")},
+			want:    map[string]any{"include_thoughts": true},
+		},
+		{
+			name:    "PinnedConfigNonThinkingModelNil",
+			modelID: "gemini-2.5-flash-image",
+			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("high")},
+		},
+		{
+			name:    "EffortOverridesPinnedLevel",
+			modelID: "gemini-3-flash-preview",
+			effort:  new("low"),
+			pinned: &codersdk.ChatModelGoogleThinkingConfig{
+				ThinkingLevel:   new("high"),
+				IncludeThoughts: new(false),
+			},
+			want: map[string]any{"include_thoughts": false, "thinking_level": "low"},
+		},
+		{
+			name:    "PinnedBudgetWinsOverEffort",
+			modelID: "gemini-2.5-pro",
+			effort:  new("high"),
+			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingBudget: new(int64(128))},
+			want:    map[string]any{"include_thoughts": true, "thinking_budget": int64(128)},
+		},
+		{
+			name:    "EffortAddsBudgetToPinnedThoughtsOnly",
+			modelID: "gemini-2.5-flash",
+			effort:  new("medium"),
+			pinned:  &codersdk.ChatModelGoogleThinkingConfig{IncludeThoughts: new(true)},
+			want:    map[string]any{"include_thoughts": true, "thinking_budget": 8192},
+		},
+		{
+			// A model the name rules do not know takes the levels every
+			// thinking Gemini 3+ model accepts, which leaves out minimal.
+			name:      "ReasoningOnUnknownModelClampsToLow",
+			modelID:   "gemini-robotics-er-2-preview",
+			reasoning: new(true),
+			effort:    new("none"),
+			want:      map[string]any{"include_thoughts": true, "thinking_level": "low"},
+		},
+		{
+			name:      "ReasoningOnUnknownModelKeepsMedium",
+			modelID:   "gemini-robotics-er-2-preview",
+			reasoning: new(true),
+			effort:    new("medium"),
+			want:      map[string]any{"include_thoughts": true, "thinking_level": "medium"},
+		},
+		{
+			name:      "ReasoningOnUnknownModelClampsToHigh",
+			modelID:   "gemini-robotics-er-2-preview",
+			reasoning: new(true),
+			effort:    new("max"),
+			want:      map[string]any{"include_thoughts": true, "thinking_level": "high"},
+		},
+		{
+			name:      "ReasoningOnNonGeminiNil",
+			modelID:   "qwen/qwen3",
+			reasoning: new(true),
+			effort:    new("high"),
+		},
+		{
+			name:      "ReasoningOnKeepsKnownBudgetModel",
+			modelID:   "gemini-2.5-flash",
+			reasoning: new(true),
+			effort:    new("medium"),
+			want:      map[string]any{"include_thoughts": true, "thinking_budget": 8192},
+		},
 	}
 
-	t.Run("Gemini3EffortBecomesThinkingLevel", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{"model": "gemini-3-flash-preview", "reasoning_effort": "medium"}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, "medium", payload["reasoning_effort"])
-		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_level": "medium"}, thinkingConfig(payload))
-	})
-
-	t.Run("Gemini3ProClampsUnsupportedLevel", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{"model": "gemini-3.0-pro", "reasoning_effort": "minimal"}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_level": "low"}, thinkingConfig(payload))
-	})
-
-	t.Run("PreGemini3EffortBecomesThinkingBudget", func(t *testing.T) {
-		t.Parallel()
-		for _, modelID := range []string{
-			"gemini-2.5-flash",
-			"gemini-2.5-flash-lite",
-			"gemini-2.5-flash-preview-09-2025",
-			"gemini-2.5-pro-preview-06-05",
-		} {
-			payload := map[string]any{"model": modelID, "reasoning_effort": "medium"}
-			require.True(t, rewriteGoogleCompatThinkingConfig(payload), modelID)
-			require.Equal(t, "medium", payload["reasoning_effort"], modelID)
-			require.Equal(t, map[string]any{"include_thoughts": true, "thinking_budget": 8192}, thinkingConfig(payload), modelID)
-		}
-	})
-
-	t.Run("EffortNoneBudget", func(t *testing.T) {
-		t.Parallel()
-		// Flash can disable thinking; Pro rejects budget 0 ("This model only
-		// works in thinking mode", verified live) so none clamps to low.
-		payload := map[string]any{"model": "gemini-2.5-flash", "reasoning_effort": "none"}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_budget": 0}, thinkingConfig(payload))
-
-		payload = map[string]any{"model": "gemini-2.5-pro", "reasoning_effort": "none"}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_budget": 1024}, thinkingConfig(payload))
-	})
-
-	t.Run("NoEffortStillIncludesThoughts", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{"model": "gemini-2.5-flash"}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, map[string]any{"include_thoughts": true}, thinkingConfig(payload))
-	})
-
-	t.Run("ProviderPrefixedModelID", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{"model": "google/gemini-3.1-pro-preview", "reasoning_effort": "high"}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_level": "high"}, thinkingConfig(payload))
-	})
-
-	t.Run("ExplicitThinkingConfigWins", func(t *testing.T) {
-		t.Parallel()
-		pinned := map[string]any{"thinking_budget": float64(128)}
-		payload := map[string]any{
-			"model":            "gemini-2.5-pro",
-			"reasoning_effort": "high",
-			"extra_body":       map[string]any{"google": map[string]any{"thinking_config": pinned}},
-		}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, "high", payload["reasoning_effort"])
-		require.Equal(t, pinned, thinkingConfig(payload))
-	})
-
-	t.Run("NonGeminiUntouched", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{"model": "gpt-4o", "reasoning_effort": "high"}
-		require.False(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, map[string]any{"model": "gpt-4o", "reasoning_effort": "high"}, payload)
-	})
-
-	t.Run("UnknownEffortUntouched", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{"model": "gemini-2.5-flash", "reasoning_effort": "turbo"}
-		require.False(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Contains(t, payload, "reasoning_effort")
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := googleCompatThinkingConfig(tt.modelID, tt.reasoning, tt.effort, tt.pinned)
+			require.Equal(t, tt.want, got)
+		})
+	}
 }
 
-func TestRewriteGoogleCompatThinkingConfig_NonThinkingModelsUntouched(t *testing.T) {
+func TestGoogleCompatThinkingConfig_NonThinkingModelsUntouched(t *testing.T) {
 	t.Parallel()
 
 	// Models without known thinking support must keep their previous request
@@ -129,113 +197,8 @@ func TestRewriteGoogleCompatThinkingConfig_NonThinkingModelsUntouched(t *testing
 		t.Run(modelID, func(t *testing.T) {
 			t.Parallel()
 
-			plain := map[string]any{"model": modelID}
-			require.False(t, rewriteGoogleCompatThinkingConfig(plain))
-			require.NotContains(t, plain, "extra_body")
-
-			withEffort := map[string]any{"model": modelID, "reasoning_effort": "low"}
-			require.False(t, rewriteGoogleCompatThinkingConfig(withEffort))
-			require.Equal(t, "low", withEffort["reasoning_effort"])
-			require.NotContains(t, withEffort, "extra_body")
+			require.Nil(t, googleCompatThinkingConfig(modelID, nil, nil, nil))
+			require.Nil(t, googleCompatThinkingConfig(modelID, nil, new("low"), nil))
 		})
 	}
-}
-
-func TestGoogleCompatExtraBodyFromThinkingConfig(t *testing.T) {
-	t.Parallel()
-
-	int64Ptr := func(v int64) *int64 { return &v }
-	strPtr := func(v string) *string { return &v }
-	boolPtr := func(v bool) *bool { return &v }
-	thinkingConfig := func(extraBody map[string]any) map[string]any {
-		body, _ := extraBody["extra_body"].(map[string]any)
-		google, _ := body["google"].(map[string]any)
-		config, _ := google["thinking_config"].(map[string]any)
-		return config
-	}
-
-	t.Run("PinnedLevelClampedWithThoughtsDefaultOn", func(t *testing.T) {
-		t.Parallel()
-		extraBody := googleCompatExtraBodyFromThinkingConfig("gemini-3.0-pro", &codersdk.ChatModelGoogleThinkingConfig{
-			ThinkingLevel: strPtr("minimal"),
-		})
-		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_level": "low"}, thinkingConfig(extraBody))
-	})
-
-	t.Run("PinnedBudgetWithExplicitThoughtsOff", func(t *testing.T) {
-		t.Parallel()
-		extraBody := googleCompatExtraBodyFromThinkingConfig("gemini-2.5-flash", &codersdk.ChatModelGoogleThinkingConfig{
-			ThinkingBudget:  int64Ptr(2048),
-			IncludeThoughts: boolPtr(false),
-		})
-		require.Equal(t, map[string]any{"include_thoughts": false, "thinking_budget": int64(2048)}, thinkingConfig(extraBody))
-	})
-
-	t.Run("PinnedLevelDroppedForBudgetModels", func(t *testing.T) {
-		t.Parallel()
-		extraBody := googleCompatExtraBodyFromThinkingConfig("gemini-2.5-flash", &codersdk.ChatModelGoogleThinkingConfig{
-			ThinkingLevel: strPtr("high"),
-		})
-		require.Equal(t, map[string]any{"include_thoughts": true}, thinkingConfig(extraBody))
-	})
-
-	t.Run("NonThinkingModelNil", func(t *testing.T) {
-		t.Parallel()
-		require.Nil(t, googleCompatExtraBodyFromThinkingConfig("gemini-2.5-flash-image", &codersdk.ChatModelGoogleThinkingConfig{
-			ThinkingLevel: strPtr("high"),
-		}))
-	})
-
-	t.Run("NilConfigNil", func(t *testing.T) {
-		t.Parallel()
-		require.Nil(t, googleCompatExtraBodyFromThinkingConfig("gemini-3-flash-preview", nil))
-	})
-}
-
-func TestRewriteGoogleCompatThinkingConfig_PinnedConfigPrecedence(t *testing.T) {
-	t.Parallel()
-
-	t.Run("EffortOverridesPinnedLevel", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{
-			"model":            "gemini-3-flash-preview",
-			"reasoning_effort": "low",
-			"extra_body": map[string]any{"google": map[string]any{
-				"thinking_config": map[string]any{"include_thoughts": false, "thinking_level": "high"},
-			}},
-		}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, "low", payload["reasoning_effort"])
-		google := payload["extra_body"].(map[string]any)["google"].(map[string]any)
-		require.Equal(t, map[string]any{"include_thoughts": false, "thinking_level": "low"}, google["thinking_config"])
-	})
-
-	t.Run("PinnedBudgetWinsOverEffort", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{
-			"model":            "gemini-2.5-flash",
-			"reasoning_effort": "high",
-			"extra_body": map[string]any{"google": map[string]any{
-				"thinking_config": map[string]any{"include_thoughts": true, "thinking_budget": int64(2048)},
-			}},
-		}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		require.Equal(t, "high", payload["reasoning_effort"])
-		google := payload["extra_body"].(map[string]any)["google"].(map[string]any)
-		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_budget": int64(2048)}, google["thinking_config"])
-	})
-
-	t.Run("EffortAddsBudgetToPinnedThoughtsOnly", func(t *testing.T) {
-		t.Parallel()
-		payload := map[string]any{
-			"model":            "gemini-2.5-flash",
-			"reasoning_effort": "medium",
-			"extra_body": map[string]any{"google": map[string]any{
-				"thinking_config": map[string]any{"include_thoughts": true},
-			}},
-		}
-		require.True(t, rewriteGoogleCompatThinkingConfig(payload))
-		google := payload["extra_body"].(map[string]any)["google"].(map[string]any)
-		require.Equal(t, map[string]any{"include_thoughts": true, "thinking_budget": 8192}, google["thinking_config"])
-	})
 }
