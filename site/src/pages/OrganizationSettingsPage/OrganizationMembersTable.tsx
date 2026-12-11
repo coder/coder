@@ -25,6 +25,7 @@ import {
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
+import { useSkipLinkTarget } from "#/modules/dashboard/SkipLinkTarget";
 import { UserGroupsCell } from "#/modules/users/UserGroupsCell";
 import {
 	GroupsHelpPopover,
@@ -59,8 +60,14 @@ type OrganizationMemberTableEntry = OrganizationMemberWithUserData & {
 export const OrganizationMembersTable: React.FC<
 	OrganizationMembersTableProps
 > = (props) => {
+	const skipLinkTargetRef = useSkipLinkTarget();
 	return (
-		<Table>
+		<Table
+			aria-label="Members"
+			ref={skipLinkTargetRef}
+			tabIndex={-1}
+			className="focus:outline-hidden"
+		>
 			<TableHeader>
 				<TableRow>
 					<TableHead className="w-max">User</TableHead>

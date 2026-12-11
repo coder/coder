@@ -20,6 +20,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useSkipLinkTarget } from "#/modules/dashboard/SkipLinkTarget";
 import { PremiumPaywallAIGovernance } from "#/modules/paywall/PremiumPaywallAIGovernance";
 import { DATE_FORMAT, formatDateTime } from "#/utils/time";
 import { AIBridgeSetupAlert } from "../AIBridgeSetupAlert";
@@ -71,6 +72,8 @@ export const ListSessionsPageView: React.FC<ListSessionsPageViewProps> = ({
 	filterProps,
 	onSessionRowClick,
 }) => {
+	const skipLinkTargetRef = useSkipLinkTarget();
+
 	if (!isAISessionsEntitled) {
 		return (
 			<PremiumPaywallAIGovernance
@@ -100,7 +103,13 @@ export const ListSessionsPageView: React.FC<ListSessionsPageViewProps> = ({
 				query={sessionsQuery}
 				paginationUnitLabel={{ singular: "session", plural: "sessions" }}
 			>
-				<Table className="text-sm font-normal" aria-busy={isFetching}>
+				<Table
+					aria-label="Sessions"
+					ref={skipLinkTargetRef}
+					tabIndex={-1}
+					className="text-sm font-normal focus:outline-hidden"
+					aria-busy={isFetching}
+				>
 					<TableHeader>
 						<TableRow>
 							<TableHead className="text-nowrap">Last prompt</TableHead>
