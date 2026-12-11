@@ -36,7 +36,9 @@ To set your default schedule:
 1. Turn on **Auto-stop**.
 1. In **Stop after**, select how many hours a workspace runs after it starts.
 
-Coder saves each change automatically and confirms it with a message.
+Coder saves your changes about a second after your last edit and confirms the save with a message.
+It doesn't save while no day is selected, or while every workspace is [excluded](#apply-your-default-to-existing-workspaces).
+If you close the tab right after an edit, that edit can be lost.
 
 If you leave **Auto-stop** off, your workspaces use their template's default autostop time.
 
