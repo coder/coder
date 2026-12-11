@@ -1529,7 +1529,12 @@ export const useFilterCombobox = ({
 		const isBackspaceOrDelete =
 			event.key === "Backspace" || event.key === "Delete";
 
-		if (event.key === "ArrowLeft" && mode === "category") {
+		if (
+			event.key === "ArrowLeft" &&
+			mode === "category" &&
+			event.currentTarget.selectionStart === 0 &&
+			event.currentTarget.selectionEnd === 0
+		) {
 			event.preventDefault();
 			focusAndLeaveCategory();
 			return;
@@ -1663,11 +1668,12 @@ export const useFilterCombobox = ({
 			return;
 		}
 
-		// Enter and Tab complete the highlighted row. While typing free text with
-		// no row highlighted, Tab completes the top row; otherwise Tab moves
-		// focus. ArrowRight only opens a highlighted category.
+		// Enter completes the highlighted row. Tab completes it only while text
+		// is typed, and then the top row when none is highlighted; otherwise Tab
+		// leaves the field. ArrowRight only opens a highlighted category.
 		const isComplete =
-			event.key === "Enter" || (event.key === "Tab" && !event.shiftKey);
+			event.key === "Enter" ||
+			(event.key === "Tab" && !event.shiftKey && inputValue.trim().length > 0);
 		if (!isComplete && event.key !== "ArrowRight") {
 			return;
 		}

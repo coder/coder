@@ -440,6 +440,9 @@ export function FilterCombobox({
 							aria-label="Filters"
 							aria-expanded={open}
 							aria-haspopup="listbox"
+							// Focusing the input opens the same menu, so the button is
+							// only a pointer target.
+							tabIndex={-1}
 							className={cn(
 								"h-9.5 min-w-0 shrink-0 rounded-none rounded-l-md pl-2.5 pr-3 text-sm [&>svg]:p-0",
 								chipValues.length > 0 && "text-content-primary",
@@ -450,8 +453,8 @@ export function FilterCombobox({
 								event.preventDefault();
 							}}
 							onClick={(event) => {
-								// Keyboard and assistive-technology activation (detail 0)
-								// only opens the menu; pointer clicks toggle it.
+								// Assistive-technology activation (detail 0) only opens the
+								// menu; pointer clicks toggle it.
 								if (event.detail === 0) {
 									actions.showAllFilters();
 									return;
@@ -522,8 +525,8 @@ export function FilterCombobox({
 										<FilterComboboxChip
 											removeLabel={pillToggle.pillRemoveLabel(value)}
 											onRemove={(event) => {
-												// Keyboard removal unmounts the focused pill, so focus
-												// moves to the search input.
+												// Assistive-technology activation unmounts the focused
+												// pill, so focus moves to the search input.
 												if (event.detail === 0) {
 													actions.focusInput();
 												}
@@ -1016,6 +1019,9 @@ function FlyoutSearch({
 			<input
 				{...passwordManagerIgnoreProps}
 				aria-label={`Search ${label}`}
+				// In a keyboard-opened category the main input already searches,
+				// so this field is a pointer target whose placeholder is a hint.
+				tabIndex={navigatesList ? -1 : undefined}
 				className="h-10 w-full bg-transparent py-3 text-sm text-content-primary outline-hidden placeholder:text-content-secondary"
 				placeholder={`Search ${label.toLowerCase()}…`}
 				value={value}
