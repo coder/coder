@@ -19,6 +19,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -269,16 +270,18 @@ func (*callbackProvider) TokenSource(context.Context, *oauth2.Token) oauth2.Toke
 	return nil
 }
 
+// flowCookies are the cookies the redirect leg of ExtractOAuth2 sets for one
+// authorization flow.
+var flowCookies = []string{
+	codersdk.OAuth2StateCookie,
+	codersdk.OAuth2RedirectCookie,
+	codersdk.OAuth2PKCEVerifier,
+	codersdk.OAuth2RedirectURICookie,
+}
+
 //nolint:bodyclose // ResponseRecorder.Result bodies are in-memory and need no close.
 func TestOAuth2CallbackFlowCookies(t *testing.T) {
 	t.Parallel()
-
-	flowCookies := []string{
-		codersdk.OAuth2StateCookie,
-		codersdk.OAuth2RedirectCookie,
-		codersdk.OAuth2PKCEVerifier,
-		codersdk.OAuth2RedirectURICookie,
-	}
 
 	for _, tc := range []struct {
 		name        string
@@ -367,6 +370,70 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestOAuth2HostPrefixFlowCookies runs the redirect and callback legs with
+// host prefix cookies enabled. The flow cookies are set with the __Host-
+// prefix, and an unprefixed copy sent on the callback is ignored.
+//
+//nolint:bodyclose // ResponseRecorder.Result bodies are in-memory and need no close.
+func TestOAuth2HostPrefixFlowCookies(t *testing.T) {
+	t.Parallel()
+
+	const host = "coder.example.com"
+	const callbackPath = "/api/v2/users/oidc/callback"
+	const wantRedirectURI = "https://" + host + callbackPath
+	cfg := codersdk.HTTPCookieConfig{EnableHostPrefix: true, Secure: true}
+	var exchangeOpts []oauth2.AuthCodeOption
+	tp := &exchangeAssertingProvider{
+		t: t,
+		onExchange: func(opts []oauth2.AuthCodeOption) {
+			exchangeOpts = opts
+		},
+	}
+	var gotState httpmw.OAuth2State
+	handler := cfg.Middleware(httpmw.ExtractOAuth2(tp, nil, cfg, nil,
+		[]promoauth.Oauth2PKCEChallengeMethod{promoauth.PKCEChallengeMethodSha256},
+		[]string{host}, "https")(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		gotState = httpmw.OAuth2(r)
+		rw.WriteHeader(http.StatusOK)
+	})))
+
+	// Redirect leg: every flow cookie is set with the prefix.
+	req := httptest.NewRequest("GET", callbackPath+"?redirect="+url.QueryEscape("/dashboard"), nil)
+	req.Host = host
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusTemporaryRedirect, res.Result().StatusCode)
+
+	set := make(map[string]*http.Cookie)
+	for _, c := range res.Result().Cookies() {
+		set[c.Name] = c
+	}
+	require.Len(t, set, len(flowCookies))
+	for _, name := range flowCookies {
+		c, ok := set["__Host-"+name]
+		require.True(t, ok, "cookie %q must be set with the __Host- prefix", name)
+		require.True(t, c.Secure, "cookie %q must be secure", name)
+	}
+	state := set["__Host-"+codersdk.OAuth2StateCookie].Value
+	verifier := set["__Host-"+codersdk.OAuth2PKCEVerifier].Value
+
+	// Callback leg: the prefixed cookies are used and the unprefixed state
+	// cookie is ignored.
+	req = httptest.NewRequest("GET", callbackPath+"?code=test&state="+url.QueryEscape(state), nil)
+	req.Host = host
+	for _, c := range res.Result().Cookies() {
+		req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+	}
+	req.AddCookie(&http.Cookie{Name: codersdk.OAuth2StateCookie, Value: "other-state"})
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusOK, res.Result().StatusCode)
+	require.Equal(t, state, gotState.StateString)
+	require.Equal(t, "/dashboard", gotState.Redirect)
+	require.Contains(t, exchangeOpts, oauth2.VerifierOption(verifier))
+	require.Contains(t, exchangeOpts, oauth2.SetAuthURLParam("redirect_uri", wantRedirectURI))
 }
 
 // nolint:bodyclose

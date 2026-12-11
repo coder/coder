@@ -58,19 +58,10 @@ func WithOAuth2DeviceFlow() ExtractOAuth2Option {
 	}
 }
 
-// oauth2FlowCookies are the cookies the redirect leg of ExtractOAuth2 sets
-// for a single authorization flow.
-var oauth2FlowCookies = []string{
-	codersdk.OAuth2StateCookie,
-	codersdk.OAuth2RedirectCookie,
-	codersdk.OAuth2PKCEVerifier,
-	codersdk.OAuth2RedirectURICookie,
-}
-
 // clearOAuth2FlowCookies expires the cookies of the current authorization
 // flow so its state cannot be used by a later callback.
 func clearOAuth2FlowCookies(rw http.ResponseWriter, cookieCfg codersdk.HTTPCookieConfig) {
-	for _, name := range oauth2FlowCookies {
+	for _, name := range codersdk.OAuth2FlowCookies() {
 		http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
 			Name:     name,
 			Value:    "",
