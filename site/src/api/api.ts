@@ -3834,6 +3834,27 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	getAIModels = async (
+		organizationId: string,
+		state?: TypesGen.AIModelState,
+	): Promise<TypesGen.AIModel[]> => {
+		const response = await this.axios.get<TypesGen.AIModel[]>(
+			`/api/experimental/organizations/${organizationId}/ai/models`,
+			{ params: { state } },
+		);
+		return response.data;
+	};
+
+	getAIModel = async (
+		organizationId: string,
+		modelId: string,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.get<TypesGen.AIModel>(
+			`/api/experimental/organizations/${organizationId}/ai/models/${modelId}`,
+		);
+		return response.data;
+	};
+
 	getAIGatewayRetention = async (): Promise<TypesGen.AIGatewayRetention> => {
 		const response = await this.axios.get<TypesGen.AIGatewayRetention>(
 			"/api/experimental/ai-gateway/retention",

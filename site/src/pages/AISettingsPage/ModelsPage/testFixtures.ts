@@ -1,9 +1,19 @@
 import type {
+	AIModel,
+	AIModelProvider,
+	AIProvider,
 	ChatModel,
 	ChatModelProviderDescriptor,
 } from "#/api/typesGenerated";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
 import { MockChatModelProviderDescriptor } from "#/testHelpers/chatModels";
+import {
+	MockAIProviderAnthropic,
+	MockAIProviderBedrock,
+	MockAIProviderOpenAI,
+	MockDefaultOrganization,
+	MockOrganization2,
+} from "#/testHelpers/entities";
 
 const now = "2026-02-18T12:00:00.000Z";
 
@@ -21,7 +31,7 @@ const MockAnthropicProviderDescriptor: ChatModelProviderDescriptor = {
 
 export const mockGPT5: ChatModel = {
 	id: "model-gpt5",
-	organization_id: "org-1",
+	organization_id: MockDefaultOrganization.id,
 	ai_provider_id: "prov-openai",
 	model: "gpt-5",
 	display_name: "GPT-5",
@@ -40,6 +50,14 @@ export const mockClaude: ChatModel = {
 	model: "claude-sonnet-4-6",
 	display_name: "Claude Sonnet 4.6",
 	is_default: false,
+};
+
+export const mockSecondOrganizationClaude: ChatModel = {
+	...mockClaude,
+	id: "model-claude-org-2",
+	organization_id: MockOrganization2.id,
+	model: "claude-opus-4-1",
+	display_name: "Claude Opus 4.1",
 };
 
 export const mockDisabledModel: ChatModel = {
@@ -69,6 +87,11 @@ export const MockAnthropicProviderState: ProviderState = {
 	label: "Anthropic",
 	providerDescriptor: MockAnthropicProviderDescriptor,
 	models: [mockClaude],
+};
+
+export const MockAnthropicProviderStateInTwoOrganizations: ProviderState = {
+	...MockAnthropicProviderState,
+	models: [mockClaude, mockSecondOrganizationClaude],
 };
 
 const MockGoogleProviderDescriptor: ChatModelProviderDescriptor = {
@@ -197,4 +220,87 @@ export const mockOrphanedModel: ChatModel = {
 	display_name: "Orphaned Model",
 	is_default: false,
 	enabled: true,
+};
+
+/** Deployment AI providers whose IDs match the fixture models' providers. */
+export const MockModelAIProviders: AIProvider[] = [
+	{ ...MockAIProviderOpenAI, id: "prov-openai" },
+	{ ...MockAIProviderAnthropic, id: "prov-anthropic" },
+	{ ...MockAIProviderBedrock, id: "prov-bedrock" },
+];
+
+export const MockOpenAIAIModelProvider: AIModelProvider = {
+	id: "prov-openai",
+	name: "openai",
+	display_name: "OpenAI",
+	type: "openai",
+	deleted: false,
+};
+
+export const mockAIModelGPT5: AIModel = {
+	id: "ai-model-gpt5",
+	organization_id: MockDefaultOrganization.id,
+	provider: MockOpenAIAIModelProvider,
+	model: "gpt-5",
+	display_name: "GPT-5",
+	state: "active",
+	org_price_id: "org-price-gpt5",
+	org_price: {
+		input_price: 1.25,
+		output_price: 10.0,
+		cache_read_price: 0.0,
+		cache_write_price: 0.0,
+	},
+	price_source: "organization",
+	site_wide_price: null,
+	coder_agents_configurations: [mockGPT5],
+	created_at: now,
+	updated_at: now,
+};
+
+export const mockAIModelProviderDeleted: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-provider-deleted",
+	model: "gpt-4.1",
+	display_name: "GPT-4.1 (Provider Deleted)",
+	provider: { ...MockOpenAIAIModelProvider, deleted: true },
+};
+
+export const mockAIModelRetired: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-retired",
+	model: "gpt-5",
+	display_name: "GPT-5 (Retired)",
+	state: "retired",
+};
+
+export const mockAIModelNoGateway: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-no-gateway",
+	model: "gpt-4.1",
+	display_name: "GPT-4.1 (no gateway)",
+	org_price_id: null,
+	org_price: {
+		input_price: null,
+		output_price: null,
+		cache_read_price: null,
+		cache_write_price: null,
+	},
+	price_source: "none",
+};
+
+export const mockAIModelTwoAgentConfigs: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-two-agent-configs",
+	model: "gpt-5",
+	display_name: "GPT-5 (Two Agent Configs)",
+	coder_agents_configurations: [
+		{ ...mockGPT5, model: "gpt-5" },
+		{
+			...mockGPT5,
+			id: "gpt-5-mini-second",
+			model: "gpt-5",
+			is_default: false,
+		},
+	],
 };

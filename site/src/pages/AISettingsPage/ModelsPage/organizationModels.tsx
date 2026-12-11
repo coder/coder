@@ -43,8 +43,11 @@ export const useAccessibleModelOrganizations = (
 	return {
 		organizations: accessibleOrganizations,
 		permissionsByOrganization: permissionsQuery.data,
+		// Only the first fetch of each organization blocks the layout. A refetch
+		// of a failed one would otherwise swap the page for a loader on every
+		// mount, and the remounted page would refetch it again.
 		isLoading:
-			queries.some((query) => query.isLoading) || permissionsQuery.isLoading,
+			queries.some((query) => !query.isFetched) || permissionsQuery.isLoading,
 		error: hasData ? null : (requestError ?? null),
 		partialError: hasData ? (requestError ?? null) : null,
 	};
@@ -167,6 +170,21 @@ export const organizationModelPath = (
 	organizationModelSettingsPath(
 		organization,
 		`/${encodeURIComponent(modelId)}`,
+		searchParams,
+	);
+
+/**
+ * Path to an AI Governance model's page. The fixed segment keeps it apart from
+ * organizationModelPath, whose ID is a Coder Agents configuration.
+ */
+export const organizationAIModelPath = (
+	organization: Organization,
+	aiModelId: string,
+	searchParams?: URLSearchParams,
+): string =>
+	organizationModelSettingsPath(
+		organization,
+		`/governance/${encodeURIComponent(aiModelId)}`,
 		searchParams,
 	);
 
