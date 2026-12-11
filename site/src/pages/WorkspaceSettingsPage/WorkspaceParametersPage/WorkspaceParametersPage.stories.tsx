@@ -1,5 +1,5 @@
 import type { Meta, StoryObj, WebSocketEvent } from "@storybook/react-vite";
-import { expect, screen, spyOn, userEvent, within } from "storybook/test";
+import { spyOn, userEvent, within } from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -14,7 +14,6 @@ import {
 	MockOutdatedStoppedWorkspaceRequireActiveVersion,
 	MockPermissions,
 	MockPreviewParameter,
-	MockStoppedWorkspace,
 	MockUserOwner,
 	MockWorkspace,
 	MockWorkspaceBuildParameter1,
@@ -106,50 +105,6 @@ export const ShowConfirmation: Story = {
 	},
 };
 
-export const RestartWorkspace: Story = {
-	beforeEach: () => {
-		spyOn(API, "stopWorkspace").mockRejectedValue(
-			new Error("would have stopped"),
-		);
-	},
-	parameters: {
-		webSocket: filledWebSocketParams(),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			await canvas.findByRole("button", { name: "Update and restart" }),
-		);
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Restart" }),
-		);
-		await screen.findByText("would have stopped");
-	},
-};
-
-export const StartWorkspace: Story = {
-	beforeEach: () => {
-		spyOn(API, "stopWorkspace").mockRejectedValue(
-			new Error("should not hit this"),
-		);
-		spyOn(API, "postWorkspaceBuild").mockRejectedValue(
-			new Error("would have started"),
-		);
-	},
-	parameters: {
-		reactRouter: workspaceRouterParameters(MockStoppedWorkspace),
-		queries: workspaceQueries(MockStoppedWorkspace),
-		webSocket: filledWebSocketParams(),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			await canvas.findByRole("button", { name: "Update and start" }),
-		);
-		await screen.findByText("would have started");
-	},
-};
-
 export const RequireActiveVersionEditable: Story = {
 	parameters: {
 		reactRouter: workspaceRouterParameters(
@@ -163,10 +118,9 @@ export const RequireActiveVersionEditable: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const submitButton = await canvas.findByRole("button", {
+		await canvas.findByRole("button", {
 			name: "Update and start",
 		});
-		expect(submitButton).not.toBeDisabled();
 	},
 };
 

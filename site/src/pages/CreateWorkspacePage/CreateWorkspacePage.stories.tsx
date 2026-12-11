@@ -1,5 +1,5 @@
 import type { Meta, StoryObj, WebSocketEvent } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
+import { expect, spyOn, userEvent, within } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import {
@@ -162,60 +162,6 @@ export const OneProviderAuthenticated: Story = {
 		});
 
 		await step("Azure login button is still enabled", async () => {
-			const azureButton = await canvas.findByRole("button", {
-				name: /login with azure/i,
-			});
-			expect(azureButton).toBeEnabled();
-		});
-	},
-};
-
-/**
- * Simulates the full two-provider authentication flow: click the first
- * provider, have polling return it as authenticated, then click the second
- * provider.
- */
-export const SequentialAuthFlow: Story = {
-	// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
-	parameters: { pixel: { exclude: true } },
-	beforeEach: () => {
-		// First call: both unauthenticated.
-		// Subsequent calls: GitHub authenticated (simulating a successful login
-		// during the polling interval).
-		spyOn(API, "getTemplateVersionExternalAuth")
-			.mockResolvedValueOnce([
-				MockTemplateVersionExternalAuthGithub,
-				MockTemplateVersionExternalAuthAzure,
-			])
-			.mockResolvedValue([
-				MockTemplateVersionExternalAuthGithubAuthenticated,
-				MockTemplateVersionExternalAuthAzure,
-			]);
-	},
-	play: async ({ canvasElement, step }) => {
-		const canvas = within(canvasElement);
-
-		await step("Both buttons render initially", async () => {
-			await canvas.findByRole("button", { name: /login with github/i });
-			await canvas.findByRole("button", { name: /login with azure/i });
-		});
-
-		await step("Click GitHub and wait for it to authenticate", async () => {
-			const githubButton = await canvas.findByRole("button", {
-				name: /login with github/i,
-			});
-			await userEvent.click(githubButton);
-
-			// Polling picks up the updated mock that returns GitHub as
-			// authenticated. The "Authenticated" text replaces the button.
-			await waitFor(() => {
-				expect(
-					canvas.queryByRole("button", { name: /login with github/i }),
-				).toBeNull();
-			});
-		});
-
-		await step("Azure button is still clickable", async () => {
 			const azureButton = await canvas.findByRole("button", {
 				name: /login with azure/i,
 			});

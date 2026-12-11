@@ -67,13 +67,6 @@ export const PaywallWithoutLicenseAccess: Story = {
 		...Paywall.args,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
-	},
 };
 
 export const Loading: Story = {

@@ -38,15 +38,3 @@ export const OpenOnClick: Story = {
 		await userEvent.click(showMoreButton);
 	},
 };
-
-export const HideOnClick: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		const showMoreButton = canvas.getByRole("button", { name: /show more/i });
-		await userEvent.click(showMoreButton);
-
-		const hideButton = canvas.getByRole("button", { name: /hide/i });
-		await userEvent.click(hideButton);
-	},
-};

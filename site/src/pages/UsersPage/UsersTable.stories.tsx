@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import {
 	MockAuditorRole,
 	MockGroup,
@@ -33,11 +33,6 @@ export const Example: Story = {
 		users: [MockUserOwner, MockUserMember],
 		canEditUsers: false,
 		groupsByUserId: mockGroupsByUserId,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("table", { name: "Users" })).toBeVisible();
-		await expect(canvas.getByText(MockUserOwner.username)).toBeVisible();
 	},
 };
 

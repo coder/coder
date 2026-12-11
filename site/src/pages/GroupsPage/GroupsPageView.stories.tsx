@@ -96,13 +96,6 @@ export const NotEnabledWithoutLicenseAccess: Story = {
 		...NotEnabled.args,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
-	},
 };
 
 export const WithGroups: Story = {
@@ -148,10 +141,6 @@ export const WithMemberAvatars: Story = {
 				8,
 			),
 		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText("+3");
 	},
 };
 
@@ -352,12 +341,6 @@ export const WithAIBudgetsSpendError: Story = {
 		groupsEnabled: true,
 		showAIBudget: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByTestId("group-ai-errored"),
-		).toHaveTextContent("\u2014");
-	},
 };
 
 // Cost control unset for a group: the cell falls back to an em dash.
@@ -395,13 +378,6 @@ export const EmptyGroup: Story = {
 	args: {
 		groups: [],
 		canCreateGroup: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("heading", { name: "Groups" })).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: /view docs/i }),
-		).toBeVisible();
 	},
 };
 

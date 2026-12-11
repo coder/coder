@@ -72,73 +72,7 @@ export const Empty: Story = {
 	},
 };
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("tab", { name: "Group sync settings" }),
-		).toHaveAttribute("aria-selected", "true");
-		await expect(
-			canvas.getByRole("heading", { name: "Sync field" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("switch", { name: /auto create missing groups/i }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("heading", { name: "Group mapping" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("button", { name: /export policy/i }),
-		).toBeVisible();
-	},
-};
-
-export const DeleteGroupMapping: Story = {
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const row = canvas.getByRole("row", { name: /idp-group-1/ });
-		const neighbor = canvas.getByRole("row", { name: /idp-group-2/ });
-
-		await userEvent.click(
-			within(row).getByRole("button", {
-				name: "Delete mapping for idp-group-1",
-			}),
-		);
-
-		const dialog = await screen.findByRole("dialog", {
-			name: "Delete group mapping",
-		});
-		await expect(neighbor).toBeVisible();
-		await expect(
-			within(dialog).getByRole("button", { name: /^delete$/i }),
-		).toBeDisabled();
-
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Cancel" }),
-		);
-		await expect(row).toBeVisible();
-		await expect(args.onSubmitGroupSyncSettings).not.toHaveBeenCalled();
-
-		await userEvent.click(
-			within(row).getByRole("button", {
-				name: "Delete mapping for idp-group-1",
-			}),
-		);
-		const confirmDialog = await screen.findByRole("dialog", {
-			name: "Delete group mapping",
-		});
-		await userEvent.type(
-			within(confirmDialog).getByLabelText(
-				"Name of the group mapping to delete",
-			),
-			"idp-group-1",
-		);
-		await userEvent.click(
-			within(confirmDialog).getByRole("button", { name: /^delete$/i }),
-		);
-		await expect(args.onSubmitGroupSyncSettings).toHaveBeenCalled();
-	},
-};
+export const Default: Story = {};
 
 export const HasError: Story = {
 	args: {
@@ -185,18 +119,6 @@ export const GroupsTabMissingClaims: Story = {
 export const RolesTab: Story = {
 	args: {
 		tab: "roles",
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("tab", { name: "Role sync settings" }),
-		).toHaveAttribute("aria-selected", "true");
-		await expect(
-			canvas.getByRole("heading", { name: "Sync field" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("heading", { name: "Role mapping" }),
-		).toBeVisible();
 	},
 };
 

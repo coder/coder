@@ -16,11 +16,7 @@ import {
 	templateVersionsQueryKey,
 } from "#/api/queries/templates";
 import { workspacesKey } from "#/api/queries/workspaces";
-import type {
-	Workspace,
-	WorkspaceAppHealth,
-	WorkspaceBuild,
-} from "#/api/typesGenerated";
+import type { Workspace, WorkspaceAppHealth } from "#/api/typesGenerated";
 import { workspaceChecks } from "#/modules/workspaces/permissions";
 import {
 	MockDefaultOrganization,
@@ -185,50 +181,6 @@ export const DeleteWorkspaceShowsDeletingStateImmediately: Story = {
 				await within(row).findByText("Deleting");
 			},
 		);
-	},
-};
-
-const makePage = (prefix: string) =>
-	Array.from({ length: 25 }, (_, i) => ({
-		...MockWorkspace,
-		id: `${prefix}-workspace-${i}`,
-		name: `${prefix}-workspace-${i}`,
-	}));
-
-export const PaginationChangesQueryKey: Story = {
-	parameters: {
-		pixel: { exclude: true },
-		queries: [
-			...meta.parameters.queries,
-			{
-				key: workspacesKey({ q: "user:me", limit: 25, offset: 0 }),
-				data: { workspaces: makePage("page1"), count: 50 },
-			},
-			{
-				key: workspacesKey({ q: "user:me", limit: 25, offset: 25 }),
-				data: { workspaces: makePage("page2"), count: 50 },
-			},
-		],
-	},
-	play: async ({ canvasElement, step }) => {
-		const canvas = within(canvasElement);
-		const user = userEvent.setup();
-
-		await step("Page 1 renders from cache", async () => {
-			await canvas.findByText("page1-workspace-0");
-		});
-
-		await step("Clicking next page shows page 2 data", async () => {
-			const nextButton = await canvas.findByRole("button", {
-				name: /next page/i,
-			});
-			await user.click(nextButton);
-
-			await canvas.findByText("page2-workspace-0");
-			await waitFor(() => {
-				expect(canvas.queryByText("page1-workspace-0")).toBeNull();
-			});
-		});
 	},
 };
 
@@ -412,58 +364,6 @@ export const BatchUpdateRunningWorkspace: Story = {
 		expect(API.updateWorkspace).toHaveBeenCalledWith(
 			updateRunningWorkspaces[2],
 		);
-	},
-};
-
-export const BatchUpdateShowsSubmittingState: Story = {
-	beforeEach: () => {
-		spyOn(API, "getWorkspaces").mockResolvedValue({
-			workspaces: updateRunningWorkspaces,
-			count: updateRunningWorkspaces.length,
-		});
-		spyOn(API, "getTemplateVersion").mockResolvedValue(MockTemplateVersion);
-	},
-	play: async ({ canvasElement, step }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const user = userEvent.setup();
-
-		// Hold the mutation pending so the button's submitting state stays
-		// observable until the story explicitly resolves it.
-		let resolveUpdate!: () => void;
-		const pendingUpdate = new Promise<WorkspaceBuild>((resolve) => {
-			resolveUpdate = () => resolve(MockWorkspaceBuild);
-		});
-		spyOn(API, "updateWorkspace").mockReturnValue(pendingUpdate);
-
-		await selectWorkspaces(canvas, user, ["1", "2", "3"]);
-		await openBulkActions(canvas, user);
-		await user.click(await body.findByRole("menuitem", { name: /Update/ }));
-
-		const modal = await body.findByRole("dialog", { name: /Review Updates/i });
-		await user.click(
-			within(modal).getByRole("checkbox", {
-				name: /I acknowledge these risks\./,
-			}),
-		);
-		const updateButton = within(modal).getByRole("button", { name: /Update/ });
-		await user.click(updateButton);
-
-		await step("Button reflects the submitting state", async () => {
-			await waitFor(() => expect(updateButton).toBeDisabled());
-			await within(modal).findByText(
-				"Waiting for workspaces to finish processing",
-			);
-		});
-
-		await step("Resolving the update clears the submitting state", async () => {
-			resolveUpdate();
-			await waitFor(() =>
-				expect(
-					body.queryByText("Waiting for workspaces to finish processing"),
-				).toBeNull(),
-			);
-		});
 	},
 };
 

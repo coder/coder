@@ -1,3 +1,13 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { API } from "#/api/api";
+import type { Workspace } from "#/api/typesGenerated";
+import {
+	MockTemplate,
+	MockWorkspace,
+	MockWorkspaceBuild,
+} from "#/testHelpers/entities";
+import { renderWithWorkspaceSettingsLayout } from "#/testHelpers/renderHelpers";
 import {
 	formValuesToAutostartRequest,
 	formValuesToTTLRequest,
@@ -5,6 +15,7 @@ import {
 import { scheduleToAutostart } from "./schedule";
 import { ttlMsToAutostop } from "./ttl";
 import type { WorkspaceScheduleFormValues } from "./WorkspaceScheduleForm";
+import WorkspaceSchedulePage from "./WorkspaceSchedulePage";
 
 const validValues: WorkspaceScheduleFormValues = {
 	autostartEnabled: true,
@@ -236,6 +247,111 @@ describe("WorkspaceSchedulePage", () => {
 			[28_800_000, { autostopEnabled: true, ttl: 8 }],
 		] as const)("ttlMsToAutostop(%p) returns %p", (ttlMs, autostop) => {
 			expect(ttlMsToAutostop(ttlMs)).toEqual(autostop);
+		});
+	});
+
+	describe("restart confirmation dialog", () => {
+		const autostopDisabledWorkspace: Workspace = {
+			...MockWorkspace,
+			ttl_ms: 0,
+		};
+
+		const stoppedAutostopDisabledWorkspace: Workspace = {
+			...autostopDisabledWorkspace,
+			latest_build: { ...MockWorkspaceBuild, status: "stopped" },
+		};
+
+		const renderSchedulePage = (workspace: Workspace) => {
+			vi.spyOn(API, "getWorkspaceByOwnerAndName").mockResolvedValue(workspace);
+			vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
+			vi.spyOn(API, "putWorkspaceAutostart").mockResolvedValue();
+			vi.spyOn(API, "putWorkspaceAutostop").mockResolvedValue();
+
+			return renderWithWorkspaceSettingsLayout(<WorkspaceSchedulePage />, {
+				route: `/@${workspace.owner_name}/${workspace.name}/settings/schedule`,
+				path: "/:username/:workspace/settings/schedule",
+				extraRoutes: [
+					{
+						path: "/:username/:workspace",
+						element: <div>Workspace Page</div>,
+					},
+				],
+			});
+		};
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it("closes the restart dialog without restarting or navigating when Apply later is clicked", async () => {
+			const user = userEvent.setup();
+			const restartSpy = vi.spyOn(API, "restartWorkspace").mockResolvedValue();
+			const { router } = renderSchedulePage(autostopDisabledWorkspace);
+
+			await user.click(await screen.findByLabelText("Enable autostop"));
+			await user.click(screen.getByRole("button", { name: /save/i }));
+
+			const dialog = await screen.findByRole("dialog", {
+				name: "Restart workspace?",
+			});
+			await user.click(
+				within(dialog).getByRole("button", { name: /apply later/i }),
+			);
+
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+			expect(restartSpy).not.toHaveBeenCalled();
+			expect(router.state.location.pathname).toBe(
+				`/@${autostopDisabledWorkspace.owner_name}/${autostopDisabledWorkspace.name}/settings/schedule`,
+			);
+		});
+
+		it("skips the restart dialog when disabling autostop", async () => {
+			const user = userEvent.setup();
+			renderSchedulePage(MockWorkspace);
+
+			await user.click(await screen.findByLabelText("Enable autostop"));
+			await user.click(screen.getByRole("button", { name: /save/i }));
+
+			await waitFor(() =>
+				expect(API.putWorkspaceAutostop).toHaveBeenCalledWith(
+					MockWorkspace.id,
+					{ ttl_ms: null },
+				),
+			);
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
+
+		it("skips the restart dialog when enabling autostop on a stopped workspace", async () => {
+			const user = userEvent.setup();
+			renderSchedulePage(stoppedAutostopDisabledWorkspace);
+
+			await user.click(await screen.findByLabelText("Enable autostop"));
+			await user.click(screen.getByRole("button", { name: /save/i }));
+
+			await waitFor(() =>
+				expect(API.putWorkspaceAutostop).toHaveBeenCalledWith(
+					stoppedAutostopDisabledWorkspace.id,
+					{ ttl_ms: MockTemplate.default_ttl_ms },
+				),
+			);
+			expect(screen.queryByRole("dialog")).toBeNull();
+		});
+
+		it("skips the restart dialog when changing only autostart", async () => {
+			const user = userEvent.setup();
+			renderSchedulePage(MockWorkspace);
+
+			await user.click(await screen.findByLabelText("Enable autostart"));
+			await user.click(screen.getByRole("button", { name: /save/i }));
+
+			await waitFor(() =>
+				expect(API.putWorkspaceAutostart).toHaveBeenCalledWith(
+					MockWorkspace.id,
+					expect.objectContaining({ schedule: "" }),
+				),
+			);
+			expect(API.putWorkspaceAutostop).not.toHaveBeenCalled();
+			expect(screen.queryByRole("dialog")).toBeNull();
 		});
 	});
 });

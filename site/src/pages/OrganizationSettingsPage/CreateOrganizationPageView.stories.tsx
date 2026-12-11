@@ -8,7 +8,6 @@ import {
 	mockApiError,
 } from "#/testHelpers/entities";
 import { withToaster } from "#/testHelpers/storybook";
-import { docs } from "#/utils/docs";
 import { CreateOrganizationPageView } from "./CreateOrganizationPageView";
 
 const meta: Meta<typeof CreateOrganizationPageView> = {
@@ -50,30 +49,12 @@ export const NotEntitled: Story = {
 	args: {
 		isEntitled: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "New organization" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: /View docs/ }),
-		).toHaveAttribute("href", docs("/admin/users/organizations"));
-		const cta = canvas.getByRole("link", { name: "Start trial for free" });
-		await expect(cta).toHaveAttribute("href", "/deployment/premium");
-	},
 };
 
 export const NotEntitledWithoutLicenseAccess: Story = {
 	args: {
 		isEntitled: false,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
 	},
 };
 

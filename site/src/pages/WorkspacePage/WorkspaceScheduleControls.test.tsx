@@ -1,10 +1,11 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
 import { HttpResponse, http } from "msw";
 import { useQuery } from "react-query";
 import { API } from "#/api/api";
 import { workspaceByOwnerAndName } from "#/api/queries/workspaces";
+import type { Workspace } from "#/api/typesGenerated";
 import { MockTemplate, MockWorkspace } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
@@ -142,4 +143,65 @@ test("request is only sent once when clicking multiple times", async () => {
 		`Shutdown time for "test-workspace" updated successfully.`,
 	);
 	expect(updateDeadlineSpy).toHaveBeenCalledTimes(1);
+});
+
+describe("connected workspace toggle", () => {
+	const renderConnectedScheduleControls = (workspace: Workspace) => {
+		render(
+			<WorkspaceScheduleControls
+				workspace={workspace}
+				template={MockTemplate}
+				canUpdateSchedule
+			/>,
+		);
+	};
+
+	test("toggles autostop controls open and closed for a connected workspace", async () => {
+		const user = userEvent.setup();
+		renderConnectedScheduleControls({
+			...MockWorkspace,
+			last_used_at: new Date().toISOString(),
+			latest_build: {
+				...MockWorkspace.latest_build,
+				deadline: dayjs().add(8, "hour").toISOString(),
+			},
+		});
+
+		expect(screen.queryByRole("link", { name: "Stop in 8 hours" })).toBeNull();
+
+		await user.click(screen.getByRole("button", { name: "Schedule" }));
+		await screen.findByRole("link", { name: "Stop in 8 hours" });
+
+		await user.click(screen.getByRole("button", { name: "Schedule" }));
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("link", { name: "Stop in 8 hours" }),
+			).toBeNull(),
+		);
+	});
+
+	test("keeps controls collapsible when connected with a distant max deadline", async () => {
+		const user = userEvent.setup();
+		renderConnectedScheduleControls({
+			...MockWorkspace,
+			last_used_at: new Date().toISOString(),
+			latest_build: {
+				...MockWorkspace.latest_build,
+				deadline: dayjs().add(1, "hour").toISOString(),
+				max_deadline: dayjs().add(8, "hour").toISOString(),
+			},
+		});
+
+		expect(screen.queryByRole("link", { name: "Stop in an hour" })).toBeNull();
+
+		await user.click(screen.getByRole("button", { name: "Schedule" }));
+		await screen.findByRole("link", { name: "Stop in an hour" });
+
+		await user.click(screen.getByRole("button", { name: "Schedule" }));
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("link", { name: "Stop in an hour" }),
+			).toBeNull(),
+		);
+	});
 });
