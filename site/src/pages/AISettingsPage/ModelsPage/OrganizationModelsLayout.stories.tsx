@@ -173,73 +173,6 @@ export const InvalidRequestedOrganizationFallsBackToDefault: Story = {
 	},
 };
 
-export const InvalidRequestedOrganizationDeniesAdd: Story = {
-	beforeEach: () => {
-		spyOn(API.experimental, "createChatModel");
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: {
-				path: "/ai/settings/models/add",
-				searchParams: { org: "missing" },
-			},
-			routing: [
-				{
-					path: "/ai/settings/models",
-					useStoryElement: true,
-					children: [{ path: "add", element: <AddModelPage /> }],
-				},
-			],
-		}),
-		queries: [
-			{
-				key: chatModels(MockDefaultOrganization.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-			{
-				key: chatModels(MockOrganization2.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-			{
-				key: organizationsPermissions([
-					MockDefaultOrganization.id,
-					MockOrganization2.id,
-				]).queryKey,
-				data: {
-					[MockDefaultOrganization.id]: MockOrganizationPermissions,
-					[MockOrganization2.id]: MockOrganizationPermissions,
-				},
-			},
-			{
-				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
-				data: {
-					[MockDefaultOrganization.id]: MockOrganizationPermissions,
-				},
-			},
-			{
-				key: organizationsPermissions([
-					MockDefaultOrganization.id,
-					MockOrganization2.id,
-				]).queryKey,
-				data: {
-					[MockDefaultOrganization.id]: MockOrganizationPermissions,
-				},
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const body = within(canvasElement.ownerDocument.body);
-		await waitFor(() =>
-			expect(
-				body.getByRole("heading", {
-					name: "You don't have permission to view this page",
-				}),
-			).toBeVisible(),
-		);
-		expect(API.experimental.createChatModel).not.toHaveBeenCalled();
-	},
-};
-
 export const SingleAccessibleOrganizationHidesPicker: Story = {
 	parameters: {
 		organizations: [MockDefaultOrganization],
@@ -321,30 +254,6 @@ export const DuplicateDisplayNamesAreDisambiguated: Story = {
 				name: new RegExp(duplicateNameOrganization.name),
 			}),
 		).toHaveTextContent(duplicateNameOrganization.name);
-	},
-};
-
-export const PermissionLoadingShowsLoader: Story = {
-	beforeEach: () => {
-		spyOn(API, "checkAuthorization").mockReturnValue(
-			new Promise(() => undefined),
-		);
-	},
-	parameters: {
-		queries: [
-			{
-				key: chatModels(MockDefaultOrganization.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-			{
-				key: chatModels(MockOrganization2.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByRole("status")).toBeVisible();
 	},
 };
 

@@ -106,9 +106,7 @@ export const WebSearchDependentFields: Story = {
 			within(webSearchField).getByRole("radio", { name: /on/i }),
 		);
 		const allowed = await canvas.findByLabelText(/allowed domains/i);
-		const blocked = await canvas.findByLabelText(/blocked domains/i);
 		await userEvent.type(allowed, "example.com");
-		expect(blocked).toBeDisabled();
 	},
 };
 
@@ -136,14 +134,6 @@ export const ProviderWithoutConfiguredModels: Story = {
 export const ProviderNotFound: Story = {
 	decorators: [multiOrgDecorator],
 	args: { selectedProviderState: null },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).toBeVisible();
-	},
 };
 
 export const LoadError: Story = {

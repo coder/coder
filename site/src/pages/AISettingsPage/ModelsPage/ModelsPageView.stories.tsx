@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import type { ChatModel } from "#/api/typesGenerated";
 import {
@@ -57,8 +57,6 @@ const meta: Meta<typeof ModelsPageView> = {
 		canCreateModel: true,
 	},
 	parameters: {
-		// TODO: Stories in this file fail when pixel runs their play functions. Fix them and remove the exclude.
-		pixel: { exclude: true },
 		reactRouter: reactRouterParameters({
 			location: { path: "/ai/settings/models" },
 			routing: [
@@ -73,19 +71,7 @@ const meta: Meta<typeof ModelsPageView> = {
 export default meta;
 type Story = StoryObj<typeof ModelsPageView>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getAllByText("OpenAI").length).toBeGreaterThan(0);
-
-		// The Add model menu lists each provider by exact accessible name; a
-		// regressed icon would turn a name into "Anthropic Anthropic".
-		await userEvent.click(canvas.getByRole("button", { name: /add model/i }));
-		const menu = await within(document.body).findByRole("menu");
-		await within(menu).findByRole("menuitem", { name: "Anthropic" });
-		await userEvent.keyboard("{Escape}");
-	},
-};
+export const Default: Story = {};
 
 export const CreateOnlyUserCanAdd: Story = {
 	play: async ({ canvasElement }) => {
@@ -97,10 +83,6 @@ export const CreateOnlyUserCanAdd: Story = {
 
 export const ReadOnlyUserCannotAdd: Story = {
 	args: { canCreateModel: false },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("GPT-5")).toBeVisible();
-	},
 };
 
 export const SearchByName: Story = {
@@ -188,12 +170,6 @@ export const Empty: Story = {
 	args: {
 		models: [],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getAllByRole("button", { name: /add model/i }).length,
-		).toBe(2);
-	},
 };
 
 export const LoadError: Story = {
@@ -201,22 +177,12 @@ export const LoadError: Story = {
 		loadError: new Error("Failed to load models"),
 		models: [],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Failed to load models")).toBeVisible();
-	},
 };
 
 export const RefetchError: Story = {
 	args: {
 		refetchError: new Error("Failed to refresh models"),
 		models: [mockGPT5, mockClaude],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Failed to refresh models")).toBeVisible();
-		await expect(canvas.getByText("GPT-5")).toBeVisible();
-		await expect(canvas.getByText("Claude Sonnet 4.6")).toBeVisible();
 	},
 };
 

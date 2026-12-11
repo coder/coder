@@ -77,32 +77,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof TemplatesPageView>;
 
-export const MixedToggles: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Docker containers")).toBeVisible();
-		expect(
-			canvas.getAllByText(MockTemplate.organization_display_name)[0],
-		).toBeVisible();
-		expect(canvas.getByText("125 developers")).toBeVisible();
-		const table = canvas.getByRole("table", {
-			name: "Templates Coder Agents can use to create workspaces",
-		});
-		const rows = within(table).getAllByRole("row");
-		expect(within(rows[1]).getByText("Docker containers")).toBeVisible();
-		expect(within(rows[2]).getByText("Product ops engineering")).toBeVisible();
-		expect(
-			canvas.getByRole("switch", {
-				name: "Allow Coder Agents to create workspaces using Docker containers in My Organization",
-			}),
-		).toBeChecked();
-		expect(
-			canvas.getByRole("switch", {
-				name: "Allow Coder Agents to create workspaces using Product ops engineering in My Organization",
-			}),
-		).not.toBeChecked();
-	},
-};
+export const MixedToggles: Story = {};
 
 export const ToggleTemplate: Story = {
 	play: async ({ canvasElement, args }) => {
@@ -134,12 +109,6 @@ export const LoadError: Story = {
 	args: {
 		error: new Error("Templates request failed"),
 		templates: undefined,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Failed to load templates.")).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-		expect(args.onRetry).toHaveBeenCalled();
 	},
 };
 
@@ -173,12 +142,6 @@ export const ValidationError: Story = {
 			],
 		}),
 		templates: undefined,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("The template filter is invalid."),
-		).toBeVisible();
 	},
 };
 

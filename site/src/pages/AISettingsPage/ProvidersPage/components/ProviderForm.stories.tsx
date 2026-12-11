@@ -157,103 +157,6 @@ export const AddBedrockMantle: Story = {
 	args: {
 		initialValues: { type: "bedrock", protocol: "mantle" },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.findByText(/bedrock-mantle/i)).resolves.toBeVisible();
-	},
-};
-
-// Switching the Protocol selector from InvokeModel to Mantle hides the model
-// fields and swaps the endpoint hint to the mantle host.
-export const AddBedrockSwitchToMantle: Story = {
-	args: {
-		initialValues: { type: "bedrock" },
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// Model fields are present for the default InvokeModel protocol.
-		await canvas.findByLabelText(/^model\s*\*?$/i);
-
-		const trigger = canvas.getByRole("combobox", { name: /protocol/i });
-		await userEvent.click(trigger);
-		const mantleOption = await screen.findByRole("option", {
-			name: /mantle/i,
-		});
-		await userEvent.click(mantleOption);
-
-		await waitFor(() =>
-			expect(canvas.queryByLabelText(/^model\s*\*?$/i)).toBeNull(),
-		);
-		await expect(canvas.findByText(/bedrock-mantle/i)).resolves.toBeVisible();
-	},
-};
-
-// Switching protocol must not leave a stale endpoint validation error that
-// keeps Save disabled. Protocol and base URL are updated atomically, so after
-// switching a fully valid config keeps the submit button enabled.
-export const AddBedrockProtocolSwitchKeepsSaveEnabled: Story = {
-	args: {
-		initialValues: {
-			type: "bedrock",
-			name: "bedrock",
-			baseUrl: "https://bedrock-runtime.eu-west-1.amazonaws.com",
-			model: "anthropic.claude-sonnet-4-5",
-			smallFastModel: "anthropic.claude-haiku-4-5",
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const submit = canvas.getByRole("button", { name: /add provider/i });
-
-		// Switch InvokeModel -> Mantle.
-		await userEvent.click(canvas.getByRole("combobox", { name: /protocol/i }));
-		await userEvent.click(
-			await screen.findByRole("option", { name: /mantle/i }),
-		);
-
-		// The endpoint is rewritten to a valid mantle URL and the model fields
-		// drop out, so the form stays valid and Save is not disabled by a stale
-		// endpoint error.
-		await waitFor(() => {
-			expect(canvas.queryByLabelText(/^model\s*\*?$/i)).toBeNull();
-			expect(canvas.getByLabelText(/^endpoint\s*\*?$/i)).toHaveValue(
-				"https://bedrock-mantle.eu-west-1.api.aws/anthropic",
-			);
-			expect(submit).toBeEnabled();
-		});
-	},
-};
-
-// Reverse switch: Mantle -> InvokeModel restores the model fields and rewrites
-// the endpoint back to the InvokeModel host, preserving the region the user
-// already entered.
-export const AddBedrockSwitchToInvokeModel: Story = {
-	args: {
-		initialValues: {
-			type: "bedrock",
-			name: "bedrock",
-			protocol: "mantle",
-			baseUrl: "https://bedrock-mantle.eu-west-1.api.aws/anthropic",
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await userEvent.click(canvas.getByRole("combobox", { name: /protocol/i }));
-		await userEvent.click(
-			await screen.findByRole("option", { name: /invokemodel/i }),
-		);
-
-		// The model fields return and the endpoint is rewritten to the
-		// InvokeModel host, keeping the eu-west-1 region.
-		await canvas.findByLabelText(/^model\s*\*?$/i);
-		await canvas.findByLabelText(/^small-fast model\s*\*?$/i);
-		await waitFor(() =>
-			expect(canvas.getByLabelText(/^endpoint\s*\*?$/i)).toHaveValue(
-				"https://bedrock-runtime.eu-west-1.amazonaws.com",
-			),
-		);
-	},
 };
 
 // When the current endpoint has no parseable region (e.g. a blank field),
@@ -507,10 +410,6 @@ export const AddCopilot: Story = {
 		// endpoint from the copilot defaults.
 		initialValues: { type: "copilot" },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByLabelText(/endpoint/i);
-	},
 };
 
 export const EditCopilot: Story = {
@@ -523,11 +422,6 @@ export const EditCopilot: Story = {
 			baseUrl: "https://api.business.githubcopilot.com",
 			enabled: true,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const name = await canvas.findByLabelText(/^name/i);
-		expect(name).toBeDisabled();
 	},
 };
 

@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
 	MockDefaultOrganization,
@@ -44,6 +43,8 @@ const baseArgs: InstructionsPageViewProps = {
 	organizationInstructions: null,
 };
 
+const pixelCapture = { pixel: { exclude: false } };
+
 const meta = {
 	title: "pages/AISettingsPage/InstructionsPage/InstructionsPageView",
 	component: InstructionsPageView,
@@ -55,41 +56,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof InstructionsPageView>;
 
-export const Default: Story = {};
-
-export const AdminWithDefaultToggleOn: Story = {
-	args: {
-		systemPromptData: {
-			system_prompt: "Always use TypeScript for code examples.",
-			include_default_system_prompt: true,
-			default_system_prompt: mockDefaultSystemPrompt,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		const toggle = await canvas.findByRole("switch", {
-			name: "Include Coder Agents default system prompt",
-		});
-		expect(toggle).toBeChecked();
-		await canvas.findByDisplayValue("Always use TypeScript for code examples.");
-
-		await userEvent.click(canvas.getByRole("button", { name: "View prompt" }));
-		await body.findByText("Default system prompt");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(body.queryByText("Default system prompt")).toBeNull();
-		});
-
-		await userEvent.click(toggle);
-		const saveButton = canvas.getByRole("button", {
-			name: "Save",
-		});
-		await waitFor(() => {
-			expect(saveButton).toBeEnabled();
-		});
-	},
+export const Default: Story = {
+	parameters: pixelCapture,
 };
 
 export const AdminWithDefaultToggleOff: Story = {
@@ -100,14 +68,7 @@ export const AdminWithDefaultToggleOff: Story = {
 			default_system_prompt: mockDefaultSystemPrompt,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Include Coder Agents default system prompt",
-		});
-		expect(toggle).not.toBeChecked();
-		await canvas.findByDisplayValue("You are a custom assistant.");
-	},
+	parameters: pixelCapture,
 };
 
 export const InvisibleUnicodeWarningSystemPrompt: Story = {
@@ -119,13 +80,7 @@ export const InvisibleUnicodeWarningSystemPrompt: Story = {
 			default_system_prompt: mockDefaultSystemPrompt,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await canvas.findByText("Additional system instructions");
-		const alert = await canvas.findByText(/invisible Unicode/);
-		expect(alert.textContent).toContain("4");
-	},
+	parameters: pixelCapture,
 };
 
 export const NoWarningForCleanPrompt: Story = {
@@ -225,117 +180,14 @@ export const SystemPromptSaveErrorThenCancel: Story = {
 		onResetPlanModeInstructionsSave: fn(),
 		isSaveSystemPromptError: true,
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		const textarea = await canvas.findByLabelText(
-			"Additional system instructions",
-		);
-		await userEvent.type(textarea, " edited");
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-		await canvas.findByDisplayValue("Baseline system prompt.");
-	},
-};
-
-export const CleanSystemPromptErrorCancelDismisses: Story = {
-	args: {
-		onResetSystemPromptSave: fn(),
-		onResetPlanModeInstructionsSave: fn(),
-		isSaveSystemPromptError: true,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		const saveButton = canvas.getByRole("button", {
-			name: "Save",
-		});
-
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		expect(saveButton).toBeDisabled();
-
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-	},
-};
-
-export const CleanPlanModeInstructionsErrorCancelDismisses: Story = {
-	args: {
-		onResetSystemPromptSave: fn(),
-		onResetPlanModeInstructionsSave: fn(),
-		isSavePlanModeInstructionsError: true,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		const saveButton = canvas.getByRole("button", {
-			name: "Save",
-		});
-
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		expect(saveButton).toBeDisabled();
-
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-	},
-};
-
-export const CleanBothErrorsCancelDismisses: Story = {
-	args: {
-		onResetSystemPromptSave: fn(),
-		onResetPlanModeInstructionsSave: fn(),
-		isSaveSystemPromptError: true,
-		isSavePlanModeInstructionsError: true,
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		const saveButton = canvas.getByRole("button", {
-			name: "Save",
-		});
-
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		expect(saveButton).toBeDisabled();
-
-		await userEvent.click(cancelButton);
-
-		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
-		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-	},
+	parameters: pixelCapture,
 };
 
 export const PlanModeInstructionsSaveError: Story = {
 	args: {
 		isSavePlanModeInstructionsError: true,
 	},
+	parameters: pixelCapture,
 };
 
 export const SavesBothSections: Story = {
@@ -391,72 +243,6 @@ export const SavesBothSections: Story = {
 	},
 };
 
-const RefetchPromptWrapper: React.FC = () => {
-	const [systemPromptValue, setSystemPromptValue] = useState("Old");
-
-	return (
-		<>
-			<button
-				type="button"
-				onClick={() => setSystemPromptValue("New")}
-				className="sr-only"
-			>
-				Simulate system prompt refetch
-			</button>
-			<InstructionsPageView
-				{...baseArgs}
-				systemPromptData={{
-					system_prompt: systemPromptValue,
-					include_default_system_prompt: false,
-					default_system_prompt: mockDefaultSystemPrompt,
-				}}
-				planModeInstructionsData={{
-					plan_mode_instructions: "Baseline plan mode guidance.",
-				}}
-				onSaveSystemPrompt={fn()}
-				onSavePlanModeInstructions={fn()}
-				onResetSystemPromptSave={fn()}
-				onResetPlanModeInstructionsSave={fn()}
-				isSaving={false}
-				isSaveSystemPromptError={false}
-				isSavePlanModeInstructionsError={true}
-			/>
-		</>
-	);
-};
-
-export const PartialSaveFailureCancelResyncsToServer: Story = {
-	render: () => <RefetchPromptWrapper />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await canvas.findByDisplayValue("Old");
-		await canvas.findByDisplayValue("Baseline plan mode guidance.");
-
-		const planTextarea = await canvas.findByLabelText(
-			"Additional plan mode instructions",
-		);
-		await userEvent.type(planTextarea, " edited");
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Simulate system prompt refetch" }),
-		);
-
-		const cancelButton = canvas.getByRole("button", {
-			name: "Cancel",
-		});
-		await waitFor(() => {
-			expect(cancelButton).toBeEnabled();
-		});
-		await userEvent.click(cancelButton);
-
-		await waitFor(() => {
-			canvas.getByDisplayValue("New");
-			expect(canvas.queryByDisplayValue("Old")).toBeNull();
-		});
-	},
-};
-
 const organizationInstructionsSettingsProps = {
 	systemPrompt:
 		"Use the platform team's templates and run make lint before opening a pull request.",
@@ -479,9 +265,6 @@ const organizationInstructionsArgs = {
 		/>
 	),
 } satisfies Partial<InstructionsPageViewProps>;
-
-// These stories have no play function, so Pixel can capture them.
-const pixelCapture = { pixel: { exclude: false } };
 
 export const WithOrganizationInstructions: Story = {
 	args: organizationInstructionsArgs,

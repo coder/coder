@@ -1,0 +1,65 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import type { CreateAIGatewayKeyResponse } from "#/api/typesGenerated";
+import { MockCreateAIGatewayKeyResponse } from "#/testHelpers/entities";
+import { render } from "#/testHelpers/renderHelpers";
+import { CreateGatewayKeyDialog } from "./CreateGatewayKeyDialog";
+
+const DialogHarness: React.FC<{
+	onCreate: (name: string) => void;
+	onClose: () => void;
+}> = ({ onCreate, onClose }) => {
+	const [open, setOpen] = useState(true);
+	const [createdKey, setCreatedKey] = useState<
+		CreateAIGatewayKeyResponse | undefined
+	>(undefined);
+
+	return (
+		<div>
+			<button type="button" onClick={() => setOpen(true)}>
+				Open dialog
+			</button>
+			<CreateGatewayKeyDialog
+				open={open}
+				createdKey={createdKey}
+				onCreate={(name) => {
+					onCreate(name);
+					setCreatedKey(MockCreateAIGatewayKeyResponse);
+				}}
+				onClose={() => {
+					onClose();
+					setCreatedKey(undefined);
+					setOpen(false);
+				}}
+			/>
+		</div>
+	);
+};
+
+describe("CreateGatewayKeyDialog", () => {
+	it("submits key name, closes on Done, and resets form when reopened", async () => {
+		const user = userEvent.setup();
+		const onCreate = vi.fn();
+		const onClose = vi.fn();
+
+		render(<DialogHarness onCreate={onCreate} onClose={onClose} />);
+
+		await user.type(await screen.findByLabelText("Name"), "new-gateway");
+		await user.click(screen.getByRole("button", { name: "Create" }));
+
+		await waitFor(() => {
+			expect(onCreate).toHaveBeenCalledWith("new-gateway");
+		});
+		await screen.findByText(MockCreateAIGatewayKeyResponse.key);
+
+		await user.click(screen.getByRole("button", { name: "Done" }));
+		expect(onClose).toHaveBeenCalledTimes(1);
+
+		await user.click(screen.getByRole("button", { name: "Open dialog" }));
+
+		expect(await screen.findByLabelText("Name")).toHaveValue("");
+		expect(screen.queryByText(MockCreateAIGatewayKeyResponse.key)).toBeNull();
+	});
+});

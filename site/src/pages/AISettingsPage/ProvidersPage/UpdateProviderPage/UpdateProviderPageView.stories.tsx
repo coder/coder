@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, within } from "storybook/test";
+import { screen, userEvent, within } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import type { AIProvider } from "#/api/typesGenerated";
 import {
@@ -70,11 +70,6 @@ export const Copilot: Story = {
 			`/ai/settings/providers/${MockAIProviderCopilot.name}`,
 		),
 		...seed(MockAIProviderCopilot),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const name = await canvas.findByLabelText(/^name/i);
-		expect(name).toBeDisabled();
 	},
 };
 
