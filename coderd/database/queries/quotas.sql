@@ -15,30 +15,35 @@ INNER JOIN groups ON
 ;
 
 -- name: GetQuotaConsumedForUser :one
-WITH latest_builds AS (
+-- Sum the daily cost of the latest build of each of the user's non-deleted
+-- workspaces in the organization. The LATERAL subquery reads one row per
+-- workspace through the unique (workspace_id, build_number) index instead of
+-- every build in the user's history. CommitQuota runs this query under
+-- SERIALIZABLE isolation, where a sequential scan of workspace_builds takes a
+-- relation-level SIRead lock that makes every concurrent quota commit
+-- conflict. The index reads can still be promoted: to a page lock when more
+-- than max_pred_locks_per_page rows on one page are locked, and to a lock on
+-- the whole index for owners with about 32 or more workspaces, such as the
+-- prebuilds system user. In those cases commits for unrelated owners can
+-- still conflict.
 SELECT
-	DISTINCT ON
-	(wb.workspace_id) wb.workspace_id,
-	wb.daily_cost
+	coalesce(SUM(latest_build.daily_cost), 0)::BIGINT
 FROM
-	workspace_builds wb
- -- This INNER JOIN prevents a seq scan of the workspace_builds table.
- -- Limit the rows to the absolute minimum required, which is all workspaces
- -- in a given organization for a given user.
-INNER JOIN
-	workspaces on wb.workspace_id = workspaces.id
+	workspaces
+CROSS JOIN LATERAL (
+	SELECT
+		workspace_builds.daily_cost
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT 1
+) AS latest_build
 WHERE
-	-- Only return workspaces that match the user + organization.
 	-- Quotas are calculated per user per organization.
 	NOT workspaces.deleted AND
 	workspaces.owner_id = @owner_id AND
 	workspaces.organization_id = @organization_id
-ORDER BY
-	wb.workspace_id,
-	wb.build_number DESC
-)
-SELECT
-	coalesce(SUM(daily_cost), 0)::BIGINT
-FROM
-	latest_builds
 ;

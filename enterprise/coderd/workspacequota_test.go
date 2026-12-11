@@ -696,6 +696,185 @@ func TestWorkspaceQuota(t *testing.T) {
 		// Verify second org quota remains exhausted
 		verifyQuota(ctx, t, user, second.ID.String(), 3, 3)
 	})
+	// ConsumedLatestBuildOnly checks which builds count toward consumed quota:
+	// only the latest build of each non-deleted workspace that the user owns
+	// in the organization.
+	t.Run("ConsumedLatestBuildOnly", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, _ := dbtestutil.NewDB(t)
+		user := dbgen.User(t, db, database.User{})
+		otherUser := dbgen.User(t, db, database.User{})
+		org := dbgen.Organization(t, db, database.Organization{})
+		otherOrg := dbgen.Organization(t, db, database.Organization{})
+
+		// withBuilds creates a workspace with one build per cost, in build
+		// number order.
+		withBuilds := func(ws database.WorkspaceTable, costs ...int32) database.WorkspaceTable {
+			t.Helper()
+			for i, cost := range costs {
+				ws = dbfake.WorkspaceBuild(t, db, ws).Seed(database.WorkspaceBuild{
+					BuildNumber: int32(i + 1), //nolint:gosec // Small test values.
+					DailyCost:   cost,
+				}).Do().Workspace
+			}
+			return ws
+		}
+		consumed := func(ownerID, orgID uuid.UUID) int64 {
+			t.Helper()
+			got, err := db.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
+				OwnerID:        ownerID,
+				OrganizationID: orgID,
+			})
+			require.NoError(t, err)
+			return got
+		}
+
+		require.Zero(t, consumed(user.ID, org.ID), "no workspaces")
+
+		// Only the latest build counts, whatever earlier builds cost.
+		first := withBuilds(database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID}, 100, 50, 3)
+		withBuilds(database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID}, 7)
+		require.EqualValues(t, 10, consumed(user.ID, org.ID))
+
+		// A workspace without builds adds nothing.
+		dbgen.Workspace(t, db, database.WorkspaceTable{
+			OwnerID:        user.ID,
+			OrganizationID: org.ID,
+			TemplateID:     first.TemplateID,
+		})
+		require.EqualValues(t, 10, consumed(user.ID, org.ID))
+
+		// Deleted workspaces do not count.
+		deleted := withBuilds(database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID}, 20)
+		require.EqualValues(t, 30, consumed(user.ID, org.ID))
+		err := db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{
+			ID:      deleted.ID,
+			Deleted: true,
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 10, consumed(user.ID, org.ID))
+
+		// Other owners and other organizations do not count.
+		withBuilds(database.WorkspaceTable{OwnerID: otherUser.ID, OrganizationID: org.ID}, 30)
+		withBuilds(database.WorkspaceTable{OwnerID: user.ID, OrganizationID: otherOrg.ID}, 1, 40)
+		require.EqualValues(t, 10, consumed(user.ID, org.ID))
+		require.EqualValues(t, 30, consumed(otherUser.ID, org.ID))
+		require.EqualValues(t, 40, consumed(user.ID, otherOrg.ID))
+	})
+
+	// ConsumedPredicateLocks guards against the consumed quota query reading
+	// the owner's whole build history. Quota commits run this query under
+	// SERIALIZABLE isolation, and the sequential scan that such a read gets
+	// takes a relation-level SIRead lock on workspace_builds, which makes every
+	// concurrent quota commit conflict with it.
+	//
+	// This does not prove that unrelated owners' commits never conflict.
+	// Postgres promotes tuple locks to a page lock above
+	// max_pred_locks_per_page (2 by default) locked rows on one page, and
+	// latest builds created together share heap pages. It promotes them to a
+	// relation lock on the index above max_pred_locks_per_relation (32 by
+	// default), so the owner here stays well below 32 workspaces.
+	//
+	// The lock granularity follows the query plan, so this test depends on
+	// the planner. It seeds enough history, interleaved across workspaces and
+	// owners as real builds are, and refreshes table statistics so that a
+	// query reading every build gets a sequential scan, as it does in
+	// production.
+	t.Run("ConsumedPredicateLocks", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+		user := dbgen.User(t, db, database.User{})
+		otherUser := dbgen.User(t, db, database.User{})
+		org := dbgen.Organization(t, db, database.Organization{})
+
+		const (
+			userWorkspaces      = 10
+			otherUserWorkspaces = 2
+			// With fewer than about 5 builds per workspace the table spans
+			// only a page or two and the planner scans it sequentially even
+			// for the latest-build lookup. 20 leaves a wide margin.
+			buildsPerWorkspace = 20
+		)
+		// Alternate owners so that their workspaces, and later their builds,
+		// are interleaved.
+		workspaces := make([]database.WorkspaceTable, 0, userWorkspaces+otherUserWorkspaces)
+		for i := range userWorkspaces {
+			workspaces = append(workspaces, database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID})
+			if i < otherUserWorkspaces {
+				workspaces = append(workspaces, database.WorkspaceTable{OwnerID: otherUser.ID, OrganizationID: org.ID})
+			}
+		}
+		// Create builds round-robin, one build number at a time across every
+		// workspace. dbfake creates each workspace with its template and first
+		// build; later builds only need a provisioner job and the build row.
+		versionIDs := make([]uuid.UUID, len(workspaces))
+		for i := range workspaces {
+			resp := dbfake.WorkspaceBuild(t, db, workspaces[i]).Seed(database.WorkspaceBuild{
+				BuildNumber: 1,
+				DailyCost:   1,
+			}).Do()
+			workspaces[i] = resp.Workspace
+			versionIDs[i] = resp.Build.TemplateVersionID
+		}
+		for n := int32(2); n <= buildsPerWorkspace; n++ {
+			for i, ws := range workspaces {
+				job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+					OrganizationID: org.ID,
+					InitiatorID:    ws.OwnerID,
+				})
+				dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+					WorkspaceID:       ws.ID,
+					TemplateVersionID: versionIDs[i],
+					BuildNumber:       n,
+					InitiatorID:       ws.OwnerID,
+					JobID:             job.ID,
+					DailyCost:         1,
+				})
+			}
+		}
+
+		_, err := sqlDB.ExecContext(ctx, "ANALYZE workspace_builds, workspaces")
+		require.NoError(t, err)
+
+		tx := dbtestutil.StartTx(t, db, &database.TxOptions{Isolation: sql.LevelSerializable})
+		consumed, err := tx.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
+			OwnerID:        user.ID,
+			OrganizationID: org.ID,
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, userWorkspaces, consumed)
+
+		// SIRead locks stay in pg_locks while the transaction is open. Count
+		// them on workspace_builds and its (workspace_id, build_number) index
+		// from another connection.
+		var tableRelationLocks, indexRelationLocks, finerLocks int
+		err = sqlDB.QueryRowContext(ctx, `
+			SELECT
+				count(*) FILTER (WHERE locktype = 'relation' AND relation = 'workspace_builds'::regclass),
+				count(*) FILTER (WHERE locktype = 'relation' AND relation = 'workspace_builds_workspace_id_build_number_key'::regclass),
+				count(*) FILTER (WHERE locktype IN ('page', 'tuple'))
+			FROM pg_locks
+			WHERE
+				mode = 'SIReadLock' AND
+				database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND
+				relation IN (
+					'workspace_builds'::regclass,
+					'workspace_builds_workspace_id_build_number_key'::regclass
+				)
+		`).Scan(&tableRelationLocks, &indexRelationLocks, &finerLocks)
+		require.NoError(t, err)
+		require.NoError(t, tx.Done())
+
+		require.Zero(t, tableRelationLocks, "quota query must not lock the whole workspace_builds table")
+		require.Zero(t, indexRelationLocks, "quota query must not lock the whole workspace_builds_workspace_id_build_number_key index")
+		// Guard against a vacuous pass: the read did take page or tuple
+		// predicate locks.
+		require.Positive(t, finerLocks, "expected page or tuple SIRead locks on workspace_builds or its index")
+	})
 }
 
 // nolint:paralleltest,tparallel // Tests must run serially
