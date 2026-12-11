@@ -30,12 +30,11 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 			{scheduleQuery.error && (
 				<ErrorAlert error={scheduleQuery.error} className="mb-4" />
 			)}
-			{scheduleQuery.data ? (
+			{scheduleQuery.isLoading && <Loader />}
+			{scheduleQuery.data && (
 				<Alert severity="info" role="status">
 					{scheduleSummary(scheduleQuery.data)}
 				</Alert>
-			) : (
-				!scheduleQuery.error && <Loader />
 			)}
 		</>
 	);
