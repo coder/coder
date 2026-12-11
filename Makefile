@@ -825,6 +825,8 @@ lint/ts: site/node_modules/.installed
 .PHONY: lint/ts
 
 # Revision whose merge base with HEAD bounds the files lint/ts/new-code checks.
+# Inherits GO_LINT_NEW_CODE_BASE so CI (ci.yaml) and dogfood test runs pass the
+# PR base revision without separate workflow wiring.
 TS_LINT_NEW_CODE_BASE ?= $(GO_LINT_NEW_CODE_BASE)
 
 # Fails on new dead code, complexity, or worsened complexity in changed site/
