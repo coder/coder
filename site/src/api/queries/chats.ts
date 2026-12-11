@@ -1143,10 +1143,11 @@ export const invalidateChatListsMissingChat = (
 	chat: TypesGen.Chat,
 	{ isOwnProjectChat }: { isOwnProjectChat: boolean },
 ) => {
-	// Lists sort by turn_started_at below the viewer's pins, so the chat
-	// belongs among the loaded rows when its turn started after one of
-	// theirs, or when the list has no further page.
-	const hasLoadedWithoutChat = (data: unknown): boolean => {
+	// Watch events reach only a chat's owner, so the chat's owner is the
+	// viewer, whose pins the server lists first.
+	const isViewerPin = (c: TypesGen.Chat) =>
+		c.owner_id === chat.owner_id && c.pin_order > 0;
+	const isMissingFromLoadedRows = (data: unknown): boolean => {
 		if (!isInfiniteChatsCacheData(data)) {
 			return false;
 		}
@@ -1154,17 +1155,20 @@ export const invalidateChatListsMissingChat = (
 		if (rows.some((row) => row.id === chat.id)) {
 			return false;
 		}
-		const isPinned = (c: TypesGen.Chat) =>
-			c.pin_order > 0 && c.owner_id === chat.owner_id;
-		return (
-			isPinned(chat) ||
-			(data.pages[data.pages.length - 1]?.length ?? 0) <
-				DEFAULT_CHAT_PAGE_LIMIT ||
-			rows.some(
-				(row) =>
-					!isPinned(row) &&
-					compareTimestamps(chat.turn_started_at, row.turn_started_at) > 0,
-			)
+		// A pin sorts above the unpinned rows, and a short last page means
+		// the list has no further page for the chat to be on.
+		if (
+			isViewerPin(chat) ||
+			(data.pages.at(-1)?.length ?? 0) < DEFAULT_CHAT_PAGE_LIMIT
+		) {
+			return true;
+		}
+		// Unpinned rows sort by turn_started_at, newest first. The server
+		// breaks a tie by ID, so a tie refetches too.
+		return rows.some(
+			(row) =>
+				!isViewerPin(row) &&
+				compareTimestamps(chat.turn_started_at, row.turn_started_at) >= 0,
 		);
 	};
 	const invalidations = [
@@ -1176,7 +1180,7 @@ export const invalidateChatListsMissingChat = (
 					(archived === undefined || archived === chat.archived) &&
 					!leavesOutOwnChats(queryKey[chatListFamilyKey.length]) &&
 					!(isOwnProjectChat && excludesOwnProjectChats(queryKey)) &&
-					hasLoadedWithoutChat(state.data)
+					isMissingFromLoadedRows(state.data)
 				);
 			},
 		}),
@@ -1188,7 +1192,7 @@ export const invalidateChatListsMissingChat = (
 				predicate: ({ queryKey, state }) =>
 					archivedFilterForProjectListKey(queryKey) === chat.archived &&
 					!leavesOutOwnChats(queryKey[chatProjectListFamilyKey.length + 1]) &&
-					hasLoadedWithoutChat(state.data),
+					isMissingFromLoadedRows(state.data),
 			}),
 		);
 	}

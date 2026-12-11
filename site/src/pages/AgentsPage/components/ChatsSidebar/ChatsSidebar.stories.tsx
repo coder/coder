@@ -88,7 +88,9 @@ const buildChat = (overrides: Partial<Chat> = {}): Chat => ({
 	last_model_config_id: defaultModelConfigs[0].id,
 	created_at: oneWeekAgo,
 	updated_at: oneWeekAgo,
-	turn_started_at: oneWeekAgo,
+	// A story dates its chat with updated_at alone, and the date sections
+	// follow turn_started_at.
+	turn_started_at: overrides.updated_at ?? oneWeekAgo,
 	...overrides,
 });
 
@@ -734,38 +736,32 @@ const sectionHeaderChats = [
 		title: "Pinned section one",
 		pin_order: 1,
 		updated_at: todayTimestamp,
-		turn_started_at: todayTimestamp,
 	}),
 	buildChat({
 		id: "pinned-section-two",
 		title: "Pinned section two",
 		pin_order: 2,
 		updated_at: todayTimestamp,
-		turn_started_at: todayTimestamp,
 	}),
 	buildChat({
 		id: "today-section-one",
 		title: "Today section one",
 		updated_at: todayTimestamp,
-		turn_started_at: todayTimestamp,
 	}),
 	buildChat({
 		id: "today-section-two",
 		title: "Today section two",
 		updated_at: todayTimestamp,
-		turn_started_at: todayTimestamp,
 	}),
 	buildChat({
 		id: "yesterday-section-one",
 		title: "Yesterday section one",
 		updated_at: yesterdayTimestamp,
-		turn_started_at: yesterdayTimestamp,
 	}),
 	buildChat({
 		id: "week-section-one",
 		title: "This week section one",
 		updated_at: thisWeekTimestamp,
-		turn_started_at: thisWeekTimestamp,
 	}),
 ];
 
@@ -955,7 +951,6 @@ export const SearchDialogKeyboardShortcutHandlesRenameInput: Story = {
 				id: "rename-shortcut-target",
 				title: "Editable shortcut target",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onRenameTitle: fn(() => Promise.resolve()),
@@ -1004,7 +999,6 @@ export const RenameChatSubmitsNewTitle: Story = {
 				id: "rename-target",
 				title: "Original title",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onRenameTitle: fn(() => Promise.resolve()),
@@ -1065,7 +1059,6 @@ export const CancellingRenameDialogKeepsTitle: Story = {
 				id: "rename-cancel",
 				title: "Keep me",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onRenameTitle: fn(() => Promise.resolve()),
@@ -1111,7 +1104,6 @@ export const RenameChatGenerateFillsInput: Story = {
 				id: "rename-generate",
 				title: "Old title",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onProposeTitle: fn(async () => animatedGeneratedTitle),
@@ -1172,7 +1164,6 @@ export const RenameChatGenerateErrorSurfacesAlert: Story = {
 				id: "rename-generate-error",
 				title: "Original title",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onProposeTitle: fn(async () => {
@@ -1215,7 +1206,6 @@ export const RenameChatGenerateApiErrorWithoutDetailHidesHint: Story = {
 				id: "rename-generate-api-error-no-detail",
 				title: "Original title",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onProposeTitle: fn(async () => {
@@ -1259,7 +1249,6 @@ export const RenameChatGenerateApiErrorShowsDetail: Story = {
 				id: "rename-generate-api-error",
 				title: "Original title",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onProposeTitle: fn(async () => {
@@ -1304,7 +1293,6 @@ export const RenameChatCancelAfterGenerateRestoresTitle: Story = {
 				id: "rename-generate-cancel",
 				title: "Keep this one",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onProposeTitle: fn(async () => animatedGeneratedTitle),
@@ -1378,13 +1366,11 @@ export const RenameChatGenerateLateResponseDoesNotClobberOtherChat: Story = {
 				id: "rename-generate-a",
 				title: "Chat A",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "rename-generate-b",
 				title: "Chat B",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		onProposeTitle: fn((chatId: string) => {
@@ -1449,7 +1435,6 @@ export const RenameChatGenerateLateResponseDoesNotClobberSameChatReopen: Story =
 					id: "rename-generate-same",
 					title: "Chat same",
 					updated_at: recentTimestamp,
-					turn_started_at: recentTimestamp,
 				}),
 			],
 			onProposeTitle: fn(() => {
@@ -1511,14 +1496,12 @@ export const ArchivedFilterShowsArchivedAgents: Story = {
 				title: "Archived agent one",
 				archived: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "archived-2",
 				title: "Archived agent two",
 				archived: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		sidebarFilters: { ...defaultSidebarFilters, archiveStatus: "archived" },
@@ -1539,7 +1522,6 @@ export const PreservesArchivedFilterOnChatNavigation: Story = {
 				title: "Archived nav target",
 				archived: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		sidebarFilters: { ...defaultSidebarFilters, archiveStatus: "archived" },
@@ -1577,13 +1559,11 @@ export const NoArchivedSection: Story = {
 				id: "chat-a",
 				title: "First active agent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "chat-b",
 				title: "Second active agent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -1607,13 +1587,11 @@ export const ArchivingShowsSpinnerOnly: Story = {
 				id: "archiving-chat",
 				title: "Chat being archived",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "available-chat",
 				title: "Another chat stays available",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -1644,7 +1622,6 @@ export const DefaultShowsTimestampHidesMenu: Story = {
 				id: "default-chat",
 				title: "Default state agent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -1663,7 +1640,6 @@ export const WithDiffStats: Story = {
 				id: "diff-both",
 				title: "Agent with additions and deletions",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1680,7 +1656,6 @@ export const WithDiffStats: Story = {
 				id: "diff-add-only",
 				title: "Agent with additions only",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1697,7 +1672,6 @@ export const WithDiffStats: Story = {
 				id: "diff-del-only",
 				title: "Agent with deletions only",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1714,7 +1688,6 @@ export const WithDiffStats: Story = {
 				id: "diff-none",
 				title: "Agent with no diff changes",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1747,7 +1720,6 @@ export const WithDiffStatsLight: Story = {
 				id: "diff-both-light",
 				title: "Agent with additions and deletions",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1764,7 +1736,6 @@ export const WithDiffStatsLight: Story = {
 				id: "diff-add-only-light",
 				title: "Agent with additions only",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1781,7 +1752,6 @@ export const WithDiffStatsLight: Story = {
 				id: "diff-del-only-light",
 				title: "Agent with deletions only",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1811,7 +1781,6 @@ export const WithPRStateIcons: Story = {
 				id: "pr-open",
 				title: "Open pull request",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1829,7 +1798,6 @@ export const WithPRStateIcons: Story = {
 				id: "pr-draft",
 				title: "Draft pull request",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1848,7 +1816,6 @@ export const WithPRStateIcons: Story = {
 				id: "pr-merged",
 				title: "Merged pull request",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1867,7 +1834,6 @@ export const WithPRStateIcons: Story = {
 				id: "pr-closed",
 				title: "Closed pull request",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1886,7 +1852,6 @@ export const WithPRStateIcons: Story = {
 				id: "pr-no-state",
 				title: "No PR state (branch only)",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1908,7 +1873,6 @@ export const WithPRStateIcons: Story = {
 				id: "pr-with-newer-branch",
 				title: "PR with a newer branch push",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -1952,7 +1916,6 @@ export const WithMultiplePRs: Story = {
 				id: "multi-pr",
 				title: "Agent with three pull requests",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -2029,7 +1992,6 @@ export const WithManyPRs: Story = {
 				id: "many-prs",
 				title: "Agent with fifteen pull requests",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: Array.from({ length: 15 }, (_, index) => ({
 					...MockChatDiffStatus,
 					chat_id: "many-prs",
@@ -2069,7 +2031,6 @@ export const WithOnePRMenuOpen: Story = {
 				id: "one-pr-menu",
 				title: "Agent with one pull request",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_statuses: [
 					{
 						...MockChatDiffStatus,
@@ -2105,13 +2066,11 @@ export const ActiveChatKebabPersistent: Story = {
 				id: "active-chat",
 				title: "Active chat",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "other-chat",
 				title: "Other chat",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -2133,7 +2092,6 @@ export const ActiveChatContextMenuOpen: Story = {
 				id: "active-context-menu",
 				title: "Active context menu chat",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -2162,14 +2120,12 @@ export const WithUnreadChats: Story = {
 				title: "Unread chat with new activity",
 				has_unread: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "read-1",
 				title: "Already read chat",
 				has_unread: false,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "unread-2",
@@ -2177,14 +2133,12 @@ export const WithUnreadChats: Story = {
 				has_unread: true,
 				status: "running",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "unread-active",
 				title: "Unread but currently viewed",
 				has_unread: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -2207,7 +2161,6 @@ export const ArchivedAgentUnarchiveOption: Story = {
 				title: "Archived agent with unarchive",
 				archived: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		sidebarFilters: { ...defaultSidebarFilters, archiveStatus: "archived" },
@@ -2236,7 +2189,6 @@ export const AgentWithWorkspaceMenuFull: Story = {
 				title: "Agent with workspace",
 				workspace_id: "workspace-1",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -2264,7 +2216,6 @@ export const AgentWithWorkspaceContextMenuFull: Story = {
 				title: "Agent with context menu",
 				workspace_id: "workspace-1",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -2293,7 +2244,6 @@ export const ArchiveActionsFollowChatStatus: Story = {
 				status: "running",
 				workspace_id: "workspace-running",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "idle-archive-actions",
@@ -2301,7 +2251,6 @@ export const ArchiveActionsFollowChatStatus: Story = {
 				status: "waiting",
 				workspace_id: "workspace-idle",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "idle-parent-archive-actions",
@@ -2309,7 +2258,6 @@ export const ArchiveActionsFollowChatStatus: Story = {
 				status: "waiting",
 				workspace_id: "workspace-idle-parent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				children: [
 					buildChat({
 						id: "running-child-archive-actions",
@@ -2411,7 +2359,6 @@ export const SubagentsMenuToggle: Story = {
 				title: "Parent with subagents",
 				workspace_id: "workspace-1",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				children: [
 					buildChat({
 						id: "subagent-1",
@@ -2552,20 +2499,17 @@ export const PinnedChatsSection: Story = {
 				id: "pinned-1",
 				title: "My pinned agent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				pin_order: 1,
 			}),
 			buildChat({
 				id: "unpinned-1",
 				title: "Regular agent one",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 			buildChat({
 				id: "unpinned-2",
 				title: "Regular agent two",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -2584,7 +2528,6 @@ export const PinUnpinContextMenu: Story = {
 				id: "pin-test",
 				title: "Agent to pin",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -2609,7 +2552,6 @@ export const UnpinContextMenu: Story = {
 				id: "unpin-test",
 				title: "Agent to unpin",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				pin_order: 1,
 			}),
 		],
@@ -2636,21 +2578,18 @@ export const ReorderPinMenu: Story = {
 				id: "pin-1",
 				title: "First pin",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				pin_order: 1,
 			}),
 			buildChat({
 				id: "pin-2",
 				title: "Middle pin",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				pin_order: 2,
 			}),
 			buildChat({
 				id: "pin-3",
 				title: "Last pin",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				pin_order: 3,
 			}),
 		],
@@ -2676,7 +2615,6 @@ export const ReadStateContextMenu: Story = {
 				id: "unread-agent",
 				title: "Unread agent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				has_unread: true,
 			}),
 		],
@@ -2738,7 +2676,6 @@ export const ActiveChatContextMenuHasNoReadToggle: Story = {
 				id: "active-unread-agent",
 				title: "Active unread agent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				has_unread: true,
 			}),
 		],
@@ -2768,7 +2705,6 @@ export const CopySubmenuDropdownMenu: Story = {
 				id: "copy-agent",
 				title: "Copy agent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_status: {
 					chat_id: "copy-agent",
 					pull_request_title: "",
@@ -2821,7 +2757,6 @@ export const CopyIDWithoutBranch: Story = {
 				id: "no-branch-agent",
 				title: "No branch agent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				diff_status: undefined,
 			}),
 		],
@@ -2853,7 +2788,6 @@ export const CopyIDOnSharedChat: Story = {
 				owner_username: "sharing-user",
 				shared: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -2884,7 +2818,6 @@ export const CopyIDOnArchivedChildChat: Story = {
 				title: "Archived copy parent",
 				archived: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 				children: [
 					buildChat({
 						id: "archived-copy-child",
@@ -2893,7 +2826,6 @@ export const CopyIDOnArchivedChildChat: Story = {
 						parent_chat_id: "archived-copy-parent",
 						root_chat_id: "archived-copy-parent",
 						updated_at: recentTimestamp,
-						turn_started_at: recentTimestamp,
 					}),
 				],
 			}),
@@ -2904,7 +2836,6 @@ export const CopyIDOnArchivedChildChat: Story = {
 				parent_chat_id: "archived-copy-parent",
 				root_chat_id: "archived-copy-parent",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		sidebarFilters: { ...defaultSidebarFilters, archiveStatus: "archived" },
@@ -2938,7 +2869,6 @@ export const FilterOnTimeGroupNoPins: Story = {
 				id: "today-only",
 				title: "Today Chat",
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 	},
@@ -3070,7 +3000,6 @@ export const PreservesArchivedFilterOnSettingsNavigation: Story = {
 				title: "Archived settings target",
 				archived: true,
 				updated_at: recentTimestamp,
-				turn_started_at: recentTimestamp,
 			}),
 		],
 		sidebarFilters: { ...defaultSidebarFilters, archiveStatus: "archived" },

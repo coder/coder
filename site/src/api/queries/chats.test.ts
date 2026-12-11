@@ -851,17 +851,37 @@ describe("invalidateChatListsMissingChat", () => {
 	);
 
 	it.each([
-		// One microsecond after the oldest loaded row, below the millisecond
-		// that Date.parse keeps.
-		{ turnStartedAt: "2025-01-01T00:00:00.000002Z", isRefetched: true },
-		{ turnStartedAt: "2025-01-01T00:00:00.000000Z", isRefetched: false },
+		// The loaded unpinned rows start at ...000001Z. One microsecond is
+		// below the millisecond that Date.parse keeps.
+		{
+			turnStartedAt: "2025-01-01T00:00:00.000002Z",
+			pinOrder: 0,
+			isRefetched: true,
+		},
+		// The server breaks a tie by ID, so the chat may sort above the row.
+		{
+			turnStartedAt: "2025-01-01T00:00:00.000001Z",
+			pinOrder: 0,
+			isRefetched: true,
+		},
+		{
+			turnStartedAt: "2025-01-01T00:00:00.000000Z",
+			pinOrder: 0,
+			isRefetched: false,
+		},
+		// The viewer's pin sorts first whatever its turn start.
+		{
+			turnStartedAt: "2025-01-01T00:00:00.000000Z",
+			pinOrder: 2,
+			isRefetched: true,
+		},
 	])(
-		"refetches a full list only for a chat whose turn started after a loaded row's ($turnStartedAt)",
-		async ({ turnStartedAt, isRefetched }) => {
+		"refetches a full list only for a chat that sorts among its loaded rows ($turnStartedAt, pin $pinOrder)",
+		async ({ turnStartedAt, pinOrder, isRefetched }) => {
 			const queryClient = createTestQueryClient();
 			const key = chatListKey(toChatListParams());
 			const fullPage = [
-				// The viewer's pin sorts first whatever its turn start.
+				// A loaded pin is not compared, whatever its turn start.
 				makeChat("pinned", {
 					pin_order: 1,
 					turn_started_at: "2024-01-01T00:00:00.000000Z",
@@ -876,7 +896,10 @@ describe("invalidateChatListsMissingChat", () => {
 
 			await invalidateChatListsMissingChat(
 				queryClient,
-				makeChat("unloaded-chat", { turn_started_at: turnStartedAt }),
+				makeChat("unloaded-chat", {
+					turn_started_at: turnStartedAt,
+					pin_order: pinOrder,
+				}),
 				{ isOwnProjectChat: false },
 			);
 
