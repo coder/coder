@@ -166,7 +166,7 @@ The `use` role grants SSH and terminal access, which is enough to run Git with t
 
 ### Use a service account for shared or long-lived workspaces
 
-To keep personal credentials out of a shared workspace, have a [service account](../admin/users/headless-auth.md) own the workspace instead of a person.
+To keep personal credentials out of a shared workspace, have a [service account](../admin/users/service-accounts.md) own the workspace instead of a person.
 Git in the workspace then uses the service account's identity and credentials instead of a person's.
 Creating service accounts requires a Premium license.
 

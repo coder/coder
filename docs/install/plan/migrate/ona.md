@@ -101,7 +101,7 @@ Connect the same identity provider that Ona uses so that developers sign in with
 | Groups and teams                                                      | [Groups](../../../admin/users/groups-roles.md) (Premium), synced from your identity provider with [IdP sync](../../../admin/users/idp-sync.md) (Premium) |
 | Organization roles                                                    | [Roles and custom roles](../../../admin/users/groups-roles.md) (Premium)                                                                                 |
 | Multiple Ona organizations                                            | [Organizations](../../../admin/users/organizations.md) (Premium)                                                                                         |
-| Service accounts                                                      | [Service accounts](../../../admin/users/headless-auth.md) (Premium)                                                                                      |
+| Service accounts                                                      | [Service accounts](../../../admin/users/service-accounts.md) (Premium)                                                                                   |
 
 Create a Coder service account for each Ona service account that runs Automations or prebuilds.
 You use their API tokens later, when you move Automations to the Chats API.
@@ -356,7 +356,7 @@ In Coder, start agents with the [Chats API](../../../reference/api/chats.md) fro
 | Schedule     | A scheduled CI job or another scheduler      |
 | Webhook      | The service that receives the webhook        |
 
-Authenticate these calls with an API token for a [service account](../../../admin/users/headless-auth.md) (Premium).
+Authenticate these calls with an API token for a [service account](../../../admin/users/service-accounts.md) (Premium).
 Refer to [Use the API for programmatic automation](../../../coder-agents/getting-started.md#use-the-api-for-programmatic-automation) for an example request.
 
 To start agents from Slack or Linear, call the Chats API from those tools' webhook or automation features.

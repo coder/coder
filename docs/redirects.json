@@ -1736,5 +1736,9 @@
   {
     "source": "templates/extending-templates/sandbox-agents",
     "destination": "ai-governance/control/sandbox-agents"
+  },
+  {
+    "source": "admin/users/headless-auth",
+    "destination": "admin/users/service-accounts"
   }
 ]
