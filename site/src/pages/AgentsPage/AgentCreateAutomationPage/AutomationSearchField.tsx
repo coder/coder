@@ -7,6 +7,7 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
+	type ComboboxOption,
 	ComboboxTrigger,
 } from "#/components/Combobox/Combobox";
 import { FormField } from "#/components/FormField/FormField";
@@ -18,7 +19,7 @@ type AutomationSearchFieldProps = {
 	label: string;
 	value: string;
 	onChange: (value: string) => void;
-	options: readonly { value: string; label: string }[];
+	options: readonly ComboboxOption[];
 	placeholder: string;
 	emptyMessage: string;
 	disabled: boolean;
@@ -47,7 +48,12 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 	loadingMore,
 	onLoadMore,
 }: AutomationSearchFieldProps) => {
-	const selectedOption = options.find((option) => option.value === value);
+	let triggerPlaceholder = noneLabel ?? placeholder;
+	if (loading && options.length === 0) {
+		triggerPlaceholder = `Loading ${label.toLowerCase()}...`;
+	} else if (value) {
+		triggerPlaceholder = "Selected option unavailable";
+	}
 
 	return (
 		<FormField
@@ -73,14 +79,8 @@ export const AutomationSearchField: React.FC<AutomationSearchFieldProps> = ({
 							type="button"
 							className="w-full min-w-0"
 							disabled={disabled || (loading && options.length === 0)}
-							selectedOption={selectedOption}
-							placeholder={
-								loading && options.length === 0
-									? `Loading ${label.toLowerCase()}...`
-									: value
-										? "Selected option unavailable"
-										: (noneLabel ?? placeholder)
-							}
+							selectedOption={options.find((option) => option.value === value)}
+							placeholder={triggerPlaceholder}
 						/>
 					</ComboboxTrigger>
 					<ComboboxContent
