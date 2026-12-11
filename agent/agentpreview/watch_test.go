@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -120,7 +121,8 @@ func TestWatchDirectory(t *testing.T) {
 	t.Parallel()
 
 	parent := t.TempDir()
-	dir := filepath.Join(parent, "dist")
+	build := filepath.Join(parent, "build")
+	dir := filepath.Join(build, "dist")
 	sub := filepath.Join(dir, "assets")
 	require.NoError(t, os.MkdirAll(sub, 0o700))
 	writeFile(t, filepath.Join(dir, "index.html"), "<h1>v1</h1>")
@@ -190,9 +192,28 @@ func TestWatchDirectory(t *testing.T) {
 			},
 		},
 		{
+			name: "grandparent deleted and recreated",
+			act: func(t *testing.T) {
+				require.NoError(t, os.RemoveAll(build))
+			},
+		},
+		{
+			name: "grandparent recreated after debounce",
+			act: func(t *testing.T) {
+				require.NoError(t, os.MkdirAll(sub, 0o700))
+				writeFile(t, filepath.Join(dir, "index.html"), "<h1>grandparent rebuilt</h1>")
+			},
+		},
+		{
+			name: "edit after grandparent recreated",
+			act: func(t *testing.T) {
+				writeFile(t, filepath.Join(dir, "index.html"), "<h1>grandparent rebuilt v2</h1>")
+			},
+		},
+		{
 			name: "root renamed away and rebuilt with same subdir path",
 			act: func(t *testing.T) {
-				require.NoError(t, os.Rename(dir, filepath.Join(parent, "dist.old")))
+				require.NoError(t, os.Rename(dir, filepath.Join(build, "dist.old")))
 				require.NoError(t, os.MkdirAll(sub, 0o700))
 				writeFile(t, css, "body{color:purple}")
 			},
@@ -220,6 +241,11 @@ func TestWatchBoundedDebounceUnderContinuousWrites(t *testing.T) {
 	page := filepath.Join(dir, "index.html")
 	logFile := filepath.Join(dir, "server.log")
 	writeFile(t, page, "<h1>v1</h1>")
+	// The writer keeps the log's size and mtime fixed so its events re-arm the
+	// debounce without changing the fingerprint; only the page edit can.
+	logTime := time.Unix(1_700_000_000, 0)
+	writeFile(t, logFile, "tick 0000")
+	require.NoError(t, os.Chtimes(logFile, logTime, logTime))
 
 	ctx := testutil.Context(t, testutil.WaitShort)
 	_, _, conn := startWatch(ctx, t, dir)
@@ -236,7 +262,8 @@ func TestWatchBoundedDebounceUnderContinuousWrites(t *testing.T) {
 			case <-stopWriters:
 				return
 			case <-ticker.C:
-				_ = os.WriteFile(logFile, []byte(fmt.Sprintf("tick %d", i)), 0o600)
+				_ = os.WriteFile(logFile, []byte(fmt.Sprintf("tick %04d", i%10000)), 0o600)
+				_ = os.Chtimes(logFile, logTime, logTime)
 			}
 		}
 	}()
@@ -248,7 +275,37 @@ func TestWatchBoundedDebounceUnderContinuousWrites(t *testing.T) {
 	writeFile(t, page, "<h1>updated during spam</h1>")
 	boundedCtx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
 	defer cancel()
-	require.NotEqual(t, initial.Revision, readWatchEvent(boundedCtx, t, conn).Revision)
+	ev := readWatchEvent(boundedCtx, t, conn)
+	require.NotEqual(t, initial.Revision, ev.Revision)
+}
+
+func TestWatchUnreadableSubdirSetsTruncated(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires non-root Unix permission checks")
+	}
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "index.html"), "<h1>v1</h1>")
+	locked := filepath.Join(dir, "locked")
+	require.NoError(t, os.MkdirAll(locked, 0o700))
+	require.NoError(t, os.Chmod(locked, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	styles := filepath.Join(dir, "styles")
+	require.NoError(t, os.MkdirAll(styles, 0o700))
+	css := filepath.Join(styles, "a.css")
+	writeFile(t, css, "body{}")
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	_, _, conn := startWatch(ctx, t, dir)
+	initial := readWatchEvent(ctx, t, conn)
+	require.True(t, initial.Truncated)
+
+	// Later-sorted sibling directory still triggers updates.
+	writeFile(t, css, "body{color:blue}")
+	updated := readWatchEvent(ctx, t, conn)
+	require.NotEqual(t, initial.Revision, updated.Revision)
+	require.True(t, updated.Truncated)
 }
 
 func TestWatchLimits(t *testing.T) {

@@ -1,5 +1,5 @@
 import type React from "react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { useQuery } from "react-query";
 import { watchAppPreview } from "#/api/api";
 import { previewAddress } from "#/api/queries/previews";
@@ -54,6 +54,47 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 	const canWatch = watchable && !unavailable;
 	const shouldWatch = canWatch && visible && autoRefresh;
 
+	const handleWatchMessage = useEffectEvent(
+		(next: string, truncated: boolean | undefined, isInitial: boolean) => {
+			setWatchState((prev) => {
+				const rebaseline =
+					prev.initial === undefined ||
+					(isInitial && prev.forReload !== reloadCount);
+				if (rebaseline) {
+					return {
+						forReload: reloadCount,
+						initial: next,
+						current: next,
+						truncated,
+					};
+				}
+				if (
+					prev.forReload === reloadCount &&
+					prev.current === next &&
+					prev.truncated === truncated &&
+					!prev.disconnected
+				) {
+					return prev;
+				}
+				return {
+					forReload: reloadCount,
+					initial: prev.forReload === reloadCount ? prev.initial : prev.current,
+					current: next,
+					truncated,
+				};
+			});
+		},
+	);
+
+	const handleWatchUnavailable = useEffectEvent(() => {
+		setWatchState((prev) => ({
+			...prev,
+			forReload: reloadCount,
+			unavailable: true,
+			disconnected: false,
+		}));
+	});
+
 	useEffect(() => {
 		if (!shouldWatch) {
 			return;
@@ -65,37 +106,23 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 					preview.agent_name,
 					preview.preview_slug,
 				);
+				let receivedInitial = false;
 				socket.addEventListener("message", (event) => {
-					if (event.parseError) {
+					if (event.parseError || !event.parsedMessage.revision) {
 						return;
 					}
-					const { revision: next, truncated } = event.parsedMessage;
-					if (!next) {
-						return;
-					}
-					setWatchState((prev) => {
-						if (prev.initial === undefined) {
-							return { initial: next, current: next, truncated };
-						}
-						if (
-							prev.current === next &&
-							prev.truncated === truncated &&
-							!prev.disconnected
-						) {
-							return prev;
-						}
-						return { initial: prev.initial, current: next, truncated };
-					});
+					const isInitial = !receivedInitial;
+					receivedInitial = true;
+					handleWatchMessage(
+						event.parsedMessage.revision,
+						event.parsedMessage.truncated,
+						isInitial,
+					);
 				});
 				socket.addEventListener("close", (event) => {
 					if (event.code === PreviewWatchUnavailableCloseCode) {
 						dispose();
-						setWatchState((prev) => ({
-							...prev,
-							forReload: reloadCount,
-							unavailable: true,
-							disconnected: false,
-						}));
+						handleWatchUnavailable();
 					}
 				});
 				return socket;
@@ -112,18 +139,15 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 			},
 		});
 		return dispose;
-	}, [
-		shouldWatch,
-		workspaceId,
-		preview.agent_name,
-		preview.preview_slug,
-		reloadCount,
-	]);
+	}, [shouldWatch, workspaceId, preview.agent_name, preview.preview_slug]);
 
-	// Keep revision undefined while the disk matches the first snapshot so the
-	// initial watch handshake does not remount the freshly loaded iframe.
+	// Keep revision undefined while the disk matches the first snapshot for the
+	// current reloadCount so initial handshakes and reloadCount bumps don't double-remount.
 	const watchRevision =
-		watchState.current !== watchState.initial ? watchState.current : undefined;
+		watchState.forReload === reloadCount &&
+		watchState.current !== watchState.initial
+			? watchState.current
+			: undefined;
 	const revision = `${reloadCount}-${watchRevision ?? ""}`;
 
 	let switchLabel = "Auto-refresh";

@@ -28,7 +28,7 @@ import (
 
 const (
 	watchDebounce     = 150 * time.Millisecond
-	watchMaxWait      = time.Second
+	watchMaxWait      = 3 * time.Second
 	watchWriteTimeout = 10 * time.Second
 	revisionBytes     = 8
 
@@ -75,7 +75,8 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = watcher.Close() }()
 
-	if _, err := syncPreviewWatches(watcher, p); err != nil {
+	syncTruncated, err := syncPreviewWatches(watcher, p)
+	if err != nil {
 		httpapi.InternalServerError(rw, xerrors.Errorf("watch preview path %q (check fs.inotify.max_user_watches): %w", p.dir, err))
 		return
 	}
@@ -93,15 +94,17 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 
 	var last codersdk.AppPreviewWatchEvent
 	flush := func(resync bool) bool {
-		var syncErr bool
 		if resync {
-			if _, err := syncPreviewWatches(watcher, p); err != nil {
+			truncated, err := syncPreviewWatches(watcher, p)
+			if err != nil {
 				logger.Warn(readCtx, "resync preview watches failed", slog.Error(err))
-				syncErr = true
+				syncTruncated = true
+			} else {
+				syncTruncated = truncated
 			}
 		}
 		ev := p.fingerprint()
-		ev.Truncated = ev.Truncated || syncErr
+		ev.Truncated = ev.Truncated || syncTruncated
 		if ev == last && last.Revision != "" {
 			return true
 		}
@@ -205,10 +208,18 @@ func statEntry(rel string, info fs.FileInfo) string {
 }
 
 func syncPreviewWatches(w *fsnotify.Watcher, p preview) (bool, error) {
-	// Watch the root's parent so `rm -rf dist && build` or `mv dist dist.old`
-	// is detected and re-watched for both file and directory previews.
-	if parentDir := filepath.Dir(p.dir); parentDir != p.dir {
-		_ = w.Add(parentDir)
+	// Watch the nearest existing ancestor of p.dir so deleting/renaming p.dir
+	// or any ancestor (`rm -rf build && build`) is detected and re-watched.
+	for ancestor := filepath.Dir(p.dir); ; {
+		err := w.Add(ancestor)
+		if err == nil || !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		parent := filepath.Dir(ancestor)
+		if parent == ancestor {
+			break
+		}
+		ancestor = parent
 	}
 	if p.file != "" {
 		if err := w.Add(p.dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -236,6 +247,13 @@ func (p preview) walkWatched(fn func(path, rel string, d fs.DirEntry) error) (bo
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
+			if path != p.dir && errors.Is(err, fs.ErrPermission) {
+				truncated = true
+				if d != nil && d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			return err
 		}
 		if d.IsDir() {
@@ -260,7 +278,17 @@ func (p preview) walkWatched(fn func(path, rel string, d fs.DirEntry) error) (bo
 		if err != nil {
 			return nil
 		}
-		return fn(path, filepath.ToSlash(rel), d)
+		if err := fn(path, filepath.ToSlash(rel), d); err != nil {
+			if path != p.dir && errors.Is(err, fs.ErrPermission) {
+				truncated = true
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			return err
+		}
+		return nil
 	})
 	return truncated, err
 }
@@ -270,7 +298,7 @@ func (p preview) matchesEvent(ev fsnotify.Event) bool {
 		return false
 	}
 	clean := filepath.Clean(ev.Name)
-	if clean == p.dir {
+	if clean == p.dir || isAncestorDir(clean, p.dir) {
 		return true
 	}
 	if p.file != "" {
@@ -287,6 +315,11 @@ func (p preview) matchesEvent(ev fsnotify.Event) bool {
 		}
 	}
 	return isServedComponent(parts[len(parts)-1])
+}
+
+func isAncestorDir(candidate, target string) bool {
+	rel, err := filepath.Rel(candidate, target)
+	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
 
 func isWatchedDirName(name string) bool {

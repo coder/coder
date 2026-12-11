@@ -189,12 +189,28 @@ describe("WatchedPreviewFrame", () => {
 		expect(sockets[1].close).toHaveBeenCalledTimes(1);
 
 		setReloadCount(1);
-		expect(screen.getByTitle("File preview")).not.toBe(afterReturnFrame);
+		const afterReloadFrame = screen.getByTitle("File preview");
+		expect(afterReloadFrame).not.toBe(afterReturnFrame);
 		expect(toggle).not.toBeChecked();
 
 		await userEvent.click(toggle);
 		expect(toggle).toBeChecked();
 		expect(sockets).toHaveLength(3);
+		// First revision received after a reloadCount bump while disconnected
+		// becomes the new baseline without remounting the iframe a second time.
+		emitRevision(sockets[2], "rev-3", { open: true });
+		expect(screen.getByTitle("File preview")).toBe(afterReloadFrame);
+		emitRevision(sockets[2], "rev-4");
+		const afterRev4Frame = screen.getByTitle("File preview");
+		expect(afterRev4Frame).not.toBe(afterReloadFrame);
+
+		// A reloadCount bump while already connected does not drop the next edit.
+		setReloadCount(2);
+		const afterReload2Frame = screen.getByTitle("File preview");
+		expect(afterReload2Frame).not.toBe(afterRev4Frame);
+		expect(sockets).toHaveLength(3);
+		emitRevision(sockets[2], "rev-5");
+		expect(screen.getByTitle("File preview")).not.toBe(afterReload2Frame);
 	});
 
 	it("does not open a watcher or render the switch when the preview is not watchable", async () => {
