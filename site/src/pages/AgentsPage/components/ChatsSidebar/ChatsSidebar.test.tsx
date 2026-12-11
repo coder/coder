@@ -24,7 +24,11 @@ import {
 	vi,
 } from "vitest";
 import { API } from "#/api/api";
-import { chatEntityKey, projectChatsKey } from "#/api/queries/chats";
+import {
+	chatEntityKey,
+	projectChatsKey,
+	updateInfiniteChatsCache,
+} from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -34,6 +38,7 @@ import { COPY_FAILED_MESSAGE } from "#/hooks/useClipboard";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
@@ -218,6 +223,72 @@ describe("ChatsSidebar projects", () => {
 		expect(requests[0].get("project_id")).toBe(MockChatProject.id);
 		expect(requests[0].get("q")).toBe("archived:false source:created_by_me");
 		expect(requests[0].has("exclude_own_project_chats")).toBe(false);
+	});
+
+	it("keeps an open folder's chats in order while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			project_id: MockChatProject.id,
+			turn_started_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({
+			id: "older-chat",
+			title: "Older chat",
+			project_id: MockChatProject.id,
+			turn_started_at: new Date(now - 2000).toISOString(),
+		});
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+			http.get("/api/v2/chats", () =>
+				HttpResponse.json([mockRecentChat, mockOlderChat]),
+			),
+		);
+		const queryClient = createTestQueryClient();
+		render(
+			<Wrapper
+				initialEntry={`/agents/projects/${MockChatProject.id}`}
+				queryClient={queryClient}
+			>
+				<ChatsSidebar {...defaultProps} chats={[]} />
+			</Wrapper>,
+		);
+		const recentNode = await screen.findByTestId(
+			"agents-tree-node-recent-chat",
+		);
+		const olderNode = screen.getByTestId("agents-tree-node-older-chat");
+		const isOlderChatFirst = () =>
+			Boolean(
+				olderNode.compareDocumentPosition(recentNode) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+
+		await user.hover(recentNode);
+		// A watch event writes newer activity into the folder's cached row.
+		act(() =>
+			updateInfiniteChatsCache(queryClient, (chats) =>
+				chats.map((chat) =>
+					chat.id === mockOlderChat.id
+						? {
+								...chat,
+								title: "Older chat with new activity",
+								turn_started_at: new Date(now).toISOString(),
+							}
+						: chat,
+				),
+			),
+		);
+		await screen.findByText("Older chat with new activity");
+
+		expect(isOlderChatFirst()).toBe(false);
+
+		await user.unhover(recentNode);
+
+		expect(isOlderChatFirst()).toBe(true);
 	});
 
 	it("opens the folder of an active chat that the sidebar's list leaves out", async () => {
@@ -1275,6 +1346,88 @@ describe("ChatsSidebar sections", () => {
 		).toBeTruthy();
 	});
 
+	it("lets the list take its new order once the pointer rests", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		const queryClient = createTestQueryClient();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			turn_started_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
+		const renderChats = (chats: readonly Chat[]) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar {...defaultProps} chats={chats} />
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockRecentChat, mockOlderChat]));
+
+		await user.hover(screen.getByTestId("agents-tree-node-recent-chat"));
+		// Fake timers hold back the render that the hover scheduled.
+		await act(async () => {});
+		rerender(
+			renderChats([
+				{ ...mockOlderChat, turn_started_at: new Date(now).toISOString() },
+				mockRecentChat,
+			]),
+		);
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (1)",
+		);
+
+		await act(() => vi.advanceTimersByTimeAsync(5000));
+
+		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
+			"Today (2)",
+		);
+	});
+
+	it("shows a next page's rows in their status section while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const queryClient = createTestQueryClient();
+		const mockIdleChat = buildChat({
+			id: "idle-chat",
+			title: "Idle chat",
+			status: "waiting",
+			turn_started_at: new Date(Date.now() - 1000).toISOString(),
+		});
+		const mockPausedChat = buildChat({
+			id: "paused-chat",
+			title: "Paused chat",
+			status: "paused",
+		});
+		const renderChats = (chats: readonly Chat[]) => (
+			<Wrapper queryClient={queryClient}>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={chats}
+					sidebarFilters={{ ...defaultSidebarFilters, groupBy: "chat_status" }}
+				/>
+			</Wrapper>
+		);
+		const { rerender } = render(renderChats([mockIdleChat, mockPausedChat]));
+
+		await user.hover(screen.getByTestId("agents-tree-node-idle-chat"));
+		// The next page lists an older idle chat, which ends the Idle section
+		// above the paused chat.
+		const mockOlderIdleChat = buildChat({
+			id: "older-idle-chat",
+			title: "Older idle chat",
+			status: "waiting",
+		});
+		rerender(renderChats([mockIdleChat, mockPausedChat, mockOlderIdleChat]));
+
+		expect(screen.getByTestId("agents-section-toggle-Idle")).toHaveTextContent(
+			"Idle (2)",
+		);
+	});
+
 	it("shows the active chat while the pointer is over the list", async () => {
 		const user = userEvent.setup();
 		const queryClient = createTestQueryClient();
@@ -1571,61 +1724,11 @@ describe("ChatsSidebar move to project", () => {
 	});
 });
 
-// dnd-kit uses browser APIs that jsdom lacks. spyOn cannot stub a missing
-// member, so stubDragDom adds them and removes them after each test.
-const stubDragDom = () => {
-	vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
-	const stubs = [
-		[document, { getAnimations: () => [], elementFromPoint: () => null }],
-		[
-			Element.prototype,
-			{
-				getAnimations: () => [],
-				animate: () => ({ finished: Promise.resolve() }),
-			},
-		],
-	] as const;
-	for (const [target, members] of stubs) {
-		Object.assign(target, members);
-	}
-	return () => {
-		for (const [target, members] of stubs) {
-			for (const key of Object.keys(members)) {
-				Reflect.deleteProperty(target, key);
-			}
-		}
-		vi.unstubAllGlobals();
-	};
-};
-
 const nextFrame = () =>
 	act(
 		() =>
 			new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
 	);
-
-// jsdom has no layout. dnd-kit measures the dragged element on each move to
-// find the target under it, so its box follows dnd-kit's --dnd-* properties.
-const mockLayout = (layout: (element: Element) => DOMRect) => {
-	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-		function (this: Element) {
-			if (!(this instanceof HTMLElement) || !this.dataset.dndDragging) {
-				return layout(this);
-			}
-			const px = (name: string) =>
-				Number.parseFloat(this.style.getPropertyValue(`--dnd-${name}`)) || 0;
-			const [, translateY = "0"] = this.style
-				.getPropertyValue("--dnd-translate")
-				.split(" ");
-			return DOMRect.fromRect({
-				x: px("left"),
-				y: px("top") + Number.parseFloat(translateY),
-				width: px("width"),
-				height: px("height"),
-			});
-		},
-	);
-};
 
 describe("ChatsSidebar project drops", () => {
 	beforeEach(stubDragDom);
@@ -1679,7 +1782,7 @@ describe("ChatsSidebar project drops", () => {
 				height: 300,
 			},
 		];
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			const held = targets.filter(({ node }) => element.contains(node));
 			if (held.length > 1) {
 				return box(-40 - scrollTop(), 640);
@@ -1857,7 +1960,7 @@ describe("ChatsSidebar project drops", () => {
 		const chatsHeading = screen.getByRole("heading", { name: "Chats" });
 		// Chats holds the row here and needs its own box, and the folder links
 		// that layoutDropTargets needs do not render.
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			if (element.contains(chatsHeading)) {
 				return box(200, 300);
 			}
@@ -2099,7 +2202,7 @@ describe("ChatsSidebar project drops", () => {
 			const chatsHeading = screen.getByRole("heading", { name: "Chats" });
 			const rowLink = screen.getByRole("link", { name: /Free chat/ });
 			// The Billing folder renders only once the section opens.
-			mockLayout((element) => {
+			mockDragLayout((element) => {
 				const billing = screen.queryByRole("link", { name: "Billing" });
 				const held = [pinnedToggle, billing, chatsHeading].filter(
 					(node) => node && element.contains(node),
@@ -2177,13 +2280,7 @@ describe("ChatsSidebar project drops", () => {
 				<ChatsSidebar
 					{...defaultProps}
 					chats={[
-						buildChat({
-							id: "c1",
-							title: "Fix invoice dates",
-							turn_started_at: new Date(
-								Date.parse(oneWeekAgo) + 1000,
-							).toISOString(),
-						}),
+						buildChat({ id: "c1", title: "Fix invoice dates" }),
 						buildChat({ id: "c2", title: "Draft release notes" }),
 					]}
 				/>
@@ -2259,7 +2356,7 @@ describe("ChatsSidebar pinned reordering", () => {
 	const layoutSortableRows = (
 		rows = screen.getAllByRole("link", { description: DRAG_INSTRUCTIONS }),
 	) => {
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			const held = rows.filter((row) => element.contains(row));
 			if (held.length > 1) {
 				return DOMRect.fromRect({ width: 300, height: 600 });

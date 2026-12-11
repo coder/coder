@@ -329,7 +329,7 @@ func Stepper(db *sql.DB) (next func() (version uint, more bool, err error), err 
 			return 0, false, err
 		}
 
-		if v == 656 {
+		if v == 657 {
 			if err := finishChatTurnOrder(db); err != nil {
 				return 0, false, err
 			}

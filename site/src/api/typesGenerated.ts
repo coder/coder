@@ -824,6 +824,11 @@ export type APIKeyScope =
 	| "ai_gateway_key:delete"
 	| "ai_gateway_key:read"
 	| "ai_gateway_key:update"
+	| "ai_model_config:*"
+	| "ai_model_config:create"
+	| "ai_model_config:delete"
+	| "ai_model_config:read"
+	| "ai_model_config:update"
 	| "ai_model_price:*"
 	| "ai_model_price:read"
 	| "ai_model_price:update"
@@ -1099,6 +1104,11 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"ai_gateway_key:delete",
 	"ai_gateway_key:read",
 	"ai_gateway_key:update",
+	"ai_model_config:*",
+	"ai_model_config:create",
+	"ai_model_config:delete",
+	"ai_model_config:read",
+	"ai_model_config:update",
 	"ai_model_price:*",
 	"ai_model_price:read",
 	"ai_model_price:update",
@@ -3898,6 +3908,20 @@ export interface ChatModelVercelProviderOptions {
 	// empty interface{} type, falling back to unknown
 	readonly extra_body?: Record<string, unknown>;
 }
+
+// From codersdk/users.go
+/**
+ * ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
+ * ChatOverviewSectionOrder.
+ */
+export const ChatOverviewSectionIDMaxLength = 32;
+
+// From codersdk/users.go
+/**
+ * ChatOverviewSectionOrderMaxEntries is the most section IDs a
+ * ChatOverviewSectionOrder can hold.
+ */
+export const ChatOverviewSectionOrderMaxEntries = 16;
 
 // From codersdk/chats.go
 /**
@@ -9952,6 +9976,7 @@ export const RBACActions: RBACAction[] = [
 // From codersdk/rbacresources_gen.go
 export type RBACResource =
 	| "ai_gateway_key"
+	| "ai_model_config"
 	| "ai_provider"
 	| "ai_model_price"
 	| "ai_seat"
@@ -10011,6 +10036,7 @@ export type RBACResource =
 
 export const RBACResources: RBACResource[] = [
 	"ai_gateway_key",
+	"ai_model_config",
 	"ai_provider",
 	"ai_model_price",
 	"ai_seat",
@@ -12464,6 +12490,13 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly code_diff_display_mode?: AgentDisplayMode;
 	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
+	readonly agent_chat_overview_open?: boolean;
+	/**
+	 * Replaces the stored chat overview section order when set. Omitting it
+	 * leaves the order unchanged, and an empty list resets it to the default
+	 * order.
+	 */
+	readonly chat_overview_section_order?: readonly string[];
 }
 
 // From codersdk/users.go
@@ -13026,6 +13059,16 @@ export interface UserPreferenceSettings {
 	readonly code_diff_display_mode: AgentDisplayMode;
 	readonly collapse_assistant_steps: boolean;
 	readonly agent_chat_send_shortcut: AgentChatSendShortcut;
+	/**
+	 * AgentChatOverviewOpen is whether the chat overview card shows when the
+	 * chat has room for it. It is true until the user closes the card.
+	 */
+	readonly agent_chat_overview_open: boolean;
+	/**
+	 * The chat overview section IDs in the user's display order. Empty, never
+	 * null, when the user keeps the default order.
+	 */
+	readonly chat_overview_section_order: readonly string[];
 }
 
 // From codersdk/deployment.go

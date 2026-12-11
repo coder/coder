@@ -536,6 +536,28 @@ export const WithChatList: Story = {
 	},
 };
 
+// The cached list holds the chat with the newest turn second.
+export const SidebarSortedByTurnStart: Story = {
+	beforeEach: () => {
+		mockChats([
+			buildChat({
+				id: "chat-1",
+				title: "Listed first, earlier turn",
+				updated_at: todayTimestamp,
+				turn_started_at: new Date(
+					Date.parse(todayTimestamp) - 1000,
+				).toISOString(),
+			}),
+			buildChat({
+				id: "chat-2",
+				title: "Listed second, latest turn",
+				updated_at: todayTimestamp,
+				turn_started_at: todayTimestamp,
+			}),
+		]);
+	},
+};
+
 // 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
 // a usable height next to the composer.
 export const ShortMobileViewport: Story = {
@@ -820,9 +842,12 @@ export const SidebarCollapsed: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			await canvas.findByRole("button", { name: "Collapse sidebar" }),
+			await canvas.findByRole("button", { name: "Toggle sidebar" }),
 		);
-		await canvas.findByRole("button", { name: "Expand sidebar" });
+		await canvas.findByRole("button", {
+			name: "Toggle sidebar",
+			expanded: false,
+		});
 	},
 };
 
@@ -850,10 +875,11 @@ export const CollapsedSidebarZoom200DesktopWithAgent: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			await canvas.findByRole("button", { name: "Collapse sidebar" }),
+			await canvas.findByRole("button", { name: "Toggle sidebar" }),
 		);
 		await canvas.findByRole("button", {
-			name: "Expand sidebar",
+			name: "Toggle sidebar",
+			expanded: false,
 		});
 	},
 };

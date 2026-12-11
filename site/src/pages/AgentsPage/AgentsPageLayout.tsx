@@ -20,31 +20,30 @@ import { getErrorMessage } from "#/api/errors";
 import { chatProjectSummariesKey } from "#/api/queries/chatProjects";
 import {
 	addChildToParentInCache,
+	applyChatReadStateToLists,
 	applyWatchedChatArchived,
 	applyWatchedChatCreatedOrUnarchived,
-	cancelChatListRefetches,
 	cancelLoadedChatEntityRefetch,
 	chatEntityKey,
 	findChatInListCaches,
 	infiniteChats,
+	interruptChatListRefetches,
 	invalidateChatCostTree,
 	invalidateChatDiffContents,
 	invalidateChatEntity,
 	invalidateChatListQueries,
+	invalidateChatListsMissingChat,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
-	invalidateStatusFilteredChatLists,
 	mergeWatchedChatIntoCaches,
-	moveChatToTopOfChatLists,
 	prependToInfiniteChatsCache,
 	proposeChatTitle,
+	removeInactiveStatusFilteredChatLists,
 	resetUnloadedChatEntity,
 	resetUnloadedChatLists,
 	shouldInvalidateChatSearches,
 	shouldInvalidateChatsByWorkspace,
 	updateChatTitle,
-	updateChildInParentCache,
-	updateInfiniteChatsCache,
 	userChatPersonalModelOverrides,
 } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -57,7 +56,6 @@ import {
 import { canAccessCoderAgentsSettings } from "#/modules/permissions";
 import { pageTitle } from "#/utils/page";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
-import { compareTimestamps } from "#/utils/time";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
 import { canManageChat } from "./components/ChatActionsMenuItems";
 import {
@@ -83,6 +81,7 @@ import {
 	getSidebarChatListInput,
 } from "./utils/agentSidebarFilters";
 import { shouldNavigateAfterArchive } from "./utils/agentWorkspaceUtils";
+import { sortChatsInListOrder } from "./utils/chatListOrder";
 import { maybePlayChime } from "./utils/chime";
 import { readDeepLinkState } from "./utils/deepLinkState";
 import { useOpenNotificationChat } from "./utils/notificationWindow";
@@ -125,10 +124,8 @@ export const shouldInvalidateFilteredChatList = (
 		// refetch. Only a PR status filter can gain or lose the chat.
 		case "diff_status_change":
 			return filters.prStatuses.length > 0;
-		// The merge writes the new status, and marks the chat unread when a
-		// turn ends, so cached rows need no refetch. Only a status filter, or
-		// the unread filter, whose server results leave out read chats, can
-		// gain the chat.
+		// The merge writes the new status and unread state into cached rows.
+		// Only a status or unread filter can gain or lose the chat.
 		case "status_change":
 			return (
 				filters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
@@ -162,68 +159,20 @@ const shouldInvalidateProjectSummaries = (
 	// A move out of a project leaves no project_id, but changes its counts.
 	(Boolean(chat.project_id) || eventKind === "project_change");
 
-/**
- * Reports whether a watch event starts a new turn: its turn_started_at is
- * later than the cached copy's. With no cached copy, every event counts.
- */
-export const startsNewTurn = (
-	cachedChat: TypesGen.Chat | undefined,
-	chat: TypesGen.Chat,
-): boolean =>
-	cachedChat === undefined ||
-	compareTimestamps(chat.turn_started_at, cachedChat.turn_started_at) > 0;
-
 // The sidebar's chat list leaves out the user's own unpinned chats in
 // projects the user can use, which the summaries list; project folders fetch
-// those. Returns undefined when the summaries cannot tell: before they load,
-// or for a project they leave out, which the viewer may no longer be able to
-// use.
-const ownProjectChatMembership = (
+// those. Without cached summaries, the list refetch decides.
+const isOwnProjectChat = (
 	queryClient: QueryClient,
 	chat: TypesGen.Chat,
 	currentUserId: string,
-): boolean | undefined => {
-	if (
-		!canManageChat(chat, currentUserId) ||
-		!chat.project_id ||
-		chat.pin_order !== 0
-	) {
-		return false;
-	}
-	const summaries = queryClient.getQueryData<TypesGen.ChatProjectSummary[]>(
-		chatProjectSummariesKey,
-	);
-	return summaries?.some((summary) => summary.project_id === chat.project_id)
-		? true
-		: undefined;
-};
-
-/**
- * Most status changes do not refetch the chat lists, so a chat that starts
- * a turn moves to the top of them here, even from a page not loaded yet.
- * Call it before the watch merge writes the new status.
- */
-const moveChatUpOnNewTurn = (
-	queryClient: QueryClient,
-	chat: TypesGen.Chat,
-	currentUserId: string,
-) => {
-	// An open chat that no list has loaded is still in the entity cache.
-	const cachedChat =
-		findChatInListCaches(queryClient, chat.id) ??
-		queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chat.id));
-	if (!startsNewTurn(cachedChat, chat)) {
-		return;
-	}
-	moveChatToTopOfChatLists(queryClient, chat, {
-		currentUserId,
-		isOwnProjectChat: ownProjectChatMembership(
-			queryClient,
-			chat,
-			currentUserId,
-		),
-	});
-};
+): boolean =>
+	canManageChat(chat, currentUserId) &&
+	Boolean(chat.project_id) &&
+	chat.pin_order === 0 &&
+	queryClient
+		.getQueryData<TypesGen.ChatProjectSummary[]>(chatProjectSummariesKey)
+		?.some((summary) => summary.project_id === chat.project_id) === true;
 
 // The status in other event kinds may be older than the cached status.
 export const shouldEvaluateChime = (
@@ -357,7 +306,10 @@ const AgentsPageLayout: React.FC = () => {
 		},
 	});
 	const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-	const chatList = chatsQuery.data?.pages.flat() ?? [];
+	const chatList = sortChatsInListOrder(
+		chatsQuery.data?.pages.flat() ?? [],
+		user.id,
+	);
 	const activeChatChildren = useActiveChatChildren(
 		agentId,
 		chatList,
@@ -447,21 +399,7 @@ const AgentsPageLayout: React.FC = () => {
 		if (!agentId) {
 			return;
 		}
-		updateInfiniteChatsCache(queryClient, (chats) => {
-			let changed = false;
-			const next = chats.map((c) => {
-				if (c.id !== agentId || !c.has_unread) return c;
-				changed = true;
-				return { ...c, has_unread: false };
-			});
-			return changed ? next : chats;
-		});
-		// Subagents are nested in their root's children, not listed as rows.
-		updateChildInParentCache(
-			queryClient,
-			(child) => (child.has_unread ? { ...child, has_unread: false } : child),
-			agentId,
-		);
+		applyChatReadStateToLists(queryClient, agentId, true);
 		void invalidateChatSearches(queryClient);
 		// Opening the chat marks it read, which changes its project's unread count.
 		invalidateProjectSummariesSoon();
@@ -521,7 +459,7 @@ const AgentsPageLayout: React.FC = () => {
 					// the refetch may have been issued before the async
 					// title generation finished, so its response carries
 					// the fallback title.
-					void cancelChatListRefetches(queryClient);
+					const resumeListRefetches = interruptChatListRefetches(queryClient);
 					void cancelLoadedChatEntityRefetch(queryClient, updatedChat.id);
 
 					if (chatEvent.kind === "created") {
@@ -551,23 +489,24 @@ const AgentsPageLayout: React.FC = () => {
 							// `created` also fires for unarchive transitions.
 							applyWatchedChatCreatedOrUnarchived(queryClient, updatedChat);
 							prependToInfiniteChatsCache(queryClient, updatedChat, {
-								isOwnProjectChat:
-									ownProjectChatMembership(
-										queryClient,
-										updatedChat,
-										user.id,
-									) === true,
+								isOwnProjectChat: isOwnProjectChat(
+									queryClient,
+									updatedChat,
+									user.id,
+								),
 							});
 						}
 					} else {
-						if (chatEvent.kind === "status_change") {
-							moveChatUpOnNewTurn(queryClient, updatedChat, user.id);
-						}
 						mergeWatchedChatIntoCaches(queryClient, updatedChat, {
 							eventKind: chatEvent.kind,
 							activeChatId: activeChatIdForWatch(),
 							changedDiffStatus: chatEvent.changed_diff_status,
 						});
+						const isRootStatusChange =
+							chatEvent.kind === "status_change" && !updatedChat.parent_chat_id;
+						if (isRootStatusChange) {
+							removeInactiveStatusFilteredChatLists(queryClient);
+						}
 						if (
 							shouldInvalidateFilteredChatList(
 								updatedChat,
@@ -576,13 +515,16 @@ const AgentsPageLayout: React.FC = () => {
 							)
 						) {
 							void invalidateChatListQueries(queryClient);
-						} else if (
-							chatEvent.kind === "status_change" &&
-							!updatedChat.parent_chat_id
-						) {
-							// Lists cached under other filters still need a refetch
-							// once they are shown again.
-							void invalidateStatusFilteredChatLists(queryClient);
+						} else if (isRootStatusChange) {
+							// A chat that starts a turn moves to the top of its lists. A
+							// list that loaded the chat sorts it there.
+							void invalidateChatListsMissingChat(queryClient, updatedChat, {
+								isOwnProjectChat: isOwnProjectChat(
+									queryClient,
+									updatedChat,
+									user.id,
+								),
+							});
 						}
 						if (shouldInvalidateChatSearches(chatEvent.kind)) {
 							void invalidateChatSearches(queryClient);
@@ -619,6 +561,7 @@ const AgentsPageLayout: React.FC = () => {
 							}
 						}
 					}
+					resumeListRefetches();
 				});
 				return ws;
 			},

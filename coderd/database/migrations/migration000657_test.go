@@ -12,11 +12,11 @@ import (
 	"github.com/coder/coder/v2/testutil"
 )
 
-func TestMigration000656ChatTurnStartedAtBackfill(t *testing.T) {
+func TestMigration000657ChatTurnStartedAtBackfill(t *testing.T) {
 	t.Parallel()
 
 	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 655)
+	stepTo(t, sqlDB, 656)
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
 	createdAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
@@ -72,7 +72,7 @@ func TestMigration000656ChatTurnStartedAtBackfill(t *testing.T) {
 	defer blocker.Rollback()
 	_, err = blocker.ExecContext(ctx, "LOCK TABLE chat_messages IN ACCESS EXCLUSIVE MODE")
 	require.NoError(t, err)
-	opts := migrations.WithFS(migrationsThrough(t, 656))
+	opts := migrations.WithFS(migrationsThrough(t, 657))
 	done := make(chan error, 1)
 	go func() { done <- migrations.Up(sqlDB, opts) }()
 	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
@@ -126,12 +126,12 @@ func TestMigration000656ChatTurnStartedAtBackfill(t *testing.T) {
 	// Model a crash during the concurrent build: the schema version is already
 	// current, but the pending marker and an invalid index survive. Up must
 	// finish the job even when the transactional migrator reports no change.
-	_, err = sqlDB.ExecContext(ctx, "DROP INDEX idx_chats_owner_root_turn_order; CREATE TABLE migration_000656_pending ()")
+	_, err = sqlDB.ExecContext(ctx, "DROP INDEX idx_chats_owner_root_turn_order; CREATE TABLE migration_000657_pending ()")
 	require.NoError(t, err)
 	_, err = sqlDB.ExecContext(ctx, "CREATE UNIQUE INDEX CONCURRENTLY idx_chats_owner_root_turn_order ON chats (owner_id)")
 	require.Error(t, err)
 	require.NoError(t, migrations.Up(sqlDB, opts))
-	err = sqlDB.QueryRowContext(ctx, "SELECT indisvalid AND NOT indisunique AND to_regclass('migration_000656_pending') IS NULL FROM pg_index WHERE indexrelid = 'idx_chats_owner_root_turn_order'::regclass").Scan(&valid)
+	err = sqlDB.QueryRowContext(ctx, "SELECT indisvalid AND NOT indisunique AND to_regclass('migration_000657_pending') IS NULL FROM pg_index WHERE indexrelid = 'idx_chats_owner_root_turn_order'::regclass").Scan(&valid)
 	require.NoError(t, err)
 	require.True(t, valid)
 }

@@ -5,7 +5,6 @@ import {
 } from "../../../utils/agentSidebarFilters";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { getChatStatusDisplay } from "../tree/statusConfig";
-import { compareChatsByTurnStart } from "./projectGrouping";
 
 /** Names the section that lists chats other users shared with the user. */
 export const SHARED_WITH_YOU_SECTION_KEY = "Shared with you";
@@ -32,11 +31,7 @@ const sectionKeysOf = (groupBy: AgentSidebarGroupBy): readonly string[] =>
 /**
  * Pairs each chat's ID with its section: Shared with you for the shared
  * chats, then the user's own chats by date or status, in display order.
- * Date sections group chats by when their current turn started, the key the
- * server sorts by. Each section lists its most recent turn first, because a
- * watch event updates a cached row without moving it. A chat that appears
- * while the order is frozen goes after its predecessor in this list, so the
- * order keeps it in its own section.
+ * Date sections follow turn_started_at, the key the server sorts by.
  */
 export const toSectionedChatIds = (
 	ownChats: readonly Chat[],
@@ -47,21 +42,25 @@ export const toSectionedChatIds = (
 		groupBy === "chat_status"
 			? getChatStatusDisplay(chat.status).label
 			: getTimeGroup(chat.turn_started_at);
-	const byTurnStart = (chats: readonly Chat[]) =>
-		[...chats].sort(compareChatsByTurnStart);
-	const ownChatsByTurnStart = byTurnStart(ownChats);
 	return [
-		...byTurnStart(sharedChats).map((chat) => ({
+		...sharedChats.map((chat) => ({
 			id: chat.id,
 			sectionKey: SHARED_WITH_YOU_SECTION_KEY,
 		})),
 		...sectionKeysOf(groupBy).flatMap((sectionKey) =>
-			ownChatsByTurnStart
+			ownChats
 				.filter((chat) => sectionKeyOf(chat) === sectionKey)
 				.map((chat) => ({ id: chat.id, sectionKey })),
 		),
 	];
 };
+
+/** Gives the position of a section in the sidebar, Shared with you first. */
+export const chatSectionIndex = (
+	sectionKey: string,
+	groupBy: AgentSidebarGroupBy,
+): number =>
+	[SHARED_WITH_YOU_SECTION_KEY, ...sectionKeysOf(groupBy)].indexOf(sectionKey);
 
 /** Lists the current chats of one section, in order. */
 export const chatsInSection = (

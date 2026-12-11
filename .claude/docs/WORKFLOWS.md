@@ -193,16 +193,6 @@ git pull origin branch-name
 
 Then make your changes and push normally. Don't use `git push --force` unless the user specifically asks for it.
 
-## Commit Style
-
-Format: `type(scope): message`. See [CONTRIBUTING.md](../../CONTRIBUTING.md#commit-messages) for full rules. PR titles are linted in CI.
-
-- Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
-- Scopes must be a real path (directory or file stem) containing all changed files
-- Omit scope if changes span multiple top-level directories
-- Keep message titles concise (~70 characters)
-- Use imperative, present tense in commit titles
-
 ## Code Navigation and Investigation
 
 ### Using Language Servers

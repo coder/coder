@@ -1,10 +1,22 @@
+-- A query on chats_expanded locks the view before chats, so dropping the
+-- view first takes the locks in that order too. The view is recreated at
+-- the end.
 DROP VIEW chats_expanded;
 
-DROP TABLE IF EXISTS migration_000656_pending;
-DROP INDEX IF EXISTS idx_chats_owner_root_turn_order;
+-- When the chat's current round of work started: set on insert and when
+-- the chat goes from an idle status to an active one. Chat lists sort by
+-- it, so a chat moves up only when it starts a new turn.
+-- A constant default fills existing rows via PostgreSQL's fast-default path.
+-- Changing the default afterwards affects only future inserts. The pending
+-- marker is committed atomically with the column and removed after the online
+-- backfill and concurrent index build (see chat_turn_order.go).
+ALTER TABLE chats ADD COLUMN turn_started_at timestamptz NOT NULL DEFAULT '0001-01-01 00:00:00+00';
+ALTER TABLE chats ALTER COLUMN turn_started_at SET DEFAULT now();
+CREATE TABLE migration_000657_pending ();
 
-ALTER TABLE chats DROP COLUMN turn_started_at;
+COMMENT ON COLUMN chats.turn_started_at IS 'When the current turn started: set on insert and when the status goes from waiting, error or paused to running, interrupting or requires_action. Chat lists sort by it.';
 
+-- Recreate chats_expanded, dropped at the top, with turn_started_at.
 CREATE VIEW chats_expanded AS
  SELECT c.id,
     c.owner_id,
@@ -56,7 +68,8 @@ CREATE VIEW chats_expanded AS
     c.compaction_requested_at,
     c.title_source,
     c.title_updated_at,
-    c.automation_id
+    c.automation_id,
+    c.turn_started_at
    FROM ((chats c
      LEFT JOIN chats root ON ((root.id = COALESCE(c.root_chat_id, c.parent_chat_id))))
      JOIN visible_users owner ON ((owner.id = c.owner_id)));

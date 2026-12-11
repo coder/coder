@@ -12,7 +12,7 @@ func chatTurnOrderPending(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }) (bool, error) {
 	var pending bool
-	err := q.QueryRowContext(ctx, `SELECT to_regclass('migration_000656_pending') IS NOT NULL`).Scan(&pending)
+	err := q.QueryRowContext(ctx, `SELECT to_regclass('migration_000657_pending') IS NOT NULL`).Scan(&pending)
 	return pending, err
 }
 
@@ -89,6 +89,6 @@ func finishChatTurnOrder(db *sql.DB) error {
 			return xerrors.Errorf("build chat turn order index: %w", err)
 		}
 	}
-	_, err = conn.ExecContext(ctx, `DROP TABLE migration_000656_pending`)
+	_, err = conn.ExecContext(ctx, `DROP TABLE migration_000657_pending`)
 	return err
 }

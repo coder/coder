@@ -25,7 +25,6 @@ type ProjectFolderChatsProps = {
 	readonly filedChats: readonly Chat[];
 	readonly filedPinnedChats: readonly Chat[];
 	readonly chatListInput: ChatListInput;
-	/** Keeps the listed chats in place, as while the pointer is over them. */
 	readonly isOrderFrozen: boolean;
 	readonly emptyMessage: string;
 	/** Called when the focused Retry button goes away, as after a successful retry. */
@@ -48,8 +47,7 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 		infiniteProjectFolderChats(projectId, chatListInput),
 	);
 	const fetchedChats = folderQuery.data?.pages.flat() ?? [];
-	// Watch events write a chat's new turn_started_at into the folder caches,
-	// so the folder would re-sort under the pointer without the freeze.
+	// The folder sorts by turn_started_at, which watch events and refetches change.
 	const chats = useStableOrder(
 		mergeProjectFolderChats({
 			projectId,

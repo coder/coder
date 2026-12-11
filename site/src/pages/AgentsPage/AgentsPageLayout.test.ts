@@ -1,12 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as TypesGen from "#/api/typesGenerated";
-import { MockChat } from "#/testHelpers/chatEntities";
 import {
 	chatCostIdToInvalidate,
 	shouldEvaluateChime,
 	shouldInvalidateFilteredChatList,
-	startsNewTurn,
 } from "./AgentsPageLayout";
 import {
 	emptyInputStorageKey,
@@ -981,51 +979,6 @@ describe("shouldInvalidateFilteredChatList", () => {
 	])("$name", ({ updatedChat, eventKind, filters, expected }) => {
 		expect(
 			shouldInvalidateFilteredChatList(updatedChat, eventKind, filters),
-		).toBe(expected);
-	});
-});
-
-describe("startsNewTurn", () => {
-	const mockCachedChat: TypesGen.Chat = {
-		...MockChat,
-		turn_started_at: "2026-01-01T00:00:00.000Z",
-	};
-	it.each<{
-		name: string;
-		cachedChat: TypesGen.Chat | undefined;
-		turnStartedAt: string;
-		expected: boolean;
-	}>([
-		{
-			name: "a later turn_started_at starts a turn",
-			cachedChat: mockCachedChat,
-			turnStartedAt: "2026-01-02T00:00:00.000Z",
-			expected: true,
-		},
-		{
-			name: "the same turn_started_at keeps the turn",
-			cachedChat: mockCachedChat,
-			turnStartedAt: "2026-01-01T00:00:00.000Z",
-			expected: false,
-		},
-		{
-			name: "an older event keeps the turn",
-			cachedChat: mockCachedChat,
-			turnStartedAt: "2025-12-31T00:00:00.000Z",
-			expected: false,
-		},
-		{
-			name: "an uncached chat is left to each list's top row",
-			cachedChat: undefined,
-			turnStartedAt: "2025-12-31T00:00:00.000Z",
-			expected: true,
-		},
-	])("$name", ({ cachedChat, turnStartedAt, expected }) => {
-		expect(
-			startsNewTurn(cachedChat, {
-				...MockChat,
-				turn_started_at: turnStartedAt,
-			}),
 		).toBe(expected);
 	});
 });

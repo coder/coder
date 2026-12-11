@@ -34,6 +34,7 @@ import {
 	ArchiveAndDeleteError,
 	addChildToParentInCache,
 	applyChatArchiveStateToCaches,
+	applyChatReadStateToLists,
 	applyWatchedChatArchived,
 	applyWatchedChatCreatedOrUnarchived,
 	archiveAndDeleteChat,
@@ -88,10 +89,10 @@ import {
 	invalidateChatDiffContents,
 	invalidateChatEntity,
 	invalidateChatListQueries,
+	invalidateChatListsMissingChat,
 	invalidateChatPrompts,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
-	invalidateStatusFilteredChatLists,
 	markChatRead,
 	markChatUnread,
 	mcpServerConfigACL,
@@ -103,7 +104,6 @@ import {
 	mergeWatchedChatIntoCaches,
 	mergeWatchedChatSummary,
 	moveChatToProject,
-	moveChatToTopOfChatLists,
 	openChat,
 	organizationChatModelsKey,
 	patchChatEntity,
@@ -118,6 +118,7 @@ import {
 	removeChatEntity,
 	removeChatFromChatsByWorkspace,
 	removeChildFromParentInCache,
+	removeInactiveStatusFilteredChatLists,
 	reorderPinnedChat,
 	resetUnloadedChatEntity,
 	resetUnloadedChatLists,
@@ -736,10 +737,36 @@ describe("invalidateChatListQueries", () => {
 			}
 		},
 	);
+
+	it("refetches a list with a PR status or read filter instead of prepending a created chat", () => {
+		const queryClient = createTestQueryClient();
+		const chat = makeChat("created-chat");
+		const filteredInputs: ChatListInput[] = [
+			{ prStatuses: ["open"] },
+			{ chatStatus: "unread" },
+		];
+		// Watch events only cover the viewer's own chats.
+		const sharedOnly: ChatListInput = { sources: ["shared_with_me"] };
+		for (const input of [{}, sharedOnly, ...filteredInputs]) {
+			seedInfiniteChats(queryClient, [], input);
+		}
+
+		prependToInfiniteChatsCache(queryClient, chat);
+
+		expect(readInfiniteChats(queryClient)).toEqual([chat]);
+		expect(readInfiniteChats(queryClient, sharedOnly)).toEqual([]);
+		for (const input of filteredInputs) {
+			expect(readInfiniteChats(queryClient, input)).toEqual([]);
+			expect(
+				queryClient.getQueryState(chatListKey(toChatListParams(input)))
+					?.isInvalidated,
+			).toBe(true);
+		}
+	});
 });
 
-describe("invalidateStatusFilteredChatLists", () => {
-	it("invalidates only the lists a status change can add a chat to or remove it from", async () => {
+describe("removeInactiveStatusFilteredChatLists", () => {
+	it("drops only the lists a status change can add a chat to or remove it from", () => {
 		const queryClient = createTestQueryClient();
 		const data = { pages: [[makeChat("chat-1")]], pageParams: [0] };
 		const keys = {
@@ -760,266 +787,102 @@ describe("invalidateStatusFilteredChatLists", () => {
 			queryClient.setQueryData(key, data);
 		}
 
-		await invalidateStatusFilteredChatLists(queryClient);
+		removeInactiveStatusFilteredChatLists(queryClient);
 
-		const invalidated = Object.entries(keys)
-			.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
+		const dropped = Object.entries(keys)
+			.filter(([, key]) => queryClient.getQueryState(key) === undefined)
 			.map(([name]) => name);
-		expect(invalidated).toEqual(["running", "unread", "runningFolder"]);
+		expect(dropped).toEqual(["running", "unread", "runningFolder"]);
 	});
 });
 
-describe("moveChatToTopOfChatLists", () => {
-	const currentUserId = "owner-1";
-	const sidebarKey = chatListKey(
-		toChatListParams({
-			sources: ["created_by_me"],
-			excludeOwnProjectChats: true,
-		}),
-	);
-	const listedIds = (queryClient: QueryClient, key: readonly unknown[]) =>
-		queryClient
-			.getQueryData<{ pages: TypesGen.Chat[][] }>(key)
-			?.pages.map((page) => page.map((chat) => chat.id));
-
-	it("puts a chat that no page has loaded at the top, below the pinned chats", () => {
-		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(sidebarKey, {
-			pages: [[makeChat("pinned", { pin_order: 1 }), makeChat("a")]],
-			pageParams: [0],
-		});
-
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
-			currentUserId,
+describe("invalidateChatListsMissingChat", () => {
+	it.each([
+		{
 			isOwnProjectChat: false,
-		});
-
-		expect(listedIds(queryClient, sidebarKey)).toEqual([
-			["pinned", "started", "a"],
-		]);
-	});
-
-	it("leaves out a chat that no page has loaded whose turn started before the top row's", () => {
-		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(sidebarKey, {
-			pages: [
-				[
-					makeChat("pinned", {
-						pin_order: 1,
-						turn_started_at: "2025-01-01T00:00:00.000000Z",
-					}),
-					makeChat("a", { turn_started_at: "2025-01-01T00:00:00.000002Z" }),
-				],
-			],
-			pageParams: [0],
-		});
-
-		// One microsecond older than the top unpinned row, below the
-		// millisecond that Date.parse keeps.
-		moveChatToTopOfChatLists(
-			queryClient,
-			makeChat("older", { turn_started_at: "2025-01-01T00:00:00.000001Z" }),
-			{ currentUserId, isOwnProjectChat: false },
-		);
-
-		expect(listedIds(queryClient, sidebarKey)).toEqual([["pinned", "a"]]);
-	});
-
-	it("moves a chat from a later page to the top, keeping each page's length", () => {
-		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(sidebarKey, {
-			pages: [
-				[makeChat("a"), makeChat("b")],
-				[makeChat("started", { title: "Cached title" }), makeChat("c")],
-			],
-			pageParams: [0, 2],
-		});
-
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
-			currentUserId,
-			isOwnProjectChat: false,
-		});
-
-		// Page lengths decide whether another page follows.
-		expect(listedIds(queryClient, sidebarKey)).toEqual([
-			["started", "a"],
-			["b", "c"],
-		]);
-		// The cached row moves, not the event's copy of it.
-		expect(
-			queryClient.getQueryData<{ pages: TypesGen.Chat[][] }>(sidebarKey)
-				?.pages[0][0].title,
-		).toBe("Cached title");
-	});
-
-	it("keeps the row pushed off a full last page and fetches the next page after it", () => {
-		const queryClient = createTestQueryClient();
-		const mockFullPage = Array.from({ length: 50 }, (_, i) =>
-			makeChat(`chat-${i}`),
-		);
-		queryClient.setQueryData(sidebarKey, {
-			pages: [mockFullPage],
-			pageParams: [0],
-		});
-
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
-			currentUserId,
-			isOwnProjectChat: false,
-		});
-
-		const pages =
-			queryClient.getQueryData<{ pages: TypesGen.Chat[][] }>(sidebarKey)
-				?.pages ?? [];
-		expect(pages.map((page) => page.map((chat) => chat.id))).toEqual([
-			["started", ...mockFullPage.map((chat) => chat.id)],
-		]);
-		// The server now lists the pushed-off row 51st, so the next page
-		// starts after it instead of repeating it.
-		expect(
-			infiniteChats({
-				sources: ["created_by_me"],
-				excludeOwnProjectChats: true,
-			}).getNextPageParam(pages[0], pages, 0, [0]),
-		).toBe(51);
-	});
-
-	it.each<{
-		name: string;
-		queryKey: readonly unknown[];
-		chat?: Partial<TypesGen.Chat>;
-		// null stands for unknown.
-		isOwnProjectChat?: boolean | null;
-		admission: "admits" | "rejects" | "unknown";
-	}>([
-		{
-			name: "a running-only list admits a running chat",
-			queryKey: chatListKey(toChatListParams({ statuses: ["running"] })),
-			admission: "admits",
+			expected: ["sidebar", "folder", "projectPage"],
 		},
-		{
-			name: "a waiting-only list leaves out a running chat",
-			queryKey: chatListKey(toChatListParams({ statuses: ["waiting"] })),
-			admission: "rejects",
-		},
-		{
-			name: "an archived list leaves out an unarchived chat",
-			queryKey: chatListKey(toChatListParams({ archived: true })),
-			admission: "rejects",
-		},
-		{
-			name: "a shared-with-me list leaves out the user's own chat",
-			queryKey: chatListKey(toChatListParams({ sources: ["shared_with_me"] })),
-			admission: "rejects",
-		},
-		{
-			name: "an unread list cannot tell, since events carry no unread state",
-			queryKey: chatListKey(toChatListParams({ chatStatus: "unread" })),
-			admission: "unknown",
-		},
-		{
-			name: "the sidebar list leaves out the user's own project chat",
-			queryKey: sidebarKey,
-			chat: { project_id: "project-1" },
-			isOwnProjectChat: true,
-			admission: "rejects",
-		},
-		{
-			name: "the sidebar list cannot tell whether a project chat is left out",
-			queryKey: sidebarKey,
-			chat: { project_id: "project-1" },
-			isOwnProjectChat: null,
-			admission: "unknown",
-		},
-		{
-			name: "the project's folder admits the user's own project chat",
-			queryKey: projectFolderChatsKey(
-				"project-1",
-				toChatListParams({ excludeOwnProjectChats: true }),
-			),
-			chat: { project_id: "project-1" },
-			isOwnProjectChat: null,
-			admission: "admits",
-		},
-		{
-			name: "another project's folder leaves out the chat",
-			queryKey: projectFolderChatsKey("project-2", toChatListParams()),
-			chat: { project_id: "project-1" },
-			admission: "rejects",
-		},
-		{
-			name: "the project page admits the project's chat",
-			queryKey: projectChatsKey("project-1"),
-			chat: { project_id: "project-1" },
-			admission: "admits",
-		},
-	])("$name", ({ queryKey, chat, isOwnProjectChat = false, admission }) => {
-		const queryClient = createTestQueryClient();
-		queryClient.setQueryData(queryKey, {
-			pages: [[makeChat("a")]],
-			pageParams: [0],
-		});
-
-		moveChatToTopOfChatLists(queryClient, makeChat("started", chat), {
-			currentUserId,
-			isOwnProjectChat: isOwnProjectChat ?? undefined,
-		});
-
-		expect(listedIds(queryClient, queryKey)).toEqual(
-			admission === "admits" ? [["started", "a"]] : [["a"]],
-		);
-		expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(
-			admission === "unknown",
-		);
-	});
-
-	it("refetches only the list whose PR status filter it cannot evaluate", () => {
-		const queryClient = createTestQueryClient();
-		const keys = {
-			openPRs: chatListKey(
-				toChatListParams({
-					prStatuses: ["open"],
-					sources: ["created_by_me"],
-					excludeOwnProjectChats: true,
-				}),
-			),
-			unfiltered: sidebarKey,
-			folder: projectFolderChatsKey("project-1", toChatListParams()),
-			projectPage: projectChatsKey("project-1"),
-		};
-		for (const key of Object.values(keys)) {
-			queryClient.setQueryData(key, {
-				pages: [[makeChat("a")]],
-				pageParams: [0],
+		// The sidebar list leaves the user's own project chats to the folders.
+		{ isOwnProjectChat: true, expected: ["folder", "projectPage"] },
+	])(
+		"invalidates only the lists that could list the chat and have not loaded it (own project chat: $isOwnProjectChat)",
+		async ({ isOwnProjectChat, expected }) => {
+			const queryClient = createTestQueryClient();
+			const chat = makeChat("started-chat", { project_id: "project-1" });
+			const keys = {
+				sidebar: chatListKey(
+					toChatListParams({ excludeOwnProjectChats: true }),
+				),
+				archivedSidebar: chatListKey(toChatListParams({ archived: true })),
+				sharedSidebar: chatListKey(
+					toChatListParams({ sources: ["shared_with_me"] }),
+				),
+				folder: projectFolderChatsKey("project-1", toChatListParams()),
+				archivedFolder: projectFolderChatsKey(
+					"project-1",
+					toChatListParams({ archived: true }),
+				),
+				projectPage: projectChatsKey("project-1"),
+				otherProjectPage: projectChatsKey("project-2"),
+			};
+			for (const key of Object.values(keys)) {
+				queryClient.setQueryData(key, {
+					pages: [[makeChat("chat-1")]],
+					pageParams: [0],
+				});
+			}
+			const loadedKey = chatListKey(
+				toChatListParams({ statuses: ["running"] }),
+			);
+			queryClient.setQueryData(loadedKey, {
+				pages: [[makeChat("chat-1")], [chat]],
+				pageParams: [0, 50],
 			});
-		}
 
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
-			currentUserId,
-			isOwnProjectChat: false,
-		});
+			await invalidateChatListsMissingChat(queryClient, chat, {
+				isOwnProjectChat,
+			});
 
-		const invalidated = Object.entries(keys)
-			.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
-			.map(([name]) => name);
-		expect(invalidated).toEqual(["openPRs"]);
-		expect(listedIds(queryClient, keys.openPRs)).toEqual([["a"]]);
-	});
+			const invalidated = Object.entries({ ...keys, loaded: loadedKey })
+				.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
+				.map(([name]) => name);
+			expect(invalidated).toEqual(expected);
+		},
+	);
 
-	it("leaves a listed chat in place when the list's status filter now leaves it out", () => {
-		const queryClient = createTestQueryClient();
-		const waitingKey = chatListKey(toChatListParams({ statuses: ["waiting"] }));
-		queryClient.setQueryData(waitingKey, {
-			pages: [[makeChat("a"), makeChat("started")]],
-			pageParams: [0],
-		});
+	it.each([
+		// One microsecond after the oldest loaded row, below the millisecond
+		// that Date.parse keeps.
+		{ turnStartedAt: "2025-01-01T00:00:00.000002Z", isRefetched: true },
+		{ turnStartedAt: "2025-01-01T00:00:00.000000Z", isRefetched: false },
+	])(
+		"refetches a full list only for a chat whose turn started after a loaded row's ($turnStartedAt)",
+		async ({ turnStartedAt, isRefetched }) => {
+			const queryClient = createTestQueryClient();
+			const key = chatListKey(toChatListParams());
+			const fullPage = [
+				// The viewer's pin sorts first whatever its turn start.
+				makeChat("pinned", {
+					pin_order: 1,
+					turn_started_at: "2024-01-01T00:00:00.000000Z",
+				}),
+				...Array.from({ length: 49 }, (_, i) =>
+					makeChat(`chat-${i}`, {
+						turn_started_at: "2025-01-01T00:00:00.000001Z",
+					}),
+				),
+			];
+			queryClient.setQueryData(key, { pages: [fullPage], pageParams: [0] });
 
-		moveChatToTopOfChatLists(queryClient, makeChat("started"), {
-			currentUserId,
-			isOwnProjectChat: false,
-		});
+			await invalidateChatListsMissingChat(
+				queryClient,
+				makeChat("unloaded-chat", { turn_started_at: turnStartedAt }),
+				{ isOwnProjectChat: false },
+			);
 
-		expect(listedIds(queryClient, waitingKey)).toEqual([["a", "started"]]);
-	});
+			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(isRefetched);
+		},
+	);
 });
 
 describe("planModeFieldsForCreateMessage", () => {
@@ -2733,6 +2596,56 @@ describe("infiniteChats", () => {
 		expect(getChats).toHaveBeenNthCalledWith(
 			3,
 			{ limit: PAGE_LIMIT, offset: PAGE_LIMIT * 2, q: "archived:false" },
+			expect.any(AbortSignal),
+		);
+	});
+
+	it("starts the next page after a row that a created chat prepended", async () => {
+		const fullPage = Array.from({ length: PAGE_LIMIT }, (_, i) =>
+			makeChat(`chat-${i}`),
+		);
+		const getChats = vi
+			.mocked(API.experimental.getChats)
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce([]);
+		const queryClient = createTestQueryClient();
+		await queryClient.fetchInfiniteQuery(infiniteChats());
+		prependToInfiniteChatsCache(queryClient, makeChat("created-chat"));
+
+		await new InfiniteQueryObserver(
+			queryClient,
+			infiniteChats(),
+		).fetchNextPage();
+
+		expect(getChats).toHaveBeenLastCalledWith(
+			{ limit: PAGE_LIMIT, offset: PAGE_LIMIT + 1, q: "archived:false" },
+			expect.any(AbortSignal),
+		);
+	});
+
+	it("starts the next page after the rows an unread list still shows", async () => {
+		const fullPage = Array.from({ length: PAGE_LIMIT }, (_, i) =>
+			makeChat(`chat-${i}`, { has_unread: true }),
+		);
+		const getChats = vi
+			.mocked(API.experimental.getChats)
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce([]);
+		const queryClient = createTestQueryClient();
+		const unreadChats = infiniteChats({ chatStatus: "unread" });
+		await queryClient.fetchInfiniteQuery(unreadChats);
+		// Opening a chat marks it read: the row stays cached, and the server
+		// no longer lists it.
+		applyChatReadStateToLists(queryClient, "chat-0", true);
+
+		await new InfiniteQueryObserver(queryClient, unreadChats).fetchNextPage();
+
+		expect(getChats).toHaveBeenLastCalledWith(
+			{
+				limit: PAGE_LIMIT,
+				offset: PAGE_LIMIT - 1,
+				q: "archived:false has_unread:true",
+			},
 			expect.any(AbortSignal),
 		);
 	});

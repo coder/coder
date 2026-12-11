@@ -28,7 +28,7 @@ Load only the guidance relevant to the task:
 | Observability                                       | [OBSERVABILITY.md](.claude/docs/OBSERVABILITY.md)       |
 | Isolation, ports, and cleanup                       | [DEV_ISOLATION.md](.claude/docs/DEV_ISOLATION.md)       |
 | Failure reports                                     | [AGENT_FAILURES.md](.claude/docs/AGENT_FAILURES.md)     |
-| PR descriptions                                     | [PR_STYLE_GUIDE.md](.claude/docs/PR_STYLE_GUIDE.md)     |
+| Pull requests                                       | [pull-requests](.agents/skills/pull-requests/SKILL.md)  |
 | Existing docs prose                                 | [docs style guide](docs/.style/style-guide/README.md)   |
 | Docs scope and routing                              | [content guidelines](docs/.style/content-guidelines.md) |
 | Docs structure and research                         | [DOCS_STYLE_GUIDE.md](.claude/docs/DOCS_STYLE_GUIDE.md) |
@@ -49,6 +49,7 @@ For changes under `site/src/`, also read [FRONTEND_PATTERNS.md](.claude/docs/FRO
 - When you add or change a test, apply the authoring gate of the [test-audit skill](.agents/skills/test-audit/SKILL.md). Before you open or update a PR that adds or changes tests, run the skill in audit mode on the branch's test diff and remove the low-value and duplicate tests it finds.
 - Do not force-push unless explicitly requested.
 - Commit and PR titles use `type(scope): message`. A scope must be a real path containing every changed file, except files under `docs/`. Use a broader scope or no scope for cross-cutting changes.
+- `coder/coder` squash-merges PRs using the title and body as the commit message. Follow the [pull-requests skill](.agents/skills/pull-requests/SKILL.md) before opening or updating a PR so the body serves both reviewers and `git log`.
 - Name branches so they do not collide with issue-tracker IDs. When a branch references a GitHub issue number, write it as `issue-<number>` (for example, `issue-1234-fix-flake`), not as a bare `<word>-<number>` such as `docs-1234` or a leading number. Connected trackers like Linear auto-link any branch containing a `<key>-<number>` token to the same-numbered issue on the team that owns `<key>`, silently attaching the PR to an unrelated ticket and moving it through that ticket's workflow.
 
 ## Essential commands

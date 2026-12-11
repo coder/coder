@@ -4,9 +4,9 @@ import type { Chat, User } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { compareChatsByTurnStart } from "../../utils/chatListOrder";
 import { getOwnPinnedChats } from "../../utils/pinnedChats";
 import { LoadMoreSentinel } from "../ChatsSidebar/chats/LoadMoreSentinel";
-import { compareChatsByTurnStart } from "../ChatsSidebar/chats/projectGrouping";
 import { ProjectChatRow, type ProjectChatRowActions } from "./ProjectChatRow";
 
 type ProjectChatsListViewProps = {
