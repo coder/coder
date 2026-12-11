@@ -270,8 +270,9 @@ const AgentCreateAutomationPage: React.FC = () => {
 							badge={<Badge variant="purple">Experimental</Badge>}
 						/>
 						<p className="m-0 text-sm text-content-secondary">
-							This preview saves automation configurations. Scheduled execution
-							is not available yet.
+							Enabled automations run on their schedule, not immediately when
+							saved. Runs may be skipped if the chat worker is unavailable or
+							the chat is busy.
 						</p>
 						{organizations.length === 0 ? (
 							<div className="flex flex-col items-start gap-4">

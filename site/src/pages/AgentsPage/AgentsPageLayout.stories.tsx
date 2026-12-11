@@ -14,7 +14,6 @@ import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
 import { chatAutomationsKey } from "#/api/queries/chatAutomations";
-import { chatProjectsKey } from "#/api/queries/chatProjects";
 import {
 	chatProjectSummariesKey,
 	chatProjectsKey,
