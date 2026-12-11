@@ -247,6 +247,9 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 		if err := tx.DeleteOldTelemetryLocks(ctx, deleteOldTelemetryLocksBefore); err != nil {
 			return xerrors.Errorf("failed to delete old telemetry locks: %w", err)
 		}
+		if err := tx.UpdateInterruptedDatabaseMigrationAttempts(ctx); err != nil {
+			return xerrors.Errorf("failed to update interrupted database migration attempts: %w", err)
+		}
 
 		deleteOldAuditLogConnectionEventsBefore := start.Add(-maxAuditLogConnectionEventAge)
 		if err := tx.DeleteOldAuditLogConnectionEvents(ctx, database.DeleteOldAuditLogConnectionEventsParams{

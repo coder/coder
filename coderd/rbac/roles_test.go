@@ -1324,6 +1324,22 @@ func TestRolePermissions(t *testing.T) {
 			},
 		},
 		{
+			Name:     "DatabaseMigrationAttempts",
+			Actions:  []policy.Action{policy.ActionRead, policy.ActionUpdate},
+			Resource: rbac.ResourceDatabaseMigrationAttempt,
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true: {},
+				false: {
+					owner,
+					memberMe, orgAdmin, otherOrgAdmin,
+					orgAuditor, otherOrgAuditor,
+					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
+					userAdmin, orgUserAdmin, otherOrgUserAdmin,
+					orgWorkspaceAccessUser,
+				},
+			},
+		},
+		{
 			// Members can create/update records but can't read them afterwards.
 			Name:     "AIBridgeInterceptionsCreateUpdate",
 			Actions:  []policy.Action{policy.ActionCreate, policy.ActionUpdate},

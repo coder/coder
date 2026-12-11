@@ -624,6 +624,9 @@ const (
 	ApiKeyScopeAIModelConfigRead                   APIKeyScope = "ai_model_config:read"
 	ApiKeyScopeAIModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
 	ApiKeyScopeAIModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
+	ApiKeyScopeDatabaseMigrationAttempt            APIKeyScope = "database_migration_attempt:*"
+	ApiKeyScopeDatabaseMigrationAttemptRead        APIKeyScope = "database_migration_attempt:read"
+	ApiKeyScopeDatabaseMigrationAttemptUpdate      APIKeyScope = "database_migration_attempt:update"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -938,7 +941,10 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeAIModelConfigCreate,
 		ApiKeyScopeAIModelConfigRead,
 		ApiKeyScopeAIModelConfigUpdate,
-		ApiKeyScopeAIModelConfigDelete:
+		ApiKeyScopeAIModelConfigDelete,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate:
 		return true
 	}
 	return false
@@ -1222,6 +1228,9 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeAIModelConfigRead,
 		ApiKeyScopeAIModelConfigUpdate,
 		ApiKeyScopeAIModelConfigDelete,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate,
 	}
 }
 
@@ -6368,6 +6377,37 @@ type DBCryptKey struct {
 	RevokedAt sql.NullTime `db:"revoked_at" json:"revoked_at"`
 	// A column used to test the encryption.
 	Test string `db:"test" json:"test"`
+}
+
+// One row per Coder start that applied database migrations. Written outside the migration transaction, so failed attempts are kept. An empty finished_at means the instance was stopped during the attempt.
+type DatabaseMigrationAttempt struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	CoderVersion string    `db:"coder_version" json:"coder_version"`
+	// Schema version before the attempt, 0 on an empty database.
+	InitialSchemaVersion int64 `db:"initial_schema_version" json:"initial_schema_version"`
+	TargetSchemaVersion  int64 `db:"target_schema_version" json:"target_schema_version"`
+	// Schema version saved in PostgreSQL after the attempt. NULL when unknown.
+	FinalSchemaVersion sql.NullInt64  `db:"final_schema_version" json:"final_schema_version"`
+	StartedAt          time.Time      `db:"started_at" json:"started_at"`
+	FinishedAt         sql.NullTime   `db:"finished_at" json:"finished_at"`
+	LockWaitMs         int64          `db:"lock_wait_ms" json:"lock_wait_ms"`
+	Applied            int32          `db:"applied" json:"applied"`
+	FailedVersion      sql.NullInt64  `db:"failed_version" json:"failed_version"`
+	FailedSqlstate     sql.NullString `db:"failed_sqlstate" json:"failed_sqlstate"`
+	// ID of the migration transaction, used to find out how an interrupted attempt ended.
+	TransactionID interface{} `db:"transaction_id" json:"transaction_id"`
+	// pg_xact_status of the migration transaction. NULL until known.
+	TransactionStatus sql.NullString `db:"transaction_status" json:"transaction_status"`
+	// pg_control_system().system_identifier of the server that ran the migration. transaction_id is only looked up on that server.
+	SystemIdentifier int64 `db:"system_identifier" json:"system_identifier"`
+}
+
+// Duration of each migration that a committed attempt applied.
+type DatabaseMigrationVersion struct {
+	AttemptID  uuid.UUID `db:"attempt_id" json:"attempt_id"`
+	Version    int64     `db:"version" json:"version"`
+	Name       string    `db:"name" json:"name"`
+	DurationMs int64     `db:"duration_ms" json:"duration_ms"`
 }
 
 type ExternalAuthLink struct {
