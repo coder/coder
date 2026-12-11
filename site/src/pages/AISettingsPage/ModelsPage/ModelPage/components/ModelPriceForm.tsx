@@ -16,6 +16,7 @@ import { Spinner } from "#/components/Spinner/Spinner";
 import { formatMicrosPerMillionTokens } from "#/modules/aiModels/knownModels/catalog";
 import { dollarsToMicros, MICROS_PER_DOLLAR } from "#/utils/currency";
 import { priceFields } from "../modelPricing";
+import { useReportUnsavedChanges } from "./useReportUnsavedChanges";
 
 type PriceFormValues = Record<keyof AIModelTokenPrices, string>;
 
@@ -102,6 +103,7 @@ export type ModelPriceFormProps = {
 	isSaving: boolean;
 	isRemoving: boolean;
 	error: unknown;
+	onUnsavedChangesChange?: (hasUnsavedChanges: boolean) => void;
 };
 
 /**
@@ -117,6 +119,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	isSaving,
 	isRemoving,
 	error,
+	onUnsavedChangesChange,
 }) => {
 	const firstInputRef = useRef<HTMLInputElement>(null);
 	const isBusy = isSaving || isRemoving;
@@ -132,6 +135,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	// A successful save reseeds the form with the saved price, so dirty can turn
 	// false before isSaving does. Keep the buttons until the save settles.
 	const showEditActions = hasEdits || isSaving;
+	useReportUnsavedChanges(hasEdits, onUnsavedChangesChange);
 
 	return (
 		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">
