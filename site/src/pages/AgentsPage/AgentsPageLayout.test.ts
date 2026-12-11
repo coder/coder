@@ -5,7 +5,6 @@ import {
 	chatCostIdToInvalidate,
 	shouldEvaluateChime,
 	shouldInvalidateFilteredChatList,
-	startsNewTurn,
 } from "./AgentsPageLayout";
 import {
 	emptyInputStorageKey,
@@ -912,14 +911,6 @@ describe("shouldInvalidateFilteredChatList", () => {
 		...DEFAULT_AGENT_SIDEBAR_FILTERS,
 		prStatuses: ["open"],
 	};
-	const mockChatStatusFilters: AgentSidebarFilters = {
-		...DEFAULT_AGENT_SIDEBAR_FILTERS,
-		chatStatuses: ["running"],
-	};
-	const mockUnreadFilters: AgentSidebarFilters = {
-		...DEFAULT_AGENT_SIDEBAR_FILTERS,
-		unread: true,
-	};
 
 	it.each<{
 		name: string;
@@ -929,24 +920,10 @@ describe("shouldInvalidateFilteredChatList", () => {
 		expected: boolean;
 	}>([
 		{
-			name: "ignores status changes when no status or unread filter is set",
+			name: "invalidates root chats for membership events",
 			updatedChat: chatForFilterInvalidation(),
 			eventKind: "status_change",
-			filters: mockPRStatusFilters,
-			expected: false,
-		},
-		{
-			name: "invalidates root chats whose status changes under a status filter",
-			updatedChat: chatForFilterInvalidation(),
-			eventKind: "status_change",
-			filters: mockChatStatusFilters,
-			expected: true,
-		},
-		{
-			name: "invalidates root chats whose status changes under the unread filter",
-			updatedChat: chatForFilterInvalidation(),
-			eventKind: "status_change",
-			filters: mockUnreadFilters,
+			filters: DEFAULT_AGENT_SIDEBAR_FILTERS,
 			expected: true,
 		},
 		{
@@ -982,31 +959,6 @@ describe("shouldInvalidateFilteredChatList", () => {
 			shouldInvalidateFilteredChatList(updatedChat, eventKind, filters),
 		).toBe(expected);
 	});
-});
-
-describe("startsNewTurn", () => {
-	it.each<{
-		prevStatus: TypesGen.ChatStatus | undefined;
-		status: TypesGen.ChatStatus;
-		expected: boolean;
-	}>([
-		{ prevStatus: "waiting", status: "running", expected: true },
-		{ prevStatus: "error", status: "running", expected: true },
-		{ prevStatus: "paused", status: "running", expected: true },
-		{ prevStatus: "waiting", status: "requires_action", expected: true },
-		{ prevStatus: "running", status: "requires_action", expected: false },
-		{ prevStatus: "requires_action", status: "running", expected: false },
-		{ prevStatus: "running", status: "interrupting", expected: false },
-		{ prevStatus: "running", status: "waiting", expected: false },
-		{ prevStatus: "waiting", status: "paused", expected: false },
-		{ prevStatus: undefined, status: "running", expected: true },
-		{ prevStatus: undefined, status: "requires_action", expected: false },
-	])(
-		"$prevStatus to $status: $expected",
-		({ prevStatus, status, expected }) => {
-			expect(startsNewTurn(prevStatus, status)).toBe(expected);
-		},
-	);
 });
 
 describe("shouldEvaluateChime", () => {

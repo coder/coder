@@ -31,10 +31,8 @@ import {
 	invalidateChatDiffContents,
 	invalidateChatEntity,
 	invalidateChatListQueries,
-	invalidateChatListsMissingChat,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
-	invalidateStatusFilteredChatLists,
 	mergeWatchedChatIntoCaches,
 	prependToInfiniteChatsCache,
 	proposeChatTitle,
@@ -43,7 +41,6 @@ import {
 	shouldInvalidateChatSearches,
 	shouldInvalidateChatsByWorkspace,
 	updateChatTitle,
-	updateChildInParentCache,
 	updateInfiniteChatsCache,
 	userChatPersonalModelOverrides,
 } from "#/api/queries/chats";
@@ -76,13 +73,11 @@ import { useAgentsPageKeybindings } from "./hooks/useAgentsPageKeybindings";
 import { useAgentsPWA } from "./hooks/useAgentsPWA";
 import { useOrganizationChatModels } from "./hooks/useOrganizationChatModels";
 import {
-	AGENT_CHAT_STATUS_ORDER,
 	type AgentSidebarFilters,
 	getAgentSidebarFilters,
 	getSidebarChatListInput,
 } from "./utils/agentSidebarFilters";
 import { shouldNavigateAfterArchive } from "./utils/agentWorkspaceUtils";
-import { sortChatsInListOrder } from "./utils/chatListOrder";
 import { maybePlayChime } from "./utils/chime";
 import { readDeepLinkState } from "./utils/deepLinkState";
 import { useOpenNotificationChat } from "./utils/notificationWindow";
@@ -108,6 +103,11 @@ export type AgentsPageOutletContext = {
 	onChatReady: () => void;
 };
 
+const FILTER_MEMBERSHIP_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>([
+	"project_change",
+	"status_change",
+]);
+
 /**
  * Reports whether a watch event for a root chat can add it to or remove
  * it from a chat list under the given sidebar filters.
@@ -120,27 +120,12 @@ export const shouldInvalidateFilteredChatList = (
 	if (chat.parent_chat_id) {
 		return false;
 	}
-	switch (eventKind) {
-		// The event carries the new diff status, so cached rows need no
-		// refetch. Only a PR status filter can gain or lose the chat.
-		case "diff_status_change":
-			return filters.prStatuses.length > 0;
-		// The merge writes the new status, and marks the chat unread when a
-		// turn ends, so cached rows need no refetch. Only a status filter, or
-		// the unread filter, whose server results leave out read chats, can
-		// gain the chat.
-		case "status_change":
-			return (
-				filters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
-				filters.unread
-			);
-		// The sidebar's list leaves out the user's own project chats, so a
-		// move can change its membership under any filters.
-		case "project_change":
-			return true;
-		default:
-			return false;
+	// The event carries the new diff status, so cached rows need no
+	// refetch. Only a PR status filter can gain or lose the chat.
+	if (eventKind === "diff_status_change") {
+		return filters.prStatuses.length > 0;
 	}
+	return FILTER_MEMBERSHIP_EVENT_KINDS.has(eventKind);
 };
 
 // Project summaries count the user's chats, unread chats, and running chats.
@@ -161,34 +146,6 @@ const shouldInvalidateProjectSummaries = (
 	PROJECT_SUMMARY_EVENT_KINDS.has(eventKind) &&
 	// A move out of a project leaves no project_id, but changes its counts.
 	(Boolean(chat.project_id) || eventKind === "project_change");
-
-const IDLE_CHAT_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
-	"waiting",
-	"error",
-	// A paused chat holds a queued message under edit and runs no turn.
-	"paused",
-]);
-
-/**
- * Reports whether a status change starts a turn: an idle status gives way
- * to an active one. With no known previous status, only running counts.
- *
- * TODO(CODAGT-1630): status_change also fires without a status change, as
- * when a message is queued, so an uncached chat that has run for a long
- * time counts as a new turn here. Once watch payloads carry
- * turn_started_at, compare it with the cached copy's instead.
- */
-export const startsNewTurn = (
-	prevStatus: TypesGen.ChatStatus | undefined,
-	status: TypesGen.ChatStatus,
-): boolean => {
-	if (!isActiveChatStatus(status)) {
-		return false;
-	}
-	return prevStatus === undefined
-		? status === "running"
-		: IDLE_CHAT_STATUSES.has(prevStatus);
-};
 
 // The sidebar's chat list leaves out the user's own unpinned chats in
 // projects the user can use, which the summaries list; project folders fetch
@@ -337,10 +294,7 @@ const AgentsPageLayout: React.FC = () => {
 		},
 	});
 	const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-	const chatList = sortChatsInListOrder(
-		chatsQuery.data?.pages.flat() ?? [],
-		user.id,
-	);
+	const chatList = chatsQuery.data?.pages.flat() ?? [];
 	const activeChatChildren = useActiveChatChildren(
 		agentId,
 		chatList,
@@ -439,12 +393,7 @@ const AgentsPageLayout: React.FC = () => {
 			});
 			return changed ? next : chats;
 		});
-		// Subagents are nested in their root's children, not listed as rows.
-		updateChildInParentCache(
-			queryClient,
-			(child) => (child.has_unread ? { ...child, has_unread: false } : child),
-			agentId,
-		);
+		void invalidateChatListQueries(queryClient);
 		void invalidateChatSearches(queryClient);
 		// Opening the chat marks it read, which changes its project's unread count.
 		invalidateProjectSummariesSoon();
@@ -542,15 +491,6 @@ const AgentsPageLayout: React.FC = () => {
 							});
 						}
 					} else {
-						// The merge below overwrites the old status. An open chat that
-						// no list has loaded is still in the entity cache.
-						const startsTurn = startsNewTurn(
-							prevStatus ??
-								queryClient.getQueryData<TypesGen.Chat>(
-									chatEntityKey(updatedChat.id),
-								)?.status,
-							updatedChat.status,
-						);
 						mergeWatchedChatIntoCaches(queryClient, updatedChat, {
 							eventKind: chatEvent.kind,
 							activeChatId: activeChatIdForWatch(),
@@ -564,24 +504,6 @@ const AgentsPageLayout: React.FC = () => {
 							)
 						) {
 							void invalidateChatListQueries(queryClient);
-						} else if (
-							chatEvent.kind === "status_change" &&
-							!updatedChat.parent_chat_id
-						) {
-							// Lists cached under other filters still need a refetch
-							// once they are shown again.
-							void invalidateStatusFilteredChatLists(queryClient);
-							// A new turn moves the chat to the top of its lists. A list
-							// that loaded the chat sorts it there.
-							if (startsTurn) {
-								void invalidateChatListsMissingChat(queryClient, updatedChat, {
-									isOwnProjectChat: isOwnProjectChat(
-										queryClient,
-										updatedChat,
-										user.id,
-									),
-								});
-							}
 						}
 						if (shouldInvalidateChatSearches(chatEvent.kind)) {
 							void invalidateChatSearches(queryClient);

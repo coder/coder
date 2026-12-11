@@ -38,7 +38,6 @@ import {
 	applyWatchedChatCreatedOrUnarchived,
 	archiveAndDeleteChat,
 	archiveChat,
-	CHAT_STATUS_FILTER_ORDER,
 	type ChatListInput,
 	cancelChatEntity,
 	cancelChatListQueries,
@@ -88,11 +87,9 @@ import {
 	invalidateChatDiffContents,
 	invalidateChatEntity,
 	invalidateChatListQueries,
-	invalidateChatListsMissingChat,
 	invalidateChatPrompts,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
-	invalidateStatusFilteredChatLists,
 	markChatRead,
 	markChatUnread,
 	mcpServerConfigACL,
@@ -733,89 +730,6 @@ describe("invalidateChatListQueries", () => {
 					`list cache for the ${name} filter`,
 				).toEqual(matches ? [chat] : []);
 			}
-		},
-	);
-});
-
-describe("invalidateStatusFilteredChatLists", () => {
-	it("invalidates only the lists a status change can add a chat to or remove it from", async () => {
-		const queryClient = createTestQueryClient();
-		const data = { pages: [[makeChat("chat-1")]], pageParams: [0] };
-		const keys = {
-			unfiltered: chatListKey(toChatListParams()),
-			allStatuses: chatListKey(
-				toChatListParams({ statuses: [...CHAT_STATUS_FILTER_ORDER] }),
-			),
-			running: chatListKey(toChatListParams({ statuses: ["running"] })),
-			unread: chatListKey(toChatListParams({ chatStatus: "unread" })),
-			unfilteredFolder: projectFolderChatsKey("project-1", toChatListParams()),
-			runningFolder: projectFolderChatsKey(
-				"project-1",
-				toChatListParams({ statuses: ["running"] }),
-			),
-			projectPage: projectChatsKey("project-1"),
-		};
-		for (const key of Object.values(keys)) {
-			queryClient.setQueryData(key, data);
-		}
-
-		await invalidateStatusFilteredChatLists(queryClient);
-
-		const invalidated = Object.entries(keys)
-			.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
-			.map(([name]) => name);
-		expect(invalidated).toEqual(["running", "unread", "runningFolder"]);
-	});
-});
-
-describe("invalidateChatListsMissingChat", () => {
-	it.each([
-		{
-			isOwnProjectChat: false,
-			expected: ["sidebar", "folder", "projectPage"],
-		},
-		// The sidebar list leaves the user's own project chats to the folders.
-		{ isOwnProjectChat: true, expected: ["folder", "projectPage"] },
-	])(
-		"invalidates only the lists that could list the chat and have not loaded it (own project chat: $isOwnProjectChat)",
-		async ({ isOwnProjectChat, expected }) => {
-			const queryClient = createTestQueryClient();
-			const chat = makeChat("started-chat", { project_id: "project-1" });
-			const keys = {
-				sidebar: chatListKey(
-					toChatListParams({ excludeOwnProjectChats: true }),
-				),
-				archivedSidebar: chatListKey(toChatListParams({ archived: true })),
-				folder: projectFolderChatsKey("project-1", toChatListParams()),
-				archivedFolder: projectFolderChatsKey(
-					"project-1",
-					toChatListParams({ archived: true }),
-				),
-				projectPage: projectChatsKey("project-1"),
-				otherProjectPage: projectChatsKey("project-2"),
-			};
-			for (const key of Object.values(keys)) {
-				queryClient.setQueryData(key, {
-					pages: [[makeChat("chat-1")]],
-					pageParams: [0],
-				});
-			}
-			const loadedKey = chatListKey(
-				toChatListParams({ statuses: ["running"] }),
-			);
-			queryClient.setQueryData(loadedKey, {
-				pages: [[makeChat("chat-1")], [chat]],
-				pageParams: [0, 50],
-			});
-
-			await invalidateChatListsMissingChat(queryClient, chat, {
-				isOwnProjectChat,
-			});
-
-			const invalidated = Object.entries({ ...keys, loaded: loadedKey })
-				.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
-				.map(([name]) => name);
-			expect(invalidated).toEqual(expected);
 		},
 	);
 });
@@ -4212,34 +4126,6 @@ describe("mergeWatchedChatSummary", () => {
 			}).has_unread,
 		).toBe(true);
 	});
-
-	it.each<{
-		from: TypesGen.ChatStatus;
-		to: TypesGen.ChatStatus;
-	}>([
-		{ from: "paused", to: "waiting" },
-		{ from: "waiting", to: "running" },
-	])(
-		"preserves has_unread when a status change from $from to $to ends no turn",
-		({ from, to }) => {
-			const cachedChat = makeChat("chat-1", {
-				status: from,
-				has_unread: false,
-				updated_at: "2025-01-01T00:00:00.000Z",
-			});
-			const watchedChat = makeChat("chat-1", {
-				status: to,
-				updated_at: "2025-01-01T00:05:00.000Z",
-			});
-
-			expect(
-				mergeWatchedChatSummary(cachedChat, watchedChat, {
-					eventKind: "status_change",
-					activeChatId: "chat-2",
-				}).has_unread,
-			).toBe(false);
-		},
-	);
 
 	it("preserves has_unread for summary changes on inactive chats", () => {
 		const cachedChat = makeChat("chat-1", {
