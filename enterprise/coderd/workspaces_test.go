@@ -4176,60 +4176,211 @@ func TestWorkspacesFiltering(t *testing.T) {
 	})
 }
 
-// TestWorkspacesWithoutTemplatePerms creates a workspace for a user, then drops
-// the user's perms to the underlying template.
+// TestWorkspacesWithoutTemplatePerms covers users who can read a workspace but
+// not its template.
 func TestWorkspacesWithoutTemplatePerms(t *testing.T) {
 	t.Parallel()
 
-	client, first := coderdenttest.New(t, &coderdenttest.Options{
-		Options: &coderdtest.Options{
-			IncludeProvisionerDaemon: true,
-		},
-		LicenseOptions: &coderdenttest.LicenseOptions{
-			Features: license.Features{
-				codersdk.FeatureTemplateRBAC: 1,
+	// Fetching a single workspace requires reading its template.
+	t.Run("GetWorkspaceForbidden", func(t *testing.T) {
+		t.Parallel()
+
+		client, first := coderdenttest.New(t, &coderdenttest.Options{
+			Options: &coderdtest.Options{
+				IncludeProvisionerDaemon: true,
 			},
-		},
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureTemplateRBAC: 1,
+				},
+			},
+		})
+
+		version := coderdtest.CreateTemplateVersion(t, client, first.OrganizationID, nil)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		template := coderdtest.CreateTemplate(t, client, first.OrganizationID, version.ID)
+
+		user, _ := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+		workspace := coderdtest.CreateWorkspace(t, user, template.ID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
+		defer cancel()
+
+		// Remove everyone access
+		//nolint:gocritic // creating a separate user just for this is overkill
+		err := client.UpdateTemplateACL(ctx, template.ID, codersdk.UpdateTemplateACL{
+			GroupPerms: map[string]codersdk.TemplateRole{
+				first.OrganizationID.String(): codersdk.TemplateRoleDeleted,
+			},
+		})
+		require.NoError(t, err, "remove everyone access")
+
+		// This should fail as the user cannot read the template
+		_, err = user.Workspace(ctx, workspace.ID)
+		require.Error(t, err, "fetch workspace")
+		var sdkError *codersdk.Error
+		require.ErrorAs(t, err, &sdkError)
+		require.Equal(t, http.StatusForbidden, sdkError.StatusCode())
 	})
 
-	version := coderdtest.CreateTemplateVersion(t, client, first.OrganizationID, nil)
-	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-	template := coderdtest.CreateTemplate(t, client, first.OrganizationID, version.ID)
+	// A user who can read a workspace but not its template still gets the
+	// workspace in the list, without template-derived data, so the count
+	// matches the returned workspaces on every page. outdated: searches
+	// match only workspaces whose template the user can read.
+	t.Run("ListWorkspaces", func(t *testing.T) {
+		t.Parallel()
 
-	user, _ := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
-	workspace := coderdtest.CreateWorkspace(t, user, template.ID)
+		client, db, user := coderdenttest.NewWithDatabase(t, &coderdenttest.Options{
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureTemplateRBAC: 1,
+				},
+			},
+		})
 
-	ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-	defer cancel()
+		_, workspaceOwner := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+		// sharee has all three workspaces shared with them and can read
+		// the templates of the first two. shareeNoTemplates has only
+		// c-template-inaccessible shared with them and can read no
+		// templates.
+		shareeClient, sharee := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+		shareeNoTemplatesClient, shareeNoTemplates := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
 
-	// Remove everyone access
-	//nolint:gocritic // creating a separate user just for this is overkill
-	err := client.UpdateTemplateACL(ctx, template.ID, codersdk.UpdateTemplateACL{
-		GroupPerms: map[string]codersdk.TemplateRole{
-			first.OrganizationID.String(): codersdk.TemplateRoleDeleted,
-		},
+		// Each build creates its own template. The workspaces share an owner
+		// and are running, so the names fix the list order.
+		current := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OwnerID:        workspaceOwner.ID,
+			OrganizationID: user.OrganizationID,
+			Name:           "a-current",
+		}).Do()
+		outdated := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OwnerID:        workspaceOwner.ID,
+			OrganizationID: user.OrganizationID,
+			Name:           "b-outdated",
+		}).Do()
+		// Promote a new version so b-outdated's build is no longer on the
+		// active version.
+		dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
+			TemplateID:     uuid.NullUUID{UUID: outdated.Template.ID, Valid: true},
+			OrganizationID: user.OrganizationID,
+			CreatedBy:      workspaceOwner.ID,
+		}).Do()
+		// c-template-inaccessible stays on its active version, so a missing
+		// template restriction would match it with outdated:false. Its stored
+		// TTL must not be returned without the template.
+		templateInaccessible := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OwnerID:        workspaceOwner.ID,
+			OrganizationID: user.OrganizationID,
+			Name:           "c-template-inaccessible",
+			Ttl:            sql.NullInt64{Valid: true, Int64: int64(time.Hour)},
+		}).Do()
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		// Remove the Everyone group so organization members cannot read the
+		// templates, then let sharee read the first two.
+		for _, resp := range []dbfake.WorkspaceResponse{current, outdated, templateInaccessible} {
+			acl := codersdk.UpdateTemplateACL{
+				GroupPerms: map[string]codersdk.TemplateRole{
+					user.OrganizationID.String(): codersdk.TemplateRoleDeleted,
+				},
+			}
+			if resp.Template.ID != templateInaccessible.Template.ID {
+				acl.UserPerms = map[string]codersdk.TemplateRole{
+					sharee.ID.String(): codersdk.TemplateRoleUse,
+				}
+			}
+			err := client.UpdateTemplateACL(ctx, resp.Template.ID, acl)
+			require.NoError(t, err)
+		}
+
+		for _, resp := range []dbfake.WorkspaceResponse{current, outdated} {
+			err := client.UpdateWorkspaceACL(ctx, resp.Workspace.ID, codersdk.UpdateWorkspaceACL{
+				UserRoles: map[string]codersdk.WorkspaceRole{
+					sharee.ID.String(): codersdk.WorkspaceRoleUse,
+				},
+			})
+			require.NoError(t, err)
+		}
+		err := client.UpdateWorkspaceACL(ctx, templateInaccessible.Workspace.ID, codersdk.UpdateWorkspaceACL{
+			UserRoles: map[string]codersdk.WorkspaceRole{
+				sharee.ID.String():            codersdk.WorkspaceRoleUse,
+				shareeNoTemplates.ID.String(): codersdk.WorkspaceRoleUse,
+			},
+		})
+		require.NoError(t, err)
+
+		// user:me is the web UI's default query, so it covers what a sharee sees.
+		res, err := shareeNoTemplatesClient.Workspaces(ctx, codersdk.WorkspaceFilter{User: codersdk.Me})
+		require.NoError(t, err)
+		require.Equal(t, 1, res.Count)
+		require.Len(t, res.Workspaces, 1)
+
+		ws := res.Workspaces[0]
+		assert.Equal(t, templateInaccessible.Workspace.ID, ws.ID)
+		assert.False(t, ws.TemplateLoaded)
+		assert.False(t, ws.Outdated)
+		assert.Equal(t, uuid.Nil, ws.TemplateActiveVersionID)
+		assert.Nil(t, ws.TTLMillis)
+		assert.Empty(t, ws.TemplateName)
+		assert.Empty(t, ws.TemplateDisplayName)
+		assert.Empty(t, ws.TemplateIcon)
+
+		// shareeNoTemplates can read no templates, so outdated: matches nothing.
+		for _, query := range []string{"outdated:true", "outdated:false"} {
+			res, err := shareeNoTemplatesClient.Workspaces(ctx, codersdk.WorkspaceFilter{FilterQuery: query})
+			require.NoError(t, err, query)
+			assert.Equal(t, 0, res.Count, query)
+			assert.Empty(t, res.Workspaces, query)
+		}
+
+		// Every page carries the total, including the empty page after the
+		// last workspace.
+		wantOrder := []uuid.UUID{current.Workspace.ID, outdated.Workspace.ID, templateInaccessible.Workspace.ID}
+		for offset := range len(wantOrder) + 1 {
+			res, err := shareeClient.Workspaces(ctx, codersdk.WorkspaceFilter{Offset: offset, Limit: 1})
+			require.NoError(t, err)
+			require.Equal(t, len(wantOrder), res.Count, "offset %d", offset)
+			if offset == len(wantOrder) {
+				require.Empty(t, res.Workspaces)
+				continue
+			}
+			require.Len(t, res.Workspaces, 1, "offset %d", offset)
+			require.Equal(t, wantOrder[offset], res.Workspaces[0].ID, "offset %d", offset)
+		}
+
+		for _, tc := range []struct {
+			query  string
+			wantID uuid.UUID
+		}{
+			{query: "outdated:true", wantID: outdated.Workspace.ID},
+			{query: "outdated:false", wantID: current.Workspace.ID},
+		} {
+			res, err := shareeClient.Workspaces(ctx, codersdk.WorkspaceFilter{FilterQuery: tc.query})
+			require.NoError(t, err, tc.query)
+			require.Equal(t, 1, res.Count, tc.query)
+			require.Len(t, res.Workspaces, 1, tc.query)
+			assert.Equal(t, tc.wantID, res.Workspaces[0].ID, tc.query)
+			assert.True(t, res.Workspaces[0].TemplateLoaded, tc.query)
+		}
+
+		// Granting template:read restores the template data on the same workspace.
+		err = client.UpdateTemplateACL(ctx, templateInaccessible.Template.ID, codersdk.UpdateTemplateACL{
+			UserPerms: map[string]codersdk.TemplateRole{
+				sharee.ID.String(): codersdk.TemplateRoleUse,
+			},
+		})
+		require.NoError(t, err)
+
+		res, err = shareeClient.Workspaces(ctx, codersdk.WorkspaceFilter{Offset: 2, Limit: 1})
+		require.NoError(t, err)
+		require.Len(t, res.Workspaces, 1)
+		ws = res.Workspaces[0]
+		require.Equal(t, templateInaccessible.Workspace.ID, ws.ID)
+		assert.True(t, ws.TemplateLoaded)
+		assert.Equal(t, templateInaccessible.Template.ActiveVersionID, ws.TemplateActiveVersionID)
+		assert.Equal(t, templateInaccessible.Template.Name, ws.TemplateName)
 	})
-	require.NoError(t, err, "remove everyone access")
-
-	// This should fail as the user cannot read the template
-	_, err = user.Workspace(ctx, workspace.ID)
-	require.Error(t, err, "fetch workspace")
-	var sdkError *codersdk.Error
-	require.ErrorAs(t, err, &sdkError)
-	require.Equal(t, http.StatusForbidden, sdkError.StatusCode())
-
-	_, err = user.Workspaces(ctx, codersdk.WorkspaceFilter{})
-	require.NoError(t, err, "fetch workspaces should not fail")
-
-	// Now create another workspace the user can read.
-	version2 := coderdtest.CreateTemplateVersion(t, client, first.OrganizationID, nil)
-	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version2.ID)
-	template2 := coderdtest.CreateTemplate(t, client, first.OrganizationID, version2.ID)
-	_ = coderdtest.CreateWorkspace(t, user, template2.ID)
-
-	workspaces, err := user.Workspaces(ctx, codersdk.WorkspaceFilter{})
-	require.NoError(t, err, "fetch workspaces should not fail")
-	require.Len(t, workspaces.Workspaces, 1)
 }
 
 func TestWorkspaceLock(t *testing.T) {

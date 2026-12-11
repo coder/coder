@@ -151,8 +151,13 @@ const WorkspacesPage: React.FC = () => {
 		},
 	});
 
+	// Selected IDs persist across refetches. A row selected earlier stays in
+	// checkedWorkspaceIds even if a refetch shows it lost template access, so
+	// leave it out of batch actions, which would fail on it.
 	const checkedWorkspaces =
-		data?.workspaces.filter((w) => checkedWorkspaceIds.has(w.id)) ?? [];
+		data?.workspaces.filter(
+			(w) => checkedWorkspaceIds.has(w.id) && w.template_loaded,
+		) ?? [];
 
 	// Bulk stop only affects running workspaces, so the confirmation dialog and
 	// the mutation should both operate on that subset to avoid over-reporting
