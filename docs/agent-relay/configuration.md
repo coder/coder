@@ -1,9 +1,9 @@
 ---
 title: Agent Relay configuration reference
-description: Every Agent Relay option, pool field, and Helm chart value for the beta.
+description: Every Agent Relay option, pool field, and Helm chart value.
 ---
 
-This page lists the Agent Relay options, pool fields, and Helm chart values that the beta supports.
+This page lists the Agent Relay options, pool fields, and Helm chart values.
 For a guided installation, refer to [Set up Agent Relay](./setup.md).
 
 ## Configuration sources
@@ -113,7 +113,7 @@ Refer to [Pool fields](#pool-fields) and [Agent Relay for Cursor](./cursor.md).
 | `name`                 | Yes      | A unique label for the pool in Agent Relay logs and metrics. It has no meaning to the provider.                                                                                                                                                                                                                                                                                                       |
 | `secret_env`           | Yes      | The name of the environment variable that holds the pool's secret: the environment key for Claude Code, or the service account API key for Cursor. Agent Relay doesn't start if the variable is unset or empty.                                                                                                                                                                                       |
 | `organization`         | Yes      | The name or UUID of the Coder organization whose members run sessions from this pool. The Agent Relay service account must be a member of it.                                                                                                                                                                                                                                                         |
-| `template`             | Yes      | The name or UUID of the template that the pool's workspaces build from. Each pool uses one template.                                                                                                                                                                                                                                                                                                  |
+| `template`             | Yes      | The name or UUID of the template that the pool's workspaces build from. Each pool uses one template. A UUID must name a template in the pool's `organization`.                                                                                                                                                                                                                                        |
 | `template_parameters`  | No       | Fixed parameter values that Agent Relay sets on every build from this pool, as a map of parameter names to values. Use it for required or environment-specific parameters. Agent Relay doesn't log the values.                                                                                                                                                                                        |
 | `idle_release_timeout` | No       | How long a session can go without a new message after the agent finishes a turn before it's released and its workspace is deleted, as a duration such as `30m`. Defaults to `1h`. `0` turns off idle release. Claude Code needs whole minutes, up to `168h`. Cursor needs whole seconds and logs a warning at startup for values below `5m`. Agent Relay refuses to start on a number without a unit. |
 | `template_version`     | No       | A version name or UUID of `template` that every build from this pool uses, including rebuilds. Leave it unset to use the active version. Refer to [Pin a template version](#pin-a-template-version).                                                                                                                                                                                                  |
@@ -163,6 +163,12 @@ When a pool sets `template_version`, all of its builds use that version, includi
 
 Agent Relay sets these parameters on every build to carry the session's identity.
 It refuses to start if a pool's `template_parameters` uses one of them.
+
+Any user who can use the pool's template can set `agent_relay_session_id` on their own workspace, so Agent Relay doesn't trust it alone.
+Agent Relay reuses a workspace for a session only when the session's user owns it, it's in the pool's organization, and it's built from the pool's template.
+Agent Relay searches only the session user's workspaces in the pool's organization on the pool's template, so another workspace that carries the session's ID is never found and leaves no log line.
+Agent Relay checks each result again. If Coder returns a workspace outside the search, Agent Relay ignores it, logs `foreign workspace ignored`, and counts it in [`agent_relay_dispatcher_foreign_workspaces_ignored_total`](./monitoring/index.md#shared-metrics).
+After you change a pool's `template`, Agent Relay doesn't reuse workspaces built from the old template.
 
 | Provider    | Reserved names                                                                                                                                                                                                                                         |
 |-------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -304,7 +310,7 @@ Must be positive.
 
 - If a build is still pending or starting after the longer of this grace and the pool's `dispatch_deadline`, the reaper deletes the workspace.
 - A workspace where the build succeeded but the worker still reports no status, or `pending`, fails after this grace.
-  In Agent Relay v0.16.0 or later, a workspace whose agent reports that startup scripts failed or timed out fails sooner, about a minute after the agent reports it.
+  A workspace whose agent reports that startup scripts failed or timed out fails sooner, about a minute after the agent reports it.
   Refer to [Start the worker after workspace setup](./setup.md#start-the-worker-after-workspace-setup).
 - A short grace can fail workspaces where the agent connects slowly or the worker starts slowly.
   Unless you run an isolated test deployment, keep the default.
@@ -336,6 +342,7 @@ A pool's `reap_delay` overrides this option.
 - If autostop could stop the workspace before the delay ends, the reaper deletes it right away.
 - A worker that never starts fails after the startup grace, so its delay might already have passed.
 - If the provider sends the session again and Agent Relay rebuilds the workspace, the delay starts over from the new build.
+  Agent Relay doesn't rebuild a Claude Code workspace that still has a start build or a delete in progress, and fails the session instead.
 - While the reaper keeps a workspace, each sweep counts a `delayed` verdict instead of `delete` or `failed`.
   When the delay passes, the next sweep counts `delete` or `failed` and acts.
   With `--log-level` set to `debug`, each kept workspace logs `workspace awaiting reap` with `reap_at`, the time when the delay ends.
