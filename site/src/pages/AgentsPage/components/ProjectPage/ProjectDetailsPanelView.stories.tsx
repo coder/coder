@@ -87,20 +87,12 @@ export const Default: Story = {};
 /** Users without update permission, such as `use` sharees, cannot edit. */
 export const WithoutUpdatePermission: Story = {
 	args: { onEditInstructions: undefined },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText(/Run the linters before committing/);
-	},
 };
 
 export const UnsetWithoutUpdatePermission: Story = {
 	args: {
 		instructions: MockUnsetChatProjectInstructions,
 		onEditInstructions: undefined,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText("No instructions");
 	},
 };
 

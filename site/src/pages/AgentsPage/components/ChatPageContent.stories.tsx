@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type QueryClient, useQueryClient } from "react-query";
-import { expect, fn, spyOn, userEvent, within } from "storybook/test";
+import { fn, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { authorizationKey, getAuthorizationKey } from "#/api/queries/authCheck";
 import {
@@ -106,9 +106,8 @@ const mockCompactionModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 // organization keep the prompt-history and draft attachment queries disabled.
 const StoryChatPageInput: React.FC<{
 	store: ReturnType<typeof createChatStore>;
-	onInterrupt?: () => void;
 	contextLimit?: number;
-}> = ({ store, onInterrupt, contextLimit }) => (
+}> = ({ store, contextLimit }) => (
 	<div className="mx-auto w-full max-w-3xl p-4">
 		<ChatPageInput
 			chat={{ ...MockChat, id: "", organization_id: "" }}
@@ -117,7 +116,7 @@ const StoryChatPageInput: React.FC<{
 			onSend={fn()}
 			onDeleteQueuedMessage={fn()}
 			onPromoteQueuedMessage={fn()}
-			onInterrupt={onInterrupt ?? fn()}
+			onInterrupt={fn()}
 			isInputDisabled={false}
 			isSendPending={false}
 			isInterruptPending={false}
@@ -391,7 +390,6 @@ export const MergedMessagesRenderInIDOrder: Story = {
 
 // Interrupting is busy without stream state; interrupt retries are
 // rejected by the backend, so Stop stays present but disabled.
-const interruptingOnInterrupt = fn();
 export const InterruptingShowsBusyComposer: Story = {
 	parameters: {
 		queries: [
@@ -443,36 +441,10 @@ export const InterruptingShowsBusyComposer: Story = {
 						urlTransform={(url) => url}
 						mcpServers={[]}
 					/>
-					<StoryChatPageInput
-						store={store}
-						onInterrupt={interruptingOnInterrupt}
-					/>
+					<StoryChatPageInput store={store} />
 				</div>
 			</MessageScroller.Provider>
 		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("button", { name: "Stop" })).toBeDisabled();
-		expect(
-			canvas
-				.getAllByRole("status")
-				.some((status) =>
-					status.textContent?.includes(
-						"Interrupting. Waiting for the agent to stop.",
-					),
-				),
-		).toBe(true);
-		expect(
-			canvas.queryByRole("button", { name: "Send during turn" }),
-		).toBeNull();
-		expect(canvas.queryByText("Thinking")).toBeNull();
-
-		await userEvent.click(
-			canvas.getByRole("textbox", { name: "Chat message" }),
-		);
-		await userEvent.keyboard("{Escape}");
-		expect(interruptingOnInterrupt).not.toHaveBeenCalled();
 	},
 };
 

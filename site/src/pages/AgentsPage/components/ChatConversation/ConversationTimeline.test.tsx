@@ -32,6 +32,7 @@ import {
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { MessageScroller } from "#/vendor/message-scroller";
+import { getChatFileURL } from "../../utils/chatAttachments";
 import { ConversationTimeline } from "./ConversationTimeline";
 import {
 	getPendingToolCallIDs,
@@ -1043,6 +1044,160 @@ describe("ConversationTimeline attachment previews", () => {
 
 		await waitFor(() => expect(attachment).toHaveFocus());
 	});
+
+	it("resolves file_id image attachments to the server chat file URL", () => {
+		renderTimeline({
+			messages: [
+				{
+					...MockChatMessage,
+					id: 1,
+					role: "user",
+					content: [
+						{ type: "text", text: "Uploaded via file ID" },
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "remote-image-1",
+						},
+					],
+				},
+			],
+		});
+
+		const images = screen.getAllByRole("img", { name: "Attached image" });
+		expect(images).toHaveLength(1);
+		expect(images[0]).toHaveAttribute("src", getChatFileURL("remote-image-1"));
+	});
+
+	it("deduplicates 404 image probes across repeated references to the same file_id", async () => {
+		const requestedFileIds: string[] = [];
+		server.use(
+			http.get("/api/v2/chats/files/:fileId", ({ params }) => {
+				requestedFileIds.push(String(params.fileId));
+				return new HttpResponse(null, { status: 404 });
+			}),
+		);
+		renderTimeline({
+			messages: [
+				{
+					...MockChatMessage,
+					id: 1,
+					role: "user",
+					content: [
+						{ type: "text", text: "First reference" },
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "expired-image-1",
+						},
+					],
+				},
+				{
+					...MockChatMessage,
+					id: 2,
+					role: "user",
+					content: [
+						{ type: "text", text: "Second reference" },
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "expired-image-1",
+						},
+					],
+				},
+			],
+		});
+
+		const images = screen.getAllByRole("img", { name: "Attached image" });
+		expect(images).toHaveLength(2);
+		fireEvent.error(images[0]);
+		fireEvent.error(images[1]);
+
+		await waitFor(() =>
+			expect(
+				screen.getAllByRole("img", { name: "Image expired" }),
+			).toHaveLength(2),
+		);
+		expect(requestedFileIds).toEqual(["expired-image-1"]);
+		expect(
+			screen.queryByRole("button", { name: "View Attached image" }),
+		).toBeNull();
+	});
+
+	it("deduplicates non-404 image failure probes and propagates the error detail to every tile", async () => {
+		const user = userEvent.setup();
+		const requestedFileIds: string[] = [];
+		server.use(
+			http.get("/api/v2/chats/files/:fileId", ({ params }) => {
+				requestedFileIds.push(String(params.fileId));
+				return HttpResponse.json(
+					{
+						message: "Failed to get chat file.",
+						detail: "db: connection reset",
+					},
+					{ status: 500 },
+				);
+			}),
+		);
+		renderTimeline({
+			messages: [
+				{
+					...MockChatMessage,
+					id: 1,
+					role: "user",
+					content: [
+						{ type: "text", text: "First failed reference" },
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "failed-image-1",
+						},
+					],
+				},
+				{
+					...MockChatMessage,
+					id: 2,
+					role: "user",
+					content: [
+						{ type: "text", text: "Second failed reference" },
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "failed-image-1",
+						},
+					],
+				},
+			],
+		});
+
+		const images = screen.getAllByRole("img", { name: "Attached image" });
+		expect(images).toHaveLength(2);
+		fireEvent.error(images[0]);
+		fireEvent.error(images[1]);
+
+		const tiles = await waitFor(() => {
+			const found = screen.getAllByRole("img", {
+				name: "Image failed to load",
+			});
+			expect(found).toHaveLength(2);
+			for (const tile of found) {
+				expect(tile).toHaveAttribute("data-state");
+			}
+			return found;
+		});
+
+		expect(requestedFileIds).toEqual(["failed-image-1"]);
+		expect(
+			screen.queryByRole("button", { name: "View Attached image" }),
+		).toBeNull();
+
+		for (const tile of tiles) {
+			await user.hover(tile);
+			const tooltip = await screen.findByRole("tooltip");
+			expect(tooltip).toHaveTextContent("Failed to get chat file.");
+			await user.unhover(tile);
+		}
+	});
 });
 
 describe("ConversationTimeline user message actions", () => {
@@ -1069,5 +1224,26 @@ describe("ConversationTimeline user message actions", () => {
 			await user.click(edit);
 		}
 		expect(onEditUserMessage.mock.calls.map(([id]) => id)).toEqual([1]);
+	});
+
+	it("copies a user message's raw text to the clipboard", async () => {
+		const user = userEvent.setup();
+		const writeText = vi
+			.spyOn(navigator.clipboard, "writeText")
+			.mockResolvedValue();
+		renderTimeline({
+			messages: [
+				{
+					...MockChatMessage,
+					id: 1,
+					role: "user",
+					content: [{ type: "text", text: "Can you fix this bug?" }],
+				},
+			],
+		});
+
+		await user.click(screen.getByRole("button", { name: "Copy message" }));
+
+		expect(writeText).toHaveBeenCalledWith("Can you fix this bug?");
 	});
 });

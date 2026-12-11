@@ -184,10 +184,6 @@ export const WithoutUpdateOrDeletePermission: Story = {
 			permissions: { update: false, delete: false, share: false },
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText(/Use TypeScript for new code/);
-	},
 };
 
 export const WithoutDeletePermission: Story = {

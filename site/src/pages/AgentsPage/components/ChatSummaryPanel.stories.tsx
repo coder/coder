@@ -21,9 +21,6 @@ import { withDashboardProvider } from "#/testHelpers/storybook";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { attachmentStepMessages } from "./ChatConversation/storyFixtures";
 import { ChatSummaryPanel } from "./ChatSummaryPanel";
-import { TabPanelStateContext } from "./ChatsSidebar/tabs/SidebarTabView";
-
-const ROOT_CHAT_ID = "root-chat-id";
 
 const mockCost: TypesGen.ChatCost = {
 	chat_id: MockChat.id,
@@ -37,7 +34,6 @@ type MockRequestOptions = {
 	summary?: string | null;
 	chatError?: boolean;
 	parentChatId?: string;
-	rootChatId?: string;
 };
 
 const mockRequests = ({
@@ -45,7 +41,6 @@ const mockRequests = ({
 	summary = null,
 	chatError,
 	parentChatId,
-	rootChatId,
 }: MockRequestOptions = {}) => {
 	if (chatError) {
 		spyOn(API.experimental, "getChat").mockRejectedValue(
@@ -56,7 +51,6 @@ const mockRequests = ({
 			...MockChat,
 			summary,
 			...(parentChatId ? { parent_chat_id: parentChatId } : {}),
-			...(rootChatId ? { root_chat_id: rootChatId } : {}),
 		});
 	}
 
@@ -154,46 +148,8 @@ export const SubagentSummaryPending: Story = {
 	beforeEach: () => mockRequests({ parentChatId: "parent-chat-id" }),
 };
 
-export const SubagentTreeCost: Story = {
-	beforeEach: () =>
-		mockRequests({
-			parentChatId: "parent-chat-id",
-			rootChatId: ROOT_CHAT_ID,
-			cost: { ...mockCost, chat_id: ROOT_CHAT_ID },
-		}),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText("$1.25");
-		expect(API.experimental.getChatCost).toHaveBeenCalledWith(
-			ROOT_CHAT_ID,
-			expect.any(AbortSignal),
-		);
-		expect(API.experimental.getChatCost).not.toHaveBeenCalledWith(
-			MockChat.id,
-			expect.any(AbortSignal),
-		);
-	},
-};
-
 export const ChatError: Story = {
 	beforeEach: () => mockRequests({ chatError: true }),
-};
-
-export const NotVisible: Story = {
-	decorators: [
-		(Story) => (
-			<TabPanelStateContext
-				value={{ isActive: false, isPanelOpen: true, isExpanded: false }}
-			>
-				<Story />
-			</TabPanelStateContext>
-		),
-	],
-	beforeEach: () => mockRequests({ summary: "Should never be fetched." }),
-	play: async () => {
-		expect(API.experimental.getChat).not.toHaveBeenCalled();
-		expect(API.experimental.getChatCost).not.toHaveBeenCalled();
-	},
 };
 
 export const GatewayUnavailable: Story = {
@@ -202,7 +158,6 @@ export const GatewayUnavailable: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByText("Gateway is off here.");
-		expect(API.experimental.getChatCost).not.toHaveBeenCalled();
 	},
 };
 

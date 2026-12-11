@@ -1416,4 +1416,264 @@ describe("AgentChatPage", () => {
 			);
 		});
 	});
+
+	describe("history editing and error recovery", () => {
+		it("only sends reasoning_effort on edit when changed during edit mode", async () => {
+			let streamServer: MockWebSocketServer | undefined;
+			mockChatPageApi(MockChat);
+			vi.spyOn(apiModule, "watchChat").mockImplementation(
+				() =>
+					new OneWayWebSocket({
+						apiRoute: `/api/experimental/chats/${MockChat.id}/stream`,
+						websocketInit: (url, protocol) => {
+							const [socket, socketServer] = createMockWebSocket(url, protocol);
+							streamServer = socketServer;
+							return socket;
+						},
+					}),
+			);
+			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+				models: [
+					{
+						...MockChatModel,
+						id: MockChat.last_model_config_id,
+						organization_id: MockChat.organization_id,
+						display_name: "GPT-4o",
+						is_default: true,
+						model_config: {
+							reasoning_effort: { default: "medium", max: "high" },
+						},
+						reasoning_efforts: ["low", "medium", "high"],
+					},
+				],
+				providers: [MockChatModelProviderDescriptor],
+				unsupported_providers: [],
+			});
+			const message5: TypesGen.ChatMessage = {
+				...MockChatMessage,
+				id: 5,
+				chat_id: MockChat.id,
+				model_config_id: MockChat.last_model_config_id,
+				content: [{ type: "text", text: "Show an example edit" }],
+			};
+			const message6: TypesGen.ChatMessage = {
+				...MockChatMessage,
+				id: 6,
+				chat_id: MockChat.id,
+				role: "assistant",
+				model_config_id: MockChat.last_model_config_id,
+				content: [{ type: "text", text: "Here is the reply." }],
+			};
+			vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
+				messages: [message5, message6],
+				queued_messages: [],
+				has_more: false,
+				snapshot_version: 1,
+			});
+			const editChatMessage = vi
+				.spyOn(API.experimental, "editChatMessage")
+				.mockResolvedValue({ message: message5 });
+
+			const user = userEvent.setup();
+			renderChatPage(MockChat);
+			await waitForLoadedChat();
+			await screen.findByText("Show an example edit");
+
+			const changeReasoningEffort = async (key: string) => {
+				const modelSelector = screen.getByRole("combobox", {
+					name: "GPT-4o",
+				});
+				await user.click(modelSelector);
+				const slider = await screen.findByRole("slider");
+				slider.focus();
+				await user.keyboard(key);
+				await user.click(modelSelector);
+			};
+			const editLastMessage = async () => {
+				const buttons = screen.getAllByRole("button", {
+					name: "Edit message",
+				});
+				await user.click(buttons[buttons.length - 1]);
+			};
+
+			await changeReasoningEffort("{ArrowRight}");
+			await editLastMessage();
+			await user.click(screen.getByRole("button", { name: "Save edit" }));
+			await waitFor(() => {
+				expect(editChatMessage).toHaveBeenCalledTimes(1);
+				expect(
+					screen.getByRole("textbox", { name: "Chat message" }),
+				).toBeEnabled();
+			});
+
+			act(() => {
+				streamServer?.publishMessage(
+					new MessageEvent("message", {
+						data: JSON.stringify([
+							{
+								type: "history_reset",
+								chat_id: MockChat.id,
+								snapshot_version: 2,
+								history_reset: { from_message_id: 5 },
+							},
+							{
+								type: "message",
+								chat_id: MockChat.id,
+								snapshot_version: 2,
+								message: { ...message5, id: 7 },
+							},
+							{
+								type: "status",
+								chat_id: MockChat.id,
+								status: { status: "waiting" },
+							},
+						] satisfies TypesGen.ChatStreamEvent[]),
+					}),
+				);
+			});
+			await screen.findByTestId("chat-message-message:7");
+
+			await editLastMessage();
+			await changeReasoningEffort("{ArrowLeft}");
+			await user.click(screen.getByRole("button", { name: "Save edit" }));
+			await waitFor(() => {
+				expect(editChatMessage).toHaveBeenCalledTimes(2);
+			});
+
+			expect(editChatMessage).toHaveBeenNthCalledWith(
+				1,
+				MockChat.id,
+				5,
+				expect.not.objectContaining({
+					reasoning_effort: expect.anything(),
+				}),
+			);
+			expect(editChatMessage).toHaveBeenNthCalledWith(
+				2,
+				MockChat.id,
+				7,
+				expect.objectContaining({ reasoning_effort: "medium" }),
+			);
+		});
+
+		it("recovers a stale edited model to a usable local model", async () => {
+			const staleModelId = "stale-model-config";
+			const disabledDefaultModelId = "disabled-default-model-config";
+			const recoveryModelId = "recovery-model-config";
+			const staleChat: Chat = {
+				...MockChat,
+				last_model_config_id: staleModelId,
+			};
+			mockChatPageApi(staleChat);
+			vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
+				messages: [
+					{
+						...MockChatMessage,
+						id: 5,
+						chat_id: staleChat.id,
+						model_config_id: staleModelId,
+						content: [{ type: "text", text: "Edit this request" }],
+					},
+				],
+				queued_messages: [],
+				has_more: false,
+				snapshot_version: 1,
+			});
+			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+				models: [
+					{
+						...MockChatModel,
+						id: disabledDefaultModelId,
+						organization_id: staleChat.organization_id,
+						model: "gpt-4o",
+						display_name: "Disabled local default",
+						enabled: false,
+						is_default: true,
+					},
+					{
+						...MockChatModel,
+						id: recoveryModelId,
+						organization_id: staleChat.organization_id,
+						model: "gpt-4.1",
+						display_name: "Usable local model",
+						enabled: true,
+						is_default: false,
+					},
+				],
+				providers: [MockChatModelProviderDescriptor],
+				unsupported_providers: [],
+			});
+			const editChatMessage = vi
+				.spyOn(API.experimental, "editChatMessage")
+				.mockResolvedValue({
+					message: {
+						...MockChatMessage,
+						id: 5,
+						chat_id: staleChat.id,
+						model_config_id: recoveryModelId,
+						content: [{ type: "text", text: "Edit this request" }],
+					},
+				});
+
+			const user = userEvent.setup();
+			renderChatPage(staleChat);
+
+			const modelSelector = await screen.findByRole("combobox", {
+				name: "Usable local model",
+			});
+			await user.click(modelSelector);
+			const listbox = await screen.findByRole("listbox");
+			within(listbox).getByRole("option", {
+				name: /Usable local model/,
+			});
+			expect(
+				within(listbox).queryByRole("option", {
+					name: /Disabled local default/,
+				}),
+			).toBeNull();
+			await user.click(modelSelector);
+
+			await user.click(screen.getByRole("button", { name: "Edit message" }));
+			await user.click(screen.getByRole("button", { name: "Save edit" }));
+
+			await waitFor(() => {
+				expect(editChatMessage).toHaveBeenCalledTimes(1);
+			});
+			expect(editChatMessage).toHaveBeenCalledWith(
+				staleChat.id,
+				5,
+				expect.objectContaining({
+					model_config_id: recoveryModelId,
+				}),
+			);
+			expect(editChatMessage).not.toHaveBeenCalledWith(
+				staleChat.id,
+				5,
+				expect.not.objectContaining({ model_config_id: expect.anything() }),
+			);
+		});
+
+		it("recovers from a chat load error when retrying", async () => {
+			mockChatPageApi(MockChat);
+			const getChat = vi
+				.spyOn(API.experimental, "getChat")
+				.mockRejectedValueOnce(
+					mockApiError({ message: "Internal server error" }),
+				)
+				.mockResolvedValue(MockChat);
+
+			const user = userEvent.setup();
+			renderChatPage(MockChat);
+
+			await screen.findByText("Failed to load chat");
+			await user.click(screen.getByRole("button", { name: "Try again" }));
+
+			await waitForLoadedChat();
+			expect(screen.queryByText("Failed to load chat")).toBeNull();
+			expect(screen.queryByText("Chat not found")).toBeNull();
+			expect(
+				getChat.mock.calls.filter(([chatId]) => chatId === MockChat.id).length,
+			).toBeGreaterThanOrEqual(2);
+		});
+	});
 });

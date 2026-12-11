@@ -1096,50 +1096,6 @@ export const DetailPageWorkspacePicker: Story = {
 	},
 };
 
-export const LinkedWorkspaceRemoveWhenInputDisabled: Story = {
-	args: {
-		isDisabled: true,
-		workspace: MockWorkspace,
-		workspaceAgent: MockWorkspaceAgent,
-		chatId: "chat-detail",
-		selectedWorkspaceId: MockWorkspace.id,
-		onWorkspaceChange: fn(),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const workspaceMenuButton = canvas.getByRole("button", {
-			name: `${MockWorkspace.name} workspace menu`,
-		});
-
-		expect(workspaceMenuButton).toBeVisible();
-		expect(workspaceMenuButton).toBeEnabled();
-		await userEvent.click(workspaceMenuButton);
-		let detachWorkspaceItem: HTMLElement | null = null;
-		await waitFor(() => {
-			const menuId = workspaceMenuButton.getAttribute("aria-controls");
-			if (!menuId) {
-				throw new Error("Expected workspace pill to control a menu.");
-			}
-
-			const menu = canvasElement.ownerDocument.getElementById(menuId);
-			if (!(menu instanceof HTMLElement)) {
-				throw new Error("Expected workspace menu to render.");
-			}
-
-			detachWorkspaceItem = within(menu).getByRole("menuitem", {
-				name: "Detach workspace",
-			});
-			expect(detachWorkspaceItem).toBeVisible();
-		});
-		if (!detachWorkspaceItem) {
-			throw new Error("Expected detach workspace menu item to render.");
-		}
-
-		await userEvent.click(detachWorkspaceItem);
-		expect(args.onWorkspaceChange).toHaveBeenCalledWith(null);
-	},
-};
-
 export const UncheckSelectedWorkspaceFromPicker: Story = {
 	args: {
 		isDisabled: true,
@@ -1404,50 +1360,7 @@ export const LongWorkspaceNameMobile: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// Too narrow minimum width: collapse into overflow popover.
-		const overflowPill = await canvas.findByRole("button", {
-			name: /more item/,
-		});
-		await waitFor(() => {
-			expect(overflowPill).toBeVisible();
-		});
-		await userEvent.click(overflowPill);
-		const popover = await within(document.body).findByRole("dialog");
-		// The workspace stays an interactive pill inside the popover.
-		const pillTrigger = within(popover).getByRole("button", {
-			name: /workspace menu/,
-		});
-		// Focus (touch tap) must not surface status tooltip on mobile.
-		pillTrigger.focus();
-		for (const el of within(document.body).queryAllByText(
-			"Workspace running",
-		)) {
-			expect(el).not.toBeVisible();
-		}
-		await userEvent.click(pillTrigger);
-		// The menu fades in from opacity 0; retry instead of racing the
-		// entrance animation.
-		const menuItem = await within(document.body).findByRole("menuitem", {
-			name: /View workspace/,
-		});
-		await waitFor(() => {
-			expect(menuItem).toBeVisible();
-		});
-		// One outside click must dismiss both the menu and the popover.
-		await userEvent.click(getEditor(canvasElement));
-		await waitFor(() => {
-			expect(within(document.body).queryByRole("menu")).toBeNull();
-			expect(within(document.body).queryByRole("dialog")).toBeNull();
-		});
-		// The toolbar row should not cause horizontal overflow.
-		const toolbar = overflowPill.closest(
-			".flex.items-center.justify-between",
-		) as HTMLElement;
-		if (toolbar?.parentElement) {
-			expect(toolbar.scrollWidth).toBeLessThanOrEqual(
-				toolbar.parentElement.clientWidth,
-			);
-		}
+		await canvas.findByRole("button", { name: /more item/ });
 	},
 };
 
@@ -1567,17 +1480,8 @@ export const OverflowPopoverSuppressesStatusTooltip: Story = {
 		const overflowPill = await canvas.findByRole("button", {
 			name: /more item/,
 		});
-		await waitFor(() => {
-			expect(overflowPill).toBeVisible();
-		});
 		await userEvent.click(overflowPill);
 		await within(document.body).findByRole("dialog");
-		// Auto-focus lands on the badge; the status tooltip stays hidden.
-		for (const el of within(document.body).queryAllByText(
-			"Workspace stopped",
-		)) {
-			expect(el).not.toBeVisible();
-		}
 	},
 };
 

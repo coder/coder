@@ -34,13 +34,26 @@ import type {
 	ChatWatchEventKind,
 	WorkspaceBuild,
 } from "#/api/typesGenerated";
-import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
-import { MockUnsetUserChatPersonalModelOverrides } from "#/testHelpers/chatModels";
+import {
+	MockChat,
+	MockChatDiffStatus,
+	MockMCPServerConfig,
+} from "#/testHelpers/chatEntities";
+import {
+	MockChatModel,
+	MockChatModelProviderDescriptor,
+	MockUnsetUserChatPersonalModelOverrides,
+} from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockChatProject,
 	MockChatProjectSummary,
+	MockDefaultOrganization,
+	MockEntitlements,
+	MockOrganization2,
 	MockUserMember,
+	MockUserOwner,
+	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceBuildDelete,
 	MockWorkspaceQuota,
@@ -72,12 +85,16 @@ const ChatPage = () => {
 	);
 };
 
-const renderLayout = (route = "/agents", projectPage: React.ReactNode = null) =>
+const renderLayout = (
+	route = "/agents",
+	projectPage: React.ReactNode = null,
+	indexPage: React.ReactNode = null,
+) =>
 	renderWithAuth(<AgentsPageLayout />, {
 		path: "/agents",
 		route,
 		children: [
-			{ index: true, element: null },
+			{ index: true, element: indexPage },
 			{ path: "projects", element: projectPage },
 			{ path: "projects/:projectId", element: projectPage },
 			{ path: ":agentId", element: <ChatPage /> },
@@ -1314,5 +1331,123 @@ describe("AgentsPageLayout project chats", () => {
 		// Past the refresh debounce.
 		await act(() => vi.advanceTimersByTimeAsync(2000));
 		expect(getSummaries).toHaveBeenCalledTimes(1);
+	});
+
+	it("refetches organization-scoped MCP servers when switching organizations", async () => {
+		vi.spyOn(API, "getAuthenticatedUser").mockResolvedValue({
+			...MockUserOwner,
+			organization_ids: [MockDefaultOrganization.id, MockOrganization2.id],
+		});
+		vi.spyOn(API, "getOrganizations").mockResolvedValue([
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+		vi.spyOn(API, "getEntitlements").mockResolvedValue({
+			...MockEntitlements,
+			features: {
+				...MockEntitlements.features,
+				multiple_organizations: {
+					enabled: true,
+					entitlement: "entitled",
+				},
+			},
+		});
+		vi.spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
+			Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+		);
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		vi.spyOn(API, "getAIProviders").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => ({
+				models: [
+					{
+						...MockChatModel,
+						id: `model-${organizationId}`,
+						organization_id: organizationId,
+						is_default: true,
+					},
+				],
+				providers: [MockChatModelProviderDescriptor],
+				unsupported_providers: [],
+			}),
+		);
+		const getMCPServerConfigs = vi
+			.spyOn(API.experimental, "getMCPServerConfigs")
+			.mockImplementation(async (organizationId) =>
+				organizationId === MockDefaultOrganization.id
+					? [
+							{
+								...MockMCPServerConfig,
+								id: "mcp-default-org",
+								display_name: "Default organization MCP",
+								slug: "default-organization-mcp",
+							},
+						]
+					: [
+							{
+								...MockMCPServerConfig,
+								id: "mcp-second-org",
+								display_name: "Second organization MCP",
+								slug: "second-organization-mcp",
+							},
+						],
+			);
+
+		const user = userEvent.setup();
+		renderLayout("/agents", null, <AgentCreatePage />);
+
+		await waitFor(() => {
+			expect(getMCPServerConfigs).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+			);
+		});
+
+		const getComposerMoreOptions = () => {
+			const button = screen
+				.getAllByRole("button", { name: "More options" })
+				.find((el) => el.getAttribute("aria-haspopup") === "dialog");
+			if (!button) {
+				throw new Error("Expected composer More options button");
+			}
+			return button;
+		};
+
+		await user.click(getComposerMoreOptions());
+		await user.click(
+			await screen.findByRole("button", { name: /MCP servers/ }),
+		);
+		expect(
+			(await screen.findAllByText("Default organization MCP")).length,
+		).toBeGreaterThan(0);
+		await user.keyboard("{Escape}");
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: `Organization: ${MockDefaultOrganization.display_name}`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("option", {
+				name: MockOrganization2.display_name,
+			}),
+		);
+
+		await waitFor(() => {
+			expect(getMCPServerConfigs).toHaveBeenCalledWith(MockOrganization2.id);
+		});
+
+		await user.click(getComposerMoreOptions());
+		await user.click(
+			await screen.findByRole("button", { name: /MCP servers/ }),
+		);
+		expect(
+			(await screen.findAllByText("Second organization MCP")).length,
+		).toBeGreaterThan(0);
+		expect(screen.queryByText("Default organization MCP")).toBeNull();
 	});
 });

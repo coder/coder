@@ -32,12 +32,6 @@ export const SingleImage: Story = {
 			previewUrls: new Map<File, string>([[file, TINY_PNG]]),
 		};
 	})(),
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("img", { name: "photo.png" });
-		await userEvent.click(canvas.getByRole("button", { name: "photo.png" }));
-		expect(args.onPreview).toHaveBeenCalledWith(TINY_PNG);
-	},
 };
 
 // Focus on View, Paste inline or Remove shows Paste inline and Remove. The

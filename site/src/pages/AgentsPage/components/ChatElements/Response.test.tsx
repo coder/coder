@@ -75,4 +75,21 @@ describe("Response", () => {
 		await screen.findByText(/\uFFFD0\uFFFD \uFFFD0\uFFFD/);
 		expect(screen.getAllByRole("button", { name: "chip" })).toHaveLength(1);
 	});
+
+	it("withholds external markdown images until the viewer clicks the consent placeholder", async () => {
+		const user = userEvent.setup();
+		const externalImageURL = "https://external-image-host.invalid/image.png";
+		render(
+			<Response>{`Before\n\n![diagram](${externalImageURL})\n\nAfter`}</Response>,
+		);
+
+		const loadButton = await screen.findByRole("button", {
+			name: /load external image from external-image-host\.invalid/i,
+		});
+		expect(screen.queryByRole("img")).toBeNull();
+
+		await user.click(loadButton);
+		const img = await screen.findByRole("img", { name: "diagram" });
+		expect(img).toHaveAttribute("src", externalImageURL);
+	});
 });
