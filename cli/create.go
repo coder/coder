@@ -358,7 +358,10 @@ func (r *RootCmd) Create(opts CreateOptions) *serpent.Command {
 			}
 
 			var ttlMillis *int64
-			if stopAfter > 0 {
+			// An explicit zero is still sent, so the owner's default schedule
+			// does not apply and the template's default TTL does.
+			stopAfterSource := inv.Command.Options.ByFlag("stop-after").ValueSource
+			if stopAfter > 0 || (stopAfterSource != serpent.ValueSourceNone && stopAfterSource != serpent.ValueSourceDefault) {
 				ttlMillis = new(stopAfter.Milliseconds())
 			}
 
