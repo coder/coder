@@ -141,6 +141,16 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 		return xerrors.Errorf("escape global config for ProxyCommand failed: %w", err)
 	}
 
+	// Hosts should have already been validated; if not this is developer error.
+	// Check here as a safeguard.
+	if o.noWildcard {
+		for _, host := range o.hostNames {
+			if err := hostnameValid(host); err != nil {
+				return err
+			}
+		}
+	}
+
 	rootFlags := fmt.Sprintf("--global-config %s", escapedGlobalConfig)
 	for _, h := range o.header {
 		rootFlags += fmt.Sprintf(" --header %q", h)
@@ -517,7 +527,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 					offset += pageSize
 				}
 				workspaceResources = workspaceAgentResources(ctx, inv.Stderr, client, workspaces)
-				configOptions.hostNames = noWildcardHostNames(workspaces, workspaceResources)
+				configOptions.hostNames = noWildcardHostNames(inv.Stderr, workspaces, workspaceResources)
 			}
 
 			err = configOptions.writeToBuffer(buf)
@@ -1074,14 +1084,26 @@ func diffBytes(name string, b1, b2 []byte, color bool) ([]byte, error) {
 // dashboard and served by Coder Connect. While a workspace runs, its latest
 // build also lists devcontainer sub-agents, so they get entries too. A
 // workspace whose latest build has no agents, such as a stopped one, uses the
-// resources of its most recent successful start build instead. Agent entries
-// are only written when every name in them is valid, so a server-supplied value
-// can never be written into ssh_config as syntax.
-func noWildcardHostNames(workspaces []codersdk.Workspace, workspaceResources map[uuid.UUID][]codersdk.WorkspaceResource) []string {
+// resources of its most recent successful start build instead. Entries are only
+// written when every name in them is valid, so a server-supplied value can
+// never be written into ssh_config as syntax.
+func noWildcardHostNames(stderr io.Writer, workspaces []codersdk.Workspace, workspaceResources map[uuid.UUID][]codersdk.WorkspaceResource) []string {
 	var names []string
 	for _, ws := range workspaces {
+		// Ignore invalid workspace or owner names.  For backwards compatibility,
+		// still list the workspace if it uses the legacy format (with underscores),
+		// but do not list its agents individually.
+		if err := legacyNameValid(ws.Name); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q: invalid name: %v", ws.Name, err)
+			continue
+		}
+		if err := codersdk.NameValid(ws.OwnerName); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q: invalid owner name %q: %v", ws.Name, ws.OwnerName, err)
+			continue
+		}
 		names = append(names, ws.Name)
-		if codersdk.NameValid(ws.Name) != nil || codersdk.NameValid(ws.OwnerName) != nil {
+		if err := codersdk.NameValid(ws.Name); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q agents: invalid name: %v", ws.Name, err)
 			continue
 		}
 		agents := startAgentNames(ws.LatestBuild.Resources)
@@ -1095,10 +1117,6 @@ func noWildcardHostNames(workspaces []codersdk.Workspace, workspaceResources map
 	return names
 }
 
-// Precreated devcontainer agents retain Terraform labels, including underscores.
-// Hostname components must exclude SSH syntax and doubled-hyphen delimiters.
-var sshAgentNameRegex = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
-
 // startAgentNames returns sorted, SSH-config-safe agent names from start resources.
 func startAgentNames(resources []codersdk.WorkspaceResource) []string {
 	var names []string
@@ -1107,7 +1125,7 @@ func startAgentNames(resources []codersdk.WorkspaceResource) []string {
 			continue
 		}
 		for _, agent := range resource.Agents {
-			if sshAgentNameRegex.MatchString(agent.Name) && !strings.Contains(agent.Name, "--") {
+			if agentNameValid(agent.Name) == nil {
 				names = append(names, agent.Name)
 			}
 		}
@@ -1175,4 +1193,61 @@ func previousStartResources(ctx context.Context, client *codersdk.Client, ws cod
 			return nil, nil
 		}
 	}
+}
+
+var (
+	underscoreNameValidRegex = regexp.MustCompile("^[a-zA-Z0-9]+(?:[_-][a-zA-Z0-9]+)*$")
+	hostnameValidRegex       = regexp.MustCompile("^[a-zA-Z0-9_](?:[.]?[a-zA-Z0-9_-])*$")
+	agentNameRegex           = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
+)
+
+// legacyNameValid is a superset of codersdk.NameValid that also allows
+// underscores.
+func legacyNameValid(str string) error {
+	if len(str) > 32 {
+		return xerrors.New("must be <= 32 characters")
+	}
+	if len(str) < 1 {
+		return xerrors.New("must be >= 1 character")
+	}
+	// Avoid conflicts with routes like /templates/new and /groups/create.
+	if str == "new" || str == "create" {
+		return xerrors.Errorf("cannot use %q as a name", str)
+	}
+	if !underscoreNameValidRegex.MatchString(str) {
+		return xerrors.New("must be alphanumeric with hyphens and underscores")
+	}
+	return nil
+}
+
+// agentNameValid returns whether the input string is a valid agent name.  This
+// is less restrictive than the provisioner since precreated devcontainer agents
+// retain Terraform labels, including underscores.  The components must exclude
+// SSH syntax and doubled-hyphen delimiters.
+func agentNameValid(str string) error {
+	if len(str) < 1 {
+		return xerrors.New("must be >= 1 character")
+	}
+	if !agentNameRegex.MatchString(str) {
+		return xerrors.New("must be alphanumeric with hyphens and underscores")
+	}
+	if strings.Contains(str, "--") {
+		return xerrors.New("must not contain repeating dashes")
+	}
+	return nil
+}
+
+// hostnameValid is a superset of legacyNameValid and agentNameValid that also
+// allows dots.
+func hostnameValid(str string) error {
+	if len(str) < 1 {
+		return xerrors.New("must be >= 1 character")
+	}
+	if !hostnameValidRegex.MatchString(str) {
+		return xerrors.New("must be alphanumeric with hyphens, underscores, and dots")
+	}
+	if strings.Contains(str, "--") {
+		return xerrors.New("must not contain repeating dashes")
+	}
+	return nil
 }

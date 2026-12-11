@@ -8,7 +8,7 @@
 # current git tag. If the current commit is not tagged, this will fail.
 #
 # If $CODER_RELEASE is not set, the returned version will always be a dev
-# version.
+# version. Dev versions are not based on release candidate tags.
 
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
@@ -26,9 +26,20 @@ if [[ -n "${CODER_FORCE_VERSION:-}" ]]; then
 	exit 0
 fi
 
+# list_tags prints the tags the version can be based on, sorted by version. Any
+# arguments are passed to git tag. Release candidate tags are only listed if
+# $CODER_RELEASE is set.
+list_tags() {
+	if [[ "${CODER_RELEASE:-}" == *t* ]]; then
+		git tag --sort=version:refname "$@"
+	else
+		git tag --sort=version:refname "$@" | sed '/-rc\./d'
+	fi
+}
+
 # To make contributing easier, if there are no tags, we'll use a default
 # version.
-tag_list=$(git tag)
+tag_list=$(list_tags)
 if [[ -z ${tag_list} ]]; then
 	log
 	log "INFO(version.sh): It appears you've checked out a fork or shallow clone of Coder."
@@ -42,11 +53,11 @@ if [[ -z ${tag_list} ]]; then
 else
 	current_commit=$(git rev-parse HEAD)
 	# Try to find the last tag that contains the current commit
-	last_tag=$(git tag --contains "$current_commit" --sort=version:refname | head -n 1)
+	last_tag=$(list_tags --contains "$current_commit" | head -n 1)
 	# If there is no tag that contains the current commit,
 	# get the latest tag sorted by semver.
 	if [[ -z "${last_tag}" ]]; then
-		last_tag=$(git tag --sort=version:refname | tail -n 1)
+		last_tag=$(list_tags | tail -n 1)
 	fi
 fi
 

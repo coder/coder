@@ -43,6 +43,7 @@ import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { server } from "#/testHelpers/server";
 import { MockSkill } from "#/testHelpers/skills";
+import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import {
 	createMockWebSocket,
 	type MockWebSocketServer,
@@ -52,12 +53,17 @@ import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
 import { parseStoredDraft } from "../utils/draftStorage";
 import {
+	getPersistedDefaultTerminalHidden,
+	getPersistedDefaultTerminalReconnectionToken,
 	getPersistedRightPanelTabs,
 	savePersistedDefaultTerminalHidden,
 	savePersistedRightPanelTabs,
 } from "../utils/rightPanelTabStorage";
-import type { NewPreviewTab } from "../utils/rightPanelTabs";
-import { getPersistedSidebarTabId } from "../utils/sidebarTabStorage";
+import type { NewPreviewTab, UserRightPanelTab } from "../utils/rightPanelTabs";
+import {
+	getPersistedSidebarTabId,
+	savePersistedSidebarTabId,
+} from "../utils/sidebarTabStorage";
 import AgentChatPage from "./AgentChatPage";
 
 const mockProjectChat = { ...MockChat, project_id: "project-1" };
@@ -564,6 +570,143 @@ describe("AgentChatPage", () => {
 		);
 
 		await waitFor(() => expect(getChatAttachments).toHaveBeenCalledTimes(2));
+	});
+
+	describe("terminal tabs", () => {
+		const mockWorkspaceChat: Chat = {
+			...MockChat,
+			workspace_id: MockWorkspace.id,
+			agent_id: MockWorkspaceAgent.id,
+		};
+		const mockTerminalServer = () =>
+			mockWebSocketServer(
+				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/pty`,
+			);
+		const reconnectionTokenOf = (connection: { url: URL }) =>
+			connection.url.searchParams.get("reconnect");
+		// A terminal takes keyboard focus on an animation frame.
+		const nextAnimationFrame = () =>
+			act(() => new Promise(requestAnimationFrame));
+		const renderWithPanelOpenOn = (tabId: string) => {
+			localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+			savePersistedSidebarTabId(mockWorkspaceChat.id, tabId);
+			mockChatPageApi(mockWorkspaceChat);
+			return renderChatPage(mockWorkspaceChat);
+		};
+
+		it("keeps the built-in Terminal's reconnection token when its tab is closed, and replaces it when its shell exits", async () => {
+			const terminalServer = mockTerminalServer();
+			const user = userEvent.setup();
+			const page = renderWithPanelOpenOn("terminal");
+			const clickNewTerminal = () =>
+				user.click(screen.getByRole("button", { name: "New terminal tab" }));
+
+			const first = await terminalServer.connection(0);
+			expect(reconnectionTokenOf(first)).toBe(mockWorkspaceChat.id);
+
+			await user.click(
+				screen.getByRole("button", { name: "Close Terminal tab" }),
+			);
+			await clickNewTerminal();
+			const reattached = await terminalServer.connection(1);
+			expect(reconnectionTokenOf(reattached)).toBe(mockWorkspaceChat.id);
+
+			await screen.findByRole("tab", { name: "Terminal", selected: true });
+			screen.getByLabelText("Terminal input").focus();
+			reattached.close(4000, "0");
+			await waitFor(() =>
+				expect(getPersistedDefaultTerminalHidden(mockWorkspaceChat.id)).toBe(
+					true,
+				),
+			);
+			await waitFor(() =>
+				expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus(),
+			);
+			await clickNewTerminal();
+			const replaced = await terminalServer.connection(2);
+			const reconnectionToken = reconnectionTokenOf(replaced);
+			expect(reconnectionToken).not.toBe(mockWorkspaceChat.id);
+			expect(
+				getPersistedDefaultTerminalReconnectionToken(mockWorkspaceChat.id),
+			).toBe(reconnectionToken);
+
+			page.unmount();
+			renderWithPanelOpenOn("terminal");
+			const reloaded = await terminalServer.connection(3);
+			expect(reconnectionTokenOf(reloaded)).toBe(reconnectionToken);
+		});
+
+		it("closes a terminal tab when its shell exits, keeps a command app's tab, and moves the keyboard only if the terminal held it", async () => {
+			const mockShellTab: UserRightPanelTab = {
+				id: "terminal-shell",
+				kind: "terminal",
+				reconnectionToken: "shell-token",
+			};
+			const mockNextShellTab: UserRightPanelTab = {
+				id: "terminal-next-shell",
+				kind: "terminal",
+				reconnectionToken: "next-shell-token",
+			};
+			const mockCommandTab: UserRightPanelTab = {
+				id: "terminal-command",
+				kind: "terminal",
+				label: "Tests",
+				reconnectionToken: "command-token",
+				initialCommand: "make test",
+			};
+			savePersistedRightPanelTabs(mockWorkspaceChat.id, [
+				mockShellTab,
+				mockNextShellTab,
+				mockCommandTab,
+			]);
+			const terminalServer = mockTerminalServer();
+			const user = userEvent.setup();
+			renderWithPanelOpenOn(mockShellTab.id);
+
+			const shellConnection = await terminalServer.connection(0);
+			expect(reconnectionTokenOf(shellConnection)).toBe(
+				mockShellTab.reconnectionToken,
+			);
+			await nextAnimationFrame();
+			const composer = screen.getByRole("textbox", { name: "Chat message" });
+			composer.focus();
+			shellConnection.close(4000, "1");
+			await waitFor(() =>
+				expect(getPersistedRightPanelTabs(mockWorkspaceChat.id)).toEqual([
+					mockNextShellTab,
+					mockCommandTab,
+				]),
+			);
+			expect(
+				getPersistedDefaultTerminalReconnectionToken(mockWorkspaceChat.id),
+			).toBeNull();
+			const nextShellConnection = await terminalServer.connection(1);
+			expect(reconnectionTokenOf(nextShellConnection)).toBe(
+				mockNextShellTab.reconnectionToken,
+			);
+			await nextAnimationFrame();
+			expect(composer).toHaveFocus();
+
+			await user.click(
+				screen.getByRole("tab", { name: "Terminal 2", selected: true }),
+			);
+			await nextAnimationFrame();
+			expect(screen.getByLabelText("Terminal input")).toHaveFocus();
+
+			nextShellConnection.close(4000, "0");
+			const commandConnection = await terminalServer.connection(2);
+			expect(reconnectionTokenOf(commandConnection)).toBe(
+				mockCommandTab.reconnectionToken,
+			);
+			await nextAnimationFrame();
+			expect(screen.getByLabelText("Terminal input")).toHaveFocus();
+
+			commandConnection.close(4000, "0");
+			await screen.findByText("The process exited with code 0.");
+			expect(getPersistedRightPanelTabs(mockWorkspaceChat.id)).toEqual([
+				mockCommandTab,
+			]);
+		});
 	});
 
 	describe("queued message editing", () => {
