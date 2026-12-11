@@ -1695,15 +1695,10 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 	// data sources defined in the template file.
 	tags := provisionersdk.MutateTags(apiKey.UserID, parsedTags, req.ProvisionerTags)
 
-	var templateVersion database.TemplateVersion
-	var provisionerJob database.ProvisionerJob
 	var warnings []codersdk.TemplateVersionWarning
-	var matchedProvisioners codersdk.MatchedProvisioners
-	err = api.Database.InTx(func(tx database.Store) error {
-		var err error
-		templateVersion, provisionerJob, matchedProvisioners, err = insertTemplateVersion(ctx, tx, api.Logger, organization.ID, apiKey.UserID, file.ID, &req, tags)
-		return err
-	}, nil)
+	templateVersion, provisionerJob, matchedProvisioners, err := insertTemplateVersion(
+		ctx, api.Database, api.Logger, organization.ID, apiKey.UserID, file.ID, &req, tags,
+	)
 	if err != nil {
 		if database.IsUniqueViolation(err, database.UniqueTemplateVersionsTemplateIDNameKey) {
 			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
@@ -1738,11 +1733,11 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 		warnings))
 }
 
-// insertTemplateVersion creates a template version and its import job using the
-// caller's transaction. It fills in the request's name when none is provided.
+// insertTemplateVersion creates a template version and its import job in a
+// transaction. It fills in the request's name when none is provided.
 func insertTemplateVersion(
 	ctx context.Context,
-	tx database.Store,
+	db database.Store,
 	logger slog.Logger,
 	organizationID, userID, fileID uuid.UUID,
 	req *codersdk.CreateTemplateVersionRequest,
@@ -1751,115 +1746,118 @@ func insertTemplateVersion(
 	var templateVersion database.TemplateVersion
 	var provisionerJob database.ProvisionerJob
 	var matchedProvisioners codersdk.MatchedProvisioners
-	jobID := uuid.New()
-	templateVersionID := uuid.New()
+	err := db.InTx(func(tx database.Store) error {
+		jobID := uuid.New()
+		templateVersionID := uuid.New()
 
-	jobInput, err := json.Marshal(provisionerdserver.TemplateVersionImportJob{
-		TemplateID: uuid.NullUUID{
-			UUID:  req.TemplateID,
-			Valid: req.TemplateID != uuid.Nil,
-		},
-		TemplateVersionID:  templateVersionID,
-		UserVariableValues: req.UserVariableValues,
-	})
-	if err != nil {
-		return templateVersion, provisionerJob, matchedProvisioners, xerrors.Errorf("marshal job input: %w", err)
-	}
-	traceMetadataRaw, err := json.Marshal(tracing.MetadataFromContext(ctx))
-	if err != nil {
-		return templateVersion, provisionerJob, matchedProvisioners, xerrors.Errorf("marshal job metadata: %w", err)
-	}
-
-	provisionerJob, err = tx.InsertProvisionerJob(ctx, database.InsertProvisionerJobParams{
-		ID:             jobID,
-		CreatedAt:      dbtime.Now(),
-		UpdatedAt:      dbtime.Now(),
-		OrganizationID: organizationID,
-		InitiatorID:    userID,
-		Provisioner:    database.ProvisionerType(req.Provisioner),
-		StorageMethod:  database.ProvisionerStorageMethodFile,
-		FileID:         fileID,
-		Type:           database.ProvisionerJobTypeTemplateVersionImport,
-		Input:          jobInput,
-		Tags:           tags,
-		TraceMetadata: pqtype.NullRawMessage{
-			Valid:      true,
-			RawMessage: traceMetadataRaw,
-		},
-		LogsOverflowed: false,
-	})
-	if err != nil {
-		return templateVersion, provisionerJob, matchedProvisioners, xerrors.Errorf("insert provisioner job: %w", err)
-	}
-
-	// Check for eligible provisioners. This allows us to return a warning to the user if they
-	// submit a job for which no provisioner is available.
-	//nolint:gocritic // The user hitting this endpoint may not have
-	// permission to read provisioner daemons, but we want to show them
-	// information about the provisioner daemons that are available.
-	eligibleProvisioners, err := tx.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
-		OrganizationID: organizationID,
-		WantTags:       provisionerJob.Tags,
-	})
-	if err != nil {
-		// Log the error but do not return any warnings. This is purely advisory and we should not block.
-		logger.Error(ctx, "failed to check eligible provisioner daemons for job", slog.Error(err))
-	}
-	matchedProvisioners = db2sdk.MatchedProvisioners(eligibleProvisioners, provisionerJob.CreatedAt, provisionerdserver.StaleInterval)
-	if matchedProvisioners.Count == 0 {
-		logger.Warn(ctx, "no matching provisioners found for job",
-			slog.F("user_id", userID),
-			slog.F("job_id", jobID),
-			slog.F("job_type", database.ProvisionerJobTypeTemplateVersionImport),
-			slog.F("tags", tags),
-		)
-	} else if matchedProvisioners.Available == 0 {
-		logger.Warn(ctx, "no active provisioners found for job",
-			slog.F("user_id", userID),
-			slog.F("job_id", jobID),
-			slog.F("job_type", database.ProvisionerJobTypeTemplateVersionImport),
-			slog.F("tags", tags),
-		)
-	}
-
-	var templateID uuid.NullUUID
-	if req.TemplateID != uuid.Nil {
-		templateID = uuid.NullUUID{
-			UUID:  req.TemplateID,
-			Valid: true,
+		jobInput, err := json.Marshal(provisionerdserver.TemplateVersionImportJob{
+			TemplateID: uuid.NullUUID{
+				UUID:  req.TemplateID,
+				Valid: req.TemplateID != uuid.Nil,
+			},
+			TemplateVersionID:  templateVersionID,
+			UserVariableValues: req.UserVariableValues,
+		})
+		if err != nil {
+			return xerrors.Errorf("marshal job input: %w", err)
 		}
-	}
+		traceMetadataRaw, err := json.Marshal(tracing.MetadataFromContext(ctx))
+		if err != nil {
+			return xerrors.Errorf("marshal job metadata: %w", err)
+		}
 
-	if req.Name == "" {
-		req.Name = namesgenerator.NameDigitWith("_")
-	}
+		provisionerJob, err = tx.InsertProvisionerJob(ctx, database.InsertProvisionerJobParams{
+			ID:             jobID,
+			CreatedAt:      dbtime.Now(),
+			UpdatedAt:      dbtime.Now(),
+			OrganizationID: organizationID,
+			InitiatorID:    userID,
+			Provisioner:    database.ProvisionerType(req.Provisioner),
+			StorageMethod:  database.ProvisionerStorageMethodFile,
+			FileID:         fileID,
+			Type:           database.ProvisionerJobTypeTemplateVersionImport,
+			Input:          jobInput,
+			Tags:           tags,
+			TraceMetadata: pqtype.NullRawMessage{
+				Valid:      true,
+				RawMessage: traceMetadataRaw,
+			},
+			LogsOverflowed: false,
+		})
+		if err != nil {
+			return xerrors.Errorf("insert provisioner job: %w", err)
+		}
 
-	err = tx.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
-		ID:             templateVersionID,
-		TemplateID:     templateID,
-		OrganizationID: organizationID,
-		CreatedAt:      dbtime.Now(),
-		UpdatedAt:      dbtime.Now(),
-		Name:           req.Name,
-		Message:        req.Message,
-		Readme:         "",
-		JobID:          provisionerJob.ID,
-		CreatedBy:      userID,
-		SourceExampleID: sql.NullString{
-			String: req.ExampleID,
-			Valid:  req.ExampleID != "",
-		},
-	})
-	if err != nil {
-		return templateVersion, provisionerJob, matchedProvisioners, xerrors.Errorf("insert template version: %w", err)
-	}
+		// Check for eligible provisioners. This allows us to return a warning to the user if they
+		// submit a job for which no provisioner is available.
+		//nolint:gocritic // The user hitting this endpoint may not have
+		// permission to read provisioner daemons, but we want to show them
+		// information about the provisioner daemons that are available.
+		eligibleProvisioners, err := tx.GetProvisionerDaemonsByOrganization(dbauthz.AsSystemReadProvisionerDaemons(ctx), database.GetProvisionerDaemonsByOrganizationParams{
+			OrganizationID: organizationID,
+			WantTags:       provisionerJob.Tags,
+		})
+		if err != nil {
+			// Log the error but do not return any warnings. This is purely advisory and we should not block.
+			logger.Error(ctx, "failed to check eligible provisioner daemons for job", slog.Error(err))
+		}
+		matchedProvisioners = db2sdk.MatchedProvisioners(eligibleProvisioners, provisionerJob.CreatedAt, provisionerdserver.StaleInterval)
+		if matchedProvisioners.Count == 0 {
+			logger.Warn(ctx, "no matching provisioners found for job",
+				slog.F("user_id", userID),
+				slog.F("job_id", jobID),
+				slog.F("job_type", database.ProvisionerJobTypeTemplateVersionImport),
+				slog.F("tags", tags),
+			)
+		} else if matchedProvisioners.Available == 0 {
+			logger.Warn(ctx, "no active provisioners found for job",
+				slog.F("user_id", userID),
+				slog.F("job_id", jobID),
+				slog.F("job_type", database.ProvisionerJobTypeTemplateVersionImport),
+				slog.F("tags", tags),
+			)
+		}
 
-	templateVersion, err = tx.GetTemplateVersionByID(ctx, templateVersionID)
-	if err != nil {
-		return templateVersion, provisionerJob, matchedProvisioners, xerrors.Errorf("fetched inserted template version: %w", err)
-	}
+		var templateID uuid.NullUUID
+		if req.TemplateID != uuid.Nil {
+			templateID = uuid.NullUUID{
+				UUID:  req.TemplateID,
+				Valid: true,
+			}
+		}
 
-	return templateVersion, provisionerJob, matchedProvisioners, nil
+		if req.Name == "" {
+			req.Name = namesgenerator.NameDigitWith("_")
+		}
+
+		err = tx.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
+			ID:             templateVersionID,
+			TemplateID:     templateID,
+			OrganizationID: organizationID,
+			CreatedAt:      dbtime.Now(),
+			UpdatedAt:      dbtime.Now(),
+			Name:           req.Name,
+			Message:        req.Message,
+			Readme:         "",
+			JobID:          provisionerJob.ID,
+			CreatedBy:      userID,
+			SourceExampleID: sql.NullString{
+				String: req.ExampleID,
+				Valid:  req.ExampleID != "",
+			},
+		})
+		if err != nil {
+			return xerrors.Errorf("insert template version: %w", err)
+		}
+
+		templateVersion, err = tx.GetTemplateVersionByID(ctx, templateVersionID)
+		if err != nil {
+			return xerrors.Errorf("fetched inserted template version: %w", err)
+		}
+
+		return nil
+	}, nil)
+	return templateVersion, provisionerJob, matchedProvisioners, err
 }
 
 func (api *API) dynamicTemplateVersionTags(ctx context.Context, rw http.ResponseWriter, orgID uuid.UUID, owner uuid.UUID, file database.File, templateVariables []codersdk.VariableValue) (map[string]string, bool) {
