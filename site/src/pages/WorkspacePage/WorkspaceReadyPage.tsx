@@ -201,30 +201,7 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 	});
 
 	// Workspace Timings.
-	const timingsQuery = useQuery({
-		...workspaceBuildTimings(workspace.latest_build.id),
-
-		// Fetch build timings only when the build job is completed.
-		enabled: Boolean(workspace.latest_build.job.completed_at),
-
-		// Sometimes, the timings can be fetched before the agent script timings are
-		// done or saved in the database so we need to conditionally refetch the
-		// timings. To refetch the timings, I found the best way was to compare the
-		// expected amount of script timings that run on start, with the current
-		// amount of script timings returned in the response.
-		refetchInterval: ({ state }) => {
-			const { data } = state;
-			const expectedScriptTimingsCount = workspace.latest_build.resources
-				.flatMap((r) => r.agents)
-				.flatMap((a) => a?.scripts ?? [])
-				.filter((script) => script.run_on_start).length;
-			const currentScriptTimingsCount = data?.agent_script_timings?.length ?? 0;
-
-			return expectedScriptTimingsCount === currentScriptTimingsCount
-				? false
-				: 1_000;
-		},
-	});
+	const timingsQuery = useQuery(workspaceBuildTimings(workspace.latest_build));
 
 	const checkEphemeralParameters = async (
 		buildParameters?: TypesGen.WorkspaceBuildParameter[],
