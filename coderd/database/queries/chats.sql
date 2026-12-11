@@ -2620,7 +2620,8 @@ LIMIT @limit_count::int;
 -- name: GetChatsByIDs :many
 SELECT *
 FROM chats_expanded
-WHERE id = ANY(@ids::uuid[]);
+WHERE id = ANY(@ids::uuid[])
+ORDER BY id ASC;
 
 -- name: GetReadableChatsByIDs :many
 -- Returns the chats among ids that exist. dbauthz leaves out the chats that the
@@ -2628,12 +2629,6 @@ WHERE id = ANY(@ids::uuid[]);
 SELECT *
 FROM chats_expanded
 WHERE id = ANY(@ids::uuid[]);
-
--- name: GetChatsByIDsForRunnerSync :many
-SELECT *
-FROM chats_expanded
-WHERE id = ANY(@ids::uuid[])
-ORDER BY id ASC;
 
 -- name: RenewChatHeartbeats :many
 -- Renews (chat_id, runner_id) leases that are still fresh and still own

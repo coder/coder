@@ -4236,13 +4236,6 @@ func (q *querier) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]databas
 	return chats, nil
 }
 
-func (q *querier) GetChatsByIDsForRunnerSync(ctx context.Context, ids []uuid.UUID) ([]database.Chat, error) {
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChat); err != nil {
-		return nil, err
-	}
-	return q.db.GetChatsByIDsForRunnerSync(ctx, ids)
-}
-
 func (q *querier) GetChatsByWorkspaceIDs(ctx context.Context, ids []uuid.UUID) ([]database.Chat, error) {
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetChatsByWorkspaceIDs)(ctx, ids)
 }
