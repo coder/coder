@@ -49,6 +49,13 @@ jobs:
       MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
       SENDER: ${{ github.event.sender.login }}
     steps:
+      # Fails open: if Wiz or its registry is down, the job runs unmonitored with a warning.
+      - name: Start Wiz sensor
+        uses: wiz-sec-public/wiz-sensor-github-action@2f72488477988739561233bbc10ceff0c53273fd # v0.9.6 + 2 commits
+        continue-on-error: true
+        with:
+          token: ${{ secrets.WIZ_SENSOR_TOKEN }}
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Full history required for cherry-pick and branch discovery.
