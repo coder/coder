@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { ListIcon } from "lucide-react";
+import { useState } from "react";
 import { type UseQueryResult, useQuery } from "react-query";
 import { useOutletContext } from "react-router";
 import { chatCost } from "#/api/queries/chats";
@@ -20,6 +21,11 @@ import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import {
+	getPersistedCollapsedSections,
+	setPersistedSectionCollapsed,
+} from "../utils/overviewCardStorage";
+import type { OverviewSectionId } from "../utils/overviewSections";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
@@ -113,6 +119,19 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 		interval: 30_000,
 		disabled: !workspace?.latest_build.deadline,
 	});
+	const [collapsedSections, setCollapsedSections] = useState(() =>
+		getPersistedCollapsedSections(chat.id),
+	);
+	// The next state comes from what the card shows, not from storage, which
+	// another tab may have changed since.
+	const toggleSection = (section: OverviewSectionId) => {
+		const wasCollapsed = collapsedSections.includes(section);
+		const next = wasCollapsed
+			? collapsedSections.filter((collapsed) => collapsed !== section)
+			: [...collapsedSections, section];
+		setCollapsedSections(next);
+		setPersistedSectionCollapsed(chat.id, section, !wasCollapsed);
+	};
 	const statusOverrides = useChatSelector(store, selectSubagentStatusOverrides);
 	const { activeChatChildren } =
 		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
@@ -165,6 +184,8 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				isWorkspaceLoading ||
 				earlierAttachmentsRequest.isLoading
 			}
+			collapsedSections={collapsedSections}
+			onToggleSection={toggleSection}
 			earlierAttachmentsRequest={earlierAttachmentsRequest}
 			onOpenTarget={onOpenTarget}
 			className={chatOverviewCardPositionClassName}

@@ -3,6 +3,7 @@ import { fn, userEvent, within } from "storybook/test";
 import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { mockApiError } from "#/testHelpers/entities";
+import { overviewSectionIds } from "../utils/overviewSections";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
 import type { OverviewWorkspace } from "./ChatOverviewCardSummary";
 import {
@@ -95,6 +96,8 @@ const meta: Meta<typeof ChatOverviewCardView> = {
 	component: ChatOverviewCardView,
 	args: {
 		overview: mockChatOverview,
+		collapsedSections: [],
+		onToggleSection: fn(),
 		onOpenTarget: fn(),
 	},
 	decorators: [
@@ -110,6 +113,18 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+export const CollapsedSections: Story = {
+	args: { collapsedSections: overviewSectionIds },
+};
+
+/** Collapsed sections sit beside open ones, here with a row toggle. */
+export const SomeSectionsCollapsed: Story = {
+	args: {
+		overview: mockLongChatOverview,
+		collapsedSections: ["pull_requests", "attachments"],
+	},
+};
 
 export const Empty: Story = {
 	args: { overview: mockEmptyChatOverview },
@@ -258,8 +273,8 @@ const mockBusyStatuses: Partial<Record<number, ChatStatus>> = {
 };
 
 /**
- * A large chat lists 5 of its 7 non-idle subagents, the ones that need the user
- * first, and counts all 112.
+ * A large chat lists 5 of its 112 subagents, the ones that need the user
+ * first, and counts all of them.
  */
 export const ManySubagents: Story = {
 	args: {
@@ -274,7 +289,7 @@ export const ManySubagents: Story = {
 	},
 };
 
-/** Every subagent is idle: the section keeps only its count. */
+/** Every subagent is idle: the section still lists them under its count. */
 export const IdleSubagents: Story = {
 	args: {
 		overview: {
