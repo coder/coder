@@ -1,46 +1,17 @@
-import { cn } from "cn";
 import type { FormikContextType } from "formik";
-import { ChevronDownIcon, ChevronRightIcon, InfoIcon } from "lucide-react";
 import {
 	Link as RouterLink,
 	useLocation,
 	useNavigate,
 	useSearchParams,
 } from "react-router";
-import { getVisibleProviderFields } from "#/api/chatModelOptions";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "#/components/Collapsible/Collapsible";
-import { Input } from "#/components/Input/Input";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-} from "#/components/InputGroup/InputGroup";
-import { Label } from "#/components/Label/Label";
 import { Link } from "#/components/Link/Link";
 import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import { Spinner } from "#/components/Spinner/Spinner";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
-import {
-	disabledControlClassName,
-	GeneralModelConfigFields,
-	ModelConfigFields,
-	PricingEstimateFields,
-	ReasoningEffortConfigFields,
-	unitInputAddonClassName,
-	unitInputGroupClassName,
-	unitSuffixClassName,
-} from "#/modules/aiModels/ModelConfigFields";
+import { PricingEstimateFields } from "#/modules/aiModels/ModelConfigFields";
 import { ModelIdentifierField } from "#/modules/aiModels/ModelIdentifierField";
 import type {
 	ModelConfigFormBuildResult,
@@ -55,48 +26,68 @@ import {
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
+import {
+	CollapsibleSection,
+	ConfigurationTuningSections,
+	ContextLimitField,
+	DisplayNameField,
+} from "./CoderAgentsConfigurationFields";
 import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 
-const CollapsibleSection: React.FC<{
-	title: string;
-	description: React.ReactNode;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	className?: string;
-	contentClassName?: string;
-	children: React.ReactNode;
-}> = ({
-	title,
-	description,
-	open,
-	onOpenChange,
-	className,
-	contentClassName,
-	children,
+/**
+ * Read-only when editing. When adding, a picker of the organizations where
+ * the user can create models, hidden when there is only one.
+ */
+export const ModelFormOrganizationField: React.FC<{ isEditing: boolean }> = ({
+	isEditing,
 }) => {
+	const { organization, accessibleOrganizations, permissionsByOrganization } =
+		useOrganizationModels();
+	const location = useLocation();
+	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
+
+	if (isEditing) {
+		return (
+			<OrganizationField
+				id="model-form-organization"
+				organization={organization}
+				organizations={accessibleOrganizations}
+				readOnly
+			/>
+		);
+	}
+	const creatableOrganizations = creatableModelOrganizations(
+		accessibleOrganizations,
+		permissionsByOrganization,
+	);
+	if (creatableOrganizations.length <= 1) {
+		return null;
+	}
 	return (
-		<Collapsible
-			open={open}
-			onOpenChange={onOpenChange}
-			className={cn("p-4", className)}
-		>
-			<CollapsibleTrigger className="flex w-full cursor-pointer items-start gap-2 bg-transparent p-0 text-left transition-colors hover:text-content-primary">
-				{open ? (
-					<ChevronDownIcon className="mt-1 size-4 shrink-0 text-content-secondary" />
-				) : (
-					<ChevronRightIcon className="mt-1 size-4 shrink-0 text-content-secondary" />
-				)}
-				<div>
-					<h3 className="m-0 text-sm text-content-primary">{title}</h3>
-					<p className="m-0 text-xs text-content-secondary">{description}</p>
-				</div>
-			</CollapsibleTrigger>
-			<CollapsibleContent>
-				<div className={contentClassName}>{children}</div>
-			</CollapsibleContent>
-		</Collapsible>
+		<OrganizationField
+			id="model-form-organization"
+			organization={organization}
+			organizations={creatableOrganizations}
+			optionsTabbable
+			onChange={(nextOrganization) => {
+				void navigate(
+					selectModelOrganizationPath(
+						location.pathname,
+						nextOrganization,
+						searchParams,
+					),
+				);
+			}}
+		/>
 	);
 };
+
+const submitLabels = {
+	add: "Add model",
+	edit: "Update model",
+	duplicate: "Create duplicate",
+} as const;
 
 export const ModelFormFields: React.FC<{
 	form: FormikContextType<ModelFormValues>;
@@ -152,43 +143,7 @@ export const ModelFormFields: React.FC<{
 	setShowAdvanced,
 }) => {
 	const modelsPath = useOrganizationModelsPath();
-	const { organization, accessibleOrganizations, permissionsByOrganization } =
-		useOrganizationModels();
-	const location = useLocation();
-	const navigate = useNavigate();
-	const [searchParams] = useSearchParams();
-	const selectableOrganizations = isEditing
-		? accessibleOrganizations
-		: creatableModelOrganizations(
-				accessibleOrganizations,
-				permissionsByOrganization,
-			);
-	const organizationField = isEditing ? (
-		<OrganizationField
-			id="model-form-organization"
-			organization={organization}
-			organizations={accessibleOrganizations}
-			readOnly
-		/>
-	) : selectableOrganizations.length > 1 ? (
-		<OrganizationField
-			id="model-form-organization"
-			organization={organization}
-			organizations={selectableOrganizations}
-			optionsTabbable
-			onChange={(nextOrganization) => {
-				void navigate(
-					selectModelOrganizationPath(
-						location.pathname,
-						nextOrganization,
-						searchParams,
-					),
-				);
-			}}
-		/>
-	) : null;
-	const hasProviderConfigFields =
-		getVisibleProviderFields(selectedProviderState.provider).length > 0;
+	const fieldsDisabled = isSaving || isReadOnly;
 
 	return (
 		<div className="border p-6 rounded-lg">
@@ -211,10 +166,11 @@ export const ModelFormFields: React.FC<{
 					<div className="flex flex-col gap-1">
 						<ModelIdentifierField
 							form={form}
+							knownModelDefaultsForm={form}
 							modelField={modelField}
 							mode={mode}
 							selectedProvider={selectedProviderType}
-							disabled={isSaving || isReadOnly}
+							disabled={fieldsDisabled}
 							controlClassName="shadow-none"
 						/>
 						<label
@@ -232,78 +188,17 @@ export const ModelFormFields: React.FC<{
 							Set as Coder Agents default model
 						</label>
 					</div>
-					<div className="grid gap-1.5">
-						<Label
-							htmlFor={displayNameField.id}
-							className="flex items-center gap-1 leading-6 text-content-primary"
-						>
-							Display name{" "}
-							<span className="text-xs font-bold text-content-destructive">
-								*
-							</span>
-						</Label>
-						<p className="m-0 text-xs text-content-secondary">
-							Friendly name. Defaults to identifier if blank.
-						</p>
-						<Input
-							id={displayNameField.id}
-							name={displayNameField.name}
-							className="placeholder:text-content-disabled shadow-none"
-							placeholder={initialModel?.model ?? "Model name"}
-							value={displayNameField.value}
-							onChange={displayNameField.onChange}
-							onBlur={displayNameField.onBlur}
-							disabled={isSaving || isReadOnly}
-						/>
-					</div>
-					<div className="grid gap-1.5">
-						<Label
-							htmlFor={contextLimitField.id}
-							className="flex items-center gap-1 leading-6 text-content-primary"
-						>
-							Context limit{" "}
-							<span className="text-xs font-bold text-content-destructive">
-								*
-							</span>
-						</Label>
-						{contextLimitField.error ? (
-							<p className="m-0 text-xs text-content-destructive">
-								{contextLimitField.helperText}
-							</p>
-						) : (
-							<p className="m-0 text-xs text-content-secondary">
-								Max tokens in the context window.
-							</p>
-						)}
-						<InputGroup
-							className={cn(
-								unitInputGroupClassName,
-								contextLimitField.error && "border-border-destructive",
-							)}
-						>
-							<InputGroupInput
-								id={contextLimitField.id}
-								name={contextLimitField.name}
-								className={cn(
-									"min-w-0 placeholder:text-content-disabled",
-									disabledControlClassName,
-								)}
-								placeholder="200000"
-								value={contextLimitField.value}
-								onChange={contextLimitField.onChange}
-								onBlur={contextLimitField.onBlur}
-								disabled={isSaving || isReadOnly}
-								aria-invalid={contextLimitField.error}
-							/>
-							<InputGroupAddon
-								align="inline-end"
-								className={unitInputAddonClassName}
-							>
-								<span className={unitSuffixClassName}>Tokens</span>
-							</InputGroupAddon>
-						</InputGroup>
-					</div>
-					{organizationField}
+					<DisplayNameField
+						field={displayNameField}
+						disabled={fieldsDisabled}
+						placeholder={initialModel?.model ?? "Model name"}
+						markRequired
+					/>
+					<ContextLimitField
+						field={contextLimitField}
+						disabled={fieldsDisabled}
+					/>
+					<ModelFormOrganizationField isEditing={isEditing} />
 				</div>
 
 				<div className="overflow-hidden rounded-lg border">
@@ -335,92 +230,17 @@ export const ModelFormFields: React.FC<{
 						/>
 					</CollapsibleSection>
 
-					{hasProviderConfigFields && (
-						<CollapsibleSection
-							title="Provider configuration"
-							description="Tune provider-specific behavior like reasoning, tool calling, and web search."
-							open={showProviderConfig}
-							onOpenChange={setShowProviderConfig}
-							className="border-t"
-							contentClassName="pt-3 pl-6"
-						>
-							<ModelConfigFields
-								provider={selectedProviderState.provider}
-								form={form}
-								fieldErrors={modelConfigFormBuildResult.fieldErrors}
-								disabled={isSaving || isReadOnly}
-							>
-								<ReasoningEffortConfigFields
-									provider={selectedProviderState.provider}
-									form={form}
-									fieldErrors={modelConfigFormBuildResult.fieldErrors}
-									disabled={isSaving || isReadOnly}
-								/>
-							</ModelConfigFields>
-						</CollapsibleSection>
-					)}
-
-					<CollapsibleSection
-						title="Advanced"
-						description="Low-level parameters like temperature and penalties. Rarely need changing."
-						open={showAdvanced}
-						onOpenChange={setShowAdvanced}
-						className="border-t"
-						contentClassName="grid grid-cols-2 gap-3 pt-3 pl-6 sm:grid-cols-3"
-					>
-						<GeneralModelConfigFields
-							provider={selectedProviderState.provider}
-							form={form}
-							fieldErrors={modelConfigFormBuildResult.fieldErrors}
-							disabled={isSaving || isReadOnly}
-						/>
-						<div className="flex min-w-0 flex-col gap-1.5">
-							<Label
-								htmlFor={compressionThresholdField.id}
-								className="flex items-center gap-1 leading-6 text-content-primary"
-							>
-								Compression threshold
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<InfoIcon className="size-3 text-content-secondary" />
-									</TooltipTrigger>
-									<TooltipContent side="top" className="max-w-60">
-										Percentage at which context is compressed.
-									</TooltipContent>
-								</Tooltip>
-							</Label>
-							<InputGroup
-								className={cn(
-									unitInputGroupClassName,
-									compressionThresholdField.error &&
-										"border-border-destructive",
-								)}
-							>
-								<InputGroupInput
-									id={compressionThresholdField.id}
-									name={compressionThresholdField.name}
-									className={disabledControlClassName}
-									placeholder="70"
-									value={compressionThresholdField.value}
-									onChange={compressionThresholdField.onChange}
-									onBlur={compressionThresholdField.onBlur}
-									disabled={isSaving || isReadOnly}
-									aria-invalid={compressionThresholdField.error}
-								/>
-								<InputGroupAddon
-									align="inline-end"
-									className={unitInputAddonClassName}
-								>
-									<span className={unitSuffixClassName}>%</span>
-								</InputGroupAddon>
-							</InputGroup>
-							{compressionThresholdField.error && (
-								<p className="m-0 text-xs text-content-destructive">
-									{compressionThresholdField.helperText}
-								</p>
-							)}
-						</div>
-					</CollapsibleSection>
+					<ConfigurationTuningSections
+						provider={selectedProviderState.provider}
+						form={form}
+						fieldErrors={modelConfigFormBuildResult.fieldErrors}
+						disabled={fieldsDisabled}
+						compressionThresholdField={compressionThresholdField}
+						showProviderConfig={showProviderConfig}
+						setShowProviderConfig={setShowProviderConfig}
+						showAdvanced={showAdvanced}
+						setShowAdvanced={setShowAdvanced}
+					/>
 				</div>
 
 				<div className="flex items-center justify-end gap-3">
@@ -432,11 +252,7 @@ export const ModelFormFields: React.FC<{
 					{!isReadOnly && (
 						<Button type="submit" disabled={!canSubmit}>
 							{isSaving && <Spinner loading />}
-							{isEditing
-								? "Update model"
-								: isDuplicating
-									? "Create duplicate"
-									: "Add model"}
+							{submitLabels[mode]}
 						</Button>
 					)}
 				</div>

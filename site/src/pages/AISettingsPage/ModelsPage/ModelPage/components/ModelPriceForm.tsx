@@ -14,6 +14,7 @@ import { Label } from "#/components/Label/Label";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { MICROS_PER_DOLLAR } from "#/utils/currency";
 import { priceFields } from "../modelPricing";
+import { useReportUnsavedChanges } from "./useReportUnsavedChanges";
 
 type PriceFormValues = Record<keyof AIModelTokenPrices, string>;
 
@@ -66,6 +67,7 @@ export type ModelPriceFormProps = {
 	isSaving: boolean;
 	isRemoving: boolean;
 	error: unknown;
+	onUnsavedChangesChange?: (hasUnsavedChanges: boolean) => void;
 };
 
 /**
@@ -80,6 +82,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	isSaving,
 	isRemoving,
 	error,
+	onUnsavedChangesChange,
 }) => {
 	const firstInputRef = useRef<HTMLInputElement>(null);
 	// The price the form was last reset to, so a refetch mid-edit keeps the draft.
@@ -110,6 +113,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	// A successful save reseeds the form with the saved price, so dirty can turn
 	// false before isSaving does. Keep the buttons until the save settles.
 	const showEditActions = form.dirty || isSaving;
+	useReportUnsavedChanges(form.dirty, onUnsavedChangesChange);
 
 	return (
 		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">

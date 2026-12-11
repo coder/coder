@@ -1,12 +1,16 @@
+import { useState } from "react";
 import type { AIModel } from "#/api/typesGenerated";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
+import { UnsavedChangesDialog } from "#/components/Dialog/UnsavedChangesDialog/UnsavedChangesDialog";
 import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader";
+import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import NotFoundPage from "#/pages/NotFoundPage/NotFoundPage";
 import { pageTitle } from "#/utils/page";
 import { ModelFormBackLink } from "../components/ModelFormHeader";
+import type { ConfigurationEditing } from "./components/ModelConfigurationPanel";
 import { ModelConfigurationsSection } from "./components/ModelConfigurationsSection";
 import { ModelDetailsSection } from "./components/ModelDetailsSection";
 import {
@@ -15,17 +19,21 @@ import {
 } from "./components/ModelPricingSection";
 import { getModelPricing } from "./modelPricing";
 
+type LoadedModelPageProps = {
+	state: "loaded";
+	model: AIModel;
+	organizationName: string;
+	refetchError?: unknown;
+	/** Omitted when the user can't change the organization price. */
+	priceEditing?: ModelPriceEditing;
+	/** Omitted when the user can't change Coder Agents configurations. */
+	configurationEditing?: ConfigurationEditing;
+};
+
 type ModelPageViewProps =
 	| { state: "error"; error: unknown }
 	| { state: "notFound" }
-	| {
-			state: "loaded";
-			model: AIModel;
-			organizationName: string;
-			refetchError?: unknown;
-			/** Omitted when the user can't change the organization price. */
-			priceEditing?: ModelPriceEditing;
-	  };
+	| LoadedModelPageProps;
 
 /** A refetchError is shown above the last loaded model, which stays on screen. */
 const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
@@ -42,7 +50,35 @@ const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
 		return <NotFoundPage />;
 	}
 
-	const { model, organizationName, refetchError, priceEditing } = props;
+	return <LoadedModelPage {...props} />;
+};
+
+/** Warns before leaving while any section has unsaved edits. */
+const LoadedModelPage: React.FC<LoadedModelPageProps> = ({
+	model,
+	organizationName,
+	refetchError,
+	priceEditing,
+	configurationEditing,
+}) => {
+	// Keys of the sections with unsaved edits: "price" and each panel key.
+	const [unsavedSections, setUnsavedSections] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	const setSectionUnsaved = (section: string, hasUnsavedChanges: boolean) =>
+		setUnsavedSections((current) => {
+			if (current.has(section) === hasUnsavedChanges) {
+				return current;
+			}
+			const next = new Set(current);
+			if (hasUnsavedChanges) {
+				next.add(section);
+			} else {
+				next.delete(section);
+			}
+			return next;
+		});
+	const unsavedChanges = useUnsavedChangesPrompt(unsavedSections.size > 0);
 	const title = model.display_name || model.model;
 	const pricing = getModelPricing(model);
 
@@ -83,11 +119,25 @@ const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
 					model={model}
 					organizationName={organizationName}
 				/>
-				<ModelPricingSection pricing={pricing} priceEditing={priceEditing} />
+				<ModelPricingSection
+					pricing={pricing}
+					priceEditing={priceEditing}
+					onUnsavedChangesChange={(hasUnsavedChanges) =>
+						setSectionUnsaved("price", hasUnsavedChanges)
+					}
+				/>
 				<ModelConfigurationsSection
-					configurations={model.coder_agents_configurations}
+					model={model}
+					modelUnavailable={pricing.kind === "unavailable"}
+					editing={configurationEditing}
+					onUnsavedChangesChange={setSectionUnsaved}
 				/>
 			</div>
+			<UnsavedChangesDialog
+				open={unsavedChanges.isOpen}
+				onClose={unsavedChanges.onCancel}
+				onConfirm={unsavedChanges.onConfirm}
+			/>
 		</>
 	);
 };

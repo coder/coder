@@ -1,12 +1,18 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, screen, userEvent } from "storybook/test";
+import { fn, screen, userEvent, within } from "storybook/test";
 import {
 	MockDefaultOrganization,
 	MockOrganizationPermissions,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { OrganizationModelsContext } from "../organizationModels";
-import { mockAIModel, mockAIModelWithSiteWidePrice } from "../testFixtures";
+import {
+	mockAIModel,
+	mockAIModelWithSiteWidePrice,
+	mockClaude,
+	mockGPT5,
+} from "../testFixtures";
+import type { ConfigurationEditing } from "./components/ModelConfigurationPanel";
 import type { ModelPriceEditing } from "./components/ModelPricingSection";
 import ModelPageView from "./ModelPageView";
 
@@ -16,6 +22,17 @@ const mockPriceEditing: ModelPriceEditing = {
 	isSaving: false,
 	isRemoving: false,
 	error: undefined,
+};
+
+const mockConfigurationEditing: ConfigurationEditing = {
+	canCreate: true,
+	canUpdate: true,
+	canDelete: true,
+	canShare: true,
+	organizationDefault: mockGPT5,
+	onCreate: fn(),
+	onUpdate: fn(),
+	onDelete: fn(),
 };
 
 const meta: Meta<typeof ModelPageView> = {
@@ -163,5 +180,163 @@ export const SavePriceError: Story = {
 		const input = screen.getByLabelText("Input");
 		await userEvent.clear(input);
 		await userEvent.type(input, "2");
+	},
+};
+
+export const LeaveWithUnsavedChanges: Story = {
+	args: { priceEditing: mockPriceEditing },
+	play: async () => {
+		await userEvent.type(screen.getByLabelText("Cache write"), "1");
+		await userEvent.click(
+			screen.getByRole("link", { name: /back to models/i }),
+		);
+		await screen.findByRole("dialog", { name: /unsaved changes/i });
+	},
+};
+
+const openConfiguration = async (name: string) => {
+	await userEvent.click(screen.getByRole("button", { name }));
+};
+
+const openConfigurationMenu = async (name: string) => {
+	await userEvent.click(
+		screen.getByRole("button", { name: `${name} actions` }),
+	);
+};
+
+export const EditableConfigurations: Story = {
+	args: { configurationEditing: mockConfigurationEditing },
+};
+
+export const ConfigurationExpanded: Story = {
+	args: { configurationEditing: mockConfigurationEditing },
+	play: async () => {
+		await openConfiguration("GPT-5");
+		await userEvent.click(
+			screen.getByRole("button", { name: /Provider configuration/ }),
+		);
+	},
+};
+
+export const ConfigurationWithoutEditPermission: Story = {
+	play: async () => {
+		await openConfiguration("GPT-5");
+	},
+};
+
+export const ConfigurationMenu: Story = {
+	args: { configurationEditing: mockConfigurationEditing },
+	play: async () => {
+		await openConfigurationMenu("GPT-5 (low effort)");
+	},
+};
+
+export const DefaultConfigurationMenu: Story = {
+	args: { configurationEditing: mockConfigurationEditing },
+	play: async () => {
+		await openConfigurationMenu("GPT-5");
+	},
+};
+
+export const ReplaceDefaultFromOtherModel: Story = {
+	args: {
+		model: {
+			...mockAIModel,
+			coder_agents_configurations: [{ ...mockGPT5, is_default: false }],
+		},
+		configurationEditing: {
+			...mockConfigurationEditing,
+			organizationDefault: mockClaude,
+		},
+	},
+	play: async () => {
+		await openConfigurationMenu("GPT-5");
+		await userEvent.click(
+			screen.getByRole("menuitem", { name: "Set as default" }),
+		);
+	},
+};
+
+export const DeleteDefaultConfiguration: Story = {
+	args: { configurationEditing: mockConfigurationEditing },
+	play: async () => {
+		await openConfigurationMenu("GPT-5");
+		await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+	},
+};
+
+export const AddingConfiguration: Story = {
+	args: { configurationEditing: mockConfigurationEditing },
+	play: async () => {
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add configuration" }),
+		);
+	},
+};
+
+export const InvalidConfiguration: Story = {
+	args: { configurationEditing: mockConfigurationEditing },
+	play: async () => {
+		await openConfiguration("GPT-5");
+		const form = screen.getByRole("form", { name: "GPT-5" });
+		const contextLimit = within(form).getByLabelText(/Context limit/);
+		await userEvent.clear(contextLimit);
+		await userEvent.type(contextLimit, "lots");
+		await userEvent.tab();
+	},
+};
+
+export const SavingConfiguration: Story = {
+	args: {
+		configurationEditing: {
+			...mockConfigurationEditing,
+			onUpdate: fn(() => new Promise<never>(() => {})),
+		},
+	},
+	play: async () => {
+		await openConfiguration("GPT-5");
+		const form = screen.getByRole("form", { name: "GPT-5" });
+		const contextLimit = within(form).getByLabelText(/Context limit/);
+		await userEvent.clear(contextLimit);
+		await userEvent.type(contextLimit, "64000");
+		await userEvent.click(
+			within(form).getByRole("button", { name: "Save configuration" }),
+		);
+	},
+};
+
+export const SaveConfigurationError: Story = {
+	args: {
+		configurationEditing: {
+			...mockConfigurationEditing,
+			onUpdate: fn(() =>
+				Promise.reject(
+					mockApiError({ message: "Failed to save the configuration." }),
+				),
+			),
+		},
+	},
+	play: async () => {
+		await openConfiguration("GPT-5");
+		const form = screen.getByRole("form", { name: "GPT-5" });
+		const contextLimit = within(form).getByLabelText(/Context limit/);
+		await userEvent.clear(contextLimit);
+		await userEvent.type(contextLimit, "64000");
+		await userEvent.click(
+			within(form).getByRole("button", { name: "Save configuration" }),
+		);
+	},
+};
+
+export const ProviderDeletedConfigurationMenu: Story = {
+	args: {
+		model: {
+			...mockAIModel,
+			provider: { ...mockAIModel.provider, deleted: true },
+		},
+		configurationEditing: mockConfigurationEditing,
+	},
+	play: async () => {
+		await openConfigurationMenu("GPT-5");
 	},
 };
