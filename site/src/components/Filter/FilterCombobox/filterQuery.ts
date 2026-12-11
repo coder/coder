@@ -19,15 +19,12 @@ export const optionToken = (
 
 type ChipDisplaySource = Pick<
 	FilterCategory,
-	"key" | "chipKeys" | "scopeToggle"
+	"key" | "chipKeys" | "scopeToggle" | "chipLabelOnly"
 >;
 
 /**
- * Key and value to display for a chip token. Tokens owned by a multi-key
- * category (`outdated:true` under Attributes) display under the category key
- * (`attribute:outdated`). A token under the category's `scopeToggle.widenedKey`
- * keeps its value and displays under the category key (`user:bob` displays as
- * `owner:bob`). The query string itself is unchanged.
+ * Resolves chip labels for label-only categories and widened scopes without
+ * changing the underlying query tokens.
  */
 export const chipDisplay = (
 	token: string,
@@ -47,7 +44,7 @@ export const chipDisplay = (
 	if (owner?.scopeToggle?.widenedKey === key.toLowerCase()) {
 		return { key: owner.key, value };
 	}
-	if (owner) {
+	if (owner?.chipLabelOnly) {
 		return { key: owner.key, value: key.toLowerCase() };
 	}
 	return { key, value };

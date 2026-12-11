@@ -800,19 +800,21 @@ type ValueSuggestion = {
 	categoryLabel: string;
 	selected: boolean;
 	token: string;
-	option: Pick<FilterOption, "label" | "startIcon">;
+	option: Pick<FilterOption, "label" | "startIcon" | "group">;
 };
 
-const groupByCategoryLabel = <T extends { categoryLabel: string }>(
+const groupByLabel = <T,>(
 	items: readonly T[],
-): Array<[string, T[]]> => {
-	const groups = new Map<string, T[]>();
+	labelFor: (item: T) => string | undefined,
+): Array<[string | undefined, T[]]> => {
+	const groups = new Map<string | undefined, T[]>();
 	for (const item of items) {
-		const group = groups.get(item.categoryLabel);
+		const label = labelFor(item);
+		const group = groups.get(label);
 		if (group) {
 			group.push(item);
 		} else {
-			groups.set(item.categoryLabel, [item]);
+			groups.set(label, [item]);
 		}
 	}
 	return [...groups];
@@ -962,31 +964,34 @@ function MainPanel({
 					</FilterComboboxGroup>
 				),
 			)}
-			{groupByCategoryLabel(valueSuggestions).map(
-				([categoryLabel, suggestions]) => (
-					<FilterComboboxGroup key={categoryLabel}>
-						<FilterComboboxLabel>{categoryLabel}</FilterComboboxLabel>
-						{suggestions.map((suggestion) => (
-							<FilterComboboxItem
-								className={cn(
-									OPTION_ITEM_CLASS,
-									suggestion.selected && "text-content-primary",
-								)}
-								key={suggestion.token}
-								value={suggestion.token}
-								aria-selected={suggestion.selected}
-								onSelect={() => onSelectSuggestion(suggestion.token)}
-							>
-								<OptionRowContent
-									icon={suggestion.option.startIcon}
-									label={suggestion.option.label}
-									selected={suggestion.selected}
-								/>
-							</FilterComboboxItem>
-						))}
-					</FilterComboboxGroup>
-				),
-			)}
+			{groupByLabel(
+				valueSuggestions,
+				(suggestion) => suggestion.option.group ?? suggestion.categoryLabel,
+			).map(([label, suggestions]) => (
+				<FilterComboboxGroup
+					key={label}
+					heading={<FilterComboboxLabel>{label}</FilterComboboxLabel>}
+				>
+					{suggestions.map((suggestion) => (
+						<FilterComboboxItem
+							className={cn(
+								OPTION_ITEM_CLASS,
+								suggestion.selected && "text-content-primary",
+							)}
+							key={suggestion.token}
+							value={suggestion.token}
+							aria-selected={suggestion.selected}
+							onSelect={() => onSelectSuggestion(suggestion.token)}
+						>
+							<OptionRowContent
+								icon={suggestion.option.startIcon}
+								label={suggestion.option.label}
+								selected={suggestion.selected}
+							/>
+						</FilterComboboxItem>
+					))}
+				</FilterComboboxGroup>
+			))}
 			{typeaheadError && (
 				<LoadError message={SUGGESTIONS_ERROR_MESSAGE} onRetry={onRetry} />
 			)}
@@ -1243,7 +1248,9 @@ const useFlyoutOptions = (
 		query,
 		setQuery,
 		filteredOptions,
-		searchable: (options?.length ?? 0) > SEARCHABLE_OPTION_COUNT,
+		searchable:
+			category.alwaysSearchable ||
+			(options?.length ?? 0) > SEARCHABLE_OPTION_COUNT,
 		loading,
 		failed,
 		retry: optionsError
@@ -1311,30 +1318,47 @@ function FlyoutCategoryPanel({
 				/>
 			)}
 			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
-				{filteredOptions.map((option) => {
-					const token = optionTokenFor(option);
-					const selected = isOptionSelected(option, token);
-					return (
-						<button
-							className={cn(
-								"flex min-h-8.5 w-full items-center gap-2 rounded-sm px-2 py-1.25 text-left text-sm font-normal text-nowrap text-content-secondary hover:bg-surface-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
-								selected && "text-content-primary",
-							)}
-							key={token}
-							type="button"
-							aria-pressed={selected}
-							// Keep focus in the combobox input so keyboard navigation continues.
-							onMouseDown={(event) => event.preventDefault()}
-							onClick={() => onSelectOption(token)}
-						>
-							<OptionRowContent
-								icon={option.startIcon}
-								label={option.label}
-								selected={selected}
-							/>
-						</button>
-					);
-				})}
+				{groupByLabel(filteredOptions, (option) => option.group).map(
+					([label, options]) => {
+						const items = options.map((option) => {
+							const token = optionTokenFor(option);
+							const selected = isOptionSelected(option, token);
+							return (
+								<button
+									className={cn(
+										"flex min-h-8.5 w-full items-center gap-2 rounded-sm px-2 py-1.25 text-left text-sm font-normal text-nowrap text-content-secondary hover:bg-surface-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+										selected && "text-content-primary",
+									)}
+									key={token}
+									type="button"
+									aria-pressed={selected}
+									// Keep focus in the combobox input so keyboard navigation continues.
+									onMouseDown={(event) => event.preventDefault()}
+									onClick={() => onSelectOption(token)}
+								>
+									<OptionRowContent
+										icon={option.startIcon}
+										label={option.label}
+										selected={selected}
+									/>
+								</button>
+							);
+						});
+						return label ? (
+							<div
+								key={label}
+								role="group"
+								aria-label={label}
+								className="group/combobox-group"
+							>
+								<FilterComboboxLabel>{label}</FilterComboboxLabel>
+								{items}
+							</div>
+						) : (
+							items
+						);
+					},
+				)}
 			</div>
 		</OptionsPanel>
 	);
@@ -1400,7 +1424,9 @@ function CategoryOptionsList({
 	// results load or shrink.
 	const searchable =
 		!embedded &&
-		(unfilteredOptionCount ?? options?.length ?? 0) > SEARCHABLE_OPTION_COUNT;
+		(category?.alwaysSearchable ||
+			(unfilteredOptionCount ?? options?.length ?? 0) >
+				SEARCHABLE_OPTION_COUNT);
 
 	return (
 		<OptionsPanel
@@ -1422,6 +1448,7 @@ function CategoryOptionsList({
 			{/* The options scroll in their own area, so the scope row stays below
 			    them inside the list cmdk navigates. */}
 			<FilterComboboxList
+				aria-multiselectable={!category?.singleSelect}
 				className={cn(
 					"flex min-h-0 flex-1 flex-col overflow-visible p-0",
 					"*:flex *:min-h-0 *:flex-1 *:flex-col",
@@ -1433,28 +1460,42 @@ function CategoryOptionsList({
 					tabIndex={-1}
 					className="min-h-0 flex-1 touch-pan-y scroll-py-1 overflow-y-auto overscroll-contain pr-1 outline-hidden"
 				>
-					{options?.map((option) => {
-						const token = optionTokenFor(option);
-						const selected = isOptionSelected(option, token);
-						return (
-							<FilterComboboxItem
-								className={cn(
-									OPTION_ITEM_CLASS,
-									selected && "text-content-primary",
-								)}
-								key={token}
-								value={token}
-								aria-selected={selected}
-								onSelect={() => onSelectOption(token)}
-							>
-								<OptionRowContent
-									icon={option.startIcon}
-									label={option.label}
-									selected={selected}
-								/>
-							</FilterComboboxItem>
-						);
-					})}
+					{groupByLabel(options ?? [], (option) => option.group).map(
+						([label, options]) => {
+							const items = options.map((option) => {
+								const token = optionTokenFor(option);
+								const selected = isOptionSelected(option, token);
+								return (
+									<FilterComboboxItem
+										className={cn(
+											OPTION_ITEM_CLASS,
+											selected && "text-content-primary",
+										)}
+										key={token}
+										value={token}
+										aria-selected={selected}
+										onSelect={() => onSelectOption(token)}
+									>
+										<OptionRowContent
+											icon={option.startIcon}
+											label={option.label}
+											selected={selected}
+										/>
+									</FilterComboboxItem>
+								);
+							});
+							return label ? (
+								<FilterComboboxGroup
+									key={label}
+									heading={<FilterComboboxLabel>{label}</FilterComboboxLabel>}
+								>
+									{items}
+								</FilterComboboxGroup>
+							) : (
+								items
+							);
+						},
+					)}
 				</div>
 				{category && scope && (
 					<ScopeToggleItem
