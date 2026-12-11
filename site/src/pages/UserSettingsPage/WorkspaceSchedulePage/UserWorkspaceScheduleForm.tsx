@@ -33,7 +33,7 @@ type UserWorkspaceScheduleFormProps = {
 	onSave: (request: UpdateUserDefaultWorkspaceScheduleRequest) => void;
 };
 
-const hasNoDays = (values: WorkspaceScheduleFormValues) =>
+const isMissingAutostartDays = (values: WorkspaceScheduleFormValues) =>
 	values.autostartEnabled && !DAYS.some((day) => values[day]);
 
 export const UserWorkspaceScheduleForm: React.FC<
@@ -43,7 +43,7 @@ export const UserWorkspaceScheduleForm: React.FC<
 	const [values, setValues] = useState(() => scheduleToFormValues(initialSchedule));
 	const { debounced: saveLater } = useDebouncedFunction(
 		(next: WorkspaceScheduleFormValues) => {
-			if (hasNoDays(next)) {
+			if (isMissingAutostartDays(next)) {
 				return;
 			}
 			onSave({
@@ -97,7 +97,7 @@ export const UserWorkspaceScheduleForm: React.FC<
 					<DaysOfWeekToggle
 						value={values}
 						onToggle={(day, pressed) => editAutostart({ [day]: pressed })}
-						error={hasNoDays(values) ? "Select at least one day." : undefined}
+						error={isMissingAutostartDays(values) ? "Select at least one day." : undefined}
 					/>
 				</div>
 			</ScheduleSection>
