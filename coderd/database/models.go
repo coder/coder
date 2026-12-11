@@ -7440,6 +7440,8 @@ type WorkspaceAgent struct {
 	APIKeyScope AgentKeyScopeEnum `db:"api_key_scope" json:"api_key_scope"`
 	// Indicates whether or not the agent has been deleted. This is currently only applicable to sub agents.
 	Deleted bool `db:"deleted" json:"deleted"`
+	// Durable copy of the metadata definitions configured for this agent. Used to restore rows in the UNLOGGED workspace_agent_metadata table after a Postgres failover or switchover.
+	MetadataDefinitions pqtype.NullRawMessage `db:"metadata_definitions" json:"metadata_definitions"`
 }
 
 // Per-resource state for the latest pushed workspace agent context snapshot.

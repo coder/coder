@@ -4257,7 +4257,7 @@ CREATE TABLE workspace_agent_log_sources (
     icon text NOT NULL
 );
 
-CREATE UNLOGGED TABLE workspace_agent_logs (
+CREATE TABLE workspace_agent_logs (
     agent_id uuid NOT NULL,
     created_at timestamp with time zone NOT NULL,
     output character varying(1024) NOT NULL,
@@ -4401,6 +4401,7 @@ CREATE TABLE workspace_agents (
     parent_id uuid,
     api_key_scope agent_key_scope_enum DEFAULT 'all'::agent_key_scope_enum NOT NULL,
     deleted boolean DEFAULT false NOT NULL,
+    metadata_definitions jsonb,
     CONSTRAINT max_logs_length CHECK ((logs_length <= 1048576)),
     CONSTRAINT subsystems_not_none CHECK ((NOT ('none'::workspace_agent_subsystem = ANY (subsystems))))
 );
@@ -4430,6 +4431,8 @@ COMMENT ON COLUMN workspace_agents.display_order IS 'Specifies the order in whic
 COMMENT ON COLUMN workspace_agents.api_key_scope IS 'Defines the scope of the API key associated with the agent. ''all'' allows access to everything, ''no_user_data'' restricts it to exclude user data.';
 
 COMMENT ON COLUMN workspace_agents.deleted IS 'Indicates whether or not the agent has been deleted. This is currently only applicable to sub agents.';
+
+COMMENT ON COLUMN workspace_agents.metadata_definitions IS 'Durable copy of the metadata definitions configured for this agent. Used to restore rows in the UNLOGGED workspace_agent_metadata table after a Postgres failover or switchover.';
 
 CREATE UNLOGGED TABLE workspace_app_audit_sessions (
     agent_id uuid NOT NULL,

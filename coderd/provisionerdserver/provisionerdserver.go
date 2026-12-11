@@ -3015,6 +3015,28 @@ func InsertWorkspaceResource(ctx context.Context, db database.Store, jobID uuid.
 				return xerrors.Errorf("invalid agent ID format; must be uuid: %w", err)
 			}
 		}
+		// Keep a durable copy of the metadata definitions on the agent row.
+		// workspace_agent_metadata is UNLOGGED, so every row disappears on a
+		// Postgres failover. The definitions cannot be regenerated from the
+		// values the agent reports, but the values can be regenerated from the
+		// definitions when the agent reconnects.
+		metadataDefinitions := make([]database.WorkspaceAgentMetadataDefinition, 0, len(prAgent.Metadata))
+		for _, md := range prAgent.Metadata {
+			metadataDefinitions = append(metadataDefinitions, database.WorkspaceAgentMetadataDefinition{
+				Key:         md.Key,
+				DisplayName: md.DisplayName,
+				Script:      md.Script,
+				Timeout:     md.Timeout,
+				Interval:    md.Interval,
+				// #nosec G115 - Order represents a display order value that's always small and fits in int32
+				DisplayOrder: int32(md.Order),
+			})
+		}
+		metadataDefinitionsJSON, err := database.EncodeWorkspaceAgentMetadataDefinitions(metadataDefinitions)
+		if err != nil {
+			return xerrors.Errorf("encode agent metadata definitions: %w", err)
+		}
+
 		dbAgent, err := db.InsertWorkspaceAgent(ctx, database.InsertWorkspaceAgentParams{
 			ID:                       agentID,
 			ParentID:                 uuid.NullUUID{},
@@ -3037,13 +3059,17 @@ func InsertWorkspaceResource(ctx context.Context, db database.Store, jobID uuid.
 			// #nosec G115 - Order represents a display order value that's always small and fits in int32
 			DisplayOrder: int32(prAgent.Order),
 			APIKeyScope:  apiKeyScope,
+			MetadataDefinitions: pqtype.NullRawMessage{
+				RawMessage: metadataDefinitionsJSON,
+				Valid:      true,
+			},
 		})
 		if err != nil {
 			return xerrors.Errorf("insert agent: %w", err)
 		}
 		snapshot.WorkspaceAgents = append(snapshot.WorkspaceAgents, telemetry.ConvertWorkspaceAgent(dbAgent))
 
-		for _, md := range prAgent.Metadata {
+		for _, md := range metadataDefinitions {
 			p := database.InsertWorkspaceAgentMetadataParams{
 				WorkspaceAgentID: agentID,
 				DisplayName:      md.DisplayName,
@@ -3051,8 +3077,7 @@ func InsertWorkspaceResource(ctx context.Context, db database.Store, jobID uuid.
 				Key:              md.Key,
 				Timeout:          md.Timeout,
 				Interval:         md.Interval,
-				// #nosec G115 - Order represents a display order value that's always small and fits in int32
-				DisplayOrder: int32(md.Order),
+				DisplayOrder:     md.DisplayOrder,
 			}
 			err := db.InsertWorkspaceAgentMetadata(ctx, p)
 			if err != nil {
