@@ -242,11 +242,9 @@ func (r *loader) dynamicRenderer(ctx context.Context, db database.Store, cache *
 }
 
 type dynamicRenderer struct {
-	db         database.Store
-	data       *loader
-	templateFS fs.FS
-	// missingModules is true when templateFS lacks a module the version
-	// declares, so renders cannot see every parameter.
+	db             database.Store
+	data           *loader
+	templateFS     fs.FS
 	missingModules bool
 
 	ownerErrors  map[uuid.UUID]error
@@ -289,7 +287,17 @@ func (r *dynamicRenderer) Render(ctx context.Context, ownerID uuid.UUID, values 
 		Logger: slog.New(slog.DiscardHandler),
 	}
 
-	return preview.Preview(ctx, input, r.templateFS, r.data.previewOptions...)
+	output, diags := preview.Preview(ctx, input, r.templateFS, r.data.previewOptions...)
+	if r.missingModules && !incompleteRender(diags) {
+		// preview infers unloaded modules from the blocks it sees and can miss
+		// one. Callers rely on this code to know the parameter set is partial.
+		diags = diags.Append(previewtypes.DiagnosticCode(&hcl.Diagnostic{
+			Severity: hcl.DiagWarning,
+			Summary:  "Module files not available",
+			Detail:   "This template version declares modules whose files are not cached, so parameters they declare are not shown.",
+		}, previewtypes.DiagnosticModuleNotLoaded))
+	}
+	return output, diags
 }
 
 func (r *dynamicRenderer) getWorkspaceOwnerData(ctx context.Context, ownerID uuid.UUID) error {
@@ -304,12 +312,6 @@ func (r *dynamicRenderer) getWorkspaceOwnerData(ctx context.Context, ownerID uui
 
 	r.currentOwner = owner
 	return nil
-}
-
-// MissingModules reports whether renders lack a module the template version
-// declares.
-func (r *dynamicRenderer) MissingModules() bool {
-	return r.missingModules
 }
 
 func (r *dynamicRenderer) Close() {

@@ -4,7 +4,12 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/testutil"
+	previewtypes "github.com/coder/preview/types"
 )
 
 func TestMissingModules(t *testing.T) {
@@ -27,7 +32,6 @@ func TestMissingModules(t *testing.T) {
 		".terraform/modules/modules.json":     file(manifest),
 		".terraform/modules/ide/main.tf":      file(""),
 		".terraform/modules/base.ide/main.tf": file(""),
-		".terraform/coder/lockfiles/lock.hcl": file(""),
 	}
 	// The module was skipped for size: modules.json lists it, but its
 	// directory was never archived.
@@ -40,6 +44,15 @@ func TestMissingModules(t *testing.T) {
 		"main.tf":              file(""),
 		"modules/base/main.tf": file(""),
 	}
+	// modules.json predates a module the plan now declares.
+	unlisted := fstest.MapFS{
+		"main.tf":                         file(""),
+		".terraform/modules/modules.json": file(`{"Modules":[{"Key":"","Dir":"."}]}`),
+	}
+	malformed := fstest.MapFS{
+		"main.tf":                         file(""),
+		".terraform/modules/modules.json": file("not json"),
+	}
 
 	tests := []struct {
 		name   string
@@ -50,6 +63,8 @@ func TestMissingModules(t *testing.T) {
 		{name: "remote module present", fsys: complete, plan: plan(remoteCall), expect: false},
 		{name: "remote module archive missing", fsys: noArchive, plan: plan(remoteCall), expect: true},
 		{name: "remote module skipped from archive", fsys: skipped, plan: plan(remoteCall), expect: true},
+		{name: "remote module not in manifest", fsys: unlisted, plan: plan(remoteCall), expect: true},
+		{name: "unreadable manifest", fsys: malformed, plan: plan(remoteCall), expect: true},
 		{name: "local modules need no archive", fsys: noArchive, plan: plan(localCall), expect: false},
 		{name: "remote module nested under local present", fsys: complete, plan: plan(nestedRemote), expect: false},
 		{name: "remote module nested under local missing", fsys: noArchive, plan: plan(nestedRemote), expect: true},
@@ -61,6 +76,71 @@ func TestMissingModules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, tc.expect, missingModules(tc.fsys, tc.plan))
+		})
+	}
+}
+
+func TestRenderReportsMissingModules(t *testing.T) {
+	t.Parallel()
+
+	const parameter = `
+data "coder_parameter" "region" {
+  name    = "region"
+  type    = "string"
+  default = "us"
+}
+`
+	tests := []struct {
+		name    string
+		mainTF  string
+		missing bool
+		expect  []string
+	}{
+		{
+			// preview sees nothing wrong, so only coderd can report it.
+			name:    "missing modules preview cannot see",
+			mainTF:  parameter,
+			missing: true,
+			expect:  []string{"Module files not available"},
+		},
+		{
+			// preview already reports the module, so no second warning.
+			name:    "missing modules preview reports",
+			mainTF:  parameter + `module "ide" { source = "registry.coder.com/coder/jetbrains/coder" }`,
+			missing: true,
+			expect:  []string{"Module not loaded. Did you run `terraform init`?"},
+		},
+		{
+			name:   "no missing modules",
+			mainTF: parameter,
+			expect: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ownerID := uuid.New()
+			r := &dynamicRenderer{
+				data:           &loader{terraformValues: &database.TemplateVersionTerraformValue{}},
+				templateFS:     fstest.MapFS{"main.tf": {Data: []byte(tc.mainTF)}},
+				missingModules: tc.missing,
+				ownerErrors:    make(map[uuid.UUID]error),
+				currentOwner:   &previewtypes.WorkspaceOwner{ID: ownerID.String(), Groups: []string{}},
+			}
+
+			output, diags := r.Render(testutil.Context(t, testutil.WaitShort), ownerID, nil)
+			require.NotNil(t, output)
+			require.Len(t, output.Parameters, 1)
+
+			var got []string
+			for _, diag := range diags {
+				if previewtypes.ExtractDiagnosticExtra(diag).Code == previewtypes.DiagnosticModuleNotLoaded {
+					got = append(got, diag.Summary)
+				}
+			}
+			require.Equal(t, tc.expect, got)
 		})
 	}
 }

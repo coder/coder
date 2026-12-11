@@ -7,16 +7,17 @@ import (
 )
 
 // missingModules reports whether the renderer's filesystem lacks files for a
-// module the template version declares.
+// module the cached plan declares.
 //
 // Remotely sourced modules reach the renderer only through the cached module
 // archive, which can be absent, can hold only the lock file, or can omit modules
 // that exceeded the archive size limit. Locally sourced modules travel in the
-// template archive. So when the cached plan declares any remote module, every
-// declared module must have a modules.json entry whose directory exists.
+// template archive. So when the plan declares any remote module, every declared
+// module must have a modules.json entry whose directory exists.
 //
-// It returns false when the plan is absent or unreadable, leaving the render
-// diagnostics as the only signal.
+// A false result is not proof that the render is complete: it is also false
+// when the plan is absent or unreadable, and preview's own module_not_loaded
+// diagnostic still applies.
 func missingModules(fsys fs.FS, cachedPlan []byte) bool {
 	var plan struct {
 		Configuration struct {
@@ -33,6 +34,7 @@ func missingModules(fsys fs.FS, cachedPlan []byte) bool {
 	collectModuleCalls("", plan.Configuration.RootModule.ModuleCalls, calls)
 	remote := false
 	for _, source := range calls {
+		// Terraform only treats sources starting with ./ or ../ as local.
 		if !strings.HasPrefix(source, "./") && !strings.HasPrefix(source, "../") {
 			remote = true
 			break

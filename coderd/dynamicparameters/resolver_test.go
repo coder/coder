@@ -285,7 +285,6 @@ func TestResolveParameters(t *testing.T) {
 		tests := []struct {
 			name     string
 			diags    hcl.Diagnostics
-			missing  bool
 			previous []database.WorkspaceBuildParameter
 			build    []codersdk.WorkspaceBuildParameter
 			expect   map[string]string
@@ -302,17 +301,6 @@ func TestResolveParameters(t *testing.T) {
 			{
 				name:  "module not loaded preserves previous",
 				diags: hcl.Diagnostics{moduleNotLoadedDiagnostic()},
-				previous: []database.WorkspaceBuildParameter{
-					{Name: "rendered", Value: "foo"},
-					{Name: "unrendered", Value: "1000Gi"},
-				},
-				expect: map[string]string{"rendered": "foo", "unrendered": "1000Gi"},
-			},
-			{
-				// The renderer knows a module is missing even though preview
-				// emitted no diagnostic for it.
-				name:    "missing modules without diagnostic preserves previous",
-				missing: true,
 				previous: []database.WorkspaceBuildParameter{
 					{Name: "rendered", Value: "foo"},
 					{Name: "unrendered", Value: "1000Gi"},
@@ -371,7 +359,7 @@ func TestResolveParameters(t *testing.T) {
 					}, tc.diags)
 
 				ctx := testutil.Context(t, testutil.WaitShort)
-				values, err := dynamicparameters.ResolveParameters(ctx, uuid.New(), missingModulesRenderer{render, tc.missing}, false,
+				values, err := dynamicparameters.ResolveParameters(ctx, uuid.New(), render, false,
 					database.WorkspaceTransitionStart,
 					tc.previous,
 					tc.build,
@@ -383,15 +371,6 @@ func TestResolveParameters(t *testing.T) {
 		}
 	})
 }
-
-// missingModulesRenderer reports whether the renderer's files lack a module,
-// as the real renderer does.
-type missingModulesRenderer struct {
-	*rendermock.MockRenderer
-	missing bool
-}
-
-func (r missingModulesRenderer) MissingModules() bool { return r.missing }
 
 // moduleNotLoadedDiagnostic is the warning preview emits when a module block
 // cannot be resolved, which is what a missing module cache looks like.
