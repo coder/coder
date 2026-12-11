@@ -166,7 +166,8 @@ It refuses to start if a pool's `template_parameters` uses one of them.
 
 Any user who can use the pool's template can set `agent_relay_session_id` on their own workspace, so Agent Relay doesn't trust it alone.
 Agent Relay reuses a workspace for a session only when the session's user owns it, it's in the pool's organization, and it's built from the pool's template.
-It ignores any other workspace that carries the session's ID, logs `foreign workspace ignored`, and counts it in [`agent_relay_dispatcher_foreign_workspaces_ignored_total`](./monitoring/index.md#shared-metrics).
+Agent Relay searches only the session user's workspaces in the pool's organization on the pool's template, so another workspace that carries the session's ID is never found and leaves no log line.
+Agent Relay checks each result again. If Coder returns a workspace outside the search, Agent Relay ignores it, logs `foreign workspace ignored`, and counts it in [`agent_relay_dispatcher_foreign_workspaces_ignored_total`](./monitoring/index.md#shared-metrics).
 After you change a pool's `template`, Agent Relay doesn't reuse workspaces built from the old template.
 
 | Provider    | Reserved names                                                                                                                                                                                                                                         |

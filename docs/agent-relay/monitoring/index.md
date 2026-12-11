@@ -154,6 +154,7 @@ Use `agent_relay_cursor_pending_requests` and `agent_relay_cursor_stream_reconne
 - Any increase in `agent_relay_dispatcher_dispatches_total{result="failed"}`.
 - Any increase in `agent_relay_reaper_verdicts_total{verdict="stuck"}`, which leaves a workspace for you to clean up.
 - Any increase in `agent_relay_dispatcher_foreign_workspaces_ignored_total`, such as `increase(agent_relay_dispatcher_foreign_workspaces_ignored_total[5m]) > 0`.
+  It means Coder returned a workspace outside Agent Relay's search, not that someone copied a session's ID, which this alert doesn't detect.
 - Any increase in `agent_relay_cursor_claim_fails_total{applied="error"}`, which leaves chats waiting.
 - A sustained rise in rejected requests, which usually means developer emails don't match Coder accounts.
 - `agent_relay_cursor_pending_requests` above zero for longer than the pool's `dispatch_deadline`.
