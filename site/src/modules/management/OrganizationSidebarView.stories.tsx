@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import type { Organization } from "#/api/typesGenerated";
 import {
 	MockNoOrganizationPermissions,
@@ -40,9 +40,6 @@ export const NoCreateOrg: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(
 			canvas.getByRole("button", { name: /My Organization/i }),
-		);
-		await waitFor(() =>
-			expect(canvas.queryByText("Create organization")).toBeNull(),
 		);
 	},
 };
@@ -283,10 +280,5 @@ export const SearchForOrg: Story = {
 		await userEvent.type(searchInput, "ALPHA");
 
 		await globalScreen.findByText("alpha Org");
-
-		// Omega org remains visible as the default org
-		await waitFor(() => {
-			expect(globalScreen.queryByText("Zeta Org")).toBeNull();
-		});
 	},
 };

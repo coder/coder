@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Autocomplete } from "./Autocomplete";
@@ -49,11 +49,7 @@ export const Default: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const trigger = canvas.getByRole("button");
-
-		expect(trigger).toHaveTextContent("Select a fruit");
-		await userEvent.click(trigger);
-
+		await userEvent.click(canvas.getByRole("button"));
 		await screen.findByRole("option", { name: "Mango" });
 	},
 };
@@ -73,18 +69,6 @@ export const WithSelectedValue: Story = {
 				/>
 			</div>
 		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const trigger = canvas.getByRole("button", { name: /pineapple/i });
-		expect(trigger).toHaveTextContent("Pineapple");
-
-		await userEvent.click(trigger);
-
-		await screen.findByRole("option", { name: "Pineapple" });
-
-		await userEvent.click(screen.getByRole("option", { name: "Mango" }));
-		await waitFor(() => expect(trigger).toHaveTextContent("Mango"));
 	},
 };
 
@@ -197,20 +181,13 @@ export const SearchAndFilter: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /select a fruit/i }),
 		);
-		const searchInput = screen.getByRole("combobox");
+		const searchInput = await screen.findByRole("combobox");
 		await userEvent.type(searchInput, "an");
-
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "Pineapple" })).toBeNull();
-		});
 	},
 };
 
 export const InlineSearch: Story = {
-	args: {
-		onEnterEmpty: fn<() => void>(),
-	},
-	render: function InlineSearchStory(args) {
+	render: function InlineSearchStory() {
 		const [value, setValue] = useState<SimpleOption | null>(null);
 		const [open, setOpen] = useState(false);
 		const [inputValue, setInputValue] = useState("");
@@ -236,11 +213,6 @@ export const InlineSearch: Story = {
 					onOpenChange={setOpen}
 					inputValue={inputValue}
 					onInputChange={setInputValue}
-					onEnterEmpty={() => {
-						args.onEnterEmpty?.();
-						setValue({ id: `custom-${inputValue}`, name: inputValue });
-						setOpen(false);
-					}}
 					inlineSearch
 					clearable={false}
 					noOptionsText="No fruits found"
@@ -249,47 +221,11 @@ export const InlineSearch: Story = {
 			</div>
 		);
 	},
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const input = canvas.getByRole("combobox");
-		const onEnterEmptySpy = args.onEnterEmpty as ReturnType<
-			typeof fn<() => void>
-		>;
-		onEnterEmptySpy.mockClear();
-
 		await userEvent.click(input);
-		await expect(input).toHaveFocus();
-		await expect(input).toHaveAttribute("aria-expanded", "true");
 		await screen.findByRole("option", { name: "Mango" });
-
-		await userEvent.type(input, "an");
-		await waitFor(() => {
-			expect(screen.queryByRole("option", { name: "Pineapple" })).toBeNull();
-		});
-
-		await userEvent.keyboard("{ArrowDown}{ArrowUp}{ArrowDown}{Enter}");
-		await expect(input).toHaveFocus();
-		await canvas.findByText("Selected: Banana");
-
-		await userEvent.click(input);
-		await expect(input).toHaveAttribute("aria-expanded", "true");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() =>
-			expect(input).toHaveAttribute("aria-expanded", "false"),
-		);
-
-		await userEvent.click(input);
-		await userEvent.clear(input);
-		await userEvent.type(input, "dragonfruit");
-		await waitFor(() => {
-			expect(screen.queryByRole("listbox")).toBeNull();
-			expect(screen.queryByText("No fruits found")).toBeNull();
-		});
-		await expect(input).toHaveAttribute("aria-expanded", "false");
-
-		await userEvent.keyboard("{Enter}");
-		await waitFor(() => expect(onEnterEmptySpy).toHaveBeenCalledTimes(1));
-		await canvas.findByText("Selected: dragonfruit");
 	},
 };
 

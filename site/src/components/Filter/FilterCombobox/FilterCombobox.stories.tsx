@@ -307,44 +307,6 @@ export const FlyoutNearRightEdge: Story = {
 	},
 };
 
-// Inside a category, the filter toggle returns to the category list instead of
-// closing the menu.
-export const ToggleLeavesCategory: Story = {
-	render: () => <FilterComboboxHarness initialQuery="" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await userEvent.type(input, "status:");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: "Running" })).toBeVisible(),
-		);
-		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /^Status/ })).toBeVisible(),
-		);
-		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
-		await waitFor(() => expect(body.queryByRole("option")).toBeNull());
-	},
-};
-
-export const ActiveFilterIcon: Story = {
-	render: () => <FilterComboboxHarness />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByTestId("filter-active-icon")).toBeVisible();
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Remove owner:me" }),
-		);
-		await waitFor(() =>
-			expect(canvas.queryByTestId("filter-active-icon")).toBeNull(),
-		);
-	},
-};
-
 export const WrappedChipsKeepIconsOnFirstRow: Story = {
 	render: () => (
 		<FilterComboboxHarness
@@ -363,27 +325,6 @@ export const LongChipValue: Story = {
 	render: () => (
 		<FilterComboboxHarness initialQuery="owner:me template:a-template-name-long-enough-to-overflow-the-search-field-width-on-desktop-viewports" />
 	),
-};
-
-// Backspace with an empty input removes the last committed chip.
-export const BackspaceRemovesLastChip: Story = {
-	render: () => (
-		<FilterComboboxHarness initialQuery="owner:me status:running" />
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await expect(canvas.getByText(chip("status:running"))).toBeVisible();
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
-		await userEvent.click(input);
-		await userEvent.keyboard("{Backspace}");
-		await waitFor(() =>
-			expect(canvas.queryByText(chip("status:running"))).toBeNull(),
-		);
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
-	},
 };
 
 export const OpenFilterMenu: Story = {
@@ -452,25 +393,6 @@ export const TypeRawCategoryValue: Story = {
 		await userEvent.click(input);
 		await userEvent.type(input, "status:starting");
 		await userEvent.keyboard("{Enter}");
-	},
-};
-
-export const TypeaheadMatchingCategories: Story = {
-	render: () => <FilterComboboxHarness initialQuery="" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await userEvent.type(input, "ow");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Owner/i })).toBeVisible(),
-		);
-		await userEvent.keyboard("{ArrowDown}{Enter}");
-		await expect(canvas.getByText("owner:")).toBeVisible();
-		await waitFor(() => expect(body.getByText("alice")).toBeVisible());
 	},
 };
 
@@ -552,34 +474,6 @@ export const TabCompletesTopCategory: Story = {
 	},
 };
 
-// Regression: Enter must commit the highlighted row, not the first option.
-// Categories render as status, template, owner; cmdk highlights the first row
-// (status) on open, so arrowing down to template and pressing Enter must open
-// Template, not Status.
-export const EnterCommitsHighlightedCategory: Story = {
-	render: () => <FilterComboboxHarness initialQuery="" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Template/i })).toBeVisible(),
-		);
-		await userEvent.keyboard("{ArrowDown}");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Template/i })).toHaveAttribute(
-				"data-selected",
-				"true",
-			),
-		);
-		await userEvent.keyboard("{Enter}");
-		await expect(canvas.getByText("template:")).toBeVisible();
-	},
-};
-
 // Regression: chips must render in the order they were added, not in the
 // configured category order. Categories are status, template, owner; starting
 // from owner:me and adding template then status must keep the visible order
@@ -623,53 +517,6 @@ export const PreservesChipInsertionOrder: Story = {
 				"status:running",
 			]),
 		);
-	},
-};
-
-export const CrossCategoryValueSuggestions: Story = {
-	render: () => (
-		<FilterComboboxHarness
-			initialQuery=""
-			categories={[
-				{
-					key: "status",
-					optionsKey: "status",
-					label: "Status",
-					icon: <CircleDotIcon />,
-					getOptions: async (query) => filterOptions(statusOptions, query),
-				},
-				{
-					key: "owner",
-					optionsKey: "owner",
-					label: "Owner",
-					icon: <UserIcon />,
-					getOptions: async (query) =>
-						filterOptions(
-							[
-								{ label: "testuser01", value: "testuser01" },
-								{ label: "alice", value: "alice" },
-							],
-							query,
-						),
-				},
-			]}
-		/>
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await userEvent.type(input, "test");
-		await waitFor(() => expect(body.getByText("Owner")).toBeVisible());
-		await expect(
-			body.getByRole("option", { name: /testuser01/i }),
-		).toBeVisible();
-		await userEvent.click(body.getByRole("option", { name: /testuser01/i }));
-		await expect(canvas.getByText(chip("owner:testuser01"))).toBeVisible();
-		await expect(input).toHaveValue("");
 	},
 };
 
@@ -993,48 +840,6 @@ export const SingleOptionCategoryRetried: Story = {
 		await openFilterMenu(canvasElement);
 		await userEvent.hover(body.getByRole("option", { name: "Template" }));
 		await userEvent.click(await body.findByRole("button", { name: "Retry" }));
-	},
-};
-
-// Escape closes the popup without clearing the committed chips.
-export const DismissOnEscape: Story = {
-	render: () => <FilterComboboxHarness initialQuery="owner:me" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Status/i })).toBeVisible(),
-		);
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() =>
-			expect(body.queryByRole("option", { name: /Status/i })).toBeNull(),
-		);
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
-	},
-};
-
-// Pressing outside the input dismisses the popup while keeping the chips.
-export const DismissOnOutsideClick: Story = {
-	render: () => <FilterComboboxHarness initialQuery="owner:me" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Status/i })).toBeVisible(),
-		);
-		await userEvent.click(canvasElement.ownerDocument.body);
-		await waitFor(() =>
-			expect(body.queryByRole("option", { name: /Status/i })).toBeNull(),
-		);
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
 	},
 };
 

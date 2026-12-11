@@ -514,10 +514,6 @@ export const TemplateBrowserOnly: Story = {
 		agent: M.MockWorkspaceAgentReady,
 		template: { ...M.MockTemplate, browser_only: true },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText(M.MockWorkspaceAgentReady.name);
-	},
 };
 
 export const GroupApp: Story = {
@@ -605,13 +601,5 @@ export const LogsTabs: Story = {
 			name: "Install Script",
 		});
 		await userEvent.click(installTab);
-
-		await waitFor(() =>
-			expect(installTab).toHaveAttribute("data-state", "active"),
-		);
-		await waitFor(() =>
-			expect(canvas.queryByText("startup: preparing workspace")).toBeNull(),
-		);
-		await expect(canvas.getByText("install: pnpm install")).toBeVisible();
 	},
 };

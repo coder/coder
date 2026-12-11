@@ -3347,6 +3347,57 @@ describe("FilterCombobox", () => {
 		},
 	);
 
+	it("returns to the category list then closes when Filters is clicked inside a category", async () => {
+		const nonInlineStatus: FilterCategory = {
+			...statusCategory,
+			inlineOptions: false,
+		};
+		const { user, input, filtersButton } = setup([
+			nonInlineStatus,
+			ownerCategory,
+		]);
+
+		await user.click(input);
+		await user.type(input, "status:");
+		await screen.findByRole("option", { name: "Running" });
+
+		await user.click(filtersButton);
+		await screen.findByRole("option", { name: /^Status/ });
+		expect(screen.queryByText("status:")).toBeNull();
+
+		await user.click(filtersButton);
+		await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+	});
+
+	it("opens the highlighted category on Enter instead of the first category", async () => {
+		const nonInlineStatus: FilterCategory = {
+			...statusCategory,
+			inlineOptions: false,
+		};
+		const templateCategory: FilterCategory = {
+			key: "template",
+			optionsKey: "template",
+			label: "Template",
+			getOptions: async () => [{ label: "docker", value: "docker" }],
+		};
+		const { user, input, onChange } = setup([
+			nonInlineStatus,
+			templateCategory,
+			ownerCategory,
+		]);
+
+		await user.click(input);
+		await screen.findByRole("option", { name: "Template" });
+		await user.keyboard("{ArrowDown}");
+		await waitFor(() => expectHighlighted("Template"));
+		await user.keyboard("{Enter}");
+
+		await user.click(await screen.findByRole("option", { name: "docker" }));
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith("template:docker"),
+		);
+	});
+
 	describe("on a mobile viewport", () => {
 		const originalMatchMedia = window.matchMedia;
 

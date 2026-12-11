@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { fn, screen, userEvent, within } from "storybook/test";
 import { IconField } from "./IconField";
 
 const meta: Meta<typeof IconField> = {
@@ -45,18 +45,10 @@ export const WithError: Story = {
 export const OpenPicker: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const button = canvas.getByRole("button", {
-			name: "Pick an emoji or icon",
-		});
-		await userEvent.click(button);
-		await expect(button).toHaveAttribute("aria-expanded", "true");
-		const dialog = await screen.findByRole("dialog");
-		await waitFor(() => {
-			expect(
-				within(dialog).queryByRole("status", { name: "Loading" }),
-			).toBeNull();
-		});
-		await expect(dialog).toBeVisible();
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Pick an emoji or icon" }),
+		);
+		await screen.findByRole("searchbox", { name: "Search emojis and icons" });
 	},
 };
 

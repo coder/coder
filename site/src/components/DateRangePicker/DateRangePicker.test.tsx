@@ -326,3 +326,33 @@ it("excludes the day a minDate cutoff falls inside of", async () => {
 		expect.objectContaining({ startDate: new Date(2025, 2, 11) }),
 	);
 });
+
+it("keeps Apply disabled until the selected calendar range changes", async () => {
+	const user = userEvent.setup();
+	const onChange = vi.fn();
+	render(
+		<DateRangePicker
+			now={new Date(2025, 2, 15, 12)}
+			value={{
+				startDate: new Date(2025, 2, 1),
+				endDate: new Date(2025, 2, 15),
+			}}
+			onChange={onChange}
+		/>,
+	);
+
+	await user.click(screen.getByRole("button", { name: /Mar 1, 2025/ }));
+	await screen.findByRole("button", { name: /March 1st, 2025/ });
+
+	const applyButton = screen.getByRole("button", { name: "Apply" });
+	expect(applyButton).toBeDisabled();
+
+	await user.click(screen.getByRole("button", { name: /March 5th, 2025/ }));
+	expect(applyButton).toBeEnabled();
+
+	await user.click(applyButton);
+	expect(onChange).toHaveBeenCalledWith({
+		startDate: new Date(2025, 2, 1),
+		endDate: new Date(2025, 2, 6),
+	});
+});

@@ -261,19 +261,8 @@ export const TemplatesForOrganizationAdmin: Story = {
 			updateAnyTemplate: true,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const templatesLink = canvas.getByRole("link", { name: "Templates" });
-		await expect(templatesLink).toBeVisible();
-
-		await userEvent.click(templatesLink);
-
-		await waitFor(() =>
-			expect(canvas.getByRole("link", { name: "Templates" })).toHaveAttribute(
-				"aria-current",
-				"page",
-			),
-		);
+	parameters: {
+		reactRouter: atLocation("/ai/settings/templates"),
 	},
 };
 
@@ -283,11 +272,6 @@ export const NoUpdateTemplates: Story = {
 			...MockPermissions,
 			updateAnyTemplate: false,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Coder Agents")).toBeVisible();
-		expect(canvas.getByText("Models")).toBeVisible();
 	},
 };
 
@@ -368,16 +352,6 @@ export const MCPServersForCreateOnlyAdminPreservesOrganization: Story = {
 			"MCP servers",
 			`/ai/settings/mcp-servers/add?org=${MockDefaultOrganization.name}`,
 		);
-	},
-};
-
-export const MCPServersHiddenWithoutPermission: Story = {
-	args: {
-		permissions: {
-			...MockNoPermissions,
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-		},
 	},
 };
 

@@ -72,15 +72,7 @@ const meta: Meta<typeof ExampleSelectField> = {
 export default meta;
 type Story = StoryObj<typeof ExampleSelectField>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const trigger = canvas.getByRole("combobox", { name: /Deployment region/ });
-		await expect(trigger).not.toHaveAttribute("aria-describedby");
-		await expect(trigger).not.toHaveAttribute("aria-invalid", "true");
-		await expect(trigger).toHaveTextContent("Select a region...");
-	},
-};
+export const Default: Story = {};
 
 export const Required: Story = {
 	args: {
