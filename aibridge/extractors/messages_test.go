@@ -31,6 +31,12 @@ func TestMessagesExtractRequest(t *testing.T) {
 		wantPrompt *string
 	}{
 		{
+			name:       "NoCorrelatingToolCallID",
+			body:       `{"model":"claude-test","messages":[{"role":"user","content":"hi"}]}`,
+			wantModel:  "claude-test",
+			wantPrompt: new("hi"),
+		},
+		{
 			name:           "AllFields",
 			body:           `{"model":"claude-test","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"},{"type":"text","text":"hi"}]}]}`,
 			wantModel:      "claude-test",

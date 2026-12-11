@@ -20,6 +20,11 @@ func TestResponsesExtractRequest(t *testing.T) {
 		wantToolCallID *string
 	}{
 		{
+			name:      "NoCorrelatingToolCallID",
+			body:      `{"model":"gpt-test","input":"hi"}`,
+			wantModel: "gpt-test",
+		},
+		{
 			name:           "ToolResult",
 			body:           `{"model":"gpt-test","stream":true,"input":[{"role":"user","content":"hi"},{"type":"function_call","call_id":"call_1","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"call_1","output":"ok"}]}`,
 			wantModel:      "gpt-test",

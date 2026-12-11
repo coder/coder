@@ -24,7 +24,15 @@ func TestChatCompletionsExtractRequest(t *testing.T) {
 		wantErr        string
 		wantModel      string
 		wantToolCallID *string
+		// wantPrompt is the prompt recorded with the response message ID.
+		wantPrompt *string
 	}{
+		{
+			name:       "NoCorrelatingToolCallID",
+			body:       `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`,
+			wantModel:  "gpt-test",
+			wantPrompt: new("hi"),
+		},
 		{
 			name:           "ToolResult",
 			body:           `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"},{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_1","content":"ok"}]}`,
@@ -55,6 +63,15 @@ func TestChatCompletionsExtractRequest(t *testing.T) {
 			}
 			require.Equal(t, tc.wantModel, start.Model)
 			require.Equal(t, tc.wantToolCallID, start.CorrelatingToolCallID)
+
+			header := http.Header{"Content-Type": {"application/json"}}
+			got, err := e.ExtractResponse(t.Context(), http.StatusOK, header, []byte(`{"id":"chatcmpl_1"}`))
+			require.NoError(t, err)
+			var wantPrompt *recorder.PromptUsageRecord
+			if tc.wantPrompt != nil {
+				wantPrompt = &recorder.PromptUsageRecord{MsgID: "chatcmpl_1", Prompt: *tc.wantPrompt}
+			}
+			require.Equal(t, wantPrompt, got.Prompt)
 		})
 	}
 }
