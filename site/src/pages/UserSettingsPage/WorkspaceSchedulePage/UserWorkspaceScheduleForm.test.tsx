@@ -19,7 +19,7 @@ const renderForm = (schedule: Partial<UserDefaultWorkspaceSchedule> = {}) => {
 	const onSave = vi.fn();
 	renderComponent(
 		<UserWorkspaceScheduleForm
-			schedule={{ autostart_schedule: "", ...schedule }}
+			initialSchedule={{ autostart_schedule: "", ...schedule }}
 			now={new Date("2026-01-15T12:00:00Z")}
 			saveError={undefined}
 			onSave={onSave}
