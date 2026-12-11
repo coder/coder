@@ -193,7 +193,11 @@ func (api *API) watchAppPreview(rw http.ResponseWriter, r *http.Request) {
 		logger.Debug(ctx, "failed to accept preview watch websocket", slog.Error(err))
 		return
 	}
-	defer func() { _ = conn.CloseNow() }()
+	defer func() {
+		if err := conn.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
+			logger.Debug(ctx, "close preview watch websocket", slog.Error(err))
+		}
+	}()
 
 	readCtx := api.wsWatcher.Watch(conn.CloseRead(ctx), logger, conn)
 

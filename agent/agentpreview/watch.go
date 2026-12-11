@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -86,9 +87,13 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer func() { _ = conn.CloseNow() }()
-
 	logger := api.logger.With(slog.F("preview_id", id))
+	defer func() {
+		if err := conn.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
+			logger.Debug(ctx, "close preview watch websocket", slog.Error(err))
+		}
+	}()
+
 	readCtx := api.wsWatcher.Watch(conn.CloseRead(ctx), logger, conn)
 
 	var last codersdk.AppPreviewWatchEvent
@@ -182,12 +187,15 @@ func (p preview) fingerprint() codersdk.AppPreviewWatchEvent {
 		}
 	} else {
 		// WalkDir visits entries in lexical order, so the hash is stable.
-		truncated, _ = p.walkWatched(func(_, rel string, d fs.DirEntry) error {
+		var err error
+		truncated, err = p.walkWatched(func(_, rel string, d fs.DirEntry) error {
 			if info, err := d.Info(); err == nil {
 				hashFile(rel, info)
 			}
 			return nil
 		})
+		// A failed walk hashed only part of the tree.
+		truncated = truncated || err != nil
 	}
 	return codersdk.AppPreviewWatchEvent{
 		Revision:  hex.EncodeToString(h.Sum(nil)[:revisionBytes]),

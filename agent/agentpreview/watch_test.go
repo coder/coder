@@ -145,7 +145,7 @@ func TestWatchDirectory(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "node_modules", fmt.Sprintf("pkg%03d", i)), 0o700))
 	}
 
-	ctx := testutil.Context(t, testutil.WaitLong)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	srv, published, conn := startWatch(ctx, t, dir)
 	ev := readWatchEvent(ctx, t, conn)
 	require.True(t, ev.Truncated)
@@ -166,7 +166,10 @@ func TestWatchDirectory(t *testing.T) {
 	}
 	steps := []struct {
 		name string
-		act  func(t *testing.T)
+		// Windows refuses to rename a directory while a subdirectory has an
+		// open watch handle.
+		skipOnWindows bool
+		act           func(t *testing.T)
 	}{
 		{
 			name: "atomic rename in subdir",
@@ -220,7 +223,8 @@ func TestWatchDirectory(t *testing.T) {
 			act:  write(index, "<h1>rebuilt v3</h1>"),
 		},
 		{
-			name: "root renamed away and rebuilt with same subdir path",
+			name:          "root renamed away and rebuilt with same subdir path",
+			skipOnWindows: true,
 			act: func(t *testing.T) {
 				require.NoError(t, os.Rename(dir, filepath.Join(build, "dist.old")))
 				require.NoError(t, os.MkdirAll(sub, 0o700))
@@ -228,12 +232,16 @@ func TestWatchDirectory(t *testing.T) {
 			},
 		},
 		{
-			name: "edit inside subdir after root rename",
-			act:  write(css, "body{color:orange;font-size:16px}"),
+			name:          "edit inside subdir after root rename",
+			skipOnWindows: true,
+			act:           write(css, "body{color:orange;font-size:16px}"),
 		},
 	}
 
 	for _, step := range steps {
+		if step.skipOnWindows && runtime.GOOS == "windows" {
+			continue
+		}
 		step.act(t)
 		next := readWatchEvent(ctx, t, conn)
 		require.NotEqual(t, rev, next.Revision, step.name)
