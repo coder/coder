@@ -31,11 +31,11 @@ import {
 	invalidateChatDiffContents,
 	invalidateChatEntity,
 	invalidateChatListQueries,
+	invalidateChatListsMissingChat,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
 	invalidateStatusFilteredChatLists,
 	mergeWatchedChatIntoCaches,
-	moveChatToTopOfChatLists,
 	prependToInfiniteChatsCache,
 	proposeChatTitle,
 	resetUnloadedChatEntity,
@@ -82,6 +82,7 @@ import {
 	getSidebarChatListInput,
 } from "./utils/agentSidebarFilters";
 import { shouldNavigateAfterArchive } from "./utils/agentWorkspaceUtils";
+import { sortChatsInListOrder } from "./utils/chatListOrder";
 import { maybePlayChime } from "./utils/chime";
 import { readDeepLinkState } from "./utils/deepLinkState";
 import { useOpenNotificationChat } from "./utils/notificationWindow";
@@ -175,7 +176,7 @@ const IDLE_CHAT_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
  * TODO(CODAGT-1630): status_change also fires without a status change, as
  * when a message is queued, so an uncached chat that has run for a long
  * time counts as a new turn here. Once watch payloads carry
- * turn_started_at, compare it with the list's top row instead.
+ * turn_started_at, compare it with the cached copy's instead.
  */
 export const startsNewTurn = (
 	prevStatus: TypesGen.ChatStatus | undefined,
@@ -191,56 +192,18 @@ export const startsNewTurn = (
 
 // The sidebar's chat list leaves out the user's own unpinned chats in
 // projects the user can use, which the summaries list; project folders fetch
-// those. Returns undefined when the summaries cannot tell: before they load,
-// or for a project they leave out, which the viewer may no longer be able to
-// use.
-const ownProjectChatMembership = (
+// those. Without cached summaries, the list refetch decides.
+const isOwnProjectChat = (
 	queryClient: QueryClient,
 	chat: TypesGen.Chat,
 	currentUserId: string,
-): boolean | undefined => {
-	if (
-		!canManageChat(chat, currentUserId) ||
-		!chat.project_id ||
-		chat.pin_order !== 0
-	) {
-		return false;
-	}
-	const summaries = queryClient.getQueryData<TypesGen.ChatProjectSummary[]>(
-		chatProjectSummariesKey,
-	);
-	return summaries?.some((summary) => summary.project_id === chat.project_id)
-		? true
-		: undefined;
-};
-
-/**
- * Most status changes do not refetch the chat lists, so a chat that starts
- * a turn moves to the top of them here, even from a page not loaded yet.
- * Call it before the watch merge writes the new status.
- */
-const moveChatUpOnNewTurn = (
-	queryClient: QueryClient,
-	chat: TypesGen.Chat,
-	currentUserId: string,
-) => {
-	// An open chat that no list has loaded is still in the entity cache.
-	const prevStatus = (
-		findChatInListCaches(queryClient, chat.id) ??
-		queryClient.getQueryData<TypesGen.Chat>(chatEntityKey(chat.id))
-	)?.status;
-	if (!startsNewTurn(prevStatus, chat.status)) {
-		return;
-	}
-	void moveChatToTopOfChatLists(queryClient, chat, {
-		currentUserId,
-		isOwnProjectChat: ownProjectChatMembership(
-			queryClient,
-			chat,
-			currentUserId,
-		),
-	});
-};
+): boolean =>
+	canManageChat(chat, currentUserId) &&
+	Boolean(chat.project_id) &&
+	chat.pin_order === 0 &&
+	queryClient
+		.getQueryData<TypesGen.ChatProjectSummary[]>(chatProjectSummariesKey)
+		?.some((summary) => summary.project_id === chat.project_id) === true;
 
 // The status in other event kinds may be older than the cached status.
 export const shouldEvaluateChime = (
@@ -374,7 +337,10 @@ const AgentsPageLayout: React.FC = () => {
 		},
 	});
 	const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-	const chatList = chatsQuery.data?.pages.flat() ?? [];
+	const chatList = sortChatsInListOrder(
+		chatsQuery.data?.pages.flat() ?? [],
+		user.id,
+	);
 	const activeChatChildren = useActiveChatChildren(
 		agentId,
 		chatList,
@@ -568,18 +534,23 @@ const AgentsPageLayout: React.FC = () => {
 							// `created` also fires for unarchive transitions.
 							applyWatchedChatCreatedOrUnarchived(queryClient, updatedChat);
 							prependToInfiniteChatsCache(queryClient, updatedChat, {
-								isOwnProjectChat:
-									ownProjectChatMembership(
-										queryClient,
-										updatedChat,
-										user.id,
-									) === true,
+								isOwnProjectChat: isOwnProjectChat(
+									queryClient,
+									updatedChat,
+									user.id,
+								),
 							});
 						}
 					} else {
-						if (chatEvent.kind === "status_change") {
-							moveChatUpOnNewTurn(queryClient, updatedChat, user.id);
-						}
+						// The merge below overwrites the old status. An open chat that
+						// no list has loaded is still in the entity cache.
+						const startsTurn = startsNewTurn(
+							prevStatus ??
+								queryClient.getQueryData<TypesGen.Chat>(
+									chatEntityKey(updatedChat.id),
+								)?.status,
+							updatedChat.status,
+						);
 						mergeWatchedChatIntoCaches(queryClient, updatedChat, {
 							eventKind: chatEvent.kind,
 							activeChatId: activeChatIdForWatch(),
@@ -600,6 +571,17 @@ const AgentsPageLayout: React.FC = () => {
 							// Lists cached under other filters still need a refetch
 							// once they are shown again.
 							void invalidateStatusFilteredChatLists(queryClient);
+							// A new turn moves the chat to the top of its lists. A list
+							// that loaded the chat sorts it there.
+							if (startsTurn) {
+								void invalidateChatListsMissingChat(queryClient, updatedChat, {
+									isOwnProjectChat: isOwnProjectChat(
+										queryClient,
+										updatedChat,
+										user.id,
+									),
+								});
+							}
 						}
 						if (shouldInvalidateChatSearches(chatEvent.kind)) {
 							void invalidateChatSearches(queryClient);

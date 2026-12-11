@@ -4,17 +4,9 @@ import type {
 	ChatProjectSummary,
 	Organization,
 } from "#/api/typesGenerated";
+import { compareChatsByRecentActivity } from "../../../utils/chatListOrder";
 import { isOwnPinnedChat } from "../../../utils/pinnedChats";
 import { canManageChat } from "../../ChatActionsMenuItems";
-
-/**
- * Orders chats by most recent activity first, as the chat list endpoint
- * does for unpinned chats. Watch events change updated_at in place, so lists
- * built from cached rows sort again to match. Array sort is stable, so chats
- * with the same updated_at keep the order the server listed them in.
- */
-export const compareChatsByRecentActivity = (a: Chat, b: Chat): number =>
-	Date.parse(b.updated_at) - Date.parse(a.updated_at);
 
 type ChatsGroupedByProject = {
 	readonly chatsByProjectId: ReadonlyMap<string, readonly Chat[]>;

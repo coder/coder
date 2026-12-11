@@ -1436,13 +1436,7 @@ describe("AgentsPageLayout project chats", () => {
 });
 
 describe("AgentsPageLayout new turns", () => {
-	it("moves a chat up when it starts a turn, but not when an active chat changes status", async () => {
-		const mockRunningChat: Chat = {
-			...MockChat,
-			id: "running-chat",
-			status: "running",
-			updated_at: "2026-01-02T00:00:00.000Z",
-		};
+	it("does not refetch the lists when a chat they have loaded starts a turn", async () => {
 		const mockWaitingChat: Chat = {
 			...MockChat,
 			id: "waiting-chat",
@@ -1451,14 +1445,12 @@ describe("AgentsPageLayout new turns", () => {
 		};
 		const getChats = vi
 			.spyOn(API.experimental, "getChats")
-			.mockResolvedValueOnce([mockRunningChat, mockWaitingChat])
-			// Keeps a refetch from replacing the cache this test reads.
-			.mockReturnValue(new Promise(() => {}));
+			.mockResolvedValue([mockWaitingChat]);
 		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 		const publishChatWatchEvent = mockChatWatchSocket();
 		const { queryClient } = renderLayout();
 		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
-		const listedIds = () =>
+		const listedStatuses = () =>
 			queryClient
 				.getQueryData<InfiniteData<Chat[]>>(
 					infiniteChats({
@@ -1467,98 +1459,40 @@ describe("AgentsPageLayout new turns", () => {
 					}).queryKey,
 				)
 				?.pages.flat()
-				.map((chat) => chat.id);
-		await waitFor(() =>
-			expect(listedIds()).toEqual(["running-chat", "waiting-chat"]),
-		);
+				.map((chat) => chat.status);
+		await waitFor(() => expect(listedStatuses()).toEqual(["waiting"]));
 
 		publishChatWatchEvent({
 			kind: "status_change",
 			chat: {
 				...mockWaitingChat,
 				status: "running",
-				updated_at: "2026-01-03T00:00:00.000Z",
+				updated_at: "2026-01-02T00:00:00.000Z",
 			},
 		});
-		expect(listedIds()).toEqual(["waiting-chat", "running-chat"]);
 
-		publishChatWatchEvent({
-			kind: "status_change",
-			chat: {
-				...mockRunningChat,
-				status: "requires_action",
-				updated_at: "2026-01-04T00:00:00.000Z",
-			},
-		});
-		expect(listedIds()).toEqual(["waiting-chat", "running-chat"]);
+		expect(listedStatuses()).toEqual(["running"]);
 		expect(getChats).toHaveBeenCalledTimes(1);
 	});
 
-	it("keeps a full page's last row while hovered when a chat from the next page starts a turn", async () => {
-		const user = userEvent.setup();
-		// A full page shows the load-more sentinel, which never intersects here.
-		vi.stubGlobal(
-			"IntersectionObserver",
-			class {
-				observe = vi.fn();
-				disconnect = vi.fn();
-				unobserve = vi.fn();
-			},
-		);
-		onTestFinished(() => {
-			vi.unstubAllGlobals();
-		});
-		const now = Date.now();
-		const mockPage: Chat[] = Array.from({ length: 50 }, (_, i) => ({
-			...MockChat,
-			id: `chat-${i}`,
-			title: `Chat ${i}`,
-			status: "waiting",
-			updated_at: new Date(now - (i + 1) * 1000).toISOString(),
-		}));
-		vi.spyOn(API.experimental, "getChats")
-			.mockResolvedValueOnce(mockPage)
-			// Keeps a refetch or the next page from replacing the cache.
-			.mockReturnValue(new Promise(() => {}));
+	it("refetches a list that has not loaded a chat that starts a turn", async () => {
+		const getChats = vi
+			.spyOn(API.experimental, "getChats")
+			.mockResolvedValue([
+				{ ...MockChat, id: "loaded-chat", status: "waiting" },
+			]);
 		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 		const publishChatWatchEvent = mockChatWatchSocket();
 		renderLayout();
 		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
-		const lastRow = await screen.findByTestId("agents-tree-node-chat-49");
+		await waitFor(() => expect(getChats).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(getChats.mock.results[0]?.type).toBe("return"));
 
-		const startedChat: Chat = {
-			...MockChat,
-			id: "started-chat",
-			title: "Started chat",
-			status: "running",
-			updated_at: new Date(now).toISOString(),
-		};
-		vi.spyOn(API.experimental, "getChat").mockResolvedValue(startedChat);
-		await user.hover(lastRow);
 		publishChatWatchEvent({
 			kind: "status_change",
-			chat: startedChat,
+			chat: { ...MockChat, id: "unloaded-chat", status: "running" },
 		});
 
-		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
-			"Today (50)",
-		);
-
-		await user.unhover(lastRow);
-
-		expect(screen.getByTestId("agents-section-toggle-Today")).toHaveTextContent(
-			"Today (51)",
-		);
-		const startedRow = screen.getByTestId("agents-tree-node-started-chat");
-		expect(
-			startedRow.compareDocumentPosition(
-				screen.getByTestId("agents-tree-node-chat-0"),
-			) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-		expect(
-			screen
-				.getByTestId("agents-tree-node-chat-48")
-				.compareDocumentPosition(lastRow) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
+		await waitFor(() => expect(getChats).toHaveBeenCalledTimes(2));
 	});
 });

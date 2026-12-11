@@ -5,7 +5,6 @@ import {
 } from "../../../utils/agentSidebarFilters";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { getChatStatusDisplay } from "../tree/statusConfig";
-import { compareChatsByRecentActivity } from "./projectGrouping";
 
 /** Names the section that lists chats other users shared with the user. */
 export const SHARED_WITH_YOU_SECTION_KEY = "Shared with you";
@@ -32,8 +31,6 @@ const sectionKeysOf = (groupBy: AgentSidebarGroupBy): readonly string[] =>
 /**
  * Pairs each chat's ID with its section: Shared with you for the shared
  * chats, then the user's own chats by date or status, in display order.
- * Each section lists its most recently active chat first, because a watch
- * event updates a cached row without moving it.
  */
 export const toSectionedChatIds = (
 	ownChats: readonly Chat[],
@@ -44,16 +41,13 @@ export const toSectionedChatIds = (
 		groupBy === "chat_status"
 			? getChatStatusDisplay(chat.status).label
 			: getTimeGroup(chat.updated_at);
-	const byRecentActivity = (chats: readonly Chat[]) =>
-		[...chats].sort(compareChatsByRecentActivity);
-	const ownChatsByRecentActivity = byRecentActivity(ownChats);
 	return [
-		...byRecentActivity(sharedChats).map((chat) => ({
+		...sharedChats.map((chat) => ({
 			id: chat.id,
 			sectionKey: SHARED_WITH_YOU_SECTION_KEY,
 		})),
 		...sectionKeysOf(groupBy).flatMap((sectionKey) =>
-			ownChatsByRecentActivity
+			ownChats
 				.filter((chat) => sectionKeyOf(chat) === sectionKey)
 				.map((chat) => ({ id: chat.id, sectionKey })),
 		),
