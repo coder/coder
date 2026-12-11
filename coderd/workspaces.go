@@ -1525,10 +1525,18 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 			// completion.
 			if job.CompletedAt.Valid && !job.Error.Valid && !job.CanceledAt.Valid {
 				now := api.Clock.Now()
-				newDeadline := calculateRunningBuildDeadline(now, workspace, build, dbTTL, templateSchedule)
+				newDeadline := schedule.CalculateRunningBuildDeadline(schedule.CalculateRunningBuildDeadlineParams{
+					Now:                now,
+					OldTTL:             workspace.Ttl,
+					NewTTL:             dbTTL,
+					WorkspaceAutostart: workspace.AutostartSchedule.String,
+					CurrentDeadline:    build.Deadline,
+					MaxDeadline:        build.MaxDeadline,
+					TemplateSchedule:   templateSchedule,
+				})
 				if err = s.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
 					ID:          build.ID,
-					Deadline:    newDeadline,
+					Deadline:    newDeadline.UTC(),
 					MaxDeadline: build.MaxDeadline,
 					UpdatedAt:   dbtime.Time(now),
 				}); err != nil {
@@ -1568,59 +1576,6 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 	aReq.New = newWorkspace.WorkspaceTable()
 
 	rw.WriteHeader(http.StatusNoContent)
-}
-
-func calculateRunningBuildDeadline(
-	now time.Time,
-	workspace database.Workspace,
-	build database.WorkspaceBuild,
-	dbTTL sql.NullInt64,
-	templateSchedule schedule.TemplateScheduleOptions,
-) time.Time {
-	if !dbTTL.Valid {
-		// Use max_deadline as the new build deadline. It will either be zero
-		// (manual shutdown) or a non-zero value required by template policy.
-		return build.MaxDeadline
-	}
-
-	newTTL := time.Duration(dbTTL.Int64)
-	var oldTTL time.Duration
-	if workspace.Ttl.Valid {
-		oldTTL = time.Duration(workspace.Ttl.Int64)
-	}
-
-	candidate := now.Add(newTTL)
-	if workspace.AutostartSchedule.String != "" {
-		nextAutostart, ok := schedule.NextAutostart(now, workspace.AutostartSchedule.String, templateSchedule)
-		if ok && candidate.After(nextAutostart) {
-			candidate = nextAutostart.Add(newTTL)
-		}
-	}
-
-	var newDeadline time.Time
-	if build.Deadline.IsZero() || !workspace.Ttl.Valid || newTTL >= oldTTL {
-		newDeadline = candidate
-	} else {
-		if candidate.After(build.Deadline) {
-			candidate = build.Deadline
-		}
-		// Enforce a minimum grace floor so lowering TTL does not immediately
-		// stop a running workspace on the next lifecycle tick.
-		graceFloor := now.Add(30 * time.Minute)
-		if build.Deadline.Before(graceFloor) {
-			graceFloor = build.Deadline
-		}
-		if candidate.Before(graceFloor) {
-			candidate = graceFloor
-		}
-		newDeadline = candidate
-	}
-
-	if !build.MaxDeadline.IsZero() && newDeadline.After(build.MaxDeadline) {
-		newDeadline = build.MaxDeadline
-	}
-
-	return newDeadline
 }
 
 // @Summary Update workspace dormancy status by id.
