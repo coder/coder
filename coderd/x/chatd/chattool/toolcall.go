@@ -49,28 +49,39 @@ func ToolCallIDs(chatID uuid.UUID, messageID int64, calls []fantasy.ToolCallCont
 // returns the call's result. It returns an error if there is no result,
 // such as when an old agent responds with 404.
 func CancelToolCall(ctx context.Context, conn workspacesdk.AgentConn, id uuid.UUID, toolName string) (fantasy.ToolResponse, error) {
+	resp, _, err := CancelToolCallWithStatus(ctx, conn, id, toolName)
+	return resp, err
+}
+
+// CancelToolCallWithStatus sends the agent a cancel request for tool call id
+// and returns the resolved tool response plus whether that response is
+// authoritative. Authoritative is true when the response describes the call's
+// real outcome on the agent (including an execute process found via
+// ProcessOutput after record eviction), and false when it is the "canceled
+// before it ran" fallback because the agent had no record of the call.
+func CancelToolCallWithStatus(ctx context.Context, conn workspacesdk.AgentConn, id uuid.UUID, toolName string) (fantasy.ToolResponse, bool, error) {
 	if !CanCancelToolCall(toolName) {
-		return fantasy.ToolResponse{}, xerrors.Errorf("tool %q cannot be canceled on the agent", toolName)
+		return fantasy.ToolResponse{}, false, xerrors.Errorf("tool %q cannot be canceled on the agent", toolName)
 	}
 	canceled, err := conn.CancelToolCall(ctx, id)
 	if err != nil {
-		return fantasy.ToolResponse{}, xerrors.Errorf("cancel tool call: %w", err)
+		return fantasy.ToolResponse{}, false, xerrors.Errorf("cancel tool call: %w", err)
 	}
 	switch toolName {
 	case EditFilesToolName:
 		if !canceled.Received {
-			return fantasy.NewTextErrorResponse(canceledBeforeRunMessage), nil
+			return fantasy.NewTextErrorResponse(canceledBeforeRunMessage), false, nil
 		}
-		return editFilesResponse(canceled.EditFilesResult()), nil
+		return editFilesResponse(canceled.EditFilesResult()), true, nil
 	case WriteFileToolName:
 		if !canceled.Received {
-			return fantasy.NewTextErrorResponse(canceledBeforeRunMessage), nil
+			return fantasy.NewTextErrorResponse(canceledBeforeRunMessage), false, nil
 		}
-		return writeFileResponse(canceled.WriteFileResult()), nil
+		return writeFileResponse(canceled.WriteFileResult()), true, nil
 	case ExecuteToolName:
 		if canceled.Received {
 			if _, err := canceled.StartProcessResult(); err != nil {
-				return marshalExecuteResult(workspacetools.StartErrorResult("start process", err)), nil
+				return marshalExecuteResult(workspacetools.StartErrorResult("start process", err)), true, nil
 			}
 		}
 		// The process can outlive the record, so read its output either way.
@@ -79,18 +90,18 @@ func CancelToolCall(ctx context.Context, conn workspacesdk.AgentConn, id uuid.UU
 		output, err := conn.ProcessOutput(ctx, id.String(), &workspacesdk.ProcessOutputOptions{Wait: true})
 		var sdkErr *codersdk.Error
 		if !canceled.Received && errors.As(err, &sdkErr) && sdkErr.StatusCode() == http.StatusNotFound {
-			return fantasy.NewTextErrorResponse(canceledBeforeRunMessage), nil
+			return fantasy.NewTextErrorResponse(canceledBeforeRunMessage), false, nil
 		}
 		if err != nil {
-			return fantasy.ToolResponse{}, xerrors.Errorf("read process output: %w", err)
+			return fantasy.ToolResponse{}, canceled.Received, xerrors.Errorf("read process output: %w", err)
 		}
 		exited := exitedResult(output)
 		if output.Canceled {
 			exited.Success, exited.ExitCode, exited.Error, exited.Canceled = false, -1, "tool call was canceled while running", true
 		}
-		return marshalToolResponse(exited), nil
+		return marshalToolResponse(exited), true, nil
 	default:
-		return fantasy.ToolResponse{}, xerrors.Errorf("tool %q cannot be canceled on the agent", toolName)
+		return fantasy.ToolResponse{}, false, xerrors.Errorf("tool %q cannot be canceled on the agent", toolName)
 	}
 }
 

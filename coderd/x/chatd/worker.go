@@ -244,7 +244,7 @@ func (w *chatWorker) acquireCandidate(
 ) (bool, error) {
 	runnerID := uuid.New()
 	var takenOver bool
-	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)
+	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID).WithLogger(w.opts.Logger)
 	_, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, snapshot *chatstate.ChatSnapshot) error {
 		chat, state := snapshot.Chat, snapshot.State()
 		if !state.IsRunnable() || chat.Archived {
@@ -331,7 +331,7 @@ func (w *chatWorker) leaseStaleUnderAdmissionLock(ctx context.Context, store dat
 func (w *chatWorker) abandonAcquiredChat(ctx context.Context, workerID uuid.UUID, runnerID uuid.UUID, chatID uuid.UUID) error {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownCleanupTimeout)
 	defer cancel()
-	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)
+	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID).WithLogger(w.opts.Logger)
 	_, err := machine.Update(cleanupCtx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
 		chat := snapshot.Chat
 		if !chat.WorkerID.Valid || chat.WorkerID.UUID != workerID || !chat.RunnerID.Valid || chat.RunnerID.UUID != runnerID {
