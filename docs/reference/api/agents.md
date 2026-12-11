@@ -449,6 +449,72 @@ Authenticates with the workspace agent token instead of a session token.
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Post workspace agent logs
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/workspaceagents/me/logs \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/workspaceagents/me/logs`
+
+Appends log lines from the workspace agent or its bootstrap script to the agent's logs, under the log source `log_source_id`.
+Accepts `POST` in addition to `PATCH` so minimal HTTP clients such as BusyBox `wget` can upload bootstrap diagnostics before the agent connects.
+Each agent can store up to 1 MiB of log output, and the route returns `413` once the agent exceeds that limit.
+Authenticates with the workspace agent token instead of a session token.
+
+> Body parameter
+
+```json
+{
+  "log_source_id": "string",
+  "logs": [
+    {
+      "created_at": "string",
+      "level": "trace",
+      "output": "string"
+    }
+  ]
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                               | Required | Description                                                                                                                                              |
+|--------|------|----------------------------------------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `body` | body | [agentsdk.PatchLogs](schemas.md#agentsdkpatchlogs) | true     | Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `created_at`, `output`, and `level`, which defaults to `info`. |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "detail": "string",
+  "message": "string",
+  "validations": [
+    {
+      "detail": "string",
+      "field": "string"
+    }
+  ]
+}
+```
+
+### Responses
+
+| Status | Meaning                                                                 | Description                      | Schema                                           |
+|--------|-------------------------------------------------------------------------|----------------------------------|--------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                 | OK                               | [codersdk.Response](schemas.md#codersdkresponse) |
+| 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11) | Agent log storage limit exceeded | [codersdk.Response](schemas.md#codersdkresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Patch workspace agent logs
 
 ### Code samples

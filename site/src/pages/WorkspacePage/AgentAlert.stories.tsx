@@ -50,3 +50,11 @@ export const WithoutTroubleshootingURL: Story = {
 		troubleshootingURL: undefined,
 	},
 };
+
+export const WithWorkspaceLogsLink: Story = {
+	args: {
+		severity: "warning",
+		prominent: false,
+		showWorkspaceLogsLink: true,
+	},
+};

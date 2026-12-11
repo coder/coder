@@ -1,6 +1,61 @@
+$BOOTSTRAP_LOG_SOURCE_ID = "9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10"
+$script:BootstrapLogs = @()
+$BASE_URL = "${ACCESS_URL}".TrimEnd("/")
+
+function Write-BootstrapError {
+	param([string]$Message)
+	Write-Error $Message -ErrorAction Continue
+	$script:BootstrapLogs += @{
+		level  = "error"
+		output = $Message
+	}
+}
+
+function Send-BootstrapLogs {
+	if ("${AUTH_TYPE}" -ne "token" -or [string]::IsNullOrEmpty($env:CODER_AGENT_TOKEN) -or $script:BootstrapLogs.Count -eq 0) {
+		return
+	}
+
+	$logsUrl = "${BASE_URL}/api/v2/workspaceagents/me/logs"
+	$body = @{
+		log_source_id = $BOOTSTRAP_LOG_SOURCE_ID
+		logs          = $script:BootstrapLogs
+	} | ConvertTo-Json -Compress -Depth 4
+
+	$headers = @{
+		"Coder-Session-Token" = $env:CODER_AGENT_TOKEN
+		"Content-Type"        = "application/json"
+	}
+
+	for ($attempt = 1; $attempt -le 12; $attempt++) {
+		try {
+			Invoke-RestMethod -Uri $logsUrl -Method Patch -Headers $headers -Body $body -ErrorAction Stop | Out-Null
+			return
+		} catch {
+			$statusCode = 0
+			if ($_.Exception.Response) {
+				$statusCode = [int]$_.Exception.Response.StatusCode
+			}
+			if ($statusCode -in @(400, 403, 404, 413)) {
+				return
+			}
+			if ($attempt -lt 12) {
+				Start-Sleep -Seconds 5
+			}
+		}
+	}
+}
+
 # Sleep for a while in case the underlying provider deletes the resource on error.
 trap {
-	Write-Error "=== Agent script exited with non-zero code. Sleeping 24h to preserve logs..."
+	if ($script:BootstrapLogs.Count -eq 0) {
+		$script:BootstrapLogs += @{
+			level  = "error"
+			output = "Agent bootstrap script failed: $_"
+		}
+	}
+	Write-Error "=== Agent script exited with non-zero code. Sleeping 24h to preserve logs..." -ErrorAction Continue
+	Send-BootstrapLogs
 	Start-Sleep -Seconds 86400
 }
 
@@ -13,13 +68,21 @@ while ($true) {
 		# On Windows, VS Code Remote requires a parent process of the
 		# executing shell to be named "sshd", otherwise it fails. See:
 		# https://github.com/microsoft/vscode-remote-release/issues/5699
-		$BINARY_URL="${ACCESS_URL}/bin/coder-windows-${ARCH}.exe"
+		$BINARY_URL = "${BASE_URL}/bin/coder-windows-${ARCH}.exe"
 		Write-Output "$(Get-Date) Fetching coder agent from ${BINARY_URL}"
 		Invoke-WebRequest -Uri "${BINARY_URL}" -OutFile $env:TEMP\sshd.exe
 		break
 	} catch {
+		$errMsg = $_.Exception.Message
 		Write-Output "$(Get-Date) error: unhandled exception fetching coder agent:"
 		Write-Output $_
+		if ($errMsg -match "remote name could not be resolved|No such host") {
+			Write-Output "Hint: DNS resolution failed for ${BINARY_URL}. Verify DNS settings inside the workspace and ensure the Coder access URL resolves from this network."
+		} elseif ($errMsg -match "SSL|TLS|trust relationship") {
+			Write-Output "Hint: TLS handshake or certificate verification failed for ${BINARY_URL}. Ensure any custom Coder server CA certificate is trusted inside the workspace."
+		} elseif ($errMsg -match "Unable to connect|actively refused|timed out") {
+			Write-Output "Hint: Could not connect to ${BINARY_URL}. Check firewall rules, routing, and CODER_ACCESS_URL."
+		}
 		Write-Output "$(Get-Date) trying again in 30 seconds..."
 		Start-Sleep -Seconds 30
 	}
@@ -35,16 +98,24 @@ if (-not (Get-Command 'Set-MpPreference' -ErrorAction SilentlyContinue)) {
 $env:CODER_AGENT_AUTH = "${AUTH_TYPE}"
 $env:CODER_AGENT_URL = "${ACCESS_URL}"
 
-$psi = [System.Diagnostics.ProcessStartInfo]::new("$env:TEMP\sshd.exe", '--version')
-$psi.UseShellExecute = $false
-$psi.RedirectStandardOutput = $true
-$p = [System.Diagnostics.Process]::Start($psi)
-$output = $p.StandardOutput.ReadToEnd()
-$p.WaitForExit()
+$output = ""
+try {
+	$psi = [System.Diagnostics.ProcessStartInfo]::new("$env:TEMP\sshd.exe", '--version')
+	$psi.UseShellExecute = $false
+	$psi.RedirectStandardOutput = $true
+	$psi.RedirectStandardError = $true
+	$p = [System.Diagnostics.Process]::Start($psi)
+	$output = $p.StandardOutput.ReadToEnd()
+	$p.WaitForExit()
+} catch {
+	$hostArch = $env:PROCESSOR_ARCHITECTURE
+	Write-BootstrapError "ERROR: Failed to execute downloaded agent binary: OS or CPU architecture mismatch (configured windows/${ARCH}, host PROCESSOR_ARCHITECTURE=${hostArch}): $($_.Exception.Message). Verify os and arch on the coder_agent resource in your template."
+	Throw "failed to execute agent binary"
+}
 
 if ($output -notlike "*Coder*") {
-  Write-Output "$env:TEMP\sshd.exe --version output: `"$output"`"
-  Write-Error "ERROR: Downloaded agent binary returned unexpected version output"
+  Write-Output "$env:TEMP\sshd.exe --version output: `"$output`""
+  Write-BootstrapError "ERROR: Downloaded agent binary returned unexpected version output: `"$output`". Verify that ${BINARY_URL} points directly to the Coder server and is not intercepted by a proxy."
   Throw "unexpected binary"
 }
 
@@ -54,7 +125,7 @@ if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name 'ContainerT
     $inContainer = $true
 }
 if ($inContainer) {
-    # If we're in a container, run in a the foreground!
+    # If we're in a container, run in the foreground!
     Start-Process -FilePath $env:TEMP\sshd.exe -ArgumentList "agent" -Wait -NoNewWindow
 } else {
     Start-Process -FilePath $env:TEMP\sshd.exe -ArgumentList "agent" -PassThru

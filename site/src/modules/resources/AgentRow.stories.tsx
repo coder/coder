@@ -4,6 +4,7 @@ import { API } from "#/api/api";
 import { workspaceAgentContainersKey } from "#/api/queries/workspaces";
 import type { WorkspaceAgentLogSource } from "#/api/typesGenerated";
 import { getPreferredProxy } from "#/contexts/ProxyContext";
+import { BOOTSTRAP_LOG_SOURCE_ID } from "#/modules/workspaces/health";
 import * as M from "#/testHelpers/entities";
 import {
 	withAuthProvider,
@@ -238,6 +239,59 @@ export const Timeout: Story = {
 	},
 };
 
+export const TimeoutCollapsedLogs: Story = {
+	args: {
+		agent: M.MockWorkspaceAgentTimeout,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /logs/i }));
+	},
+};
+
+export const ConnectingWithBootstrapError: Story = {
+	args: {
+		agent: {
+			...M.MockWorkspaceAgentConnecting,
+			logs_length: 2,
+			log_sources: [
+				{
+					...M.MockWorkspaceAgentLogSource,
+					id: BOOTSTRAP_LOG_SOURCE_ID,
+					display_name: "Bootstrap script",
+					icon: "",
+				},
+			],
+		},
+		initialMetadata: [],
+	},
+	parameters: {
+		webSocket: [
+			{
+				event: "message",
+				data: JSON.stringify([
+					{
+						id: 1,
+						level: "error",
+						output:
+							"ERROR: Failed to execute downloaded agent binary (exit code 126): OS or CPU architecture mismatch.",
+						source_id: BOOTSTRAP_LOG_SOURCE_ID,
+						created_at: fixedLogTimestamp,
+					},
+					{
+						id: 2,
+						level: "error",
+						output:
+							"Configured agent binary is linux/amd64, but host reports Linux/aarch64. Update os or arch on the coder_agent resource in your template.",
+						source_id: BOOTSTRAP_LOG_SOURCE_ID,
+						created_at: fixedLogTimestamp,
+					},
+				]),
+			},
+		],
+	},
+};
+
 export const Starting: Story = {
 	args: {
 		agent: {
@@ -260,6 +314,17 @@ export const StartedNoMetadata: Story = {
 	args: {
 		...Started.args,
 		initialMetadata: [],
+	},
+};
+
+export const EmptyLogs: Story = {
+	args: {
+		agent: M.MockWorkspaceAgentReady,
+		initialMetadata: [],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /logs/i }));
 	},
 };
 
