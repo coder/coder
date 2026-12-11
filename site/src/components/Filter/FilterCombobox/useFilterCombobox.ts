@@ -41,7 +41,10 @@ const isSameChipPart = (
 	other: { token: string; pill: boolean },
 ) => part.token === other.token && part.pill === other.pill;
 
-/** The last chip removal, kept until the next highlight or edit. */
+/**
+ * The last chip removal, kept for the live region until the next key, focus,
+ * or menu toggle, so it is not read again when a menu status joins it.
+ */
 type ChipRemoval =
 	| { kind: "removed"; token: string; pill: boolean }
 	| { kind: "cleared" };
@@ -1391,6 +1394,7 @@ export const useFilterCombobox = ({
 	// than closing, so an accidental click can be corrected without reopening the menu.
 	// With typed text narrowing the menu, it shows all filters instead of closing.
 	const toggleFilterMenu = () => {
+		setChipRemoval(null);
 		if (mode === "category") {
 			focusAndLeaveCategory();
 			return;
@@ -1410,6 +1414,7 @@ export const useFilterCombobox = ({
 		// Focus returns from elsewhere, or a click moves the caret, so Backspace
 		// must edit text again.
 		setChipHighlight(null);
+		setChipRemoval(null);
 		if (mode === "category") {
 			return;
 		}
@@ -1419,7 +1424,6 @@ export const useFilterCombobox = ({
 	};
 
 	const handleInputValueChange = (nextValue: string) => {
-		setChipRemoval(null);
 		cancelTypedTextLookup();
 		const typedCategory = parseTypedCategoryPrefix(
 			nextValue,
@@ -1620,6 +1624,7 @@ export const useFilterCombobox = ({
 	const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
 		const isBackspaceOrDelete =
 			event.key === "Backspace" || event.key === "Delete";
+		setChipRemoval(null);
 
 		if (handleChipSelectionKey(event)) {
 			return;

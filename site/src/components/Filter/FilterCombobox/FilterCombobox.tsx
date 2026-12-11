@@ -285,8 +285,7 @@ export function FilterCombobox({
 		setFlyoutCategoryKey(categoryKey);
 		actions.toggleScope(categoryKey, { clearCategorySearch: true });
 	};
-	// Chip text as shown, which the remove labels, announcements, and the
-	// applied-filters description share.
+	// How a chip renders: its category, scope pill, and display text.
 	const describeChip = (token: string) => {
 		const display = chipDisplay(
 			token,
@@ -342,20 +341,28 @@ export function FilterCombobox({
 		}
 		return "";
 	};
-	const appliedFilters = chipValues.map((token) => {
-		const { pillToggle, displayText } = describeChip(token);
-		return pillToggle ? `${displayText} ${pillToggle.pillLabel}` : displayText;
-	});
-	// Assistive technology reads this with the input, since Tab no longer
-	// reaches the chips (#29962).
+	// Chips and their scope pills, as the arrow keys step through them.
+	const appliedFilters = chipValues.flatMap((token) =>
+		describeChip(token).pillToggle
+			? [chipPartText(token, false), chipPartText(token, true)]
+			: [chipPartText(token, false)],
+	);
+	const selectAllKey = isMac() ? "Command" : "Control";
+	// Inside a category Backspace leaves it, so the keys are not described.
+	const keyHint = activeCategory
+		? undefined
+		: `With the search empty, press Backspace to select the last filter, then Backspace again to remove it. Press ${selectAllKey} A, then Backspace, to clear all filters.`;
+	// Chips are out of the Tab order, so the input's description lists them
+	// (#29962).
 	const inputDescription =
-		appliedFilters.length > 0
-			? // sentence-case-expect: Backspace is a key name.
-				`Filters applied: ${appliedFilters.join(", ")}. Press Backspace to select the last filter, then Backspace again to remove it. Press ${isMac() ? "Command" : "Control"} A, then Backspace, to clear all filters.`
-			: undefined;
+		appliedFilters.length === 0
+			? undefined
+			: [`Filters applied: ${appliedFilters.join(", ")}.`, keyHint]
+					.filter(Boolean)
+					.join(" ");
 	// The hook announces its own states; the flyout is view state, so its
-	// state joins the announcement here. The region stays mounted outside the
-	// popup, so menu states are announced only while it is open.
+	// state joins the announcement here. Menu states are announced only while
+	// it is open.
 	const liveRegionMessage = [
 		chipAnnouncement(),
 		open && flyoutOptions?.statusMessage,
@@ -674,10 +681,12 @@ export function FilterCombobox({
 										// the input would open the keyboard.
 										const hadFocus =
 											document.activeElement === event.currentTarget;
-										actions.clearAll();
+										// Focus first: focusing the input drops chip
+										// announcements, and this one must survive.
 										if (hadFocus || (activeCategoryKey !== null && !isMobile)) {
 											actions.focusInput();
 										}
+										actions.clearAll();
 									}}
 								>
 									Clear all

@@ -2844,6 +2844,9 @@ describe("FilterCombobox", () => {
 
 				await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
 				await expectStatus("Removed owner:alice.");
+				await user.keyboard("x");
+
+				expect(screen.getByRole("status")).not.toHaveTextContent("Removed");
 			});
 
 			it.each([
@@ -3138,8 +3141,11 @@ describe("FilterCombobox", () => {
 
 		await user.click(input);
 		await user.keyboard(`{Escape}${SELECT_ALL}`);
-		await expectStatus(
-			"All 3 filters selected. Press Backspace to clear them.",
+		// Exact text: menu states must not join the region while it is closed.
+		await waitFor(() =>
+			expect(screen.getByRole("status")).toHaveTextContent(
+				/^All 3 filters selected\. Press Backspace to clear them\.$/,
+			),
 		);
 		await user.keyboard("{Backspace}");
 
@@ -3155,7 +3161,7 @@ describe("FilterCombobox", () => {
 
 		expect(input).toHaveAccessibleDescription(
 			expect.stringContaining(
-				"Filters applied: owner:alice include shared, status:running.",
+				"Filters applied: owner:alice, include shared on owner:alice, status:running.",
 			),
 		);
 	});
