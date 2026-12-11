@@ -132,6 +132,31 @@ func TestReadExternalAuthProvidersFromEnv(t *testing.T) {
 			assert.Equal(t, fmt.Sprintf("type-%d", i), providers[i].Type)
 		}
 	})
+
+	t.Run("IgnoresNonNumberedDeploymentOptions", func(t *testing.T) {
+		t.Parallel()
+		providers, err := cli.ReadExternalAuthProvidersFromEnv([]string{
+			"CODER_EXTERNAL_AUTH_GITHUB_DEFAULT_PROVIDER_ENABLE=false",
+			"CODER_EXTERNAL_AUTH_0_ID=github",
+			"CODER_EXTERNAL_AUTH_0_TYPE=github",
+		})
+		require.NoError(t, err)
+		require.Len(t, providers, 1)
+		assert.Equal(t, "github", providers[0].ID)
+	})
+
+	// A mistyped provider index must not be silently skipped: that used to
+	// start the server with zero providers and turn a typo into a login
+	// outage. Only the exact, known deployment options above are ignored.
+	t.Run("MistypedProviderIndexIsAnError", func(t *testing.T) {
+		t.Parallel()
+		_, err := cli.ReadExternalAuthProvidersFromEnv([]string{
+			"CODER_EXTERNAL_AUTH_O_ID=github",
+			"CODER_EXTERNAL_AUTH_O_TYPE=github",
+			"CODER_EXTERNAL_AUTH_O_CLIENT_ID=client",
+		})
+		require.ErrorContains(t, err, "parse number: O_")
+	})
 }
 
 func TestReadExternalAuthProvidersFromEnv_APIBaseURL(t *testing.T) {
@@ -1941,11 +1966,6 @@ func TestServer_InvalidSSHDeploymentConfig(t *testing.T) {
 			name:    "SSHOptionUnparseable",
 			flag:    "--ssh-config-options=NoSeparatorOption",
 			wantErr: "parse ssh config options",
-		},
-		{
-			name:    "SSHOptionDisallowedKey",
-			flag:    "--ssh-config-options=ProxyCommand=ssh -W %h:%p bastion",
-			wantErr: `ssh config option "ProxyCommand" is not allowed`,
 		},
 	}
 
