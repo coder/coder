@@ -4749,40 +4749,67 @@ func (api *API) resolveChatDiffContents(
 		return result, nil
 	}
 
-	gp := api.resolveGitProvider(ctx, reference.RepositoryRef.RemoteOrigin)
+	gitConfig, gp := api.resolveExternalAuthConfig(ctx, reference.RepositoryRef.RemoteOrigin)
 	if gp == nil {
 		return result, nil
 	}
 
 	token, err := api.resolveChatGitAccessToken(ctx, chat.OwnerID, reference.RepositoryRef.RemoteOrigin)
 	if errors.Is(err, gitsync.ErrNoTokenAvailable) || token == nil {
-		// No token available; return metadata without fetching diff.
-		return result, nil
+		// No token available; return metadata and ask the owner to
+		// link the provider.
+		return api.withChatDiffExternalAuthRequired(result, gitConfig)
 	} else if err != nil {
 		return result, xerrors.Errorf("resolve git access token: %w", err)
 	}
 
+	var diff string
 	if reference.PullRequestURL != "" {
 		ref, ok := gp.ParsePullRequestURL(reference.PullRequestURL)
 		if !ok {
 			return result, xerrors.Errorf("invalid pull request URL %q", reference.PullRequestURL)
 		}
-		diff, err := gp.FetchPullRequestDiff(ctx, *token, ref)
-		if err != nil {
-			return result, err
-		}
-		result.Diff = diff
-		return result, nil
+		diff, err = gp.FetchPullRequestDiff(ctx, *token, ref)
+	} else {
+		diff, err = gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
+			Owner:  reference.RepositoryRef.Owner,
+			Repo:   reference.RepositoryRef.Repo,
+			Branch: reference.RepositoryRef.Branch,
+		})
 	}
-	diff, err := gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
-		Owner:  reference.RepositoryRef.Owner,
-		Repo:   reference.RepositoryRef.Repo,
-		Branch: reference.RepositoryRef.Branch,
-	})
+	if unauthorized, ok := errors.AsType[gitprovider.UnauthorizedError](err); ok {
+		// The provider rejected the stored token, for example because the
+		// owner revoked the OAuth authorization on the provider's side.
+		api.Logger.Debug(ctx, "git provider rejected chat owner token for chat diff",
+			slog.F("chat_id", chat.ID),
+			slog.F("remote_origin", reference.RepositoryRef.RemoteOrigin),
+			slog.Error(unauthorized),
+		)
+		return api.withChatDiffExternalAuthRequired(result, gitConfig)
+	}
 	if err != nil {
 		return result, err
 	}
 	result.Diff = diff
+	return result, nil
+}
+
+// withChatDiffExternalAuthRequired marks result as needing the chat owner to
+// authenticate with config before the diff can be fetched.
+func (api *API) withChatDiffExternalAuthRequired(
+	result codersdk.ChatDiffContents,
+	config *externalauth.Config,
+) (codersdk.ChatDiffContents, error) {
+	authenticateURL, err := api.AccessURL.Parse(fmt.Sprintf("/external-auth/%s", config.ID))
+	if err != nil {
+		return result, xerrors.Errorf("build external auth url: %w", err)
+	}
+	result.ExternalAuthRequired = &codersdk.ChatDiffExternalAuth{
+		ProviderID:      config.ID,
+		DisplayName:     config.DisplayName,
+		DisplayIcon:     config.DisplayIcon,
+		AuthenticateURL: authenticateURL.String(),
+	}
 	return result, nil
 }
 
@@ -4924,9 +4951,21 @@ func selectChatDiffStatus(
 // (e.g. "github") and the gitprovider.Provider. Returns ("", nil)
 // if no matching config is found or no provider could be constructed.
 func (api *API) resolveExternalAuth(ctx context.Context, origin string) (providerType string, gp gitprovider.Provider) {
+	config, gp := api.resolveExternalAuthConfig(ctx, origin)
+	if gp == nil {
+		return "", nil
+	}
+	return strings.ToLower(strings.TrimSpace(config.Type)), gp
+}
+
+// resolveExternalAuthConfig finds the external auth config matching the
+// given remote origin URL and returns it with its gitprovider.Provider.
+// Returns (nil, nil) if no matching config is found or no provider could
+// be constructed.
+func (api *API) resolveExternalAuthConfig(ctx context.Context, origin string) (*externalauth.Config, gitprovider.Provider) {
 	origin = strings.TrimSpace(origin)
 	if origin == "" {
-		return "", nil
+		return nil, nil
 	}
 	for _, extAuth := range api.ExternalAuthConfigs {
 		if extAuth.Regex == nil || !extAuth.Regex.MatchString(origin) {
@@ -4944,9 +4983,9 @@ func (api *API) resolveExternalAuth(ctx context.Context, origin string) (provide
 		if p == nil {
 			continue
 		}
-		return strings.ToLower(strings.TrimSpace(extAuth.Type)), p
+		return extAuth, p
 	}
-	return "", nil
+	return nil, nil
 }
 
 // resolveGitProvider finds the external auth config matching the

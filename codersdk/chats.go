@@ -2136,6 +2136,20 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
+	// ExternalAuthRequired is set when the diff cannot be fetched because
+	// the chat owner has no usable token for the git provider, either
+	// because the account was never linked or because the provider
+	// rejected the stored token. The owner must authenticate again.
+	ExternalAuthRequired *ChatDiffExternalAuth `json:"external_auth_required,omitempty"`
+}
+
+// ChatDiffExternalAuth identifies the external auth provider that the chat
+// owner must authenticate with to view a chat diff.
+type ChatDiffExternalAuth struct {
+	ProviderID      string `json:"provider_id"`
+	DisplayName     string `json:"display_name"`
+	DisplayIcon     string `json:"display_icon"`
+	AuthenticateURL string `json:"authenticate_url"`
 }
 
 // Chat git watch error messages. These are the user-visible messages

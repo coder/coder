@@ -3556,6 +3556,12 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "branch": "string",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "diff": "string",
+  "external_auth_required": {
+    "authenticate_url": "string",
+    "display_icon": "string",
+    "display_name": "string",
+    "provider_id": "string"
+  },
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -3564,14 +3570,35 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
+| Name                     | Type                                                           | Required | Restrictions | Description                                                                                                                                                                                                                                                      |
+|--------------------------|----------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `branch`                 | string                                                         | false    |              |                                                                                                                                                                                                                                                                  |
+| `chat_id`                | string                                                         | false    |              |                                                                                                                                                                                                                                                                  |
+| `diff`                   | string                                                         | false    |              |                                                                                                                                                                                                                                                                  |
+| `external_auth_required` | [codersdk.ChatDiffExternalAuth](#codersdkchatdiffexternalauth) | false    |              | External auth required is set when the diff cannot be fetched because the chat owner has no usable token for the git provider, either because the account was never linked or because the provider rejected the stored token. The owner must authenticate again. |
+| `provider`               | string                                                         | false    |              |                                                                                                                                                                                                                                                                  |
+| `pull_request_url`       | string                                                         | false    |              |                                                                                                                                                                                                                                                                  |
+| `remote_origin`          | string                                                         | false    |              |                                                                                                                                                                                                                                                                  |
+
+## codersdk.ChatDiffExternalAuth
+
+```json
+{
+  "authenticate_url": "string",
+  "display_icon": "string",
+  "display_name": "string",
+  "provider_id": "string"
+}
+```
+
+### Properties
+
 | Name               | Type   | Required | Restrictions | Description |
 |--------------------|--------|----------|--------------|-------------|
-| `branch`           | string | false    |              |             |
-| `chat_id`          | string | false    |              |             |
-| `diff`             | string | false    |              |             |
-| `provider`         | string | false    |              |             |
-| `pull_request_url` | string | false    |              |             |
-| `remote_origin`    | string | false    |              |             |
+| `authenticate_url` | string | false    |              |             |
+| `display_icon`     | string | false    |              |             |
+| `display_name`     | string | false    |              |             |
+| `provider_id`      | string | false    |              |             |
 
 ## codersdk.ChatDiffStatus
 

@@ -3063,6 +3063,25 @@ export interface ChatDiffContents {
 	readonly branch?: string;
 	readonly pull_request_url?: string;
 	readonly diff?: string;
+	/**
+	 * ExternalAuthRequired is set when the diff cannot be fetched because
+	 * the chat owner has no usable token for the git provider, either
+	 * because the account was never linked or because the provider
+	 * rejected the stored token. The owner must authenticate again.
+	 */
+	readonly external_auth_required?: ChatDiffExternalAuth;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatDiffExternalAuth identifies the external auth provider that the chat
+ * owner must authenticate with to view a chat diff.
+ */
+export interface ChatDiffExternalAuth {
+	readonly provider_id: string;
+	readonly display_name: string;
+	readonly display_icon: string;
+	readonly authenticate_url: string;
 }
 
 // From codersdk/chats.go

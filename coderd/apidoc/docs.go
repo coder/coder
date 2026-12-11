@@ -23997,6 +23997,14 @@ const docTemplate = `{
                 "diff": {
                     "type": "string"
                 },
+                "external_auth_required": {
+                    "description": "ExternalAuthRequired is set when the diff cannot be fetched because\nthe chat owner has no usable token for the git provider, either\nbecause the account was never linked or because the provider\nrejected the stored token. The owner must authenticate again.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatDiffExternalAuth"
+                        }
+                    ]
+                },
                 "provider": {
                     "type": "string"
                 },
@@ -24004,6 +24012,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "remote_origin": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.ChatDiffExternalAuth": {
+            "type": "object",
+            "properties": {
+                "authenticate_url": {
+                    "type": "string"
+                },
+                "display_icon": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "provider_id": {
                     "type": "string"
                 }
             }

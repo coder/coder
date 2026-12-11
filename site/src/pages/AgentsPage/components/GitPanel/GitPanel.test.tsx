@@ -6,7 +6,7 @@ import {
 	QueryClientProvider,
 	QueryObserver,
 } from "react-query";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { API } from "#/api/api";
 import { chat as chatById, chatDiffContents } from "#/api/queries/chats";
 import type {
@@ -16,12 +16,23 @@ import type {
 } from "#/api/typesGenerated";
 import { TooltipProvider } from "#/components/Tooltip/Tooltip";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
-import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
+import {
+	MockChat,
+	MockChatDiffExternalAuth,
+	MockChatDiffStatus,
+} from "#/testHelpers/chatEntities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import themes, { DEFAULT_THEME } from "#/theme";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { GitPanel } from "./GitPanel";
 import { type GitView, type GitViewRequest, viewIdFor } from "./gitViews";
+
+vi.mock("#/hooks/useAuthenticated", async () => {
+	const { MockUserOwner } = await import("#/testHelpers/entities");
+	return {
+		useAuthenticated: () => ({ user: MockUserOwner, permissions: {} }),
+	};
+});
 
 vi.mock("../DiffViewer/LocalDiffPanel", () => ({
 	LocalDiffPanel: () => null,
@@ -196,6 +207,42 @@ describe("GitPanel", () => {
 });
 
 describe("GitPanel per-ref views", () => {
+	it("opens the provider login and refetches the diff after it", async () => {
+		const user = userEvent.setup();
+		const getDiff = vi
+			.spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValueOnce({
+				...mockDiffContents,
+				external_auth_required: MockChatDiffExternalAuth,
+			})
+			.mockResolvedValue(mockDiffContents);
+		const openWindow = vi.spyOn(window, "open").mockReturnValue(null);
+		onTestFinished(() => openWindow.mockRestore());
+
+		const { queryClient } = renderPanel({
+			remoteDiffStats: [MockChatDiffStatus],
+			primaryDiffStatus: MockChatDiffStatus,
+		});
+		// Stand in for the chat page, which keeps the chat cached.
+		queryClient.setQueryDefaults(chatById("test-chat").queryKey, {
+			gcTime: Number.POSITIVE_INFINITY,
+		});
+		queryClient.setQueryData(chatById("test-chat").queryKey, MockChat);
+
+		await user.click(
+			await screen.findByRole("button", { name: "Log in with GitHub" }),
+		);
+		expect(openWindow).toHaveBeenCalledWith(
+			MockChatDiffExternalAuth.authenticate_url,
+			"_blank",
+			expect.any(String),
+		);
+		expect(getDiff).toHaveBeenCalledTimes(1);
+
+		window.dispatchEvent(new FocusEvent("focus"));
+		await waitFor(() => expect(getDiff).toHaveBeenCalledTimes(2));
+	});
+
 	it("fetches and links the selected ref, not the primary", async () => {
 		const user = userEvent.setup();
 		const getDiff = vi
