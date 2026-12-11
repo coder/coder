@@ -1,0 +1,7 @@
+title: Notifications
+path: ./index.md
+children:
+  - title: Slack notifications
+    path: ./slack.md
+  - title: Microsoft Teams notifications
+    path: ./teams.md

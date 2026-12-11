@@ -1,14 +1,6 @@
 ---
 title: Island browser integration
----
-
-<div>
-  <a href="https://github.com/ericpaulsen" style="text-decoration: none; color: inherit;">
-    <span style="vertical-align:middle;">Eric Paulsen</span>
-  </a>
-</div>
-April 24, 2024
-
+description: Integrate Coder with the Island Enterprise Browser for secure, policy-controlled workspace access.
 ---
 
 [Island](https://www.island.io/) is an enterprise-grade browser, offering a Chromium-based experience similar to popular web browsers like Chrome and Edge.

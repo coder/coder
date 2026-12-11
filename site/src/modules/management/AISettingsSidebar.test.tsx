@@ -67,28 +67,41 @@ it("links organization group member readers to the Spend page", async () => {
 	expect(getOrganizationsSpy).not.toHaveBeenCalled();
 });
 
-it("links organization instruction readers to the Instructions page", async () => {
-	const user = userEvent.setup();
-	vi.spyOn(API, "checkAuthorization").mockResolvedValue({
-		[`${MockOrganization.id}.viewChatModelConfigs`]: true,
-	});
-	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
-		models: [],
-		providers: [],
-		unsupported_providers: [],
-	});
-	const router = createMemoryRouter(
-		[
-			{ path: "/ai/settings", element: <AISettingsSidebar /> },
-			{ path: "/ai/settings/instructions", element: <div /> },
-		],
-		{ initialEntries: ["/ai/settings?org=second"] },
-	);
-	renderWithRouter(router);
-	await user.click(await screen.findByRole("link", { name: "Instructions" }));
-	expect(router.state.location.pathname).toBe("/ai/settings/instructions");
-	expect(router.state.location.search).toBe("?org=second");
-});
+it.each([
+	{
+		reader: "organization instruction",
+		permissions: {},
+		authorization: { [`${MockOrganization.id}.viewChatModelConfigs`]: true },
+	},
+	{
+		reader: "deployment config",
+		permissions: { viewDeploymentConfig: true },
+		authorization: {},
+	},
+])(
+	"links $reader readers to the Instructions page",
+	async ({ permissions, authorization }) => {
+		const user = userEvent.setup();
+		mockPermissions.current = permissions;
+		vi.spyOn(API, "checkAuthorization").mockResolvedValue(authorization);
+		vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+			models: [],
+			providers: [],
+			unsupported_providers: [],
+		});
+		const router = createMemoryRouter(
+			[
+				{ path: "/ai/settings", element: <AISettingsSidebar /> },
+				{ path: "/ai/settings/instructions", element: <div /> },
+			],
+			{ initialEntries: ["/ai/settings?org=second"] },
+		);
+		renderWithRouter(router);
+		await user.click(await screen.findByRole("link", { name: "Instructions" }));
+		expect(router.state.location.pathname).toBe("/ai/settings/instructions");
+		expect(router.state.location.search).toBe("?org=second");
+	},
+);
 
 it.each([
 	{ requested: MockOrganization2.name, expectedSearch: "" },

@@ -1,7 +1,6 @@
 package chatd
 
 import (
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -82,11 +81,7 @@ func TestResolveModelCallDerivesProviderOptions(t *testing.T) {
 	chat.LastModelConfigID = config.ID
 
 	db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-		ProviderID: providerID,
-		APIKey:     "test-key",
-	}}, nil).AnyTimes()
+	expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
 	server := titleOverrideTestServer(db, logger)
 	resolved, err := server.resolveModelCall(ctx, modelCallSpec{
@@ -99,29 +94,13 @@ func TestResolveModelCallDerivesProviderOptions(t *testing.T) {
 	requireOpenAIUserOption(t, summaryObjectCall(resolved).ProviderOptions, "summary-options-sentinel")
 }
 
-func TestResolvedModelCallStageModelMarksBedrockSettings(t *testing.T) {
-	t.Parallel()
-	settings, err := json.Marshal(codersdk.AIProviderSettings{
-		Bedrock: &codersdk.AIProviderBedrockSettings{Region: "us-east-1"},
-	})
-	require.NoError(t, err)
-	resolved := resolvedModelCall{
-		route: aiGatewayModelRoute{Provider: database.AIProvider{
-			Type:     database.AIProviderTypeAnthropic,
-			Settings: sql.NullString{String: string(settings), Valid: true},
-		}},
-		resolvedModel: "claude",
-	}
-
-	require.True(t, resolved.stageModel().Bedrock)
-}
-
 func TestResolveModelCallStageModel(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name            string
 		providerType    database.AIProviderType
+		reasoning       *bool
 		reasoningEffort *codersdk.ChatModelReasoningEffortConfig
 		requestedEffort *string
 		wantEffort      string
@@ -137,6 +116,13 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			name:         "EmptyWithoutConfig",
 			providerType: database.AIProviderTypeOpenai,
 			wantEffort:   "",
+		},
+		{
+			name:            "EmptyWhenReasoningOff",
+			providerType:    database.AIProviderTypeOpenai,
+			reasoning:       ptr.Ref(false),
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
+			wantEffort:      "",
 		},
 		{
 			// gpt-5 infers openai, so the provider type must come from the
@@ -159,17 +145,16 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			providerID := uuid.New()
 			config := titleOverrideModelConfig("gpt-5", true)
 			config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
-			options, err := json.Marshal(codersdk.ChatModelCallConfig{ReasoningEffort: tt.reasoningEffort})
+			options, err := json.Marshal(codersdk.ChatModelCallConfig{
+				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
+				ReasoningEffort: tt.reasoningEffort,
+			})
 			require.NoError(t, err)
 			config.Options = options
 			chat.LastModelConfigID = config.ID
 
 			db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-			db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary", tt.providerType), nil).AnyTimes()
-			db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-				ProviderID: providerID,
-				APIKey:     "test-key",
-			}}, nil).AnyTimes()
+			expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary", tt.providerType))
 
 			tracer, recorder := newStageTestTracer(t)
 			server := titleOverrideTestServer(db, logger)

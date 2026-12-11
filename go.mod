@@ -8,9 +8,6 @@ go 1.26.11
 // See: https://github.com/kylecarbs/chroma/commit/9e036e0631f38ef60de5ee8eec7a42e9cb7da423
 replace github.com/alecthomas/chroma/v2 => github.com/kylecarbs/chroma/v2 v2.0.0-20240401211003-9e036e0631f3
 
-// Required until https://github.com/hashicorp/terraform-config-inspect/pull/74 is merged.
-replace github.com/hashicorp/terraform-config-inspect => github.com/coder/terraform-config-inspect v0.0.0-20250107175719-6d06d90c630e
-
 // Required until https://github.com/chzyer/readline/pull/198 is merged.
 replace github.com/chzyer/readline => github.com/kylecarbs/readline v0.0.0-20220211054233-0d62993714c8
 
@@ -45,7 +42,7 @@ replace github.com/tailscale/wireguard-go => github.com/coder/wireguard-go v0.0.
 
 // We use a fork to fix an integer overflow issue that causes occasional crashes in workspace agents.
 // See https://github.com/coder/coder/issues/20885
-replace gvisor.dev/gvisor => github.com/coder/gvisor v0.0.0-20260313164934-7a658db7b714
+replace gvisor.dev/gvisor => github.com/coder/gvisor v0.0.0-20261204210234-8896feedc995
 
 // Switch to our fork that imports fixes from http://github.com/tailscale/ssh.
 // See: https://github.com/coder/coder/issues/3371
@@ -150,8 +147,16 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    chatgpt-5 get max_completion_tokens. The oss and computer-use
 //    markers are now gpt-oss and a leading computer-use, so they no
 //    longer match third-party model IDs.
-// See: https://github.com/coder/fantasy/commits/228679140f4d
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261202091558-228679140f4d
+// 22) coder/fantasy#90, add ThinkingLevelXHigh ("XHIGH") to
+//    providers/google for Gemini 4 Neon and Hydrogen.
+// 23) coder/fantasy#89, when a provider omits tool_calls[].index on Chat
+//    Completions (as Google's OpenAI-compatible endpoint does), continue
+//    an earlier call when an entry's provider-sent id matches it,
+//    continue the latest call on a nameless entry, and start a new call
+//    on a named entry, so parallel calls stay separate. Indexed streams
+//    are unchanged.
+// See: https://github.com/coder/fantasy/commits/c1365b03e92e
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261204142610-c1365b03e92e
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.
@@ -205,7 +210,7 @@ require (
 	github.com/coder/retry v1.5.1
 	github.com/coder/serpent v0.15.0
 	github.com/coder/terraform-provider-coder/v2 v2.20.0
-	github.com/coder/websocket v1.8.14
+	github.com/coder/websocket v1.8.16
 	github.com/coder/wgtunnel v0.2.1
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/coreos/go-systemd v0.0.0-20191104093116-d3cd4ed1dbcf
@@ -241,7 +246,7 @@ require (
 	github.com/hashicorp/go-reap v0.0.0-20170704170343-bf58d8a43e7b
 	github.com/hashicorp/go-version v1.9.0
 	github.com/hashicorp/hc-install v0.9.4
-	github.com/hashicorp/terraform-config-inspect v0.0.0-20211115214459-90acf1ca460f
+	github.com/hashicorp/terraform-config-inspect v0.0.0-20260904064934-75d64de68c31
 	github.com/hashicorp/terraform-json v0.29.0
 	github.com/hashicorp/yamux v0.1.2
 	github.com/hinshun/vt10x v0.0.0-20220301184237-5011da428d02

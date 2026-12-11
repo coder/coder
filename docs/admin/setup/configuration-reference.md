@@ -1,5 +1,6 @@
 ---
 toc_depth: 2
+description: Searchable list of every Coder server setting with its environment variable, CLI flag, and YAML key.
 ---
 
 <!-- DO NOT EDIT | GENERATED CONTENT -->
@@ -724,9 +725,10 @@ By default it instructs users to update using 'curl -fsSL https://coder.com/inst
 
 ### SSH config options
 
-These SSH config options will override the default SSH config options.
+These SSH config options are added to the SSH config that clients generate.
 Provide options in "key=value" or "key value" format separated by commas.
 Using this incorrectly can break SSH to your deployment, use cautiously.
+Clients apply only connection settings such as timeouts, keepalives, connection sharing, algorithms, authentication methods and logging, plus ForwardAgent yes or no and SetEnv NAME=value pairs without quotes, backslashes, '#', '$' or '%'; the server warns about others at startup.
 The following options are not allowed: Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, SmartcardDevice, XAuthLocation.
 Option values must not contain newline, carriage return, or NUL characters.
 

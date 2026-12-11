@@ -128,7 +128,7 @@ func NewAttachedToInvocation(t *testing.T, invocation *serpent.Invocation) *Expe
 	invocation.Stderr = w
 	e := New(t, r, "cmd")
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		// Serpent doesn't handle closing stdout after running the Invocation; normally the OS does that automatically when
 		// the process exits. Close it here at the end of the test to ensure we don't leak goroutines reading from the
 		// stdout/stderr.
@@ -142,7 +142,7 @@ func NewPiped(t *testing.T) (*Expecter, io.Writer) {
 	r, w := io.Pipe()
 	e := New(t, r, "cmd")
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		// Close writer here at the end of the test to ensure we don't leak goroutines reading from the pipe.
 		_ = w.Close()
 		e.Close("test end")
@@ -210,7 +210,11 @@ func (e *Expecter) ExpectRegexMatch(ctx context.Context, str string) string {
 func (e *Expecter) expectMatcherFunc(ctx context.Context, str string, fn func(src, pattern string) bool) string {
 	e.t.Helper()
 
-	var buffer bytes.Buffer
+	// The loop calls String once per character read. bytes.Buffer.String
+	// copies the whole buffer each time, so a command that logs a lot before
+	// the wanted text would allocate gigabytes. strings.Builder.String does
+	// not copy.
+	var buffer strings.Builder
 	err := e.doMatchWithDeadline(ctx, "ExpectMatchContext", func(rd *bufio.Reader) error {
 		for {
 			r, _, err := rd.ReadRune()
@@ -238,7 +242,8 @@ func (e *Expecter) expectMatcherFunc(ctx context.Context, str string, fn func(sr
 func (e *Expecter) ExpectNoMatchBefore(ctx context.Context, match, before string) string {
 	e.t.Helper()
 
-	var buffer bytes.Buffer
+	// A strings.Builder for the same reason as in expectMatcherFunc.
+	var buffer strings.Builder
 	err := e.doMatchWithDeadline(ctx, "ExpectNoMatchBefore", func(rd *bufio.Reader) error {
 		for {
 			r, _, err := rd.ReadRune()

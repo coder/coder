@@ -542,6 +542,7 @@ export const MockUserPreferenceSettings: TypesGen.UserPreferenceSettings = {
 	code_diff_display_mode: "auto",
 	collapse_assistant_steps: false,
 	agent_chat_send_shortcut: "enter",
+	chat_overview_section_order: [],
 };
 
 export const MockUserChatCompactionThresholds: TypesGen.UserChatCompactionThresholds =
@@ -581,6 +582,16 @@ export const MockChatProject: TypesGen.ChatProject = {
 	created_at: "2026-09-01T12:00:00Z",
 	updated_at: "2026-09-02T12:00:00Z",
 	permissions: { update: true, delete: true, share: true },
+};
+
+export const MockChatProjectSummary: TypesGen.ChatProjectSummary = {
+	project_id: MockChatProject.id,
+	pinned: true,
+	pin_order: 1,
+	own_chat_count: 0,
+	own_unread_count: 0,
+	own_running: false,
+	own_needs_attention: false,
 };
 
 export const MockChatProjectInstructions: TypesGen.ChatProjectInstructions = {

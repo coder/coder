@@ -86,8 +86,8 @@ style.
    Choose one mode per page
    (tutorial, how-to guide, reference, or explanation) per
    the Diátaxis framework in the [content guidelines](../../../docs/.style/content-guidelines.md#follow-the-diátaxis-framework).
-   One outcome per page. New pages MUST be added to the right source file in
-   `docs/manifest/` (then run `make gen/docs-manifest`), and the documentation
+   One outcome per page. New pages MUST be added to the right `sidebar.yml` in
+   the page's folder (then run `make gen/docs-manifest`), and the documentation
    lands in the same change as the feature. If the change introduces,
    renames, or deprecates a Coder product
    or feature name, update the [glossary](../../../docs/reference/glossary.md)
@@ -103,10 +103,9 @@ style.
 6. **Run `doc-check` on your branch.** Use the
    [`doc-check` skill](../doc-check/SKILL.md) in author self-check mode
    against your branch diff, including any code you changed. Fix every
-   blocking finding before you open or update the PR. Report the suggestions
-   you chose not to apply, with a reason, in the PR description.
+   blocking finding before you open or update the PR.
 7. **Open the PR.** Write the title and description per the
-   [Pull Request Description Style Guide](../../docs/PR_STYLE_GUIDE.md), which
+   [pull-requests skill](../../../.agents/skills/pull-requests/SKILL.md), which
    also covers when to open as a draft and when to mark it ready for review.
    Keep the diff reviewable (refer to [Keep PRs reviewable](#keep-prs-reviewable)).
 
@@ -214,7 +213,7 @@ the whole series as a single review.
       unverified for the reviewer.
 - [ ] The content belongs in `docs/`; anything that does not was routed.
 - [ ] One outcome per page, correct Diátaxis mode, added to
-      `docs/manifest/`, and `docs/manifest.json` rebuilt.
+      its folder's `sidebar.yml`, and `docs/manifest.json` rebuilt.
 - [ ] New, renamed, or deprecated product or feature names have a matching
       `docs/reference/glossary.md` entry (a rename keeps the former name; a
       deprecation names the replacement).
@@ -225,14 +224,15 @@ the whole series as a single review.
       never fails a build. The count lives in
       [What the tooling checks, and what it doesn't](../../../docs/.style/style-guide/README.md#what-the-tooling-checks-and-what-it-doesnt).
 - [ ] Inbound links resolve; renames have redirects in `docs/redirects.json`.
-- [ ] Premium and other staged pages carry the `state:` on their
-      `docs/manifest/` route, with no suffix in the title.
+- [ ] Premium and other staged pages carry `state:` in their front matter,
+      with no suffix in the title.
 - [ ] Series pages orient the reader and link the next step; no dead-ends.
 - [ ] The change is scoped for review: large or multi-page work is split into
       focused PRs (aim for under ~1,000 lines changed; one page per PR for a
       series).
-- [ ] PR title and description follow the PR description style guide (including
-      draft vs. ready-for-review).
+- [ ] PR title and description follow the
+      [pull-requests skill](../../../.agents/skills/pull-requests/SKILL.md)
+      (including draft vs. ready-for-review).
 - [ ] Identifiers on the page pass the
       [Evidence versus claim](#evidence-versus-claim) test for this page's
       task, and anything stripped under that rule is disclosed as the rule

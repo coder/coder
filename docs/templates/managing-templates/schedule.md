@@ -1,5 +1,6 @@
 ---
 title: Workspace scheduling
+description: Configure template settings that control how workspaces autostart, autostop, and stay available.
 ---
 
 You can configure a template to control how workspaces are started and stopped.
@@ -77,6 +78,12 @@ When using "Saturday" or "Sunday", workspaces will be automatically stopped on S
 It cannot be changed from the default of 1 if you have selected "Daily" for "Days".
 When using a value greater than 1, workspaces will be automatically stopped every N weeks on the day specified by "Days" and the user's quiet hours.
 The autostop week is synchronized for all workspaces on the same template.
+
+Saving a change to a template's schedule can change the required stop for running workspaces.
+When Coder schedules a new required stop, it selects the first eligible start of the workspace owner's quiet hours at least two hours after the save.
+
+If a clock change skips the start of quiet hours on a required day, Coder can use the next quiet-hours start.
+That start can fall on a weekday or in a week outside the template's schedule.
 
 ## User quiet hours
 

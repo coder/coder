@@ -93,7 +93,6 @@ const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
 
 describe("ChatOverviewCardView", () => {
 	it.each<{ name: RegExp; tab: OverviewTarget["tabId"] }>([
-		{ name: /Cost/, tab: "summary" },
 		{ name: /^coder/, tab: "git" },
 		{ name: /#123 Queue jobs/, tab: "git" },
 		{ name: /plan\.html/, tab: "summary" },

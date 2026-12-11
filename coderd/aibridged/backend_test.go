@@ -2,6 +2,7 @@ package aibridged_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -406,6 +407,41 @@ func TestReplaceProviders_FailureRetainsRouter(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, serveHandler(t, handler, "/disabled/v1/models").Code)
 	require.Equal(t, http.StatusServiceUnavailable, serveHandler(t, retained, "/disabled/v1/models").Code)
 	require.Equal(t, http.StatusBadRequest, serveHandler(t, retained, "/openai/v1/chat/completions").Code)
+}
+
+// A handler acquired before a provider reload serves its request on the
+// replacement bridge instead of rejecting it from the retired one.
+func TestGetRequestHandler_ServesOnReplacementAfterReload(t *testing.T) {
+	t.Parallel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "upstream")
+	}))
+	t.Cleanup(upstream.Close)
+	providers := []aibridge.Provider{
+		aibridge.NewOpenAIProvider(config.OpenAI{Name: "openai", BaseURL: upstream.URL}),
+	}
+
+	f := newBackendServer(t, nil, staticConfigs(noMCPConfigs()), false)
+	ctx := testutil.Context(t, testutil.WaitShort)
+	waitReady(t, f.srv)
+	require.NoError(t, f.srv.ReplaceProviders(ctx, providers))
+
+	handler, err := f.srv.GetRequestHandler(ctx, aibridged.Request{})
+	require.NoError(t, err)
+	// A cache hit returns the bridge h holds, to observe its retirement.
+	bridge, err := f.srv.InterceptionPoolForTest().Acquire(ctx, aibridged.Request{}, nil, nil)
+	require.NoError(t, err)
+
+	require.NoError(t, f.srv.ReplaceProviders(ctx, providers))
+	require.Eventually(t, func() bool {
+		rec := httptest.NewRecorder()
+		bridge.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openai/v1/models", nil))
+		return rec.Code == http.StatusServiceUnavailable
+	}, testutil.WaitShort, testutil.IntervalFast, "reload never retired the acquired bridge")
+
+	// The handler acquired before the reload must serve on the replacement bridge.
+	assertHandlerBody(t, handler, "/openai/v1/models", "upstream")
 }
 
 // Cancellation and shutdown prevent publication; shutdown also stops serving.
