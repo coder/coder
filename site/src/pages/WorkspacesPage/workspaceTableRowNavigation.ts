@@ -56,7 +56,7 @@ const columnMemory = new WeakMap<
  * controls that bind them, such as menu triggers, which never receive them.
  * Rows must not contain text entry controls.
  */
-export const handleTableRowNavigation = (
+export const handleWorkspaceTableRowNavigation = (
 	event: React.KeyboardEvent<HTMLTableSectionElement>,
 ) => {
 	if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
