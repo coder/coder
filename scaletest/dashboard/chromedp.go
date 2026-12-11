@@ -120,11 +120,11 @@ func clickRandomElement(ctx context.Context, log slog.Logger, randIntn func(int)
 	match := pick(matches, randIntn)
 	act := func(_ context.Context) error {
 		log.Debug(ctx, "clicking", slog.F("label", match.Label), slog.F("xpath", match.ClickOn))
-		if err := runWithDeadline(ctx, deadline, chromedp.Click(match.ClickOn, chromedp.NodeReady)); err != nil {
+		if _, err := runWithDeadline(ctx, deadline, chromedp.Click(match.ClickOn, chromedp.NodeReady)); err != nil {
 			log.Error(ctx, "click failed", slog.F("label", match.Label), slog.F("xpath", match.ClickOn), slog.Error(err))
 			return xerrors.Errorf("click %q: %w", match.ClickOn, err)
 		}
-		if err := runWithDeadline(ctx, deadline, chromedp.WaitReady(match.WaitFor)); err != nil {
+		if _, err := runWithDeadline(ctx, deadline, chromedp.WaitReady(match.WaitFor)); err != nil {
 			log.Error(ctx, "wait failed", slog.F("label", match.Label), slog.F("xpath", match.WaitFor), slog.Error(err))
 			return xerrors.Errorf("wait for %q: %w", match.WaitFor, err)
 		}
@@ -138,9 +138,9 @@ func clickRandomElement(ctx context.Context, log slog.Logger, randIntn func(int)
 // If no matches are found, an error is returned.
 // If multiple matches are found, one is chosen at random.
 func randMatch(ctx context.Context, log slog.Logger, s Selector, randIntn func(int) int, deadline time.Time) (Selector, bool, error) {
-	var nodes []*cdp.Node
 	log.Debug(ctx, "getting nodes for selector", slog.F("selector", s))
-	if err := runWithDeadline(ctx, deadline, chromedp.Nodes(s, &nodes, chromedp.NodeReady, chromedp.AtLeast(0))); err != nil {
+	nodes, err := runWithDeadline(ctx, deadline, chromedp.Nodes(s, chromedp.NodeReady, chromedp.AtLeast(0)))
+	if err != nil {
 		log.Debug(ctx, "failed to get nodes for selector", slog.F("selector", s), slog.Error(err))
 		return "", false, xerrors.Errorf("get nodes for selector %q: %w", s, err)
 	}
@@ -154,15 +154,17 @@ func randMatch(ctx context.Context, log slog.Logger, s Selector, randIntn func(i
 }
 
 func waitForWorkspacesPageLoaded(ctx context.Context, deadline time.Time) error {
-	return runWithDeadline(ctx, deadline, chromedp.WaitReady(`tbody.MuiTableBody-root`))
+	_, err := runWithDeadline(ctx, deadline, chromedp.WaitReady(`tbody.MuiTableBody-root`))
+	return err
 }
 
-func runWithDeadline(ctx context.Context, deadline time.Time, acts ...chromedp.Action) error {
+// runWithDeadline runs act on the tab of ctx, which must already have run once,
+// and stops it at deadline. The deadline applies only to this action, not to
+// the browser.
+func runWithDeadline[T any](ctx context.Context, deadline time.Time, act chromedp.Action[T]) (T, error) {
 	deadlineCtx, deadlineCancel := context.WithDeadline(ctx, deadline)
 	defer deadlineCancel()
-	c := chromedp.FromContext(ctx)
-	tasks := chromedp.Tasks(acts)
-	return tasks.Do(cdp.WithExecutor(deadlineCtx, c.Target))
+	return chromedp.Run(deadlineCtx, act)
 }
 
 // initChromeDPCtx initializes a chromedp context with the given session token cookie
@@ -194,7 +196,7 @@ func initChromeDPCtx(ctx context.Context, log slog.Logger, u *url.URL, sessionTo
 	}
 
 	// force a viewport size of 1024x768 so we don't go into mobile mode
-	if err := chromedp.Run(cdpCtx, chromedp.EmulateViewport(1024, 768)); err != nil {
+	if _, err := chromedp.Run(cdpCtx, chromedp.EmulateViewport(1024, 768)); err != nil {
 		cancelFunc()
 		allocCtxCancel()
 		return nil, nil, xerrors.Errorf("set viewport size: %w", err)
@@ -216,24 +218,32 @@ func initChromeDPCtx(ctx context.Context, log slog.Logger, u *url.URL, sessionTo
 }
 
 func setSessionTokenCookie(ctx context.Context, token, domain string) error {
-	exp := cdp.TimeSinceEpoch(time.Now().Add(24 * time.Hour))
-	err := chromedp.Run(ctx, network.SetCookie("coder_session_token", token).
-		WithExpires(&exp).
-		WithDomain(domain).
-		WithHTTPOnly(false))
-	if err != nil {
+	httpOnly := false
+	params := network.SetCookieParams{
+		Name:     "coder_session_token",
+		Value:    token,
+		Domain:   domain,
+		Expires:  cdp.TimeSinceEpoch(time.Now().Add(24 * time.Hour).Unix()),
+		HTTPOnly: &httpOnly,
+	}
+	var setCookie chromedp.Action[chromedp.Void] = func(ctx context.Context, t *chromedp.Target) (chromedp.Void, error) {
+		_, err := cdp.Call(ctx, t, network.SetCookie, params)
+		return chromedp.Void{}, err
+	}
+	if _, err := chromedp.Run(ctx, setCookie); err != nil {
 		return xerrors.Errorf("set coder_session_token cookie: %w", err)
 	}
 	return nil
 }
 
 func visitMainPage(ctx context.Context, u *url.URL) error {
-	return chromedp.Run(ctx, chromedp.Navigate(u.String()))
+	_, err := chromedp.Run(ctx, chromedp.Navigate(u.String()))
+	return err
 }
 
 func Screenshot(ctx context.Context, name string) (string, error) {
-	var buf []byte
-	if err := chromedp.Run(ctx, chromedp.CaptureScreenshot(&buf)); err != nil {
+	buf, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
+	if err != nil {
 		return "", xerrors.Errorf("capture screenshot: %w", err)
 	}
 	randExt, err := cryptorand.String(4)

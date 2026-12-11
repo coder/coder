@@ -33,12 +33,18 @@ type TerminalPanelProps = {
 	 * switches to it. A pending terminal holds live resources while hidden.
 	 */
 	isPending: boolean;
+	canAutoFocus: boolean;
 	/**
 	 * Fires once the terminal is ready to be shown: the first output has
-	 * painted, the connection dropped, the process exited, or a brief fallback
+	 * painted, the connection dropped, the command exited, or a brief fallback
 	 * timeout elapsed.
 	 */
 	onReady: () => void;
+	/**
+	 * A terminal with an `initialCommand` does not fire it and shows an exit
+	 * notice instead.
+	 */
+	onShellExit: (hadFocus: boolean) => void;
 	workspace: TypesGen.Workspace;
 	workspaceAgent: TypesGen.WorkspaceAgent;
 };
@@ -48,7 +54,9 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	reconnectionToken = chatId,
 	initialCommand,
 	isPending,
+	canAutoFocus,
 	onReady,
+	onShellExit,
 	workspace,
 	workspaceAgent,
 }) => {
@@ -60,6 +68,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	const { proxy } = useProxy();
 	const { metadata } = useEmbeddedMetadata();
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
+	const panelRef = useRef<HTMLDivElement>(null);
 	// Shared by every terminal in this chat and stable across remounts, so
 	// reattaching to a live PTY keeps the same session ID while a reload or
 	// switching chats starts a new one.
@@ -96,6 +105,10 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 		onReady();
 	};
 	const handleStatusChange = (status: ConnectionStatus) => {
+		if (status === "exited" && initialCommand === undefined) {
+			onShellExit(panelRef.current?.contains(document.activeElement) ?? false);
+			return;
+		}
 		setConnectionStatus(status);
 		// A dropped connection or exited process may produce no output, so
 		// signal readiness to surface the terminal alerts instead of waiting on
@@ -151,7 +164,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	};
 
 	return (
-		<div className="flex h-full min-h-0 flex-col">
+		<div ref={panelRef} className="flex h-full min-h-0 flex-col">
 			<div className="min-h-0 flex-1">
 				{shouldMountTerminal && (
 					<WorkspaceTerminal
@@ -162,7 +175,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 						// Gate on active-tab status, not just connect, so a tab
 						// connecting off screen does not steal focus from the user.
 						// oxlint-disable-next-line jsx-a11y/no-autofocus -- The visible terminal takes keyboard input when its tab becomes active.
-						autoFocus={isPanelOpen && isActive}
+						autoFocus={isPanelOpen && isActive && canAutoFocus}
 						onStatusChange={handleStatusChange}
 						onExit={setExitCode}
 						onContentReady={signalReady}

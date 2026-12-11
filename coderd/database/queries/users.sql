@@ -442,6 +442,31 @@ WHERE user_configs.user_id = @user_id
 	AND user_configs.key = 'preference_collapse_assistant_steps'
 RETURNING value::boolean AS collapse_assistant_steps;
 
+-- name: GetUserAgentChatOverviewOpen :one
+-- The overview card is open until the user closes it, so a user without a
+-- stored choice reads as open.
+SELECT
+	COALESCE((
+		SELECT value::boolean
+		FROM user_configs
+		WHERE user_id = @user_id
+			AND key = 'preference_agent_chat_overview_open'
+	), true)::boolean AS agent_chat_overview_open;
+
+-- name: UpdateUserAgentChatOverviewOpen :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	(@user_id, 'preference_agent_chat_overview_open', (@agent_chat_overview_open::boolean)::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = (@agent_chat_overview_open::boolean)::text
+WHERE user_configs.user_id = @user_id
+	AND user_configs.key = 'preference_agent_chat_overview_open'
+RETURNING value::boolean AS agent_chat_overview_open;
+
 -- name: UpdateUserRoles :one
 UPDATE
 	users

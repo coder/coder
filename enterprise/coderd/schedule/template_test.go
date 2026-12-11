@@ -1043,19 +1043,19 @@ func TestTemplateTTL(t *testing.T) {
 				TemplateID:     template.ID,
 				OrganizationID: templateJob.OrganizationID,
 				LastUsedAt:     dbtime.Now(),
-				Ttl:            sql.NullInt64{Valid: true, Int64: int64(tt.fromTTL)},
+				TTL:            sql.NullInt64{Valid: true, Int64: int64(tt.fromTTL)},
 			})
 			otherWorkspace := dbgen.Workspace(t, db, database.WorkspaceTable{
 				OwnerID:        user.ID,
 				TemplateID:     otherTemplate.ID,
 				OrganizationID: otherTemplateJob.OrganizationID,
 				LastUsedAt:     dbtime.Now(),
-				Ttl:            sql.NullInt64{Valid: true, Int64: int64(otherTTL)},
+				TTL:            sql.NullInt64{Valid: true, Int64: int64(otherTTL)},
 			})
 
 			// Ensure the workspace's start with the correct TTLs
-			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(tt.fromTTL)}, workspace.Ttl)
-			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(otherTTL)}, otherWorkspace.Ttl)
+			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(tt.fromTTL)}, workspace.TTL)
+			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(otherTTL)}, otherWorkspace.TTL)
 
 			// Update _only_ the primary template's TTL
 			_, err = templateScheduleStore.Set(ctx, db, template, agplschedule.TemplateScheduleOptions{
@@ -1067,12 +1067,12 @@ func TestTemplateTTL(t *testing.T) {
 			// Verify the primary workspace's TTL is what we expect
 			ws, err := db.GetWorkspaceByID(ctx, workspace.ID)
 			require.NoError(t, err)
-			require.Equal(t, tt.expected, ws.Ttl)
+			require.Equal(t, tt.expected, ws.TTL)
 
 			// Verify we haven't changed the other workspace's TTL
 			ws, err = db.GetWorkspaceByID(ctx, otherWorkspace.ID)
 			require.NoError(t, err)
-			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(otherTTL)}, ws.Ttl)
+			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(otherTTL)}, ws.TTL)
 		})
 	}
 
@@ -1125,11 +1125,11 @@ func TestTemplateTTL(t *testing.T) {
 			TemplateID:     template.ID,
 			OrganizationID: templateJob.OrganizationID,
 			LastUsedAt:     dbtime.Now(),
-			Ttl:            sql.NullInt64{Valid: true, Int64: int64(48 * time.Hour)},
+			TTL:            sql.NullInt64{Valid: true, Int64: int64(48 * time.Hour)},
 		})
 
 		// Ensure the workspace start with the correct TTLs
-		require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(48 * time.Hour)}, workspace.Ttl)
+		require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(48 * time.Hour)}, workspace.TTL)
 
 		// Disable AllowUserAutostop
 		template, err = templateScheduleStore.Set(ctx, db, template, agplschedule.TemplateScheduleOptions{
@@ -1141,7 +1141,7 @@ func TestTemplateTTL(t *testing.T) {
 		// Ensure the workspace ends with the correct TTLs
 		ws, err := db.GetWorkspaceByID(ctx, workspace.ID)
 		require.NoError(t, err)
-		require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(23 * time.Hour)}, ws.Ttl)
+		require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(23 * time.Hour)}, ws.TTL)
 	})
 }
 
@@ -1221,10 +1221,10 @@ func TestTemplateUpdatePrebuilds(t *testing.T) {
 			) {
 				if isPrebuild {
 					// The unclaimed prebuild should have an empty TTL
-					require.Equal(t, sql.NullInt64{}, workspace.Ttl)
+					require.Equal(t, sql.NullInt64{}, workspace.TTL)
 				} else {
 					// The claimed workspace should have its TTL updated
-					require.Equal(t, sql.NullInt64{Int64: int64(ttl), Valid: true}, workspace.Ttl)
+					require.Equal(t, sql.NullInt64{Int64: int64(ttl), Valid: true}, workspace.TTL)
 				}
 			},
 		},

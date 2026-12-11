@@ -173,7 +173,7 @@ func (fr *forwardedRequest) serve(w http.ResponseWriter, r *http.Request) {
 	ctx, cleanup := fr.handler.inflight.RequestContext(ctx)
 	defer cleanup()
 	// finish needs to run before cleanup cancels the ctx. It reads ctx when it
-	// runs, so it sees the interception ID added below.
+	// runs, so it sees the interception ID that start adds.
 	defer func() { fr.finish(ctx, release) }()
 	defer func() {
 		if fr.requestBody != nil {
@@ -181,12 +181,11 @@ func (fr *forwardedRequest) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	r = r.WithContext(ctx)
-	if !fr.start(ctx, w, r) {
+	// Assign, do not shadow: the deferred finish reads ctx.
+	ctx, ok = fr.start(ctx, w, r)
+	if !ok {
 		return
 	}
-	// Later logs belong to the recorded interception, including those of the
-	// extractor, the recorder, and the upstream transport.
-	ctx = slog.With(ctx, slog.F("interception_id", fr.startRecord.ID))
 	fr.outbound = fr.outbound.WithContext(ctx)
 
 	route := strings.TrimPrefix(r.URL.Path, "/"+fr.handler.provider.Name())
@@ -197,14 +196,18 @@ func (fr *forwardedRequest) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // start validates and reads the request, extracts its facts, and records its
-// start before forwarding. On rejection it writes the response and reports
-// false.
-func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
+// start before forwarding. It returns ctx with the interception ID, which
+// later logs carry. On rejection it writes the response and reports false.
+func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r *http.Request) (context.Context, bool) {
 	logger, record, cred := fr.handler.checkRequest(w, r)
 	fr.logger = logger
 	if record == nil {
-		return false
+		return ctx, false
 	}
+	// Logs from here on belong to the interception, including those of the
+	// extractor, the recorder, and the upstream transport. A request rejected
+	// before its start record is written logs an ID that is never recorded.
+	ctx = slog.With(ctx, slog.F("interception_id", record.ID))
 
 	// Without full duplex, an HTTP/1 reply written before the body is fully
 	// read, such as a cancellation, waits for the server to drain the rest of
@@ -213,15 +216,15 @@ func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r 
 		logger.Debug(ctx, "full duplex unavailable, early replies drain the request body first", slog.Error(err))
 	}
 	if !fr.readRequest(ctx, w, r) {
-		return false
+		return ctx, false
 	}
 	record.ClientSessionID = aibclient.GuessSessionIDFromPayload(aibclient.Type(record.Client), r, fr.requestBody.Bytes())
 	// Routes without an extractor yet are forwarded and recorded without the
 	// facts it would add.
-	if extractor := fr.handler.provider.CreateExtractor(r.URL.Path); extractor != nil {
+	if extractor := fr.handler.provider.CreateExtractor(r.URL.Path, logger); extractor != nil {
 		// Extraction failures only lose recording facts, the request is still
 		// forwarded.
-		if err := extractor.ExtractRequest(fr.requestBody.Bytes(), record); err != nil {
+		if err := extractor.ExtractRequest(ctx, fr.requestBody.Bytes(), record); err != nil {
 			logger.Warn(ctx, "failed to extract request facts", slog.Error(err))
 		}
 		if body, err := extractor.RewriteRequest(fr.requestBody.Bytes()); err != nil {
@@ -238,11 +241,11 @@ func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r 
 		logger.Warn(ctx, "failed to record interception", slog.Error(err))
 		// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
 		http.Error(w, "failed to record interception", http.StatusInternalServerError)
-		return false
+		return ctx, false
 	}
 	fr.cred = cred
 	fr.startRecord = record
-	return true
+	return ctx, true
 }
 
 // readRequest reads the complete request body through a replay capture, then

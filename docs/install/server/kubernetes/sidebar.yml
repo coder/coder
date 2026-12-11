@@ -1,7 +1,11 @@
 title: Kubernetes
 path: ./index.md
 children:
-  - title: Install Coder on K3s in an air-gapped environment
+  - title: Rancher
+    path: ./rancher.md
+  - title: OpenShift
+    path: ./openshift.md
+  - title: Air-gapped K3s
     path: ./k3s-air-gapped.md
-  - title: Deploy Coder on Azure with an Application Gateway
+  - title: AKS with Application Gateway
     path: ./kubernetes-azure-app-gateway.md

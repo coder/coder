@@ -58,4 +58,4 @@ func (*DisabledStub) CreateInterceptor(_ http.ResponseWriter, _ *http.Request, _
 }
 
 // CreateExtractor returns nil. Disabled providers serve no routes.
-func (*DisabledStub) CreateExtractor(string) extractors.Extractor { return nil }
+func (*DisabledStub) CreateExtractor(string, slog.Logger) extractors.Extractor { return nil }

@@ -36,7 +36,9 @@ const meta = {
 	args: {
 		chatId: "b5a8832c-72db-4679-8393-9a48dff20a20",
 		isPending: false,
+		canAutoFocus: true,
 		onReady: fn(),
+		onShellExit: fn(),
 		workspace: MockWorkspace,
 		workspaceAgent: createAgent("ready"),
 	},
@@ -98,6 +100,9 @@ export const Disconnected: Story = {
 };
 
 export const ProcessExited: Story = {
+	args: {
+		initialCommand: "make test",
+	},
 	decorators: [withWebSocket],
 	parameters: {
 		webSocket: [{ event: "close", code: 4000, reason: "0" }],

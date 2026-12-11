@@ -9,7 +9,11 @@ import {
 } from "#/modules/apps/apps";
 import { findWorkspaceAppWithAgent } from "#/modules/apps/workspaceApps";
 import { canShowPortForwarding } from "#/modules/resources/usePortsData";
-import { findWorkspaceAgent, getMatchingAgentOrFirst } from "#/utils/workspace";
+import {
+	findWorkspaceAgent,
+	getMatchingAgentOrFirst,
+	getWorkspaceAgents,
+} from "#/utils/workspace";
 
 /**
  * Built-in panels that the user shows or hides from the add-tab dropdown.
@@ -163,10 +167,12 @@ export function validateUserRightPanelTabs(
 		}
 
 		if (tab.kind === "preview") {
+			const hasAgents = getWorkspaceAgents(workspace).length > 0;
 			return (
 				openPreviewEnabled &&
 				tab.workspaceId === workspace.id &&
-				getMatchingAgentOrFirst(workspace, tab.agentName) !== undefined
+				(!hasAgents ||
+					getMatchingAgentOrFirst(workspace, tab.agentName) !== undefined)
 			);
 		}
 

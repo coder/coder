@@ -7368,7 +7368,7 @@ type Workspace struct {
 	Deleted                 bool                    `db:"deleted" json:"deleted"`
 	Name                    string                  `db:"name" json:"name"`
 	AutostartSchedule       sql.NullString          `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl                     sql.NullInt64           `db:"ttl" json:"ttl"`
+	TTL                     sql.NullInt64           `db:"ttl" json:"ttl"`
 	LastUsedAt              time.Time               `db:"last_used_at" json:"last_used_at"`
 	DormantAt               sql.NullTime            `db:"dormant_at" json:"dormant_at"`
 	DeletingAt              sql.NullTime            `db:"deleting_at" json:"deleting_at"`
@@ -7873,7 +7873,7 @@ type WorkspaceTable struct {
 	Deleted           bool             `db:"deleted" json:"deleted"`
 	Name              string           `db:"name" json:"name"`
 	AutostartSchedule sql.NullString   `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl               sql.NullInt64    `db:"ttl" json:"ttl"`
+	TTL               sql.NullInt64    `db:"ttl" json:"ttl"`
 	LastUsedAt        time.Time        `db:"last_used_at" json:"last_used_at"`
 	DormantAt         sql.NullTime     `db:"dormant_at" json:"dormant_at"`
 	DeletingAt        sql.NullTime     `db:"deleting_at" json:"deleting_at"`

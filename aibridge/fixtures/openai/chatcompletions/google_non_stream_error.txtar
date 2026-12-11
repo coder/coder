@@ -1,0 +1,27 @@
+Simple request + error from Google's OpenAI-compatible endpoint, which wraps the error object in a JSON array.
+
+-- request --
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "example message\n"
+    }
+  ],
+  "model": "gemini-2.5-flash",
+  "stream": true
+}
+
+-- streaming --
+HTTP/2.0 400 Bad Request
+Content-Length: 269
+Content-Type: application/json
+
+[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com","metadata":{"service":"generativelanguage.googleapis.com"}}]}}]
+
+-- non-streaming --
+HTTP/2.0 400 Bad Request
+Content-Length: 269
+Content-Type: application/json
+
+[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com","metadata":{"service":"generativelanguage.googleapis.com"}}]}}]

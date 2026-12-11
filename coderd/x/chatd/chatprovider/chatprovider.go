@@ -15,7 +15,6 @@ import (
 	fantasyopenaicompat "charm.land/fantasy/providers/openaicompat"
 	fantasyopenrouter "charm.land/fantasy/providers/openrouter"
 	fantasyvercel "charm.land/fantasy/providers/vercel"
-	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3/option"
 	"golang.org/x/xerrors"
 
@@ -208,31 +207,11 @@ type ProviderAPIKeys struct {
 	BaseURLByProvider map[string]string
 }
 
-// UserProviderKey is a user-supplied API key for a specific provider.
-type UserProviderKey struct {
-	ChatProviderID uuid.UUID
-	APIKey         string
-}
-
 // ProviderAvailability describes whether a provider has a usable
 // API key and, if not, why.
 type ProviderAvailability struct {
 	Available         bool
 	UnavailableReason codersdk.ChatModelProviderUnavailableReason
-}
-
-// ConfiguredProvider is an enabled provider loaded from database config.
-type ConfiguredProvider struct {
-	ProviderID                 uuid.UUID
-	Provider                   string
-	APIKey                     string
-	BaseURL                    string
-	CentralAPIKeyEnabled       bool
-	AllowUserAPIKey            bool
-	AllowCentralAPIKeyFallback bool
-	// SupportsAmbientCredentials reports that the provider configuration supports
-	// ambient credentials. It does not verify that credentials are available.
-	SupportsAmbientCredentials bool
 }
 
 // APIKey returns the effective API key for a provider.
@@ -258,17 +237,6 @@ func (k ProviderAPIKeys) APIKey(provider string) string {
 	}
 }
 
-// HasProvider reports whether a provider has an explicit resolved entry
-// in the provider key map, even when the resolved key is empty.
-func (k ProviderAPIKeys) HasProvider(provider string) bool {
-	normalized := NormalizeProvider(provider)
-	if normalized == "" || k.ByProvider == nil {
-		return false
-	}
-	_, ok := k.ByProvider[normalized]
-	return ok
-}
-
 // BaseURL returns the configured base URL for a provider.
 func (k ProviderAPIKeys) BaseURL(provider string) string {
 	normalized := NormalizeProvider(provider)
@@ -276,149 +244,6 @@ func (k ProviderAPIKeys) BaseURL(provider string) string {
 		return ""
 	}
 	return strings.TrimSpace(k.BaseURLByProvider[normalized])
-}
-
-// mergedFromFallback keeps both maps non-nil so callers can add providers and
-// mirrors legacy OpenAI/Anthropic keys into ByProvider for provider-name lookups.
-func mergedFromFallback(fallback ProviderAPIKeys) ProviderAPIKeys {
-	merged := ProviderAPIKeys{
-		OpenAI:            strings.TrimSpace(fallback.OpenAI),
-		Anthropic:         strings.TrimSpace(fallback.Anthropic),
-		ByProvider:        map[string]string{},
-		BaseURLByProvider: map[string]string{},
-	}
-	for provider, apiKey := range fallback.ByProvider {
-		if normalized := NormalizeProvider(provider); normalized != "" {
-			if key := strings.TrimSpace(apiKey); key != "" {
-				merged.ByProvider[normalized] = key
-			}
-		}
-	}
-	for provider, baseURL := range fallback.BaseURLByProvider {
-		if normalized := NormalizeProvider(provider); normalized != "" {
-			if url := strings.TrimSpace(baseURL); url != "" {
-				merged.BaseURLByProvider[normalized] = url
-			}
-		}
-	}
-	if merged.OpenAI != "" {
-		merged.ByProvider[fantasyopenai.Name] = merged.OpenAI
-	}
-	if merged.Anthropic != "" {
-		merged.ByProvider[fantasyanthropic.Name] = merged.Anthropic
-	}
-	return merged
-}
-
-// ResolveUserProviderKeys computes effective API keys and per-provider
-// availability for a given user. It considers the provider's credential
-// policy flags alongside central (DB/deployment) keys and the user's
-// personal keys.
-func ResolveUserProviderKeys(
-	fallback ProviderAPIKeys,
-	providers []ConfiguredProvider,
-	userKeys []UserProviderKey,
-) (ProviderAPIKeys, map[string]ProviderAvailability) {
-	merged := mergedFromFallback(fallback)
-
-	userKeyByProviderID := make(map[uuid.UUID]string, len(userKeys))
-	for _, userKey := range userKeys {
-		if userKey.ChatProviderID == uuid.Nil {
-			continue
-		}
-		if key := strings.TrimSpace(userKey.APIKey); key != "" {
-			userKeyByProviderID[userKey.ChatProviderID] = key
-		}
-	}
-
-	availabilityByProvider := make(map[string]ProviderAvailability, len(providers))
-	for _, provider := range providers {
-		normalizedProvider := NormalizeProvider(provider.Provider)
-		if normalizedProvider == "" {
-			continue
-		}
-
-		if url := strings.TrimSpace(provider.BaseURL); url != "" {
-			merged.BaseURLByProvider[normalizedProvider] = url
-		}
-
-		var userKey string
-		if provider.ProviderID != uuid.Nil {
-			userKey = userKeyByProviderID[provider.ProviderID]
-		}
-
-		var centralKey string
-		if provider.CentralAPIKeyEnabled {
-			if key := strings.TrimSpace(provider.APIKey); key != "" {
-				centralKey = key
-			} else {
-				centralKey = fallback.APIKey(normalizedProvider)
-			}
-		}
-
-		resolved := ProviderAvailability{}
-		chosenKey := ""
-		switch {
-		case provider.AllowUserAPIKey && userKey != "":
-			chosenKey = userKey
-			resolved.Available = true
-		case centralKey != "":
-			if !provider.AllowUserAPIKey || provider.AllowCentralAPIKeyFallback {
-				chosenKey = centralKey
-				resolved.Available = true
-			} else {
-				resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-			}
-		case (normalizedProvider == fantasybedrock.Name || provider.SupportsAmbientCredentials) && provider.CentralAPIKeyEnabled:
-			// These provider configurations support ambient credentials without an
-			// explicit key, but only when the credential policy allows central
-			// credentials to satisfy the request.
-			if !provider.AllowUserAPIKey || provider.AllowCentralAPIKeyFallback {
-				resolved.Available = true
-			} else {
-				resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-			}
-		case provider.AllowUserAPIKey && provider.AllowCentralAPIKeyFallback && provider.CentralAPIKeyEnabled:
-			// When users can add their own key, a missing central fallback key is
-			// still something the user can remedy.
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-		case provider.AllowUserAPIKey:
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-		default:
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableMissingAPIKey
-		}
-
-		setResolvedProviderAPIKey(&merged, normalizedProvider, chosenKey, resolved)
-		availabilityByProvider[normalizedProvider] = resolved
-	}
-
-	return merged, availabilityByProvider
-}
-
-// setResolvedProviderAPIKey keeps ByProvider presence aligned with
-// resolved provider availability. An empty value means ambient
-// credentials may satisfy the provider. An absent entry means the
-// provider is not resolvable.
-func setResolvedProviderAPIKey(keys *ProviderAPIKeys, provider string, apiKey string, availability ProviderAvailability) {
-	normalizedProvider := NormalizeProvider(provider)
-	if normalizedProvider == "" {
-		return
-	}
-	if keys.ByProvider == nil {
-		keys.ByProvider = map[string]string{}
-	}
-
-	delete(keys.ByProvider, normalizedProvider)
-	trimmedKey := strings.TrimSpace(apiKey)
-	switch normalizedProvider {
-	case fantasyopenai.Name:
-		keys.OpenAI = trimmedKey
-	case fantasyanthropic.Name:
-		keys.Anthropic = trimmedKey
-	}
-	if trimmedKey != "" || availability.Available {
-		keys.ByProvider[normalizedProvider] = trimmedKey
-	}
 }
 
 // NormalizeProvider canonicalizes a provider name.

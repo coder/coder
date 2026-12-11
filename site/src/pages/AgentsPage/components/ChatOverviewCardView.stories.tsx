@@ -3,6 +3,7 @@ import { fn, userEvent, within } from "storybook/test";
 import type { ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { mockApiError } from "#/testHelpers/entities";
+import { overviewSectionIds } from "../utils/overviewSections";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
 import type { OverviewWorkspace } from "./ChatOverviewCardSummary";
 import {
@@ -55,6 +56,7 @@ const mockChatOverview: ChatOverview = {
 				additions: 120,
 				deletions: 41,
 			},
+			isSelectable: true,
 		},
 	],
 	subagents: [
@@ -95,6 +97,10 @@ const meta: Meta<typeof ChatOverviewCardView> = {
 	component: ChatOverviewCardView,
 	args: {
 		overview: mockChatOverview,
+		sectionOrder: overviewSectionIds,
+		onReorderSections: fn(),
+		collapsedSections: [],
+		onToggleSection: fn(),
 		onOpenTarget: fn(),
 	},
 	decorators: [
@@ -110,6 +116,59 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+export const CollapsedSections: Story = {
+	args: { collapsedSections: overviewSectionIds },
+};
+
+/** Collapsed sections sit beside open ones, here with a row toggle. */
+export const SomeSectionsCollapsed: Story = {
+	args: {
+		overview: mockLongChatOverview,
+		collapsedSections: ["pull_requests", "attachments"],
+	},
+};
+
+/** The user's order puts Attachments first. */
+export const ReorderedSections: Story = {
+	args: {
+		sectionOrder: ["attachments", "subagents", "pull_requests", "repositories"],
+	},
+};
+
+/**
+ * Keyboard focus inside a section shows its reorder controls, as hovering
+ * does. They are hidden until then, so focus reaches them through the
+ * heading.
+ */
+export const SectionReorderControls: Story = {
+	play: async ({ canvasElement }) => {
+		// The first section, so the capture has an arrow that cannot move it.
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Repositories" }).focus();
+		canvas.getByRole("button", { name: "Reorder Repositories" }).focus();
+	},
+};
+
+/** Until the saved order loads, a section has no reorder controls to show. */
+export const SectionWithoutSavedOrder: Story = {
+	args: { onReorderSections: undefined },
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Pull requests" })
+			.focus();
+	},
+};
+
+/** A section picked up with the keyboard fades and keeps its handle shown. */
+export const SectionDragged: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		await userEvent.keyboard("[Space]");
+	},
+};
 
 export const Empty: Story = {
 	args: { overview: mockEmptyChatOverview },
@@ -145,6 +204,56 @@ export const WorkspaceOnly: Story = {
 			workspace: {
 				...mockOverviewWorkspace,
 				name: "a-workspace-name-too-long-for-one-line",
+			},
+		},
+	},
+};
+
+/** A long workspace name still truncates after the cost narrows to its amount. */
+export const LongWorkspaceName: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "a-workspace-name-too-long-to-fit-beside-the-cost",
+			},
+		},
+	},
+};
+
+/** The workspace name fits by using spare width from the cost. */
+export const WorkspaceNameBesideSpareCost: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "my-long-workspace-name",
+			},
+		},
+	},
+};
+
+/** The cost grows past its usual width so the full amount stays visible. */
+export const WideCost: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			cost: { total_cost_micros: 1_234_567_890_000, unpriced_request_count: 0 },
+		},
+	},
+};
+
+/** A wide cost keeps its full amount, so a long workspace name truncates. */
+export const WideCostLongWorkspaceName: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			cost: { total_cost_micros: 1_234_567_890_000, unpriced_request_count: 0 },
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "a-workspace-name-too-long-to-fit-beside-the-cost",
 			},
 		},
 	},
@@ -258,8 +367,8 @@ const mockBusyStatuses: Partial<Record<number, ChatStatus>> = {
 };
 
 /**
- * A large chat lists 5 of its 7 non-idle subagents, the ones that need the user
- * first, and counts all 112.
+ * A large chat lists 5 of its 112 subagents, the ones that need the user
+ * first, and counts all of them.
  */
 export const ManySubagents: Story = {
 	args: {
@@ -274,7 +383,7 @@ export const ManySubagents: Story = {
 	},
 };
 
-/** Every subagent is idle: the section keeps only its count. */
+/** Every subagent is idle: the section still lists them under its count. */
 export const IdleSubagents: Story = {
 	args: {
 		overview: {
