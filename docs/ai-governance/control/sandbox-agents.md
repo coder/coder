@@ -451,6 +451,7 @@ Logs show what it did, so you can tell whether the limits worked.
 
 ## Learn more
 
+- [AI agent security has to be layered](https://coder.com/blog/ai-agent-security-has-to-be-layered)
 - [Docker in workspaces](../../templates/extending-templates/docker-in-workspaces.md)
 - [Template optimization for Coder Agents](../../coder-agents/platform-controls/template-optimization.md)
 - [AI Gateway](../connect/ai-gateway.md)
