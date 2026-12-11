@@ -18844,6 +18844,80 @@ func (q *sqlQuerier) UpdateCryptoKeyDeletesAt(ctx context.Context, arg UpdateCry
 	return i, err
 }
 
+const getDatabaseMigrationAttempts = `-- name: GetDatabaseMigrationAttempts :many
+SELECT id, coder_version, initial_schema_version, target_schema_version, final_schema_version, started_at, finished_at, lock_wait_ms, applied, failed_version, failed_sqlstate, transaction_id, transaction_status, system_identifier FROM database_migration_attempts
+`
+
+func (q *sqlQuerier) GetDatabaseMigrationAttempts(ctx context.Context) ([]DatabaseMigrationAttempt, error) {
+	rows, err := q.db.QueryContext(ctx, getDatabaseMigrationAttempts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DatabaseMigrationAttempt
+	for rows.Next() {
+		var i DatabaseMigrationAttempt
+		if err := rows.Scan(
+			&i.ID,
+			&i.CoderVersion,
+			&i.InitialSchemaVersion,
+			&i.TargetSchemaVersion,
+			&i.FinalSchemaVersion,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.LockWaitMs,
+			&i.Applied,
+			&i.FailedVersion,
+			&i.FailedSqlstate,
+			&i.TransactionID,
+			&i.TransactionStatus,
+			&i.SystemIdentifier,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getDatabaseMigrationVersions = `-- name: GetDatabaseMigrationVersions :many
+SELECT attempt_id, version, name, duration_ms FROM database_migration_versions
+`
+
+func (q *sqlQuerier) GetDatabaseMigrationVersions(ctx context.Context) ([]DatabaseMigrationVersion, error) {
+	rows, err := q.db.QueryContext(ctx, getDatabaseMigrationVersions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DatabaseMigrationVersion
+	for rows.Next() {
+		var i DatabaseMigrationVersion
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.Version,
+			&i.Name,
+			&i.DurationMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateInterruptedDatabaseMigrationAttempts = `-- name: UpdateInterruptedDatabaseMigrationAttempts :exec
 UPDATE database_migration_attempts
 SET transaction_status = pg_xact_status(transaction_id)

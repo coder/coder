@@ -1,3 +1,9 @@
+-- name: GetDatabaseMigrationAttempts :many
+SELECT * FROM database_migration_attempts;
+
+-- name: GetDatabaseMigrationVersions :many
+SELECT * FROM database_migration_versions;
+
 -- name: UpsertDatabaseMigrationAttempt :exec
 -- Inserts the attempt, or updates it with the end of the attempt, and inserts
 -- the durations of its migrations. It is one statement, so both tables are
