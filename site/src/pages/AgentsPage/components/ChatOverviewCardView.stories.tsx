@@ -96,6 +96,8 @@ const meta: Meta<typeof ChatOverviewCardView> = {
 	component: ChatOverviewCardView,
 	args: {
 		overview: mockChatOverview,
+		sectionOrder: overviewSectionIds,
+		onReorderSections: fn(),
 		collapsedSections: [],
 		onToggleSection: fn(),
 		onOpenTarget: fn(),
@@ -123,6 +125,47 @@ export const SomeSectionsCollapsed: Story = {
 	args: {
 		overview: mockLongChatOverview,
 		collapsedSections: ["pull_requests", "attachments"],
+	},
+};
+
+/** The user's order puts Attachments first. */
+export const ReorderedSections: Story = {
+	args: {
+		sectionOrder: ["attachments", "subagents", "pull_requests", "repositories"],
+	},
+};
+
+/**
+ * Keyboard focus inside a section shows its reorder controls, as hovering
+ * does. They are hidden until then, so focus reaches them through the
+ * heading.
+ */
+export const SectionReorderControls: Story = {
+	play: async ({ canvasElement }) => {
+		// The first section, so the capture has an arrow that cannot move it.
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Repositories" }).focus();
+		canvas.getByRole("button", { name: "Reorder Repositories" }).focus();
+	},
+};
+
+/** Until the saved order loads, a section has no reorder controls to show. */
+export const SectionWithoutSavedOrder: Story = {
+	args: { onReorderSections: undefined },
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Pull requests" })
+			.focus();
+	},
+};
+
+/** A section picked up with the keyboard fades and keeps its handle shown. */
+export const SectionDragged: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		await userEvent.keyboard("[Space]");
 	},
 };
 
