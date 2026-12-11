@@ -277,14 +277,6 @@ export const hasFirstUser = (userMetadata: MetadataState<User>) => {
 	});
 };
 
-/** Signs in with a password. Use `AuthProvider`'s `signIn`, which reloads. */
-export const login = () => {
-	return {
-		mutationFn: ({ email, password }: { email: string; password: string }) =>
-			API.login(email, password),
-	};
-};
-
 export const logout = (queryClient: QueryClient): MutationOptions => {
 	return {
 		mutationFn: API.logout,
