@@ -1,7 +1,6 @@
 #!/usr/bin/env sh
 set -eux
 
-BOOTSTRAP_LOG_SOURCE_ID="9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10"
 BOOTSTRAP_LOG_ENTRIES=""
 
 json_escape() {
@@ -132,8 +131,9 @@ cd "$BINARY_DIR"
 # Attempt to download the coder agent.
 # This could fail for a number of reasons, many of which are likely transient.
 # So just keep trying!
+reported_download_err=0
 while :; do
-	# Try a number of different download tools, as we do not know what we
+	# Try a number of different download tools, as we don not know what we
 	# will have available.
 	status=""
 	tool=""
@@ -156,20 +156,32 @@ while :; do
 	echo "error: failed to download coder agent"
 	echo "       command returned: ${status}"
 	print_download_hint "${tool}" "${status}"
+	if [ "$reported_download_err" -eq 0 ]; then
+		case "${tool}:${status}" in
+		curl:22 | wget:8)
+			record_bootstrap_log "error" "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned an HTTP error downloading ${BINARY_URL} (${tool} exit ${status}). Verify that linux/${ARCH} is supported (https://coder.com/docs/install/server/requirements) and check reverse proxy configuration."
+			report_bootstrap_logs
+			reported_download_err=1
+			;;
+		esac
+	fi
 	echo "Trying again in 30 seconds..."
 	sleep 30
 done
 
 if ! chmod +x "$BINARY_NAME"; then
-	log_error "Failed to make ${BINARY_DIR}/${BINARY_NAME} executable. Check directory permissions or set BINARY_DIR to a writable directory."
+	log_error "ERROR [CODER_BOOTSTRAP_EXEC_BLOCKED]: Failed to make ${BINARY_DIR}/${BINARY_NAME} executable. Check directory permissions or set BINARY_DIR to a writable directory."
 	exit 1
 fi
 
 haslibcap2() {
-	command -v setcap >/dev/null 2>&1 && command -v capsh >/dev/null 2>&1
+	command -v setcap /dev/null 2>&1
+	command -v capsh /dev/null 2>&1
 }
 printnetadminmissing() {
-	echo "The root user does not have CAP_NET_ADMIN permission. If running in Docker, add the capability to the container for improved network performance."
+	echo "The root user does not have CAP_NET_ADMIN permission. " + \
+		"If running in Docker, add the capability to the container for " + \
+		"improved network performance."
 	echo "This has security implications. See https://man7.org/linux/man-pages/man7/capabilities.7.html"
 }
 
@@ -180,7 +192,7 @@ if [ -n "${USE_CAP_NET_ADMIN:-}" ]; then
 	if [ "$(id -u)" -eq 0 ]; then
 		echo "Running as root, skipping setcap"
 		# Warn the user if root does not have CAP_NET_ADMIN.
-		if command -v capsh >/dev/null 2>&1 && ! capsh --has-p=CAP_NET_ADMIN; then
+		if ! capsh --has-p=CAP_NET_ADMIN; then
 			printnetadminmissing
 		fi
 
@@ -189,7 +201,7 @@ if [ -n "${USE_CAP_NET_ADMIN:-}" ]; then
 	elif sudo -nl && haslibcap2; then
 		# Make sure the root user has CAP_NET_ADMIN.
 		if sudo -n capsh --has-p=CAP_NET_ADMIN; then
-			sudo -n setcap CAP_NET_ADMIN=+ep "./$BINARY_NAME" || true
+			sudo -n setcap CAP_NET_ADMIN=+ep ./$BINARY_NAME || true
 		else
 			printnetadminmissing
 		fi
@@ -197,7 +209,8 @@ if [ -n "${USE_CAP_NET_ADMIN:-}" ]; then
 	# If we are not running as root, cant sudo, and "setcap" does not exist, we
 	# cannot do anything.
 	else
-		echo "Unable to setcap agent binary. To enable improved network performance, give the agent passwordless sudo permissions and the \"setcap\" + \"capsh\" binaries."
+		echo "Unable to setcap agent binary. To enable improved network performance, " + \
+			"give the agent passwordless sudo permissions and the \"setcap\" + \"capsh\" binaries."
 		echo "This has security implications. See https://man7.org/linux/man-pages/man7/capabilities.7.html"
 	fi
 fi
@@ -221,19 +234,19 @@ output=$(printf "%s\n" "${raw_output}" | head -n1)
 
 if [ "$version_rc" -ne 0 ]; then
 	if [ "$arch_matched" -eq 0 ] || printf "%s" "${raw_output}" | grep -qi "exec format error\|cannot execute binary file\|bad cpu type"; then
-		log_error "ERROR: Failed to execute downloaded agent binary (exit code ${version_rc}): OS or CPU architecture mismatch."
-		log_error "Configured agent binary is linux/${ARCH}, but host reports ${host_os}/${host_arch}. Update os or arch on the coder_agent resource in your template."
+		log_error "ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary (exit code ${version_rc}): OS or CPU architecture mismatch."
+		log_error "Configured agent binary is linux/${ARCH}, but host reports ${host_os}/${host_arch}. Update os or arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/install/server/requirements)."
 		exit 2
 	fi
 	if printf "%s" "${raw_output}" | grep -qi "permission denied"; then
-		log_error "ERROR: Permission denied executing ${BINARY_DIR}/${BINARY_NAME} despite chmod +x (exit code ${version_rc})."
+		log_error "ERROR [CODER_BOOTSTRAP_EXEC_BLOCKED]: Permission denied executing ${BINARY_DIR}/${BINARY_NAME} despite chmod +x (exit code ${version_rc})."
 		log_error "The directory ${BINARY_DIR} may be mounted with noexec. Set BINARY_DIR to an executable directory in your template."
 		exit 2
 	fi
 fi
 
 if ! printf "%s\n" "${output}" | grep -q Coder; then
-	log_error "ERROR: Downloaded agent binary returned unexpected version output"
+	log_error "ERROR: Downloaded agent binary returned unexpected version output [CODER_BOOTSTRAP_INVALID_BINARY]"
 	log_error "${BINARY_NAME} --version output: \"${output}\""
 	log_error "Hint: Verify that ${BINARY_URL} points directly to the Coder server and is not intercepted by a reverse proxy or authentication gateway."
 	exit 2

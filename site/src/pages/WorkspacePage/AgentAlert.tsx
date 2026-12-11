@@ -8,7 +8,10 @@ type AgentAlertProps = {
 	severity: "info" | "warning";
 	prominent: boolean;
 	troubleshootingURL?: string;
-	showWorkspaceLogsLink?: boolean;
+	secondaryDocsLink?: {
+		label: string;
+		path: string;
+	};
 };
 
 export const AgentAlert: React.FC<AgentAlertProps> = ({
@@ -17,14 +20,14 @@ export const AgentAlert: React.FC<AgentAlertProps> = ({
 	severity,
 	prominent,
 	troubleshootingURL,
-	showWorkspaceLogsLink,
+	secondaryDocsLink,
 }) => {
 	return (
 		<Alert
 			severity={severity}
 			prominent={prominent}
 			actions={
-				troubleshootingURL || showWorkspaceLogsLink ? (
+				troubleshootingURL || secondaryDocsLink ? (
 					<div className="flex flex-wrap items-center gap-2">
 						{troubleshootingURL && (
 							<Button size="sm" asChild>
@@ -33,14 +36,14 @@ export const AgentAlert: React.FC<AgentAlertProps> = ({
 								</a>
 							</Button>
 						)}
-						{showWorkspaceLogsLink && (
+						{secondaryDocsLink && (
 							<Button size="sm" variant="outline" asChild>
 								<a
-									href={docs("/admin/monitoring/logs#workspace-logs")}
+									href={docs(secondaryDocsLink.path)}
 									target="_blank"
 									rel="noreferrer"
 								>
-									View workspace logs docs
+									{secondaryDocsLink.label}
 								</a>
 							</Button>
 						)}

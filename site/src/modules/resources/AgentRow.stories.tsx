@@ -274,7 +274,7 @@ export const ConnectingWithBootstrapError: Story = {
 						id: 1,
 						level: "error",
 						output:
-							"ERROR: Failed to execute downloaded agent binary (exit code 126): OS or CPU architecture mismatch.",
+							"ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary (exit code 126): OS or CPU architecture mismatch.",
 						source_id: BOOTSTRAP_LOG_SOURCE_ID,
 						created_at: fixedLogTimestamp,
 					},
