@@ -194,9 +194,13 @@ _gen/bin/configdocgen: $(wildcard scripts/configdocgen/*.go) $(wildcard codersdk
 	@mkdir -p _gen/bin
 	go build -o $@ ./scripts/configdocgen
 
-_gen/bin/dbdump: $(wildcard coderd/database/gen/dump/*.go) $(DBDUMP_INPUTS) | _gen
+_gen/bin/dbdump: $(wildcard coderd/database/gen/dump/*.go) $(wildcard coderd/database/gen/internal/scratchdb/*.go) $(DBDUMP_INPUTS) | _gen
 	@mkdir -p _gen/bin
 	go build -o $@ ./coderd/database/gen/dump
+
+_gen/bin/migrationchanges: $(wildcard coderd/database/gen/migrationchanges/*.go) coderd/database/gen/migrationchanges/changes.sql $(wildcard coderd/database/gen/internal/scratchdb/*.go) $(DBDUMP_INPUTS) | _gen
+	@mkdir -p _gen/bin
+	go build -o $@ ./coderd/database/gen/migrationchanges
 
 _gen/bin/examplegen: $(wildcard scripts/examplegen/*.go) | _gen
 	@mkdir -p _gen/bin
@@ -1130,6 +1134,7 @@ offlinedocs/check: offlinedocs/node_modules/.installed
 # as a target for jobs that need to run after the database is generated.
 DB_GEN_FILES := \
 	coderd/database/dump.sql \
+	coderd/database/migrations/changes.json \
 	coderd/database/querier.go \
 	coderd/database/unique_constraint.go \
 	coderd/database/dbmetrics/querymetrics.go \
@@ -1263,6 +1268,12 @@ gen/mark-fresh:
 # applied.
 coderd/database/dump.sql: coderd/database/gen/dump/main.go $(DBDUMP_INPUTS) | _gen/bin/dbdump
 	_gen/bin/dbdump
+	touch "$@"
+
+# Runs migrations with event triggers to record the table changes of each
+# migration.
+coderd/database/migrations/changes.json: coderd/database/gen/migrationchanges/main.go coderd/database/gen/migrationchanges/changes.sql $(DBDUMP_INPUTS) | _gen/bin/migrationchanges
+	_gen/bin/migrationchanges
 	touch "$@"
 
 # Generates Go code for querying the database.
