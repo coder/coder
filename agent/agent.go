@@ -441,6 +441,7 @@ func (a *agent) init() {
 	containerAPIOpts := []agentcontainers.Option{
 		agentcontainers.WithExecer(a.execer),
 		agentcontainers.WithCommandEnv(a.sshServer.CommandEnv),
+		agentcontainers.WithEnvInfo(a.envInfo),
 		agentcontainers.WithScriptLogger(func(logSourceID uuid.UUID) agentcontainers.ScriptLogger {
 			return a.logSender.GetScriptLogger(logSourceID)
 		}),
@@ -1260,7 +1261,7 @@ func (a *agent) handleManifest(manifestOK *checkpoint) func(ctx context.Context,
 			return xerrors.Errorf("expand directory: %w", err)
 		}
 		// Normalize all devcontainer paths by making them absolute.
-		manifest.Devcontainers = agentcontainers.ExpandAllDevcontainerPaths(a.logger, a.expandPathToAbs, manifest.Devcontainers)
+		manifest.Devcontainers = agentcontainers.ExpandAllDevcontainerPaths(a.logger, a.envInfo, a.expandPathToAbs, manifest.Devcontainers)
 		subsys, err := agentsdk.ProtoFromSubsystems(a.subsystems)
 		if err != nil {
 			a.logger.Critical(ctx, "failed to convert subsystems", slog.Error(err))

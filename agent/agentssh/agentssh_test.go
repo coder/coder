@@ -219,6 +219,25 @@ func TestNewServer_ExecuteShebang(t *testing.T) {
 		_, err := s.CreateCommand(ctx, `whatever`, nil, ei)
 		require.ErrorIs(t, err, assert.AnError)
 	})
+	t.Run("ServerConfigEnvInfoerDefault", func(t *testing.T) {
+		t.Parallel()
+		ei := &fakeEnvInfoer{
+			CurrentUserFn: func() (u *user.User, err error) {
+				return nil, assert.AnError
+			},
+		}
+		srv, err := agentssh.NewServer(ctx, logger, prometheus.NewRegistry(), afero.NewMemMapFs(), agentexec.DefaultExecer, &agentssh.Config{
+			EnvInfo: ei,
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = srv.Close() })
+
+		_, _, _, err = srv.CommandEnv(nil, nil)
+		require.ErrorIs(t, err, assert.AnError)
+
+		_, err = srv.CreateCommand(ctx, `whatever`, nil, nil)
+		require.ErrorIs(t, err, assert.AnError)
+	})
 }
 
 type fakeEnvInfoer struct {

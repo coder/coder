@@ -2,7 +2,6 @@ package agentssh
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -10,7 +9,18 @@ import (
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/coder/coder/v2/agent/usershell"
 )
+
+type testX11EnvInfo struct {
+	usershell.SystemEnvInfo
+	home string
+}
+
+func (e testX11EnvInfo) HomeDir() (string, error) {
+	return e.home, nil
+}
 
 func Test_addXauthEntry(t *testing.T) {
 	t.Parallel()
@@ -224,21 +234,20 @@ func Test_addXauthEntry(t *testing.T) {
 		},
 	}
 
-	homedir, err := os.UserHomeDir()
-	require.NoError(t, err)
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			fs := afero.NewMemMapFs()
+			homedir := t.TempDir()
+			envInfo := testX11EnvInfo{home: homedir}
 			if tt.authFile != nil {
 				err := afero.WriteFile(fs, filepath.Join(homedir, ".Xauthority"), tt.authFile, 0o600)
 				require.NoError(t, err)
 			}
 
 			for _, entry := range tt.entries {
-				err := addXauthEntry(context.Background(), fs, entry.address, entry.display, entry.authProtocol, entry.authCookie)
+				err := addXauthEntry(context.Background(), fs, envInfo, entry.address, entry.display, entry.authProtocol, entry.authCookie)
 				require.NoError(t, err)
 			}
 
@@ -250,4 +259,18 @@ func Test_addXauthEntry(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_addXauthEntry_EnvInfo(t *testing.T) {
+	t.Parallel()
+
+	fs := afero.NewMemMapFs()
+	injectedHome := t.TempDir()
+
+	err := addXauthEntry(context.Background(), fs, testX11EnvInfo{home: injectedHome}, "w", "0", "MIT-MAGIC-COOKIE-1", "00")
+	require.NoError(t, err)
+
+	gotAuthFile, err := afero.ReadFile(fs, filepath.Join(injectedHome, ".Xauthority"))
+	require.NoError(t, err)
+	require.NotEmpty(t, gotAuthFile)
 }

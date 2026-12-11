@@ -20,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentssh"
 	"github.com/coder/coder/v2/agent/agenttest"
 	"github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/testutil"
@@ -90,6 +91,73 @@ func TestExecuteCreatesMissingLogDir(t *testing.T) {
 	exists, err := afero.Exists(fs, logPath)
 	require.NoError(t, err)
 	require.True(t, exists, "expected log file to be created at %s", logPath)
+}
+
+type fakeScriptEnvInfo struct {
+	usershell.SystemEnvInfo
+	home     string
+	extraEnv []string
+}
+
+func (e fakeScriptEnvInfo) HomeDir() (string, error) {
+	return e.home, nil
+}
+
+func (e fakeScriptEnvInfo) Environ() []string {
+	return append(e.SystemEnvInfo.Environ(), e.extraEnv...)
+}
+
+func TestExecuteLogPathUsesEnvInfo(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	fs := afero.NewMemMapFs()
+	logger := testutil.Logger(t)
+	injectedHome := t.TempDir()
+	envInfo := fakeScriptEnvInfo{
+		home:     injectedHome,
+		extraEnv: []string{"LOG_SUBDIR=first", "LOG_SUBDIR=custom", "SCRIPT_MARK=from-envinfo"},
+	}
+
+	s, err := agentssh.NewServer(context.Background(), logger, prometheus.NewRegistry(), fs, agentexec.DefaultExecer, &agentssh.Config{
+		EnvInfo: envInfo,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = s.Close()
+	})
+
+	fLogger := newFakeScriptLogger()
+	runner := agentscripts.New(agentscripts.Options{
+		LogDir:      t.TempDir(),
+		DataDirBase: t.TempDir(),
+		Logger:      logger,
+		SSHServer:   s,
+		Filesystem:  fs,
+		GetScriptLogger: func(uuid.UUID) agentscripts.ScriptLogger {
+			return fLogger
+		},
+	})
+	defer runner.Close()
+
+	script := "echo hello $SCRIPT_MARK"
+	if runtime.GOOS == "windows" {
+		script = "cmd.exe /c echo hello %SCRIPT_MARK%"
+	}
+
+	aAPI := agenttest.NewFakeAgentAPI(t, logger, nil, nil)
+	err = runner.Init([]codersdk.WorkspaceAgentScript{{
+		LogSourceID: uuid.New(),
+		LogPath:     "~/logs/$LOG_SUBDIR/script.log",
+		Script:      script,
+	}}, aAPI.ScriptCompleted)
+	require.NoError(t, err)
+	require.NoError(t, runner.Execute(ctx, agentscripts.ExecuteAllScripts))
+
+	wantPath := filepath.Join(injectedHome, "logs", "custom", "script.log")
+	content, err := afero.ReadFile(fs, wantPath)
+	require.NoError(t, err)
+	require.Contains(t, string(content), "hello from-envinfo")
 }
 
 func TestEnv(t *testing.T) {

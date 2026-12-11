@@ -19,6 +19,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentcontext"
+	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
@@ -70,7 +71,7 @@ func (api *API) HandleBundleFiles(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.WriteHeader(http.StatusOK)
-	if err := collectBundleFiles(ctx, clientCtx, home, req, w, api.bundleFilesLimits); err != nil {
+	if err := collectBundleFiles(ctx, clientCtx, home, api.envInfo, req, w, api.bundleFilesLimits); err != nil {
 		api.logger.Error(clientCtx, "collect bundle files", slog.Error(err))
 	}
 }
@@ -79,7 +80,7 @@ func (api *API) HandleBundleFiles(w http.ResponseWriter, r *http.Request) {
 // and a manifest.json describing the collection. Per-path problems are
 // recorded in the manifest, not fatal. ctx bounds the collection;
 // clientCtx is the request context.
-func collectBundleFiles(ctx, clientCtx context.Context, home string, req workspacesdk.BundleFilesRequest, w io.Writer, limits workspacesdk.BundleFilesLimits) error {
+func collectBundleFiles(ctx, clientCtx context.Context, home string, envInfo usershell.EnvInfoer, req workspacesdk.BundleFilesRequest, w io.Writer, limits workspacesdk.BundleFilesLimits) error {
 	manifest := workspacesdk.BundleFilesManifest{Requested: req.Paths, Limits: limits}
 	paths := req.Paths
 
@@ -95,6 +96,7 @@ func collectBundleFiles(ctx, clientCtx context.Context, home string, req workspa
 		tw:             tw,
 		clientCtx:      clientCtx,
 		home:           home,
+		envInfo:        envInfo,
 		limits:         limits,
 		manifest:       &manifest,
 		seenPaths:      map[string]struct{}{},
@@ -139,6 +141,7 @@ type bundleFilesCollector struct {
 	tw             *tar.Writer
 	clientCtx      context.Context
 	home           string
+	envInfo        usershell.EnvInfoer
 	limits         workspacesdk.BundleFilesLimits
 	manifest       *workspacesdk.BundleFilesManifest
 	seenPaths      map[string]struct{}
@@ -154,7 +157,7 @@ func (c *bundleFilesCollector) collectPattern(ctx context.Context, requested str
 		return c.stop(requested, "", "file count limit reached")
 	}
 
-	matches, matchesTruncated, err := bundleFileMatches(ctx, c.home, requested, c.limits.MaxFiles-c.filesWritten)
+	matches, matchesTruncated, err := bundleFileMatches(ctx, c.home, c.envInfo, requested, c.limits.MaxFiles-c.filesWritten)
 	if err != nil {
 		if ctx.Err() != nil {
 			return c.stopCanceled(requested, "")
@@ -256,11 +259,11 @@ func (c *bundleFilesCollector) stopCanceled(requested string, filePath string) b
 // bundleFileMatches expands requested against home and returns matching
 // cleaned absolute paths. Non-glob paths return a single candidate without
 // checking existence; the caller reports missing files on stat.
-func bundleFileMatches(ctx context.Context, home string, requested string, maxMatches int) ([]string, bool, error) {
+func bundleFileMatches(ctx context.Context, home string, envInfo usershell.EnvInfoer, requested string, maxMatches int) ([]string, bool, error) {
 	// Env vars expand from the agent environment and ~ resolves against
 	// the agent home, matching the agent's expandPathToAbs. Glob patterns
 	// never exist on disk, so canonicalization keeps them lexical.
-	abs, err := agentcontext.CanonicalizePathIn(home, os.ExpandEnv(requested))
+	abs, err := agentcontext.CanonicalizePathIn(home, usershell.ExpandEnv(envInfo, requested))
 	if err != nil {
 		return nil, false, err
 	}

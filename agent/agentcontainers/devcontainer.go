@@ -2,12 +2,12 @@ package agentcontainers
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 
 	"github.com/google/uuid"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -50,15 +50,15 @@ ScriptLoop:
 // ExpandAllDevcontainerPaths expands all devcontainer paths in the given
 // devcontainers. This is required by the devcontainer CLI, which requires
 // absolute paths for the workspace folder and config path.
-func ExpandAllDevcontainerPaths(logger slog.Logger, expandPath func(string) (string, error), devcontainers []codersdk.WorkspaceAgentDevcontainer) []codersdk.WorkspaceAgentDevcontainer {
+func ExpandAllDevcontainerPaths(logger slog.Logger, envInfo usershell.EnvInfoer, expandPath func(string) (string, error), devcontainers []codersdk.WorkspaceAgentDevcontainer) []codersdk.WorkspaceAgentDevcontainer {
 	expanded := make([]codersdk.WorkspaceAgentDevcontainer, 0, len(devcontainers))
 	for _, dc := range devcontainers {
-		expanded = append(expanded, expandDevcontainerPaths(logger, expandPath, dc))
+		expanded = append(expanded, expandDevcontainerPaths(logger, envInfo, expandPath, dc))
 	}
 	return expanded
 }
 
-func expandDevcontainerPaths(logger slog.Logger, expandPath func(string) (string, error), dc codersdk.WorkspaceAgentDevcontainer) codersdk.WorkspaceAgentDevcontainer {
+func expandDevcontainerPaths(logger slog.Logger, envInfo usershell.EnvInfoer, expandPath func(string) (string, error), dc codersdk.WorkspaceAgentDevcontainer) codersdk.WorkspaceAgentDevcontainer {
 	logger = logger.With(slog.F("devcontainer", dc.Name), slog.F("workspace_folder", dc.WorkspaceFolder), slog.F("config_path", dc.ConfigPath))
 
 	if wf, err := expandPath(dc.WorkspaceFolder); err != nil {
@@ -76,14 +76,14 @@ func expandDevcontainerPaths(logger slog.Logger, expandPath func(string) (string
 				dc.ConfigPath = cp
 			}
 		} else {
-			dc.ConfigPath = relativePathToAbs(dc.WorkspaceFolder, dc.ConfigPath)
+			dc.ConfigPath = relativePathToAbs(envInfo, dc.WorkspaceFolder, dc.ConfigPath)
 		}
 	}
 	return dc
 }
 
-func relativePathToAbs(workdir, path string) string {
-	path = os.ExpandEnv(path)
+func relativePathToAbs(envInfo usershell.EnvInfoer, workdir, path string) string {
+	path = usershell.ExpandEnv(envInfo, path)
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(workdir, path)
 	}
