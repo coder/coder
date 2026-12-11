@@ -299,7 +299,7 @@ Admins: See the template schedule settings for more information on configuring A
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-You can set your quiet hours in **Account** > **Quiet hours**.
+To set your quiet hours, select your avatar, then select **Account** > **Quiet hours**.
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the **start** of the user's quiet hours.
 
 ![User schedule settings](../images/admin/templates/schedule/user-quiet-hours.png)
