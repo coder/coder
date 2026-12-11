@@ -115,7 +115,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("AgentUnreachable", func(t *testing.T) {
+	t.Run("AgentNotConnected", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
 			name         string
@@ -134,12 +134,11 @@ func TestRun(t *testing.T) {
 				ws, agt, _ := seedWorkspaceWithAgent(ctx, t, client, db, admin)
 
 				bun, err := support.Run(ctx, &support.Deps{
-					Client:           client,
-					Log:              slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Named("bundle").Leveled(slog.LevelDebug),
-					WorkspaceID:      ws.ID,
-					AgentID:          agt.ID,
-					AgentDialTimeout: testutil.WaitShort,
-					CollectPprof:     tc.collectPprof,
+					Client:       client,
+					Log:          slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Named("bundle").Leveled(slog.LevelDebug),
+					WorkspaceID:  ws.ID,
+					AgentID:      agt.ID,
+					CollectPprof: tc.collectPprof,
 				})
 				require.NoError(t, err)
 				require.NoError(t, ctx.Err(), "Run must finish before the test deadline")
@@ -154,7 +153,7 @@ func TestRun(t *testing.T) {
 				assert.Nil(t, bun.Agent.ListeningPorts, "agent listening ports should be absent")
 				assert.Empty(t, bun.Agent.Manifest, "agent manifest should be absent")
 				logs := strings.Join(bun.Logs, "\n")
-				assert.Contains(t, logs, "agent unreachable, skipping agent-connected sections")
+				assert.Contains(t, logs, "agent not connected, skipping agent-connected sections")
 				if tc.collectPprof {
 					assert.Contains(t, logs, "skipping agent pprof: agent unreachable")
 					assert.Nil(t, bun.Pprof.Agent, "agent pprof should not be collected")

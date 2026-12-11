@@ -127,8 +127,8 @@ type PprofCollection struct {
 }
 
 const (
-	// defaultAgentDialTimeout bounds waiting for the agent to become reachable when Deps.AgentDialTimeout is unset.
-	defaultAgentDialTimeout = 30 * time.Second
+	// agentDialTimeout bounds waiting for a connected agent to become reachable over tailnet.
+	agentDialTimeout = 30 * time.Second
 	// agentRequestTimeout bounds each request made over an established agent connection.
 	agentRequestTimeout = 10 * time.Second
 	// agentBundleFilesTimeout bounds collecting workspace files, which transfer more data than other agent requests.
@@ -156,9 +156,6 @@ type Deps struct {
 	WorkspaceFilePatterns []string
 	// CollectPprof toggles server and agent pprof collection.
 	CollectPprof bool
-	// AgentDialTimeout bounds how long to wait for the agent to become
-	// reachable over tailnet. Zero or negative uses defaultAgentDialTimeout.
-	AgentDialTimeout time.Duration
 }
 
 func DeploymentInfo(ctx context.Context, client *codersdk.Client, log slog.Logger, workspacesCap int) Deployment {
@@ -552,8 +549,8 @@ func WorkspaceInfo(ctx context.Context, client *codersdk.Client, log slog.Logger
 }
 
 // AgentInfo collects agent information and reports whether the agent was
-// reachable over tailnet within dialTimeout.
-func AgentInfo(ctx context.Context, client *codersdk.Client, log slog.Logger, agentID uuid.UUID, workspaceFilePatterns []string, dialTimeout time.Duration) (Agent, bool) {
+// reachable over tailnet.
+func AgentInfo(ctx context.Context, client *codersdk.Client, log slog.Logger, agentID uuid.UUID, workspaceFilePatterns []string) (Agent, bool) {
 	var (
 		a  Agent
 		eg errgroup.Group
@@ -564,15 +561,13 @@ func AgentInfo(ctx context.Context, client *codersdk.Client, log slog.Logger, ag
 		return a, false
 	}
 
-	eg.Go(func() error {
-		agt, err := client.WorkspaceAgent(ctx, agentID)
-		if err != nil {
-			return xerrors.Errorf("fetch workspace agent: %w", err)
-		}
-		sanitizeEnv(agt.EnvironmentVariables)
-		a.Agent = &agt
-		return nil
-	})
+	agt, err := client.WorkspaceAgent(ctx, agentID)
+	if err != nil {
+		log.Error(ctx, "fetch workspace agent", slog.Error(err), slog.F("agent_id", agentID))
+		return a, false
+	}
+	sanitizeEnv(agt.EnvironmentVariables)
+	a.Agent = &agt
 
 	eg.Go(func() error {
 		agentLogCh, closer, err := client.WorkspaceAgentLogsAfter(ctx, agentID, 0, false)
@@ -590,7 +585,7 @@ func AgentInfo(ctx context.Context, client *codersdk.Client, log slog.Logger, ag
 
 	// to simplify control flow, fetching information directly from
 	// the agent is handled in a separate function
-	closer, reachable := connectedAgentInfo(ctx, client, log, agentID, workspaceFilePatterns, dialTimeout, &eg, &a)
+	closer, reachable := connectedAgentInfo(ctx, client, log, agt, workspaceFilePatterns, &eg, &a)
 	defer closer()
 
 	if err := eg.Wait(); err != nil {
@@ -600,11 +595,11 @@ func AgentInfo(ctx context.Context, client *codersdk.Client, log slog.Logger, ag
 	return a, reachable
 }
 
-// dialReachableAgent dials the agent, giving up after dialTimeout. DialAgent
+// dialReachableAgent dials the agent, giving up after agentDialTimeout. DialAgent
 // waits for the agent to become reachable and closes the conn on failure, so
 // the caller owns the conn only when err is nil.
-func dialReachableAgent(ctx context.Context, client *codersdk.Client, log slog.Logger, agentID uuid.UUID, dialTimeout time.Duration) (workspacesdk.AgentConn, error) {
-	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+func dialReachableAgent(ctx context.Context, client *codersdk.Client, log slog.Logger, agentID uuid.UUID) (workspacesdk.AgentConn, error) {
+	dialCtx, cancel := context.WithTimeout(ctx, agentDialTimeout)
 	defer cancel()
 
 	conn, err := workspacesdk.New(client).
@@ -613,7 +608,7 @@ func dialReachableAgent(ctx context.Context, client *codersdk.Client, log slog.L
 			BlockEndpoints: false,
 		})
 	if err != nil {
-		return nil, xerrors.Errorf("dial agent (timeout %s): %w", dialTimeout, err)
+		return nil, xerrors.Errorf("dial agent (timeout %s): %w", agentDialTimeout, err)
 	}
 	return conn, nil
 }
@@ -625,11 +620,17 @@ func closeAgentConn(ctx context.Context, log slog.Logger, conn workspacesdk.Agen
 	<-conn.TailnetConn().Closed()
 }
 
-func connectedAgentInfo(ctx context.Context, client *codersdk.Client, log slog.Logger, agentID uuid.UUID, workspaceFilePatterns []string, dialTimeout time.Duration, eg *errgroup.Group, a *Agent) (closer func(), reachable bool) {
-	conn, err := dialReachableAgent(ctx, client, log.Named("dial-agent"), agentID, dialTimeout)
+func connectedAgentInfo(ctx context.Context, client *codersdk.Client, log slog.Logger, agt codersdk.WorkspaceAgent, workspaceFilePatterns []string, eg *errgroup.Group, a *Agent) (closer func(), reachable bool) {
+	// The server coordinates the dial, so it can only succeed for an agent
+	// that is connected to the server.
+	if agt.Status != codersdk.WorkspaceAgentConnected {
+		log.Warn(ctx, "agent not connected, skipping agent-connected sections", slog.F("status", agt.Status))
+		return func() {}, false
+	}
+
+	conn, err := dialReachableAgent(ctx, client, log.Named("dial-agent"), agt.ID)
 	if err != nil {
-		log.Warn(ctx, "agent unreachable, skipping agent-connected sections",
-			slog.F("timeout", dialTimeout), slog.Error(err))
+		log.Warn(ctx, "agent unreachable, skipping agent-connected sections", slog.Error(err))
 		return func() {}, false
 	}
 
@@ -1144,10 +1145,6 @@ func Run(ctx context.Context, d *Deps) (*Bundle, error) {
 	d.Log.Info(ctx, "running as user", slog.F("me", me))
 
 	totalCap := d.WorkspacesTotalCap
-	dialTimeout := d.AgentDialTimeout
-	if dialTimeout <= 0 {
-		dialTimeout = defaultAgentDialTimeout
-	}
 	var agentReachable bool
 
 	var eg errgroup.Group
@@ -1184,7 +1181,7 @@ func Run(ctx context.Context, d *Deps) (*Bundle, error) {
 		return nil
 	})
 	eg.Go(func() error {
-		ai, reachable := AgentInfo(ctx, d.Client, d.Log, d.AgentID, d.WorkspaceFilePatterns, dialTimeout)
+		ai, reachable := AgentInfo(ctx, d.Client, d.Log, d.AgentID, d.WorkspaceFilePatterns)
 		b.Agent = ai
 		agentReachable = reachable
 		return nil
@@ -1241,7 +1238,7 @@ func Run(ctx context.Context, d *Deps) (*Bundle, error) {
 		case !agentReachable:
 			d.Log.Warn(ctx, "skipping agent pprof: agent unreachable")
 		default:
-			b.Pprof.Agent = collectAgentPprof(ctx, d, dialTimeout)
+			b.Pprof.Agent = collectAgentPprof(ctx, d)
 		}
 	}
 
@@ -1271,11 +1268,10 @@ func VersionSupportsPprof(version string) bool {
 }
 
 // collectAgentPprof collects pprof data from the agent over tailnet.
-func collectAgentPprof(ctx context.Context, d *Deps, dialTimeout time.Duration) *PprofCollection {
-	conn, err := dialReachableAgent(ctx, d.Client, d.Log.Named("dial-agent-pprof"), d.AgentID, dialTimeout)
+func collectAgentPprof(ctx context.Context, d *Deps) *PprofCollection {
+	conn, err := dialReachableAgent(ctx, d.Client, d.Log.Named("dial-agent-pprof"), d.AgentID)
 	if err != nil {
-		d.Log.Warn(ctx, "failed to connect to agent for pprof collection",
-			slog.F("timeout", dialTimeout), slog.Error(err))
+		d.Log.Warn(ctx, "failed to connect to agent for pprof collection", slog.Error(err))
 		return nil
 	}
 	defer closeAgentConn(ctx, d.Log, conn)
