@@ -2,6 +2,7 @@ package mcpclient
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/xerrors"
@@ -145,15 +147,28 @@ func (r *maxResponseReadCloser) Close() error {
 	return r.body.Close()
 }
 
+// mcpSessionIDHeader is the MCP Streamable HTTP session header name.
+const mcpSessionIDHeader = "Mcp-Session-Id"
+
+// postAttemptState tracks HTTP POST provenance for one tool call attempt.
+type postAttemptState struct {
+	issued atomic.Bool
+	saw404 atomic.Bool
+}
+
+type postAttemptStateKey struct{}
+
+func withPostAttemptState(ctx context.Context) (context.Context, *postAttemptState) {
+	state := &postAttemptState{}
+	return context.WithValue(ctx, postAttemptStateKey{}, state), state
+}
+
 func httpClientWithHeaders(base *http.Client, headers map[string]string, signingSecret string) *http.Client {
 	if base == nil || base.Transport == nil {
 		base = NewHTTPClient(base)
 	}
 	client := *base
 	client.CheckRedirect = safedial.CheckSameOriginRedirect
-	if len(headers) == 0 && signingSecret == "" {
-		return &client
-	}
 	client.Transport = &signingRoundTripper{
 		base:          base.Transport,
 		headers:       headers,
@@ -169,23 +184,40 @@ type signingRoundTripper struct {
 }
 
 func (s *signingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	clone := req.Clone(req.Context())
-	for k, v := range s.headers {
-		clone.Header.Set(k, v)
-	}
-	if s.signingSecret != "" {
-		body, err := bufferRequestBody(req, clone)
-		if err != nil {
-			return nil, xerrors.Errorf("buffer MCP request body: %w", err)
+	outReq := req
+	if len(s.headers) > 0 || s.signingSecret != "" {
+		clone := req.Clone(req.Context())
+		for k, v := range s.headers {
+			clone.Header.Set(k, v)
 		}
-		timestamp := strconv.FormatInt(time.Now().Unix(), 10)
-		clone.Header.Set(HeaderCoderSignatureTimestamp, timestamp)
-		clone.Header.Set(HeaderCoderSignature, signMCPRequest(
-			s.signingSecret,
-			mcpSignatureCanonical(clone, timestamp, body),
-		))
+		if s.signingSecret != "" {
+			body, err := bufferRequestBody(req, clone)
+			if err != nil {
+				return nil, xerrors.Errorf("buffer MCP request body: %w", err)
+			}
+			timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+			clone.Header.Set(HeaderCoderSignatureTimestamp, timestamp)
+			clone.Header.Set(HeaderCoderSignature, signMCPRequest(
+				s.signingSecret,
+				mcpSignatureCanonical(clone, timestamp, body),
+			))
+		}
+		outReq = clone
 	}
-	return s.base.RoundTrip(clone)
+	var state *postAttemptState
+	if req.Method == http.MethodPost {
+		if ps, ok := req.Context().Value(postAttemptStateKey{}).(*postAttemptState); ok && ps != nil {
+			state = ps
+			state.issued.Store(true)
+		}
+	}
+	resp, err := s.base.RoundTrip(outReq)
+	if state != nil && err == nil && resp != nil &&
+		resp.StatusCode == http.StatusNotFound &&
+		outReq.Header.Get(mcpSessionIDHeader) != "" {
+		state.saw404.Store(true)
+	}
+	return resp, err
 }
 
 // eventsHeadersKey carries the routing headers of one events/* request

@@ -2,16 +2,24 @@ package mcpclient
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/safedial"
 )
 
 func TestSummaryErrorTruncation(t *testing.T) {
@@ -86,4 +94,87 @@ func TestBuildAuthHeadersSkipsFailedToken(t *testing.T) {
 		)
 		require.Equal(t, "Bearer valid", headers["Authorization"])
 	})
+}
+
+// TestManagedSession_CloseDuringRedialClosesFreshSession deterministically
+// exercises the post-redial m.closed guard: redial returns a live stateful
+// session after close() has run, and runRedial closes it via DELETE.
+func TestManagedSession_CloseDuringRedialClosesFreshSession(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+	var mu sync.Mutex
+	deletedIDs := make(map[string]int)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "fresh-close", Version: "1.0.0"}, nil)
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			if sid := r.Header.Get(mcpSessionIDHeader); sid != "" {
+				mu.Lock()
+				deletedIDs[sid]++
+				mu.Unlock()
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	httpClient := NewHTTPClient(nil, safedial.WithAllowedPrefixes(
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("::1/128"),
+	))
+	dial := func() (*mcp.ClientSession, error) {
+		client := mcp.NewClient(&mcp.Implementation{Name: "coder", Version: "test"}, nil)
+		return client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL, HTTPClient: httpClient}, nil)
+	}
+
+	initial, err := dial()
+	require.NoError(t, err)
+
+	redialReady := make(chan struct{})
+	releaseRedial := make(chan struct{})
+	var freshID string
+
+	managed := newManagedSession(initial, func(_ context.Context) (*mcp.ClientSession, error) {
+		// Dial with background ctx so redial finishes after close() runs.
+		fresh, dialErr := dial()
+		if dialErr != nil {
+			return nil, dialErr
+		}
+		mu.Lock()
+		freshID = fresh.ID()
+		mu.Unlock()
+		close(redialReady)
+		<-releaseRedial
+		return fresh, nil
+	}, connectionKindOrg, secretRedactor{}, logger)
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, rErr := managed.reconnect(ctx, initial)
+		errCh <- rErr
+	}()
+
+	select {
+	case <-redialReady:
+	case <-time.After(testutil.WaitShort):
+		t.Fatal("timed out waiting for redial")
+	}
+
+	managed.close()
+	close(releaseRedial)
+
+	select {
+	case rErr := <-errCh:
+		require.ErrorIs(t, rErr, mcp.ErrConnectionClosed)
+	case <-time.After(testutil.WaitShort):
+		t.Fatal("timed out waiting for reconnect")
+	}
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return freshID != "" && deletedIDs[freshID] == 1
+	}, testutil.WaitShort, testutil.IntervalFast, "fresh session returned after close() was not closed via DELETE")
 }
