@@ -53,7 +53,7 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 						{scheduleSummary(scheduleQuery.data)}
 					</Alert>
 					<UserWorkspaceScheduleForm
-						schedule={scheduleQuery.data}
+						initialSchedule={scheduleQuery.data}
 						now={new Date()}
 						saveError={updateMutation.error}
 						onSave={(request) => updateMutation.mutate(request)}

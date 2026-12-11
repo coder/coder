@@ -26,7 +26,7 @@ import { scheduleToFormValues } from "./userWorkspaceSchedule";
 const SAVE_DELAY_MS = 1000;
 
 type UserWorkspaceScheduleFormProps = {
-	schedule: UserDefaultWorkspaceSchedule;
+	initialSchedule: UserDefaultWorkspaceSchedule;
 	/** The time whose UTC offset the timezone field shows. */
 	now: Date;
 	saveError: unknown;
@@ -38,9 +38,9 @@ const hasNoDays = (values: WorkspaceScheduleFormValues) =>
 
 export const UserWorkspaceScheduleForm: React.FC<
 	UserWorkspaceScheduleFormProps
-> = ({ schedule, now, saveError, onSave }) => {
+> = ({ initialSchedule, now, saveError, onSave }) => {
 	// Seeded once, so the refetch after a save keeps edits made since.
-	const [values, setValues] = useState(() => scheduleToFormValues(schedule));
+	const [values, setValues] = useState(() => scheduleToFormValues(initialSchedule));
 	const { debounced: saveLater } = useDebouncedFunction(
 		(next: WorkspaceScheduleFormValues) => {
 			if (hasNoDays(next)) {
