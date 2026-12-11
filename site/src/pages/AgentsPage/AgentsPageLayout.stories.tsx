@@ -529,8 +529,7 @@ export const WithChatList: Story = {
 	},
 };
 
-// The server listed the first chat on top. A watch event then gave the
-// second one newer activity without moving its cached row.
+// The cached list holds the chat with the newest activity second.
 export const SidebarSortedByRecentActivity: Story = {
 	beforeEach: () => {
 		mockChats([

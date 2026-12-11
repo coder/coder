@@ -20,13 +20,14 @@ import { getErrorMessage } from "#/api/errors";
 import { chatProjectSummariesKey } from "#/api/queries/chatProjects";
 import {
 	addChildToParentInCache,
+	applyChatReadStateToLists,
 	applyWatchedChatArchived,
 	applyWatchedChatCreatedOrUnarchived,
-	cancelChatListRefetches,
 	cancelLoadedChatEntityRefetch,
 	chatEntityKey,
 	findChatInListCaches,
 	infiniteChats,
+	interruptChatListRefetches,
 	invalidateChatCostTree,
 	invalidateChatDiffContents,
 	invalidateChatEntity,
@@ -34,17 +35,15 @@ import {
 	invalidateChatListsMissingChat,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
-	invalidateStatusFilteredChatLists,
 	mergeWatchedChatIntoCaches,
 	prependToInfiniteChatsCache,
 	proposeChatTitle,
+	removeInactiveStatusFilteredChatLists,
 	resetUnloadedChatEntity,
 	resetUnloadedChatLists,
 	shouldInvalidateChatSearches,
 	shouldInvalidateChatsByWorkspace,
 	updateChatTitle,
-	updateChildInParentCache,
-	updateInfiniteChatsCache,
 	userChatPersonalModelOverrides,
 } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -125,10 +124,8 @@ export const shouldInvalidateFilteredChatList = (
 		// refetch. Only a PR status filter can gain or lose the chat.
 		case "diff_status_change":
 			return filters.prStatuses.length > 0;
-		// The merge writes the new status, and marks the chat unread when a
-		// turn ends, so cached rows need no refetch. Only a status filter, or
-		// the unread filter, whose server results leave out read chats, can
-		// gain the chat.
+		// The merge writes the new status and unread state into cached rows.
+		// Only a status or unread filter can gain or lose the chat.
 		case "status_change":
 			return (
 				filters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
@@ -161,34 +158,6 @@ const shouldInvalidateProjectSummaries = (
 	PROJECT_SUMMARY_EVENT_KINDS.has(eventKind) &&
 	// A move out of a project leaves no project_id, but changes its counts.
 	(Boolean(chat.project_id) || eventKind === "project_change");
-
-const IDLE_CHAT_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
-	"waiting",
-	"error",
-	// A paused chat holds a queued message under edit and runs no turn.
-	"paused",
-]);
-
-/**
- * Reports whether a status change starts a turn: an idle status gives way
- * to an active one. With no known previous status, only running counts.
- *
- * TODO(CODAGT-1630): status_change also fires without a status change, as
- * when a message is queued, so an uncached chat that has run for a long
- * time counts as a new turn here. Once watch payloads carry
- * turn_started_at, compare it with the cached copy's instead.
- */
-export const startsNewTurn = (
-	prevStatus: TypesGen.ChatStatus | undefined,
-	status: TypesGen.ChatStatus,
-): boolean => {
-	if (!isActiveChatStatus(status)) {
-		return false;
-	}
-	return prevStatus === undefined
-		? status === "running"
-		: IDLE_CHAT_STATUSES.has(prevStatus);
-};
 
 // The sidebar's chat list leaves out the user's own unpinned chats in
 // projects the user can use, which the summaries list; project folders fetch
@@ -430,21 +399,7 @@ const AgentsPageLayout: React.FC = () => {
 		if (!agentId) {
 			return;
 		}
-		updateInfiniteChatsCache(queryClient, (chats) => {
-			let changed = false;
-			const next = chats.map((c) => {
-				if (c.id !== agentId || !c.has_unread) return c;
-				changed = true;
-				return { ...c, has_unread: false };
-			});
-			return changed ? next : chats;
-		});
-		// Subagents are nested in their root's children, not listed as rows.
-		updateChildInParentCache(
-			queryClient,
-			(child) => (child.has_unread ? { ...child, has_unread: false } : child),
-			agentId,
-		);
+		applyChatReadStateToLists(queryClient, agentId, true);
 		void invalidateChatSearches(queryClient);
 		// Opening the chat marks it read, which changes its project's unread count.
 		invalidateProjectSummariesSoon();
@@ -504,7 +459,7 @@ const AgentsPageLayout: React.FC = () => {
 					// the refetch may have been issued before the async
 					// title generation finished, so its response carries
 					// the fallback title.
-					void cancelChatListRefetches(queryClient);
+					const resumeListRefetches = interruptChatListRefetches(queryClient);
 					void cancelLoadedChatEntityRefetch(queryClient, updatedChat.id);
 
 					if (chatEvent.kind === "created") {
@@ -542,15 +497,6 @@ const AgentsPageLayout: React.FC = () => {
 							});
 						}
 					} else {
-						// The merge below overwrites the old status. An open chat that
-						// no list has loaded is still in the entity cache.
-						const startsTurn = startsNewTurn(
-							prevStatus ??
-								queryClient.getQueryData<TypesGen.Chat>(
-									chatEntityKey(updatedChat.id),
-								)?.status,
-							updatedChat.status,
-						);
 						mergeWatchedChatIntoCaches(queryClient, updatedChat, {
 							eventKind: chatEvent.kind,
 							activeChatId: activeChatIdForWatch(),
@@ -568,20 +514,16 @@ const AgentsPageLayout: React.FC = () => {
 							chatEvent.kind === "status_change" &&
 							!updatedChat.parent_chat_id
 						) {
-							// Lists cached under other filters still need a refetch
-							// once they are shown again.
-							void invalidateStatusFilteredChatLists(queryClient);
-							// A new turn moves the chat to the top of its lists. A list
+							removeInactiveStatusFilteredChatLists(queryClient);
+							// The server moves the chat to the top of its lists. A list
 							// that loaded the chat sorts it there.
-							if (startsTurn) {
-								void invalidateChatListsMissingChat(queryClient, updatedChat, {
-									isOwnProjectChat: isOwnProjectChat(
-										queryClient,
-										updatedChat,
-										user.id,
-									),
-								});
-							}
+							void invalidateChatListsMissingChat(queryClient, updatedChat, {
+								isOwnProjectChat: isOwnProjectChat(
+									queryClient,
+									updatedChat,
+									user.id,
+								),
+							});
 						}
 						if (shouldInvalidateChatSearches(chatEvent.kind)) {
 							void invalidateChatSearches(queryClient);
@@ -618,6 +560,7 @@ const AgentsPageLayout: React.FC = () => {
 							}
 						}
 					}
+					resumeListRefetches();
 				});
 				return ws;
 			},

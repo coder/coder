@@ -106,17 +106,14 @@ type Story = StoryObj<typeof ProjectChatsListView>;
 
 export const Populated: Story = {};
 
-/**
- * Watch events give a cached row a newer activity time without moving it,
- * so the last cached chat here has the newest activity and leads the list.
- */
+const mockRecentlyActiveChat: Chat = {
+	...chats[3],
+	updated_at: "2024-01-01T00:10:00Z",
+};
+
+/** The chat with the newest activity comes last in the given list. */
 export const SortedByRecentActivity: Story = {
-	args: {
-		chats: [
-			...chats.slice(0, 3),
-			{ ...chats[3], updated_at: "2024-01-01T00:10:00Z" },
-		],
-	},
+	args: { chats: [...chats.slice(0, 3), mockRecentlyActiveChat] },
 };
 
 const mockPinnedRunningChat: Chat = { ...chats[0], pin_order: 2 };

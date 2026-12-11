@@ -5,31 +5,40 @@ import { sortChatsInListOrder } from "./chatListOrder";
 
 describe("sortChatsInListOrder", () => {
 	it("lists the viewer's pinned chats in pin order, then the rest by most recent activity", () => {
-		const now = Date.now();
-		const mockChatActiveAt = (id: string, msAgo: number): Chat => ({
-			...MockChat,
-			id,
-			pin_order: 0,
-			updated_at: new Date(now - msAgo).toISOString(),
-		});
 		const mockSecondPin: Chat = {
-			...mockChatActiveAt("second-pin", 0),
+			...MockChat,
+			id: "second-pin",
 			pin_order: 2,
+			updated_at: "2026-01-01T00:05:00.000Z",
 		};
 		const mockFirstPin: Chat = {
-			...mockChatActiveAt("first-pin", 90_000),
+			...MockChat,
+			id: "first-pin",
 			pin_order: 1,
+			updated_at: "2026-01-01T00:01:00.000Z",
 		};
 		// Pin order is the owner's, so this chat is not pinned for the viewer.
 		const mockOtherOwnerPin: Chat = {
-			...mockChatActiveAt("other-owner-pin", 30_000),
+			...MockChat,
+			id: "other-owner-pin",
 			owner_id: "other-owner",
 			pin_order: 1,
+			updated_at: "2026-01-01T00:03:00.000Z",
 		};
-		const mockEarlierChat = mockChatActiveAt("earlier-chat", 60_000);
+		const mockEarlierChat: Chat = {
+			...MockChat,
+			id: "earlier-chat",
+			pin_order: 0,
+			updated_at: "2026-01-01T00:02:00.000Z",
+		};
 		// A watch event wrote a newer updated_at into this cached row without
 		// moving it up the list.
-		const mockUpdatedChat = mockChatActiveAt("updated-chat", 0);
+		const mockUpdatedChat: Chat = {
+			...MockChat,
+			id: "updated-chat",
+			pin_order: 0,
+			updated_at: "2026-01-01T00:04:00.000Z",
+		};
 
 		const sorted = sortChatsInListOrder(
 			[

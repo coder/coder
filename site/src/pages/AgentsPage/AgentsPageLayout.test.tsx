@@ -25,6 +25,7 @@ import {
 	chatDiffContents,
 	chatEntityKey,
 	chatListFamilyKey,
+	chatListKey,
 	infiniteChats,
 	projectFolderChatsKey,
 	toChatListParams,
@@ -1373,7 +1374,7 @@ describe("AgentsPageLayout project chats", () => {
 		expect(getSummaries.mock.calls.length).toBeGreaterThan(1);
 	});
 
-	it("marks a folder list cached under a status filter stale on a status change", async () => {
+	it("drops a folder list cached under a status filter on a status change", async () => {
 		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		const publishChatWatchEvent = mockChatWatchSocket();
 		const { queryClient } = renderLayout();
@@ -1403,11 +1404,7 @@ describe("AgentsPageLayout project chats", () => {
 			},
 		});
 
-		await waitFor(() =>
-			expect(queryClient.getQueryState(runningFolderKey)?.isInvalidated).toBe(
-				true,
-			),
-		);
+		expect(queryClient.getQueryState(runningFolderKey)).toBeUndefined();
 	});
 
 	it("does not refresh project summaries on a chat_summary_change event", async () => {
@@ -1435,64 +1432,83 @@ describe("AgentsPageLayout project chats", () => {
 	});
 });
 
-describe("AgentsPageLayout new turns", () => {
-	it("does not refetch the lists when a chat they have loaded starts a turn", async () => {
-		const mockWaitingChat: Chat = {
-			...MockChat,
-			id: "waiting-chat",
-			status: "waiting",
-			updated_at: "2026-01-01T00:00:00.000Z",
-		};
+describe("AgentsPageLayout status changes", () => {
+	const sidebarListKey = chatListKey(
+		toChatListParams({
+			sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+			excludeOwnProjectChats: true,
+		}),
+	);
+	const mockLoadedChat: Chat = {
+		...MockChat,
+		id: "loaded-chat",
+		status: "waiting",
+		updated_at: "2026-01-01T00:00:00.000Z",
+	};
+	const mockUnloadedChat: Chat = {
+		...MockChat,
+		id: "unloaded-chat",
+		status: "running",
+	};
+
+	const renderLoadedLayout = async () => {
 		const getChats = vi
 			.spyOn(API.experimental, "getChats")
-			.mockResolvedValue([mockWaitingChat]);
+			.mockResolvedValueOnce([mockLoadedChat]);
 		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 		const publishChatWatchEvent = mockChatWatchSocket();
 		const { queryClient } = renderLayout();
 		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
 		const listedStatuses = () =>
 			queryClient
-				.getQueryData<InfiniteData<Chat[]>>(
-					infiniteChats({
-						sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
-						excludeOwnProjectChats: true,
-					}).queryKey,
-				)
+				.getQueryData<InfiniteData<Chat[]>>(sidebarListKey)
 				?.pages.flat()
 				.map((chat) => chat.status);
 		await waitFor(() => expect(listedStatuses()).toEqual(["waiting"]));
+		return { getChats, publishChatWatchEvent, listedStatuses };
+	};
+
+	it("does not refetch the lists when a chat they have loaded changes status", async () => {
+		const { getChats, publishChatWatchEvent, listedStatuses } =
+			await renderLoadedLayout();
 
 		publishChatWatchEvent({
 			kind: "status_change",
 			chat: {
-				...mockWaitingChat,
+				...mockLoadedChat,
 				status: "running",
 				updated_at: "2026-01-02T00:00:00.000Z",
 			},
 		});
+		await act(async () => {});
 
 		expect(listedStatuses()).toEqual(["running"]);
 		expect(getChats).toHaveBeenCalledTimes(1);
 	});
 
-	it("refetches a list that has not loaded a chat that starts a turn", async () => {
-		const getChats = vi
-			.spyOn(API.experimental, "getChats")
-			.mockResolvedValue([
-				{ ...MockChat, id: "loaded-chat", status: "waiting" },
-			]);
-		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
-		const publishChatWatchEvent = mockChatWatchSocket();
-		renderLayout();
-		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
-		await waitFor(() => expect(getChats).toHaveBeenCalledTimes(1));
-		await waitFor(() => expect(getChats.mock.results[0]?.type).toBe("return"));
+	it("refetches a list that has not loaded a chat whose status changed", async () => {
+		const { getChats, publishChatWatchEvent } = await renderLoadedLayout();
+		getChats.mockResolvedValue([mockUnloadedChat, mockLoadedChat]);
 
-		publishChatWatchEvent({
-			kind: "status_change",
-			chat: { ...MockChat, id: "unloaded-chat", status: "running" },
-		});
+		publishChatWatchEvent({ kind: "status_change", chat: mockUnloadedChat });
 
 		await waitFor(() => expect(getChats).toHaveBeenCalledTimes(2));
+	});
+
+	it("restarts a list refetch that a later watch event cancelled", async () => {
+		const { getChats, publishChatWatchEvent } = await renderLoadedLayout();
+		// The refetch for the unloaded chat stays in flight.
+		getChats
+			.mockReturnValueOnce(new Promise(() => {}))
+			.mockResolvedValue([mockUnloadedChat, mockLoadedChat]);
+		publishChatWatchEvent({ kind: "status_change", chat: mockUnloadedChat });
+		await waitFor(() => expect(getChats).toHaveBeenCalledTimes(2));
+
+		publishChatWatchEvent({
+			kind: "title_change",
+			chat: { ...mockLoadedChat, title: "Renamed chat" },
+		});
+
+		await waitFor(() => expect(getChats).toHaveBeenCalledTimes(3));
 	});
 });

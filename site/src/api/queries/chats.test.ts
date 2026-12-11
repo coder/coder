@@ -92,7 +92,6 @@ import {
 	invalidateChatPrompts,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
-	invalidateStatusFilteredChatLists,
 	markChatRead,
 	markChatUnread,
 	mcpServerConfigACL,
@@ -118,6 +117,7 @@ import {
 	removeChatEntity,
 	removeChatFromChatsByWorkspace,
 	removeChildFromParentInCache,
+	removeInactiveStatusFilteredChatLists,
 	reorderPinnedChat,
 	resetUnloadedChatEntity,
 	resetUnloadedChatLists,
@@ -735,10 +735,33 @@ describe("invalidateChatListQueries", () => {
 			}
 		},
 	);
+
+	it("refetches a list with a PR status or read filter instead of prepending a created chat", () => {
+		const queryClient = createTestQueryClient();
+		const chat = makeChat("created-chat");
+		const filteredInputs: ChatListInput[] = [
+			{ prStatuses: ["open"] },
+			{ chatStatus: "unread" },
+		];
+		for (const input of [{}, ...filteredInputs]) {
+			seedInfiniteChats(queryClient, [], input);
+		}
+
+		prependToInfiniteChatsCache(queryClient, chat);
+
+		expect(readInfiniteChats(queryClient)).toEqual([chat]);
+		for (const input of filteredInputs) {
+			expect(readInfiniteChats(queryClient, input)).toEqual([]);
+			expect(
+				queryClient.getQueryState(chatListKey(toChatListParams(input)))
+					?.isInvalidated,
+			).toBe(true);
+		}
+	});
 });
 
-describe("invalidateStatusFilteredChatLists", () => {
-	it("invalidates only the lists a status change can add a chat to or remove it from", async () => {
+describe("removeInactiveStatusFilteredChatLists", () => {
+	it("drops only the lists a status change can add a chat to or remove it from", () => {
 		const queryClient = createTestQueryClient();
 		const data = { pages: [[makeChat("chat-1")]], pageParams: [0] };
 		const keys = {
@@ -759,12 +782,12 @@ describe("invalidateStatusFilteredChatLists", () => {
 			queryClient.setQueryData(key, data);
 		}
 
-		await invalidateStatusFilteredChatLists(queryClient);
+		removeInactiveStatusFilteredChatLists(queryClient);
 
-		const invalidated = Object.entries(keys)
-			.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
+		const dropped = Object.entries(keys)
+			.filter(([, key]) => queryClient.getQueryState(key) === undefined)
 			.map(([name]) => name);
-		expect(invalidated).toEqual(["running", "unread", "runningFolder"]);
+		expect(dropped).toEqual(["running", "unread", "runningFolder"]);
 	});
 });
 

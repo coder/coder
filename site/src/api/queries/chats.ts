@@ -225,17 +225,9 @@ export const prependToInfiniteChatsCache = (
 			continue;
 		}
 		const params = queryKey[chatListFamilyKey.length];
-		const statuses =
-			queryKey.length === chatListFamilyKey.length + 1 &&
-			params !== null &&
-			typeof params === "object" &&
-			"statuses" in params &&
-			Array.isArray(params.statuses)
-				? canonicalizeChatListStatuses(params.statuses)
-				: [];
+		const statuses = partialStatusFilterOf(params);
 		if (
-			statuses.length > 0 &&
-			statuses.length < CHAT_STATUS_FILTER_ORDER.length &&
+			statuses &&
 			!statuses.includes(
 				chat.status === "interrupting" ? "running" : chat.status,
 			)
@@ -243,6 +235,12 @@ export const prependToInfiniteChatsCache = (
 			continue;
 		}
 		if (isOwnProjectChat && excludesOwnProjectChats(queryKey)) {
+			continue;
+		}
+		// The event cannot tell whether a PR status or read filter lists the
+		// chat, and a row the server leaves out would shift the next page.
+		if (hasPRStatusFilter(params) || hasReadFilter(params)) {
+			void queryClient.invalidateQueries({ queryKey, exact: true });
 			continue;
 		}
 		queryClient.setQueryData<InfiniteChatsCacheData>(queryKey, (prev) => {
@@ -259,8 +257,7 @@ export const prependToInfiniteChatsCache = (
 			return { ...prev, pages: nextPages };
 		});
 	}
-	// Growing the first page of a project list would shift its offset
-	// pagination and duplicate a row on the next page, so refetch it instead.
+	// Project lists refetch instead, so the server applies their filters.
 	if (chat.project_id && !chat.archived && !chat.parent_chat_id) {
 		void queryClient.invalidateQueries({
 			queryKey: projectChatsKey(chat.project_id),
@@ -279,6 +276,40 @@ const excludesOwnProjectChats = (queryKey: readonly unknown[]): boolean => {
 		params.excludeOwnProjectChats === true
 	);
 };
+
+// The statuses a list's key params limit it to, or undefined when the list
+// shows every status.
+const partialStatusFilterOf = (
+	params: unknown,
+): readonly TypesGen.ChatStatus[] | undefined => {
+	if (
+		params === null ||
+		typeof params !== "object" ||
+		!("statuses" in params) ||
+		!Array.isArray(params.statuses)
+	) {
+		return undefined;
+	}
+	const statuses = canonicalizeChatListStatuses(params.statuses);
+	return statuses.length > 0 &&
+		statuses.length < CHAT_STATUS_FILTER_ORDER.length
+		? statuses
+		: undefined;
+};
+
+const hasReadFilter = (params: unknown): boolean =>
+	params !== null &&
+	typeof params === "object" &&
+	"status" in params &&
+	typeof params.status === "string" &&
+	params.status !== "all";
+
+const hasPRStatusFilter = (params: unknown): boolean =>
+	params !== null &&
+	typeof params === "object" &&
+	"prStatuses" in params &&
+	Array.isArray(params.prStatuses) &&
+	params.prStatuses.length > 0;
 
 /**
  * A pin or move takes a folder-only chat out of its folder, so it needs a
@@ -786,27 +817,17 @@ const mergeDiffStatuses = (
 	return statuses.length > 0 ? statuses : undefined;
 };
 
-/**
- * Statuses in which a turn is in progress and can still add assistant
- * messages.
- */
-const TURN_IN_PROGRESS_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
-	"running",
-	"interrupting",
-]);
-
-/**
- * Reports whether a status change ends a turn. The server counts a chat as
- * unread only once an assistant message lands past the read cursor, so
- * other changes, such as paused to waiting after the last queued message is
- * deleted, leave the cached unread state as it was. A turn that ends without
- * assistant output still reads as unread until the list refetches.
- */
-const endsTurn = (
+// The server counts a chat unread only once an assistant message lands past
+// the read cursor, and a chat adds those only while running or interrupting.
+// A chat that stops without output still reads as unread until a refetch.
+const stopsGenerating = (
 	from: TypesGen.ChatStatus,
 	to: TypesGen.ChatStatus,
-): boolean =>
-	TURN_IN_PROGRESS_STATUSES.has(from) && !TURN_IN_PROGRESS_STATUSES.has(to);
+): boolean => {
+	const generates = (status: TypesGen.ChatStatus) =>
+		status === "running" || status === "interrupting";
+	return generates(from) && !generates(to);
+};
 
 /**
  * Merges event-scoped chat fields into a cached summary. Row fields,
@@ -930,7 +951,7 @@ export const mergeWatchedChatSummary = (
 		adoptsRowFields &&
 		isStatusEvent &&
 		watchedChat.id !== activeChatId &&
-		endsTurn(cachedChat.status, watchedChat.status)
+		stopsGenerating(cachedChat.status, watchedChat.status)
 			? true
 			: cachedChat.has_unread;
 	const nextUpdatedAt = adoptsRowFields
@@ -1094,58 +1115,38 @@ export const invalidateChatListQueries = (queryClient: QueryClient) =>
 		queryClient.invalidateQueries({ queryKey: chatProjectListFamilyKey }),
 	]);
 
-const hasStatusOrReadFilter = (params: unknown): boolean => {
-	if (!params || typeof params !== "object") {
-		return false;
+/**
+ * Drops the cached chat lists that are not shown and whose status or read
+ * filter a status change can add a chat to or remove it from. The watch
+ * merge writes the new status into them without rechecking their filters.
+ */
+export const removeInactiveStatusFilteredChatLists = (
+	queryClient: QueryClient,
+) => {
+	for (const { queryKey, paramsIndex } of [
+		{ queryKey: chatListFamilyKey, paramsIndex: chatListFamilyKey.length },
+		{
+			queryKey: chatProjectListFamilyKey,
+			paramsIndex: chatProjectListFamilyKey.length + 1,
+		},
+	]) {
+		queryClient.removeQueries({
+			queryKey,
+			type: "inactive",
+			predicate: (query) => {
+				const params = query.queryKey[paramsIndex];
+				return (
+					hasReadFilter(params) || partialStatusFilterOf(params) !== undefined
+				);
+			},
+		});
 	}
-	if (
-		"status" in params &&
-		typeof params.status === "string" &&
-		params.status !== "all"
-	) {
-		return true;
-	}
-	if (!("statuses" in params) || !Array.isArray(params.statuses)) {
-		return false;
-	}
-	const statuses = canonicalizeChatListStatuses(params.statuses);
-	return (
-		statuses.length > 0 && statuses.length < CHAT_STATUS_FILTER_ORDER.length
-	);
 };
 
 /**
- * Marks stale every cached chat list whose status or read filter can gain or
- * lose a chat when its status changes. The watch merge writes the new status
- * into these lists without rechecking their filters, so a list cached under
- * an earlier sidebar filter would otherwise show the chat until it refetches.
- * Keys follow chatListKey and projectFolderChatsKey; project page lists have
- * no filters.
- */
-export const invalidateStatusFilteredChatLists = (queryClient: QueryClient) =>
-	Promise.all(
-		[
-			{ queryKey: chatListFamilyKey, paramsIndex: chatListFamilyKey.length },
-			{
-				queryKey: chatProjectListFamilyKey,
-				paramsIndex: chatProjectListFamilyKey.length + 1,
-			},
-		].map(({ queryKey, paramsIndex }) =>
-			queryClient.invalidateQueries({
-				queryKey,
-				predicate: (query) =>
-					query.queryKey.length === paramsIndex + 1 &&
-					hasStatusOrReadFilter(query.queryKey[paramsIndex]),
-			}),
-		),
-	);
-
-/**
- * Refetches the cached chat lists that could list a root chat but have not
- * loaded it, as when a chat on a page not fetched yet starts a turn and the
- * server moves it to the top. A watch event cannot add the row itself: it
- * carries no subagents or unread state, and the server applies the list's
- * filters. Lists that are not shown are only marked stale.
+ * Refetches the shown chat lists that could list a root chat but have not
+ * loaded it. A watch event cannot add the row itself: it carries no
+ * subagents or unread state, and the server applies the list's filters.
  */
 export const invalidateChatListsMissingChat = (
 	queryClient: QueryClient,
@@ -1171,7 +1172,7 @@ export const invalidateChatListsMissingChat = (
 	if (chat.project_id) {
 		invalidations.push(
 			queryClient.invalidateQueries({
-				queryKey: [...chatProjectListFamilyKey, chat.project_id],
+				queryKey: projectChatsKey(chat.project_id),
 				predicate: ({ queryKey, state }) =>
 					archivedFilterForProjectListKey(queryKey) === chat.archived &&
 					hasLoadedWithoutChat(state.data),
@@ -1278,6 +1279,36 @@ export const cancelChatListRefetches = (queryClient: QueryClient) =>
 			queryClient.cancelQueries({ queryKey, predicate: isChatListRefetch }),
 		),
 	);
+
+/**
+ * Cancels background chat-list refetches like {@link cancelChatListRefetches}
+ * and returns a function that starts them again. Call it after the watch
+ * event's cache write: nothing else restarts a cancelled refetch.
+ */
+export const interruptChatListRefetches = (
+	queryClient: QueryClient,
+): (() => void) => {
+	const interrupted = [chatListFamilyKey, chatProjectListFamilyKey].flatMap(
+		(queryKey) =>
+			queryClient.getQueryCache().findAll({
+				queryKey,
+				fetchStatus: "fetching",
+				predicate: isChatListRefetch,
+			}),
+	);
+	void cancelChatListRefetches(queryClient);
+	return () => {
+		for (const { queryKey } of interrupted) {
+			// A list this event already refetches is fetching again by now.
+			void queryClient.refetchQueries({
+				queryKey,
+				exact: true,
+				type: "active",
+				fetchStatus: "idle",
+			});
+		}
+	};
+};
 
 export const cancelChatEntity = (queryClient: QueryClient, chatId: string) =>
 	queryClient.cancelQueries({
@@ -2148,7 +2179,7 @@ type ChatListSnapshot = ReadonlyArray<
  * Patches read state without removing roots. The list selector hides roots
  * excluded by its read filter, keeping rollback independent of a refetch.
  */
-const applyChatReadStateToLists = (
+export const applyChatReadStateToLists = (
 	queryClient: QueryClient,
 	chatId: string,
 	read: boolean,
