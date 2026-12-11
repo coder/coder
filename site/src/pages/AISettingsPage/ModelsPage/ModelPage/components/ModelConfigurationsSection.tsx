@@ -42,8 +42,23 @@ export const ModelConfigurationsSection: React.FC<
 		nextDraftNumber.current += 1;
 		setDrafts((current) => [...current, { key, initialValues }]);
 	};
-	const removeDraft = (key: string) =>
+	const addButtonRef = useRef<HTMLButtonElement>(null);
+	const listRef = useRef<HTMLDivElement>(null);
+	// Removing a panel unmounts the control that had focus, so move it to a
+	// control that stays.
+	const focusAfterRemoval = () =>
+		(addButtonRef.current ?? listRef.current)?.focus();
+	const removeDraft = (key: string) => {
 		setDrafts((current) => current.filter((draft) => draft.key !== key));
+		focusAfterRemoval();
+	};
+	const panelEditing: ConfigurationEditing | undefined = editing && {
+		...editing,
+		onDelete: async (id) => {
+			await editing.onDelete(id);
+			focusAfterRemoval();
+		},
+	};
 
 	return (
 		<SettingsSection
@@ -53,6 +68,7 @@ export const ModelConfigurationsSection: React.FC<
 				editing?.canCreate &&
 				!modelUnavailable && (
 					<Button
+						ref={addButtonRef}
 						variant="outline"
 						type="button"
 						onClick={() => addDraft(configurationFormValues())}
@@ -63,46 +79,56 @@ export const ModelConfigurationsSection: React.FC<
 				)
 			}
 		>
-			{configurations.length === 0 && drafts.length === 0 ? (
-				<p className="m-0 text-sm text-content-secondary">
-					No Coder Agents configurations use this model.
-				</p>
-			) : (
-				<div className="flex flex-col gap-2">
-					{configurations.map((configuration) => (
-						<ModelConfigurationPanel
-							key={configuration.id}
-							panelKey={configuration.id}
-							model={model}
-							configuration={configuration}
-							initialValues={configurationFormValues(configuration)}
-							modelUnavailable={modelUnavailable}
-							editing={editing}
-							defaultOpen={false}
-							onDuplicate={addDraft}
-							onManagePermissions={() => setSharingConfiguration(configuration)}
-							onUnsavedChangesChange={(hasUnsavedChanges) =>
-								onUnsavedChangesChange?.(configuration.id, hasUnsavedChanges)
-							}
-						/>
-					))}
-					{drafts.map((draft) => (
-						<ModelConfigurationPanel
-							key={draft.key}
-							panelKey={draft.key}
-							model={model}
-							initialValues={draft.initialValues}
-							modelUnavailable={modelUnavailable}
-							editing={editing}
-							defaultOpen
-							onDiscard={() => removeDraft(draft.key)}
-							onUnsavedChangesChange={(hasUnsavedChanges) =>
-								onUnsavedChangesChange?.(draft.key, hasUnsavedChanges)
-							}
-						/>
-					))}
-				</div>
-			)}
+			<div
+				ref={listRef}
+				tabIndex={-1}
+				role="group"
+				aria-label="Coder Agents configurations"
+				className="outline-hidden"
+			>
+				{configurations.length === 0 && drafts.length === 0 ? (
+					<p className="m-0 text-sm text-content-secondary">
+						No Coder Agents configurations use this model.
+					</p>
+				) : (
+					<div className="flex flex-col gap-2">
+						{configurations.map((configuration) => (
+							<ModelConfigurationPanel
+								key={configuration.id}
+								panelKey={configuration.id}
+								model={model}
+								configuration={configuration}
+								initialValues={configurationFormValues(configuration)}
+								modelUnavailable={modelUnavailable}
+								editing={panelEditing}
+								defaultOpen={false}
+								onDuplicate={addDraft}
+								onManagePermissions={() =>
+									setSharingConfiguration(configuration)
+								}
+								onUnsavedChangesChange={(hasUnsavedChanges) =>
+									onUnsavedChangesChange?.(configuration.id, hasUnsavedChanges)
+								}
+							/>
+						))}
+						{drafts.map((draft) => (
+							<ModelConfigurationPanel
+								key={draft.key}
+								panelKey={draft.key}
+								model={model}
+								initialValues={draft.initialValues}
+								modelUnavailable={modelUnavailable}
+								editing={panelEditing}
+								defaultOpen
+								onDiscard={() => removeDraft(draft.key)}
+								onUnsavedChangesChange={(hasUnsavedChanges) =>
+									onUnsavedChangesChange?.(draft.key, hasUnsavedChanges)
+								}
+							/>
+						))}
+					</div>
+				)}
+			</div>
 			{sharingConfiguration && (
 				<ChatModelSharingDialog
 					open

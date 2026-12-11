@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AIModel, ChatModel } from "#/api/typesGenerated";
@@ -186,6 +186,11 @@ describe("ModelConfigurationsSection", () => {
 		);
 
 		expect(onDelete).toHaveBeenCalledWith(mockGPT5.id);
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Add configuration" }),
+			).toHaveFocus(),
+		);
 	});
 
 	it("adds a configuration for the model", async () => {
@@ -206,6 +211,11 @@ describe("ModelConfigurationsSection", () => {
 			is_default: false,
 			context_limit: 32000,
 		});
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Add configuration" }),
+			).toHaveFocus(),
+		);
 	});
 
 	it("duplicates a configuration's settings, but not its default", async () => {

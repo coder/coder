@@ -77,6 +77,13 @@ describe("ModelPageView", () => {
 			},
 		},
 		{
+			name: "an edited configuration",
+			edit: async (user: ReturnType<typeof userEvent.setup>) => {
+				await user.click(await screen.findByRole("button", { name: "GPT-5" }));
+				await user.type(screen.getByLabelText("Display name"), " edited");
+			},
+		},
+		{
 			name: "a new configuration",
 			edit: async (user: ReturnType<typeof userEvent.setup>) => {
 				await user.click(
