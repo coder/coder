@@ -9,6 +9,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 )
 
@@ -77,8 +78,10 @@ func (s *ChatSnapshot) State() ExecutionState {
 	return ClassifyExecutionState(s.Chat, s.Queue, true)
 }
 
-// Ctx returns the context the surrounding [ChatMachine.Update] call
-// is using.
+// Ctx returns the context that store calls and helpers in the surrounding
+// [ChatMachine.Update] callback should use. It carries the locked chat's RBAC
+// object, which allows downstream callers to authorize against that RBAC
+// object instead of reading from the db again.
 func (tx *Tx) Ctx() context.Context { return tx.ctx }
 
 // ChatID returns the chat ID this transaction is scoped to.
@@ -207,12 +210,16 @@ func (m *ChatMachine) Update(
 			}
 			return xerrors.Errorf("lock chat and bump snapshot: %w", err)
 		}
-		queue, err := LoadQueueState(ctx, store, m.chatID)
+		txCtx := ctx
+		if rbacCtx, err := dbauthz.WithChatRBAC(ctx, dbauthz.CacheableChatRBAC(locked)); err == nil {
+			txCtx = rbacCtx
+		}
+		queue, err := LoadQueueState(txCtx, store, m.chatID)
 		if err != nil {
 			return xerrors.Errorf("load queue state: %w", err)
 		}
 		tx := &Tx{
-			ctx:    ctx,
+			ctx:    txCtx,
 			store:  store,
 			chatID: m.chatID,
 		}
@@ -232,7 +239,7 @@ func (m *ChatMachine) Update(
 			return xerrors.Errorf("buffer chat update: %w", err)
 		}
 		if state.IsRunnable() {
-			stale, err := ownershipStaleOrMissing(ctx, store, chat, HeartbeatStaleSeconds)
+			stale, err := ownershipStaleOrMissing(txCtx, store, chat, HeartbeatStaleSeconds)
 			if err != nil {
 				return xerrors.Errorf("evaluate ownership: %w", err)
 			}
