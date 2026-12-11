@@ -338,22 +338,6 @@ func TestChatOperationalSettingsAudit(t *testing.T) {
 		})
 	})
 
-	t.Run("MalformedAdvisorConfigRepair", func(t *testing.T) {
-		t.Parallel()
-		f := newChatAuditFixture(t)
-		require.NoError(t, f.db.UpsertChatAdvisorConfig(f.systemCtx, "not JSON"))
-		req := codersdk.UpdateAdvisorConfigRequest{MaxUsesPerRun: 3, MaxOutputTokens: 256}
-		require.NoError(t, f.client.UpdateChatAdvisorConfig(f.ctx, req))
-		raw, err := f.db.GetChatAdvisorConfig(f.systemCtx)
-		require.NoError(t, err)
-		var stored codersdk.UpdateAdvisorConfigRequest
-		require.NoError(t, json.Unmarshal([]byte(raw), &stored))
-		require.Equal(t, req, stored)
-		log := f.onlyAuditLog(t)
-		requireOperationalSettingsWrite(t, log, audit.Map{})
-		require.JSONEq(t, `{"baseline_unavailable":true,"written_values":{"max_uses_per_run":3,"max_output_tokens":256}}`, string(log.AdditionalFields))
-	})
-
 	for _, tc := range []struct {
 		name      string
 		status    int

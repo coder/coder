@@ -1060,11 +1060,7 @@ Organization and personal model override entries record successful changes only.
 Rewriting an existing override with identical values or clearing an unset organization override doesn't add an entry.
 Rewriting unchanged advisor runtime limits doesn't add an entry.
 
-When an advisor runtime limit update repairs malformed stored settings, the audit entry has an empty diff because Coder can't determine the previous values.
-For these entries, API responses set `additional_fields.baseline_unavailable` to `true` and include the saved settings in `additional_fields.written_values`.
-Service logs include the same keys under `AdditionalFields`.
-
-Audit entries for failed advisor configuration attempts also have empty diffs.
+Audit entries for failed advisor configuration attempts have empty diffs.
 Use the API's `status_code` or the service log's `StatusCode` to distinguish failed attempts from successful writes.
 
 ### REST API

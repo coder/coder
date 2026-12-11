@@ -6600,10 +6600,9 @@ func (api *API) getChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/chats/config/advisor [put]
 func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	auditParams := &audit.RequestParams{
+	aReq, commitAudit := audit.InitRequestWithCancel[database.ChatOperationalSettings](rw, &audit.RequestParams{
 		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r, Action: database.AuditActionWrite,
-	}
-	aReq, commitAudit := audit.InitRequestWithCancel[database.ChatOperationalSettings](rw, auditParams)
+	})
 	aReq.New.ID = uuid.New()
 	defer commitAudit(true)
 	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceDeploymentConfig) {
@@ -6641,12 +6640,15 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	var oldRaw string
+	var old codersdk.UpdateAdvisorConfigRequest
 	err = api.Database.InTx(func(tx database.Store) error {
-		var err error
-		oldRaw, err = tx.GetChatAdvisorConfig(ctx)
+		oldRaw, err := tx.GetChatAdvisorConfig(ctx)
 		if err != nil {
 			return err
+		}
+		old = codersdk.UpdateAdvisorConfigRequest{}
+		if err := json.Unmarshal([]byte(oldRaw), &old); err != nil {
+			return xerrors.Errorf("decode stored advisor configuration: %w", err)
 		}
 		return tx.UpsertChatAdvisorConfig(ctx, string(raw))
 	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
@@ -6661,16 +6663,7 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventAdvisorConfig, uuid.Nil)
 	rw.WriteHeader(http.StatusNoContent)
 
-	var old codersdk.UpdateAdvisorConfigRequest
-	baselineErr := json.Unmarshal([]byte(oldRaw), &old)
-	if baselineErr != nil {
-		api.Logger.Warn(ctx, "read advisor runtime settings for audit", slog.Error(baselineErr))
-		old = req
-		auditParams.AdditionalFields = map[string]any{
-			"baseline_unavailable": true,
-			"written_values":       req,
-		}
-	} else if old == req {
+	if old == req {
 		commitAudit(false)
 		return
 	}
