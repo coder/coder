@@ -46,9 +46,12 @@ After that, the workspace keeps its own copy: changing your default later doesn'
 ### Apply your default to existing workspaces
 
 You can also keep the workspaces you already have on your default schedule.
+The **Scope** section of the **Workspace schedule** page appears once you own at least one workspace.
 
-1. On the **Workspace schedule** page, select **Apply to my existing workspaces**.
-1. Optional: under **Exclude workspaces**, search for and add the workspaces that keep their current schedule.
+1. Optional: to keep some workspaces on their own schedule, add them under **Exclude workspaces**.
+1. Select **Apply to my existing workspaces**.
+
+Add exclusions before you select the option, because selecting it copies your default to every workspace that isn't excluded.
 
 While the option is selected, every change to your default is copied to your existing workspaces, except the excluded ones.
 This also replaces a schedule that you set on one of those workspaces since the last change.
