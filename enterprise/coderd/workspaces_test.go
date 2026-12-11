@@ -2049,6 +2049,49 @@ func TestCreateWorkspaceDefaultScheduleOutsideAllowedDays(t *testing.T) {
 	require.Equal(t, templateTTL, *workspace.TTLMillis)
 }
 
+func TestApplyDefaultScheduleSkipsUnreadableTemplates(t *testing.T) {
+	t.Parallel()
+
+	client, user := coderdenttest.New(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{IncludeProvisionerDaemon: true},
+		LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{codersdk.FeatureTemplateRBAC: 1},
+		},
+	})
+	member, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+	templates := make([]codersdk.Template, 2)
+	for i := range templates {
+		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		templates[i] = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+	}
+	visible, hidden := templates[0], templates[1]
+	applied := coderdtest.CreateWorkspace(t, member, visible.ID)
+	skipped := coderdtest.CreateWorkspace(t, member, hidden.ID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	//nolint:gocritic // Only a template admin can change the template's ACL.
+	err := client.UpdateTemplateACL(ctx, hidden.ID, codersdk.UpdateTemplateACL{
+		GroupPerms: map[string]codersdk.TemplateRole{user.OrganizationID.String(): codersdk.TemplateRoleDeleted},
+	})
+	require.NoError(t, err)
+
+	// The member can no longer read the hidden template, so its workspace is
+	// skipped and the rest of the save goes through.
+	const weekdays = "CRON_TZ=UTC 0 7 * * 1-5"
+	_, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{
+		AutostartSchedule:         weekdays,
+		ApplyToExistingWorkspaces: true,
+	}})
+	require.NoError(t, err)
+	got, err := member.Workspace(ctx, applied.ID)
+	require.NoError(t, err)
+	require.Equal(t, weekdays, *got.AutostartSchedule)
+	//nolint:gocritic // The member cannot read the skipped workspace's template.
+	got, err = client.Workspace(ctx, skipped.ID)
+	require.NoError(t, err)
+	require.Equal(t, skipped.AutostartSchedule, got.AutostartSchedule)
+}
+
 func TestPrebuildsAutobuild(t *testing.T) {
 	t.Parallel()
 

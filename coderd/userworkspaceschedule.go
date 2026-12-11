@@ -177,6 +177,11 @@ func (api *API) applyDefaultScheduleToWorkspaces(ctx context.Context, tx databas
 			return nil, xerrors.Errorf("get workspace: %w", err)
 		}
 		templateSchedule, err := (*api.TemplateScheduleStore.Load()).Get(ctx, tx, workspace.TemplateID)
+		// Like the workspace list, skip workspaces on templates the user can
+		// no longer read, so one of them does not block the whole save.
+		if httpapi.Is404Error(err) {
+			continue
+		}
 		if err != nil {
 			return nil, xerrors.Errorf("get template schedule: %w", err)
 		}
