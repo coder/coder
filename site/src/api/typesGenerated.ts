@@ -8507,6 +8507,13 @@ export interface OAuthConversionResponse {
 	readonly user_id: string;
 }
 
+// From codersdk/client.go
+/**
+ * OAuthConvertCookie is the name of the cookie that stores the signed
+ * JWT for converting a user's login type to OAuth2.
+ */
+export const OAuthConvertCookie = "coder_oauth_convert_jwt";
+
 // From codersdk/users.go
 export interface OIDCAuthMethod extends AuthMethod {
 	readonly signInText: string;

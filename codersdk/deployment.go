@@ -1307,11 +1307,17 @@ type HTTPCookieConfig struct {
 	EnableHostPrefix bool         `json:"host_prefix,omitempty" typescript:",notnull"`
 }
 
-// cookiesToPrefix is the set of cookies that should be prefixed with the host prefix if EnableHostPrefix is true.
-// This is a constant, do not ever mutate it.
-var cookiesToPrefix = map[string]struct{}{
-	SessionTokenCookie: {},
-}
+// cookiesToPrefix names the cookies that get the host prefix when EnableHostPrefix is true. It is read-only after init.
+var cookiesToPrefix = func() map[string]struct{} {
+	m := map[string]struct{}{
+		SessionTokenCookie: {},
+		OAuthConvertCookie: {},
+	}
+	for _, name := range OAuth2FlowCookies() {
+		m[name] = struct{}{}
+	}
+	return m
+}()
 
 // Middleware handles some cookie mutation the requests.
 //
