@@ -6,16 +6,18 @@ USAGE:
   Start a Coder server
 
 SUBCOMMANDS:
-    create-admin-user           Create a new admin user with the given username,
-                                email and password and adds it to every
-                                organization.
-    dbcrypt                     Manage database encryption.
-    fix-oidc-links              Reset OIDC linked IDs that do not match the
-                                expected issuer, allowing users to
-                                re-authenticate.
-    postgres-builtin-serve      Run the built-in PostgreSQL deployment.
-    postgres-builtin-url        Output the connection URL for the built-in
-                                PostgreSQL deployment.
+    create-admin-user            Create a new admin user with the given
+                                 username, email and password and adds it to
+                                 every organization.
+    dbcrypt                      Manage database encryption.
+    fix-oidc-links               Reset OIDC linked IDs that do not match the
+                                 expected issuer, allowing users to
+                                 re-authenticate.
+    migration-preflight-check    Show the pending database migrations and the
+                                 tables they change, without applying them.
+    postgres-builtin-serve       Run the built-in PostgreSQL deployment.
+    postgres-builtin-url         Output the connection URL for the built-in
+                                 PostgreSQL deployment.
 
 OPTIONS:
       --cache-dir string, $CODER_CACHE_DIRECTORY (default: [cache dir])

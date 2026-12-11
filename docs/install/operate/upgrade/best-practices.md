@@ -24,6 +24,48 @@ This guide provides best practices for upgrading Coder, along with troubleshooti
   Upgrading to v2.26.6 first can help mitigate this.
   Contact [Coder support](../../../support/index.md) for guidance on your specific upgrade path.
 
+### Preview the pending migrations
+
+Run [`coder server migration-preflight-check`](../../../reference/cli/server/migration-preflight-check.md) with the binary of the version you're upgrading to.
+Use the same `--postgres-url` and `--postgres-auth` values as `coder server`:
+
+```sh
+coder server migration-preflight-check --postgres-url "$CODER_PG_CONNECTION_URL"
+```
+
+The command lists each table change of the migrations that version would apply, with the current size and estimated row count of the table:
+
+```txt
+Schema: 546 -> 548
+Pending migrations: 2
+
+VERSION  MIGRATION                         TABLE                 COLUMN      CHANGE       TABLE SIZE  TABLE ROWS
+547      mcp_server_oauth2_revocation_url  mcp_server_configs    -           ALTER TABLE  40 KiB      ~10
+548      drop_chat_gateway_key_columns     chat_messages         api_key_id  DROP COLUMN  88 KiB      ~100
+548      drop_chat_gateway_key_columns     chat_messages         -           ALTER TABLE  88 KiB      ~100
+548      drop_chat_gateway_key_columns     chat_queued_messages  api_key_id  DROP COLUMN  24 KiB      ~20
+548      drop_chat_gateway_key_columns     chat_queued_messages  -           ALTER TABLE  24 KiB      ~20
+
+Migration lock: not held
+Connected versions: no mismatch
+```
+
+`TABLE SIZE` and `TABLE ROWS` show `-` for a table that doesn't exist before the upgrade.
+If the command can't read the size of an existing table, it also shows `-` and prints a warning with the reason.
+
+The last two lines report whether another migration holds the migration lock and whether running replicas report different Coder versions.
+If another migration holds the lock, the command reports only that:
+
+```txt
+Migration lock: held. Another migration may be in progress.
+```
+
+The command doesn't change the database or take the migration lock, so you can run it while Coder is running.
+
+On large tables, the `REWRITE` and `SCAN` changes and data changes such as `UPDATE` take the most time.
+When a migration adds a foreign key, PostgreSQL can also read the referenced table to check the key.
+The output doesn't show that read.
+
 ## Pre-upgrade strategy for Kubernetes HA deployments
 
 Standard Kubernetes rolling updates might fail when exclusive database locks are required because old replicas keep connections open.

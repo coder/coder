@@ -1,0 +1,17 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder server migration-preflight-check [flags]
+
+  Show the pending database migrations and the tables they change, without
+  applying them.
+
+OPTIONS:
+      --postgres-auth password|awsiamrds, $CODER_PG_AUTH (default: password)
+          Type of auth to use when connecting to postgres.
+
+      --postgres-url string, $CODER_PG_CONNECTION_URL
+          URL of the PostgreSQL database of the Coder deployment.
+
+———
+Run `coder --help` for a list of global options.
