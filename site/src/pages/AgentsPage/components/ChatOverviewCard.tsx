@@ -1,6 +1,17 @@
-import { type UseQueryResult, useQuery } from "react-query";
+import { useState } from "react";
+import {
+	type UseQueryResult,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "react-query";
 import { useOutletContext } from "react-router";
+import { getErrorMessage } from "#/api/errors";
 import { chatCost } from "#/api/queries/chats";
+import {
+	preferenceSettings,
+	updatePreferenceSettings,
+} from "#/api/queries/users";
 import type {
 	Chat,
 	ChatCost,
@@ -8,10 +19,19 @@ import type {
 	WorkspaceAgent,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
 import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import {
+	getPersistedCollapsedSections,
+	setPersistedSectionCollapsed,
+} from "../utils/overviewCardStorage";
+import {
+	type OverviewSectionId,
+	resolveOverviewSectionOrder,
+} from "../utils/overviewSections";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
 import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
@@ -68,6 +88,33 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 		interval: 30_000,
 		disabled: !workspace?.latest_build.deadline,
 	});
+	const [collapsedSections, setCollapsedSections] = useState(() =>
+		getPersistedCollapsedSections(chat.id),
+	);
+	// The next state comes from what the card shows, not from storage, which
+	// another tab may have changed since.
+	const toggleSection = (section: OverviewSectionId) => {
+		const wasCollapsed = collapsedSections.includes(section);
+		const next = wasCollapsed
+			? collapsedSections.filter((collapsed) => collapsed !== section)
+			: [...collapsedSections, section];
+		setCollapsedSections(next);
+		setPersistedSectionCollapsed(chat.id, section, !wasCollapsed);
+	};
+	const queryClient = useQueryClient();
+	const preferencesQuery = useQuery(preferenceSettings());
+	// One scope, so two quick drops save in the order they happened.
+	const sectionOrderMutation = useMutation({
+		...updatePreferenceSettings(queryClient),
+		scope: { id: "chat-overview-section-order" },
+		onError: (error) =>
+			toast.error(getErrorMessage(error, "Failed to save section order.")),
+	});
+	// The save stays pending until the preferences refetch returns, so the
+	// dropped order shows until the stored one matches it.
+	const storedSectionOrder = sectionOrderMutation.isPending
+		? sectionOrderMutation.variables.chat_overview_section_order
+		: preferencesQuery.data?.chat_overview_section_order;
 	const statusOverrides = useChatSelector(store, selectSubagentStatusOverrides);
 	const { activeChatChildren } =
 		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
@@ -121,6 +168,15 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				isWorkspaceLoading ||
 				earlierAttachmentsRequest.isLoading
 			}
+			sectionOrder={resolveOverviewSectionOrder(storedSectionOrder ?? [])}
+			onReorderSections={
+				// A move saves the whole order, so it waits for the saved one.
+				preferencesQuery.data &&
+				((order) =>
+					sectionOrderMutation.mutate({ chat_overview_section_order: order }))
+			}
+			collapsedSections={collapsedSections}
+			onToggleSection={toggleSection}
 			earlierAttachmentsRequest={earlierAttachmentsRequest}
 			onOpenTarget={onOpenTarget}
 			className={chatOverviewCardPositionClassName}

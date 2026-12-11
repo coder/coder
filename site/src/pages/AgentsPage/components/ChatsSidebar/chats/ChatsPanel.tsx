@@ -44,6 +44,7 @@ import {
 } from "../../../utils/agentSidebarFilters";
 import { focusFirstVisible } from "../../../utils/focus";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
+import { refocusKeyboardSortableDrag } from "../../../utils/sortableDrag";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { canManageChat } from "../../ChatActionsMenuItems";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
@@ -83,7 +84,6 @@ import {
 	movePinnedId,
 	pinnedProjectOf,
 	projectIdForDrop,
-	refocusKeyboardPinDrag,
 	SyncDragTargetOnScroll,
 } from "./projectDrag";
 import { getOrganizationLabels, groupChatsByProject } from "./projectGrouping";
@@ -638,7 +638,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							SyncDragTargetOnScroll,
 						]}
 						modifiers={[RestrictToVerticalAxis]}
-						onDragOver={(_event, manager) => refocusKeyboardPinDrag(manager)}
+						onDragOver={(_event, manager) =>
+							refocusKeyboardSortableDrag(manager)
+						}
 						onDragMove={moveKeyboardChatDrag}
 						onDragEnd={handleDragEnd}
 					>

@@ -1,9 +1,22 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	render as renderReact,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import type { ChatStatus } from "#/api/typesGenerated";
+import { TooltipProvider } from "#/components/Tooltip/Tooltip";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
+import {
+	type OverviewSectionId,
+	overviewSectionIds,
+} from "../utils/overviewSections";
 import {
 	type ChatOverview,
 	ChatOverviewCardView,
@@ -76,10 +89,19 @@ const stubTextWidths = () => {
 
 const renderCard = (overview = mockChatOverview) => {
 	const onOpenTarget = vi.fn<(target: OverviewTarget) => void>();
+	const onToggleSection = vi.fn<(section: OverviewSectionId) => void>();
+	const onReorderSections = vi.fn<(order: OverviewSectionId[]) => void>();
 	const { router } = render(
-		<ChatOverviewCardView overview={overview} onOpenTarget={onOpenTarget} />,
+		<ChatOverviewCardView
+			overview={overview}
+			sectionOrder={overviewSectionIds}
+			onReorderSections={onReorderSections}
+			collapsedSections={[]}
+			onToggleSection={onToggleSection}
+			onOpenTarget={onOpenTarget}
+		/>,
 	);
-	return { onOpenTarget, router };
+	return { onOpenTarget, onToggleSection, onReorderSections, router };
 };
 
 const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
@@ -89,6 +111,50 @@ const withSubagentStatuses = (statuses: ChatStatus[]): ChatOverview => ({
 		title: `Subagent ${index}`,
 		status,
 	})),
+});
+
+describe("ChatOverviewCardView live section order", () => {
+	beforeEach(stubDragDom);
+
+	it("does not save a drop after a repository appears mid-drag", async () => {
+		const user = userEvent.setup();
+		const onReorderSections = vi.fn();
+		const card = (overview: ChatOverview) => (
+			<ChatOverviewCardView
+				overview={overview}
+				sectionOrder={overviewSectionIds}
+				onReorderSections={onReorderSections}
+				collapsedSections={[]}
+				onToggleSection={vi.fn()}
+				onOpenTarget={vi.fn()}
+			/>
+		);
+		const { rerender } = renderReact(card({ ...mockChatOverview, repos: [] }), {
+			wrapper: ({ children }) => (
+				<MemoryRouter>
+					<TooltipProvider>{children}</TooltipProvider>
+				</MemoryRouter>
+			),
+		});
+		const handles = screen.getAllByRole("button", { name: /^Reorder / });
+		mockDragLayout((element) => {
+			const held = handles.filter((handle) => element.contains(handle));
+			return DOMRect.fromRect({
+				y: held.length === 1 ? handles.indexOf(held[0]) * 40 : 0,
+				width: 240,
+				height: held.length === 1 ? 40 : 400,
+			});
+		});
+		act(() =>
+			screen.getByRole("button", { name: "Reorder Subagents" }).focus(),
+		);
+		await user.keyboard("[Space][ArrowDown]");
+		await screen.findByText("Section Subagents is at position 3 of 3.");
+		rerender(card(mockChatOverview));
+		await user.keyboard("[Space]");
+		await screen.findByText("Section Subagents was dropped.");
+		expect(onReorderSections).not.toHaveBeenCalled();
+	});
 });
 
 describe("ChatOverviewCardView", () => {
@@ -103,6 +169,43 @@ describe("ChatOverviewCardView", () => {
 		await user.click(screen.getByRole("button", { name }));
 
 		expect(onOpenTarget).toHaveBeenCalledExactlyOnceWith({ tabId: tab });
+	});
+
+	it.each<{ name: string | RegExp; section: OverviewSectionId }>([
+		{ name: "Repositories", section: "repositories" },
+		{ name: "Pull requests", section: "pull_requests" },
+		{ name: /^Subagents/, section: "subagents" },
+		{ name: "Attachments", section: "attachments" },
+	])(
+		"toggles the $section section from its heading",
+		async ({ name, section }) => {
+			const user = userEvent.setup();
+			const { onToggleSection } = renderCard();
+
+			await user.click(screen.getByRole("button", { name }));
+
+			expect(onToggleSection).toHaveBeenCalledExactlyOnceWith(section);
+		},
+	);
+
+	it("moves a section one place from its arrows, but not past the first place", async () => {
+		const user = userEvent.setup();
+		const { onReorderSections } = renderCard();
+
+		await user.click(
+			screen.getByRole("button", { name: "Move Repositories up" }),
+		);
+		expect(onReorderSections).not.toHaveBeenCalled();
+
+		await user.click(
+			screen.getByRole("button", { name: "Move Repositories down" }),
+		);
+		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"pull_requests",
+			"repositories",
+			"subagents",
+			"attachments",
+		]);
 	});
 
 	it("opens nothing from a repository without changes", async () => {
@@ -127,35 +230,26 @@ describe("ChatOverviewCardView", () => {
 		expect(onOpenTarget).not.toHaveBeenCalled();
 	});
 
-	it("lists at most 5 non-idle subagents, the ones that need the user first", () => {
+	it("lists at most 5 subagents: the ones that need the user first, the idle ones last", () => {
 		renderCard(
 			withSubagentStatuses([
-				"running",
 				"waiting",
-				"running",
-				"interrupting",
 				"running",
 				"error",
 				"waiting",
 				"requires_action",
+				"waiting",
+				"waiting",
 			]),
 		);
 
 		const section = screen.getByRole("region", {
-			name: "Subagents · 6 of 8 not idle",
+			name: "Subagents · 3 of 7 not idle",
 		});
 		const links = within(section).getAllByRole("link");
 		expect(links.map((link) => link.textContent)).toEqual(
-			[5, 7, 0, 2, 3].map((index) => `Subagent ${index}`),
+			[2, 4, 1, 0, 3].map((index) => `Subagent ${index}`),
 		);
-	});
-
-	it("counts idle subagents instead of showing the empty state", () => {
-		renderCard(withSubagentStatuses(["waiting", "waiting", "waiting"]));
-
-		expect(
-			screen.getByRole("region", { name: "Subagents · 0 of 3 not idle" }),
-		).toHaveAccessibleName();
 	});
 
 	it("shows a truncated row's full label in a tooltip on hover", async () => {
@@ -191,11 +285,12 @@ describe("ChatOverviewCardView", () => {
 			repos: [mockCleanRepo],
 		});
 
+		act(() =>
+			screen.getByRole("button", { name: "Reorder Repositories" }).focus(),
+		);
 		await user.tab();
 
-		expect(
-			screen.getByRole("button", { name: /#123 Queue jobs/ }),
-		).toHaveFocus();
+		expect(screen.getByRole("button", { name: "Pull requests" })).toHaveFocus();
 	});
 
 	it("opens a truncated subagent row's tooltip from the keyboard", async () => {
@@ -217,6 +312,10 @@ describe("ChatOverviewCardView", () => {
 		render(
 			<ChatOverviewCardView
 				overview={{ ...mockChatOverview, attachments: [] }}
+				sectionOrder={overviewSectionIds}
+				onReorderSections={vi.fn()}
+				collapsedSections={[]}
+				onToggleSection={vi.fn()}
 				earlierAttachmentsRequest={{
 					error: new Error("Failed to get chat attachments."),
 					isRetrying: false,
