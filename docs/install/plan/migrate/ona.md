@@ -303,7 +303,7 @@ Recreate each Ona policy in your inventory with the matching Coder setting.
 | Port sharing                                                                                         | [Maximum port sharing level](../../../admin/networking/port-forwarding.md#configure-maximum-port-sharing-level) (Premium)                                                                                   |
 | Default image                                                                                        | The base image or default `devcontainer.json` in each template                                                                                                                                              |
 | [Security agents](https://ona.com/docs/ona/organizations/policies/security-agents)                   | The workspace image or template, where you install the security agent                                                                                                                                       |
-| [Command deny list](https://ona.com/docs/ona/command-deny-list) and executable deny list             | [Agent Firewall](../../../ai-governance/agent-firewall/index.md) (Premium) for agent network access, and your workspace image for executables                                                               |
+| [Command deny list](https://ona.com/docs/ona/command-deny-list) and executable deny list             | [Agent Firewall](../../../ai-governance/control/agent-firewall/index.md) (Premium) for agent network access, and your workspace image for executables                                                       |
 
 ## Set up editors and dotfiles
 
@@ -329,7 +329,7 @@ In Coder, choose one of 2 approaches, or use both:
 
 - **Coder Agents**: the agent loop runs in the control plane, so workspaces need no agent software or LLM credentials.
   It works with Anthropic, OpenAI, Google, Azure, AWS Bedrock, and any OpenAI-compatible endpoint.
-- **Codex CLI in a workspace**: install it with the [Codex module](https://registry.coder.com/modules/coder-labs/codex), and route its traffic through [AI Gateway](../../../ai-governance/ai-gateway/clients/codex.md) (Premium) for centralized keys and auditing.
+- **Codex CLI in a workspace**: install it with the [Codex module](https://registry.coder.com/modules/coder-labs/codex), and route its traffic through [AI Gateway](../../../ai-governance/connect/clients/codex.md) (Premium) for centralized keys and auditing.
 
 ### Configure Coder Agents
 
@@ -364,8 +364,8 @@ To start agents from Slack or Linear, call the Chats API from those tools' webho
 ## Set up auditing
 
 Turn on Coder [audit logs](../../../admin/security/audit-logs.md) (Premium) to replace Ona audit logs.
-If you use [AI Gateway](../../../ai-governance/ai-gateway/index.md) (Premium), it records prompts, token usage, and tool invocations for each user.
-[Agent Firewall](../../../ai-governance/agent-firewall/index.md) (Premium) also streams agent network activity to the control plane.
+If you use [AI Gateway](../../../ai-governance/connect/ai-gateway.md) (Premium), it records prompts, token usage, and tool invocations for each user.
+[Agent Firewall](../../../ai-governance/control/agent-firewall/index.md) (Premium) also streams agent network activity to the control plane.
 
 Before you close your Ona organization, export any Ona [audit logs](https://ona.com/docs/ona/audit-logs/overview) that you must retain.
 

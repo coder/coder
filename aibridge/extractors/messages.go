@@ -114,6 +114,12 @@ func (e *messagesExtractor) ExtractRequest(reqBody []byte, start *recorder.Inter
 	return nil
 }
 
+// RewriteRequest returns reqBody unchanged: Messages responses carry every
+// recorded fact by default.
+func (*messagesExtractor) RewriteRequest(reqBody []byte) ([]byte, error) {
+	return reqBody, nil
+}
+
 func (e *messagesExtractor) ExtractResponse(ctx context.Context, statusCode int, header http.Header, body []byte) (ResponseResult, error) {
 	// No upstream response was accepted, so there is nothing to extract.
 	if body == nil {

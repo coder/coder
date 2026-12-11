@@ -64,14 +64,17 @@ import {
 } from "../utils/overviewCardStorage";
 import {
 	getPersistedDefaultTerminalHidden,
+	getPersistedDefaultTerminalReconnectionToken,
 	getPersistedRightPanelTabs,
 	getPersistedVisibleSingletonTabs,
 	savePersistedDefaultTerminalHidden,
+	savePersistedDefaultTerminalReconnectionToken,
 	savePersistedRightPanelTabs,
 	savePersistedVisibleSingletonTabs,
 } from "../utils/rightPanelTabStorage";
 import {
 	isSingletonRightPanelTabId,
+	type NewPreviewTab,
 	type PortSelection,
 	type SingletonRightPanelTabId,
 	singletonRightPanelTabIds,
@@ -107,6 +110,8 @@ type AgentChatPageViewProps = {
 	persistedError: ChatDetailError | undefined;
 	workspaceAgent?: TypesGen.WorkspaceAgent;
 	workspace?: TypesGen.Workspace;
+	/** The chat's workspace request failed, so `workspace` stays empty. */
+	isWorkspaceUnavailable?: boolean;
 
 	// Store handle.
 	store: ChatStoreHandle;
@@ -146,6 +151,7 @@ type AgentChatPageViewProps = {
 
 	// Sidebar content data.
 	debugLoggingEnabled: boolean;
+	openPreviewEnabled: boolean;
 	gitWatcher: {
 		repositories: ReadonlyMap<string, TypesGen.WorkspaceAgentRepoChanges>;
 		everDirty: ReadonlySet<string>;
@@ -187,6 +193,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	persistedError,
 	workspaceAgent,
 	workspace,
+	isWorkspaceUnavailable = false,
 	store,
 	editing,
 	effectiveSelectedModel,
@@ -215,6 +222,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	showSidebarPanel,
 	onSetShowSidebarPanel,
 	debugLoggingEnabled,
+	openPreviewEnabled,
 	gitWatcher,
 	handleInterrupt,
 	handleDeleteQueuedMessage,
@@ -295,10 +303,23 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	>(() => getPersistedRightPanelTabs(agentId));
 	const [defaultTerminalHidden, setDefaultTerminalHiddenState] =
 		useState<boolean>(() => getPersistedDefaultTerminalHidden(agentId));
+	// Falls back to the chat ID, which keeps existing sessions.
+	const [
+		defaultTerminalReconnectionToken,
+		setDefaultTerminalReconnectionToken,
+	] = useState(
+		() => getPersistedDefaultTerminalReconnectionToken(agentId) ?? agentId,
+	);
 	const [visibleSingletonTabs, setVisibleSingletonTabsState] = useState<
 		SingletonRightPanelTabId[]
 	>(() => getPersistedVisibleSingletonTabs(agentId));
 	const [pendingTabId, setPendingTabId] = useState<string | null>(null);
+	// Counts how often each preview tab was opened again, so its frame
+	// reloads. Not persisted: after a page load each preview frame mounts fresh.
+	const [previewReloadCounts, setPreviewReloadCounts] = useState<
+		Record<string, number>
+	>({});
+	const [autoFocusBlockedTabId, setAutoFocusBlockedTabId] = useState<string>();
 	// One client session ID per page visit, shared by every terminal in this
 	// chat. It regenerates when this view remounts (switching chats or
 	// reloading), independent of any terminal's reconnection token.
@@ -306,6 +327,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 
 	const setSidebarTabId = (tabId: string) => {
 		setSidebarTabIdState(tabId);
+		setAutoFocusBlockedTabId(undefined);
 		if (!isArchived) {
 			savePersistedSidebarTabId(agentId, tabId);
 		}
@@ -381,15 +403,14 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 
 	const validatedUserRightPanelTabs = validateUserRightPanelTabs(
 		userRightPanelTabs,
-		{ workspace, workspaceAgent, wildcardHostname },
+		{ workspace, workspaceAgent, wildcardHostname, openPreviewEnabled },
 	);
 
-	// The built-in Terminal renders like any other terminal tab. Its
-	// reconnection token is the chat ID, which keeps existing sessions.
+	// The built-in Terminal renders like any other terminal tab.
 	const builtInTerminalTab: UserRightPanelTab = {
 		id: "terminal",
 		kind: "terminal",
-		reconnectionToken: agentId,
+		reconnectionToken: defaultTerminalReconnectionToken,
 	};
 
 	const isBuiltInTerminalShown =
@@ -564,6 +585,49 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		activateRightPanelTab(tab.id);
 	};
 
+	const openPreviewTab = (preview: NewPreviewTab) => {
+		setPanelFocusRequestId((id) => (id ?? 0) + 1);
+		const existingTab = validatedUserRightPanelTabs.find(
+			(tab): tab is Extract<UserRightPanelTab, { kind: "preview" }> =>
+				tab.kind === "preview" &&
+				tab.agentName === preview.agentName &&
+				tab.slug === preview.slug &&
+				tab.urlPath === preview.urlPath,
+		);
+		if (existingTab) {
+			// Opening a preview again renames its tab and reloads its frame, so
+			// the tab shows what the agent last opened.
+			setUserRightPanelTabsState((currentTabs) =>
+				currentTabs.map((tab) =>
+					tab.id === existingTab.id ? { ...tab, label: preview.label } : tab,
+				),
+			);
+			setPreviewReloadCounts((counts) => ({
+				...counts,
+				[existingTab.id]: (counts[existingTab.id] ?? 0) + 1,
+			}));
+			activateRightPanelTab(existingTab.id);
+			return;
+		}
+
+		const tab: UserRightPanelTab = {
+			...preview,
+			id: createUserRightPanelTabId("preview"),
+		};
+		setUserRightPanelTabsState((currentTabs) => [...currentTabs, tab]);
+		activateRightPanelTab(tab.id);
+	};
+
+	const previewAccess =
+		!openPreviewEnabled || !workspace || !workspaceAgent
+			? undefined
+			: workspace.owner_id === currentUser.id
+				? { open: openPreviewTab }
+				: {
+						unavailableReason:
+							"Only the workspace owner can open this preview.",
+					};
+
 	const handleCloseTab = (
 		tabId: string,
 		nextActiveTabId: string | undefined,
@@ -586,6 +650,31 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 
 		if (nextActiveTabId) {
 			setSidebarTabId(nextActiveTabId);
+		}
+	};
+
+	const handleTerminalShellExit = (
+		tabId: string,
+		hadFocus: boolean,
+		nextActiveTabId: string | undefined,
+	) => {
+		// The agent starts no new shell under a finished session's reconnection
+		// token, so the built-in Terminal needs a new token to reopen.
+		if (tabId === "terminal") {
+			const reconnectionToken = generateUUID();
+			setDefaultTerminalReconnectionToken(reconnectionToken);
+			if (!isArchived) {
+				savePersistedDefaultTerminalReconnectionToken(
+					agentId,
+					reconnectionToken,
+				);
+			}
+		}
+
+		if (hadFocus) {
+			setPanelFocusRequestId((id) => (id ?? 0) + 1);
+		} else if (nextActiveTabId) {
+			setAutoFocusBlockedTabId(nextActiveTabId);
 		}
 	};
 
@@ -656,6 +745,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									id={overviewCardId}
 									chat={chat}
 									store={store}
+									workspace={workspace}
+									workspaceAgent={workspaceAgent}
+									isWorkspaceUnavailable={isWorkspaceUnavailable}
 									repositories={gitWatcher.repositories}
 									hasMoreMessages={hasMoreMessages}
 									onOpenTarget={openOverviewTarget}
@@ -667,6 +759,8 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 								workspaceId: workspace?.id,
 								buildId: chat.build_id,
 								agentId: chat.agent_id,
+								agentName: workspaceAgent?.name,
+								previewAccess,
 							}}
 						>
 							<ChatPageTimeline
@@ -881,7 +975,10 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 										workspaceAgent={workspaceAgent}
 										wildcardHostname={wildcardHostname}
 										isPending={pendingTabId === tab.id}
+										previewReloadCount={previewReloadCounts[tab.id] ?? 0}
+										canAutoFocus={autoFocusBlockedTabId !== tab.id}
 										onTerminalReady={handleTerminalTabReady}
+										onTerminalShellExit={handleTerminalShellExit}
 									/>
 								</SidebarTab>
 							))}
