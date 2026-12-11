@@ -3947,6 +3947,138 @@ func TestAgent_Reconnect(t *testing.T) {
 	closer.Close()
 }
 
+// reconnectJitterClock is a real clock that records the delay the agent picks
+// before each redial and skips the wait.
+type reconnectJitterClock struct {
+	quartz.Clock
+	delays chan time.Duration
+}
+
+func newReconnectJitterClock() reconnectJitterClock {
+	return reconnectJitterClock{Clock: quartz.NewReal(), delays: make(chan time.Duration, 64)}
+}
+
+func (c reconnectJitterClock) NewTimer(d time.Duration, tags ...string) *quartz.Timer {
+	if slices.Contains(tags, "reconnectJitter") {
+		select {
+		case c.delays <- d:
+		default:
+		}
+		d = 0
+	}
+	return c.Clock.NewTimer(d, tags...)
+}
+
+func startReconnectAgent(t *testing.T, client agent.Client, clock quartz.Clock) {
+	t.Helper()
+	closer := agent.New(agent.Options{
+		Client: client,
+		Logger: testutil.Logger(t).Named("agent"),
+		Clock:  clock,
+	})
+	t.Cleanup(func() { _ = closer.Close() })
+}
+
+func newReconnectTestClient(t *testing.T, fCoordinator tailnet.Coordinator) *agenttest.Client {
+	t.Helper()
+	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	client := agenttest.NewClient(t,
+		testutil.Logger(t),
+		uuid.New(),
+		agentsdk.Manifest{
+			DERPMap:   derpMap,
+			Directory: "/test/workspace",
+		},
+		make(chan *proto.Stats, 50),
+		fCoordinator,
+	)
+	t.Cleanup(client.Close)
+	return client
+}
+
+// After a connection that served the manifest, each redial must be prompt and
+// wait a random time under a second.
+func TestAgent_ReconnectDelay(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	fCoordinator := tailnettest.NewFakeCoordinator()
+	clock := newReconnectJitterClock()
+	startReconnectAgent(t, newReconnectTestClient(t, fCoordinator), clock)
+
+	// Without a backoff reset, reconnect 6 waits about 1.1s.
+	const (
+		reconnections = 7
+		maxRedial     = time.Second
+	)
+	delays := make(map[time.Duration]struct{})
+	call := testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	for i := range reconnections {
+		hungUp := time.Now()
+		close(call.Resps)
+		call = testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+		require.Lessf(t, time.Since(hungUp), maxRedial, "reconnect %d took too long", i+1)
+
+		delay := testutil.RequireReceive(ctx, t, clock.delays)
+		require.Less(t, delay, time.Second)
+		delays[delay] = struct{}{}
+	}
+	require.Greater(t, len(delays), 1, "every reconnect waited the same time")
+}
+
+// manifestFailingClient connects like the client it embeds, but the agent API
+// it returns fails GetManifest.
+type manifestFailingClient struct {
+	agent.Client
+	connects chan<- time.Time
+}
+
+func (c manifestFailingClient) ConnectRPC217WithRole(ctx context.Context, role string) (
+	proto.DRPCAgentClient217, tailnetproto.DRPCTailnetClient28, error,
+) {
+	aAPI, tAPI, err := c.Client.ConnectRPC217WithRole(ctx, role)
+	if err != nil {
+		return nil, nil, err
+	}
+	c.connects <- time.Now()
+	return manifestFailingAgentAPI{aAPI}, tAPI, nil
+}
+
+type manifestFailingAgentAPI struct {
+	proto.DRPCAgentClient217
+}
+
+func (manifestFailingAgentAPI) GetManifest(context.Context, *proto.GetManifestRequest) (*proto.Manifest, error) {
+	return nil, xerrors.New("manifest unavailable")
+}
+
+// A connection that fails before the manifest is fetched must not reset the
+// backoff.
+func TestAgent_ReconnectBackoffGrowsWhenManifestFails(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	connects := make(chan time.Time, 20)
+	client := manifestFailingClient{
+		Client:   newReconnectTestClient(t, tailnettest.NewFakeCoordinator()),
+		connects: connects,
+	}
+	startReconnectAgent(t, client, newReconnectJitterClock())
+
+	// The backoff between attempts is 0.16s, 0.26s, 0.42s, 0.69s and 1.1s. The
+	// jitter is skipped, so a last gap shorter than 1s means the backoff was
+	// reset.
+	const attempts = 6
+	prev := testutil.RequireReceive(ctx, t, connects)
+	var last time.Duration
+	for range attempts - 1 {
+		next := testutil.RequireReceive(ctx, t, connects)
+		last = next.Sub(prev)
+		prev = next
+	}
+	require.GreaterOrEqual(t, last, time.Second)
+}
+
 func TestAgent_ReconnectNoLifecycleReemit(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)

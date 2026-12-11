@@ -10,6 +10,7 @@ import (
 	"hash/fnv"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -82,6 +83,9 @@ const (
 	EnvProcPrioMgmt = "CODER_PROC_PRIO_MGMT"
 	EnvProcOOMScore = "CODER_PROC_OOM_SCORE"
 )
+
+// reconnectJitter is the upper bound of the random delay before each redial.
+const reconnectJitter = time.Second
 
 var ErrAgentClosing = xerrors.New("agent is closing")
 
@@ -573,9 +577,19 @@ func (a *agent) runLoop() {
 	// messages.
 	ctx := a.hardCtx
 	defer a.logger.Info(ctx, "agent main loop exited")
-	for retrier := retry.New(100*time.Millisecond, 10*time.Second); retrier.Wait(ctx); {
+	retrier := retry.New(100*time.Millisecond, 10*time.Second)
+	for attempt := 0; retrier.Wait(ctx); attempt++ {
+		if attempt > 0 && !a.waitReconnectJitter(ctx) {
+			return
+		}
 		a.logger.Info(ctx, "connecting to coderd")
-		err := a.run()
+		var gotManifest atomic.Bool
+		err := a.run(func() { gotManifest.Store(true) })
+		if gotManifest.Load() {
+			// coderd served this connection, so the next failure starts a
+			// new backoff.
+			retrier.Reset()
+		}
 		if err == nil {
 			continue
 		}
@@ -605,6 +619,21 @@ func (a *agent) runLoop() {
 		// is available in the logs.
 		a.logger.Flush(ctx)
 		a.logger.Warn(ctx, "run exited with error", slog.Error(err))
+	}
+}
+
+// waitReconnectJitter waits a random time up to reconnectJitter so that agents
+// that lost the same replica do not redial together. It returns false if ctx
+// ends first.
+func (a *agent) waitReconnectJitter(ctx context.Context) bool {
+	//nolint:gosec // Jitter does not need cryptographic randomness.
+	timer := a.clock.NewTimer(rand.N(reconnectJitter), "agent", "reconnectJitter")
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -1008,7 +1037,9 @@ func (a *agent) fetchServiceBannerLoop(ctx context.Context, aAPI proto.DRPCAgent
 	}
 }
 
-func (a *agent) run() (retErr error) {
+// run connects to coderd and serves until the connection is lost. It calls
+// onManifest after the agent has fetched its manifest.
+func (a *agent) run(onManifest func()) (retErr error) {
 	// This allows the agent to refresh its token if necessary.
 	// For instance identity this is required, since the instance
 	// may not have re-provisioned, but a new agent ID was created.
@@ -1151,7 +1182,7 @@ func (a *agent) run() (retErr error) {
 	networkOK := newCheckpoint(a.logger)
 	manifestOK := newCheckpoint(a.logger)
 
-	connMan.startAgentAPI("handle manifest", gracefulShutdownBehaviorStop, a.handleManifest(manifestOK))
+	connMan.startAgentAPI("handle manifest", gracefulShutdownBehaviorStop, a.handleManifest(manifestOK, onManifest))
 
 	connMan.startAgentAPI("app health reporter", gracefulShutdownBehaviorStop,
 		func(ctx context.Context, aAPI proto.DRPCAgentClient28) error {
@@ -1202,7 +1233,7 @@ func (a *agent) run() (retErr error) {
 }
 
 // handleManifest returns a function that fetches and processes the manifest
-func (a *agent) handleManifest(manifestOK *checkpoint) func(ctx context.Context, aAPI proto.DRPCAgentClient28) error {
+func (a *agent) handleManifest(manifestOK *checkpoint, onManifest func()) func(ctx context.Context, aAPI proto.DRPCAgentClient28) error {
 	return func(ctx context.Context, aAPI proto.DRPCAgentClient28) error {
 		var (
 			sentResult = false
@@ -1276,6 +1307,7 @@ func (a *agent) handleManifest(manifestOK *checkpoint) func(ctx context.Context,
 
 		a.secrets.Store(&secrets)
 		oldManifest := a.manifest.Swap(&manifest)
+		onManifest()
 		manifestOK.complete(nil)
 		sentResult = true
 
