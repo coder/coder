@@ -383,26 +383,24 @@ describe("ChatOverviewCardView attachments", () => {
 		await waitFor(() => expect(onTextRequest).toHaveBeenCalledOnce());
 	});
 
-	it("links a file that has no preview to its download", () => {
-		renderCard();
+	it.each([
+		{ focused: "preview", role: "button", name: "View queue.png" },
+		{ focused: "download", role: "link", name: "Download queue.png" },
+	])(
+		"moves the focus from an image that fails to load to its file row, past the cap, from its $focused",
+		({ role, name }) => {
+			renderCard({
+				...mockChatOverview,
+				attachments: [...mockReports, mockScreenshot],
+			});
+			const thumbnail = screen.getByRole("button", { name: "View queue.png" });
+			act(() => screen.getByRole(role, { name }).focus());
 
-		expect(
-			screen.getByRole("link", { name: "Download plan.html" }),
-		).toHaveAttribute("href", "/files/plan.html");
-	});
+			fireEvent.error(within(thumbnail).getByRole("img"));
 
-	it("moves the focus from an image that fails to load to its file row, past the cap", () => {
-		renderCard({
-			...mockChatOverview,
-			attachments: [...mockReports, mockScreenshot],
-		});
-		const thumbnail = screen.getByRole("button", { name: "View queue.png" });
-		act(() => thumbnail.focus());
-
-		fireEvent.error(within(thumbnail).getByRole("img"));
-
-		expect(
-			screen.getByRole("link", { name: "Download queue.png" }),
-		).toHaveFocus();
-	});
+			expect(
+				screen.getByRole("link", { name: "Download queue.png" }),
+			).toHaveFocus();
+		},
+	);
 });

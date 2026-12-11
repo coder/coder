@@ -272,7 +272,8 @@ type AttachmentThumbnailProps = {
 	attachment: OverviewAttachment;
 	/**
 	 * The image did not load, so the lightbox would show it broken too.
-	 * `hadFocus` says the focus was on the thumbnail or in its lightbox.
+	 * `hadFocus` says the focus was on the thumbnail, its download or in its
+	 * lightbox.
 	 */
 	onError: (hadFocus: boolean) => void;
 };
@@ -308,8 +309,9 @@ const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = ({
 							onError={(event) =>
 								onError(
 									viewer.isViewing ||
-										event.currentTarget.parentElement ===
-											document.activeElement,
+										event.currentTarget
+											.closest("li")
+											?.contains(document.activeElement) === true,
 								)
 							}
 						/>
