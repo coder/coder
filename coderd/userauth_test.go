@@ -241,58 +241,84 @@ func TestUserOAuth2Github(t *testing.T) {
 	stateActive := "active"
 	statePending := "pending"
 
-	t.Run("ConvertFromPassword", func(t *testing.T) {
-		t.Parallel()
-		var userEmail string
-		client := coderdtest.New(t, &coderdtest.Options{
-			GithubOAuth2Config: &coderd.GithubOAuth2Config{
-				OAuth2Config:  &testutil.OAuth2Config{},
-				AllowEveryone: true,
-				ListOrganizationMemberships: func(_ context.Context, _ *http.Client) ([]*github.Membership, error) {
-					return []*github.Membership{}, nil
+	for _, tc := range []struct {
+		name      string
+		cookieCfg codersdk.HTTPCookieConfig
+	}{
+		{name: "ConvertFromPassword"},
+		{name: "ConvertFromPasswordHostPrefix", cookieCfg: codersdk.HTTPCookieConfig{EnableHostPrefix: true, Secure: true}},
+	} {
+		cookieCfg := tc.cookieCfg
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var userEmail string
+			dv := coderdtest.DeploymentValues(t)
+			dv.HTTPCookies = cookieCfg
+			client := coderdtest.New(t, &coderdtest.Options{
+				DeploymentValues: dv,
+				GithubOAuth2Config: &coderd.GithubOAuth2Config{
+					OAuth2Config:  &testutil.OAuth2Config{},
+					AllowEveryone: true,
+					ListOrganizationMemberships: func(_ context.Context, _ *http.Client) ([]*github.Membership, error) {
+						return []*github.Membership{}, nil
+					},
+					TeamMembership: func(_ context.Context, _ *http.Client, _, _, _ string) (*github.Membership, error) {
+						return nil, xerrors.New("no teams")
+					},
+					AuthenticatedUser: func(_ context.Context, _ *http.Client) (*github.User, error) {
+						return &github.User{
+							ID:    github.Int64(4343),
+							Login: github.String("converted"),
+						}, nil
+					},
+					ListEmails: func(_ context.Context, _ *http.Client) ([]*github.UserEmail, error) {
+						return []*github.UserEmail{{
+							Email:    github.String(userEmail),
+							Verified: github.Bool(true),
+							Primary:  github.Bool(true),
+						}}, nil
+					},
 				},
-				TeamMembership: func(_ context.Context, _ *http.Client, _, _, _ string) (*github.Membership, error) {
-					return nil, xerrors.New("no teams")
-				},
-				AuthenticatedUser: func(_ context.Context, _ *http.Client) (*github.User, error) {
-					return &github.User{
-						ID:    github.Int64(4343),
-						Login: github.String("converted"),
-					}, nil
-				},
-				ListEmails: func(_ context.Context, _ *http.Client) ([]*github.UserEmail, error) {
-					return []*github.UserEmail{{
-						Email:    github.String(userEmail),
-						Verified: github.Bool(true),
-						Primary:  github.Bool(true),
-					}}, nil
-				},
-			},
+			})
+			owner := coderdtest.CreateFirstUser(t, client)
+			user, userData := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+			userEmail = userData.Email
+
+			// The convert-login response sets the signed conversion cookie, which
+			// the browser carries through the OAuth2 flow.
+			user.HTTPClient = newOAuth2Browser(t)
+			ctx := testutil.Context(t, testutil.WaitShort)
+			convertResponse, err := user.ConvertLoginType(ctx, codersdk.ConvertLoginRequest{
+				ToType:   codersdk.LoginTypeGithub,
+				Password: "SomeSecurePassword!",
+			})
+			require.NoError(t, err)
+			convertCookie := func() string {
+				for _, c := range user.HTTPClient.Jar.Cookies(client.URL) {
+					if strings.HasSuffix(c.Name, codersdk.OAuthConvertCookie) {
+						return c.Name
+					}
+				}
+				return ""
+			}
+			wantName := codersdk.OAuthConvertCookie
+			if cookieCfg.EnableHostPrefix {
+				wantName = "__Host-" + wantName
+			}
+			require.Equal(t, wantName, convertCookie())
+
+			const callbackPath = "/api/v2/users/oauth2/github/callback"
+			res := oauth2BrowserGet(t, user.HTTPClient, client, callbackPath, url.Values{"oidc_merge_state": {convertResponse.StateString}}, "")
+			require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+			res = oauth2BrowserGet(t, user.HTTPClient, client, callbackPath, url.Values{"code": {"code"}, "state": {convertResponse.StateString}}, "")
+			require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+
+			info, err := client.User(ctx, userData.ID.String())
+			require.NoError(t, err)
+			require.Equal(t, codersdk.LoginTypeGithub, info.LoginType)
+			require.Empty(t, convertCookie(), "conversion cookie should be expired")
 		})
-		owner := coderdtest.CreateFirstUser(t, client)
-		user, userData := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
-		userEmail = userData.Email
-
-		// The convert-login response sets the signed conversion cookie, which
-		// the browser carries through the OAuth2 flow.
-		user.HTTPClient = newOAuth2Browser(t)
-		ctx := testutil.Context(t, testutil.WaitShort)
-		convertResponse, err := user.ConvertLoginType(ctx, codersdk.ConvertLoginRequest{
-			ToType:   codersdk.LoginTypeGithub,
-			Password: "SomeSecurePassword!",
-		})
-		require.NoError(t, err)
-
-		const callbackPath = "/api/v2/users/oauth2/github/callback"
-		res := oauth2BrowserGet(t, user.HTTPClient, client, callbackPath, url.Values{"oidc_merge_state": {convertResponse.StateString}}, "")
-		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
-		res = oauth2BrowserGet(t, user.HTTPClient, client, callbackPath, url.Values{"code": {"code"}, "state": {convertResponse.StateString}}, "")
-		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
-
-		info, err := client.User(ctx, userData.ID.String())
-		require.NoError(t, err)
-		require.Equal(t, codersdk.LoginTypeGithub, info.LoginType)
-	})
+	}
 
 	t.Run("NotInAllowedOrganization", func(t *testing.T) {
 		t.Parallel()
@@ -2557,7 +2583,6 @@ func TestUserOIDC(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, respErr.Message, "Using an invalid jwt to authorize this action.")
 
-		// A failed conversion expires the conversion cookie.
 		var cleared bool
 		for _, c := range resp.Cookies() {
 			if c.Name == coderd.OAuthConvertCookieValue && c.MaxAge < 0 {

@@ -373,8 +373,7 @@ func TestOAuth2CallbackFlowCookies(t *testing.T) {
 }
 
 // TestOAuth2HostPrefixFlowCookies runs the redirect and callback legs with
-// host prefix cookies enabled. The flow cookies are set with the __Host-
-// prefix, and an unprefixed copy sent on the callback is ignored.
+// host prefix cookies enabled.
 //
 //nolint:bodyclose // ResponseRecorder.Result bodies are in-memory and need no close.
 func TestOAuth2HostPrefixFlowCookies(t *testing.T) {
@@ -399,7 +398,6 @@ func TestOAuth2HostPrefixFlowCookies(t *testing.T) {
 		rw.WriteHeader(http.StatusOK)
 	})))
 
-	// Redirect leg: every flow cookie is set with the prefix.
 	req := httptest.NewRequest("GET", callbackPath+"?redirect="+url.QueryEscape("/dashboard"), nil)
 	req.Host = host
 	res := httptest.NewRecorder()
@@ -419,8 +417,8 @@ func TestOAuth2HostPrefixFlowCookies(t *testing.T) {
 	state := set["__Host-"+codersdk.OAuth2StateCookie].Value
 	verifier := set["__Host-"+codersdk.OAuth2PKCEVerifier].Value
 
-	// Callback leg: the prefixed cookies are used and the unprefixed state
-	// cookie is ignored.
+	// An unprefixed state cookie, as left from before the host prefix was
+	// enabled, must be ignored.
 	req = httptest.NewRequest("GET", callbackPath+"?code=test&state="+url.QueryEscape(state), nil)
 	req.Host = host
 	for _, c := range res.Result().Cookies() {

@@ -7,8 +7,7 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// strippedFlowCookies holds the OAuth2 flow and login type conversion cookie
-// names. They are matched with and without the __Host- prefix.
+// Names in strippedFlowCookies are matched with and without the __Host- prefix.
 var strippedFlowCookies = func() map[string]struct{} {
 	m := map[string]struct{}{
 		codersdk.OAuthConvertCookie: {},
