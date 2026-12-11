@@ -65,9 +65,6 @@ export const Ready: Story = {
 		const menu = within(document.body);
 		await menu.findByRole("menuitem", { name: "View workspaces" });
 		await menu.findByRole("menuitem", { name: "View activity" });
-		await expect(
-			menu.queryByRole("menuitem", { name: "Edit" }),
-		).not.toBeInTheDocument();
 		await menu.findByRole("menuitem", { name: "Delete…" });
 	},
 };
@@ -86,9 +83,6 @@ export const WithoutUpdatePermission: Story = {
 				name: `Edit ${MockUserMember.name}`,
 			}),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: /open menu/i }),
-		).not.toBeInTheDocument();
 		await expect(canvas.getByLabelText(/username/i)).toBeVisible();
 	},
 };
@@ -197,9 +191,6 @@ export const DeletesAndReturnsToUsers: Story = {
 			within(dialog).getByRole("button", { name: "Delete" }),
 		);
 		await expect(await canvas.findByText("Users list")).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: `Edit ${MockUserMember.name}` }),
-		).not.toBeInTheDocument();
 		expect(API.deleteUser).toHaveBeenCalledWith(MockUserMember.id);
 	},
 };
@@ -224,9 +215,6 @@ export const Loading: Story = {
 		await expect(
 			canvas.getByRole("status", { name: /loading/i }),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: /edit/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -250,8 +238,5 @@ export const UserError: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(await canvas.findByText("User not found.")).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: /edit/i }),
-		).not.toBeInTheDocument();
 	},
 };

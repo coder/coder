@@ -58,7 +58,7 @@ export const ClickToClose: Story = {
 		await canvas.findByText("provisioning");
 		await user.click(canvas.getByRole("button", { name: "Build timeline" }));
 		await waitFor(() =>
-			expect(canvas.queryByText("workspace boot")).not.toBeInTheDocument(),
+			expect(canvas.queryByText("workspace boot")).toBeNull(),
 		);
 	},
 };

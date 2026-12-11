@@ -70,28 +70,9 @@ export const OpenShowsOnlyQuickPicks: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("combobox"));
 
-		await waitFor(() => {
-			expect(
-				screen.getByRole("radio", { name: "Custom range" }),
-			).toBeInTheDocument();
-		});
+		await screen.findByRole("radio", { name: "Custom range" });
 		const quickPicks = within(screen.getByRole("radiogroup"));
 
-		expect(
-			quickPicks.getByRole("radio", { name: "Last 15 min" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "Last hour" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "Last 24 hours" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "Today" }),
-		).toBeInTheDocument();
-		expect(
-			quickPicks.getByRole("radio", { name: "This week" }),
-		).toBeInTheDocument();
 		expect(
 			quickPicks.getByRole("radio", { name: "Last 15 min" }),
 		).toBeChecked();
@@ -145,12 +126,7 @@ export const CustomRangeExpanded: Story = {
 		await userEvent.click(customRadio);
 
 		// Calendar, time fields, and footer appear beside the quick picks.
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
-		expect(screen.getByLabelText("From")).toBeInTheDocument();
-		expect(screen.getByLabelText("To")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+		await screen.findByRole("grid");
 
 		// Apply stays disabled until a full date range is selected.
 		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
@@ -178,9 +154,7 @@ export const ApplyCustomRange: Story = {
 		await userEvent.click(
 			await screen.findByRole("radio", { name: "Custom range" }),
 		);
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
+		await screen.findByRole("grid");
 
 		const applyButton = screen.getByRole("button", { name: "Apply" });
 		await userEvent.click(
@@ -223,9 +197,7 @@ export const SelectSingleDay: Story = {
 		await userEvent.click(
 			await screen.findByRole("radio", { name: "Custom range" }),
 		);
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
+		await screen.findByRole("grid");
 
 		// A single calendar click is a complete one-day range spanning the
 		// default 12:00:00 AM to 11:59:59 PM.
@@ -256,9 +228,7 @@ export const InvalidTimeDisablesApply: Story = {
 		await userEvent.click(canvas.getByRole("combobox"));
 
 		// Reopening with a committed custom value restores the expanded panel.
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
+		await screen.findByRole("grid");
 
 		const fromInput = screen.getByLabelText("From");
 		await userEvent.clear(fromInput);
@@ -268,11 +238,7 @@ export const InvalidTimeDisablesApply: Story = {
 		expect(screen.queryByRole("alert")).toBeNull();
 		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
 		await userEvent.tab();
-		await waitFor(() => {
-			expect(
-				screen.getByText("Enter a valid time, e.g. 09:30:00"),
-			).toBeInTheDocument();
-		});
+		await screen.findByText("Enter a valid time, e.g. 09:30:00");
 		expect(fromInput).toHaveAccessibleDescription(
 			"Enter a valid time, e.g. 09:30:00",
 		);
@@ -308,17 +274,13 @@ export const EndBeforeStartShowsError: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("combobox"));
 
-		await waitFor(() => {
-			expect(screen.getByRole("grid")).toBeInTheDocument();
-		});
+		await screen.findByRole("grid");
 
 		const fromInput = screen.getByLabelText("From");
 		await userEvent.clear(fromInput);
 		await userEvent.type(fromInput, "11:00:00");
 
-		await waitFor(() => {
-			expect(screen.getByText("End must be after start")).toBeInTheDocument();
-		});
+		await screen.findByText("End must be after start");
 		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
 	},
 };

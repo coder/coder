@@ -51,7 +51,7 @@ export const OpenDialog: Story = {
 
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => {
-			expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+			expect(body.queryByRole("dialog")).toBeNull();
 		});
 
 		await userEvent.click(trigger);

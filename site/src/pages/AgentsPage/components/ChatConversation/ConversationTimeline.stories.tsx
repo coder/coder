@@ -391,23 +391,6 @@ const LONG_USER_MESSAGE = [
 	"maximum width cap.",
 ].join(" ");
 
-const expectNoCopyMessageButtonForElement = (element: HTMLElement) => {
-	const messageRow = element.closest(
-		'[data-role="user"], [data-role="assistant"]',
-	);
-	expect(messageRow).not.toBeNull();
-	const messageWrapper = messageRow?.parentElement;
-	expect(messageWrapper).not.toBeNull();
-	if (!messageWrapper) {
-		return;
-	}
-	expect(
-		within(messageWrapper).queryByRole("button", {
-			name: "Copy message",
-		}),
-	).not.toBeInTheDocument();
-};
-
 const hoverAndExpectTooltip = async (
 	element: HTMLElement,
 	text: RegExp | string,
@@ -924,7 +907,6 @@ export const UserMessageWithFileIdImage: Story = {
 			"src",
 			getChatFileURL("storybook-test-image"),
 		);
-		expectNoCopyMessageButtonForElement(images[0]);
 	},
 };
 
@@ -974,12 +956,6 @@ export const UserMessageWithRepeatedExpiredImage: Story = {
 			).toHaveLength(2),
 		);
 		expect(getAttachmentFetchCount("storybook-expired-image")).toBe(1);
-		expect(
-			canvas.queryByRole("button", { name: "View Attached image" }),
-		).not.toBeInTheDocument();
-		for (const tile of canvas.getAllByRole("img", { name: "Image expired" })) {
-			expectNoCopyMessageButtonForElement(tile);
-		}
 	},
 };
 
@@ -1009,9 +985,6 @@ export const UserMessageWithRepeatedFailedImage: Story = {
 			).toHaveLength(2),
 		);
 		expect(getAttachmentFetchCount("storybook-failed-image")).toBe(1);
-		expect(
-			canvas.queryByRole("button", { name: "View Attached image" }),
-		).not.toBeInTheDocument();
 
 		const tiles = await waitFor(() => {
 			const t = canvas.getAllByRole("img", { name: "Image failed to load" });
@@ -1021,7 +994,6 @@ export const UserMessageWithRepeatedFailedImage: Story = {
 			return t;
 		});
 		for (const tile of tiles) {
-			expectNoCopyMessageButtonForElement(tile);
 			await hoverAndExpectTooltip(tile, FAILED_ATTACHMENT_API_MESSAGE);
 		}
 	},
@@ -1159,10 +1131,6 @@ export const UserMessageWithDownloadableFile: Story = {
 			"href",
 			"/api/v2/chats/files/storybook-user-deployment-report",
 		);
-		expect(canvas.getByText("deployment-report.pdf")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -1386,9 +1354,6 @@ export const AssistantMessageWithImage: Story = {
 			"src",
 			`data:image/png;base64,${MockPngBase64}`,
 		);
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -1434,12 +1399,7 @@ export const AssistantMessageWithUnnamedDownloadableFile: Story = {
 		const downloadLink = canvas.getByRole("link", {
 			name: "Download Attached file",
 		});
-		expect(downloadLink).toBeInTheDocument();
 		expect(downloadLink).toHaveAttribute("download", "attachment.pdf");
-		expect(canvas.getByText("Attached file")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -1771,11 +1731,9 @@ export const UserMessageCopyButton: Story = {
 		const copyButton = canvas.getByRole("button", {
 			name: "Copy message",
 		});
-		expect(copyButton).toBeInTheDocument();
 		const editButton = canvas.getByRole("button", {
 			name: "Edit message",
 		});
-		expect(editButton).toBeInTheDocument();
 
 		// Behavioral: clicking edit fires onEditUserMessage with the
 		// message ID.

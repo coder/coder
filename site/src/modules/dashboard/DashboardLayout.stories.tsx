@@ -80,9 +80,6 @@ export const Default: Story = {
 		await expect(
 			canvas.getByRole("heading", { name: "Workspaces" }),
 		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: "Skip to main content" }),
-		).toBeInTheDocument();
 	},
 };
 
@@ -96,15 +93,6 @@ export const ForMember: Story = {
 		await expect(
 			canvas.getByRole("heading", { name: "Workspaces" }),
 		).toBeVisible();
-		await expect(
-			screen.queryByTestId("update-check-notice"),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: "Admin settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: "Models" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -136,11 +124,9 @@ export const CustomOrganizationRoleCanOpenMCPServers: Story = {
 			await canvas.findByRole("button", { name: "Admin settings" }),
 		);
 		await user.click(await screen.findByRole("menuitem", { name: "AI" }));
-		await expect(
-			await canvas.findByRole("heading", {
-				name: "AI settings for sharers",
-			}),
-		).toBeInTheDocument();
+		await canvas.findByRole("heading", {
+			name: "AI settings for sharers",
+		});
 	},
 };
 

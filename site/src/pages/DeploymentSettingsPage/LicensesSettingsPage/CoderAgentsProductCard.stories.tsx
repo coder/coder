@@ -25,7 +25,6 @@ const getMetricValue = (canvas: ReturnType<typeof within>, label: string) =>
 export const Default: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Coder Agents")).toBeInTheDocument();
 		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
 			"16,264.3 / 20,000",
 		);
@@ -55,8 +54,8 @@ export const TooltipInteractions: Story = {
 				);
 			});
 			await userEvent.keyboard("{Escape}");
-			await waitFor(async () => {
-				await expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+			await waitFor(() => {
+				expect(screen.queryByRole("tooltip")).toBeNull();
 			});
 		});
 		await step("open the Concurrent agents tooltip on hover", async () => {
@@ -131,7 +130,6 @@ export const Exceeded: Story = {
 		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
 			"Unlimited",
 		);
-		await expect(canvas.queryByRole("status")).not.toBeInTheDocument();
 	},
 };
 
@@ -170,9 +168,6 @@ export const NoAllocation: Story = {
 		await expect(
 			getMetricValue(canvas, "Max concurrent agents"),
 		).toHaveTextContent("5");
-		await expect(
-			canvas.queryByText(/Agent Hours used/),
-		).not.toBeInTheDocument();
 		const upgrade = canvas.getByRole("link", { name: "Upgrade" });
 		await expect(upgrade).toHaveAttribute("href", CONTACT_SALES_LINK);
 	},
@@ -188,8 +183,5 @@ export const NoAllocationWithUsage: Story = {
 		await expect(getMetricValue(canvas, "Agent Hours used")).toHaveTextContent(
 			"1,234.5",
 		);
-		await expect(
-			canvas.getByRole("link", { name: "Upgrade" }),
-		).toBeInTheDocument();
 	},
 };

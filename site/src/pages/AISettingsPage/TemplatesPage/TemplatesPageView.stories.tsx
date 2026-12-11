@@ -88,11 +88,6 @@ export const MixedToggles: Story = {
 		const table = canvas.getByRole("table", {
 			name: "Templates Coder Agents can use to create workspaces",
 		});
-		expect(
-			within(table).getByRole("columnheader", {
-				name: "Coder Agents workspace creation",
-			}),
-		).toBeInTheDocument();
 		const rows = within(table).getAllByRole("row");
 		expect(within(rows[1]).getByText("Docker containers")).toBeVisible();
 		expect(within(rows[2]).getByText("Product ops engineering")).toBeVisible();
@@ -143,7 +138,6 @@ export const LoadError: Story = {
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
 		expect(await canvas.findByText("Failed to load templates.")).toBeVisible();
-		expect(canvas.queryByRole("table")).not.toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
 		expect(args.onRetry).toHaveBeenCalled();
 	},
@@ -185,8 +179,6 @@ export const ValidationError: Story = {
 		expect(
 			await canvas.findByText("The template filter is invalid."),
 		).toBeVisible();
-		expect(canvas.queryByRole("table")).not.toBeInTheDocument();
-		expect(canvas.queryByRole("status")).not.toBeInTheDocument();
 	},
 };
 

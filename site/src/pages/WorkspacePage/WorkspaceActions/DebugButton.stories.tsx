@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor } from "storybook/test";
+import { screen, userEvent } from "storybook/test";
 import { richParametersKey } from "#/api/queries/templates";
 import { workspaceBuildParametersKey } from "#/api/queries/workspaceBuilds";
 import {
@@ -57,9 +57,7 @@ export const WithOpenBuildParameters: Story = {
 	play: async ({ step }) => {
 		await step("open popover", async () => {
 			await userEvent.click(screen.getByText("Debug with build parameters"));
-			await waitFor(() =>
-				expect(screen.getByText("Build options")).toBeInTheDocument(),
-			);
+			await screen.findByText("Build options");
 		});
 	},
 };

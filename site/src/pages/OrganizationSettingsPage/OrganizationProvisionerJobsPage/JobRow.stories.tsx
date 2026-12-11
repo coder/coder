@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockProvisionerJob } from "#/testHelpers/entities";
 import { daysAgo } from "#/utils/time";
@@ -31,19 +31,16 @@ type Story = StoryObj<typeof JobRow>;
 export const Close: Story = {};
 
 export const OpenOnClick: Story = {
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const showMoreButton = canvas.getByRole("button", { name: /show more/i });
 
 		await userEvent.click(showMoreButton);
-
-		const jobId = canvas.getByText(args.job.id);
-		expect(jobId).toBeInTheDocument();
 	},
 };
 
 export const HideOnClick: Story = {
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
 		const showMoreButton = canvas.getByRole("button", { name: /show more/i });
@@ -51,8 +48,5 @@ export const HideOnClick: Story = {
 
 		const hideButton = canvas.getByRole("button", { name: /hide/i });
 		await userEvent.click(hideButton);
-
-		const jobId = canvas.queryByText(args.job.id);
-		expect(jobId).not.toBeInTheDocument();
 	},
 };

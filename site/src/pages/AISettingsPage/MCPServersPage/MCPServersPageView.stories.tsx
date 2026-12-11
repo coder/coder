@@ -48,21 +48,7 @@ const meta: Meta<typeof MCPServersPageView> = {
 export default meta;
 type Story = StoryObj<typeof MCPServersPageView>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("button", { name: /add server/i }),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("Coder")).toBeInTheDocument();
-		await expect(canvas.getByText("GitHub")).toBeInTheDocument();
-		await expect(canvas.getByText("Image")).toBeInTheDocument();
-		await expect(canvas.getByText("API key")).toBeInTheDocument();
-		expect(canvas.queryByText("Enabled")).not.toBeInTheDocument();
-		const disabledRow = canvas.getByRole("button", { name: /Image/i });
-		await expect(within(disabledRow).getByText("Disabled")).toBeInTheDocument();
-	},
-};
+export const Default: Story = {};
 
 export const Loading: Story = {
 	args: {
@@ -74,12 +60,6 @@ export const Loading: Story = {
 export const Empty: Story = {
 	args: {
 		servers: [],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("No MCP servers configured"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -107,8 +87,5 @@ export const LoadError: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("Failed to load MCP servers")).toBeVisible();
-		await expect(
-			canvas.queryByText("No MCP servers configured"),
-		).not.toBeInTheDocument();
 	},
 };

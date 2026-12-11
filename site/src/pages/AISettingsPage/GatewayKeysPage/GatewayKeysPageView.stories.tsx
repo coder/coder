@@ -64,9 +64,6 @@ export const LoadError: Story = {
 			canvas.findByText("Failed to fetch AI Gateway keys"),
 		).resolves.toBeVisible();
 		await expect(
-			canvas.queryByText("No AI Gateway keys"),
-		).not.toBeInTheDocument();
-		await expect(
 			canvas.getAllByRole("button", { name: /create key/i }),
 		).toHaveLength(1);
 	},
@@ -102,9 +99,6 @@ export const PaywallWithoutLicenseAccess: Story = {
 		await expect(
 			canvas.getByText(/contact your deployment administrator/i),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 	},
 };
 

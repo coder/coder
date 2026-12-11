@@ -48,9 +48,7 @@ export const Open: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Open Drawer" }));
 		// The drawer renders into a portal on `document.body`, so query the screen.
-		await waitFor(() =>
-			expect(screen.getByText("Example Drawer Title")).toBeInTheDocument(),
-		);
+		await screen.findByText("Example Drawer Title");
 	},
 };
 
@@ -83,9 +81,7 @@ export const OpenLeft: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: "Open Left Drawer" }),
 		);
-		await waitFor(() =>
-			expect(screen.getByText("Left-side drawer")).toBeInTheDocument(),
-		);
+		await screen.findByText("Left-side drawer");
 	},
 };
 
@@ -93,14 +89,10 @@ export const CloseWithButton: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Open Drawer" }));
-		await waitFor(() =>
-			expect(screen.getByText("Example Drawer Title")).toBeInTheDocument(),
-		);
+		await screen.findByText("Example Drawer Title");
 		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 		await waitFor(() =>
-			expect(
-				screen.queryByText("Example Drawer Title"),
-			).not.toBeInTheDocument(),
+			expect(screen.queryByText("Example Drawer Title")).toBeNull(),
 		);
 	},
 };

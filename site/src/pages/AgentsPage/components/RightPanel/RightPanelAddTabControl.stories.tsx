@@ -107,13 +107,7 @@ export const Default: Story = {
 		};
 
 		await openMenu();
-		await waitFor(() => {
-			expect(body.getByText("New terminal")).toBeInTheDocument();
-			expect(body.getByText("Preview")).toBeInTheDocument();
-			expect(body.getByText("Claude Code")).toBeInTheDocument();
-			expect(body.getByText("Documentation")).toBeInTheDocument();
-			expect(body.getByText("Ports (3)")).toBeInTheDocument();
-		});
+		await body.findByText("New terminal");
 
 		// Only the singleton panels are toggles. Terminals are unlimited, so
 		// "New terminal" stays a plain action.
@@ -167,11 +161,7 @@ export const Default: Story = {
 
 		await openMenu();
 		await userEvent.hover(body.getByText("Ports (3)"));
-		await waitFor(() => {
-			expect(body.getByText("Listening ports")).toBeInTheDocument();
-			expect(body.getByText("8080")).toBeInTheDocument();
-		});
-		await userEvent.click(body.getByText("8080"));
+		await userEvent.click(await body.findByText("8080"));
 		await expect(args.onOpenPort).toHaveBeenCalledWith(
 			expect.objectContaining({ port: 8080 }),
 		);

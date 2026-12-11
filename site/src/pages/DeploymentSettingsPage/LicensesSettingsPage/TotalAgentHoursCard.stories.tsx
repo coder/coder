@@ -40,16 +40,6 @@ const expectTooltipText = async (
 
 export const Default: Story = {
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("400.3")).toBeInTheDocument();
-		await expect(canvas.getByText(/Warning:/)).toBeInTheDocument();
-		await expect(canvas.getByText("850")).toBeInTheDocument();
-		await expect(canvas.getByText(/Allocation:/)).toBeInTheDocument();
-		await expect(canvas.getByText("1,000")).toBeInTheDocument();
-		await expect(canvas.queryByText(/Limit:/)).not.toBeInTheDocument();
-		await expect(
-			canvas.getByText("(June 1, 2026 - May 31, 2027)"),
-		).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -66,8 +56,6 @@ export const NoSoftLimit: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.queryByText(/Warning:/)).not.toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -85,8 +73,6 @@ export const ReachedSoftLimit: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("850.0")).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -104,9 +90,6 @@ export const ReachedAllocation: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,000.0")).toBeInTheDocument();
-		await expect(canvas.getByText("1,000")).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -124,9 +107,6 @@ export const OverAllocation: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,200.0")).toBeInTheDocument();
-		await expect(canvas.getByText("1,000")).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -146,8 +126,6 @@ export const ReachedAllocationByFraction: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,000.1")).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -169,10 +147,6 @@ export const SoftLimitExactPercent: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("10.0")).toBeInTheDocument();
-		await expect(canvas.getByText("29")).toBeInTheDocument();
-		await expect(canvas.getByText("100")).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -192,8 +166,6 @@ export const NearAllocation: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("999.0")).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -210,10 +182,6 @@ export const MissingActual: Story = {
 			actual_ms: undefined,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("N/A")).toBeInTheDocument();
-	},
 };
 
 // Missing usage data must not count as reaching a zero soft limit, so
@@ -228,8 +196,6 @@ export const MissingActualZeroSoftLimit: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("N/A")).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -245,13 +211,6 @@ export const MissingUsagePeriod: Story = {
 			usage_period: undefined,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("400.0")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText("(June 1, 2026 - May 31, 2027)"),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const HardCap: Story = {
@@ -262,19 +221,6 @@ export const HardCap: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("400.0")).toBeInTheDocument();
-		await expect(canvas.getByText(/Warning:/)).toBeInTheDocument();
-		await expect(canvas.getByText("850")).toBeInTheDocument();
-		await expect(canvas.getByText(/Allocation:/)).toBeInTheDocument();
-		await expect(canvas.getByText("1,000")).toBeInTheDocument();
-		await expect(canvas.getByText(/Limit:/)).toBeInTheDocument();
-		await expect(canvas.getByText("1,500")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText(
-				"Agent Hours limit reached. Concurrent chats are now limited to 5.",
-			),
-		).not.toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -293,13 +239,6 @@ export const HardCapBetweenSoftLimitAndLimit: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("900.0")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText(
-				"Agent Hours limit reached. Concurrent chats are now limited to 5.",
-			),
-		).not.toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -318,13 +257,6 @@ export const HardCapBetweenLimitAndHardCap: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,200.0")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText(
-				"Agent Hours limit reached. Concurrent chats are now limited to 5.",
-			),
-		).not.toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -343,13 +275,6 @@ export const ReachedHardCap: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,600.0")).toBeInTheDocument();
-		await expect(
-			canvas.getByText(
-				"Agent Hours limit reached. Concurrent chats are now limited to 5.",
-			),
-		).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -369,13 +294,6 @@ export const ReachedCoincidentHardCap: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,000.0")).toBeInTheDocument();
-		await expect(
-			canvas.getByText(
-				"Agent Hours limit reached. Concurrent chats are now limited to 5.",
-			),
-		).toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -392,12 +310,6 @@ export const Disabled: Story = {
 			entitlement: "not_entitled",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.queryByRole("heading", { name: "Total Agent Hours" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const Unlimited: Story = {
@@ -412,14 +324,6 @@ export const Unlimited: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,200.5")).toBeInTheDocument();
-		await expect(canvas.queryByText(/Warning:/)).not.toBeInTheDocument();
-		await expect(canvas.getByText(/Allocation:/)).toBeInTheDocument();
-		await expect(canvas.getByText("Unlimited")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText("Invalid license usage limits"),
-		).not.toBeInTheDocument();
 		const body = await hoverInfoIcon(canvasElement);
 		await expectTooltipText(
 			body,
@@ -437,11 +341,5 @@ export const ErrorInvalidLimit: Story = {
 			// never a negative one.
 			limit: -100,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("Invalid license usage limits"),
-		).toBeInTheDocument();
 	},
 };

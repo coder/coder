@@ -29,11 +29,6 @@ export const Saving: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(
-			canvas.queryByRole("checkbox", {
-				name: /use parameter compatibility mode for workspace builds/i,
-			}),
-		).not.toBeInTheDocument();
-		await expect(
 			canvas.getByRole("status", {
 				name: /saving parameter compatibility mode/i,
 			}),

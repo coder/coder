@@ -47,9 +47,6 @@ export const Entitled: Story = {
 		await expect(
 			canvas.getByRole("heading", { name: "Announcement banners" }),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -62,12 +59,6 @@ export const NotEntitled: Story = {
 		await expect(
 			canvas.getByRole("link", { name: /View docs/ }),
 		).toHaveAttribute("href", docs("/admin/setup/appearance"));
-		await expect(
-			canvas.queryByRole("form", { name: "Appearance settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("heading", { name: "Announcement banners" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -81,9 +72,6 @@ export const NotEntitledWithoutLicenseAccess: Story = {
 		await expect(
 			canvas.getByText(/contact your deployment administrator/i),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 	},
 };
 

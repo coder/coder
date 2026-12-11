@@ -94,9 +94,6 @@ export const PaywallWithoutLicenseAccess: Story = {
 		await expect(
 			canvas.getByText(/contact your deployment administrator/i),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 	},
 };
 

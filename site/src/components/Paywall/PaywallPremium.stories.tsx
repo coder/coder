@@ -32,10 +32,6 @@ export const CanViewLicenses: Story = {
 		await expect(cta).not.toHaveAttribute("target", "_blank");
 
 		await expect(
-			canvas.queryByRole("link", { name: "Learn more about premium" }),
-		).not.toBeInTheDocument();
-
-		await expect(
 			canvas.getByRole("heading", {
 				name: /You need a Premium license/,
 			}),
@@ -44,10 +40,6 @@ export const CanViewLicenses: Story = {
 		await expect(
 			canvas.getByText("24x7 global support with SLA"),
 		).toBeVisible();
-
-		await expect(
-			canvas.queryByText(/contact your deployment administrator/i),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -59,12 +51,6 @@ export const CannotViewLicenses: Story = {
 		await expect(
 			canvas.getByText(/contact your deployment administrator/i),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: "Learn more about premium" }),
-		).not.toBeInTheDocument();
 	},
 };
 

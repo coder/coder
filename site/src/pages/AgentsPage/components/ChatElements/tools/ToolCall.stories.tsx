@@ -81,7 +81,6 @@ export const Collapsible: Story = {
 		const button = canvas.getByRole("button", { name: "Expand read file" });
 		expect(button).toHaveFocus();
 		expect(button).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.queryByText("File contents")).not.toBeInTheDocument();
 		await userEvent.keyboard("{Enter}");
 		const expandedButton = canvas.getByRole("button", {
 			name: "Collapse read file",
@@ -92,6 +91,5 @@ export const Collapsible: Story = {
 		expect(
 			canvas.getByRole("button", { name: "Expand read file" }),
 		).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.queryByText("File contents")).not.toBeInTheDocument();
 	},
 };

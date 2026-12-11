@@ -250,7 +250,6 @@ export const ExternalImageConsentGate: Story = {
 		const loadButton = await canvas.findByRole("button", {
 			name: /load external image from external-image-host\.invalid/i,
 		});
-		expect(loadButton).toBeInTheDocument();
 
 		// No <img> in the document may point at the external host.
 		expect(canvasElement.querySelector("img")).toBeNull();

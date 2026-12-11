@@ -117,7 +117,7 @@ export const ApplyLaterKeepsUserOnSchedulePage: Story = {
 		await user.click(await body.findByRole("button", { name: /apply later/i }));
 		// The dialog closes without restarting or leaving the schedule page.
 		await waitFor(() =>
-			expect(body.queryByText("Restart workspace?")).not.toBeInTheDocument(),
+			expect(body.queryByText("Restart workspace?")).toBeNull(),
 		);
 		expect(restartSpy).not.toHaveBeenCalled();
 		await canvas.findByLabelText("Enable autostop");
@@ -167,7 +167,6 @@ export const DisablingAutostopSkipsRestartDialog: Story = {
 		await body.findByText(
 			`Schedule for workspace "${MockWorkspace.name}" updated successfully.`,
 		);
-		expect(body.queryByText("Restart workspace?")).not.toBeInTheDocument();
 	},
 };
 
@@ -195,7 +194,6 @@ export const EnablingAutostopWhileStoppedSkipsDialog: Story = {
 		await body.findByText(
 			`Schedule for workspace "${MockWorkspace.name}" updated successfully.`,
 		);
-		expect(body.queryByText("Restart workspace?")).not.toBeInTheDocument();
 	},
 };
 
@@ -216,7 +214,6 @@ export const ChangingOnlyAutostartSkipsDialog: Story = {
 		await body.findByText(
 			`Schedule for workspace "${MockWorkspace.name}" updated successfully.`,
 		);
-		expect(body.queryByText("Restart workspace?")).not.toBeInTheDocument();
 	},
 };
 

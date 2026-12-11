@@ -142,7 +142,7 @@ const closeChatSharing = async (canvasElement: HTMLElement) => {
 	const body = within(canvasElement.ownerDocument.body);
 	await userEvent.click(canvas.getByRole("button", { name: "Share" }));
 	await waitFor(() => {
-		expect(body.queryByText("Chat sharing")).not.toBeInTheDocument();
+		expect(body.queryByText("Chat sharing")).toBeNull();
 	});
 };
 
@@ -412,9 +412,7 @@ export const MutationErrorClearsAcrossMemberTypes: Story = {
 			query: MockOrganizationMember2.email,
 			option: new RegExp(MockOrganizationMember2.email, "i"),
 		});
-		await waitFor(() => {
-			expect(body.getByText("User add failed")).toBeInTheDocument();
-		});
+		await body.findByText("User add failed");
 
 		await userEvent.click(
 			body.getByRole("button", { name: "Clear selection" }),
@@ -441,7 +439,7 @@ export const MutationErrorClearsAcrossMemberTypes: Story = {
 			);
 		});
 		await waitFor(() => {
-			expect(body.queryByText("User add failed")).not.toBeInTheDocument();
+			expect(body.queryByText("User add failed")).toBeNull();
 			expect(body.getByText("Group added to chat.")).toBeVisible();
 		});
 	},

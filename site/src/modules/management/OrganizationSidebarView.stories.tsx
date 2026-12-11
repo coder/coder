@@ -42,7 +42,7 @@ export const NoCreateOrg: Story = {
 			canvas.getByRole("button", { name: /My Organization/i }),
 		);
 		await waitFor(() =>
-			expect(canvas.queryByText("Create organization")).not.toBeInTheDocument(),
+			expect(canvas.queryByText("Create organization")).toBeNull(),
 		);
 	},
 };
@@ -282,12 +282,11 @@ export const SearchForOrg: Story = {
 
 		await userEvent.type(searchInput, "ALPHA");
 
-		const filteredResult = await globalScreen.findByText("alpha Org");
-		expect(filteredResult).toBeInTheDocument();
+		await globalScreen.findByText("alpha Org");
 
 		// Omega org remains visible as the default org
 		await waitFor(() => {
-			expect(globalScreen.queryByText("Zeta Org")).not.toBeInTheDocument();
+			expect(globalScreen.queryByText("Zeta Org")).toBeNull();
 		});
 	},
 };

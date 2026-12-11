@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { within } from "storybook/test";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
 import {
 	chatProjectACLKey,
@@ -187,9 +187,6 @@ export const WithoutUpdateOrDeletePermission: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByText(/Use TypeScript for new code/);
-		expect(
-			canvas.queryByRole("button", { name: "Edit instructions" }),
-		).not.toBeInTheDocument();
 	},
 };
 

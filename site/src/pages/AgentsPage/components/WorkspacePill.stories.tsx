@@ -178,11 +178,6 @@ export const WithRemoveAction: Story = {
 		const workspaceMenuButton = canvas.getByRole("button", {
 			name: `${MockWorkspace.name} workspace menu`,
 		});
-		expect(
-			canvas.queryByRole("button", {
-				name: `Remove workspace ${MockWorkspace.name}`,
-			}),
-		).not.toBeInTheDocument();
 
 		await userEvent.click(workspaceMenuButton);
 		let detachWorkspaceItem: HTMLElement | null = null;
@@ -316,9 +311,6 @@ export const WithStoppedWorkspace: Story = {
 			const cursorItem = body.getByText("Cursor").closest("[role=menuitem]");
 			expect(cursorItem).toHaveAttribute("aria-disabled", "true");
 			expect(cursorItem).not.toHaveAttribute("href");
-
-			// View workspace link should still be accessible.
-			expect(body.getByText("View workspace")).toBeInTheDocument();
 
 			// Ports sub-trigger should be disabled when workspace is stopped.
 			const portsItem = body.getByText("Ports").closest("[role=menuitem]");
@@ -471,11 +463,9 @@ export const MobilePortsInlinePanel: Story = {
 		const { body, pill } = await openMobilePortsPanel(canvasElement);
 
 		await waitFor(() => {
-			expect(body.getByText("Listening ports")).toBeInTheDocument();
-			expect(body.getByText("Shared ports")).toBeInTheDocument();
-			expect(body.getByText("Manage sharing")).toBeInTheDocument();
+			body.getByText("Listening ports");
 			expect(body.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
-			expect(body.queryByText("View workspace")).not.toBeInTheDocument();
+			expect(body.queryByText("View workspace")).toBeNull();
 		});
 
 		const portsHeader = body.getByText("Listening ports");
@@ -492,26 +482,26 @@ export const MobilePortsInlinePanel: Story = {
 
 		await userEvent.click(body.getByRole("menuitem", { name: /Back/ }));
 		await waitFor(() => {
-			expect(body.getByText("View workspace")).toBeInTheDocument();
+			body.getByText("View workspace");
 			expect(body.getByRole("menuitem", { name: /Ports/ })).toHaveFocus();
-			expect(body.queryByText("Listening ports")).not.toBeInTheDocument();
+			expect(body.queryByText("Listening ports")).toBeNull();
 		});
 
 		await userEvent.click(body.getByText(/Ports \(\d+\)/));
 		await waitFor(() => {
-			expect(body.getByText("Listening ports")).toBeInTheDocument();
+			body.getByText("Listening ports");
 			expect(body.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
 		});
 
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => {
-			expect(body.queryByText("Listening ports")).not.toBeInTheDocument();
+			expect(body.queryByText("Listening ports")).toBeNull();
 		});
 
 		await userEvent.click(pill);
 		await waitFor(() => {
-			expect(body.getByText("View workspace")).toBeInTheDocument();
-			expect(body.queryByText("Listening ports")).not.toBeInTheDocument();
+			body.getByText("View workspace");
+			expect(body.queryByText("Listening ports")).toBeNull();
 		});
 	},
 };

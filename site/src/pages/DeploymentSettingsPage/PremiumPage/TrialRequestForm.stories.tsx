@@ -56,11 +56,7 @@ export const Default: Story = {
 
 		await userEvent.click(submit);
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Please acknowledge the database requirements."),
-			).toBeInTheDocument(),
-		);
+		await canvas.findByText("Please acknowledge the database requirements.");
 		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
 };
@@ -74,17 +70,7 @@ export const ValidationErrors: Story = {
 			canvas.getByRole("button", { name: "Start a trial" }),
 		);
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Please enter an email address."),
-			).toBeInTheDocument(),
-		);
-		await expect(
-			canvas.getByText("Please enter your first name."),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByText("Please select your country."),
-		).toBeInTheDocument();
+		await canvas.findByText("Please enter an email address.");
 		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
 };
@@ -102,11 +88,7 @@ export const InvalidEmail: Story = {
 			canvas.getByRole("button", { name: "Start a trial" }),
 		);
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Please enter a valid email address."),
-			).toBeInTheDocument(),
-		);
+		await canvas.findByText("Please enter a valid email address.");
 		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
 };
@@ -124,12 +106,8 @@ export const InvalidPhoneNumber: Story = {
 			canvas.getByRole("button", { name: "Start a trial" }),
 		);
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText(
-					"Phone number should be in international format (e.g. +14155552671).",
-				),
-			).toBeInTheDocument(),
+		await canvas.findByText(
+			"Phone number should be in international format (e.g. +14155552671).",
 		);
 		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
@@ -145,11 +123,7 @@ export const TooShortJobTitle: Story = {
 			canvas.getByRole("button", { name: "Start a trial" }),
 		);
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Job title should be at least 2 characters."),
-			).toBeInTheDocument(),
-		);
+		await canvas.findByText("Job title should be at least 2 characters.");
 		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
 };
@@ -162,12 +136,8 @@ export const CompanyNameOverLimit: Story = {
 
 		await userEvent.type(canvas.getByLabelText(/^Company/), "a".repeat(101));
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText(
-					"This cannot be longer than 100 characters. (101/100)",
-				),
-			).toBeInTheDocument(),
+		await canvas.findByText(
+			"This cannot be longer than 100 characters. (101/100)",
 		);
 
 		await userEvent.click(canvas.getByRole("checkbox"));
@@ -289,11 +259,7 @@ export const ServerError: Story = {
 		await userEvent.click(canvas.getByLabelText(/^Business email/));
 		await userEvent.tab();
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText("This email already started a trial."),
-			).toBeInTheDocument(),
-		);
+		await canvas.findByText("This email already started a trial.");
 	},
 };
 

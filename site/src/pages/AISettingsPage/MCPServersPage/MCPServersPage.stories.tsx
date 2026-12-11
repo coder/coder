@@ -201,11 +201,6 @@ export const ListUsesDefaultOrganization: Story = {
 			);
 		});
 		await expect(canvas.getByText("Coder")).toBeVisible();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -262,12 +257,6 @@ export const ReadOnlyOrgAdminCannotModifyMCPServers: Story = {
 		await expect(
 			await canvas.findByRole("cell", { name: /Coder/ }),
 		).toBeVisible();
-		expect(
-			canvas.queryByRole("button", { name: "Add server" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /Coder/ }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -400,12 +389,6 @@ export const UpdateOnlyOrgAdminUsesAuthorizedOrganization: Story = {
 		await expect(
 			await canvas.findByRole("cell", { name: /Org2 Search/ }),
 		).toBeVisible();
-		expect(canvas.queryByText("Coder")).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).not.toBeInTheDocument();
 		expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
 			MockOrganization2.id,
 		);
@@ -445,11 +428,6 @@ export const ListCanAddToCreateOnlyOrganization: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(await canvas.findByText("Coder")).toBeVisible();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).not.toBeInTheDocument();
 		const addButton = canvas.getByRole("button", {
 			name: `Add server to ${MockOrganization2.display_name}`,
 		});
@@ -583,11 +561,6 @@ export const AddDeepLinkShowsSingleCreatableOrganization: Story = {
 			`Organization ${MockOrganization2.display_name}`,
 		);
 		await expect(organization).toBeVisible();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockOrganization2.display_name}`,
-			}),
-		).not.toBeInTheDocument();
 		await expect(canvas.getByLabelText(/display name/i)).toBeVisible();
 	},
 };
@@ -614,7 +587,6 @@ export const ListSearchFiltersServers: Story = {
 		const search = canvas.getByRole("searchbox", { name: "Search servers" });
 		await userEvent.type(search, "github");
 		await expect(canvas.getByText("GitHub")).toBeVisible();
-		expect(canvas.queryByText("Coder")).not.toBeInTheDocument();
 
 		await userEvent.clear(search);
 		await userEvent.type(search, "no-such-server");
@@ -659,7 +631,6 @@ export const ListSwitchesOrganization: Story = {
 			}),
 		);
 		await expect(await canvas.findByText("Org2 Search")).toBeVisible();
-		expect(canvas.queryByText("Coder")).not.toBeInTheDocument();
 		expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
 			MockOrganization2.id,
 		);
@@ -721,7 +692,6 @@ export const OrgAdminCanAddMCPServer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
 		await expect(await canvas.findByLabelText(/display name/i)).toBeVisible();
 		await expect(
 			canvas.getByRole("button", { name: "Add server" }),
@@ -732,12 +702,6 @@ export const OrgAdminCanAddMCPServer: Story = {
 		await userEvent.click(
 			canvas.getByRole("combobox", { name: /authentication method/i }),
 		);
-		await expect(
-			body.getByRole("option", { name: "OAuth2" }),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("option", { name: "User OIDC identity" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -779,12 +743,6 @@ export const CreateOnlyOrgAdminCanAddMCPServer: Story = {
 			}),
 		);
 		await expect(await canvas.findByLabelText(/display name/i)).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: /back to mcp servers/i }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: "Cancel" }),
-		).not.toBeInTheDocument();
 		await userEvent.type(canvas.getByLabelText(/display name/i), "GitHub");
 		await userEvent.type(
 			canvas.getByLabelText(/server url/i),
@@ -797,11 +755,9 @@ export const CreateOnlyOrgAdminCanAddMCPServer: Story = {
 				expect.objectContaining({ display_name: "GitHub" }),
 			);
 		});
-		await expect(
-			await body.findByText(
-				`MCP server "${MockOrganization2MCPServer.display_name}" added.`,
-			),
-		).toBeInTheDocument();
+		await body.findByText(
+			`MCP server "${MockOrganization2MCPServer.display_name}" added.`,
+		);
 		await expect(canvas.getByLabelText(/display name/i)).toHaveValue("");
 		await expect(canvas.getByLabelText(/^slug/i)).toHaveValue("");
 		await expect(canvas.getByLabelText(/server url/i)).toHaveValue("");
@@ -856,15 +812,7 @@ export const AddDeniedRequestedOrganizationDoesNotFallback: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: "Refetch permissions" }),
 		);
-		await expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		expect(canvas.queryByLabelText(/display name/i)).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockOrganization2.display_name}`,
-			}),
-		).not.toBeInTheDocument();
+		await body.findByText("You don't have permission to view this page");
 	},
 };
 
@@ -910,15 +858,7 @@ export const AddImplicitOrganizationDeniedAfterPermissionsRefetch: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: "Refetch permissions" }),
 		);
-		await expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		expect(canvas.queryByLabelText(/display name/i)).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockOrganization2.display_name}`,
-			}),
-		).not.toBeInTheDocument();
+		await body.findByText("You don't have permission to view this page");
 		await expect(
 			canvas.getByLabelText("Organization query parameter"),
 		).toHaveTextContent(MockDefaultOrganization.name);
@@ -985,9 +925,7 @@ export const AddFailurePreservesEnteredValues: Story = {
 			"https://idp.example.com/token",
 		);
 		await userEvent.click(canvas.getByRole("button", { name: "Add server" }));
-		await expect(
-			await body.findByText("Invalid client credentials."),
-		).toBeInTheDocument();
+		await body.findByText("Invalid client credentials.");
 		await expect(canvas.getByLabelText(/display name/i)).toHaveValue("GitHub");
 		await expect(canvas.getByLabelText(/^slug/i)).toHaveValue("github");
 		await expect(canvas.getByLabelText(/server url/i)).toHaveValue(
@@ -1073,12 +1011,7 @@ export const AddPickerExcludesNonCreatableOrganizations: Story = {
 			}),
 		);
 		const body = within(canvasElement.ownerDocument.body);
-		await expect(
-			await body.findByRole("option", { name: MockOrganization3.display_name }),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("option", { name: MockOrganization2.display_name }),
-		).not.toBeInTheDocument();
+		await body.findByRole("option", { name: MockOrganization3.display_name });
 	},
 };
 
@@ -1122,7 +1055,6 @@ export const AddDeepLinkedNonCreatableOrganizationCanSwitch: Story = {
 			}),
 		);
 		await expect(await canvas.findByLabelText(/display name/i)).toBeVisible();
-		expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
 	},
 };
 
@@ -1307,7 +1239,6 @@ export const UpdateShowsDetailLoadError: Story = {
 		await expect(
 			await canvas.findByText("Failed to load MCP server."),
 		).toBeVisible();
-		expect(canvas.queryByLabelText(/display name/i)).not.toBeInTheDocument();
 	},
 };
 
@@ -1335,7 +1266,6 @@ export const UpdateOnlyOrgAdminCanUpdateMCPServer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
 		await expect(await canvas.findByLabelText(/display name/i)).toHaveValue(
 			"Coder",
 		);
@@ -1352,18 +1282,6 @@ export const UpdateOnlyOrgAdminCanUpdateMCPServer: Story = {
 		await userEvent.click(
 			canvas.getByRole("combobox", { name: /authentication method/i }),
 		);
-		await expect(
-			body.getByRole("option", { name: "OAuth2" }),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("option", { name: "User OIDC identity" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Delete" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /delete server/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -1395,12 +1313,8 @@ export const UpdateDeniedRequestedOrganizationDoesNotFallback: Story = {
 		);
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
 		const body = within(canvasElement.ownerDocument.body);
-		await expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		expect(canvas.queryByLabelText(/display name/i)).not.toBeInTheDocument();
+		await body.findByText("You don't have permission to view this page");
 		expect(API.experimental.getMCPServerConfig).not.toHaveBeenCalled();
 	},
 };

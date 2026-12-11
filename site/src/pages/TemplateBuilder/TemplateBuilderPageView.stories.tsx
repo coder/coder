@@ -81,7 +81,7 @@ export const ContinueShowsValidationError: Story = {
 		await waitFor(() =>
 			expect(
 				canvas.queryByText("Select a base template to continue."),
-			).not.toBeInTheDocument(),
+			).toBeNull(),
 		);
 	},
 };

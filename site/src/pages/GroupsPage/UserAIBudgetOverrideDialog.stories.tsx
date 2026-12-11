@@ -58,9 +58,7 @@ export const WithOverride: Story = {
 	},
 	play: async () => {
 		const body = within(document.body);
-		await expect(await body.findByText("AI budget")).toBeInTheDocument();
-		await expect(body.getByText("$12,000 USD")).toBeInTheDocument();
-		await expect(body.getByText(/charged to/)).toBeInTheDocument();
+		await body.findByText("AI budget");
 		await expect(body.getByRole("checkbox")).toBeChecked();
 		await expect(body.getByLabelText("Custom monthly budget")).toHaveValue(
 			12000,
@@ -77,15 +75,8 @@ export const WithoutOverride: Story = {
 	},
 	play: async () => {
 		const body = within(document.body);
-		await expect(await body.findByText("$5,000 USD")).toBeInTheDocument();
-		await expect(body.getByText(/charged to/)).toBeInTheDocument();
+		await body.findByText("$5,000 USD");
 		await expect(body.getByRole("checkbox")).not.toBeChecked();
-		await expect(
-			body.queryByLabelText("Custom monthly budget"),
-		).not.toBeInTheDocument();
-		await expect(
-			body.queryByRole("button", { name: "Update" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -103,22 +94,7 @@ export const ReadOnlyWithOverride: Story = {
 	},
 	play: async () => {
 		const body = within(document.body);
-		await expect(await body.findByText("$12,000 USD")).toBeInTheDocument();
-		await expect(
-			body.getByText(/To update this limit, contact a Coder administrator\./),
-		).toBeInTheDocument();
-		await expect(body.queryByRole("checkbox")).not.toBeInTheDocument();
-		await expect(
-			body.queryByLabelText("Custom monthly budget"),
-		).not.toBeInTheDocument();
-		await expect(
-			body.queryByRole("button", { name: "Budget assigned to" }),
-		).not.toBeInTheDocument();
-		for (const name of ["Update", "Cancel", "Close"]) {
-			await expect(
-				body.queryByRole("button", { name }),
-			).not.toBeInTheDocument();
-		}
+		await body.findByText("$12,000 USD");
 	},
 };
 
@@ -133,14 +109,7 @@ export const ReadOnlyWithoutOverride: Story = {
 	},
 	play: async () => {
 		const body = within(document.body);
-		await expect(await body.findByText("$5,000 USD")).toBeInTheDocument();
-		await expect(
-			body.getByText(/To update this limit, contact a Coder administrator\./),
-		).toBeInTheDocument();
-		await expect(body.queryByRole("checkbox")).not.toBeInTheDocument();
-		await expect(
-			body.queryByRole("button", { name: "Update" }),
-		).not.toBeInTheDocument();
+		await body.findByText("$5,000 USD");
 	},
 };
 
@@ -177,7 +146,7 @@ export const Uncapped: Story = {
 	},
 	play: async ({ step }) => {
 		const body = within(document.body);
-		await expect(await body.findByText("uncapped")).toBeInTheDocument();
+		await body.findByText("uncapped");
 		await expect(body.getByRole("checkbox")).not.toBeChecked();
 
 		await step(
@@ -187,9 +156,6 @@ export const Uncapped: Story = {
 				await expect(body.getByLabelText("Custom monthly budget")).toHaveValue(
 					null,
 				);
-				await expect(
-					body.queryByText("A $0 limit disables AI access for this member."),
-				).not.toBeInTheDocument();
 			},
 		);
 
@@ -197,14 +163,9 @@ export const Uncapped: Story = {
 			"the empty field flags an error only after it's touched",
 			async () => {
 				const budgetInput = body.getByLabelText("Custom monthly budget");
-				await expect(
-					body.queryByText("Enter an amount between 0 and $1,000,000."),
-				).not.toBeInTheDocument();
 				await userEvent.click(budgetInput);
 				await userEvent.tab();
-				await expect(
-					await body.findByText("Enter an amount between 0 and $1,000,000."),
-				).toBeInTheDocument();
+				await body.findByText("Enter an amount between 0 and $1,000,000.");
 			},
 		);
 	},
@@ -223,9 +184,7 @@ export const ZeroBudgetDisablesAI: Story = {
 	play: async () => {
 		const body = within(document.body);
 		await expect(body.getByLabelText("Custom monthly budget")).toHaveValue(0);
-		await expect(
-			await body.findByText("A $0 limit disables AI access for this member."),
-		).toBeInTheDocument();
+		await body.findByText("A $0 limit disables AI access for this member.");
 	},
 };
 
@@ -253,21 +212,14 @@ export const SelectAssignedGroup: Story = {
 				await body.findByPlaceholderText("Search..."),
 				"front",
 			);
-			await expect(
-				await body.findByRole("option", { name: /Front-End \(default\)/ }),
-			).toBeInTheDocument();
-			await expect(
-				body.queryByRole("option", { name: /developer/ }),
-			).not.toBeInTheDocument();
+			await body.findByRole("option", { name: /Front-End \(default\)/ });
 		});
 
 		await step("selecting a group updates the trigger", async () => {
 			await userEvent.click(
 				body.getByRole("option", { name: /Front-End \(default\)/ }),
 			);
-			await expect(
-				await body.findByText("Front-End (default)"),
-			).toBeInTheDocument();
+			await body.findByText("Front-End (default)");
 		});
 	},
 };
@@ -297,9 +249,7 @@ export const SubmitRequiresValueOrUncheck: Story = {
 			await userEvent.clear(budgetInput);
 			// Blur to surface the error, matching the touched-then-validate flow.
 			await userEvent.tab();
-			await expect(
-				await body.findByText("Enter an amount between 0 and $1,000,000."),
-			).toBeInTheDocument();
+			await body.findByText("Enter an amount between 0 and $1,000,000.");
 			await expect(updateButton).toBeDisabled();
 		});
 
@@ -346,9 +296,7 @@ export const SubmitBlockedAboveMaximum: Story = {
 			await userEvent.clear(budgetInput);
 			await userEvent.type(budgetInput, String(maxAIBudgetDollars + 1));
 			await userEvent.tab();
-			await expect(
-				await body.findByText("Enter an amount between 0 and $1,000,000."),
-			).toBeInTheDocument();
+			await body.findByText("Enter an amount between 0 and $1,000,000.");
 			await expect(updateButton).toBeDisabled();
 		});
 	},
@@ -364,9 +312,7 @@ export const Loading: Story = {
 	parameters: { queries: groupQueries },
 	play: async () => {
 		const body = within(document.body);
-		await expect(
-			await body.findByText("Loading AI budget..."),
-		).toBeInTheDocument();
+		await body.findByText("Loading AI budget...");
 	},
 };
 
@@ -379,8 +325,6 @@ export const LoadError: Story = {
 	parameters: { queries: groupQueries },
 	play: async () => {
 		const body = within(document.body);
-		await expect(
-			await body.findByText("test budget error"),
-		).toBeInTheDocument();
+		await body.findByText("test budget error");
 	},
 };

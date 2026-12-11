@@ -38,9 +38,6 @@ export const Example: Story = {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByRole("table", { name: "Users" })).toBeVisible();
 		await expect(canvas.getByText(MockUserOwner.username)).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: /open menu/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

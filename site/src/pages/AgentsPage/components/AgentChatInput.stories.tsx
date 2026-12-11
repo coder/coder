@@ -1111,11 +1111,6 @@ export const LinkedWorkspaceRemoveWhenInputDisabled: Story = {
 			name: `${MockWorkspace.name} workspace menu`,
 		});
 
-		expect(
-			canvas.queryByRole("button", {
-				name: `Remove workspace ${MockWorkspace.name}`,
-			}),
-		).not.toBeInTheDocument();
 		expect(workspaceMenuButton).toBeVisible();
 		expect(workspaceMenuButton).toBeEnabled();
 		await userEvent.click(workspaceMenuButton);
@@ -1418,11 +1413,6 @@ export const LongWorkspaceNameMobile: Story = {
 		});
 		await userEvent.click(overflowPill);
 		const popover = await within(document.body).findByRole("dialog");
-		expect(
-			within(popover).getByText(
-				"my-super-extremely-long-workspace-name-that-overflows",
-			),
-		).toBeInTheDocument();
 		// The workspace stays an interactive pill inside the popover.
 		const pillTrigger = within(popover).getByRole("button", {
 			name: /workspace menu/,
@@ -1581,10 +1571,7 @@ export const OverflowPopoverSuppressesStatusTooltip: Story = {
 			expect(overflowPill).toBeVisible();
 		});
 		await userEvent.click(overflowPill);
-		const popover = await within(document.body).findByRole("dialog");
-		expect(
-			within(popover).getByText(/an-extremely-long-attached-workspace/),
-		).toBeInTheDocument();
+		await within(document.body).findByRole("dialog");
 		// Auto-focus lands on the badge; the status tooltip stays hidden.
 		for (const el of within(document.body).queryAllByText(
 			"Workspace stopped",

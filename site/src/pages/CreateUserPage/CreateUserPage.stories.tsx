@@ -154,9 +154,7 @@ async function fillForm(
 		);
 		// Wait for the select to finish closing; while it is open or exit-animating
 		// Radix locks body pointer-events, which would fail the next interaction.
-		await waitFor(() =>
-			expect(body.queryByRole("listbox")).not.toBeInTheDocument(),
-		);
+		await waitFor(() => expect(body.queryByRole("listbox")).toBeNull());
 	}
 
 	await user.click(await canvas.findByRole("button", { name: /save/i }));

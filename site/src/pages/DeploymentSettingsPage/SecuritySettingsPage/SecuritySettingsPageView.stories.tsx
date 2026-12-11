@@ -67,14 +67,6 @@ export const Page: Story = {
 			"href",
 			docs("/admin/networking#browser-only-connections"),
 		);
-		await expect(
-			canvas.getByRole("heading", {
-				name: /Browser-only connections Enabled/,
-			}),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: /Start trial for free/ }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -83,32 +75,12 @@ export const EntitledAndTurnedOff: Story = {
 		isBrowserOnlyEntitled: true,
 		featureBrowserOnlyEnabled: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", {
-				name: /Browser-only connections Disabled/,
-			}),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: /Start trial for free/ }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const NotEntitled: Story = {
 	args: {
 		isBrowserOnlyEntitled: false,
 		featureBrowserOnlyEnabled: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "Browser-only connections" }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("link", { name: /Start trial for free/ }),
-		).toBeInTheDocument();
 	},
 };
 

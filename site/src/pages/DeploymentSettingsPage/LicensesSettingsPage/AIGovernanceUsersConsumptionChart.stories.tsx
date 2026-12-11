@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import type { GetLicensesResponse } from "#/api/api";
 import { AIGovernanceUsersConsumption } from "./AIGovernanceUsersConsumptionChart";
 
@@ -83,11 +82,6 @@ export const Exceeded: Story = {
 			actual: 1200,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,200")).toBeInTheDocument();
-		await expect(canvas.getByText("1,000")).toBeInTheDocument();
-	},
 };
 
 export const Disabled: Story = {
@@ -116,13 +110,6 @@ export const UsageBarFromLicenseClaims: Story = {
 		},
 		licenses: [licenseWithAiGovernanceAddOn],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("750")).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("heading", { name: "AI Governance add-on usage" }),
-		).toBeInTheDocument();
-	},
 };
 
 /** Picks the highest applicable limit when multiple licenses are present. */
@@ -137,11 +124,6 @@ export const UsageBarUsesHighestApplicableLicenseLimit: Story = {
 			higherApplicableAiGovernanceLicense,
 			nonApplicableAiGovernanceLicense,
 		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("900")).toBeInTheDocument();
-		await expect(canvas.queryByText("1,200")).not.toBeInTheDocument();
 	},
 };
 

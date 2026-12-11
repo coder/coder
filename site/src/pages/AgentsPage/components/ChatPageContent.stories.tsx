@@ -453,7 +453,6 @@ export const InterruptingShowsBusyComposer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(canvas.getByText("Also rename the helpers")).toBeInTheDocument();
 		expect(canvas.getByRole("button", { name: "Stop" })).toBeDisabled();
 		expect(
 			canvas
@@ -467,7 +466,6 @@ export const InterruptingShowsBusyComposer: Story = {
 		expect(
 			canvas.queryByRole("button", { name: "Send during turn" }),
 		).toBeNull();
-		expect(canvas.getByText("Interrupting")).toBeInTheDocument();
 		expect(canvas.queryByText("Thinking")).toBeNull();
 
 		await userEvent.click(

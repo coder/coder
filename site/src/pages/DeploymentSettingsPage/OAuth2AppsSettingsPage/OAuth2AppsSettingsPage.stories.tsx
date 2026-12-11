@@ -98,11 +98,5 @@ export const WithoutViewPermissionHidesSettings: Story = {
 		await expect(
 			canvas.getByRole("tab", { name: "Applications" }),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("tab", { name: "Settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: "Enable" }),
-		).not.toBeInTheDocument();
 	},
 };

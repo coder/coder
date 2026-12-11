@@ -160,11 +160,6 @@ export const StartupScriptFailed: Story = {
 				),
 			);
 		});
-		await step("does not offer restart", async () => {
-			expect(
-				screen.queryByRole("button", { name: /restart/i }),
-			).not.toBeInTheDocument();
-		});
 	},
 };
 

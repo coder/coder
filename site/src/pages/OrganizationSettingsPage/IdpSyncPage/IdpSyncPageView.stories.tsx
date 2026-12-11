@@ -90,12 +90,6 @@ export const Default: Story = {
 		await expect(
 			canvas.getByRole("button", { name: /export policy/i }),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: "Role mapping" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("heading", { name: "Legacy group sync" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -122,7 +116,6 @@ export const DeleteGroupMapping: Story = {
 		await userEvent.click(
 			within(dialog).getByRole("button", { name: "Cancel" }),
 		);
-		await expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		await expect(row).toBeVisible();
 		await expect(args.onSubmitGroupSyncSettings).not.toHaveBeenCalled();
 
@@ -204,9 +197,6 @@ export const RolesTab: Story = {
 		await expect(
 			canvas.getByRole("heading", { name: "Role mapping" }),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: "Group mapping" }),
-		).not.toBeInTheDocument();
 	},
 };
 

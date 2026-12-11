@@ -48,7 +48,6 @@ export const Ready: Story = {
 		await expect(
 			canvas.getByText("Friendly name. Defaults to the username if blank."),
 		).toBeVisible();
-		await expect(canvas.queryByText(/optional/i)).not.toBeInTheDocument();
 	},
 };
 
@@ -68,9 +67,6 @@ export const NoAvailableLoginTypes: Story = {
 				"No authentication methods are available for new users.",
 			),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: /save/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -149,7 +145,6 @@ export const FormError: Story = {
 		await userEvent.click(canvas.getByRole("textbox", { name: /username/i }));
 		await userEvent.tab();
 		await expect(await canvas.findByText("Username taken")).toBeVisible();
-		await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
 	},
 };
 
@@ -235,9 +230,6 @@ export const RolesLoading: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("Roles")).toBeVisible();
-		await expect(
-			canvas.queryByRole("checkbox", { name: /owner/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

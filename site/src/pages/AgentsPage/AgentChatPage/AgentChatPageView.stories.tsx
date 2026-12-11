@@ -1492,9 +1492,7 @@ export const ReachingTheStartLoadsEarlierMessages: Story = {
 			marker.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
 		releaseStartEdgeFetch?.();
 
-		await waitFor(() => {
-			expect(canvas.getByTestId("chat-message-message:1")).toBeInTheDocument();
-		});
+		await canvas.findByTestId("chat-message-message:1");
 		await settleScroller();
 		expect(
 			Math.abs(
@@ -1549,11 +1547,7 @@ export const StreamCompletionKeepsViewportPosition: Story = {
 			]);
 		});
 		// The live assistant row mounts under its ephemeral key.
-		await waitFor(() => {
-			expect(
-				canvas.getByTestId("chat-message-live-assistant"),
-			).toBeInTheDocument();
-		});
+		await canvas.findByTestId("chat-message-live-assistant");
 		await settleScroller();
 
 		// The durable assistant row replaces the live row, then the turn ends.
@@ -1564,9 +1558,7 @@ export const StreamCompletionKeepsViewportPosition: Story = {
 			streamCompletionStore.clearStreamState();
 			streamCompletionStore.applyServerChatStatus("waiting");
 		});
-		await waitFor(() => {
-			expect(canvas.getByTestId("chat-message-message:42")).toBeInTheDocument();
-		});
+		await canvas.findByTestId("chat-message-message:42");
 		await settleScroller();
 
 		// The viewport never jumped back to the oldest message.
@@ -1718,7 +1710,7 @@ export const ShortTranscriptLoadsUntilHistoryIsExhausted: Story = {
 			expect(canvas.getByText(/Loaded underflow page 2\./)).toBeVisible();
 			expect(
 				canvas.queryByRole("status", { name: "Loading earlier messages" }),
-			).not.toBeInTheDocument();
+			).toBeNull();
 		});
 		expect(underflowFetchSpy).toHaveBeenCalledTimes(2);
 	},
@@ -1794,9 +1786,7 @@ export const FailedHistoryPageOffersKeyboardRetry: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: "Complete retry page" }),
 		);
-		await waitFor(() => {
-			expect(canvas.getByText("Older question 3.")).toBeInTheDocument();
-		});
+		await canvas.findByText("Older question 3.");
 	},
 };
 

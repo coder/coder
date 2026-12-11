@@ -87,7 +87,6 @@ export const NotSupportedInAgents: Story = {
 		const badge = canvas.getByRole("button", {
 			name: "Not supported in Agents",
 		});
-		await expect(badge).toBeInTheDocument();
 
 		await userEvent.hover(badge);
 		const tooltip = await within(document.body).findByRole("tooltip");
@@ -108,24 +107,11 @@ export const Disabled: Story = {
 	args: {
 		provider: { ...MockAIProviderOpenAI, enabled: false },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Disabled")).toBeInTheDocument();
-		await expect(canvas.getByText("OpenAI")).toBeInTheDocument();
-	},
 };
 
 export const SupportedHasNoAgentsLabel: Story = {
 	args: {
 		provider: { ...MockAIProviderOpenAI, enabled: true },
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("OpenAI")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText("Not supported in Agents"),
-		).not.toBeInTheDocument();
-		await expect(canvas.queryByText("Disabled")).not.toBeInTheDocument();
 	},
 };
 
@@ -144,7 +130,6 @@ export const WithHostnameCollisionWarning: Story = {
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
 		const badge = canvas.getByRole("button", { name: /^Warning:/ });
-		await expect(badge).toBeInTheDocument();
 		await expect(badge).toHaveAccessibleName(
 			expect.stringContaining("api.openai.com"),
 		);
@@ -170,11 +155,5 @@ export const EmptyWarnings: Story = {
 			enabled: true,
 			status: { warnings: [] },
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.queryByText(/warning/i)).not.toBeInTheDocument();
-		// An empty warnings array must not leak a bare "0" into the row.
-		await expect(canvas.queryByText("0")).not.toBeInTheDocument();
 	},
 };

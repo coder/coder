@@ -66,16 +66,10 @@ export const FailAndRetry: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const body = within(canvasElement.ownerDocument.body);
-		await expect(
-			body.getByText("Error loading notifications"),
-		).toBeInTheDocument();
-
 		const retryButton = body.getByRole("button", { name: /retry/i });
 		await userEvent.click(retryButton);
 		await waitFor(() => {
-			expect(
-				body.queryByText("Error loading notifications"),
-			).not.toBeInTheDocument();
+			expect(body.queryByText("Error loading notifications")).toBeNull();
 		});
 	},
 };

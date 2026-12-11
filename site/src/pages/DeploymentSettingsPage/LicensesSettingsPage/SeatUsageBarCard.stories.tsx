@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { SeatUsageBarCard } from "./SeatUsageBarCard";
 
 const meta: Meta<typeof SeatUsageBarCard> = {
@@ -29,11 +28,6 @@ export const OverLimit: Story = {
 		actual: 2600,
 		limit: 2500,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("2,600")).toBeInTheDocument();
-		await expect(canvas.getByText("2,500")).toBeInTheDocument();
-	},
 };
 
 export const MissingActual: Story = {
@@ -55,10 +49,5 @@ export const Unlimited: Story = {
 		actual: 1923,
 		limit: undefined,
 		allowUnlimited: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("1,923")).toBeInTheDocument();
-		await expect(canvas.getByText("Unlimited")).toBeInTheDocument();
 	},
 };

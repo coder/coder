@@ -35,14 +35,8 @@ export const OpenCombobox: Story = {
 		await userEvent.click(input);
 
 		// Both options should be visible initially.
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("option", { name: "My Organization" }),
-			).toBeInTheDocument();
-			expect(
-				canvas.getByRole("option", { name: "My Organization 2" }),
-			).toBeInTheDocument();
-		});
+		await canvas.findByRole("option", { name: "My Organization" });
+		await canvas.findByRole("option", { name: "My Organization 2" });
 
 		// Type a display name to filter — this verifies cmdk filters
 		// by label rather than by the underlying UUID value.
@@ -50,24 +44,16 @@ export const OpenCombobox: Story = {
 
 		await waitFor(() => {
 			expect(
-				canvas.getByRole("option", { name: "My Organization 2" }),
-			).toBeInTheDocument();
-			expect(
 				canvas.queryByRole("option", { name: /^My Organization$/ }),
-			).not.toBeInTheDocument();
+			).toBeNull();
 		});
+		await canvas.findByRole("option", { name: "My Organization 2" });
 
 		// Clear the search and confirm both options reappear.
 		await userEvent.clear(input);
 
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("option", { name: "My Organization" }),
-			).toBeInTheDocument();
-			expect(
-				canvas.getByRole("option", { name: "My Organization 2" }),
-			).toBeInTheDocument();
-		});
+		await canvas.findByRole("option", { name: "My Organization" });
+		await canvas.findByRole("option", { name: "My Organization 2" });
 	},
 };
 
@@ -82,9 +68,7 @@ export const WithIcons: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByPlaceholderText("Select organization"));
-		await waitFor(() =>
-			expect(canvas.getByText("My Organization")).toBeInTheDocument(),
-		);
+		await canvas.findByText("My Organization");
 	},
 };
 
@@ -188,8 +172,6 @@ export const WithGroups: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByPlaceholderText("Make a playlist"));
-		await waitFor(() =>
-			expect(canvas.getByText("Papillon")).toBeInTheDocument(),
-		);
+		await canvas.findByText("Papillon");
 	},
 };

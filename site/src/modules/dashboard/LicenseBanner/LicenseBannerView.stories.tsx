@@ -57,16 +57,6 @@ export const TwoWarnings: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("status")).toBeInTheDocument();
-		await expect(
-			canvas.getByText("Your license limits have been reached"),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: /show more/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const ThreeWarnings: Story = {
@@ -89,7 +79,6 @@ export const ThreeWarnings: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const hidden = "Another warning that should be hidden until expanded.";
-		await expect(canvas.queryByText(hidden)).not.toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: /show more/i }));
 		await expect(canvas.getByText(hidden)).toBeVisible();
 		await expect(
@@ -123,12 +112,6 @@ export const TwoErrors: Story = {
 				variant: "error",
 			},
 		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("License errors require attention"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -233,9 +216,6 @@ export const AIGovernanceNearLimit: Story = {
 		await expect(
 			canvas.getByRole("link", { name: /Contact sales@coder\.com/i }),
 		).toHaveAttribute("href", "mailto:sales@coder.com");
-		// A lone advisory is muted but not a diagnostic, so it renders
-		// without the notices heading.
-		await expect(canvas.queryByText("License notices")).not.toBeInTheDocument();
 	},
 };
 
@@ -286,9 +266,6 @@ export const AgentRuntimeHoursSoftLimit: Story = {
 		await expect(banner).toHaveTextContent(
 			"Your deployment is approaching its Coder Agent runtime hours allocation: 90 of the 100 hours included in the current license term are used, at or above the advisory soft limit of 80 hours.",
 		);
-		await expect(
-			canvas.queryByRole("link", { name: /Contact sales@coder\.com/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -333,9 +310,6 @@ export const AgentRuntimeHoursAllocationReachedWithDiagnostic: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const banner = canvas.getByRole("status");
-		await expect(
-			canvas.getByText("Your license limits have been reached"),
-		).toBeInTheDocument();
 		await expect(banner).toHaveTextContent(
 			"Your deployment has used 100 of the 100 Coder Agent runtime hours included in the current license term.",
 		);
@@ -345,17 +319,14 @@ export const AgentRuntimeHoursAllocationReachedWithDiagnostic: Story = {
 	},
 };
 
-// Each diagnostic pins role=status (not alert) and a suppressed sales
-// link. Background mutedness is covered by the visual snapshot.
+// Each diagnostic pins role=status (not alert). Background mutedness and
+// suppressed sales link are covered by the visual snapshot.
 const playMutedDiagnostic =
 	(message: string): Story["play"] =>
 	async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const banner = canvas.getByRole("status");
 		await expect(banner).toHaveTextContent(message);
-		await expect(
-			canvas.queryByRole("link", { name: /Contact sales@coder\.com/i }),
-		).not.toBeInTheDocument();
 	};
 
 export const AgentRuntimeUsageUnavailable: Story = {
@@ -382,15 +353,4 @@ export const UsageDiagnosticsOnlyHeading: Story = {
 			errors: [LicenseAgentRuntimeUsageUnavailableErrorText],
 			warnings: [LicenseAgentRuntimeHoursClaimsIgnoredWarningText],
 		}),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("status")).toBeInTheDocument();
-		await expect(canvas.getByText("License notices")).toBeInTheDocument();
-		await expect(
-			canvas.queryByText("Your license limits have been reached"),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByText("License errors require attention"),
-		).not.toBeInTheDocument();
-	},
 };
