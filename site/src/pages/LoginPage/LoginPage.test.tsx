@@ -127,6 +127,31 @@ describe("LoginPage", () => {
 		expect(loginRequest).not.toHaveBeenCalled();
 	});
 
+	it("sends one login request when Sign in is clicked repeatedly", async () => {
+		const loginRequest = vi.fn();
+		server.use(
+			http.post("/api/v2/users/login", () => {
+				loginRequest();
+				return HttpResponse.json(
+					{ session_token: "test-session-token" },
+					{ status: 201 },
+				);
+			}),
+		);
+		render(<LoginPage />);
+		await waitForLoaderToBeRemoved();
+		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
+		await userEvent.type(screen.getByLabelText(/Password/), "password");
+		const signIn = screen.getByRole("button", { name: "Sign in" });
+		await userEvent.dblClick(signIn);
+		// The stubbed location never loads the destination.
+		await waitFor(() => expect(locationHrefSpy).toHaveBeenCalledWith("/"));
+
+		await userEvent.click(signIn);
+
+		expect(loginRequest).toHaveBeenCalledTimes(1);
+	});
+
 	it("redirects to the setup page if there is no first user", async () => {
 		// Given
 		server.use(
@@ -157,8 +182,8 @@ describe("LoginPage", () => {
 		await screen.findByText("Setup");
 	});
 
-	it("navigates to the home page after successful password login", async () => {
-		// Given - user is NOT signed in
+	it("reloads to the home page after password login without checking authorization", async () => {
+		// Given - user is NOT signed in, and the page's CSRF token is stale
 		let loggedIn = false;
 		server.use(
 			http.get("/api/v2/users/me", () => {
@@ -175,6 +200,12 @@ describe("LoginPage", () => {
 				return HttpResponse.json({
 					session_token: "test-session-token",
 				});
+			}),
+			http.post("/api/v2/authcheck", () => {
+				return new HttpResponse(
+					"Something is wrong with your CSRF token. Please refresh the page. If this error persists, try clearing your cookies.",
+					{ status: 400 },
+				);
 			}),
 		);
 
@@ -199,11 +230,12 @@ describe("LoginPage", () => {
 
 		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
 		await userEvent.type(screen.getByLabelText(/Password/), "password");
-		fireEvent.click(await screen.findByText("Sign in"));
+		await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-		// Then - the component uses React Router navigation for standard
-		// redirects so the new session cookie is picked up by the next route.
-		await screen.findByText("Home");
+		// Then - the page reloads instead of navigating in-app, so nothing on
+		// this page uses the stale token.
+		await waitFor(() => expect(locationHrefSpy).toHaveBeenCalledWith("/"));
+		expect(screen.queryByText("Home")).not.toBeInTheDocument();
 	});
 
 	it("does not follow a protocol-relative redirect after password login (CDM-02-001)", async () => {
@@ -253,15 +285,13 @@ describe("LoginPage", () => {
 		await userEvent.type(screen.getByLabelText(/Password/), "password");
 		fireEvent.click(await screen.findByText("Sign in"));
 
-		// Then - the malicious redirect must be replaced with the fallback
-		// path on both navigation paths (hard reload and SPA navigation).
+		// Then - the malicious redirect must be replaced with the fallback path.
 		await waitFor(() => {
 			expect(locationHrefSpy).toHaveBeenCalledWith("/");
 		});
 		expect(locationHrefSpy).not.toHaveBeenCalledWith(
 			expect.stringContaining("//cure53.de"),
 		);
-		await screen.findByText("Home");
 	});
 
 	it("redirects to /oauth2/authorize via server-side redirect when signed in", async () => {

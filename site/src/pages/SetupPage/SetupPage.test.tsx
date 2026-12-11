@@ -12,6 +12,7 @@ import {
 	MockBuildInfo,
 	MockUserOwner,
 } from "#/testHelpers/entities";
+import { captureLocationHref } from "#/testHelpers/location";
 import {
 	renderWithRouter,
 	waitForLoaderToBeRemoved,
@@ -79,7 +80,8 @@ describe("Setup Page", () => {
 		await waitFor(() => screen.findByText("Password is too short"));
 	});
 
-	it("redirects to the template builder when setup is successful", async () => {
+	it("reloads to the template builder when setup is successful", async () => {
+		const locationHrefSpy = captureLocationHref();
 		let userHasBeenCreated = false;
 		let firstUser: CreateFirstUserRequest | undefined;
 
@@ -122,17 +124,15 @@ describe("Setup Page", () => {
 						path: "/setup",
 						element: <SetupPage />,
 					},
-					{
-						path: "/templates/new/builder",
-						element: <h1>Template Builder</h1>,
-					},
 				],
 				{ initialEntries: ["/setup"] },
 			),
 		);
 		await waitForLoaderToBeRemoved();
 		await fillForm();
-		await waitFor(() => screen.findByText("Template Builder"));
+		await waitFor(() =>
+			expect(locationHrefSpy).toHaveBeenCalledWith("/templates/new/builder"),
+		);
 		expect(firstUser).not.toHaveProperty("setup_token");
 	});
 
