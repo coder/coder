@@ -73,12 +73,6 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = watcher.Close() }()
 
-	syncTruncated, err := syncPreviewWatches(watcher, p)
-	if err != nil {
-		httpapi.InternalServerError(rw, xerrors.Errorf("watch preview path %q (check fs.inotify.max_user_watches): %w", p.dir, err))
-		return
-	}
-
 	conn, err := websocket.Accept(rw, r, &websocket.AcceptOptions{
 		CompressionMode: websocket.CompressionNoContextTakeover,
 	})
@@ -91,11 +85,12 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	readCtx := api.wsWatcher.Watch(conn.CloseRead(ctx), logger, conn)
 
 	var last codersdk.AppPreviewWatchEvent
+	var syncTruncated bool
 	flush := func(resync bool) bool {
 		if resync {
 			truncated, err := syncPreviewWatches(watcher, p)
 			if err != nil {
-				logger.Warn(readCtx, "resync preview watches failed", slog.Error(err))
+				logger.Warn(readCtx, "sync preview watches failed (check fs.inotify.max_user_watches)", slog.Error(err))
 				syncTruncated = true
 			} else {
 				syncTruncated = truncated
@@ -112,7 +107,7 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 		return wsjson.Write(writeCtx, conn, ev) == nil
 	}
 
-	if !flush(false) {
+	if !flush(true) {
 		return
 	}
 

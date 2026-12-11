@@ -314,10 +314,7 @@ describe("WatchedPreviewFrame", () => {
 		const initialFrame = await screen.findByTitle("Docs site");
 		expect(screen.queryByRole("switch")).toBeNull();
 
-		sendEvent(servers[0], { revision: "rev-1" });
-		expect(screen.getByRole("switch", { name: "Auto-refresh" })).toBeChecked();
-		expect(screen.getByTitle("Docs site")).toBe(initialFrame);
-
+		// A watch that fails before its first revision still shows the switch.
 		closeWith(servers[0], 1006);
 		expect(
 			screen.getByRole("switch", { name: "Auto-refresh (reconnecting)" }),
@@ -327,19 +324,28 @@ describe("WatchedPreviewFrame", () => {
 		expect(screen.getByRole("switch", { name: "Auto-refresh" })).toBeChecked();
 		expect(screen.getByTitle("Docs site")).toBe(initialFrame);
 
-		sendEvent(servers[1], { revision: "rev-2" });
+		closeWith(servers[1], 1006);
+		expect(
+			screen.getByRole("switch", { name: "Auto-refresh (reconnecting)" }),
+		).toBeChecked();
+		act(() => vi.advanceTimersByTime(3000));
+		sendEvent(servers[2], { revision: "rev-1" });
+		expect(screen.getByRole("switch", { name: "Auto-refresh" })).toBeChecked();
+		expect(screen.getByTitle("Docs site")).toBe(initialFrame);
+
+		sendEvent(servers[2], { revision: "rev-2" });
 		expect(screen.getByTitle("Docs site")).not.toBe(initialFrame);
 
-		closeWith(servers[1], PreviewWatchUnavailableCloseCode);
+		closeWith(servers[2], PreviewWatchUnavailableCloseCode);
 		act(() => vi.advanceTimersByTime(15_000));
-		expect(servers).toHaveLength(2);
+		expect(servers).toHaveLength(3);
 		expect(screen.queryByRole("switch")).toBeNull();
 
 		// Reopening watches again; a preview that can't be watched shows no switch.
 		rerender(watchedFrame(true, 1));
-		closeWith(servers[2], PreviewWatchUnavailableCloseCode);
+		closeWith(servers[3], PreviewWatchUnavailableCloseCode);
 		act(() => vi.advanceTimersByTime(15_000));
-		expect(servers).toHaveLength(3);
+		expect(servers).toHaveLength(4);
 		expect(screen.queryByRole("switch")).toBeNull();
 	});
 
@@ -362,7 +368,8 @@ describe("WatchedPreviewFrame", () => {
 		await userEvent.click(toggle);
 		expect(servers[1].isConnectionOpen).toBe(false);
 
-		// Reopening while off reloads and refetches; the next revision is a baseline.
+		// Reopening while off reloads and refetches; an unchanged revision then
+		// keeps the frame.
 		rerender(watchedFrame(true, 1));
 		const reopenedFrame = screen.getByTitle("Docs site");
 		expect(reopenedFrame).not.toBe(returnedFrame);
@@ -371,7 +378,7 @@ describe("WatchedPreviewFrame", () => {
 		);
 		expect(screen.getByRole("switch")).not.toBeChecked();
 		await userEvent.click(screen.getByRole("switch"));
-		sendEvent(servers[2], { revision: "rev-3" });
+		sendEvent(servers[2], { revision: "rev-2" });
 		expect(screen.getByTitle("Docs site")).toBe(reopenedFrame);
 		sendEvent(servers[2], { revision: "rev-4" });
 		const editedFrame = screen.getByTitle("Docs site");
@@ -383,6 +390,15 @@ describe("WatchedPreviewFrame", () => {
 		expect(reopenedAgainFrame).not.toBe(editedFrame);
 		sendEvent(servers[2], { revision: "rev-5" });
 		expect(servers).toHaveLength(3);
-		expect(screen.getByTitle("Docs site")).not.toBe(reopenedAgainFrame);
+		const editedAgainFrame = screen.getByTitle("Docs site");
+		expect(editedAgainFrame).not.toBe(reopenedAgainFrame);
+
+		// An edit made while hidden after a reopen still reloads on return.
+		rerender(watchedFrame(true, 3));
+		const reopenedThirdFrame = screen.getByTitle("Docs site");
+		rerender(watchedFrame(false, 3));
+		rerender(watchedFrame(true, 3));
+		sendEvent(servers[3], { revision: "rev-6" });
+		expect(screen.getByTitle("Docs site")).not.toBe(reopenedThirdFrame);
 	});
 });

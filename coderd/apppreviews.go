@@ -135,19 +135,19 @@ func (api *API) watchAppPreview(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if status := agent.Status(api.Clock.Now(), api.AgentInactiveDisconnectTimeout).Status; status != database.WorkspaceAgentStatusConnected {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: fmt.Sprintf("Agent state is %q, it must be %q.", status, database.WorkspaceAgentStatusConnected),
-		})
-		return
-	}
-
 	target, ok := appurl.ParsePreviewSlug(r.URL.Query().Get("preview_slug"))
 	if !ok || target.ID == "" {
 		conn, acceptErr := websocket.Accept(rw, r, nil)
 		if acceptErr == nil {
 			_ = conn.Close(codersdk.PreviewWatchUnavailableCloseCode, "preview cannot be watched")
 		}
+		return
+	}
+
+	if status := agent.Status(api.Clock.Now(), api.AgentInactiveDisconnectTimeout).Status; status != database.WorkspaceAgentStatusConnected {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: fmt.Sprintf("Agent state is %q, it must be %q.", status, database.WorkspaceAgentStatusConnected),
+		})
 		return
 	}
 

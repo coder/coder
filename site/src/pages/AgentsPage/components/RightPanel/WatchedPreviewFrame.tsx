@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { watchAppPreview } from "#/api/api";
 import {
 	type AppPreviewSignInRequest,
-	type AppPreviewWatchEvent,
 	PreviewWatchUnavailableCloseCode,
 } from "#/api/typesGenerated";
 import { Switch } from "#/components/Switch/Switch";
@@ -19,7 +18,7 @@ type WatchedPreviewFrameProps = {
 };
 
 type WatchState = {
-	/** A connection's first revision after a reload is the new baseline. */
+	/** The reload that an unavailable status applies to. */
 	reloadCount?: number;
 	revision?: string;
 	changes: number;
@@ -42,17 +41,6 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 		watch.status === "unavailable" && watch.reloadCount === reloadCount;
 	const shouldWatch = visible && autoRefresh && !unavailable;
 
-	const handleRevision = useEffectEvent(
-		({ revision, truncated }: AppPreviewWatchEvent, isInitial: boolean) => {
-			setWatch((prev) => {
-				const isBaseline = isInitial && prev.reloadCount !== reloadCount;
-				const changed = !isBaseline && revision !== prev.revision;
-				const changes = changed ? prev.changes + 1 : prev.changes;
-				return { reloadCount, revision, truncated, changes };
-			});
-		},
-	);
-
 	const handleUnavailable = useEffectEvent(() => {
 		setWatch(({ changes }) => ({
 			reloadCount,
@@ -68,12 +56,17 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 		const dispose = createReconnectingWebSocket({
 			connect() {
 				const socket = watchAppPreview(workspaceId, agentName, previewSlug);
-				let isInitial = true;
 				socket.addEventListener("message", (event) => {
-					if (!event.parseError && event.parsedMessage.revision) {
-						handleRevision(event.parsedMessage, isInitial);
-						isInitial = false;
+					if (event.parseError || !event.parsedMessage.revision) {
+						return;
 					}
+					const { revision, truncated } = event.parsedMessage;
+					setWatch((prev) => {
+						const changed =
+							prev.revision !== undefined && revision !== prev.revision;
+						const changes = changed ? prev.changes + 1 : prev.changes;
+						return { revision, truncated, changes };
+					});
 				});
 				socket.addEventListener("close", (event) => {
 					if (event.code === PreviewWatchUnavailableCloseCode) {
@@ -116,7 +109,7 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 			title={title}
 			revision={watch.changes}
 			toolbarActions={
-				watch.revision !== undefined && (
+				(watch.revision !== undefined || watch.status === "reconnecting") && (
 					<label
 						className="flex cursor-pointer items-center gap-1.5 px-1 text-xs text-content-secondary"
 						title={switchTitle}
