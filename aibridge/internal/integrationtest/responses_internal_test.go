@@ -697,7 +697,7 @@ func TestResponsesStreamingRelaysWithoutInjectedTools(t *testing.T) {
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, bridgeServer.URL+pathOpenAIResponses, bytes.NewReader(fix.Request()))
 			require.NoError(t, err)
 			req.Header.Set("Content-Type", "application/json")
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := bridgeServer.Client().Do(req)
 			require.NoError(t, err, "bridge did not relay headers while upstream was mid-stream")
 			defer resp.Body.Close()
 			require.Equal(t, http.StatusOK, resp.StatusCode)

@@ -1318,7 +1318,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 			proxyReq.Header = r.Header.Clone()
 			proxyReq.Host = r.Host // preserve signed Host
 
-			resp, err := http.DefaultClient.Do(proxyReq)
+			resp, err := mockBedrock.Client().Do(proxyReq)
 			require.NoError(t, err)
 			defer resp.Body.Close()
 
