@@ -1953,7 +1953,8 @@ export interface AppPreviewSignInResponse {
 	 */
 	readonly sandbox: string;
 	/**
-	 * Watchable reports whether the preview supports file-change watching.
+	 * Watchable reports whether the preview is a file or directory preview that
+	 * can be watched via the app-previews/watch endpoint.
 	 */
 	readonly watchable?: boolean;
 }
@@ -1964,7 +1965,16 @@ export interface AppPreviewSignInResponse {
  * and whenever the published preview's on-disk revision changes.
  */
 export interface AppPreviewWatchEvent {
+	/**
+	 * Revision is an opaque fingerprint of the preview's served files. Compare
+	 * only for equality; it is not ordered.
+	 */
 	readonly revision: string;
+	/**
+	 * Truncated is true when a directory preview exceeds the watcher's
+	 * directory limit and some subdirectories are not watched.
+	 */
+	readonly truncated?: boolean;
 }
 
 // From codersdk/deployment.go
@@ -9572,6 +9582,14 @@ export interface PreviewParameterValidation {
  *nolint:gosec // G101: cookie name, not a hardcoded credential.
  */
 export const PreviewSessionTokenCookie = "coder_preview_session_token";
+
+// From codersdk/apppreviews.go
+/**
+ * PreviewWatchUnavailableCloseCode is the WebSocket close status code sent by
+ * coderd when a file preview is unpublished or the workspace agent does not
+ * support watching. Clients should not reconnect after receiving this code.
+ */
+export const PreviewWatchUnavailableCloseCode = 4004;
 
 // From codersdk/deployment.go
 export interface PrometheusConfig {

@@ -1571,30 +1571,32 @@ func (c *agentConn) OpenPreview(ctx context.Context, req OpenPreviewRequest) (Op
 }
 
 // WatchPreview opens a WebSocket to the agent's preview file watcher and
-// streams change events until the context is canceled or the closer is closed.
+// streams change events. The first event carries the current revision. ctx
+// bounds only the dial; callers must close the returned io.Closer to stop the
+// stream and release the agent watcher.
 func (c *agentConn) WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error) {
-ctx, span := tracing.StartSpan(ctx)
-defer span.End()
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
 
-host := net.JoinHostPort(c.agentAddress().String(), strconv.Itoa(AgentHTTPAPIServerPort))
-url := fmt.Sprintf("http://%s/api/v0/previews/watch/%s", host, id)
+	host := net.JoinHostPort(c.agentAddress().String(), strconv.Itoa(AgentHTTPAPIServerPort))
+	url := fmt.Sprintf("http://%s/api/v0/previews/watch/%s", host, id)
 
-conn, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{
-	HTTPClient:      c.apiClient(ctx),
-	CompressionMode: websocket.CompressionNoContextTakeover,
-})
-if err != nil {
-	if res == nil {
-		return nil, nil, err
+	conn, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient:      c.apiClient(ctx),
+		CompressionMode: websocket.CompressionNoContextTakeover,
+	})
+	if err != nil {
+		if res == nil {
+			return nil, nil, err
+		}
+		return nil, nil, readAgentError(res)
 	}
-	return nil, nil, readAgentError(res)
-}
-if res != nil && res.Body != nil {
-	defer res.Body.Close()
-}
+	if res != nil && res.Body != nil {
+		defer res.Body.Close()
+	}
 
-d := wsjson.NewDecoder[codersdk.AppPreviewWatchEvent](conn, websocket.MessageText, logger)
-return d.Chan(), d, nil
+	d := wsjson.NewDecoder[codersdk.AppPreviewWatchEvent](conn, websocket.MessageText, logger)
+	return d.Chan(), d, nil
 }
 
 // StartProcess starts a new process on the workspace agent.

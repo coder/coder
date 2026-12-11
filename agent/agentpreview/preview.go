@@ -196,12 +196,21 @@ func (p preview) servedName(name string) (string, error) {
 		return "", errNameNotServed
 	}
 	for component := range strings.SplitSeq(name, "/") {
-		if strings.HasPrefix(component, ".") ||
-			runtime.GOOS == "windows" && strings.ContainsAny(component, windowsUnsafeNameChars) {
+		if !isServedComponent(component) {
 			return "", errNameNotServed
 		}
 	}
 	return name, nil
+}
+
+func isServedComponent(name string) bool {
+	if name == "" || strings.HasPrefix(name, ".") {
+		return false
+	}
+	if runtime.GOOS == "windows" && strings.ContainsAny(name, windowsUnsafeNameChars) {
+		return false
+	}
+	return true
 }
 
 // openServed opens the regular file name inside dir. os.Root keeps name, and

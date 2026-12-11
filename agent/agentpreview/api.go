@@ -3,9 +3,12 @@ package agentpreview
 import (
 	"net/http"
 	"sync"
+	"sync/atomic"
 
+	"github.com/coder/quartz"
 	"github.com/go-chi/chi/v5"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
@@ -14,13 +17,24 @@ import (
 
 // API publishes workspace files as previews and serves them.
 type API struct {
-	mu       sync.RWMutex
-	previews map[appurl.PreviewID]preview
+	mu            sync.RWMutex
+	previews      map[appurl.PreviewID]preview
+	logger        slog.Logger
+	wsWatcher     *httpapi.WSWatcher
+	activeWatches atomic.Int32
 }
 
 // NewAPI creates a preview API handler.
-func NewAPI() *API {
-	return &API{previews: make(map[appurl.PreviewID]preview)}
+func NewAPI(logger ...slog.Logger) *API {
+	log := slog.Make()
+	if len(logger) > 0 {
+		log = logger[0]
+	}
+	return &API{
+		previews:  make(map[appurl.PreviewID]preview),
+		logger:    log,
+		wsWatcher: httpapi.NewWSWatcher(quartz.NewReal(), nil),
+	}
 }
 
 // Routes returns the handler that publishes previews and serves them under

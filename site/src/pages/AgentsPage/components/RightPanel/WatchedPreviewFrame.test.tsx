@@ -9,7 +9,7 @@ import { getPreferredProxy, ProxyContext } from "#/contexts/ProxyContext";
 import { MockPreviewAddressResponse } from "#/testHelpers/chatEntities";
 import { MockHealthyWildWorkspaceProxy } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
-import { FilePreviewFrame } from "./FilePreviewFrame";
+import { WatchedPreviewFrame } from "./WatchedPreviewFrame";
 
 const workspaceId = "workspace-1";
 const watchablePreviewAddress = {
@@ -39,9 +39,9 @@ const createMockSocket = () => {
 	};
 };
 
-const renderFilePreview = (visible = true) => {
+const renderWatchedPreview = (visible = true, reloadCount = 0) => {
 	const queryClient = createTestQueryClient();
-	const wrap = (isVisible: boolean) => (
+	const wrap = (isVisible: boolean, nextReloadCount: number) => (
 		<QueryClientProvider client={queryClient}>
 			<ProxyContext
 				value={{
@@ -59,140 +59,130 @@ const renderFilePreview = (visible = true) => {
 					refetchProxyLatencies: () => new Date(),
 				}}
 			>
-				<FilePreviewFrame
+				<WatchedPreviewFrame
 					workspaceId={workspaceId}
 					preview={filePreviewRequest}
 					title="File preview"
 					visible={isVisible}
+					reloadCount={nextReloadCount}
 				/>
 			</ProxyContext>
 		</QueryClientProvider>
 	);
-	const view = render(wrap(visible));
+	let curVisible = visible;
+	let curReloadCount = reloadCount;
+	const view = render(wrap(curVisible, curReloadCount));
 	return {
 		...view,
-		setVisible: (next: boolean) => view.rerender(wrap(next)),
+		setVisible: (next: boolean) => {
+			curVisible = next;
+			view.rerender(wrap(curVisible, curReloadCount));
+		},
+		setReloadCount: (next: number) => {
+			curReloadCount = next;
+			view.rerender(wrap(curVisible, curReloadCount));
+		},
 	};
+};
+
+const setupWatchMocks = () => {
+	vi.spyOn(API.experimental, "getPreviewAddress").mockResolvedValue(
+		watchablePreviewAddress,
+	);
+	const sockets: ReturnType<typeof createMockSocket>[] = [];
+	vi.spyOn(apiModule, "watchAppPreview").mockImplementation(() => {
+		const socket = createMockSocket();
+		sockets.push(socket);
+		return socket as unknown as ReturnType<typeof apiModule.watchAppPreview>;
+	});
+	return sockets;
+};
+
+const emitRevision = (
+	socket: ReturnType<typeof createMockSocket>,
+	revision: string,
+	opts?: { open?: boolean; truncated?: boolean },
+) => {
+	act(() => {
+		if (opts?.open) {
+			socket.emit("open");
+		}
+		socket.emit("message", {
+			parsedMessage: { revision, truncated: opts?.truncated },
+			parseError: undefined,
+		});
+	});
 };
 
 afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe("FilePreviewFrame", () => {
+describe("WatchedPreviewFrame", () => {
 	it("reloads only when the server revision changes, not on initial snapshot or unchanged reconnect", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		try {
-			vi.spyOn(API.experimental, "getPreviewAddress").mockResolvedValue(
-				watchablePreviewAddress,
-			);
+			const sockets = setupWatchMocks();
 
-			const sockets: ReturnType<typeof createMockSocket>[] = [];
-			vi.spyOn(apiModule, "watchAppPreview").mockImplementation(() => {
-				const socket = createMockSocket();
-				sockets.push(socket);
-				return socket as unknown as ReturnType<
-					typeof apiModule.watchAppPreview
-				>;
-			});
-
-			renderFilePreview(true);
+			renderWatchedPreview(true);
 			const initialFrame = await screen.findByTitle("File preview");
 			expect(sockets).toHaveLength(1);
 
-			// Initial revision snapshot should not remount the freshly loaded iframe.
-			act(() => {
-				sockets[0].emit("open");
-				sockets[0].emit("message", {
-					parsedMessage: { revision: "rev-1" },
-					parseError: undefined,
-				});
-			});
+			emitRevision(sockets[0], "rev-1", { open: true });
 			expect(screen.getByTitle("File preview")).toBe(initialFrame);
 
-			// Network blip + reconnect with the same revision should not reload.
 			act(() => {
 				sockets[0].emit("close", { code: 1006 });
 				vi.advanceTimersByTime(1500);
 			});
 			expect(sockets).toHaveLength(2);
-			act(() => {
-				sockets[1].emit("open");
-				sockets[1].emit("message", {
-					parsedMessage: { revision: "rev-1" },
-					parseError: undefined,
-				});
-			});
+			emitRevision(sockets[1], "rev-1", { open: true });
 			expect(screen.getByTitle("File preview")).toBe(initialFrame);
 
-			// A new revision remounts the iframe.
-			act(() => {
-				sockets[1].emit("message", {
-					parsedMessage: { revision: "rev-2" },
-					parseError: undefined,
-				});
-			});
+			emitRevision(sockets[1], "rev-2");
 			const reloadedFrame = screen.getByTitle("File preview");
 			expect(reloadedFrame).not.toBe(initialFrame);
 
-			// Close code 4004 stops reconnect retries.
 			act(() => {
 				sockets[1].emit("close", { code: 4004 });
 				vi.advanceTimersByTime(15000);
 			});
 			expect(sockets).toHaveLength(2);
+			expect(screen.queryByRole("switch")).toBeNull();
 		} finally {
 			vi.useRealTimers();
 		}
 	});
 
-	it("closes the watcher while hidden or toggled off, and reloads on return only if revision changed", async () => {
-		vi.spyOn(API.experimental, "getPreviewAddress").mockResolvedValue(
-			watchablePreviewAddress,
-		);
+	it("closes the watcher while hidden or toggled off, preserves toggle across reloads, and reloads on return if revision changed", async () => {
+		const sockets = setupWatchMocks();
 
-		const sockets: ReturnType<typeof createMockSocket>[] = [];
-		vi.spyOn(apiModule, "watchAppPreview").mockImplementation(() => {
-			const socket = createMockSocket();
-			sockets.push(socket);
-			return socket as unknown as ReturnType<typeof apiModule.watchAppPreview>;
-		});
-
-		const { setVisible } = renderFilePreview(true);
+		const { setVisible, setReloadCount } = renderWatchedPreview(true);
 		const initialFrame = await screen.findByTitle("File preview");
 		expect(sockets).toHaveLength(1);
 
-		act(() => {
-			sockets[0].emit("open");
-			sockets[0].emit("message", {
-				parsedMessage: { revision: "rev-1" },
-				parseError: undefined,
-			});
-		});
+		emitRevision(sockets[0], "rev-1", { open: true });
 
-		// Hiding the tab closes the watcher.
 		setVisible(false);
 		expect(sockets[0].close).toHaveBeenCalledTimes(1);
 
-		// Returning to the tab reconnects and reloads because the revision changed while hidden.
 		setVisible(true);
 		expect(sockets).toHaveLength(2);
-		act(() => {
-			sockets[1].emit("open");
-			sockets[1].emit("message", {
-				parsedMessage: { revision: "rev-2" },
-				parseError: undefined,
-			});
-		});
+		emitRevision(sockets[1], "rev-2", { open: true, truncated: true });
 		const afterReturnFrame = screen.getByTitle("File preview");
 		expect(afterReturnFrame).not.toBe(initialFrame);
 
-		// Toggling auto-refresh off closes the watcher; toggling back on reconnects.
-		const toggle = screen.getByRole("switch", { name: "Auto-refresh" });
+		const toggle = screen.getByRole("switch", {
+			name: "Auto-refresh (partial)",
+		});
 		expect(toggle).toBeChecked();
 		await userEvent.click(toggle);
 		expect(toggle).not.toBeChecked();
 		expect(sockets[1].close).toHaveBeenCalledTimes(1);
+
+		setReloadCount(1);
+		expect(screen.getByTitle("File preview")).not.toBe(afterReturnFrame);
+		expect(toggle).not.toBeChecked();
 
 		await userEvent.click(toggle);
 		expect(toggle).toBeChecked();
@@ -205,11 +195,9 @@ describe("FilePreviewFrame", () => {
 		);
 		const watchSpy = vi.spyOn(apiModule, "watchAppPreview");
 
-		renderFilePreview(true);
+		renderWatchedPreview(true);
 		await screen.findByTitle("File preview");
 		expect(watchSpy).not.toHaveBeenCalled();
-		expect(
-			screen.queryByRole("switch", { name: "Auto-refresh" }),
-		).not.toBeInTheDocument();
+		expect(screen.queryByRole("switch")).toBeNull();
 	});
 });

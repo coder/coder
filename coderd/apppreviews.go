@@ -19,7 +19,6 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/apikey"
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
@@ -50,11 +49,11 @@ import (
 // @Router /api/experimental/workspaces/{workspace}/app-previews/address [post]
 // @x-apidocgen {"skip": true}
 func (api *API) postAppPreviewAddress(rw http.ResponseWriter, r *http.Request) {
-	previewURL, hosts, watchable, ok := api.resolvePreview(rw, r)
+	resolved, ok := api.resolvePreview(rw, r)
 	if !ok {
 		return
 	}
-	httpapi.Write(r.Context(), rw, http.StatusOK, previewFrame(previewURL, hosts, watchable))
+	httpapi.Write(r.Context(), rw, http.StatusOK, previewFrame(resolved))
 }
 
 // postAppPreviewSignIn returns a URL that signs the browser in to one preview
@@ -73,7 +72,7 @@ func (api *API) postAppPreviewAddress(rw http.ResponseWriter, r *http.Request) {
 // @x-apidocgen {"skip": true}
 func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	previewURL, hosts, watchable, ok := api.resolvePreview(rw, r)
+	resolved, ok := api.resolvePreview(rw, r)
 	if !ok {
 		return
 	}
@@ -88,7 +87,7 @@ func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := workspaceapps.PreviewSignInPayload{
-		Host:   previewURL.Host,
+		Host:   resolved.url.Host,
 		APIKey: key,
 	}
 	payload.Fill(api.Clock.Now())
@@ -100,14 +99,14 @@ func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 
 	// Append the token so the preview gets its query byte for byte once the
 	// preview host strips the token.
-	if previewURL.RawQuery != "" {
-		previewURL.RawQuery += "&"
+	if resolved.url.RawQuery != "" {
+		resolved.url.RawQuery += "&"
 	}
-	previewURL.RawQuery += previewhost.SignInParam + "=" + url.QueryEscape(token)
-	httpapi.Write(ctx, rw, http.StatusOK, previewFrame(previewURL, hosts, watchable))
+	resolved.url.RawQuery += previewhost.SignInParam + "=" + url.QueryEscape(token)
+	httpapi.Write(ctx, rw, http.StatusOK, previewFrame(resolved))
 }
 
-const previewWatchUnavailableCloseCode websocket.StatusCode = 4004
+const previewWatchAgentDialTimeout = 30 * time.Second
 
 // watchAppPreview upgrades to a WebSocket and forwards file-change events from
 // the workspace agent for a published file preview.
@@ -125,7 +124,15 @@ const previewWatchUnavailableCloseCode websocket.StatusCode = 4004
 // @x-apidocgen {"skip": true}
 func (api *API) watchAppPreview(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if !api.authorizePreviewRequest(rw, r) {
+	if !api.Experiments.Enabled(codersdk.ExperimentOpenPreview) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+
+	workspace := httpmw.WorkspaceParam(r)
+	if !api.Authorize(r, policy.ActionApplicationConnect, workspace) &&
+		!api.Authorize(r, policy.ActionSSH, workspace) {
+		httpapi.ResourceNotFound(rw)
 		return
 	}
 
@@ -133,7 +140,7 @@ func (api *API) watchAppPreview(rw http.ResponseWriter, r *http.Request) {
 	target, ok := appurl.ParsePreviewSlug(previewSlug)
 	if !ok || target.ID == "" {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: fmt.Sprintf("Preview %q is not a watchable file preview.", previewSlug),
+			Message: fmt.Sprintf("Query parameter preview_slug %q is not a file preview. Only file and directory previews can be watched.", previewSlug),
 		})
 		return
 	}
@@ -143,28 +150,14 @@ func (api *API) watchAppPreview(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apiAgent, err := db2sdk.WorkspaceAgent(
-		api.DERPMap(),
-		*api.TailnetCoordinator.Load(),
-		agent,
-		nil,
-		nil,
-		nil,
-		api.AgentInactiveDisconnectTimeout,
-		api.DeploymentValues.AgentFallbackTroubleshootingURL.String(),
-	)
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return
-	}
-	if apiAgent.Status != codersdk.WorkspaceAgentConnected {
+	if status := agent.Status(api.Clock.Now(), api.AgentInactiveDisconnectTimeout).Status; status != database.WorkspaceAgentStatusConnected {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: fmt.Sprintf("Agent state is %q, it must be %q.", apiAgent.Status, codersdk.WorkspaceAgentConnected),
+			Message: fmt.Sprintf("Agent state is %q, it must be %q.", status, database.WorkspaceAgentStatusConnected),
 		})
 		return
 	}
 
-	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
+	dialCtx, dialCancel := context.WithTimeout(ctx, previewWatchAgentDialTimeout)
 	defer dialCancel()
 
 	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agent.ID)
@@ -178,14 +171,13 @@ func (api *API) watchAppPreview(rw http.ResponseWriter, r *http.Request) {
 		slog.F("agent_id", agent.ID),
 		slog.F("preview_id", target.ID),
 	)
-	eventsCh, closer, err := agentConn.WatchPreview(ctx, logger, target.ID)
+	eventsCh, closer, err := agentConn.WatchPreview(dialCtx, logger, target.ID)
 	if err != nil {
-		var sdkErr *codersdk.Error
-		if errors.As(err, &sdkErr) && sdkErr.StatusCode() == http.StatusNotFound {
+		if sdkErr, ok := errors.AsType[*codersdk.Error](err); ok && sdkErr.StatusCode() == http.StatusNotFound {
 			if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 				conn, acceptErr := websocket.Accept(rw, r, nil)
 				if acceptErr == nil {
-					_ = conn.Close(previewWatchUnavailableCloseCode, "preview unavailable")
+					_ = conn.Close(codersdk.PreviewWatchUnavailableCloseCode, "preview unavailable")
 				}
 				return
 			}
@@ -263,25 +255,31 @@ func (api *API) resolvePreviewAgent(rw http.ResponseWriter, r *http.Request, age
 	return workspace, agents[i], true
 }
 
+type resolvedPreview struct {
+	url       *url.URL
+	hosts     *previewhost.Hosts
+	watchable bool
+}
+
 // resolvePreview reads a request for a preview of a workspace the caller owns
 // and returns the preview's URL in the chosen region and whether it is a
 // watchable file preview. When it refuses, it writes the response and returns
 // false.
-func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.URL, *previewhost.Hosts, bool, bool) {
+func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (resolvedPreview, bool) {
 	ctx := r.Context()
 	if !api.authorizePreviewRequest(rw, r) {
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 	if errors.Is(api.previewsUnavailable, previewhost.ErrHostPrefixCookieOff) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Previews require --host-prefix-cookie. An administrator can enable it.",
 		})
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 
 	var req codersdk.AppPreviewSignInRequest
 	if !httpapi.Read(ctx, rw, r, &req) {
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 
 	target, ok := appurl.ParsePreviewSlug(req.PreviewSlug)
@@ -289,28 +287,28 @@ func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.UR
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: fmt.Sprintf("Invalid preview slug %q.", req.PreviewSlug),
 		})
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 	workspace, _, ok := api.resolvePreviewAgent(rw, r, req.AgentName)
 	if !ok {
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 
 	hosts, err := api.previewHostsFor(ctx, req.RegionID)
 	if crossSite, ok := errors.AsType[crossSiteError](err); ok {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: string(crossSite)})
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 	if errors.Is(err, errRegionWithoutPreviews) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "This region does not serve previews.",
 			Detail:  err.Error(),
 		})
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 	previewURL, err := hosts.URL(appurl.ApplicationURL{
 		AppSlugOrPort: req.PreviewSlug,
@@ -323,20 +321,24 @@ func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.UR
 			Message: "Invalid preview address.",
 			Detail:  err.Error(),
 		})
-		return nil, nil, false, false
+		return resolvedPreview{}, false
 	}
 
-	return previewURL, hosts, target.ID != "", true
+	return resolvedPreview{
+		url:       previewURL,
+		hosts:     hosts,
+		watchable: target.ID != "",
+	}, true
 }
 
-// previewFrame returns how the dashboard frames the preview at previewURL.
-func previewFrame(previewURL *url.URL, hosts *previewhost.Hosts, watchable bool) codersdk.AppPreviewSignInResponse {
-	origin := url.URL{Scheme: previewURL.Scheme, Host: previewURL.Host}
+// previewFrame returns how the dashboard frames the resolved preview.
+func previewFrame(p resolvedPreview) codersdk.AppPreviewSignInResponse {
+	origin := url.URL{Scheme: p.url.Scheme, Host: p.url.Host}
 	return codersdk.AppPreviewSignInResponse{
-		URL:       previewURL.String(),
+		URL:       p.url.String(),
 		Origin:    origin.String(),
-		Sandbox:   hosts.Sandbox(),
-		Watchable: watchable,
+		Sandbox:   p.hosts.Sandbox(),
+		Watchable: p.watchable,
 	}
 }
 

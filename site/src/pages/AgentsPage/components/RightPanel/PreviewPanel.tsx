@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { WorkspaceAgent } from "#/api/typesGenerated";
 import type { UserRightPanelTab } from "../../utils/rightPanelTabs";
 import { useTabPanelState } from "../ChatsSidebar/tabs/SidebarTabView";
-import { FilePreviewFrame } from "./FilePreviewFrame";
+import { WatchedPreviewFrame } from "./WatchedPreviewFrame";
 
 type PreviewPanelProps = {
 	agent: WorkspaceAgent;
@@ -37,8 +37,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 	}
 
 	return (
-		<FilePreviewFrame
-			key={reloadCount}
+		<WatchedPreviewFrame
 			workspaceId={tab.workspaceId}
 			preview={{
 				agent_name: tab.agentName,
@@ -47,6 +46,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 			}}
 			title={tab.label}
 			visible={isActive && isPanelOpen}
+			reloadCount={reloadCount}
 		/>
 	);
 };

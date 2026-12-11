@@ -3,33 +3,34 @@ import { useEffect, useId, useState } from "react";
 import { useQuery } from "react-query";
 import { watchAppPreview } from "#/api/api";
 import { previewAddress } from "#/api/queries/previews";
-import type { AppPreviewSignInRequest } from "#/api/typesGenerated";
+import {
+	type AppPreviewSignInRequest,
+	PreviewWatchUnavailableCloseCode,
+} from "#/api/typesGenerated";
 import { Switch } from "#/components/Switch/Switch";
 import { useProxy } from "#/contexts/ProxyContext";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import { PreviewFrame } from "./PreviewFrame";
 
-// Close code from coderd/apppreviews.go when the preview is unpublished or the
-// workspace agent does not support watching.
-const previewWatchUnavailableCloseCode = 4004;
-
-type FilePreviewFrameProps = {
+type WatchedPreviewFrameProps = {
 	workspaceId: string;
 	preview: Omit<AppPreviewSignInRequest, "region_id">;
 	title: string;
 	visible: boolean;
+	/** Changing it reloads the preview frame without resetting auto-refresh state. */
+	reloadCount?: number;
 };
 
 /**
- * Watches a watchable preview for on-disk revision changes while visible and
- * auto-refresh is enabled, passing the server revision and switch into
- * PreviewFrame.
+ * Renders a port or file preview via PreviewFrame and, when the preview is
+ * watchable, streams on-disk revision updates while visible and enabled.
  */
-export const FilePreviewFrame: React.FC<FilePreviewFrameProps> = ({
+export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 	workspaceId,
 	preview,
 	title,
 	visible,
+	reloadCount = 0,
 }) => {
 	const switchId = useId();
 	const { proxy } = useProxy();
@@ -39,10 +40,18 @@ export const FilePreviewFrame: React.FC<FilePreviewFrameProps> = ({
 	const watchable = Boolean(addressQuery.data?.watchable);
 	const [autoRefresh, setAutoRefresh] = useState(true);
 	const [watchState, setWatchState] = useState<{
+		forReload?: number;
 		initial?: string;
 		current?: string;
+		unavailable?: boolean;
+		truncated?: boolean;
 	}>({});
-	const shouldWatch = watchable && visible && autoRefresh;
+	// Clear 4004 unavailability when open_preview reloads the tab (e.g. after
+	// an agent restart re-publishes the preview).
+	const unavailable =
+		Boolean(watchState.unavailable) && watchState.forReload === reloadCount;
+	const canWatch = watchable && !unavailable;
+	const shouldWatch = canWatch && visible && autoRefresh;
 
 	useEffect(() => {
 		if (!shouldWatch) {
@@ -56,37 +65,50 @@ export const FilePreviewFrame: React.FC<FilePreviewFrameProps> = ({
 					preview.preview_slug,
 				);
 				socket.addEventListener("message", (event) => {
-					const next = event.parseError
-						? undefined
-						: event.parsedMessage.revision;
+					if (event.parseError) {
+						return;
+					}
+					const { revision: next, truncated } = event.parsedMessage;
 					if (!next) {
 						return;
 					}
 					setWatchState((prev) => {
 						if (prev.initial === undefined) {
-							return { initial: next, current: next };
+							return { initial: next, current: next, truncated };
 						}
-						if (prev.current === next) {
+						if (prev.current === next && prev.truncated === truncated) {
 							return prev;
 						}
-						return { initial: prev.initial, current: next };
+						return { initial: prev.initial, current: next, truncated };
 					});
 				});
 				socket.addEventListener("close", (event) => {
-					if (event.code === previewWatchUnavailableCloseCode) {
+					if (event.code === PreviewWatchUnavailableCloseCode) {
 						dispose();
+						setWatchState((prev) => ({
+							...prev,
+							forReload: reloadCount,
+							unavailable: true,
+						}));
 					}
 				});
 				return socket;
 			},
 		});
 		return dispose;
-	}, [shouldWatch, workspaceId, preview.agent_name, preview.preview_slug]);
+	}, [
+		shouldWatch,
+		workspaceId,
+		preview.agent_name,
+		preview.preview_slug,
+		reloadCount,
+	]);
 
 	// Keep revision undefined while the disk matches the first snapshot so the
 	// initial watch handshake does not remount the freshly loaded iframe.
-	const revision =
+	const watchRevision =
 		watchState.current !== watchState.initial ? watchState.current : undefined;
+	const revision = `${reloadCount}-${watchRevision ?? ""}`;
 
 	return (
 		<PreviewFrame
@@ -95,12 +117,19 @@ export const FilePreviewFrame: React.FC<FilePreviewFrameProps> = ({
 			title={title}
 			revision={revision}
 			toolbarActions={
-				watchable && (
+				canWatch && (
 					<label
 						htmlFor={switchId}
 						className="flex cursor-pointer items-center gap-1.5 px-1 text-xs text-content-secondary"
+						title={
+							watchState.truncated
+								? "Some subdirectories exceed the watch limit and will not trigger auto-refresh"
+								: undefined
+						}
 					>
-						<span>Auto-refresh</span>
+						<span>
+							{watchState.truncated ? "Auto-refresh (partial)" : "Auto-refresh"}
+						</span>
 						<Switch
 							id={switchId}
 							size="sm"
