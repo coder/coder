@@ -191,6 +191,26 @@ describe("right-panel tab validation", () => {
 		expect(validated).toEqual([]);
 	});
 
+	it("keeps preview tabs when the latest build has no agents yet", () => {
+		const stoppedWorkspace: Workspace = {
+			...MockWorkspace,
+			latest_build: {
+				...MockWorkspace.latest_build,
+				status: "stopped",
+				resources: [],
+			},
+		};
+
+		const validated = validateUserRightPanelTabs(tabs, {
+			workspace: stoppedWorkspace,
+			workspaceAgent: undefined,
+			wildcardHostname: "*.apps.example.com",
+			openPreviewEnabled: true,
+		});
+
+		expect(validated).toEqual(tabs.filter((tab) => tab.kind === "preview"));
+	});
+
 	it("drops agent-browser app tabs in favor of the built-in Browser tab", () => {
 		const browserApp = buildApp("browser-app", {
 			slug: AGENT_BROWSER_APP_SLUG,
