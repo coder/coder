@@ -1565,6 +1565,109 @@ func TestUpdateJob(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, initialCount, len(finalLogs))
 	})
+
+	t.Run("LogWithNULCharacter", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name           string
+			stage          string
+			output         string
+			wantStage      string
+			wantOutput     string
+			wantLogsLength int32
+		}{
+			{
+				name:           "Output",
+				stage:          "Planning",
+				output:         "one\x00two",
+				wantStage:      "Planning",
+				wantOutput:     "one❌two",
+				wantLogsLength: 9,
+			},
+			{
+				name:           "Stage",
+				stage:          "Plan\x00ning",
+				output:         "one two",
+				wantStage:      "Plan❌ning",
+				wantOutput:     "one two",
+				wantLogsLength: 7,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				srv, db, _, pd := setup(t, false, &overrides{})
+				_, job := setupJob(t, db, pd.ID, pd.OrganizationID, pd.Tags)
+				ctx := testutil.Context(t, testutil.WaitMedium)
+
+				// The job is canceled while its provisioner still runs it.
+				err := db.UpdateProvisionerJobWithCancelByID(ctx, database.UpdateProvisionerJobWithCancelByIDParams{
+					ID:          job,
+					CanceledAt:  sql.NullTime{Time: dbtime.Now(), Valid: true},
+					CompletedAt: sql.NullTime{},
+				})
+				require.NoError(t, err)
+
+				response, err := srv.UpdateJob(ctx, &proto.UpdateJobRequest{
+					JobId: job.String(),
+					Logs: []*proto.Log{{
+						Source: proto.LogSource_PROVISIONER,
+						Level:  sdkproto.LogLevel_INFO,
+						Stage:  tc.stage,
+						Output: tc.output,
+					}},
+				})
+				require.NoError(t, err)
+				require.True(t, response.Canceled)
+
+				logs, err := db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{
+					JobID:        job,
+					CreatedAfter: -1,
+				})
+				require.NoError(t, err)
+				require.Len(t, logs, 1)
+				require.Equal(t, tc.wantStage, logs[0].Stage)
+				require.Equal(t, tc.wantOutput, logs[0].Output)
+
+				jobResult, err := db.GetProvisionerJobByID(ctx, job)
+				require.NoError(t, err)
+				require.Equal(t, tc.wantLogsLength, jobResult.LogsLength)
+			})
+		}
+	})
+
+	// A line that fits as it was sent, and not as it is stored, ends the
+	// job's logs as any line that does not fit.
+	t.Run("LogWithNULCharactersOverTheLimit", func(t *testing.T) {
+		t.Parallel()
+		srv, db, _, pd := setup(t, false, &overrides{})
+		_, job := setupJob(t, db, pd.ID, pd.OrganizationID, pd.Tags)
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		// A NUL character is one byte as it is sent and three as it is
+		// stored.
+		_, err := srv.UpdateJob(ctx, &proto.UpdateJobRequest{
+			JobId: job.String(),
+			Logs: []*proto.Log{{
+				Source: proto.LogSource_PROVISIONER,
+				Level:  sdkproto.LogLevel_INFO,
+				Output: strings.Repeat("\x00", 400_000),
+			}},
+		})
+		require.NoError(t, err)
+
+		jobResult, err := db.GetProvisionerJobByID(ctx, job)
+		require.NoError(t, err)
+		require.True(t, jobResult.LogsOverflowed)
+		logs, err := db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{
+			JobID:        job,
+			CreatedAfter: -1,
+		})
+		require.NoError(t, err)
+		require.Len(t, logs, 1)
+		require.Equal(t, database.LogLevelWarn, logs[0].Level)
+		require.Contains(t, logs[0].Output, "Provisioner logs exceeded the max size of 1MB")
+	})
 }
 
 func TestFailJob(t *testing.T) {

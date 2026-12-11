@@ -1180,8 +1180,8 @@ func (s *server) UpdateJob(ctx context.Context, request *proto.UpdateJobRequest)
 				return nil, xerrors.Errorf("convert log source: %w", err)
 			}
 			createdAt = time.UnixMilli(log.CreatedAt)
-			stage = log.Stage
-			output = log.Output
+			stage = agentsdk.SanitizeLogOutput(log.Stage)
+			output = agentsdk.SanitizeLogOutput(log.Output)
 
 			// Check if we would overflow the job logs (not leaving enough room for the error message)
 			willOverflow := int64(job.LogsLength)+int64(newLogSize)+int64(lenErrMsg)+int64(len(output)) > 1048576
