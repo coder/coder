@@ -12,6 +12,7 @@ import { cn } from "cn";
 import {
 	FoldersIcon,
 	PanelLeftCloseIcon,
+	RotateCwFadingClockIcon,
 	SearchIcon,
 	SettingsIcon,
 	SquarePenIcon,
@@ -113,6 +114,7 @@ const dragSensors = [
 
 type ChatsPanelProps = {
 	readonly chatProjectsEnabled: boolean;
+	readonly chatAutomationsEnabled: boolean;
 	/** The user's pinned projects, in pin order. */
 	readonly pinnedProjects: readonly ChatProjectWithSummary[];
 	/** Every project's summary, pinned or not. */
@@ -153,6 +155,7 @@ type ChatsPanelProps = {
 
 export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	chatProjectsEnabled,
+	chatAutomationsEnabled,
 	pinnedProjects,
 	projectSummaries,
 	organizations,
@@ -603,6 +606,14 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							projectsNavItemRef.current = element;
 						}}
 						to={{ pathname: "/agents/projects", search: locationSearch }}
+					/>
+				)}
+				{chatAutomationsEnabled && (
+					<SettingsNavItem
+						icon={RotateCwFadingClockIcon}
+						label="Automations"
+						active={location.pathname === "/agents/automations"}
+						to={{ pathname: "/agents/automations", search: locationSearch }}
 					/>
 				)}
 				{onOpenSearchDialog && (
