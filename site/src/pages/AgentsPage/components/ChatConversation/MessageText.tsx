@@ -111,7 +111,7 @@ export const ReasoningDisclosure = memo<{
 							)}
 						>
 							<Response
-								className="text-[11px] text-content-secondary"
+								className="text-[11px] leading-relaxed text-content-secondary"
 								urlTransform={urlTransform}
 								streaming={isStreaming}
 							>
