@@ -168,23 +168,46 @@ In either list, you can download the files, and open PNG, JPEG, GIF, and WebP im
 
 ### Chat overview
 
-On a wide screen, a chat shows an overview card in its top-right corner while the right panel is closed.
+A chat has an overview card.
 The top of the card shows the chat's cost and its workspace.
-Below them, the card lists the uncommitted changes in each repository, the pull requests, the sub-agents that are not idle, and the attachments.
+Below them, the card lists the uncommitted changes in each repository, the pull requests, the sub-agents, and the attachments.
 The cost appears when the deployment has the AI Gateway entitlement and the chat has sent at least one model request.
 The workspace appears when the chat has one, with its status under its name, such as **Running**, **Starting**, or **Stopped**.
 A running workspace reads **Preparing** while its agent connects or runs its startup scripts, and **Unhealthy** when an agent has a problem, such as a lost connection.
 A running workspace shows the time left, such as **Stops in 58m**, when it stops within the hour or its [required stop](../workspaces/workspace-scheduling.md#autostop-requirement) is less than two hours away.
 Select the workspace name to open the workspace in a new tab.
 A repository without uncommitted changes shows zero added and zero deleted lines, and you cannot select it.
+The card lists up to five sub-agents and shows the ones that are not idle first.
+
+To show or hide the card, select **Toggle overview** (the list icon) in the chat top bar.
+Where the card appears depends on the room the chat has:
+
+- **Beside the conversation.**
+  A wide chat has room for the card beside the conversation, where the card covers nothing.
+  The card shows by default.
+  When you hide or show the card, Coder saves the choice to your account, so the choice applies to every chat in every browser.
+- **Over the conversation.**
+  A narrow chat and a chat that uses the full width start with the card hidden.
+  The right panel takes its width from the chat, so a chat with the right panel open can be too narrow on a display where the chat alone is wide enough.
+  **Toggle overview** shows the card over the conversation, which keeps its width.
+  To hide the card again, select **Toggle overview**, press <kbd>Esc</kbd>, or select anywhere outside the card.
+  Coder doesn't save this choice.
 
 Select a row to open the matching tab in the right panel, or select a sub-agent to open its chat.
-The card returns when you close the right panel.
+What the card does when a row opens the right panel depends on where the card is:
 
-The card shows by default.
-To hide or show it, select **Toggle overview** (the list icon) in the chat top bar.
-Your browser remembers the choice for every chat.
-The card does not appear when the chat uses the full width.
+- A card beside the conversation stays if the chat still has room for it.
+  If the chat is now too narrow, the card hides, and it returns when you close the right panel.
+- A card over the conversation hides.
+  If the right panel is already open, the card stays, so you can select another row.
+
+Select a section's heading to collapse or expand that section.
+Your browser remembers the collapsed sections of each chat.
+
+To reorder the sections, point to a section and use the controls that appear at the right of its heading.
+Select the up or down arrow to move the section one place, or drag the handle to move it to any place.
+With the keyboard, move focus from the heading to the handle, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
+Coder saves the order to your account and uses it for every chat.
 
 ## Security benefits of the control plane architecture
 

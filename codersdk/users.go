@@ -291,6 +291,9 @@ type UserPreferenceSettings struct {
 	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode"`
 	CollapseAssistantSteps bool                  `json:"collapse_assistant_steps"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
+	// AgentChatOverviewOpen is whether the chat overview card shows when the
+	// chat has room for it. It is true until the user closes the card.
+	AgentChatOverviewOpen bool `json:"agent_chat_overview_open"`
 	// The chat overview section IDs in the user's display order. Empty, never
 	// null, when the user keeps the default order.
 	ChatOverviewSectionOrder []string `json:"chat_overview_section_order"`
@@ -302,6 +305,7 @@ type UpdateUserPreferenceSettingsRequest struct {
 	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
 	CollapseAssistantSteps *bool                 `json:"collapse_assistant_steps,omitempty"`
 	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
+	AgentChatOverviewOpen  *bool                 `json:"agent_chat_overview_open,omitempty"`
 	// Replaces the stored chat overview section order when set. Omitting it
 	// leaves the order unchanged, and an empty list resets it to the default
 	// order.
