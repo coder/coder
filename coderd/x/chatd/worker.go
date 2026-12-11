@@ -9,6 +9,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/httpmw"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 )
@@ -87,17 +88,18 @@ func (w *chatWorker) Start(ctx context.Context) error {
 	w.wg.Go(func() {
 		w.acquisitionLoop(workerCtx, workerID, manager, wakeCh)
 	})
+	maintenanceCtx := httpmw.WithHTTPRoute(workerCtx, dbMetricRouteMaintenance, dbMetricMethodInternal)
 	w.wg.Go(func() {
-		w.archiveLoop(workerCtx)
+		w.archiveLoop(maintenanceCtx)
 	})
 	if w.server.automationsEnabled != nil {
 		w.wg.Go(func() {
-			w.automationLoop(workerCtx)
+			w.automationLoop(maintenanceCtx)
 		})
 	}
 	if w.opts.CapacityMetrics != nil {
 		w.wg.Go(func() {
-			w.capacityMetricsLoop(workerCtx)
+			w.capacityMetricsLoop(maintenanceCtx)
 		})
 	}
 	wake(wakeCh)
