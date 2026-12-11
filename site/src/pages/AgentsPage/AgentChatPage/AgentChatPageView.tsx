@@ -64,9 +64,11 @@ import {
 } from "../utils/overviewCardStorage";
 import {
 	getPersistedDefaultTerminalHidden,
+	getPersistedDefaultTerminalReconnectionToken,
 	getPersistedRightPanelTabs,
 	getPersistedVisibleSingletonTabs,
 	savePersistedDefaultTerminalHidden,
+	savePersistedDefaultTerminalReconnectionToken,
 	savePersistedRightPanelTabs,
 	savePersistedVisibleSingletonTabs,
 } from "../utils/rightPanelTabStorage";
@@ -301,6 +303,13 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	>(() => getPersistedRightPanelTabs(agentId));
 	const [defaultTerminalHidden, setDefaultTerminalHiddenState] =
 		useState<boolean>(() => getPersistedDefaultTerminalHidden(agentId));
+	// Falls back to the chat ID, which keeps existing sessions.
+	const [
+		defaultTerminalReconnectionToken,
+		setDefaultTerminalReconnectionToken,
+	] = useState(
+		() => getPersistedDefaultTerminalReconnectionToken(agentId) ?? agentId,
+	);
 	const [visibleSingletonTabs, setVisibleSingletonTabsState] = useState<
 		SingletonRightPanelTabId[]
 	>(() => getPersistedVisibleSingletonTabs(agentId));
@@ -310,6 +319,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const [previewReloadCounts, setPreviewReloadCounts] = useState<
 		Record<string, number>
 	>({});
+	const [autoFocusBlockedTabId, setAutoFocusBlockedTabId] = useState<string>();
 	// One client session ID per page visit, shared by every terminal in this
 	// chat. It regenerates when this view remounts (switching chats or
 	// reloading), independent of any terminal's reconnection token.
@@ -317,6 +327,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 
 	const setSidebarTabId = (tabId: string) => {
 		setSidebarTabIdState(tabId);
+		setAutoFocusBlockedTabId(undefined);
 		if (!isArchived) {
 			savePersistedSidebarTabId(agentId, tabId);
 		}
@@ -395,12 +406,11 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		{ workspace, workspaceAgent, wildcardHostname, openPreviewEnabled },
 	);
 
-	// The built-in Terminal renders like any other terminal tab. Its
-	// reconnection token is the chat ID, which keeps existing sessions.
+	// The built-in Terminal renders like any other terminal tab.
 	const builtInTerminalTab: UserRightPanelTab = {
 		id: "terminal",
 		kind: "terminal",
-		reconnectionToken: agentId,
+		reconnectionToken: defaultTerminalReconnectionToken,
 	};
 
 	const isBuiltInTerminalShown =
@@ -640,6 +650,31 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 
 		if (nextActiveTabId) {
 			setSidebarTabId(nextActiveTabId);
+		}
+	};
+
+	const handleTerminalShellExit = (
+		tabId: string,
+		hadFocus: boolean,
+		nextActiveTabId: string | undefined,
+	) => {
+		// The agent starts no new shell under a finished session's reconnection
+		// token, so the built-in Terminal needs a new token to reopen.
+		if (tabId === "terminal") {
+			const reconnectionToken = generateUUID();
+			setDefaultTerminalReconnectionToken(reconnectionToken);
+			if (!isArchived) {
+				savePersistedDefaultTerminalReconnectionToken(
+					agentId,
+					reconnectionToken,
+				);
+			}
+		}
+
+		if (hadFocus) {
+			setPanelFocusRequestId((id) => (id ?? 0) + 1);
+		} else if (nextActiveTabId) {
+			setAutoFocusBlockedTabId(nextActiveTabId);
 		}
 	};
 
@@ -941,7 +976,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 										wildcardHostname={wildcardHostname}
 										isPending={pendingTabId === tab.id}
 										previewReloadCount={previewReloadCounts[tab.id] ?? 0}
+										canAutoFocus={autoFocusBlockedTabId !== tab.id}
 										onTerminalReady={handleTerminalTabReady}
+										onTerminalShellExit={handleTerminalShellExit}
 									/>
 								</SidebarTab>
 							))}

@@ -32,8 +32,8 @@ type SidebarTabProps = {
 	icon?: React.ReactNode;
 	badge?: React.ReactNode;
 	/**
-	 * Called when the user closes the tab. `nextActiveTabId` is the
-	 * neighbouring tab to select when the closed tab was the active one.
+	 * Called when the tab closes. `nextActiveTabId` is the neighbouring tab to
+	 * select when the closed tab was the active one.
 	 */
 	onClose?: (nextActiveTabId: string | undefined) => void;
 	/** The panel. It stays mounted while the tab is inactive. */
@@ -66,6 +66,7 @@ type SidebarTabViewContextValue = {
 	tabIdPrefix: string;
 	isPanelOpen: boolean;
 	isExpanded: boolean;
+	closeTab: (tabId: string) => string | undefined;
 };
 
 const SidebarTabViewContext = createContext<SidebarTabViewContextValue | null>(
@@ -81,6 +82,12 @@ const useParentTabView = () => {
 
 	return view;
 };
+
+/**
+ * Returns the view's `closeTab`, which closes a tab the same way its close
+ * button does and returns the `nextActiveTabId` it passed to `onClose`.
+ */
+export const useCloseTab = () => useParentTabView().closeTab;
 
 /**
  * One tab of a `SidebarTabView`. It must be a direct child of the view,
@@ -298,7 +305,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 	const closeTab = (tabId: string) => {
 		const tab = tabs.find((candidate) => candidate.id === tabId);
 		if (!tab?.onClose) {
-			return;
+			return undefined;
 		}
 
 		const remainingTabIds = tabIds.filter((id) => id !== tabId);
@@ -310,6 +317,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 				: undefined;
 
 		tab.onClose(nextActiveTabId);
+		return nextActiveTabId;
 	};
 
 	if (tabs.length === 0) {
@@ -504,6 +512,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 						tabIdPrefix,
 						isPanelOpen,
 						isExpanded,
+						closeTab,
 					}}
 				>
 					{children}
