@@ -68,6 +68,13 @@ func TestUserDefaultWorkspaceSchedule(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, sched, got)
 
+		// A schedule without a timezone runs in UTC, so it is saved with one.
+		sched, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+			AutostartSchedule: "0 9 * * 1-5",
+		})
+		require.NoError(t, err)
+		require.Equal(t, "CRON_TZ=UTC 0 9 * * 1-5", sched.AutostartSchedule)
+
 		for field, req := range map[string]codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
 			"autostart_schedule": {AutostartSchedule: "not a cron"},
 			"ttl_ms":             {TTLMillis: ptr.Ref(time.Second.Milliseconds())},

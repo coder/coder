@@ -16,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/schedule/cron"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -92,6 +93,16 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 			Validations: []codersdk.ValidationError{{Field: "autostart_schedule", Detail: err.Error()}},
 		})
 		return
+	}
+	// Save the timezone explicitly. A schedule without one runs in UTC, and
+	// a client that fills in a missing timezone would otherwise move it.
+	if req.AutostartSchedule != "" {
+		sched, err := cron.Weekly(req.AutostartSchedule)
+		if err != nil {
+			httpapi.InternalServerError(rw, err)
+			return
+		}
+		req.AutostartSchedule = sched.String()
 	}
 	// A zero default keeps an omitted TTL unset, so each template's default applies.
 	ttl, err := validWorkspaceTTLMillis(req.TTLMillis, 0)
