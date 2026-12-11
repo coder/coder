@@ -284,7 +284,7 @@ export const ImportSecretsPending: Story = {
 			new File(["A=1"], "secrets.env"),
 		);
 
-		await dialog.findByText("secrets.env");
+		await dialog.findByTitle("Loading spinner");
 	},
 };
 
