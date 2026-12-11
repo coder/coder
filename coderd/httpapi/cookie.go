@@ -7,6 +7,18 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
+// strippedFlowCookies holds the OAuth2 flow and login type conversion cookie
+// names. They are matched with and without the __Host- prefix.
+var strippedFlowCookies = func() map[string]struct{} {
+	m := map[string]struct{}{
+		codersdk.OAuthConvertCookie: {},
+	}
+	for _, name := range codersdk.OAuth2FlowCookies() {
+		m[name] = struct{}{}
+	}
+	return m
+}()
+
 // StripCoderCookies removes the session token from the cookie header provided.
 func StripCoderCookies(header string) string {
 	header = textproto.TrimString(header)
@@ -20,9 +32,9 @@ func StripCoderCookies(header string) string {
 			continue
 		}
 		name, _, _ := strings.Cut(part, "=")
+		_, isFlowCookie := strippedFlowCookies[strings.TrimPrefix(name, "__Host-")]
 		if name == codersdk.SessionTokenCookie ||
-			name == codersdk.OAuth2StateCookie ||
-			name == codersdk.OAuth2RedirectCookie ||
+			isFlowCookie ||
 			name == codersdk.PathAppSessionTokenCookie ||
 			// This uses a prefix check because the subdomain cookie is unique
 			// per workspace proxy and is based on a hash of the workspace proxy
