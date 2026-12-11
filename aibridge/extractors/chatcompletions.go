@@ -100,7 +100,7 @@ func NewChatCompletions() Extractor {
 	return &chatCompletionsExtractor{}
 }
 
-func (e *chatCompletionsExtractor) ExtractRequest(reqBody []byte, start *recorder.InterceptionRecord) error {
+func (e *chatCompletionsExtractor) ExtractRequest(_ context.Context, reqBody []byte, start *recorder.InterceptionRecord) error {
 	var req chatcompletions.ChatCompletionNewParamsWrapper
 	if err := json.Unmarshal(reqBody, &req); err != nil {
 		return xerrors.Errorf("parse chat completions request: %w", err)
