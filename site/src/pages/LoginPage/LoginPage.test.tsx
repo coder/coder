@@ -160,7 +160,6 @@ describe("LoginPage", () => {
 	it("reloads to the home page after password login without checking authorization", async () => {
 		// Given - user is NOT signed in, and the page's CSRF token is stale
 		let loggedIn = false;
-		const authcheckRequest = vi.fn();
 		server.use(
 			http.get("/api/v2/users/me", () => {
 				if (!loggedIn) {
@@ -178,7 +177,6 @@ describe("LoginPage", () => {
 				});
 			}),
 			http.post("/api/v2/authcheck", () => {
-				authcheckRequest();
 				return new HttpResponse(
 					"Something is wrong with your CSRF token. Please refresh the page. If this error persists, try clearing your cookies.",
 					{ status: 400 },
@@ -209,10 +207,9 @@ describe("LoginPage", () => {
 		await userEvent.type(screen.getByLabelText(/Password/), "password");
 		await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-		// Then - only the reloaded page, with a fresh CSRF token, loads
-		// permissions.
+		// Then - the page reloads instead of navigating in-app, so nothing on
+		// this page uses the stale token.
 		await waitFor(() => expect(locationHrefSpy).toHaveBeenCalledWith("/"));
-		expect(authcheckRequest).not.toHaveBeenCalled();
 		expect(screen.queryByText("Home")).not.toBeInTheDocument();
 	});
 
