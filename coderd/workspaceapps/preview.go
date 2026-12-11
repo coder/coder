@@ -14,7 +14,6 @@ import (
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/previewhost"
-	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/site"
 )
 
@@ -97,7 +96,7 @@ func (s *Server) signInPreview(rw http.ResponseWriter, r *http.Request, host str
 		return
 	}
 
-	http.SetCookie(rw, s.PreviewHosts.SessionCookie(payload.APIKey, s.CookiesConfig))
+	http.SetCookie(rw, s.PreviewHosts.SessionCookie(payload.SessionToken, s.CookiesConfig))
 
 	// Like originLocalURL, but RawPath keeps the request's escaping, such as
 	// a %2F inside a name, so the preview reloads at exactly its path.
@@ -153,15 +152,11 @@ func writeInvalidPreviewHostname(rw http.ResponseWriter, r *http.Request, dashbo
 	})
 }
 
-// hasPreviewSessionCookie reports whether r carries the preview host's session
-// cookie.
-func (s *Server) hasPreviewSessionCookie(r *http.Request) bool {
-	// On HTTPS deployments only the __Host- name is checked so a sibling
-	// subdomain cannot toss an unprefixed Domain cookie to lock out other apps.
-	name := "__Host-" + codersdk.PreviewSessionTokenCookie
-	if s.PreviewHosts != nil {
-		name = s.PreviewHosts.SessionCookieName()
-	}
-	_, err := r.Cookie(name)
+// hasPreviewSessionCookie reports whether r carries the __Host-prefixed preview
+// session cookie.
+func hasPreviewSessionCookie(r *http.Request) bool {
+	// Only the __Host- name is checked so a sibling subdomain cannot set an
+	// unprefixed Domain cookie to reject other apps, even over plain HTTP.
+	_, err := r.Cookie(previewhost.HostSessionCookieName)
 	return err == nil
 }

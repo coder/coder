@@ -77,7 +77,7 @@ func TestWorkspaceProxyPreviewSignIn(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
 
 	host := "preview--8080--dev--site--" + owner.Username + ".sydney.test.coder.com:" + proxy.ServerURL.Port()
-	payload := workspaceapps.PreviewSignInPayload{Host: host, APIKey: client.SessionToken()}
+	payload := workspaceapps.PreviewSignInPayload{Host: host, SessionToken: client.SessionToken()}
 	payload.Fill(time.Now())
 	token, err := jwtutils.Encrypt(ctx, api.AppEncryptionKeyCache, payload)
 	require.NoError(t, err)
@@ -179,7 +179,7 @@ func TestWorkspaceProxyPreview(t *testing.T) {
 			coderdtest.NewWorkspaceAgentWaiter(t, client, ws.Workspace.ID).Wait()
 			slug := "preview--" + upstreamURL.Port()
 			host := fmt.Sprintf("%s--dev--site--%s.sydney.test.coder.com:%s", slug, owner.Username, proxy.ServerURL.Port())
-			signPreviewSession := func(apiKey, previewSlug string) string {
+			encryptPreviewSession := func(apiKey, previewSlug string) string {
 				tok := workspaceapps.PreviewSessionToken{
 					APIKey:      apiKey,
 					WorkspaceID: ws.Workspace.ID,
@@ -187,9 +187,9 @@ func TestWorkspaceProxyPreview(t *testing.T) {
 					PreviewSlug: previewSlug,
 				}
 				tok.Fill(time.Now(), time.Now().Add(time.Hour))
-				signed, err := jwtutils.Sign(ctx, api.AppSigningKeyCache, tok)
+				encrypted, err := jwtutils.Encrypt(ctx, api.AppEncryptionKeyCache, tok)
 				require.NoError(t, err)
-				return signed
+				return encrypted
 			}
 
 			for _, rc := range tc.requests {
@@ -202,7 +202,7 @@ func TestWorkspaceProxyPreview(t *testing.T) {
 					session = otherClient.SessionToken()
 				}
 				if !rc.signedOut {
-					req.AddCookie(&http.Cookie{Name: codersdk.PreviewSessionTokenCookie, Value: signPreviewSession(session, slug)})
+					req.AddCookie(&http.Cookie{Name: codersdk.PreviewSessionTokenCookie, Value: encryptPreviewSession(session, slug)})
 				}
 				res, err := http.DefaultClient.Do(req)
 				require.NoError(t, err)

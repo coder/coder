@@ -88,7 +88,8 @@ Use a reverse proxy to handle TLS termination with automatic certificate managem
 
 If your reverse proxy rewrites the request `Host` and forwards the original host in `X-Forwarded-Host`, configure [`CODER_PROXY_TRUSTED_ORIGINS`](../../reference/cli/server/index.md#--proxy-trusted-origins) to trust that proxy's address.
 Otherwise Coder will ignore `X-Forwarded-Host` for subdomain app routing.
-Make sure trusted proxies always overwrite incoming `X-Forwarded-Host` headers rather than forwarding client-supplied values.
+When `CODER_PROXY_TRUSTED_ORIGINS` is configured, forwarding a client-supplied `X-Forwarded-Host` lets clients spoof the routed subdomain host and breaks subdomain app isolation.
+Configure trusted proxies to always overwrite or clear incoming `X-Forwarded-Host` headers rather than forwarding client-supplied values (for example, `proxy_set_header X-Forwarded-Host $host;` in NGINX).
 
 ### DNS Setup
 

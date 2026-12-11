@@ -10,6 +10,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
+	"github.com/coder/coder/v2/codersdk"
 )
 
 // Refusal is why a preview host refuses a request: the status and the
@@ -67,18 +68,44 @@ func (h *Hosts) Prepare(rw http.ResponseWriter, r *http.Request, host string) (h
 }
 
 // WrapProxy makes proxy apply h's policy to every response it proxies before
-// proxy's own ModifyResponse runs. ReverseProxy writes a WebSocket upgrade
-// response to the hijacked connection, where the writer from Prepare never
-// sees it. Call WrapProxy after setting proxy.ModifyResponse.
+// proxy's own ModifyResponse runs. It also strips upstream Set-Cookie headers
+// targeting Coder preview or app cookies so a preview server cannot clear or
+// replace them. ReverseProxy writes a WebSocket upgrade response to the
+// hijacked connection, where the writer from Prepare never sees it. Call
+// WrapProxy after setting proxy.ModifyResponse.
 func (h *Hosts) WrapProxy(proxy *httputil.ReverseProxy) {
 	next := proxy.ModifyResponse
 	proxy.ModifyResponse = func(r *http.Response) error {
 		h.ApplyPolicy(r.Header)
+		stripReservedSetCookies(r.Header, h.SessionCookieName())
 		if next == nil {
 			return nil
 		}
 		return next(r)
 	}
+}
+
+func stripReservedSetCookies(header http.Header, sessionCookieName string) {
+	cookies := header.Values("Set-Cookie")
+	if len(cookies) == 0 {
+		return
+	}
+	header.Del("Set-Cookie")
+	for _, line := range cookies {
+		if !isReservedPreviewCookie(line, sessionCookieName) {
+			header.Add("Set-Cookie", line)
+		}
+	}
+}
+
+func isReservedPreviewCookie(line, sessionCookieName string) bool {
+	pair, _, _ := strings.Cut(line, ";")
+	name, _, _ := strings.Cut(pair, "=")
+	name = strings.TrimSpace(name)
+	return name == sessionCookieName ||
+		name == HostSessionCookieName ||
+		name == codersdk.PreviewSessionTokenCookie ||
+		name == codersdk.SignedAppTokenCookie
 }
 
 // FromOtherPreview reports whether r's Origin is a preview host of this server

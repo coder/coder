@@ -141,7 +141,8 @@ func (api *API) workspaceApplicationAuth(rw http.ResponseWriter, r *http.Request
 
 // createAppConnectKey creates an application_connect-scoped API key for the
 // user of apiKey that expires with apiKey, but no later than the default
-// session duration from now.
+// session duration from now, and returns the key string and its stored expiry.
+// A nil allowList inherits apiKey's allow list.
 func (api *API) createAppConnectKey(ctx context.Context, apiKey database.APIKey, allowList database.AllowList) (string, time.Time, error) {
 	exp := apiKey.ExpiresAt
 	lifetimeSeconds := apiKey.LifetimeSeconds

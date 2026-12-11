@@ -94,15 +94,15 @@ func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 		PreviewSlug: resolved.previewSlug,
 	}
 	session.Fill(now, expiresAt)
-	sessionToken, err := jwtutils.Sign(ctx, api.AppSigningKeyCache, session)
+	sessionToken, err := jwtutils.Encrypt(ctx, api.AppEncryptionKeyCache, session)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return
 	}
 
 	payload := workspaceapps.PreviewSignInPayload{
-		Host:   resolved.url.Host,
-		APIKey: sessionToken,
+		Host:         resolved.url.Host,
+		SessionToken: sessionToken,
 	}
 	payload.Fill(now)
 	token, err := jwtutils.Encrypt(ctx, api.AppEncryptionKeyCache, payload)
@@ -128,9 +128,9 @@ type resolvedPreview struct {
 	previewSlug string
 }
 
-// resolvePreview reads a request for a preview of a workspace the caller owns
-// and returns the preview's URL in the chosen region. When it refuses, it
-// writes the response and returns false.
+// resolvePreview validates a request for a preview of a workspace the caller
+// owns and returns the preview URL, hosts, workspace ID, agent name, and
+// preview slug. When it refuses, it writes the response and returns false.
 func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (resolvedPreview, bool) {
 	ctx := r.Context()
 	apiKey := httpmw.APIKey(r)

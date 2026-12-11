@@ -114,10 +114,10 @@ func TestAppPreviewSignIn(t *testing.T) {
 		require.Empty(t, cookies[0].Domain)
 		require.True(t, cookies[0].HttpOnly)
 
-		// The cookie holds a signed PreviewSessionToken whose API key is
+		// The cookie holds an encrypted PreviewSessionToken whose API key is
 		// scoped to application_connect on this workspace only.
 		var previewSession workspaceapps.PreviewSessionToken
-		require.NoError(t, jwtutils.Verify(ctx, api.AppSigningKeyCache, cookies[0].Value, &previewSession))
+		require.NoError(t, jwtutils.Decrypt(ctx, api.AppEncryptionKeyCache, cookies[0].Value, &previewSession))
 		require.Equal(t, ws.Workspace.ID, previewSession.WorkspaceID)
 		require.Equal(t, valid.AgentName, previewSession.AgentName)
 		require.Equal(t, valid.PreviewSlug, previewSession.PreviewSlug)
@@ -150,7 +150,7 @@ func TestAppPreviewSignIn(t *testing.T) {
 		_ = agenttest.New(t, client.URL, otherWS.AgentToken)
 		coderdtest.NewWorkspaceAgentWaiter(t, client, otherWS.Workspace.ID).Wait()
 
-		getHost := func(reqHost, requestURI string, reqCookies ...*http.Cookie) int {
+		statusFor := func(reqHost, requestURI string, reqCookies ...*http.Cookie) int {
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, client.URL.String()+requestURI, nil)
 			require.NoError(t, err)
 			req.Host = reqHost
@@ -167,13 +167,13 @@ func TestAppPreviewSignIn(t *testing.T) {
 			return res.StatusCode
 		}
 		otherPreviewHost := valid.PreviewSlug + "--dev--" + otherWS.Workspace.Name + "--" + owner.Username + ".apps.test.coder.com"
-		require.Equal(t, http.StatusUnauthorized, getHost(otherPreviewHost, "/", cookies[0]))
+		require.Equal(t, http.StatusUnauthorized, statusFor(otherPreviewHost, "/", cookies[0]))
 
 		otherAppHost := upstreamURL.Port() + "--dev--" + otherWS.Workspace.Name + "--" + owner.Username + ".apps.test.coder.com"
 		appCookie := &http.Cookie{Name: workspaceapps.SubdomainAppSessionTokenCookie("*.apps.test.coder.com"), Value: previewSession.APIKey}
 		ownAppHost := upstreamURL.Port() + "--dev--" + ws.Workspace.Name + "--" + owner.Username + ".apps.test.coder.com"
-		require.Equal(t, http.StatusOK, getHost(ownAppHost, "/", appCookie))
-		require.Equal(t, http.StatusNotFound, getHost(otherAppHost, "/", appCookie))
+		require.Equal(t, http.StatusOK, statusFor(ownAppHost, "/", appCookie))
+		require.Equal(t, http.StatusNotFound, statusFor(otherAppHost, "/", appCookie))
 	})
 
 	// The dashboard names the primary region by the deployment ID.

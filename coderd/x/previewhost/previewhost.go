@@ -24,6 +24,10 @@ const (
 	// for one preview host.
 	SignInParam = "coder_preview_sign_in"
 
+	// HostSessionCookieName is the __Host-prefixed preview session cookie name
+	// used on HTTPS preview hosts.
+	HostSessionCookieName = "__Host-" + codersdk.PreviewSessionTokenCookie
+
 	maxHostnameLabelLength = 63
 	maxURLPathLength       = 2048
 	strictSandbox          = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
@@ -134,18 +138,18 @@ func (h *Hosts) Sandbox() string {
 // parent domain, such as by another preview.
 func (h *Hosts) SessionCookieName() string {
 	if h.scheme == "https" {
-		return "__Host-" + codersdk.PreviewSessionTokenCookie
+		return HostSessionCookieName
 	}
 	return codersdk.PreviewSessionTokenCookie
 }
 
 // SessionCookie returns the cookie that signs the owner in to one preview host
-// of h with apiKey. It has no Domain, so it stays on that host. Over plain
+// of h with sessionToken. It has no Domain, so it stays on that host. Over plain
 // HTTP, where browsers reject Secure from most hosts, Secure follows cfg.
-func (h *Hosts) SessionCookie(apiKey string, cfg codersdk.HTTPCookieConfig) *http.Cookie {
+func (h *Hosts) SessionCookie(sessionToken string, cfg codersdk.HTTPCookieConfig) *http.Cookie {
 	cookie := cfg.Apply(&http.Cookie{
 		Name:     h.SessionCookieName(),
-		Value:    apiKey,
+		Value:    sessionToken,
 		Path:     "/",
 		HttpOnly: true,
 	})

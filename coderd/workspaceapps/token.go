@@ -75,14 +75,15 @@ func (e EncryptedAPIKeyPayload) Validate(ex jwt.Expected) error {
 
 // PreviewSignInPayload signs a browser in to one preview host. Coderd
 // mints it for the workspace owner, and the preview host trades it
-// for a host-only cookie. Its audience differs from EncryptedAPIKeyPayload's,
-// so neither payload is accepted as the other.
+// for a host-only cookie. Its audience differs from EncryptedAPIKeyPayload's
+// and PreviewSessionToken's, so none of these JWE payloads is accepted as
+// another.
 type PreviewSignInPayload struct {
 	jwtutils.RegisteredClaims
 	// Host is the preview host the payload signs in to.
 	Host string `json:"host"`
-	// APIKey is a signed PreviewSessionToken bound to the preview.
-	APIKey string `json:"api_key"`
+	// SessionToken is an encrypted PreviewSessionToken bound to the preview.
+	SessionToken string `json:"api_key"` // json key kept for rolling upgrades
 }
 
 const (
@@ -114,8 +115,17 @@ func (p PreviewSessionToken) Validate(ex jwt.Expected) error {
 	if p.NotBefore == nil || p.Expiry == nil {
 		return xerrors.New("not before and expiry are required")
 	}
-	if p.APIKey == "" || p.WorkspaceID == uuid.Nil || p.AgentName == "" || p.PreviewSlug == "" {
-		return xerrors.New("api_key, workspace_id, agent_name, and preview_slug are required")
+	if p.APIKey == "" {
+		return xerrors.New("api_key is required")
+	}
+	if p.WorkspaceID == uuid.Nil {
+		return xerrors.New("workspace_id is required")
+	}
+	if p.AgentName == "" {
+		return xerrors.New("agent_name is required")
+	}
+	if p.PreviewSlug == "" {
+		return xerrors.New("preview_slug is required")
 	}
 	ex.Issuer = "coderd"
 	ex.AnyAudience = jwt.Audience{previewSessionAudience}
