@@ -139,7 +139,10 @@ A release candidate (RC) is a build that the Coder Team publishes for testing be
 An RC of the release `vX.Y.Z` is named `vX.Y.Z-rc.N`.
 
 A release can have more than one RC.
-To publish the release, the Coder Team publishes the highest-numbered RC again under the release version.
+The names of the files on an RC's prerelease show how the release is built.
+
+Some RCs have files that are named with the release version, such as `coder_X.Y.Z_linux_amd64.tar.gz` on `vX.Y.Z-rc.N`.
+To publish the release, the Coder Team publishes the highest-numbered of these RCs again under the release version.
 The release is the same build as that RC.
 The first line of the `coder version` output is the same for that RC and for the release.
 The line shows the release version and doesn't name the RC, as in this example:
@@ -150,6 +153,11 @@ Coder v2.41.0+4f1c2ab Tue Jan  5 17:02:11 UTC 2027
 
 The characters after the `+` are the first seven characters of the commit that the build came from.
 To find the RC that a build came from, look for that commit next to the RCs on the [coder/coder releases page](https://github.com/coder/coder/releases).
+More than one RC can have the same commit.
+
+Other RCs have files that are named with the RC version, such as `coder_X.Y.Z-rc.N_linux_amd64.tar.gz`.
+The release that follows one of these RCs is a separate build.
+The `coder version` output of the RC shows `vX.Y.Z-rc.N`.
 
 RCs:
 
@@ -182,6 +190,8 @@ To install the RC `vX.Y.Z-rc.N`, use its version in place of a release version:
 | Container image | `ghcr.io/coder/coder:vX.Y.Z-rc.N` |
 | Helm chart      | `--version X.Y.Z-rc.N`            |
 
+RCs aren't available from Homebrew or winget.
+
 The following command installs an RC with the `install.sh` script:
 
 ```sh
@@ -191,7 +201,8 @@ curl -fsSL https://coder.com/install.sh | sh -s -- --version X.Y.Z-rc.N
 The Helm charts of an RC are published to `https://helm.coder.com/v2` and to `oci://ghcr.io/coder/chart`.
 To install an RC with Helm, use `--version X.Y.Z-rc.N` with the `helm install` or `helm upgrade` command from [Install Coder on Kubernetes](../install/server/kubernetes/index.md).
 
-The files on an RC's prerelease are named with the release version, such as `coder_X.Y.Z_linux_amd64.tar.gz` on `vX.Y.Z-rc.N`.
+The files on an RC's prerelease are named with the release version, such as `coder_X.Y.Z_linux_amd64.tar.gz` on `vX.Y.Z-rc.N`, or with the RC version, such as `coder_X.Y.Z-rc.N_linux_amd64.tar.gz`.
+The `install.sh` script works with both names.
 To verify an RC before you install it, refer to [Verify Coder releases](../admin/security/verify-releases.md).
 
 ## Release schedule
