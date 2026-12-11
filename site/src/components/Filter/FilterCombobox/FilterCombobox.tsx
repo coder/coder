@@ -151,11 +151,18 @@ export function FilterCombobox({
 	const fieldRef = useRef<HTMLDivElement | null>(null);
 	// Opening on mobile scrolls the page so the field sits at the top of the
 	// viewport, leaving room for the dropdown above the software keyboard. The
-	// field stays in the page flow, below the content that precedes it.
+	// browser scrolls the focused input again once the keyboard resizes the
+	// visual viewport, so the scroll repeats on each resize while open.
 	useEffect(() => {
-		if (isMobile && open) {
-			fieldRef.current?.scrollIntoView({ block: "start" });
+		if (!isMobile || !open) {
+			return;
 		}
+		const scrollFieldToTop = () =>
+			fieldRef.current?.scrollIntoView({ block: "start" });
+		scrollFieldToTop();
+		const viewport = globalThis.visualViewport;
+		viewport?.addEventListener("resize", scrollFieldToTop);
+		return () => viewport?.removeEventListener("resize", scrollFieldToTop);
 	}, [isMobile, open]);
 	// Category shown in the pointer flyout. Distinct from `activeCategoryKey`,
 	// which is the committed drill-in state shared with keyboard navigation.
