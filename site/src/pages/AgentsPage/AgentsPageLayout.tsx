@@ -502,6 +502,11 @@ const AgentsPageLayout: React.FC = () => {
 							activeChatId: activeChatIdForWatch(),
 							changedDiffStatus: chatEvent.changed_diff_status,
 						});
+						const isRootStatusChange =
+							chatEvent.kind === "status_change" && !updatedChat.parent_chat_id;
+						if (isRootStatusChange) {
+							removeInactiveStatusFilteredChatLists(queryClient);
+						}
 						if (
 							shouldInvalidateFilteredChatList(
 								updatedChat,
@@ -510,11 +515,7 @@ const AgentsPageLayout: React.FC = () => {
 							)
 						) {
 							void invalidateChatListQueries(queryClient);
-						} else if (
-							chatEvent.kind === "status_change" &&
-							!updatedChat.parent_chat_id
-						) {
-							removeInactiveStatusFilteredChatLists(queryClient);
+						} else if (isRootStatusChange) {
 							// The server moves the chat to the top of its lists. A list
 							// that loaded the chat sorts it there.
 							void invalidateChatListsMissingChat(queryClient, updatedChat, {

@@ -743,13 +743,16 @@ describe("invalidateChatListQueries", () => {
 			{ prStatuses: ["open"] },
 			{ chatStatus: "unread" },
 		];
-		for (const input of [{}, ...filteredInputs]) {
+		// Watch events only cover the viewer's own chats.
+		const sharedOnly: ChatListInput = { sources: ["shared_with_me"] };
+		for (const input of [{}, sharedOnly, ...filteredInputs]) {
 			seedInfiniteChats(queryClient, [], input);
 		}
 
 		prependToInfiniteChatsCache(queryClient, chat);
 
 		expect(readInfiniteChats(queryClient)).toEqual([chat]);
+		expect(readInfiniteChats(queryClient, sharedOnly)).toEqual([]);
 		for (const input of filteredInputs) {
 			expect(readInfiniteChats(queryClient, input)).toEqual([]);
 			expect(
@@ -809,6 +812,9 @@ describe("invalidateChatListsMissingChat", () => {
 					toChatListParams({ excludeOwnProjectChats: true }),
 				),
 				archivedSidebar: chatListKey(toChatListParams({ archived: true })),
+				sharedSidebar: chatListKey(
+					toChatListParams({ sources: ["shared_with_me"] }),
+				),
 				folder: projectFolderChatsKey("project-1", toChatListParams()),
 				archivedFolder: projectFolderChatsKey(
 					"project-1",

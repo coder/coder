@@ -1374,38 +1374,41 @@ describe("AgentsPageLayout project chats", () => {
 		expect(getSummaries.mock.calls.length).toBeGreaterThan(1);
 	});
 
-	it("drops a folder list cached under a status filter on a status change", async () => {
-		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
-		const publishChatWatchEvent = mockChatWatchSocket();
-		const { queryClient } = renderLayout();
-		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
-		// Left behind when the user opened the folder under the Running filter
-		// and then switched to all statuses.
-		const runningFolderKey = projectFolderChatsKey(
-			"project-a",
-			toChatListParams({ statuses: ["running"] }),
-		);
-		const mockRunningChat: Chat = {
-			...MockChat,
-			project_id: "project-a",
-			status: "running",
-		};
-		queryClient.setQueryData(runningFolderKey, {
-			pages: [[mockRunningChat]],
-			pageParams: [0],
-		});
+	it.each(["/agents", "/agents?unread=true"])(
+		"drops a folder list cached under a status filter on a status change (%s)",
+		async (route) => {
+			vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+			const publishChatWatchEvent = mockChatWatchSocket();
+			const { queryClient } = renderLayout(route);
+			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+			// Left behind when the user opened the folder under the Running filter
+			// and then switched to all statuses.
+			const runningFolderKey = projectFolderChatsKey(
+				"project-a",
+				toChatListParams({ statuses: ["running"] }),
+			);
+			const mockRunningChat: Chat = {
+				...MockChat,
+				project_id: "project-a",
+				status: "running",
+			};
+			queryClient.setQueryData(runningFolderKey, {
+				pages: [[mockRunningChat]],
+				pageParams: [0],
+			});
 
-		publishChatWatchEvent({
-			kind: "status_change",
-			chat: {
-				...mockRunningChat,
-				status: "waiting",
-				updated_at: new Date().toISOString(),
-			},
-		});
+			publishChatWatchEvent({
+				kind: "status_change",
+				chat: {
+					...mockRunningChat,
+					status: "waiting",
+					updated_at: new Date().toISOString(),
+				},
+			});
 
-		expect(queryClient.getQueryState(runningFolderKey)).toBeUndefined();
-	});
+			expect(queryClient.getQueryState(runningFolderKey)).toBeUndefined();
+		},
+	);
 
 	it("does not refresh project summaries on a chat_summary_change event", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });

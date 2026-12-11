@@ -207,9 +207,10 @@ export const updateInfiniteChatsCache = (
  * in the cache, but only if the chat doesn't already exist in any
  * page. This avoids the per-page duplication that would occur if
  * a prepend updater were passed to updateInfiniteChatsCache, which
- * runs independently on each page. Lists whose archive or status
+ * runs independently on each page. Lists whose archive, status or source
  * filters exclude the chat are skipped, and so are lists that exclude own
- * project chats when the caller knows the chat is one.
+ * project chats when the caller knows the chat is one. Lists with a PR
+ * status or read filter are refetched instead.
  */
 export const prependToInfiniteChatsCache = (
 	queryClient: QueryClient,
@@ -234,7 +235,10 @@ export const prependToInfiniteChatsCache = (
 		) {
 			continue;
 		}
-		if (isOwnProjectChat && excludesOwnProjectChats(queryKey)) {
+		if (
+			leavesOutOwnChats(params) ||
+			(isOwnProjectChat && excludesOwnProjectChats(queryKey))
+		) {
 			continue;
 		}
 		// The event cannot tell whether a PR status or read filter lists the
@@ -296,6 +300,16 @@ const partialStatusFilterOf = (
 		? statuses
 		: undefined;
 };
+
+// Watch events only cover the viewer's own chats, which a list limited to
+// other sources never shows.
+const leavesOutOwnChats = (params: unknown): boolean =>
+	params !== null &&
+	typeof params === "object" &&
+	"sources" in params &&
+	Array.isArray(params.sources) &&
+	params.sources.length > 0 &&
+	!params.sources.includes("created_by_me");
 
 const hasReadFilter = (params: unknown): boolean =>
 	params !== null &&
@@ -1163,6 +1177,7 @@ export const invalidateChatListsMissingChat = (
 				const archived = archivedFilterForChatListKey(queryKey);
 				return (
 					(archived === undefined || archived === chat.archived) &&
+					!leavesOutOwnChats(queryKey[chatListFamilyKey.length]) &&
 					!(isOwnProjectChat && excludesOwnProjectChats(queryKey)) &&
 					hasLoadedWithoutChat(state.data)
 				);
@@ -1175,6 +1190,7 @@ export const invalidateChatListsMissingChat = (
 				queryKey: projectChatsKey(chat.project_id),
 				predicate: ({ queryKey, state }) =>
 					archivedFilterForProjectListKey(queryKey) === chat.archived &&
+					!leavesOutOwnChats(queryKey[chatProjectListFamilyKey.length + 1]) &&
 					hasLoadedWithoutChat(state.data),
 			}),
 		);
