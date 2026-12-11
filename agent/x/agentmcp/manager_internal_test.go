@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/agent/agentchat"
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -361,6 +363,53 @@ func TestConnectServer_HTTPConnectsWhenStandaloneSSEHangs(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result.Tools, 1)
 	assert.Equal(t, "echo", result.Tools[0].Name)
+}
+
+func TestManager_CallToolPropagatesToolCallIDMeta(t *testing.T) {
+	t.Parallel()
+
+	var gotMeta mcp.Meta
+	server := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "1.0.0"}, nil)
+	server.AddTool(&mcp.Tool{
+		Name:        "echo",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		gotMeta = req.Params.GetMeta()
+		return &mcp.CallToolResult{
+			Content: []mcp.Content{&mcp.TextContent{Text: "ok"}},
+		}, nil
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	m := NewManager(ctx, slogtest.Make(t, nil), agentexec.DefaultExecer, nil, nil, nil, nil)
+	t.Cleanup(func() { _ = m.Close() })
+
+	client, err := m.connectServer(ctx, ServerConfig{
+		Name:      "fake",
+		Transport: "http",
+		URL:       srv.URL,
+	})
+	require.NoError(t, err)
+	m.mu.Lock()
+	m.servers["fake"] = &serverEntry{client: client}
+	m.mu.Unlock()
+
+	toolCallID := uuid.New()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/call-tool", nil)
+	req.Header.Set(workspacesdk.CoderChatIDHeader, uuid.NewString())
+	req.Header.Set(workspacesdk.CoderToolCallIDHeader, toolCallID.String())
+	var callCtx context.Context
+	agentchat.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		callCtx = r.Context()
+	})).ServeHTTP(httptest.NewRecorder(), req)
+	resp, err := m.CallTool(callCtx, workspacesdk.CallMCPToolRequest{ToolName: "fake__echo"})
+	require.NoError(t, err)
+	require.Len(t, resp.Content, 1)
+	require.Equal(t, "ok", resp.Content[0].Text)
+	require.Equal(t, toolCallID.String(), gotMeta[workspacesdk.MCPToolCallIDMetaKey])
 }
 
 func TestManager_WaitReloadTimeout(t *testing.T) {

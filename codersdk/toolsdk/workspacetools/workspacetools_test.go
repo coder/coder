@@ -43,6 +43,18 @@ func TestExecute(t *testing.T) {
 				req:     workspacetools.ExecuteRequest{Command: "true", Timeout: ptr.Ref("soon")},
 				wantErr: `invalid timeout "soon"`,
 			},
+			"ZeroTimeout": {
+				req:     workspacetools.ExecuteRequest{Command: "true", Timeout: ptr.Ref("0s")},
+				wantErr: "timeout must be at least 1ms",
+			},
+			"NegativeTimeout": {
+				req:     workspacetools.ExecuteRequest{Command: "true", Timeout: ptr.Ref("-1s")},
+				wantErr: "timeout must be at least 1ms",
+			},
+			"SubMillisecondTimeout": {
+				req:     workspacetools.ExecuteRequest{Command: "true", Timeout: ptr.Ref("500us")},
+				wantErr: "timeout must be at least 1ms",
+			},
 			"TimeoutOverMax": {
 				req: workspacetools.ExecuteRequest{
 					Command:    "true",
