@@ -38,6 +38,7 @@ const TerminalPage: React.FC = () => {
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
+	const [exitCode, setExitCode] = useState<number>();
 	const [commandConfirmed, setCommandConfirmed] = useState(false);
 	const [searchParams] = useSearchParams();
 	const isDebugging = searchParams.has("debug");
@@ -158,6 +159,15 @@ const TerminalPage: React.FC = () => {
 		);
 	}, [navigate, reconnectionToken, searchParams]);
 
+	// A restart runs a ?command= command again, so it needs confirming again.
+	const restartSession = () => {
+		const nextSearchParams = new URLSearchParams(searchParams);
+		nextSearchParams.set("reconnect", generateUUID());
+		navigate({ search: nextSearchParams.toString() }, { replace: true });
+		setCommandConfirmed(false);
+		setConnectionStatus("initializing");
+	};
+
 	return (
 		<ThemeOverride theme={theme}>
 			{workspace.data && (
@@ -170,13 +180,6 @@ const TerminalPage: React.FC = () => {
 			)}
 
 			<div className="flex flex-col h-screen" data-status={connectionStatus}>
-				<WorkspaceTerminalAlerts
-					agent={workspaceAgent}
-					status={connectionStatus}
-					onAlertChange={() => {
-						terminalRef.current?.refit();
-					}}
-				/>
 				<WorkspaceTerminal
 					ref={terminalRef}
 					agentId={workspaceAgent?.id}
@@ -185,6 +188,7 @@ const TerminalPage: React.FC = () => {
 					containerName={containerName}
 					containerUser={containerUser}
 					onStatusChange={setConnectionStatus}
+					onExit={setExitCode}
 					onError={handleTerminalError}
 					reconnectionToken={reconnectionToken}
 					sessionId={sessionId}
@@ -200,6 +204,15 @@ const TerminalPage: React.FC = () => {
 					}
 					errorMessage={terminalErrorMessage}
 					testId="terminal"
+				/>
+				<WorkspaceTerminalAlerts
+					agent={workspaceAgent}
+					status={connectionStatus}
+					exitCode={exitCode}
+					onRestart={restartSession}
+					onAlertChange={() => {
+						terminalRef.current?.refit();
+					}}
 				/>
 			</div>
 
