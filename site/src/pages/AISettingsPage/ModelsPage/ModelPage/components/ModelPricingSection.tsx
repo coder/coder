@@ -14,18 +14,23 @@ const formatPrice = (micros: number | null): string => {
 };
 
 /** Everything the price form needs except the current price. */
-export type ModelPriceEditing = Omit<ModelPriceFormProps, "orgPrice">;
+export type ModelPriceEditing = Omit<
+	ModelPriceFormProps,
+	"orgPrice" | "onUnsavedChangesChange"
+>;
 
 type ModelPricingSectionProps = {
 	pricing: ModelPricing;
 	/** Omitted when the user can't change the organization price. */
 	priceEditing?: ModelPriceEditing;
+	onUnsavedChangesChange: (hasUnsavedChanges: boolean) => void;
 };
 
 /** Renders nothing when the provider is deleted or the model is retired. */
 export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 	pricing,
 	priceEditing,
+	onUnsavedChangesChange,
 }) => {
 	if (pricing.kind === "unavailable") {
 		return null;
@@ -43,6 +48,7 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 			<ModelPriceForm
 				orgPrice={pricing.kind === "organization" ? pricing.price : null}
 				{...priceEditing}
+				onUnsavedChangesChange={onUnsavedChangesChange}
 			/>
 		</div>
 	);

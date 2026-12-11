@@ -107,6 +107,36 @@ describe("ModelConfigurationsSection", () => {
 		});
 	});
 
+	it("discards cancelled edits, so a later save sends only new ones", async () => {
+		const user = userEvent.setup();
+		const { onUpdate } = renderSection();
+
+		await user.click(
+			screen.getByRole("button", { name: "GPT-5 (low effort)" }),
+		);
+		const form = screen.getByRole("form", { name: "GPT-5 (low effort)" });
+		const displayName = within(form).getByLabelText("Display name");
+		await user.clear(displayName);
+		await user.type(displayName, "Discarded");
+		await user.click(
+			await within(form).findByRole("button", { name: "Cancel" }),
+		);
+		expect(
+			screen.getByRole("button", { name: "GPT-5 (low effort)" }),
+		).toHaveFocus();
+		const contextLimit = within(form).getByLabelText(/Context limit/);
+		await user.clear(contextLimit);
+		await user.type(contextLimit, "64000");
+		await user.click(
+			await within(form).findByRole("button", { name: "Save configuration" }),
+		);
+
+		expect(onUpdate).toHaveBeenCalledWith(mockLowEffortConfiguration.id, {
+			context_limit: 64000,
+			model_config: {},
+		});
+	});
+
 	it("disables a configuration from its menu", async () => {
 		const user = userEvent.setup();
 		const { onUpdate } = renderSection();

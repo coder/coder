@@ -183,6 +183,17 @@ export const SavePriceError: Story = {
 	},
 };
 
+export const LeaveWithUnsavedChanges: Story = {
+	args: { priceEditing: mockPriceEditing },
+	play: async () => {
+		await userEvent.type(screen.getByLabelText("Cache write"), "1");
+		await userEvent.click(
+			screen.getByRole("link", { name: /back to models/i }),
+		);
+		await screen.findByRole("dialog", { name: /unsaved changes/i });
+	},
+};
+
 const openConfiguration = async (name: string) => {
 	await userEvent.click(screen.getByRole("button", { name }));
 };

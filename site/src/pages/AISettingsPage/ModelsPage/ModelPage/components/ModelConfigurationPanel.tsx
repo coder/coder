@@ -32,6 +32,7 @@ import {
 	configurationValidationSchema,
 } from "../configurationRequests";
 import { ModelConfigurationMenu } from "./ModelConfigurationMenu";
+import { useReportUnsavedChanges } from "./useReportUnsavedChanges";
 
 /** What the page lets the user do with the model's Coder Agents configurations. */
 export type ConfigurationEditing = {
@@ -63,6 +64,8 @@ type ModelConfigurationPanelProps = {
 	onManagePermissions?: () => void;
 	/** Removes a configuration that isn't saved yet. */
 	onDiscard?: () => void;
+	/** A draft always counts as unsaved. */
+	onUnsavedChangesChange: (hasUnsavedChanges: boolean) => void;
 };
 
 /**
@@ -82,6 +85,7 @@ export const ModelConfigurationPanel: React.FC<
 	onDuplicate,
 	onManagePermissions,
 	onDiscard,
+	onUnsavedChangesChange,
 }) => {
 	const [open, setOpen] = useState(defaultOpen);
 	const [showProviderConfig, setShowProviderConfig] = useState(false);
@@ -89,6 +93,7 @@ export const ModelConfigurationPanel: React.FC<
 	const [menuPending, setMenuPending] = useState(false);
 	const [error, setError] = useState<unknown>();
 	const panelRef = useRef<HTMLDivElement>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
 	const isDraft = configuration === undefined;
 	// A new draft is added below the existing panels, often off screen.
 	useEffect(() => {
@@ -145,6 +150,9 @@ export const ModelConfigurationPanel: React.FC<
 	});
 	const values = form.values[panelKey];
 	const pending = menuPending || form.isSubmitting;
+	useReportUnsavedChanges(isDraft || form.dirty, onUnsavedChangesChange);
+	// A draft keeps Save and Cancel, so it can be saved or removed.
+	const showEditActions = isDraft || form.dirty || form.isSubmitting;
 
 	const canEditFields =
 		!modelUnavailable &&
@@ -174,7 +182,10 @@ export const ModelConfigurationPanel: React.FC<
 			className="rounded-lg border"
 		>
 			<div className="flex items-center gap-2 px-4 py-3">
-				<CollapsibleTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 bg-transparent p-0 text-left">
+				<CollapsibleTrigger
+					ref={triggerRef}
+					className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 bg-transparent p-0 text-left"
+				>
 					{open ? (
 						<ChevronDownIcon className="size-4 shrink-0 text-content-secondary" />
 					) : (
@@ -231,27 +242,24 @@ export const ModelConfigurationPanel: React.FC<
 						showAdvanced={showAdvanced}
 						setShowAdvanced={setShowAdvanced}
 					/>
-					{canEditFields && (
+					{canEditFields && showEditActions && (
 						<div className="flex items-center justify-end gap-3">
-							{isDraft ? (
-								<Button
-									variant="outline"
-									type="button"
-									disabled={pending}
-									onClick={onDiscard}
-								>
-									Cancel
-								</Button>
-							) : (
-								<Button
-									variant="outline"
-									type="button"
-									disabled={!form.dirty || pending}
-									onClick={() => form.resetForm()}
-								>
-									Discard changes
-								</Button>
-							)}
+							<Button
+								variant="outline"
+								type="button"
+								disabled={pending}
+								onClick={
+									isDraft
+										? onDiscard
+										: () => {
+												form.resetForm();
+												// Cancel unmounts itself, so move focus to the panel header.
+												triggerRef.current?.focus();
+											}
+								}
+							>
+								Cancel
+							</Button>
 							<Button type="submit" disabled={!canSubmit}>
 								{form.isSubmitting && <Spinner loading />}
 								Save configuration
