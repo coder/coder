@@ -1,5 +1,6 @@
 import {
 	act,
+	fireEvent,
 	render as renderReact,
 	screen,
 	waitFor,
@@ -154,6 +155,28 @@ describe("ChatOverviewCardView live section order", () => {
 		await user.keyboard("[Space]");
 		await screen.findByText("Section Subagents was dropped.");
 		expect(onReorderSections).not.toHaveBeenCalled();
+	});
+});
+
+describe("ChatOverviewCardView section handle", () => {
+	beforeEach(stubDragDom);
+
+	it("opens its menu from a screen reader's click, but not from a Space drag", async () => {
+		const user = userEvent.setup();
+		renderCard();
+		const handle = screen.getByRole("button", { name: "Reorder Repositories" });
+
+		act(() => handle.focus());
+		await user.keyboard("[Space]");
+		await screen.findByText("Picked up section Repositories.");
+		await user.keyboard("[Space]");
+		await screen.findByText("Section Repositories was dropped.");
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+		// Assistive technology clicks with no pointer press and a click count
+		// of 0, as a keyboard does.
+		fireEvent.click(handle);
+		expect(await screen.findByRole("menu")).toBeInTheDocument();
 	});
 });
 

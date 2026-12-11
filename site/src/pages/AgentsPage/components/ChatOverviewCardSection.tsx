@@ -139,8 +139,13 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 									wasMenuOpenAtPress.current = isMenuOpen;
 									event.preventDefault();
 								}}
-								onClick={(event) => {
-									if (event.detail > 0 && !wasMenuOpenAtPress.current) {
+								// A screen reader clicks with no press first. Space never
+								// clicks here: dnd-kit cancels its keydown to pick up or drop
+								// a keyboard drag, and browsers then skip the click.
+								onClick={() => {
+									const pressClosedMenu = wasMenuOpenAtPress.current;
+									wasMenuOpenAtPress.current = false;
+									if (!pressClosedMenu) {
 										changeMenuOpen(true);
 									}
 								}}
