@@ -108,6 +108,9 @@ func (s Summary) checkRun(plan database.FoundationBuild, planJob database.Provis
 	if s.InProgress != nil {
 		return BuildInProgressError{Build: *s.InProgress}
 	}
+	if s.StateNotStored() {
+		return ErrStateNotStored
+	}
 	if s.planIsStale(plan, planJob.StartedAt.Time) {
 		return ErrPlanStale
 	}

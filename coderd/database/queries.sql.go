@@ -18420,6 +18420,33 @@ func (q *sqlQuerier) GetFoundationBuildsByFoundationID(ctx context.Context, arg 
 	return items, nil
 }
 
+const hasFoundationBuildsUsingModuleFileInOrg = `-- name: HasFoundationBuildsUsingModuleFileInOrg :one
+SELECT
+	EXISTS (
+		SELECT
+			1
+		FROM
+			foundation_builds
+		WHERE
+			module_files_id = $1 :: uuid
+			AND organization_id = $2 :: uuid
+	)
+`
+
+type HasFoundationBuildsUsingModuleFileInOrgParams struct {
+	FileID         uuid.UUID `db:"file_id" json:"file_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+}
+
+// Reports whether a build of a foundation of the given organization names
+// the given file as the module archive of its Plan.
+func (q *sqlQuerier) HasFoundationBuildsUsingModuleFileInOrg(ctx context.Context, arg HasFoundationBuildsUsingModuleFileInOrgParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasFoundationBuildsUsingModuleFileInOrg, arg.FileID, arg.OrganizationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertFoundationBuild = `-- name: InsertFoundationBuild :exec
 WITH touched_foundation AS (
 	UPDATE

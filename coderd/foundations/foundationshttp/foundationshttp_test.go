@@ -62,6 +62,13 @@ func TestWriteError(t *testing.T) {
 			wantField:   "plan_build_id",
 		},
 		{
+			name:        "StateNotStored",
+			err:         foundations.ErrStateNotStored,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The foundation's state is not stored.",
+			wantDetail:  []string{"Push a state"},
+		},
+		{
 			name:        "NoState",
 			err:         foundations.ErrDestroyPlanNeedsState,
 			wantStatus:  http.StatusConflict,

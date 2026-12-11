@@ -4552,6 +4552,14 @@ func (m queryMetricsStore) GetWorkspacesForWorkspaceMetrics(ctx context.Context)
 	return r0, r1
 }
 
+func (m queryMetricsStore) HasFoundationBuildsUsingModuleFileInOrg(ctx context.Context, arg database.HasFoundationBuildsUsingModuleFileInOrgParams) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.HasFoundationBuildsUsingModuleFileInOrg(ctx, arg)
+	m.queryLatencies.WithLabelValues("HasFoundationBuildsUsingModuleFileInOrg").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasFoundationBuildsUsingModuleFileInOrg").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) HasFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (bool, error) {
 	start := time.Now()
 	r0, r1 := m.s.HasFoundationDependentWorkspaces(ctx, foundationID)

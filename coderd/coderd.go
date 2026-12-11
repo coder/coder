@@ -2634,6 +2634,7 @@ func (api *API) CreateInMemoryTaggedProvisionerDaemon(dialCtx context.Context, n
 			AISeatTracker:       api.AISeatTracker,
 			Clock:               api.Clock,
 			HeartbeatFn:         options.heartbeatFn,
+			Authorizer:          api.Authorizer,
 		},
 		api.NotificationsEnqueuer,
 		&api.PrebuildsReconciler,

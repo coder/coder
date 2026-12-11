@@ -881,7 +881,7 @@ func TestProvisionerDaemonServe(t *testing.T) {
 		foundationBuild, err = db.GetProvisionerJobByID(ctx, foundationBuild.ID)
 		require.NoError(t, err)
 		require.True(t, foundationBuild.WorkerID.Valid)
-		require.Equal(t, "unhandled job type: foundation_build", foundationBuild.Error.String)
+		require.True(t, foundationBuild.CompletedAt.Valid)
 
 		// A daemon that declares no job types is given the default ones, and
 		// they replace the ones stored before.

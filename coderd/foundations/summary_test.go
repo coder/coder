@@ -228,3 +228,64 @@ func TestSummaries(t *testing.T) {
 	_, err = foundations.SummaryByID(f.asMember(ctx), f.db, destroying.ID)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
+
+func TestSummary_StateNotStored(t *testing.T) {
+	t.Parallel()
+
+	stateBuild := uuid.NullUUID{UUID: uuid.UUID{1}, Valid: true}
+	succeeded := database.ProvisionerJobStatusSucceeded
+	for _, tc := range []struct {
+		name    string
+		summary foundations.Summary
+		want    bool
+	}{
+		{
+			name:    "NothingFinished",
+			summary: foundations.Summary{},
+			want:    false,
+		},
+		{
+			name: "SucceededHoldsState",
+			summary: foundations.Summary{
+				StateBuildID: stateBuild, StateBuildNumber: 2,
+				Finished: &foundations.FinishedBuild{Number: 2, JobStatus: succeeded, HasState: true},
+			},
+			want: false,
+		},
+		{
+			name: "FailedHoldsNoState",
+			summary: foundations.Summary{
+				Finished: &foundations.FinishedBuild{Number: 2, JobStatus: database.ProvisionerJobStatusFailed},
+			},
+			want: false,
+		},
+		{
+			name: "SucceededHoldsNoState",
+			summary: foundations.Summary{
+				Finished: &foundations.FinishedBuild{Number: 2, JobStatus: succeeded},
+			},
+			want: true,
+		},
+		{
+			name: "SucceededHoldsNoStateAndAnOlderBuildDoes",
+			summary: foundations.Summary{
+				StateBuildID: stateBuild, StateBuildNumber: 1,
+				Finished: &foundations.FinishedBuild{Number: 2, JobStatus: succeeded},
+			},
+			want: true,
+		},
+		{
+			name: "SucceededHoldsNoStateAndALaterBuildDoes",
+			summary: foundations.Summary{
+				StateBuildID: stateBuild, StateBuildNumber: 3,
+				Finished: &foundations.FinishedBuild{Number: 2, JobStatus: succeeded},
+			},
+			want: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, tc.summary.StateNotStored())
+		})
+	}
+}

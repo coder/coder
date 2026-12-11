@@ -166,6 +166,20 @@ FROM
 WHERE
 	id = @id :: uuid;
 
+-- name: HasFoundationBuildsUsingModuleFileInOrg :one
+-- Reports whether a build of a foundation of the given organization names
+-- the given file as the module archive of its Plan.
+SELECT
+	EXISTS (
+		SELECT
+			1
+		FROM
+			foundation_builds
+		WHERE
+			module_files_id = @file_id :: uuid
+			AND organization_id = @organization_id :: uuid
+	);
+
 -- name: UpdateFoundationBuildInputStateBuildIDByID :exec
 UPDATE
 	foundation_builds

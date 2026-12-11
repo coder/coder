@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS foundation_builds_module_files_id_idx;

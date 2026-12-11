@@ -5419,6 +5419,10 @@ CREATE INDEX foundation_builds_foundation_id_build_number_apply_destroy_idx ON f
 
 CREATE INDEX foundation_builds_foundation_id_build_number_state_idx ON foundation_builds USING btree (foundation_id, build_number DESC) WHERE (provisioner_state IS NOT NULL);
 
+CREATE INDEX foundation_builds_module_files_id_idx ON foundation_builds USING btree (module_files_id, organization_id) WHERE (module_files_id IS NOT NULL);
+
+COMMENT ON INDEX foundation_builds_module_files_id_idx IS 'Supports the lookup of a module archive by file and organization in HasFoundationBuildsUsingModuleFileInOrg.';
+
 CREATE UNIQUE INDEX foundations_organization_id_name_idx ON foundations USING btree (organization_id, lower((name)::text)) WHERE (deleted = false);
 
 CREATE INDEX idx_agent_stats_created_at ON workspace_agent_stats USING btree (created_at);

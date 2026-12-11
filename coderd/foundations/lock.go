@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
@@ -147,6 +148,8 @@ type PlanRequest struct {
 // request that names no version gets the latest version for a normal Plan,
 // and the version of the build that holds the current state for a destroy
 // Plan. It refuses with:
+//   - ErrStateNotStored while the newest Apply or Destroy that finished
+//     succeeded and holds no state, and no later build holds state.
 //   - ErrDestroyPlanNeedsState for a destroy Plan of a foundation that has no state.
 //   - ErrVersionNotFound when the request names a version that does not
 //     exist or that the caller cannot read.
@@ -163,6 +166,9 @@ func (l *Locked) CheckPlan(ctx context.Context, req PlanRequest) (database.Found
 	summary, err := l.Summary(ctx)
 	if err != nil {
 		return database.FoundationVersion{}, err
+	}
+	if summary.StateNotStored() {
+		return database.FoundationVersion{}, ErrStateNotStored
 	}
 	if req.Mode == database.FoundationPlanModeDestroy && !summary.StateBuildID.Valid {
 		return database.FoundationVersion{}, ErrDestroyPlanNeedsState
@@ -234,6 +240,8 @@ func (l *Locked) foundationNotFound(ctx context.Context, foundationID uuid.UUID)
 //     a normal one.
 //   - ErrPlanFileMissing when the Plan's plan file is no longer stored.
 //   - BuildInProgressError while an Apply or a Destroy has not finished.
+//   - ErrStateNotStored while the newest Apply or Destroy that finished
+//     succeeded and holds no state, and no later build holds state.
 //   - ErrPlanStale when the state changed, or an Apply or a Destroy ran,
 //     since the Plan started.
 //   - ErrDestroyProtected for a Destroy while workspaces depend on the
@@ -276,6 +284,126 @@ func (l *Locked) CheckRun(ctx context.Context, planBuildID uuid.UUID, action dat
 		}
 	}
 	return plan, nil
+}
+
+// PickUp is what a provisioner is handed with a build.
+type PickUp struct {
+	// Ended is true when the build's job is completed. The build is not
+	// handed to a provisioner then, and the other fields are empty.
+	Ended bool
+	// State is the Terraform state file that the build reads. It is empty
+	// when there is none.
+	State []byte
+	// PlanFile is the plan file of the Plan that an Apply or a Destroy
+	// runs, and PlanModuleFilesID the module archive that Plan saved.
+	PlanFile          []byte
+	PlanModuleFilesID uuid.NullUUID
+}
+
+// PickUp returns what a provisioner is handed with the build, and records
+// the build whose state that is as the build's input state. A Plan that
+// carries state reads the state it carries. Every other build reads the
+// current state.
+//
+// It locks the row of the build's job. For a job that is completed it
+// returns a PickUp that says Ended, and reads and records nothing more.
+//
+// It refuses with:
+//   - ErrStateNotStored while the newest Apply or Destroy that finished
+//     succeeded and holds no state, and no later build holds state.
+//   - ErrPickUpStateChanged for an Apply or a Destroy when the build that
+//     holds the current state is not the one its Plan read.
+//   - ErrPlanFileMissing for an Apply or a Destroy whose Plan holds no plan
+//     file.
+func (l *Locked) PickUp(ctx context.Context, build database.FoundationBuild, now time.Time) (PickUp, error) {
+	if build.FoundationID != l.foundation.ID {
+		return PickUp{}, xerrors.Errorf("build %s is not a build of foundation %s", build.ID, l.foundation.ID)
+	}
+	job, err := l.tx.GetProvisionerJobByIDWithLock(ctx, build.JobID)
+	if err != nil {
+		return PickUp{}, xerrors.Errorf("lock job of build %s: %w", build.ID, err)
+	}
+	if job.CompletedAt.Valid {
+		return PickUp{Ended: true, State: nil, PlanFile: nil, PlanModuleFilesID: uuid.NullUUID{}}, nil
+	}
+	summary, err := l.Summary(ctx)
+	if err != nil {
+		return PickUp{}, err
+	}
+	if summary.StateNotStored() {
+		return PickUp{}, ErrStateNotStored
+	}
+
+	var pickUp PickUp
+	stateBuildID := summary.StateBuildID
+	switch build.Action {
+	case database.FoundationBuildActionPlan:
+		if build.HasState {
+			stateBuildID = uuid.NullUUID{UUID: build.ID, Valid: true}
+		}
+	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
+		if !build.PlanBuildID.Valid {
+			return PickUp{}, xerrors.Errorf("%s build %s names no plan", build.Action, build.ID)
+		}
+		plan, err := l.tx.GetFoundationBuildByID(ctx, build.PlanBuildID.UUID)
+		if err != nil {
+			return PickUp{}, xerrors.Errorf("get plan build %s: %w", build.PlanBuildID.UUID, err)
+		}
+		if plan.InputStateBuildID != summary.StateBuildID {
+			return PickUp{}, ErrPickUpStateChanged
+		}
+		planFile, err := l.tx.GetFoundationBuildPlanFileByID(ctx, plan.ID)
+		if err != nil {
+			return PickUp{}, xerrors.Errorf("get plan file of build %s: %w", plan.ID, err)
+		}
+		if len(planFile.PlanFile) == 0 {
+			return PickUp{}, ErrPlanFileMissing
+		}
+		pickUp.PlanFile = planFile.PlanFile
+		pickUp.PlanModuleFilesID = plan.ModuleFilesID
+	default:
+		return PickUp{}, xerrors.Errorf("unknown build action %q", build.Action)
+	}
+
+	if stateBuildID.Valid {
+		state, err := l.tx.GetFoundationBuildProvisionerStateByID(ctx, stateBuildID.UUID)
+		if err != nil {
+			return PickUp{}, xerrors.Errorf("get state of build %s: %w", stateBuildID.UUID, err)
+		}
+		if len(state.ProvisionerState) == 0 {
+			return PickUp{}, xerrors.Errorf("build %s holds no state", stateBuildID.UUID)
+		}
+		pickUp.State = state.ProvisionerState
+	}
+	if build.InputStateBuildID != stateBuildID {
+		err := l.tx.UpdateFoundationBuildInputStateBuildIDByID(ctx, database.UpdateFoundationBuildInputStateBuildIDByIDParams{
+			InputStateBuildID: stateBuildID,
+			UpdatedAt:         now,
+			ID:                build.ID,
+		})
+		if err != nil {
+			return PickUp{}, xerrors.Errorf("record input state of build %s: %w", build.ID, err)
+		}
+	}
+	return pickUp, nil
+}
+
+// PickUpRefusal returns the error that the job of a build gets when the
+// build is not handed to a provisioner for err, and false when err is no
+// such refusal.
+func PickUpRefusal(err error) (string, bool) {
+	switch {
+	case errors.Is(err, ErrFoundationDeleted):
+		return "The foundation was deleted.", true
+	case errors.Is(err, ErrStateNotStored):
+		return "The foundation's state is not stored. Push a state, then run a new Plan.", true
+	case errors.Is(err, ErrPickUpStateChanged):
+		return "The foundation's state changed after the Plan read it. Run a new Plan.", true
+	case errors.Is(err, ErrPlanFileMissing):
+		return "The Plan's plan file is no longer stored. Run a new Plan.", true
+	default:
+		return "", false
+	}
 }
 
 // StatePush is a request to replace the state of a foundation.

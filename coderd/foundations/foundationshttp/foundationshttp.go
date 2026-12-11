@@ -87,6 +87,11 @@ func refusal(err error) (int, codersdk.Response, bool) {
 				Detail: "Must be a normal Plan for an Apply, and a destroy Plan for a Destroy.",
 			}},
 		}, true
+	case errors.Is(err, foundations.ErrStateNotStored):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The foundation's state is not stored.",
+			Detail:  "The newest Apply or Destroy succeeded and holds no state. Push a state first.",
+		}, true
 	case errors.Is(err, foundations.ErrDestroyPlanNeedsState):
 		return http.StatusConflict, codersdk.Response{
 			Message: "The foundation has no state.",
@@ -311,7 +316,7 @@ func refusal(err error) (int, codersdk.Response, bool) {
 func PlanBlockedReason(err error) (codersdk.FoundationPlanBlockedReason, bool) {
 	var inProgress foundations.BuildInProgressError
 	switch {
-	case errors.Is(err, foundations.ErrPlanStale), errors.Is(err, foundations.ErrPlanFileMissing):
+	case errors.Is(err, foundations.ErrPlanStale), errors.Is(err, foundations.ErrPlanFileMissing), errors.Is(err, foundations.ErrStateNotStored):
 		return codersdk.FoundationPlanBlockedReasonStale, true
 	case errors.As(err, &inProgress):
 		return codersdk.FoundationPlanBlockedReasonBuildInProgress, true

@@ -8575,6 +8575,21 @@ func (mr *MockStoreMockRecorder) GetWorkspacesForWorkspaceMetrics(ctx any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspacesForWorkspaceMetrics", reflect.TypeOf((*MockStore)(nil).GetWorkspacesForWorkspaceMetrics), ctx)
 }
 
+// HasFoundationBuildsUsingModuleFileInOrg mocks base method.
+func (m *MockStore) HasFoundationBuildsUsingModuleFileInOrg(ctx context.Context, arg database.HasFoundationBuildsUsingModuleFileInOrgParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasFoundationBuildsUsingModuleFileInOrg", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasFoundationBuildsUsingModuleFileInOrg indicates an expected call of HasFoundationBuildsUsingModuleFileInOrg.
+func (mr *MockStoreMockRecorder) HasFoundationBuildsUsingModuleFileInOrg(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasFoundationBuildsUsingModuleFileInOrg", reflect.TypeOf((*MockStore)(nil).HasFoundationBuildsUsingModuleFileInOrg), ctx, arg)
+}
+
 // HasFoundationDependentWorkspaces mocks base method.
 func (m *MockStore) HasFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (bool, error) {
 	m.ctrl.T.Helper()

@@ -14,6 +14,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/foundations"
@@ -346,6 +347,13 @@ func TestLocked_CheckRun(t *testing.T) {
 			plan := deleted.build(t, database.FoundationBuildTable{Action: actionPlan}, succeededJob(minute(2), minute(3)))
 			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrPlanBuildNotFound}
 		},
+		// The Apply succeeded and holds no state.
+		"StateNotStored": func(_ context.Context, t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			apply := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, succeededJob(minute(0), minute(1)))
+			plan := planOf(t, foundation, apply, planModeNormal)
+			return testCase{foundation: foundation, planBuildID: plan.ID, action: actionApply, want: foundations.ErrStateNotStored}
+		},
 		"BuildIsAnApply": func(_ context.Context, t *testing.T) testCase {
 			foundation, apply := appliedFoundation(t)
 			return testCase{foundation: foundation, planBuildID: apply.ID, action: actionApply, want: foundations.ErrNotSucceededPlan}
@@ -459,6 +467,191 @@ func TestLocked_CheckRun(t *testing.T) {
 			}
 			if err != nil {
 				require.Equal(t, database.FoundationBuild{}, got)
+			}
+		})
+	}
+}
+
+func TestLocked_PickUp(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	var (
+		state      = []byte(`{"version": 4, "serial": 1, "lineage": "a", "resources": []}`)
+		otherState = []byte(`{"version": 4, "serial": 2, "lineage": "a", "resources": []}`)
+		planFile   = []byte("the plan file")
+	)
+	moduleFiles := uuid.NullUUID{UUID: f.file.ID, Valid: true}
+	// applied returns a foundation whose build 1 is an Apply that succeeded
+	// and holds state.
+	applied := func(t *testing.T) (testFoundation, database.FoundationBuild) {
+		foundation := f.foundation(t, database.Foundation{})
+		apply := foundation.build(t, database.FoundationBuildTable{
+			Action:           actionApply,
+			ProvisionerState: state,
+		}, succeededJob(minute(0), minute(1)))
+		return foundation, apply
+	}
+	// planThatRead returns a Plan that succeeded, with a plan file and a
+	// module archive, and that read the state of the given build.
+	planThatRead := func(t *testing.T, foundation testFoundation, stateBuildID uuid.NullUUID, mode database.NullFoundationPlanMode) database.FoundationBuild {
+		return foundation.build(t, database.FoundationBuildTable{
+			Action:            actionPlan,
+			PlanMode:          mode,
+			InputStateBuildID: stateBuildID,
+			PlanFile:          planFile,
+			ModuleFilesID:     moduleFiles,
+		}, succeededJob(minute(2), minute(3)))
+	}
+
+	type testCase struct {
+		foundation testFoundation
+		// locked is the foundation whose row is locked, when it is not
+		// foundation.
+		locked *testFoundation
+		build  database.FoundationBuild
+		// want is what the provisioner is handed, and wantInputState the
+		// build's input state afterwards.
+		want           foundations.PickUp
+		wantInputState uuid.NullUUID
+		// wantRefusal is the refusal. wantError is set when the answer is an
+		// error that is no refusal.
+		wantRefusal error
+		wantError   bool
+	}
+	for name, setup := range map[string]func(t *testing.T) testCase{
+		"PlanWithNoState": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan}, queuedJob())
+			return testCase{foundation: foundation, build: plan}
+		},
+		"PlanWithState": func(t *testing.T) testCase {
+			foundation, apply := applied(t)
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan}, queuedJob())
+			return testCase{foundation: foundation, build: plan, want: foundations.PickUp{State: state}, wantInputState: nullUUID(apply.ID)}
+		},
+		// The Plan of a state push reads the state it carries, although a
+		// later push holds the current state.
+		"PlanThatCarriesState": func(t *testing.T) testCase {
+			foundation, _ := applied(t)
+			id := uuid.New()
+			plan := foundation.build(t, database.FoundationBuildTable{
+				ID:                id,
+				Action:            actionPlan,
+				InputStateBuildID: nullUUID(id),
+				ProvisionerState:  otherState,
+			}, queuedJob())
+			later := uuid.New()
+			foundation.build(t, database.FoundationBuildTable{
+				ID:                later,
+				Action:            actionPlan,
+				InputStateBuildID: nullUUID(later),
+				ProvisionerState:  state,
+			}, queuedJob())
+			return testCase{foundation: foundation, build: plan, want: foundations.PickUp{State: otherState}, wantInputState: nullUUID(id)}
+		},
+		"Apply": func(t *testing.T) testCase {
+			foundation, apply := applied(t)
+			plan := planThatRead(t, foundation, nullUUID(apply.ID), planModeNormal)
+			build := foundation.build(t, database.FoundationBuildTable{Action: actionApply, PlanBuildID: nullUUID(plan.ID)}, queuedJob())
+			return testCase{
+				foundation:     foundation,
+				build:          build,
+				want:           foundations.PickUp{State: state, PlanFile: planFile, PlanModuleFilesID: moduleFiles},
+				wantInputState: nullUUID(apply.ID),
+			}
+		},
+		"FirstApply": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			plan := planThatRead(t, foundation, uuid.NullUUID{}, planModeNormal)
+			build := foundation.build(t, database.FoundationBuildTable{Action: actionApply, PlanBuildID: nullUUID(plan.ID)}, queuedJob())
+			return testCase{foundation: foundation, build: build, want: foundations.PickUp{PlanFile: planFile, PlanModuleFilesID: moduleFiles}}
+		},
+		"Destroy": func(t *testing.T) testCase {
+			foundation, apply := applied(t)
+			plan := planThatRead(t, foundation, nullUUID(apply.ID), planModeDestroy)
+			build := foundation.build(t, database.FoundationBuildTable{Action: actionDestroy, PlanBuildID: nullUUID(plan.ID)}, queuedJob())
+			return testCase{
+				foundation:     foundation,
+				build:          build,
+				want:           foundations.PickUp{State: state, PlanFile: planFile, PlanModuleFilesID: moduleFiles},
+				wantInputState: nullUUID(apply.ID),
+			}
+		},
+		// Another build holds the current state than the one the Plan read.
+		"ApplyAfterTheStateChanged": func(t *testing.T) testCase {
+			foundation, apply := applied(t)
+			plan := planThatRead(t, foundation, nullUUID(apply.ID), planModeNormal)
+			id := uuid.New()
+			foundation.build(t, database.FoundationBuildTable{
+				ID:                id,
+				Action:            actionPlan,
+				InputStateBuildID: nullUUID(id),
+				ProvisionerState:  otherState,
+			}, queuedJob())
+			build := foundation.build(t, database.FoundationBuildTable{Action: actionApply, PlanBuildID: nullUUID(plan.ID)}, queuedJob())
+			return testCase{foundation: foundation, build: build, wantRefusal: foundations.ErrPickUpStateChanged}
+		},
+		"ApplyOfAPlanWithNoPlanFile": func(t *testing.T) testCase {
+			foundation, apply := applied(t)
+			plan := foundation.build(t, database.FoundationBuildTable{
+				Action:            actionPlan,
+				PlanMode:          planModeNormal,
+				InputStateBuildID: nullUUID(apply.ID),
+				PlanFile:          []byte{},
+			}, succeededJob(minute(2), minute(3)))
+			build := foundation.build(t, database.FoundationBuildTable{Action: actionApply, PlanBuildID: nullUUID(plan.ID)}, queuedJob())
+			return testCase{foundation: foundation, build: build, wantRefusal: foundations.ErrPlanFileMissing}
+		},
+		// The Apply succeeded and holds no state.
+		"StateNotStored": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			foundation.build(t, database.FoundationBuildTable{Action: actionApply}, succeededJob(minute(0), minute(1)))
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan}, queuedJob())
+			return testCase{foundation: foundation, build: plan, wantRefusal: foundations.ErrStateNotStored}
+		},
+		"BuildOfAnotherFoundation": func(t *testing.T) testCase {
+			foundation, _ := applied(t)
+			other := f.foundation(t, database.Foundation{})
+			plan := foundation.build(t, database.FoundationBuildTable{Action: actionPlan}, queuedJob())
+			return testCase{foundation: foundation, locked: &other, build: plan, wantError: true}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// A provisioner daemon picks a build up.
+			ctx := dbauthz.AsProvisionerd(testutil.Context(t, testutil.WaitShort))
+
+			tc := setup(t)
+			locked := tc.foundation
+			if tc.locked != nil {
+				locked = *tc.locked
+			}
+			var got foundations.PickUp
+			err := f.withLock(ctx, locked, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+				var err error
+				got, err = locked.PickUp(ctx, tc.build, dbtime.Now())
+				return err
+			})
+			stored, readErr := f.seedDB.GetFoundationBuildByID(ctx, tc.build.ID)
+			require.NoError(t, readErr)
+			switch {
+			case tc.wantError:
+				require.Error(t, err)
+				_, isRefusal := foundations.PickUpRefusal(err)
+				require.False(t, isRefusal, "unexpected refusal: %v", err)
+			case tc.wantRefusal != nil:
+				require.ErrorIs(t, err, tc.wantRefusal)
+				_, isRefusal := foundations.PickUpRefusal(err)
+				require.True(t, isRefusal)
+			default:
+				require.NoError(t, err)
+				require.Equal(t, tc.want, got)
+				require.Equal(t, tc.wantInputState, stored.InputStateBuildID)
+			}
+			if err != nil {
+				require.Equal(t, foundations.PickUp{}, got)
+				require.Equal(t, tc.build.InputStateBuildID, stored.InputStateBuildID, "a refused pick-up records nothing")
 			}
 		})
 	}

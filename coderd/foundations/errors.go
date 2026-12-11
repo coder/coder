@@ -25,6 +25,17 @@ var (
 	ErrPlanModeMismatch = xerrors.New("plan mode does not match the action")
 	// ErrPlanFileMissing refuses a Plan whose plan file is no longer stored.
 	ErrPlanFileMissing = xerrors.New("plan has no plan file")
+	// ErrStateNotStored refuses a Plan, an Apply and a Destroy while the
+	// newest Apply or Destroy that finished succeeded and holds no state,
+	// and no later build holds state.
+	ErrStateNotStored = xerrors.New("state of the newest apply or destroy is not stored")
+	// ErrPickUpStateChanged refuses to hand an Apply or a Destroy to a
+	// provisioner when the build that holds the current state is not the
+	// one its Plan read.
+	ErrPickUpStateChanged = xerrors.New("state changed after the plan read it")
+	// ErrFoundationDeleted refuses to hand a build of a deleted foundation
+	// to a provisioner.
+	ErrFoundationDeleted = xerrors.New("foundation is deleted")
 	// ErrPlanStale refuses a Plan after the state changed, or an Apply or a
 	// Destroy ran, since the Plan started.
 	ErrPlanStale = xerrors.New("plan is stale")

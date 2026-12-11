@@ -391,6 +391,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 			Clock:               api.Clock,
 			KeyID:               authRes.keyID,
 			SessionCancel:       srvCancel,
+			Authorizer:          api.AGPL.Authorizer,
 		},
 		api.NotificationsEnqueuer,
 		&api.AGPL.PrebuildsReconciler,

@@ -1304,6 +1304,9 @@ type sqlcQuerier interface {
 	// reminder notification (which only stamps a marker, no transition).
 	GetWorkspacesEligibleForLifecycleAction(ctx context.Context, now time.Time) ([]GetWorkspacesEligibleForLifecycleActionRow, error)
 	GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]GetWorkspacesForWorkspaceMetricsRow, error)
+	// Reports whether a build of a foundation of the given organization names
+	// the given file as the module archive of its Plan.
+	HasFoundationBuildsUsingModuleFileInOrg(ctx context.Context, arg HasFoundationBuildsUsingModuleFileInOrgParams) (bool, error)
 	// Returns true when a workspace depends on the foundation. That covers a
 	// workspace build that is queued or running with the foundation's outputs: it
 	// is the latest build of its workspace and pins one of the foundation's

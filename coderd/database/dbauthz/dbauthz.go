@@ -267,6 +267,7 @@ var (
 					rbac.ResourceSystem.Type:          {policy.WildcardSymbol},
 					rbac.ResourceAiSeat.Type:          {policy.ActionCreate}, // Required for UpsertAISeatState via SeatTracker.
 					rbac.ResourceTemplate.Type:        {policy.ActionRead, policy.ActionUpdate},
+					rbac.ResourceFoundation.Type:      {policy.ActionRead, policy.ActionApply},
 					// Unsure why provisionerd needs update and read personal
 					rbac.ResourceUser.Type:             {policy.ActionRead, policy.ActionReadPersonal, policy.ActionUpdatePersonal},
 					rbac.ResourceWorkspaceDormant.Type: {policy.ActionDelete, policy.ActionRead, policy.ActionUpdate, policy.ActionWorkspaceStop, policy.ActionCreateAgent},
@@ -4424,10 +4425,7 @@ func (q *querier) GetFoundationBuildPlanDiffByID(ctx context.Context, id uuid.UU
 }
 
 func (q *querier) GetFoundationBuildPlanFileByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildPlanFileByIDRow, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
-		return database.GetFoundationBuildPlanFileByIDRow{}, err
-	}
-	return q.db.GetFoundationBuildPlanFileByID(ctx, id)
+	return fetchWithAction(q.log, q.auth, policy.ActionApply, q.db.GetFoundationBuildPlanFileByID)(ctx, id)
 }
 
 func (q *querier) GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (database.GetFoundationBuildProvisionerStateByIDRow, error) {
@@ -6605,6 +6603,13 @@ func (q *querier) GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]datab
 		return nil, err
 	}
 	return q.db.GetWorkspacesForWorkspaceMetrics(ctx)
+}
+
+func (q *querier) HasFoundationBuildsUsingModuleFileInOrg(ctx context.Context, arg database.HasFoundationBuildsUsingModuleFileInOrgParams) (bool, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceFile.InOrg(arg.OrganizationID)); err != nil {
+		return false, err
+	}
+	return q.db.HasFoundationBuildsUsingModuleFileInOrg(ctx, arg)
 }
 
 func (q *querier) HasFoundationDependentWorkspaces(ctx context.Context, foundationID uuid.UUID) (bool, error) {

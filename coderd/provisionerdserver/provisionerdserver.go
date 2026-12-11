@@ -37,9 +37,11 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/prebuilds"
 	"github.com/coder/coder/v2/coderd/promoauth"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/schedule"
 	"github.com/coder/coder/v2/coderd/telemetry"
 	"github.com/coder/coder/v2/coderd/tracing"
@@ -102,6 +104,10 @@ type Options struct {
 	// The default function just calls UpdateProvisionerDaemonLastSeenAt.
 	// This is mainly used for testing.
 	HeartbeatFn func(context.Context) error
+
+	// Authorizer authorizes the daemon's work on a foundation whose row it
+	// locks. Required.
+	Authorizer rbac.Authorizer
 }
 
 type server struct {
@@ -135,6 +141,7 @@ type server struct {
 	UsageInserter               *atomic.Pointer[usage.Inserter]
 	AISeatTracker               aiseats.SeatTracker
 	Experiments                 codersdk.Experiments
+	Authorizer                  rbac.Authorizer
 
 	OIDCConfig promoauth.OAuth2Config
 
@@ -234,6 +241,9 @@ func NewServer(
 	if quotaCommitter == nil {
 		return nil, xerrors.New("quotaCommitter is nil")
 	}
+	if options.Authorizer == nil {
+		return nil, xerrors.New("Authorizer is nil")
+	}
 	if auditor == nil {
 		return nil, xerrors.New("auditor is nil")
 	}
@@ -303,6 +313,7 @@ func NewServer(
 		PrebuildsOrchestrator:       prebuildsOrchestrator,
 		UsageInserter:               usageInserter,
 		AISeatTracker:               options.AISeatTracker,
+		Authorizer:                  options.Authorizer,
 		activeJobs:                  map[uuid.UUID]struct{}{},
 		metrics:                     metrics,
 		Experiments:                 experiments,
@@ -553,7 +564,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 		logger.Error(streamCtx, "recv error and failed to cancel acquire job", slog.Error(recvErr))
 		// Well, this is awkward.  We hit an error receiving from the stream, but didn't cancel before we locked a job
 		// in the database.  We need to mark this job as failed so the end user can retry if they want to.
-		s.failAcquiredJob(logger, je.job.ID, "connection to provisioner daemon broken")
+		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken")
 		s.jobFinished(je.job.ID)
 		return recvErr
 	}
@@ -569,7 +580,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 		s.Logger.Error(streamCtx, "failed to send job", slog.Error(err))
 		// The job was locked but never delivered, so mark it failed instead of
 		// leaving it assigned to a worker that does not have it.
-		s.failAcquiredJob(logger, je.job.ID, "connection to provisioner daemon broken")
+		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken")
 		s.jobFinished(je.job.ID)
 		return err
 	}
@@ -578,14 +589,21 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 
 // failAcquiredJob marks a job that was claimed but never delivered to the
 // daemon as failed. It uses a fresh context so the update succeeds even when
-// the session context is canceled.
-func (s *server) failAcquiredJob(logger slog.Logger, jobID uuid.UUID, message string) {
+// the session context is canceled. The job of a foundation build is failed
+// by failFoundationBuildHandOver.
+func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob, message string) {
+	if job.Type == database.ProvisionerJobTypeFoundationBuild {
+		if err := s.failFoundationBuildHandOver(job.ID, message); err != nil {
+			logger.Error(s.lifecycleCtx, "error updating failed job", slog.Error(err))
+		}
+		return
+	}
 	now := s.timeNow()
 	err := s.Database.UpdateProvisionerJobWithCompleteByID(
 		//nolint:gocritic // Provisionerd has specific authz rules.
 		dbauthz.AsProvisionerd(context.Background()),
 		database.UpdateProvisionerJobWithCompleteByIDParams{
-			ID: jobID,
+			ID: job.ID,
 			CompletedAt: sql.NullTime{
 				Time:  now,
 				Valid: true,
@@ -606,8 +624,15 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 	// Marks the acquired job as failed with the error message provided. The
 	// update runs on a fresh context so it succeeds even when the session
 	// context is canceled; otherwise the claimed job would stay assigned to
-	// this worker until the job reaper.
+	// this worker until the job reaper. The job of a foundation build is
+	// failed by failFoundationBuildHandOver.
 	failJob := func(errorMessage string) error {
+		if job.Type == database.ProvisionerJobTypeFoundationBuild {
+			if err := s.failFoundationBuildHandOver(job.ID, errorMessage); err != nil {
+				return xerrors.Errorf("update provisioner job: %w", err)
+			}
+			return xerrors.Errorf("request job was invalidated: %s", errorMessage)
+		}
 		err := s.Database.UpdateProvisionerJobWithCompleteByID(
 			//nolint:gocritic // Provisionerd has specific authz rules.
 			dbauthz.AsProvisionerd(context.Background()),
@@ -995,6 +1020,22 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 					TemplateVersionId:    input.TemplateVersionID.String(),
 				},
 			},
+		}
+	case database.ProvisionerJobTypeFoundationBuild:
+		foundationBuild, err := s.acquireFoundationBuild(ctx, job)
+		if err != nil {
+			if errors.Is(err, errFoundationBuildEnded) {
+				// The job has its outcome.
+				return nil, xerrors.Errorf("request job was invalidated: %w", err)
+			}
+			if refusal, ok := foundations.PickUpRefusal(err); ok {
+				return nil, failJob(refusal)
+			}
+			s.Logger.Error(ctx, "hand over foundation build", slog.F("job_id", job.ID), slog.Error(err))
+			return nil, failJob(foundationHandOverFailed)
+		}
+		protoJob.Type = &proto.AcquiredJob_FoundationBuild_{
+			FoundationBuild: foundationBuild,
 		}
 	default:
 		return nil, failJob(fmt.Sprintf("unhandled job type: %s", job.Type))
@@ -1773,7 +1814,17 @@ func (s *server) DownloadFile(request *proto.FileRequest, stream proto.DRPCProvi
 			return fail(xerrors.Errorf("authorize module file: %w", err))
 		}
 		if !ok {
-			s.Logger.Warn(ctx, "module file download rejected: file not referenced by any template version in daemon org",
+			// The module archive of a Plan is named by a foundation build.
+			ok, err = s.Database.HasFoundationBuildsUsingModuleFileInOrg(ctx, database.HasFoundationBuildsUsingModuleFileInOrgParams{
+				FileID:         fid,
+				OrganizationID: s.OrganizationID,
+			})
+			if err != nil {
+				return fail(xerrors.Errorf("authorize module file: %w", err))
+			}
+		}
+		if !ok {
+			s.Logger.Warn(ctx, "module file download rejected: file not referenced by any template version or foundation build in daemon org",
 				slog.F("file_id", fid),
 				slog.F("organization_id", s.OrganizationID),
 			)

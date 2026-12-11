@@ -3665,7 +3665,12 @@ func (s *MethodTestSuite) TestFoundation() {
 		id := uuid.New()
 		row := testutil.Fake(s.T(), faker, database.GetFoundationBuildPlanFileByIDRow{})
 		dbm.EXPECT().GetFoundationBuildPlanFileByID(gomock.Any(), id).Return(row, nil).AnyTimes()
-		check.Args(id).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
+		check.Args(id).Asserts(rbac.ResourceFoundation.WithID(row.FoundationID).InOrg(row.OrganizationID), policy.ActionApply).Returns(row)
+	}))
+	s.Run("HasFoundationBuildsUsingModuleFileInOrg", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.HasFoundationBuildsUsingModuleFileInOrgParams{FileID: uuid.New(), OrganizationID: uuid.New()}
+		dbm.EXPECT().HasFoundationBuildsUsingModuleFileInOrg(gomock.Any(), arg).Return(true, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceFile.InOrg(arg.OrganizationID), policy.ActionRead).Returns(true)
 	}))
 	s.Run("GetFoundationBuildPlanDiffByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		id := uuid.New()
@@ -8796,6 +8801,30 @@ func TestAsAPIKeyRevoker(t *testing.T) {
 
 		err := auth.Authorize(ctx, actor, policy.ActionDelete, rbac.ResourceApiKey.WithOwner(otherUserID.String()))
 		require.Error(t, err, "other users' api keys should not be deletable")
+	})
+}
+
+func TestAsProvisionerd(t *testing.T) {
+	t.Parallel()
+
+	ctx := dbauthz.AsProvisionerd(context.Background())
+	actor, ok := dbauthz.ActorFromContext(ctx)
+	require.True(t, ok, "actor must be present")
+
+	auth := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+
+	t.Run("Foundations", func(t *testing.T) {
+		t.Parallel()
+
+		resource := rbac.ResourceFoundation.WithID(uuid.New()).InOrg(uuid.New())
+		for _, action := range rbac.ResourceFoundation.AvailableActions() {
+			err := auth.Authorize(ctx, actor, action, resource)
+			if action == policy.ActionRead || action == policy.ActionApply {
+				require.NoError(t, err, "foundations should allow %s", action)
+				continue
+			}
+			require.Error(t, err, "foundations should deny %s", action)
+		}
 	})
 }
 

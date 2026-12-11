@@ -474,10 +474,14 @@ func TestAcquireJob(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, foundationBuild.WorkerID.Valid)
 		})
-		t.Run(tc.name+"_UnhandledJobType", func(t *testing.T) {
+		// The job's input names no build.
+		t.Run(tc.name+"_FoundationBuildNotFound", func(t *testing.T) {
 			t.Parallel()
+			logSink := &recordingSlogSink{}
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(logSink)
 			srv, db, ps, pd := setup(t, false, &overrides{
-				jobTypes: append(database.DefaultProvisionerDaemonJobTypes(), database.ProvisionerJobTypeFoundationBuild),
+				jobTypes:           append(database.DefaultProvisionerDaemonJobTypes(), database.ProvisionerJobTypeFoundationBuild),
+				provisionerdLogger: &logger,
 			})
 			ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -493,12 +497,24 @@ func TestAcquireJob(t *testing.T) {
 			})
 
 			_, err := tc.acquire(ctx, srv)
-			require.ErrorContains(t, err, "unhandled job type: foundation_build")
+			require.ErrorContains(t, err, foundationHandOverFailed)
 			foundationBuild, err = db.GetProvisionerJobByID(ctx, foundationBuild.ID)
 			require.NoError(t, err)
 			require.Equal(t, pd.ID, foundationBuild.WorkerID.UUID)
 			require.True(t, foundationBuild.CompletedAt.Valid)
-			require.Equal(t, "unhandled job type: foundation_build", foundationBuild.Error.String)
+			require.Equal(t, foundationHandOverFailed, foundationBuild.Error.String)
+			// The cause is in the server's log, with the job's ID.
+			var causes []slog.SinkEntry
+			for _, entry := range logSink.Entries() {
+				if entry.Message == "hand over foundation build" {
+					causes = append(causes, entry)
+				}
+			}
+			require.Len(t, causes, 1)
+			require.Equal(t, slog.LevelError, causes[0].Level)
+			fields := slogFieldsByName(causes[0].Fields)
+			require.Equal(t, foundationBuild.ID, fields["job_id"])
+			require.ErrorContains(t, fields["error"].(error), "get foundation build")
 		})
 		t.Run(tc.name+"_InitiatorNotFound", func(t *testing.T) {
 			t.Parallel()
@@ -506,7 +522,7 @@ func TestAcquireJob(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 			defer cancel()
 
-			_, err := db.InsertProvisionerJob(context.Background(), database.InsertProvisionerJobParams{
+			dryRun, err := db.InsertProvisionerJob(context.Background(), database.InsertProvisionerJobParams{
 				OrganizationID: pd.OrganizationID,
 				ID:             uuid.New(),
 				InitiatorID:    uuid.New(),
@@ -519,6 +535,14 @@ func TestAcquireJob(t *testing.T) {
 			require.NoError(t, err)
 			_, err = tc.acquire(ctx, srv)
 			require.ErrorContains(t, err, "sql: no rows in result set")
+			// Only the job of a foundation build gets a line in its log when
+			// it is not handed out.
+			logs, err := db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{
+				JobID:        dryRun.ID,
+				CreatedAfter: -1,
+			})
+			require.NoError(t, err)
+			require.Empty(t, logs)
 		})
 		for _, prebuiltWorkspaceBuildStage := range []sdkproto.PrebuiltWorkspaceBuildStage{
 			sdkproto.PrebuiltWorkspaceBuildStage_NONE,
@@ -5493,6 +5517,11 @@ type overrides struct {
 	// jobTypes are the job types the daemon declares. It defaults to
 	// database.DefaultProvisionerDaemonJobTypes.
 	jobTypes []database.ProvisionerJobType
+	// wrapStore wraps the store that the server reads and writes through,
+	// below its authorization.
+	wrapStore func(database.Store) database.Store
+	// accessURL is the server's access URL. It defaults to an empty URL.
+	accessURL *url.URL
 }
 
 func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisionerDaemonServer, database.Store, pubsub.Pubsub, database.ProvisionerDaemon) {
@@ -5615,11 +5644,19 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 	// Use an authz wrapped database for the server to ensure permission checks
 	// work.
 	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
-	serverDB := dbauthz.New(db, authorizer, logger, coderdtest.AccessControlStorePointer())
+	store := db
+	if ov.wrapStore != nil {
+		store = ov.wrapStore(db)
+	}
+	serverDB := dbauthz.New(store, authorizer, logger, coderdtest.AccessControlStorePointer())
+	accessURL := ov.accessURL
+	if accessURL == nil {
+		accessURL = &url.URL{}
+	}
 	srv, err := provisionerdserver.NewServer(
 		ov.ctx,
 		proto.CurrentVersion.String(),
-		&url.URL{},
+		accessURL,
 		daemon.ID,
 		defOrg.ID,
 		provisionerdLogger,
@@ -5652,6 +5689,7 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 			HeartbeatFn:           ov.heartbeatFn,
 			KeyID:                 keyID,
 			SessionCancel:         ov.sessionCancel,
+			Authorizer:            authorizer,
 		},
 		notifEnq,
 		&op,

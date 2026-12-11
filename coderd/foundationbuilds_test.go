@@ -312,6 +312,21 @@ func TestPostFoundationPlan(t *testing.T) {
 		require.Equal(t, latest.ID, build.FoundationVersionID)
 	})
 
+	// The newest Apply succeeded and holds no state.
+	t.Run("StateNotStored", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, 0)
+
+		_, err := ft.admin.CreateFoundationPlan(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationPlanRequest{})
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, "The foundation's state is not stored.", sdkErr.Message)
+		require.Len(t, ft.builds(ctx, t, foundation), 1)
+	})
+
 	// The job can only be matched by organization-scoped provisioners,
 	// whatever the foundation's tags hold.
 	t.Run("JobIsForOrganizationProvisioners", func(t *testing.T) {
@@ -1292,6 +1307,23 @@ func TestFoundationBuild(t *testing.T) {
 			BlockedReason: codersdk.FoundationPlanBlockedReasonStale,
 			Templates:     []codersdk.FoundationTemplate{},
 		}, review(ctx, t, foundation, second))
+	})
+
+	// The newest Apply succeeded and holds no state. A Plan that started
+	// after it needs a new Plan, of a pushed state.
+	t.Run("PlanWhileStateNotStored", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, 0)
+		plan := ft.finishedBuild(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, 2)
+		require.Equal(t, codersdk.FoundationPlanReview{
+			CanApply:      false,
+			BlockedReason: codersdk.FoundationPlanBlockedReasonStale,
+			Templates:     []codersdk.FoundationTemplate{},
+		}, review(ctx, t, foundation, plan))
 	})
 
 	t.Run("PlanWhileBuildInProgress", func(t *testing.T) {

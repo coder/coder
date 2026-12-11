@@ -96,6 +96,16 @@ func (s Summary) StateMayBeIncomplete() bool {
 	return !s.Finished.HasState || s.Finished.TerraformKilled
 }
 
+// StateNotStored is true when the newest Apply or Destroy that finished
+// succeeded and holds no state, and no later build holds state. A build that
+// carries a pushed state ends it.
+func (s Summary) StateNotStored() bool {
+	if s.Finished == nil || s.Finished.HasState || s.Finished.JobStatus != database.ProvisionerJobStatusSucceeded {
+		return false
+	}
+	return !s.StateBuildID.Valid || s.StateBuildNumber < s.Finished.Number
+}
+
 // Summaries returns the summary of each of the given foundations, by
 // foundation ID. A foundation that does not exist, or that the caller cannot
 // read, has no entry.
