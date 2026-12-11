@@ -569,45 +569,56 @@ export const MultipleApps: Story = {
 	},
 };
 
-// The shortcuts row only renders apps from the parent agent (the agent without
-// a `parent_id`). Apps from sub-agents, such as those created by devcontainers,
-// are excluded so the row stays deterministic regardless of agent ordering.
-export const ParentAgentApps: Story = {
+export const MultipleAppsFromDifferentAgents: Story = {
 	args: {
 		workspaces: [
 			{
 				...MockWorkspace,
-				name: "parent-agent-apps",
+				name: "multiple-apps-from-different-agents",
 				latest_build: {
 					...MockWorkspace.latest_build,
 					resources: [
 						{
 							...MockWorkspace.latest_build.resources[0],
 							agents: [
-								// Sub-agent is listed first to prove ordering does
-								// not determine which apps are shown.
 								{
-									...MockWorkspaceSubAgent,
-									display_apps: [],
+									...MockWorkspaceAgent,
+									display_apps: [
+										"web_terminal",
+										"port_forwarding_helper",
+										"ssh_helper",
+									],
 									apps: [
 										{
 											...MockWorkspaceApp,
-											id: "sub-agent-app",
-											slug: "sub-agent-app",
-											display_name: "Sub Agent App",
+											id: "code-server",
+											slug: "code-server",
+											display_name: "VS Code Web",
+											icon: "/icon/code.svg",
+											health: "healthy",
+										},
+										{
+											...MockWorkspaceApp,
+											id: "pgadmin",
+											slug: "pgadmin",
+											display_name: "pgAdmin",
+											icon: "/icon/postgres.svg",
 											health: "healthy",
 										},
 									],
 								},
 								{
 									...MockWorkspaceAgent,
+									id: "claude-code-agent",
+									name: "claude-code",
 									display_apps: [],
 									apps: [
 										{
 											...MockWorkspaceApp,
-											id: "parent-agent-app",
-											slug: "parent-agent-app",
-											display_name: "Parent Agent App",
+											id: "claude-code",
+											slug: "claude-code",
+											display_name: "Claude Code",
+											icon: "/icon/claude.svg",
 											health: "healthy",
 										},
 									],
@@ -620,12 +631,43 @@ export const ParentAgentApps: Story = {
 		],
 		count: allWorkspaces.length,
 	},
+};
+
+// Built-ins from every agent claim slots before user apps, so a sub-agent's
+// built-ins can leave no slot for the parent agent's user app.
+export const BuiltinAppsFromSubAgent: Story = {
+	args: {
+		workspaces: [
+			{
+				...MockWorkspace,
+				name: "builtin-apps-from-sub-agent",
+				latest_build: {
+					...MockWorkspace.latest_build,
+					resources: [
+						{
+							...MockWorkspace.latest_build.resources[0],
+							agents: [
+								{
+									...MockWorkspaceAgent,
+									display_apps: ["vscode", "web_terminal"],
+									apps: [{ ...MockWorkspaceApp, health: "healthy" }],
+								},
+								{
+									...MockWorkspaceSubAgent,
+									display_apps: ["vscode", "web_terminal"],
+								},
+							],
+						},
+					],
+				},
+			},
+		],
+		count: allWorkspaces.length,
+	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("link", { name: /Open Parent Agent App/i });
-		expect(
-			canvas.queryByRole("link", { name: /Open Sub Agent App/i }),
-		).not.toBeInTheDocument();
+		const name = `Open VSCode (${MockWorkspaceSubAgent.name})`;
+		within(canvasElement).getByRole("button", { name }).focus();
+		await screen.findByRole("tooltip", { name });
 	},
 };
 
