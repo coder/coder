@@ -6,7 +6,7 @@ icon_path: ./images/icons/stairs.svg
 
 This page is for a Coder deployment administrator who prepares a deployment that other people will depend on.
 It covers the five phases of a production deployment, which phases an evaluation can skip, and who takes part in each one.
-To evaluate Coder first, follow the [Quickstart](../get-started/index.md) on your own computer, or [Install Coder on K3s in an air-gapped environment](./server/kubernetes/k3s-air-gapped.md) on one machine in your network.
+To evaluate Coder first, follow the [Quickstart](../get-started/index.md) on your own computer, or [Install Coder on air-gapped K3s](./server/kubernetes/k3s-air-gapped.md) on one machine in your network.
 
 ## The five phases
 
