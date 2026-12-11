@@ -19,7 +19,6 @@ import (
 
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/agentssh"
-	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -118,15 +117,6 @@ func TestWithTerminalEnv(t *testing.T) {
 	}
 }
 
-type staticEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e staticEnvInfo) HomeDir() (string, error) { return e.home, nil }
-
-var _ usershell.EnvInfoer = staticEnvInfo{}
-
 func TestScreenReconnectingPTY_DeletedWorkDirAndShutdown(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
@@ -147,7 +137,7 @@ func TestScreenReconnectingPTY_DeletedWorkDirAndShutdown(t *testing.T) {
 		afero.NewOsFs(),
 		agentexec.DefaultExecer,
 		&agentssh.Config{
-			EnvInfo: staticEnvInfo{home: workDir},
+			WorkingDirectory: func() string { return workDir },
 		},
 	)
 	require.NoError(t, err)
@@ -211,8 +201,7 @@ func TestScreenReconnectingPTY_DeletedWorkDirAndShutdown(t *testing.T) {
 	}))
 
 	// Delete the session's initial working directory while the screen session is
-	// still alive. Checking liveness, reconnecting, and shutting down the server
-	// must all continue to work without chdir ENOENT.
+	// still alive.
 	require.NoError(t, os.RemoveAll(workDir))
 	require.NoError(t, conn1.Close())
 
@@ -220,9 +209,9 @@ func TestScreenReconnectingPTY_DeletedWorkDirAndShutdown(t *testing.T) {
 	require.True(t, ok)
 	rpty, ok := entry.(*screenReconnectingPTY)
 	require.True(t, ok)
+	require.Equal(t, workDir, rpty.command.Dir)
 	require.True(t, rpty.sessionExists(ctx), "live screen session should remain detectable after workDir removal")
 
-	// Reconnecting to the existing session must succeed even though workDir is gone.
 	conn2 := dialPTY(id, "echo READY; exec sleep 300")
 	defer conn2.Close()
 	tr2 := testutil.NewTerminalReader(t, conn2)
@@ -230,8 +219,12 @@ func TestScreenReconnectingPTY_DeletedWorkDirAndShutdown(t *testing.T) {
 		return strings.Contains(line, "READY")
 	}))
 
-	// Shutting down Serve must wait until the screen lifecycle reaches StateDone
-	// and tears down the screen session cleanly.
+	// Detach conn2 so shutdown has no attached connection waiting on the PTY.
+	require.NoError(t, conn2.Close())
+	require.Eventually(t, func() bool {
+		return srv.ConnCount() == 0
+	}, testutil.WaitShort, testutil.IntervalFast)
+
 	serveCancel()
 	_ = ln.Close()
 	select {

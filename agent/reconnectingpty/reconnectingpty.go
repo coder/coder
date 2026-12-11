@@ -157,6 +157,9 @@ type Options struct {
 	Metrics *prometheus.CounterVec
 	// BackendType specifies the ReconnectingPTY backend to use.
 	BackendType string
+	// ShutdownContext bounds teardown work such as quitting a screen session.
+	// Defaults to context.Background() when nil.
+	ShutdownContext context.Context
 }
 
 // ReconnectingPTY is a pty that can be reconnected within a timeout and to
@@ -171,6 +174,7 @@ type ReconnectingPTY interface {
 	Attach(ctx context.Context, connID string, conn net.Conn, height, width uint16, logger slog.Logger) error
 	// Wait waits for the reconnecting pty to finish shutting down and returns the
 	// reason it closed, which is an *ExitError if the process exited on its own.
+	// The underlying process might still be exiting.
 	Wait() error
 	// Close kills the reconnecting pty process.
 	Close(err error)
