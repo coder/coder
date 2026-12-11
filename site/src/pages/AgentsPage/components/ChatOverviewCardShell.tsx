@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { useId } from "react";
+import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 
 const OVERVIEW_CARD_MAX_HEIGHT = "36rem";
@@ -54,7 +55,7 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			aria-labelledby={headingId}
 			aria-busy={isLoading}
 			className={cn(
-				"flex w-75 flex-col overflow-y-auto rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
+				"flex w-75 flex-col overflow-hidden rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
 				className,
 			)}
 			style={{
@@ -64,11 +65,24 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			<h2 id={headingId} className="sr-only">
 				Overview
 			</h2>
-			{/* The dividers start here, so the hidden heading does not put one
-			    above the first part of the card. */}
-			<div className="flex flex-col divide-y divide-solid divide-border">
-				{children}
-			</div>
+			{/* The scrollbar lies over the sections' right padding and takes no
+			    width, so the rows stay in place when the card starts to scroll.
+			    The flex column lets the viewport shrink to the card's max height. */}
+			<ScrollArea
+				type="auto"
+				className="flex flex-col"
+				// As a table, Radix's content wrapper grows to fit its rows, so
+				// they would not truncate.
+				viewportClassName="[&>div]:block!"
+				scrollBarClassName="w-1.5"
+				// The thumb's default hit-target would cover the controls at the
+				// right of each section.
+				scrollThumbClassName="before:hidden"
+			>
+				<div className="flex flex-col divide-y divide-solid divide-border">
+					{children}
+				</div>
+			</ScrollArea>
 		</aside>
 	);
 };
