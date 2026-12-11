@@ -25,8 +25,8 @@ type Change struct {
 	NewTable string `json:"new_table,omitempty"`
 }
 
-// loadChanges returns changes.json by migration version. A migration that
-// changes no table has no entry.
+// loadChanges returns changes.json by migration version.
+// A migration that changes no table has no entry.
 func loadChanges() (map[int][]Change, error) {
 	var changes map[int][]Change
 	if err := json.Unmarshal(changesJSON, &changes); err != nil {

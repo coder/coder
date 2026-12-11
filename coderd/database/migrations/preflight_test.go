@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/coder/v2/testutil"
@@ -113,8 +114,12 @@ func TestPreflight(t *testing.T) {
 		db := testSQLDB(t)
 		stepTo(t, db, 100)
 
-		report, err := migrations.Preflight(ctx, db)
+		sink := testutil.NewFakeSink(t)
+		report, err := migrations.Preflight(ctx, sink.Logger(), db)
 		require.NoError(t, err)
+		// Every table that a pending migration changes and that exists at 100
+		// is found under its name at 100.
+		require.Empty(t, sink.Entries())
 		require.Equal(t, 100, report.FromVersion)
 		m := report.Pending[0]
 		require.Equal(t, 101, m.Version)
@@ -136,9 +141,14 @@ func TestPreflight(t *testing.T) {
 		defer func() { _ = tx.Rollback() }()
 		_, err = tx.ExecContext(ctx, `LOCK TABLE agent_stats IN ACCESS EXCLUSIVE MODE`)
 		require.NoError(t, err)
-		report, err = migrations.Preflight(ctx, db)
+		sink = testutil.NewFakeSink(t)
+		report, err = migrations.Preflight(ctx, sink.Logger(), db)
 		require.NoError(t, err)
 		require.Equal(t, int64(-1), report.Pending[0].Changes[0].Size)
+		warnings := sink.Entries()
+		require.Len(t, warnings, 1)
+		require.Equal(t, slog.LevelWarn, warnings[0].Level)
+		require.Equal(t, "agent_stats", warnings[0].Fields[0].Value)
 	})
 
 	t.Run("EmptyDatabase", func(t *testing.T) {
@@ -146,7 +156,7 @@ func TestPreflight(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		db := testSQLDB(t)
 
-		report, err := migrations.Preflight(ctx, db)
+		report, err := migrations.Preflight(ctx, testutil.Logger(t), db)
 		require.NoError(t, err)
 		require.Equal(t, -1, report.FromVersion)
 		ups, err := filepath.Glob("*.up.sql")
@@ -172,7 +182,7 @@ func TestPreflight(t *testing.T) {
 		_, err := db.ExecContext(ctx, `UPDATE schema_migrations SET version = 999999`)
 		require.NoError(t, err)
 
-		_, err = migrations.Preflight(ctx, db)
+		_, err = migrations.Preflight(ctx, testutil.Logger(t), db)
 		require.ErrorContains(t, err, "999999")
 	})
 
@@ -186,7 +196,7 @@ func TestPreflight(t *testing.T) {
 		_, err = conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, migrations.LockID)
 		require.NoError(t, err)
 
-		report, err := migrations.Preflight(ctx, db)
+		report, err := migrations.Preflight(ctx, testutil.Logger(t), db)
 		require.NoError(t, err)
 		require.Equal(t, migrations.PreflightReport{
 			Conditions: migrations.Conditions{MigrationLockHeld: true},
@@ -214,7 +224,7 @@ func TestPreflight(t *testing.T) {
 				(gen_random_uuid(), now(), now(), NULL, now(), '', 0, '', 0, 'v2.25.0', false)`)
 		require.NoError(t, err)
 
-		report, err := migrations.Preflight(ctx, db)
+		report, err := migrations.Preflight(ctx, testutil.Logger(t), db)
 		require.NoError(t, err)
 		require.Empty(t, report.Pending)
 		require.Equal(t, []string{"v2.29.0", "v2.30.0"}, report.Conditions.ConnectedVersions)

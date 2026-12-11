@@ -50,8 +50,16 @@ Migration lock: not held
 Connected versions: no mismatch
 ```
 
+`TABLE SIZE` and `TABLE ROWS` show `-` for a table that doesn't exist before the upgrade.
+If the command can't read the size of an existing table, it also shows `-` and prints a warning with the reason.
+
 The last two lines report whether another migration holds the migration lock and whether running replicas report different Coder versions.
-If another migration holds the lock, the command reports only that.
+If another migration holds the lock, the command reports only that:
+
+```txt
+Migration lock: held. Another migration may be in progress.
+```
+
 The command doesn't change the database or take the migration lock, so you can run it while Coder is running.
 
 On large tables, the `REWRITE` and `SCAN` changes and data changes such as `UPDATE` take the most time.
