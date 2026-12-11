@@ -139,4 +139,45 @@ describe("TemplateBuilderPageView", () => {
 		expect(restoredId).toHaveAccessibleDescription(message);
 		expect(restoredId).toHaveFocus();
 	});
+
+	it("shows a validation error when continuing without a base and clears it upon selection", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "getTemplateBuilderBases").mockResolvedValue(mockBases);
+		vi.spyOn(API, "getTemplateBuilderModules").mockResolvedValue({
+			modules: [],
+		});
+
+		render(
+			<TemplateBuilderPageView
+				error={null}
+				basesData={mockBases}
+				onCreateTemplate={vi.fn()}
+				createError={null}
+				isCreating={false}
+				sessionId="session-1"
+			/>,
+		);
+
+		const continueButton = await screen.findByRole("button", {
+			name: "Continue",
+		});
+		expect(continueButton).toBeEnabled();
+
+		await user.click(continueButton);
+		expect(
+			screen.getByText("Select a base template to continue."),
+		).toHaveTextContent("Select a base template to continue.");
+		expect(
+			screen.getByRole("heading", { name: "Pick a base template" }),
+		).toHaveTextContent("Pick a base template");
+
+		const dockerRadio = await screen.findByRole("radio", { name: /Docker/ });
+		await user.click(dockerRadio);
+		expect(dockerRadio).toBeChecked();
+		await waitFor(() =>
+			expect(
+				screen.queryByText("Select a base template to continue."),
+			).toBeNull(),
+		);
+	});
 });

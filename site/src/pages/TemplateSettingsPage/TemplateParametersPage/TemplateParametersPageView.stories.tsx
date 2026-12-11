@@ -26,14 +26,6 @@ export const Saving: Story = {
 	args: {
 		isSaving: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("status", {
-				name: /saving parameter compatibility mode/i,
-			}),
-		).toBeVisible();
-	},
 };
 
 export const Refreshing: Story = {

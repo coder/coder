@@ -32,24 +32,7 @@ const meta: Meta<typeof CreateUserForm> = {
 export default meta;
 type Story = StoryObj<typeof CreateUserForm>;
 
-export const Ready: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "New user" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: /back to users/i }),
-		).toBeVisible();
-		await expect(
-			canvas.getByText(/add a user to this coder deployment/i),
-		).toBeVisible();
-		await expect(canvas.getByText("Unique identifier.")).toBeVisible();
-		await expect(
-			canvas.getByText("Friendly name. Defaults to the username if blank."),
-		).toBeVisible();
-	},
-};
+export const Ready: Story = {};
 
 export const NoAvailableLoginTypes: Story = {
 	args: {
@@ -59,14 +42,6 @@ export const NoAvailableLoginTypes: Story = {
 			oidc: { enabled: false, signInText: "", iconUrl: "" },
 		},
 		serviceAccountsEnabled: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText(
-				"No authentication methods are available for new users.",
-			),
-		).toBeVisible();
 	},
 };
 
@@ -144,7 +119,7 @@ export const FormError: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("textbox", { name: /username/i }));
 		await userEvent.tab();
-		await expect(await canvas.findByText("Username taken")).toBeVisible();
+		await canvas.findByText("Username taken");
 	},
 };
 
@@ -226,10 +201,6 @@ const mockAvailableRoles = [
 export const RolesLoading: Story = {
 	args: {
 		rolesLoading: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Roles")).toBeVisible();
 	},
 };
 

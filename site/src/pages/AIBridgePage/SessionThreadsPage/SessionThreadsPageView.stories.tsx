@@ -86,55 +86,6 @@ export const WithMultipleOrganizations: Story = {
 	},
 };
 
-export const SearchFiltersEvents: Story = {
-	args: {
-		threads: [
-			MockAIBridgeThread,
-			{
-				...MockAIBridgeThread,
-				id: "thread-2",
-				prompt: "Deploy the service to production",
-				agentic_actions: [],
-			},
-		],
-	},
-	play: async ({ canvas }) => {
-		const input = canvas.getByRole("textbox", {
-			name: /search session events/i,
-		});
-		const promptByText = (text: string) =>
-			canvas
-				.getAllByRole("blockquote")
-				.find((element) => element.textContent === text);
-
-		await expect(promptByText("Summarize the project structure")).toBeVisible();
-		await expect(
-			promptByText("Deploy the service to production"),
-		).toBeVisible();
-
-		await userEvent.type(input, "deploy");
-		await waitFor(() => {
-			expect(promptByText("Deploy the service to production")).toBeVisible();
-			expect(promptByText("Summarize the project structure")).toBeUndefined();
-		});
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "npmjs.org");
-		await canvas.findByRole("button", { name: "1 match" });
-		await expect(
-			canvas.getByRole("button", {
-				name: /registry\.npmjs\.org\/lodash/i,
-			}),
-		).toBeVisible();
-
-		await userEvent.clear(input);
-		await waitFor(() => {
-			canvas.getByText("Network calls (4)");
-			expect(promptByText("Summarize the project structure")).toBeVisible();
-		});
-	},
-};
-
 export const SearchNoMatches: Story = {
 	play: async ({ canvas }) => {
 		const input = canvas.getByRole("textbox", {

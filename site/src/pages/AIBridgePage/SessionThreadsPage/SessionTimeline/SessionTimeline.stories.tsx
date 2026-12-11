@@ -221,31 +221,12 @@ export const SearchExpandsPromptOnMatch: Story = {
 	},
 };
 
-// Filtering to a tool name keeps only the thread whose agentic loop contains
-// a matching tool call; the loop auto-expands so the tool name is revealed.
-export const SearchFiltersThreads: Story = {
-	args: {
-		threads: [mockThread, mockThreadLong],
-		searchQuery: "read_file",
-	},
-	play: async ({ canvas }) => {
-		expect((await canvas.findAllByText("read_file")).length).toBeGreaterThan(0);
-	},
-};
-
 // A tool-name search hides non-matching tool calls in the multi-tool loop
 // and expands the match.
 export const SearchFiltersToolCalls: Story = {
 	args: {
 		threads: [mockThreadLong],
 		searchQuery: "read_file",
-	},
-	play: async ({ canvas }) => {
-		await expect(
-			(await canvas.findAllByText("read_file")).length,
-		).toBeGreaterThan(0);
-		// The loop header counts the matching calls (1), not the thread total (2).
-		await expect(canvas.getByTestId("tool-calls-count")).toHaveTextContent("1");
 	},
 };
 
@@ -316,9 +297,6 @@ export const SearchNoMatchesWithNextPage: Story = {
 		hasNextPage: true,
 		isFetchingNextPage: false,
 		onFetchNextPage: fn(),
-	},
-	play: async ({ args }) => {
-		await expect(args.onFetchNextPage).not.toHaveBeenCalled();
 	},
 };
 

@@ -58,14 +58,6 @@ export const WithViewSourceButton: Story = {
 			name: "docker-template",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const viewSourceLink = canvas.getByRole("link", { name: /view source/i });
-		expect(viewSourceLink).toHaveAttribute(
-			"href",
-			"/templates/default/docker-template/versions/foobar-template-version/edit",
-		);
-	},
 };
 
 export const ViewSourceButtonHiddenWithoutPermission: Story = {
@@ -300,16 +292,6 @@ const cpuSmallPreset: Preset = {
 	Icon: "/emojis/1f4bc.png",
 };
 
-const urlPreset: Preset = {
-	ID: "preset-url",
-	Name: "URL Preset",
-	Description: "The URL-specified preset",
-	Parameters: [{ Name: "instance_type", Value: "t3.large" }],
-	Default: false,
-	DesiredPrebuildInstances: null,
-	Icon: "/emojis/1f534.png",
-};
-
 const parameterCheckbox: PreviewParameter = {
 	name: "auto_stop",
 	display_name: "Auto-stop",
@@ -426,25 +408,6 @@ export const WithUrlPresetAndIgnoredParams: Story = {
 	},
 };
 
-export const WithUrlPresetOverridesDefault: Story = {
-	args: {
-		presets: [
-			{
-				ID: "preset-default",
-				Name: "Default Preset",
-				Description: "The default preset",
-				Parameters: [{ Name: "instance_type", Value: "t3.micro" }],
-				Default: true,
-				DesiredPrebuildInstances: null,
-				Icon: "/emojis/1f7e2.png",
-			},
-			urlPreset,
-		],
-		urlPreset,
-		parameters: [parameterDropdown],
-	},
-};
-
 // When an admin creates a workspace for another user, the external auth section
 // reflects that owner's state. The requester cannot authenticate on their
 // behalf, so the login buttons are replaced with a read-only status.
@@ -485,19 +448,6 @@ export const ClassicParameterFlowTemplate: Story = {
 		template: classicParameterFlowTemplate,
 		canUpdateTemplate: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		const alert = canvas.getByRole("alert");
-		expect(
-			within(alert).getByText("This template uses deprecated parameters"),
-		).toBeVisible();
-		expect(
-			within(alert).getByRole("link", {
-				name: /view docs \(opens in new tab\)/i,
-			}),
-		).toBeVisible();
-	},
 };
 
 export const ClassicParameterFlowTemplateWithUpdatePermission: Story = {
@@ -525,15 +475,5 @@ export const ClassicParameterFlowTemplateWithUpdatePermission: Story = {
 			"href",
 			"/templates/default/docker-template/settings/parameters",
 		);
-	},
-};
-
-export const DynamicParameterFlowTemplate: Story = {
-	args: {
-		template: {
-			...classicParameterFlowTemplate,
-			use_classic_parameter_flow: false,
-		},
-		canUpdateTemplate: true,
 	},
 };

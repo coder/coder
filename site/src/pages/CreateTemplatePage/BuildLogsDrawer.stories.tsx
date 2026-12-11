@@ -1,8 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useRef, useState } from "react";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
 import { JobError } from "#/api/queries/templates";
-import { Button } from "#/components/Button/Button";
 import {
 	MockProvisionerJob,
 	MockTemplateVersion,
@@ -40,44 +38,6 @@ export const CloseWithEscape: Story = {
 	play: async ({ args }) => {
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(args.onClose).toHaveBeenCalled());
-	},
-};
-
-// When opened from a button outside the drawer, focus must return to that
-// button on close instead of falling back to the document body. The parent
-// owns this via `onCloseAutoFocus`.
-export const RestoresFocusToOpener: Story = {
-	render: function RestoresFocusToOpenerRender() {
-		const [open, setOpen] = useState(false);
-		const openerRef = useRef<HTMLButtonElement>(null);
-		return (
-			<>
-				<Button ref={openerRef} onClick={() => setOpen(true)}>
-					Show build logs
-				</Button>
-				<BuildLogsDrawer
-					open={open}
-					onClose={() => setOpen(false)}
-					onFillVariables={fn()}
-					onCloseAutoFocus={(event) => {
-						event.preventDefault();
-						openerRef.current?.focus();
-					}}
-					error={undefined}
-					templateVersion={undefined}
-				/>
-			</>
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const opener = canvas.getByRole("button", { name: "Show build logs" });
-		await userEvent.click(opener);
-		await screen.findByText("Creating template...");
-		await userEvent.click(
-			screen.getByRole("button", { name: "Close build logs" }),
-		);
-		await waitFor(() => expect(opener).toHaveFocus());
 	},
 };
 

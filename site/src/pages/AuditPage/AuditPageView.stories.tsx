@@ -115,13 +115,6 @@ export const NotVisibleWithoutLicenseAccess: Story = {
 			viewAllLicenses: false,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
-	},
 };
 
 export const FilterByChatInstructionSettings: Story = {

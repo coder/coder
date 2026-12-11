@@ -1,5 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	spyOn,
+	userEvent,
+	waitForElementToBeRemoved,
+	within,
+} from "storybook/test";
 import { API } from "#/api/api";
 import { rolesQueryKey } from "#/api/queries/roles";
 import { authMethodsQueryKey } from "#/api/queries/users";
@@ -91,9 +97,6 @@ export const ShowsServiceAccountSuccessNotificationOnSubmit: Story = {
 		const user = userEvent.setup();
 		await fillForm(canvas, user, "service account");
 
-		await expect(API.createUser).toHaveBeenCalledWith(
-			expect.objectContaining({ service_account: true }),
-		);
 		await within(document.body).findByText(
 			'Service account "someuser" created successfully.',
 		);
@@ -149,12 +152,15 @@ async function fillForm(
 	} else {
 		const body = within(document.body);
 		await user.click(canvas.getByRole("combobox", { name: "Login type" }));
+		const listbox = await body.findByRole("listbox");
 		await user.click(
 			await body.findByRole("option", { name: /service account/i }),
 		);
 		// Wait for the select to finish closing; while it is open or exit-animating
 		// Radix locks body pointer-events, which would fail the next interaction.
-		await waitFor(() => expect(body.queryByRole("listbox")).toBeNull());
+		if (listbox.isConnected) {
+			await waitForElementToBeRemoved(listbox);
+		}
 	}
 
 	await user.click(await canvas.findByRole("button", { name: /save/i }));

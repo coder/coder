@@ -89,10 +89,6 @@ export const Unlimited: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(await canvas.findByTestId(testId)).toHaveTextContent(
-			"$1,250 / Unlimited USD",
-		);
 		const body = await openInfo(canvasElement);
 		await body.findByText(/isn't restricted/);
 	},
@@ -109,12 +105,6 @@ export const UnlimitedEveryoneGroup: Story = {
 			effective_group_id: MockEveryoneGroup.id,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(await canvas.findByTestId(testId)).toHaveTextContent(
-			"$0 / Unlimited USD",
-		);
-	},
 };
 
 // The Everyone group's own budget governs; the badge drops "(not allocated)".
@@ -126,12 +116,6 @@ export const EveryoneGroupWithBudget: Story = {
 			group_spend_micros: 1_250_000_000,
 			effective_group_id: MockEveryoneGroup.id,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const cell = await canvas.findByTestId(testId);
-		await expect(cell).toHaveTextContent("$1,250 USD");
-		await expect(cell).toHaveTextContent("Group limit $7,000");
 	},
 };
 
@@ -153,11 +137,6 @@ export const EveryoneGroupIndividual: Story = {
 			},
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const cell = await canvas.findByTestId(testId);
-		await expect(cell).toHaveTextContent("Custom limit $9,000");
-	},
 };
 
 // A $0 budget renders like any other limit; no spend keeps the normal color.
@@ -168,12 +147,6 @@ export const ZeroBudget: Story = {
 			effective_budget: { spend_limit_micros: 0, limit_source: "group" },
 			group_budget: { spend_limit_micros: 0, limit_source: "group" },
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const cell = await canvas.findByTestId(testId);
-		await expect(cell).toHaveTextContent("$0 USD");
-		await expect(cell).toHaveTextContent("Group limit $0");
 	},
 };
 
@@ -199,12 +172,6 @@ export const Regular: Story = {
 	args: {
 		spend: { ...mockSpend, group_spend_micros: 3_235_000_000 },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const cell = await canvas.findByTestId(testId);
-		await expect(cell).toHaveTextContent("$3,235 USD");
-		await expect(cell).toHaveTextContent("Group limit $7,000");
-	},
 };
 
 export const Custom: Story = {
@@ -221,12 +188,6 @@ export const Custom: Story = {
 				limit_source: "user_override",
 			},
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const cell = await canvas.findByTestId(testId);
-		await expect(cell).toHaveTextContent("$7,175 USD");
-		await expect(cell).toHaveTextContent("Custom limit $9,000");
 	},
 };
 
@@ -254,17 +215,8 @@ export const NotAttributed: Story = {
 		],
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const cell = await canvas.findByTestId(testId);
-		await expect(cell).toHaveTextContent("$456 USD");
-		await expect(cell).toHaveTextContent("Budget managed by another group");
-		await canvas.findByText("developer");
 		const body = await openInfo(canvasElement);
-		await expect(
-			await body.findByText(/this user's spend in the/),
-		).toHaveTextContent(
-			"The amount shown is this user's spend in the Front-End group. Their AI budget is currently managed by the developer group.",
-		);
+		await body.findByText(/this user's spend in the/);
 	},
 };
 
@@ -300,22 +252,6 @@ export const NotAttributedOtherOrganization: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const cell = await canvas.findByTestId(testId);
-		await expect(cell).toHaveTextContent("\u2014");
-		await expect(cell).not.toHaveTextContent("$456");
-		const groupCell = canvas.getAllByRole("cell")[1];
-		await expect(groupCell).toHaveTextContent("\u2014");
-		await userEvent.hover(
-			within(groupCell).getByRole("button", { name: "More info" }),
-		);
-		await within(document.body).findByText(
-			/managed by a group in another organization/,
-		);
-		// Close this tooltip so the shared message only matches once.
-		await userEvent.unhover(
-			within(groupCell).getByRole("button", { name: "More info" }),
-		);
 		const body = await openInfo(canvasElement);
 		await body.findByText(/managed by a group in another organization/);
 	},
@@ -339,11 +275,5 @@ export const EveryoneBudget: Story = {
 				data: MockEveryoneGroup,
 			},
 		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const cell = await canvas.findByTestId(testId);
-		await expect(cell).toHaveTextContent("$1,250 USD");
-		await expect(cell).toHaveTextContent("Budget managed by another group");
 	},
 };

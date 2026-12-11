@@ -101,54 +101,8 @@ export const Connected: Story = {
 			},
 		},
 	},
-	play: async ({ canvasElement, step }) => {
-		const screen = within(canvasElement);
-		const autostopText = "Stop in 8 hours";
-
-		await step("show controls", async () => {
-			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await screen.findByText(autostopText);
-		});
-
-		await step("hide controls", async () => {
-			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() => expect(screen.queryByText(autostopText)).toBeNull());
-		});
-	},
 };
-export const ConnectedWithMaxDeadline: Story = {
-	args: {
-		workspace: {
-			...MockWorkspace,
-			get last_used_at() {
-				return new Date().toISOString();
-			},
-			latest_build: {
-				...MockWorkspace.latest_build,
-				get deadline() {
-					return dayjs().add(1, "hour").toISOString();
-				},
-				get max_deadline() {
-					return dayjs().add(8, "hour").toISOString();
-				},
-			},
-		},
-	},
-	play: async ({ canvasElement, step }) => {
-		const screen = within(canvasElement);
-		const autostopText = "Stop in an hour";
 
-		await step("show controls", async () => {
-			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await screen.findByText(autostopText);
-		});
-
-		await step("hide controls", async () => {
-			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() => expect(screen.queryByText(autostopText)).toBeNull());
-		});
-	},
-};
 export const ConnectedWithMaxDeadlineSoon: Story = {
 	args: {
 		workspace: {

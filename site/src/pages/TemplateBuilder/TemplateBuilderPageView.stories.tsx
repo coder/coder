@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import type {
 	TemplateBuilderBase,
 	TemplateBuilderBasesResponse,
@@ -62,26 +62,12 @@ type Story = StoryObj<typeof TemplateBuilderPageView>;
 
 export const Default: Story = {};
 
-// The Continue button stays enabled even when the step is incomplete. Clicking
-// it with no base selected reveals a red validation message instead of
-// advancing, and the message clears once a base is selected.
 export const ContinueShowsValidationError: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-
 		const continueButton = await canvas.findByRole("button", {
 			name: "Continue",
 		});
-		await expect(continueButton).toBeEnabled();
-
 		await userEvent.click(continueButton);
-		await canvas.findByText("Select a base template to continue.");
-
-		await userEvent.click(await canvas.findByRole("radio", { name: /Docker/ }));
-		await waitFor(() =>
-			expect(
-				canvas.queryByText("Select a base template to continue."),
-			).toBeNull(),
-		);
 	},
 };

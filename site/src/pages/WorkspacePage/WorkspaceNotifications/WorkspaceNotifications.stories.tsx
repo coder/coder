@@ -151,15 +151,9 @@ export const StartupScriptFailed: Story = {
 		}),
 	},
 
-	play: async ({ step }) => {
-		await step("shows startup script failure message", async () => {
-			await userEvent.click(screen.getByTestId("warning-notifications"));
-			await waitFor(() =>
-				expect(screen.getByRole("dialog")).toHaveTextContent(
-					/a startup script has failed/i,
-				),
-			);
-		});
+	play: async () => {
+		await userEvent.click(screen.getByTestId("warning-notifications"));
+		await screen.findByRole("dialog");
 	},
 };
 

@@ -128,13 +128,3 @@ export const ForAnotherUserNotConnected: Story = {
 		canAuthenticate: false,
 	},
 };
-
-export const ForAnotherUserAuthenticated: Story = {
-	args: {
-		auth: {
-			...MockExternalAuth,
-			authenticated: true,
-		},
-		canAuthenticate: false,
-	},
-};
