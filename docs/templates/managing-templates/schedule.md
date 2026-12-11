@@ -94,7 +94,7 @@ That start can fall on a weekday or in a week outside the template's schedule.
 Users set their own quiet hours in **Account** > **Quiet hours**, which they open from their avatar menu.
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the start of the user's quiet hours.
 
-![User schedule settings](../../images/admin/templates/schedule/user-quiet-hours.png)
+![Quiet hours settings](../../images/admin/templates/schedule/user-quiet-hours.png)
 
 Admins can define the default quiet hours for all users with the [CODER_QUIET_HOURS_DEFAULT_SCHEDULE](../../reference/cli/server/index.md#--default-quiet-hours-schedule) environment variable.
 The value should be a cron expression such as `CRON_TZ=America/Chicago 30 2 * * *` which would set the default quiet hours to 2:30 AM in the America/Chicago timezone.

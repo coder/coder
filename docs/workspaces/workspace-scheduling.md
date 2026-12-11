@@ -304,7 +304,7 @@ Admins: See the template schedule settings for more information on configuring A
 To set your quiet hours, select your avatar, then select **Account** > **Quiet hours**.
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the **start** of the user's quiet hours.
 
-![User schedule settings](../images/admin/templates/schedule/user-quiet-hours.png)
+![Quiet hours settings](../images/admin/templates/schedule/user-quiet-hours.png)
 
 ## Scheduling configuration examples
 
