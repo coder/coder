@@ -94,13 +94,21 @@ const exclude = async (
 	await user.click(screen.getByRole("option", { name }));
 };
 
-test("saves the scope option and the excluded workspaces with the schedule", async () => {
+test("exclusions picked before the scope option are saved with its first apply", async () => {
 	const { onSave, user } = renderForm({ ttl_ms: eightHours });
+	await exclude(user, /^other/);
+	expect(await savedRequest(onSave)).toEqual({
+		autostart_schedule: "",
+		ttl_ms: eightHours,
+		excluded_workspace_ids: [mockOtherWorkspace.id],
+	});
+
 	await user.click(
 		screen.getByRole("checkbox", { name: "Apply to my existing workspaces" }),
 	);
-	await exclude(user, /^other/);
-	expect(await savedRequest(onSave)).toEqual({
+	await vi.runAllTimersAsync();
+	expect(onSave).toHaveBeenCalledTimes(2);
+	expect(onSave.mock.calls[1][0]).toEqual({
 		autostart_schedule: "",
 		ttl_ms: eightHours,
 		apply_to_existing_workspaces: true,
