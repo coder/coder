@@ -359,6 +359,38 @@ SELECT *
 FROM chats_expanded
 WHERE id = @id::uuid;
 
+-- name: GetChatStateByID :one
+-- Reads the expanded chat row together with the queue head fields needed
+-- to classify execution state and whether the chat's runner heartbeat is
+-- missing or stale. The lateral ORDER BY matches GetChatQueuedMessageHead.
+SELECT
+    sqlc.embed(chats_expanded),
+    (h.id IS NOT NULL)::boolean AS queue_has_rows,
+    COALESCE(h.busy_behavior::text, '')::text AS queue_head_busy_behavior,
+    h.editing_since AS queue_head_editing_since,
+    (
+        chats_expanded.worker_id IS NULL
+        OR chats_expanded.runner_id IS NULL
+        OR NOT EXISTS (
+            SELECT 1 FROM chat_heartbeats hb
+            WHERE hb.chat_id = chats_expanded.id
+              AND hb.runner_id = chats_expanded.runner_id
+              AND hb.heartbeat_at > NOW() - (INTERVAL '1 second' * @stale_seconds::int)
+        )
+    )::boolean AS heartbeat_stale
+FROM chats_expanded
+LEFT JOIN LATERAL (
+    SELECT q.id, q.busy_behavior, q.editing_since
+    FROM chat_queued_messages q
+    WHERE q.chat_id = chats_expanded.id
+    ORDER BY (q.busy_behavior = 'steer' AND q.editing_since IS NOT NULL) DESC,
+             CASE q.busy_behavior WHEN 'steer' THEN 0 ELSE 1 END,
+             q.position ASC,
+             q.id ASC
+    LIMIT 1
+) h ON TRUE
+WHERE chats_expanded.id = @id::uuid;
+
 -- name: CountActiveChatsByAutomationID :one
 -- Counts the chats that an automation created, with their sub-agent chats,
 -- that are still working: not archived, and not idle in waiting or error. A
@@ -3027,7 +3059,7 @@ WHERE chat_id = @chat_id::uuid;
 -- name: GetChatQueuedMessageHead :one
 -- Returns the queue head: the first row in GetChatQueuedMessages order.
 -- A steer row under edit comes first instead, because it holds the
--- whole steer lane.
+-- whole steer lane. Keep the ORDER BY in sync with GetChatStateByID.
 SELECT * FROM chat_queued_messages
 WHERE chat_id = @chat_id::uuid
 ORDER BY (busy_behavior = 'steer' AND editing_since IS NOT NULL) DESC, CASE busy_behavior WHEN 'steer' THEN 0 ELSE 1 END, position ASC, id ASC

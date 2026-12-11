@@ -12924,7 +12924,7 @@ LIMIT 1
 
 // Returns the queue head: the first row in GetChatQueuedMessages order.
 // A steer row under edit comes first instead, because it holds the
-// whole steer lane.
+// whole steer lane. Keep the ORDER BY in sync with GetChatStateByID.
 func (q *sqlQuerier) GetChatQueuedMessageHead(ctx context.Context, chatID uuid.UUID) (ChatQueuedMessage, error) {
 	row := q.db.QueryRowContext(ctx, getChatQueuedMessageHead, chatID)
 	var i ChatQueuedMessage
@@ -12987,6 +12987,115 @@ func (q *sqlQuerier) GetChatQueuedMessages(ctx context.Context, chatID uuid.UUID
 		return nil, err
 	}
 	return items, nil
+}
+
+const getChatStateByID = `-- name: GetChatStateByID :one
+SELECT
+    chats_expanded.id, chats_expanded.owner_id, chats_expanded.workspace_id, chats_expanded.title, chats_expanded.status, chats_expanded.worker_id, chats_expanded.started_at, chats_expanded.heartbeat_at, chats_expanded.created_at, chats_expanded.updated_at, chats_expanded.parent_chat_id, chats_expanded.root_chat_id, chats_expanded.last_model_config_id, chats_expanded.last_reasoning_effort, chats_expanded.archived, chats_expanded.last_error, chats_expanded.mode, chats_expanded.mcp_server_ids, chats_expanded.labels, chats_expanded.build_id, chats_expanded.agent_id, chats_expanded.pin_order, chats_expanded.last_read_message_id, chats_expanded.dynamic_tools, chats_expanded.organization_id, chats_expanded.project_id, chats_expanded.plan_mode, chats_expanded.client_type, chats_expanded.last_turn_summary, chats_expanded.summary, chats_expanded.summary_generated_at, chats_expanded.snapshot_version, chats_expanded.history_version, chats_expanded.queue_version, chats_expanded.generation_attempt, chats_expanded.retry_state, chats_expanded.retry_state_version, chats_expanded.runner_id, chats_expanded.requires_action_deadline_at, chats_expanded.user_acl, chats_expanded.group_acl, chats_expanded.owner_username, chats_expanded.owner_name, chats_expanded.context_aggregate_hash, chats_expanded.context_dirty_since, chats_expanded.context_dirty_resources, chats_expanded.context_error, chats_expanded.compaction_requested_at, chats_expanded.title_source, chats_expanded.title_updated_at, chats_expanded.automation_id,
+    (h.id IS NOT NULL)::boolean AS queue_has_rows,
+    COALESCE(h.busy_behavior::text, '')::text AS queue_head_busy_behavior,
+    h.editing_since AS queue_head_editing_since,
+    (
+        chats_expanded.worker_id IS NULL
+        OR chats_expanded.runner_id IS NULL
+        OR NOT EXISTS (
+            SELECT 1 FROM chat_heartbeats hb
+            WHERE hb.chat_id = chats_expanded.id
+              AND hb.runner_id = chats_expanded.runner_id
+              AND hb.heartbeat_at > NOW() - (INTERVAL '1 second' * $1::int)
+        )
+    )::boolean AS heartbeat_stale
+FROM chats_expanded
+LEFT JOIN LATERAL (
+    SELECT q.id, q.busy_behavior, q.editing_since
+    FROM chat_queued_messages q
+    WHERE q.chat_id = chats_expanded.id
+    ORDER BY (q.busy_behavior = 'steer' AND q.editing_since IS NOT NULL) DESC,
+             CASE q.busy_behavior WHEN 'steer' THEN 0 ELSE 1 END,
+             q.position ASC,
+             q.id ASC
+    LIMIT 1
+) h ON TRUE
+WHERE chats_expanded.id = $2::uuid
+`
+
+type GetChatStateByIDParams struct {
+	StaleSeconds int32     `db:"stale_seconds" json:"stale_seconds"`
+	ID           uuid.UUID `db:"id" json:"id"`
+}
+
+type GetChatStateByIDRow struct {
+	Chat                  Chat         `db:"chat" json:"chat"`
+	QueueHasRows          bool         `db:"queue_has_rows" json:"queue_has_rows"`
+	QueueHeadBusyBehavior string       `db:"queue_head_busy_behavior" json:"queue_head_busy_behavior"`
+	QueueHeadEditingSince sql.NullTime `db:"queue_head_editing_since" json:"queue_head_editing_since"`
+	HeartbeatStale        bool         `db:"heartbeat_stale" json:"heartbeat_stale"`
+}
+
+// Reads the expanded chat row together with the queue head fields needed
+// to classify execution state and whether the chat's runner heartbeat is
+// missing or stale. The lateral ORDER BY matches GetChatQueuedMessageHead.
+func (q *sqlQuerier) GetChatStateByID(ctx context.Context, arg GetChatStateByIDParams) (GetChatStateByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getChatStateByID, arg.StaleSeconds, arg.ID)
+	var i GetChatStateByIDRow
+	err := row.Scan(
+		&i.Chat.ID,
+		&i.Chat.OwnerID,
+		&i.Chat.WorkspaceID,
+		&i.Chat.Title,
+		&i.Chat.Status,
+		&i.Chat.WorkerID,
+		&i.Chat.StartedAt,
+		&i.Chat.HeartbeatAt,
+		&i.Chat.CreatedAt,
+		&i.Chat.UpdatedAt,
+		&i.Chat.ParentChatID,
+		&i.Chat.RootChatID,
+		&i.Chat.LastModelConfigID,
+		&i.Chat.LastReasoningEffort,
+		&i.Chat.Archived,
+		&i.Chat.LastError,
+		&i.Chat.Mode,
+		pq.Array(&i.Chat.MCPServerIDs),
+		&i.Chat.Labels,
+		&i.Chat.BuildID,
+		&i.Chat.AgentID,
+		&i.Chat.PinOrder,
+		&i.Chat.LastReadMessageID,
+		&i.Chat.DynamicTools,
+		&i.Chat.OrganizationID,
+		&i.Chat.ProjectID,
+		&i.Chat.PlanMode,
+		&i.Chat.ClientType,
+		&i.Chat.LastTurnSummary,
+		&i.Chat.Summary,
+		&i.Chat.SummaryGeneratedAt,
+		&i.Chat.SnapshotVersion,
+		&i.Chat.HistoryVersion,
+		&i.Chat.QueueVersion,
+		&i.Chat.GenerationAttempt,
+		&i.Chat.RetryState,
+		&i.Chat.RetryStateVersion,
+		&i.Chat.RunnerID,
+		&i.Chat.RequiresActionDeadlineAt,
+		&i.Chat.UserACL,
+		&i.Chat.GroupACL,
+		&i.Chat.OwnerUsername,
+		&i.Chat.OwnerName,
+		&i.Chat.ContextAggregateHash,
+		&i.Chat.ContextDirtySince,
+		&i.Chat.ContextDirtyResources,
+		&i.Chat.ContextError,
+		&i.Chat.CompactionRequestedAt,
+		&i.Chat.TitleSource,
+		&i.Chat.TitleUpdatedAt,
+		&i.Chat.AutomationID,
+		&i.QueueHasRows,
+		&i.QueueHeadBusyBehavior,
+		&i.QueueHeadEditingSince,
+		&i.HeartbeatStale,
+	)
+	return i, err
 }
 
 const getChatStreamSyncRows = `-- name: GetChatStreamSyncRows :many

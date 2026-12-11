@@ -176,9 +176,11 @@ func TestChatMachine_Update_RejectsMissingChat(t *testing.T) {
 
 // chatReadCounts counts chat reads issued on transactional handles.
 type chatReadCounts struct {
-	mu          sync.Mutex
-	getChatByID int
-	queueHead   int
+	mu               sync.Mutex
+	getChatByID      int
+	getChatStateByID int
+	queueHead        int
+	isHeartbeatStale int
 }
 
 type chatReadCountingStore struct {
@@ -202,6 +204,15 @@ func (s *chatReadCountingStore) GetChatByID(ctx context.Context, id uuid.UUID) (
 	return s.Store.GetChatByID(ctx, id)
 }
 
+func (s *chatReadCountingStore) GetChatStateByID(ctx context.Context, arg database.GetChatStateByIDParams) (database.GetChatStateByIDRow, error) {
+	if s.inTx {
+		s.counts.mu.Lock()
+		s.counts.getChatStateByID++
+		s.counts.mu.Unlock()
+	}
+	return s.Store.GetChatStateByID(ctx, arg)
+}
+
 func (s *chatReadCountingStore) GetChatQueuedMessageHead(ctx context.Context, id uuid.UUID) (database.ChatQueuedMessage, error) {
 	if s.inTx {
 		s.counts.mu.Lock()
@@ -211,27 +222,39 @@ func (s *chatReadCountingStore) GetChatQueuedMessageHead(ctx context.Context, id
 	return s.Store.GetChatQueuedMessageHead(ctx, id)
 }
 
+func (s *chatReadCountingStore) IsChatHeartbeatStale(ctx context.Context, arg database.IsChatHeartbeatStaleParams) (bool, error) {
+	if s.inTx {
+		s.counts.mu.Lock()
+		s.counts.isHeartbeatStale++
+		s.counts.mu.Unlock()
+	}
+	return s.Store.IsChatHeartbeatStale(ctx, arg)
+}
+
 // Reads under the transition lock directly lengthen lock hold time, so
 // a transition given the snapshot must validate against it.
 func TestChatMachine_Update_ValidatesFromSnapshot(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name            string
-		transition      func(*chatstate.Tx, *chatstate.ChatSnapshot, *testFixture) error
-		passSnapshot    bool
-		wantGetChatByID int
-		wantQueueHead   int
+		name                 string
+		transition           func(*chatstate.Tx, *chatstate.ChatSnapshot, *testFixture) error
+		passSnapshot         bool
+		wantGetChatByID      int
+		wantGetChatStateByID int
+		wantQueueHead        int
 	}{
-		// The publication read, plus queue head reads after the lock
-		// and for publication.
-		{name: "FinishTurn/WithSnapshot", transition: finishTurnFromSnapshot, passSnapshot: true, wantGetChatByID: 1, wantQueueHead: 2},
-		// Without a snapshot the transition reads the chat itself.
-		{name: "FinishTurn/WithoutSnapshot", transition: finishTurnFromSnapshot, passSnapshot: false, wantGetChatByID: 2, wantQueueHead: 3},
+		// One queue head read after the lock and one GetChatStateByID for publication.
+		{name: "FinishTurn/WithSnapshot", transition: finishTurnFromSnapshot, passSnapshot: true, wantGetChatByID: 0, wantGetChatStateByID: 1, wantQueueHead: 1},
+		// Without a snapshot the transition reads the chat state itself.
+		{name: "FinishTurn/WithoutSnapshot", transition: finishTurnFromSnapshot, passSnapshot: false, wantGetChatByID: 0, wantGetChatStateByID: 2, wantQueueHead: 1},
 		// SendMessage also checks queue capacity against the snapshot's
 		// queue state.
-		{name: "SendMessage/WithSnapshot", transition: sendMessageFromSnapshot, passSnapshot: true, wantGetChatByID: 1, wantQueueHead: 2},
-		{name: "SendMessage/WithoutSnapshot", transition: sendMessageFromSnapshot, passSnapshot: false, wantGetChatByID: 2, wantQueueHead: 4},
+		{name: "SendMessage/WithSnapshot", transition: sendMessageFromSnapshot, passSnapshot: true, wantGetChatByID: 0, wantGetChatStateByID: 1, wantQueueHead: 1},
+		{name: "SendMessage/WithoutSnapshot", transition: sendMessageFromSnapshot, passSnapshot: false, wantGetChatByID: 0, wantGetChatStateByID: 2, wantQueueHead: 2},
+		// DeliverSteerMessages with an empty steer lane makes no writes, so
+		// RecordGenerationAttempt can reuse the same snapshot without rereading.
+		{name: "DeliverSteerThenRecordAttempt/WithSnapshot", transition: deliverEmptySteerThenRecordAttempt, passSnapshot: true, wantGetChatByID: 0, wantGetChatStateByID: 1, wantQueueHead: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -250,7 +273,9 @@ func TestChatMachine_Update_ValidatesFromSnapshot(t *testing.T) {
 			require.NoError(t, err)
 
 			require.Equal(t, tc.wantGetChatByID, counts.getChatByID)
+			require.Equal(t, tc.wantGetChatStateByID, counts.getChatStateByID)
 			require.Equal(t, tc.wantQueueHead, counts.queueHead)
+			require.Equal(t, 0, counts.isHeartbeatStale)
 		})
 	}
 }
@@ -268,6 +293,56 @@ func sendMessageFromSnapshot(tx *chatstate.Tx, snapshot *chatstate.ChatSnapshot,
 		MaxQueueSize: codersdk.DefaultChatMaxQueuedMessagesPerChat,
 	})
 	return err
+}
+
+func deliverEmptySteerThenRecordAttempt(tx *chatstate.Tx, snapshot *chatstate.ChatSnapshot, _ *testFixture) error {
+	res, err := tx.DeliverSteerMessages(chatstate.DeliverSteerMessagesInput{Snapshot: snapshot})
+	if err != nil {
+		return err
+	}
+	if len(res.DeliveredMessages) > 0 {
+		return xerrors.New("expected empty steer lane")
+	}
+	_, err = tx.RecordGenerationAttempt(chatstate.RecordGenerationAttemptInput{Snapshot: snapshot})
+	return err
+}
+
+// TestChatMachine_Update_OwnedRunnableSkipsSeparateHeartbeatQuery verifies
+// that an Update keeping an owned chat in a runnable state reads heartbeat
+// staleness via GetChatStateByID without issuing IsChatHeartbeatStale and
+// suppresses chat:ownership when the lease is fresh.
+func TestChatMachine_Update_OwnedRunnableSkipsSeparateHeartbeatQuery(t *testing.T) {
+	t.Parallel()
+	f := newTestFixture(t)
+	ctx := testutil.Context(t, testutil.WaitShort)
+	created := createTestChat(t, f)
+
+	m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
+	_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+		_, err := tx.Acquire(chatstate.AcquireInput{
+			Snapshot: snapshot,
+			WorkerID: uuid.New(),
+			RunnerID: uuid.New(),
+		})
+		return err
+	})
+	require.NoError(t, err)
+
+	ownershipBefore := countChannel(f.Pub.channels, coderdpubsub.ChatStateOwnershipChannel)
+	counts := &chatReadCounts{}
+	counted := chatstate.NewChatMachine(&chatReadCountingStore{Store: f.DB, counts: counts}, f.Pub, created.Chat.ID)
+	_, err = counted.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+		_, err := tx.RecordGenerationAttempt(chatstate.RecordGenerationAttemptInput{Snapshot: snapshot})
+		return err
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, 0, counts.getChatByID)
+	require.Equal(t, 1, counts.getChatStateByID)
+	require.Equal(t, 1, counts.queueHead)
+	require.Equal(t, 0, counts.isHeartbeatStale)
+	require.Equal(t, ownershipBefore, countChannel(f.Pub.channels, coderdpubsub.ChatStateOwnershipChannel),
+		"fresh owned runnable chat must not emit chat:ownership")
 }
 
 func TestChatMachine_Update_SnapshotMatchesDatabase(t *testing.T) {
@@ -305,7 +380,10 @@ func TestChatMachine_UpdateReturnsChat(t *testing.T) {
 			return err
 		})
 		require.NoError(t, err)
-		require.Equal(t, 1, counts.getChatByID, "the returned row is the publication read")
+		require.Equal(t, 0, counts.getChatByID)
+		require.Equal(t, 1, counts.getChatStateByID, "the returned row is the publication read")
+		require.Equal(t, 1, counts.queueHead)
+		require.Equal(t, 0, counts.isHeartbeatStale)
 
 		committed := f.readChat(ctx, t, created.Chat.ID)
 		require.Equal(t, committed, updated)
@@ -491,4 +569,228 @@ func countChannel(channels []string, channel string) int {
 		}
 	}
 	return c
+}
+
+// TestGetChatStateByIDMatchesHeadAndHeartbeat verifies that the queue-head
+// fields returned by GetChatStateByID match LoadQueueState across all queue
+// shapes, and that HeartbeatStale matches IsChatHeartbeatStale and nil-owner
+// semantics.
+func TestGetChatStateByIDMatchesHeadAndHeartbeat(t *testing.T) {
+	t.Parallel()
+
+	t.Run("QueueHeadParity", func(t *testing.T) {
+		t.Parallel()
+		f := newTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		created := createTestChat(t, f)
+
+		assertMatches := func(t *testing.T, want chatstate.QueueState) {
+			t.Helper()
+			viaLoad, err := chatstate.LoadQueueState(ctx, f.DB, created.Chat.ID)
+			require.NoError(t, err)
+			require.Equal(t, want, viaLoad)
+
+			state, err := f.DB.GetChatStateByID(ctx, database.GetChatStateByIDParams{
+				ID:           created.Chat.ID,
+				StaleSeconds: chatstate.HeartbeatStaleSeconds,
+			})
+			require.NoError(t, err)
+			var viaState chatstate.QueueState
+			if state.QueueHasRows {
+				viaState = chatstate.QueueState{
+					HasRows:   true,
+					Paused:    state.QueueHeadEditingSince.Valid,
+					HeadSteer: database.ChatBusyBehavior(state.QueueHeadBusyBehavior) == database.ChatBusyBehaviorSteer,
+				}
+			}
+			require.Equal(t, want, viaState)
+		}
+
+		// 1. Empty queue.
+		assertMatches(t, chatstate.QueueState{})
+
+		// 2. Follow-up queued message.
+		q1, err := f.DB.InsertChatQueuedMessageWithCreator(ctx, database.InsertChatQueuedMessageWithCreatorParams{
+			ChatID:       created.Chat.ID,
+			Content:      userTextMessage("follow-up", f.User.ID, f.Model.ID).Content.RawMessage,
+			CreatedBy:    f.User.ID,
+			BusyBehavior: database.ChatBusyBehaviorQueue,
+		})
+		require.NoError(t, err)
+		assertMatches(t, chatstate.QueueState{HasRows: true})
+
+		// 3. Editing the follow-up head marks it paused.
+		_, err = f.DB.UpdateChatQueuedMessageEditing(ctx, database.UpdateChatQueuedMessageEditingParams{
+			ChatID:  created.Chat.ID,
+			ID:      q1.ID,
+			Editing: true,
+		})
+		require.NoError(t, err)
+		assertMatches(t, chatstate.QueueState{HasRows: true, Paused: true})
+
+		// 4. Adding a ready steer message beats the editing follow-up row.
+		s1, err := f.DB.InsertChatQueuedMessageWithCreator(ctx, database.InsertChatQueuedMessageWithCreatorParams{
+			ChatID:       created.Chat.ID,
+			Content:      userTextMessage("steer-1", f.User.ID, f.Model.ID).Content.RawMessage,
+			CreatedBy:    f.User.ID,
+			BusyBehavior: database.ChatBusyBehaviorSteer,
+		})
+		require.NoError(t, err)
+		assertMatches(t, chatstate.QueueState{HasRows: true, HeadSteer: true})
+
+		// 5. End edit on q1, add a second steer message, and mark it under
+		// edit: editing steer beats the earlier ready steer message (editing
+		// steer holds the steer lane).
+		_, err = f.DB.UpdateChatQueuedMessageEditing(ctx, database.UpdateChatQueuedMessageEditingParams{
+			ChatID:  created.Chat.ID,
+			ID:      q1.ID,
+			Editing: false,
+		})
+		require.NoError(t, err)
+		s2, err := f.DB.InsertChatQueuedMessageWithCreator(ctx, database.InsertChatQueuedMessageWithCreatorParams{
+			ChatID:       created.Chat.ID,
+			Content:      userTextMessage("steer-2", f.User.ID, f.Model.ID).Content.RawMessage,
+			CreatedBy:    f.User.ID,
+			BusyBehavior: database.ChatBusyBehaviorSteer,
+		})
+		require.NoError(t, err)
+		_, err = f.DB.UpdateChatQueuedMessageEditing(ctx, database.UpdateChatQueuedMessageEditingParams{
+			ChatID:  created.Chat.ID,
+			ID:      s2.ID,
+			Editing: true,
+		})
+		require.NoError(t, err)
+		assertMatches(t, chatstate.QueueState{HasRows: true, Paused: true, HeadSteer: true})
+
+		// 6. Ending edit on s2 returns s1 (ready steer) as the head.
+		_, err = f.DB.UpdateChatQueuedMessageEditing(ctx, database.UpdateChatQueuedMessageEditingParams{
+			ChatID:  created.Chat.ID,
+			ID:      s2.ID,
+			Editing: false,
+		})
+		require.NoError(t, err)
+		_ = s1
+		assertMatches(t, chatstate.QueueState{HasRows: true, HeadSteer: true})
+	})
+
+	t.Run("HeartbeatStaleParity", func(t *testing.T) {
+		t.Parallel()
+		tf := newTriggerFixture(t)
+		f := tf.f
+		ctx := testutil.Context(t, testutil.WaitShort)
+		created := createTestChat(t, f)
+
+		// Unowned chat (NULL worker_id / runner_id) is always stale.
+		row, err := f.DB.GetChatStateByID(ctx, database.GetChatStateByIDParams{
+			ID:           created.Chat.ID,
+			StaleSeconds: chatstate.HeartbeatStaleSeconds,
+		})
+		require.NoError(t, err)
+		require.True(t, row.HeartbeatStale)
+
+		// Acquire ownership with runner A: creates a fresh heartbeat row.
+		workerA := uuid.New()
+		runnerA := uuid.New()
+		m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
+		_, err = m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+			_, err := tx.Acquire(chatstate.AcquireInput{
+				Snapshot: snapshot,
+				WorkerID: workerA,
+				RunnerID: runnerA,
+			})
+			return err
+		})
+		require.NoError(t, err)
+
+		row, err = f.DB.GetChatStateByID(ctx, database.GetChatStateByIDParams{
+			ID:           created.Chat.ID,
+			StaleSeconds: chatstate.HeartbeatStaleSeconds,
+		})
+		require.NoError(t, err)
+		isStale, err := f.DB.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{
+			ChatID:       created.Chat.ID,
+			RunnerID:     runnerA,
+			StaleSeconds: chatstate.HeartbeatStaleSeconds,
+		})
+		require.NoError(t, err)
+		require.False(t, isStale)
+		require.Equal(t, isStale, row.HeartbeatStale)
+
+		// With StaleSeconds=0, heartbeat_at <= NOW() is stale, matching IsChatHeartbeatStale.
+		row, err = f.DB.GetChatStateByID(ctx, database.GetChatStateByIDParams{
+			ID:           created.Chat.ID,
+			StaleSeconds: 0,
+		})
+		require.NoError(t, err)
+		isStale, err = f.DB.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{
+			ChatID:       created.Chat.ID,
+			RunnerID:     runnerA,
+			StaleSeconds: 0,
+		})
+		require.NoError(t, err)
+		require.True(t, isStale)
+		require.Equal(t, isStale, row.HeartbeatStale)
+
+		// Runner B takes over while runner A's heartbeat stays fresh.
+		// Aging runner B's heartbeat must report stale even though
+		// runner A's row is still fresh (pins hb.runner_id = c.runner_id).
+		workerB := uuid.New()
+		runnerB := uuid.New()
+		_, err = m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+			_, err := tx.Acquire(chatstate.AcquireInput{
+				Snapshot: snapshot,
+				WorkerID: workerB,
+				RunnerID: runnerB,
+			})
+			return err
+		})
+		require.NoError(t, err)
+		_, err = tf.sqlDB.ExecContext(ctx, `
+			UPDATE chat_heartbeats
+			SET heartbeat_at = NOW() - INTERVAL '120 seconds'
+			WHERE chat_id = $1 AND runner_id = $2
+		`, created.Chat.ID, runnerB)
+		require.NoError(t, err)
+
+		row, err = f.DB.GetChatStateByID(ctx, database.GetChatStateByIDParams{
+			ID:           created.Chat.ID,
+			StaleSeconds: chatstate.HeartbeatStaleSeconds,
+		})
+		require.NoError(t, err)
+		isStale, err = f.DB.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{
+			ChatID:       created.Chat.ID,
+			RunnerID:     runnerB,
+			StaleSeconds: chatstate.HeartbeatStaleSeconds,
+		})
+		require.NoError(t, err)
+		require.True(t, isStale)
+		require.True(t, row.HeartbeatStale)
+
+		// Missing heartbeat row for an owned chat is stale.
+		require.NoError(t, f.DB.DeleteAllChatHeartbeats(ctx, created.Chat.ID))
+		row, err = f.DB.GetChatStateByID(ctx, database.GetChatStateByIDParams{
+			ID:           created.Chat.ID,
+			StaleSeconds: chatstate.HeartbeatStaleSeconds,
+		})
+		require.NoError(t, err)
+		isStale, err = f.DB.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{
+			ChatID:       created.Chat.ID,
+			RunnerID:     runnerB,
+			StaleSeconds: chatstate.HeartbeatStaleSeconds,
+		})
+		require.NoError(t, err)
+		require.True(t, isStale)
+		require.Equal(t, isStale, row.HeartbeatStale)
+	})
+
+	t.Run("MissingChatReturnsNoRows", func(t *testing.T) {
+		t.Parallel()
+		f := newTestFixture(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		_, err := f.DB.GetChatStateByID(ctx, database.GetChatStateByIDParams{
+			ID:           uuid.New(),
+			StaleSeconds: chatstate.HeartbeatStaleSeconds,
+		})
+		require.ErrorIs(t, err, sql.ErrNoRows)
+	})
 }

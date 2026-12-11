@@ -626,7 +626,7 @@ type sqlcQuerier interface {
 	GetChatQueuedMessageByID(ctx context.Context, arg GetChatQueuedMessageByIDParams) (ChatQueuedMessage, error)
 	// Returns the queue head: the first row in GetChatQueuedMessages order.
 	// A steer row under edit comes first instead, because it holds the
-	// whole steer lane.
+	// whole steer lane. Keep the ORDER BY in sync with GetChatStateByID.
 	GetChatQueuedMessageHead(ctx context.Context, chatID uuid.UUID) (ChatQueuedMessage, error)
 	// Returns the queue in promotion order (steer lane first, then the queue
 	// lane, each by position ASC, id ASC), the same order chatstate uses to
@@ -642,6 +642,10 @@ type sqlcQuerier interface {
 	GetChatRetentionDays(ctx context.Context) (int32, error)
 	// GetChatSiteConfigValue returns raw text and row presence for an audited chat site configuration.
 	GetChatSiteConfigValue(ctx context.Context, configKey string) (GetChatSiteConfigValueRow, error)
+	// Reads the expanded chat row together with the queue head fields needed
+	// to classify execution state and whether the chat's runner heartbeat is
+	// missing or stale. The lateral ORDER BY matches GetChatQueuedMessageHead.
+	GetChatStateByID(ctx context.Context, arg GetChatStateByIDParams) (GetChatStateByIDRow, error)
 	GetChatStreamSyncRows(ctx context.Context, ids []uuid.UUID) ([]GetChatStreamSyncRowsRow, error)
 	GetChatSystemPrompt(ctx context.Context) (string, error)
 	// GetChatSystemPromptConfig returns both chat system prompt settings in a

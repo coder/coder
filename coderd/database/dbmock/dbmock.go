@@ -4013,6 +4013,21 @@ func (mr *MockStoreMockRecorder) GetChatSiteConfigValue(ctx, configKey any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatSiteConfigValue", reflect.TypeOf((*MockStore)(nil).GetChatSiteConfigValue), ctx, configKey)
 }
 
+// GetChatStateByID mocks base method.
+func (m *MockStore) GetChatStateByID(ctx context.Context, arg database.GetChatStateByIDParams) (database.GetChatStateByIDRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatStateByID", ctx, arg)
+	ret0, _ := ret[0].(database.GetChatStateByIDRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatStateByID indicates an expected call of GetChatStateByID.
+func (mr *MockStoreMockRecorder) GetChatStateByID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatStateByID", reflect.TypeOf((*MockStore)(nil).GetChatStateByID), ctx, arg)
+}
+
 // GetChatStreamSyncRows mocks base method.
 func (m *MockStore) GetChatStreamSyncRows(ctx context.Context, ids []uuid.UUID) ([]database.GetChatStreamSyncRowsRow, error) {
 	m.ctrl.T.Helper()

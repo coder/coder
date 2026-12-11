@@ -2128,6 +2128,14 @@ func (m queryMetricsStore) GetChatSiteConfigValue(ctx context.Context, configKey
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetChatStateByID(ctx context.Context, arg database.GetChatStateByIDParams) (database.GetChatStateByIDRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatStateByID(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetChatStateByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatStateByID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetChatStreamSyncRows(ctx context.Context, ids []uuid.UUID) ([]database.GetChatStreamSyncRowsRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatStreamSyncRows(ctx, ids)
