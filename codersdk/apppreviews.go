@@ -34,14 +34,12 @@ type AppPreviewSignInResponse struct {
 	Origin string `json:"origin"`
 	// Sandbox is the iframe sandbox to frame the preview with.
 	Sandbox string `json:"sandbox"`
-	// Watchable reports whether the preview is a file or directory preview that
-	// can be watched via the app-previews/watch endpoint.
-	Watchable bool `json:"watchable,omitempty"`
 }
 
 // PreviewWatchUnavailableCloseCode is the WebSocket close status code sent by
-// coderd when a file preview is unpublished or the workspace agent does not
-// support watching. Clients should not reconnect after receiving this code.
+// coderd when a preview cannot be watched: it is not a published file
+// preview, or the workspace agent does not support watching. Clients should
+// not reconnect after receiving this code.
 const PreviewWatchUnavailableCloseCode = 4004
 
 // AppPreviewWatchEvent is sent over the preview watch WebSocket on connect

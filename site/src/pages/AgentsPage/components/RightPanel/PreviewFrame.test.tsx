@@ -2,10 +2,13 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
-import type {
-	AppPreviewSignInRequest,
-	AppPreviewSignInResponse,
+import {
+	type AppPreviewSignInRequest,
+	type AppPreviewSignInResponse,
+	type AppPreviewWatchEvent,
+	PreviewWatchUnavailableCloseCode,
 } from "#/api/typesGenerated";
 import { getPreferredProxy, ProxyContext } from "#/contexts/ProxyContext";
 import {
@@ -14,7 +17,13 @@ import {
 } from "#/testHelpers/chatEntities";
 import { MockHealthyWildWorkspaceProxy } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
+import {
+	createMockWebSocket,
+	type MockWebSocketServer,
+} from "#/testHelpers/websockets";
+import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import { PreviewFrame } from "./PreviewFrame";
+import { WatchedPreviewFrame } from "./WatchedPreviewFrame";
 
 const workspaceId = "workspace-1";
 const mockPreviewRequest: Omit<AppPreviewSignInRequest, "region_id"> = {
@@ -26,9 +35,10 @@ const mockPreviewRequest: Omit<AppPreviewSignInRequest, "region_id"> = {
 const { origin } = MockPreviewAddressResponse;
 const signInNeeded = "coder-preview-sign-in-needed";
 
-const renderPreviewFrame = (title: string) =>
-	render(
-		<QueryClientProvider client={createTestQueryClient()}>
+const renderWithProviders = (ui: React.ReactElement) => {
+	const queryClient = createTestQueryClient();
+	const wrapper = ({ children }: React.PropsWithChildren) => (
+		<QueryClientProvider client={queryClient}>
 			<ProxyContext
 				value={{
 					proxy: getPreferredProxy(
@@ -45,14 +55,61 @@ const renderPreviewFrame = (title: string) =>
 					refetchProxyLatencies: () => new Date(),
 				}}
 			>
-				<PreviewFrame
-					workspaceId={workspaceId}
-					preview={mockPreviewRequest}
-					title={title}
-				/>
+				{children}
 			</ProxyContext>
-		</QueryClientProvider>,
+		</QueryClientProvider>
 	);
+	return render(ui, { wrapper });
+};
+
+const renderPreviewFrame = (title: string) =>
+	renderWithProviders(
+		<PreviewFrame
+			workspaceId={workspaceId}
+			preview={mockPreviewRequest}
+			title={title}
+		/>,
+	);
+
+const watchedFrame = (visible: boolean, reloadCount: number) => (
+	<WatchedPreviewFrame
+		workspaceId={workspaceId}
+		preview={mockPreviewRequest}
+		title="Docs site"
+		visible={visible}
+		reloadCount={reloadCount}
+	/>
+);
+
+// servers holds the server end of each watch connection, oldest first.
+const renderWatchedFrame = () => {
+	vi.spyOn(API.experimental, "getPreviewAddress").mockResolvedValue(
+		MockPreviewAddressResponse,
+	);
+	const servers: MockWebSocketServer[] = [];
+	vi.spyOn(apiModule, "watchAppPreview").mockImplementation(
+		() =>
+			new OneWayWebSocket({
+				apiRoute: "/api/experimental/watch",
+				websocketInit: (url) => {
+					const [socket, server] = createMockWebSocket(url);
+					servers.push(server);
+					return socket;
+				},
+			}),
+	);
+	return { servers, ...renderWithProviders(watchedFrame(true, 0)) };
+};
+
+const sendEvent = (server: MockWebSocketServer, event: AppPreviewWatchEvent) =>
+	act(() =>
+		server.publishMessage(
+			new MessageEvent("message", { data: JSON.stringify(event) }),
+		),
+	);
+
+const closeWith = (server: MockWebSocketServer, code: number) =>
+	act(() => server.publishClose(new CloseEvent("close", { code })));
 
 // The wrapper is a generated document, not part of the rendered page, so it
 // can only be inspected by parsing it.
@@ -90,6 +147,7 @@ const settle = () =>
 	act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
@@ -246,5 +304,85 @@ describe("PreviewFrame", () => {
 			),
 		);
 		expect(signIn).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("WatchedPreviewFrame", () => {
+	it("reloads only on a changed revision, retries disconnects, and stops while unavailable until reopened", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const { servers, rerender } = renderWatchedFrame();
+		const initialFrame = await screen.findByTitle("Docs site");
+		expect(screen.queryByRole("switch")).toBeNull();
+
+		sendEvent(servers[0], { revision: "rev-1" });
+		expect(screen.getByRole("switch", { name: "Auto-refresh" })).toBeChecked();
+		expect(screen.getByTitle("Docs site")).toBe(initialFrame);
+
+		closeWith(servers[0], 1006);
+		expect(
+			screen.getByRole("switch", { name: "Auto-refresh (reconnecting)" }),
+		).toBeChecked();
+		act(() => vi.advanceTimersByTime(1500));
+		sendEvent(servers[1], { revision: "rev-1" });
+		expect(screen.getByRole("switch", { name: "Auto-refresh" })).toBeChecked();
+		expect(screen.getByTitle("Docs site")).toBe(initialFrame);
+
+		sendEvent(servers[1], { revision: "rev-2" });
+		expect(screen.getByTitle("Docs site")).not.toBe(initialFrame);
+
+		closeWith(servers[1], PreviewWatchUnavailableCloseCode);
+		act(() => vi.advanceTimersByTime(15_000));
+		expect(servers).toHaveLength(2);
+		expect(screen.queryByRole("switch")).toBeNull();
+
+		// Reopening watches again; a preview that can't be watched shows no switch.
+		rerender(watchedFrame(true, 1));
+		closeWith(servers[2], PreviewWatchUnavailableCloseCode);
+		act(() => vi.advanceTimersByTime(15_000));
+		expect(servers).toHaveLength(3);
+		expect(screen.queryByRole("switch")).toBeNull();
+	});
+
+	it("pauses while hidden or off, and keeps the toggle and the next edit across reopens", async () => {
+		const { servers, rerender } = renderWatchedFrame();
+		const initialFrame = await screen.findByTitle("Docs site");
+		sendEvent(servers[0], { revision: "rev-1" });
+
+		rerender(watchedFrame(false, 0));
+		expect(servers[0].isConnectionOpen).toBe(false);
+		rerender(watchedFrame(true, 0));
+		sendEvent(servers[1], { revision: "rev-2", truncated: true });
+		const returnedFrame = screen.getByTitle("Docs site");
+		expect(returnedFrame).not.toBe(initialFrame);
+
+		const toggle = screen.getByRole("switch", {
+			name: "Auto-refresh (partial)",
+		});
+		expect(screen.getByTitle(/watch limit/)).toContainElement(toggle);
+		await userEvent.click(toggle);
+		expect(servers[1].isConnectionOpen).toBe(false);
+
+		// Reopening while off reloads and refetches; the next revision is a baseline.
+		rerender(watchedFrame(true, 1));
+		const reopenedFrame = screen.getByTitle("Docs site");
+		expect(reopenedFrame).not.toBe(returnedFrame);
+		await waitFor(() =>
+			expect(API.experimental.getPreviewAddress).toHaveBeenCalledTimes(2),
+		);
+		expect(screen.getByRole("switch")).not.toBeChecked();
+		await userEvent.click(screen.getByRole("switch"));
+		sendEvent(servers[2], { revision: "rev-3" });
+		expect(screen.getByTitle("Docs site")).toBe(reopenedFrame);
+		sendEvent(servers[2], { revision: "rev-4" });
+		const editedFrame = screen.getByTitle("Docs site");
+		expect(editedFrame).not.toBe(reopenedFrame);
+
+		// Reopening while connected keeps the socket and the next edit.
+		rerender(watchedFrame(true, 2));
+		const reopenedAgainFrame = screen.getByTitle("Docs site");
+		expect(reopenedAgainFrame).not.toBe(editedFrame);
+		sendEvent(servers[2], { revision: "rev-5" });
+		expect(servers).toHaveLength(3);
+		expect(screen.getByTitle("Docs site")).not.toBe(reopenedAgainFrame);
 	});
 });

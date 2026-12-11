@@ -1,20 +1,12 @@
 import { API } from "#/api/api";
 import type { AppPreviewSignInRequest } from "#/api/typesGenerated";
 
-export const previewAddressKey = (
-	workspaceId: string,
-	request?: AppPreviewSignInRequest,
-) =>
-	request
-		? (["previews", "address", workspaceId, request] as const)
-		: (["previews", "address", workspaceId] as const);
-
 /** Where a preview loads in the request's region. Fetching it mints no key. */
 export const previewAddress = (
 	workspaceId: string,
 	request: AppPreviewSignInRequest,
 ) => ({
-	queryKey: previewAddressKey(workspaceId, request),
+	queryKey: ["previews", "address", workspaceId, request],
 	queryFn: () => API.experimental.getPreviewAddress(workspaceId, request),
 });
 

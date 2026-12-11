@@ -1,14 +1,11 @@
-import type React from "react";
-import { useEffect, useEffectEvent, useId, useState } from "react";
-import { useQuery } from "react-query";
+import { useEffect, useEffectEvent, useState } from "react";
 import { watchAppPreview } from "#/api/api";
-import { previewAddress } from "#/api/queries/previews";
 import {
 	type AppPreviewSignInRequest,
+	type AppPreviewWatchEvent,
 	PreviewWatchUnavailableCloseCode,
 } from "#/api/typesGenerated";
 import { Switch } from "#/components/Switch/Switch";
-import { useProxy } from "#/contexts/ProxyContext";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import { PreviewFrame } from "./PreviewFrame";
 
@@ -18,80 +15,49 @@ type WatchedPreviewFrameProps = {
 	title: string;
 	visible: boolean;
 	/** Changing it reloads the preview frame without resetting auto-refresh state. */
-	reloadCount?: number;
+	reloadCount: number;
 };
 
-/**
- * Renders a port or file preview via PreviewFrame and, when the preview is
- * watchable, streams on-disk revision updates while visible and enabled.
- */
+type WatchState = {
+	/** A connection's first revision after a reload is the new baseline. */
+	reloadCount?: number;
+	revision?: string;
+	changes: number;
+	truncated?: boolean;
+	status?: "reconnecting" | "unavailable";
+};
+
+/** Renders PreviewFrame, reloading it when the preview changes on disk. */
 export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 	workspaceId,
 	preview,
 	title,
 	visible,
-	reloadCount = 0,
+	reloadCount,
 }) => {
-	const switchId = useId();
-	const { proxy } = useProxy();
-	const addressQuery = useQuery(
-		previewAddress(workspaceId, { ...preview, region_id: proxy.proxy?.id }),
-	);
-	const watchable = Boolean(addressQuery.data?.watchable);
+	const { agent_name: agentName, preview_slug: previewSlug } = preview;
 	const [autoRefresh, setAutoRefresh] = useState(true);
-	const [watchState, setWatchState] = useState<{
-		forReload?: number;
-		initial?: string;
-		current?: string;
-		unavailable?: boolean;
-		disconnected?: boolean;
-		truncated?: boolean;
-	}>({});
-	// Clear 4004 unavailability when open_preview reloads the tab (e.g. after
-	// an agent restart re-publishes the preview).
+	const [watch, setWatch] = useState<WatchState>({ changes: 0 });
 	const unavailable =
-		Boolean(watchState.unavailable) && watchState.forReload === reloadCount;
-	const canWatch = watchable && !unavailable;
-	const shouldWatch = canWatch && visible && autoRefresh;
+		watch.status === "unavailable" && watch.reloadCount === reloadCount;
+	const shouldWatch = visible && autoRefresh && !unavailable;
 
-	const handleWatchMessage = useEffectEvent(
-		(next: string, truncated: boolean | undefined, isInitial: boolean) => {
-			setWatchState((prev) => {
-				const rebaseline =
-					prev.initial === undefined ||
-					(isInitial && prev.forReload !== reloadCount);
-				if (rebaseline) {
-					return {
-						forReload: reloadCount,
-						initial: next,
-						current: next,
-						truncated,
-					};
-				}
-				if (
-					prev.forReload === reloadCount &&
-					prev.current === next &&
-					prev.truncated === truncated &&
-					!prev.disconnected
-				) {
-					return prev;
-				}
-				return {
-					forReload: reloadCount,
-					initial: prev.forReload === reloadCount ? prev.initial : prev.current,
-					current: next,
-					truncated,
-				};
+	const handleRevision = useEffectEvent(
+		({ revision, truncated }: AppPreviewWatchEvent, isInitial: boolean) => {
+			setWatch((prev) => {
+				const isBaseline = isInitial && prev.reloadCount !== reloadCount;
+				const changed = !isBaseline && revision !== prev.revision;
+				const changes = changed ? prev.changes + 1 : prev.changes;
+				return { reloadCount, revision, truncated, changes };
 			});
 		},
 	);
 
-	const handleWatchUnavailable = useEffectEvent(() => {
-		setWatchState((prev) => ({
-			...prev,
-			forReload: reloadCount,
-			unavailable: true,
-			disconnected: false,
+	const handleUnavailable = useEffectEvent(() => {
+		setWatch(({ changes }) => ({
+			reloadCount,
+			changes,
+			status: "unavailable",
 		}));
 	});
 
@@ -101,61 +67,42 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 		}
 		const dispose = createReconnectingWebSocket({
 			connect() {
-				const socket = watchAppPreview(
-					workspaceId,
-					preview.agent_name,
-					preview.preview_slug,
-				);
-				let receivedInitial = false;
+				const socket = watchAppPreview(workspaceId, agentName, previewSlug);
+				let isInitial = true;
 				socket.addEventListener("message", (event) => {
-					if (event.parseError || !event.parsedMessage.revision) {
-						return;
+					if (!event.parseError && event.parsedMessage.revision) {
+						handleRevision(event.parsedMessage, isInitial);
+						isInitial = false;
 					}
-					const isInitial = !receivedInitial;
-					receivedInitial = true;
-					handleWatchMessage(
-						event.parsedMessage.revision,
-						event.parsedMessage.truncated,
-						isInitial,
-					);
 				});
 				socket.addEventListener("close", (event) => {
 					if (event.code === PreviewWatchUnavailableCloseCode) {
 						dispose();
-						handleWatchUnavailable();
+						handleUnavailable();
 					}
 				});
 				return socket;
 			},
 			onOpen() {
-				setWatchState((prev) =>
-					prev.disconnected ? { ...prev, disconnected: false } : prev,
+				setWatch((prev) =>
+					prev.status === "reconnecting"
+						? { ...prev, status: undefined }
+						: prev,
 				);
 			},
 			onDisconnect() {
-				setWatchState((prev) =>
-					prev.disconnected ? prev : { ...prev, disconnected: true },
-				);
+				setWatch((prev) => ({ ...prev, status: "reconnecting" }));
 			},
 		});
 		return dispose;
-	}, [shouldWatch, workspaceId, preview.agent_name, preview.preview_slug]);
-
-	// Keep revision undefined while the disk matches the first snapshot for the
-	// current reloadCount so initial handshakes and reloadCount bumps don't double-remount.
-	const watchRevision =
-		watchState.forReload === reloadCount &&
-		watchState.current !== watchState.initial
-			? watchState.current
-			: undefined;
-	const revision = `${reloadCount}-${watchRevision ?? ""}`;
+	}, [shouldWatch, workspaceId, agentName, previewSlug]);
 
 	let switchLabel = "Auto-refresh";
 	let switchTitle: string | undefined;
-	if (autoRefresh && watchState.disconnected) {
+	if (autoRefresh && watch.status === "reconnecting") {
 		switchLabel = "Auto-refresh (reconnecting)";
 		switchTitle = "Preview file watcher disconnected; retrying";
-	} else if (watchState.truncated) {
+	} else if (watch.truncated) {
 		switchLabel = "Auto-refresh (partial)";
 		switchTitle =
 			"Some subdirectories are excluded or exceed the watch limit and will not trigger auto-refresh";
@@ -163,20 +110,19 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 
 	return (
 		<PreviewFrame
+			key={reloadCount}
 			workspaceId={workspaceId}
 			preview={preview}
 			title={title}
-			revision={revision}
+			revision={watch.changes}
 			toolbarActions={
-				canWatch && (
+				watch.revision !== undefined && (
 					<label
-						htmlFor={switchId}
 						className="flex cursor-pointer items-center gap-1.5 px-1 text-xs text-content-secondary"
 						title={switchTitle}
 					>
-						<span>{switchLabel}</span>
+						{switchLabel}
 						<Switch
-							id={switchId}
 							size="sm"
 							checked={autoRefresh}
 							onCheckedChange={setAutoRefresh}

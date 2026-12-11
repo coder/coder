@@ -1882,19 +1882,17 @@ None
 {
   "origin": "string",
   "sandbox": "string",
-  "url": "string",
-  "watchable": true
+  "url": "string"
 }
 ```
 
 ### Properties
 
-| Name        | Type    | Required | Restrictions | Description                                                                                                                                                                                             |
-|-------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `origin`    | string  | false    |              | Origin is the preview's origin. Clients should allow their frame to load only this origin.                                                                                                              |
-| `sandbox`   | string  | false    |              | Sandbox is the iframe sandbox to frame the preview with.                                                                                                                                                |
-| `url`       | string  | false    |              | URL is the preview URL. From sign-in, it also carries a sign-in token for the preview's host, valid for one minute, plus up to one minute of clock leeway between coderd and the server that checks it. |
-| `watchable` | boolean | false    |              | Watchable reports whether the preview is a file or directory preview that can be watched via the app-previews/watch endpoint.                                                                           |
+| Name      | Type   | Required | Restrictions | Description                                                                                                                                                                                             |
+|-----------|--------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `origin`  | string | false    |              | Origin is the preview's origin. Clients should allow their frame to load only this origin.                                                                                                              |
+| `sandbox` | string | false    |              | Sandbox is the iframe sandbox to frame the preview with.                                                                                                                                                |
+| `url`     | string | false    |              | URL is the preview URL. From sign-in, it also carries a sign-in token for the preview's host, valid for one minute, plus up to one minute of clock leeway between coderd and the server that checks it. |
 
 ## codersdk.AppPreviewWatchEvent
 

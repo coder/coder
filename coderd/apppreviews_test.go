@@ -3,7 +3,6 @@ package coderd_test
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +30,7 @@ import (
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
 func TestAppPreviewSignIn(t *testing.T) {
@@ -81,7 +81,6 @@ func TestAppPreviewSignIn(t *testing.T) {
 
 		res, err := signIn(client, valid)
 		require.NoError(t, err)
-		require.False(t, res.Watchable)
 		host := valid.PreviewSlug + "--dev--" + ws.Workspace.Name + "--" + owner.Username + ".apps.test.coder.com"
 		require.Equal(t, "http://"+host, res.Origin)
 		require.Equal(t, "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads", res.Sandbox)
@@ -517,15 +516,12 @@ func TestAppPreviewWatch(t *testing.T) {
 	published, err := agentConn.OpenPreview(ctx, workspacesdk.OpenPreviewRequest{Path: page})
 	require.NoError(t, err)
 
-	// File preview address reports Watchable=true.
-	addr, err := codersdk.NewExperimentalClient(client).AppPreviewAddress(ctx, ws.Workspace.ID, codersdk.AppPreviewSignInRequest{
-		AgentName:   "dev",
-		PreviewSlug: published.ID.Slug(),
+	readOnlyToken, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+		Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeWorkspaceRead},
 	})
 	require.NoError(t, err)
-	require.True(t, addr.Watchable)
 
-	dialWatch := func(ctx context.Context, slug, token string) (*websocket.Conn, int, error) {
+	dialWatch := func(ctx context.Context, t *testing.T, slug, token string) (*websocket.Conn, int, error) {
 		wsURL := fmt.Sprintf(
 			"ws%s/api/experimental/workspaces/%s/app-previews/watch?agent_name=dev&preview_slug=%s",
 			strings.TrimPrefix(client.URL.String(), "http"),
@@ -535,65 +531,74 @@ func TestAppPreviewWatch(t *testing.T) {
 		conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
 			HTTPHeader: http.Header{codersdk.SessionTokenHeader: {token}},
 		})
-		var status int
-		if resp != nil {
-			status = resp.StatusCode
-			if resp.Body != nil {
-				_ = resp.Body.Close()
-			}
+		if err == nil {
+			t.Cleanup(func() { _ = conn.CloseNow() })
 		}
-		return conn, status, err
-	}
-	readEvent := func(t *testing.T, conn *websocket.Conn) codersdk.AppPreviewWatchEvent {
-		t.Helper()
-		_, raw, err := conn.Read(ctx)
-		require.NoError(t, err)
-		var ev codersdk.AppPreviewWatchEvent
-		require.NoError(t, json.Unmarshal(raw, &ev))
-		require.NotEmpty(t, ev.Revision)
-		return ev
+		if resp == nil {
+			return conn, 0, err
+		}
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return conn, resp.StatusCode, err
 	}
 
-	conn, _, err := dialWatch(ctx, published.ID.Slug(), client.SessionToken())
+	conn, _, err := dialWatch(ctx, t, published.ID.Slug(), client.SessionToken())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.CloseNow() })
 
-	initial := readEvent(t, conn)
+	var initial, updated codersdk.AppPreviewWatchEvent
+	require.NoError(t, wsjson.Read(ctx, conn, &initial))
+	require.NotEmpty(t, initial.Revision)
 	require.NoError(t, os.WriteFile(page, []byte("<h1>version 2</h1>"), 0o600))
-	require.NotEqual(t, initial.Revision, readEvent(t, conn).Revision)
-
-	t.Run("UnpublishedClosesWith4004", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		unpubConn, _, err := dialWatch(ctx, "preview--deadbeef", client.SessionToken())
-		require.NoError(t, err)
-		defer func() { _ = unpubConn.CloseNow() }()
-
-		_, _, readErr := unpubConn.Read(ctx)
-		require.Equal(t, websocket.StatusCode(codersdk.PreviewWatchUnavailableCloseCode), websocket.CloseStatus(readErr))
-	})
-
-	readOnlyToken, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
-		Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeWorkspaceRead},
-	})
-	require.NoError(t, err)
+	require.NoError(t, wsjson.Read(ctx, conn, &updated))
+	require.NotEqual(t, initial.Revision, updated.Revision)
 
 	for _, tc := range []struct {
-		name   string
-		slug   string
-		token  string
-		status int
+		name      string
+		slug      string
+		token     string
+		status    int
+		closeCode websocket.StatusCode
 	}{
-		{"PortSlugReturns400", "preview--3000", client.SessionToken(), http.StatusBadRequest},
-		{"NonOwnerReturns404", published.ID.Slug(), otherClient.SessionToken(), http.StatusNotFound},
-		{"ReadOnlyScopeReturns404", published.ID.Slug(), readOnlyToken.Key, http.StatusNotFound},
+		{
+			name:      "UnpublishedCloses",
+			slug:      "preview--deadbeef",
+			token:     client.SessionToken(),
+			closeCode: codersdk.PreviewWatchUnavailableCloseCode,
+		},
+		{
+			name:      "PortSlugCloses",
+			slug:      "preview--3000",
+			token:     client.SessionToken(),
+			closeCode: codersdk.PreviewWatchUnavailableCloseCode,
+		},
+		{
+			name:   "NonOwnerReturns404",
+			slug:   published.ID.Slug(),
+			token:  otherClient.SessionToken(),
+			status: http.StatusNotFound,
+		},
+		{
+			name:   "ReadOnlyScopeReturns404",
+			slug:   published.ID.Slug(),
+			token:  readOnlyToken.Key,
+			status: http.StatusNotFound,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitShort)
-			_, status, err := dialWatch(ctx, tc.slug, tc.token)
-			require.Error(t, err)
-			require.Equal(t, tc.status, status)
+
+			conn, status, err := dialWatch(ctx, t, tc.slug, tc.token)
+			if tc.status != 0 {
+				require.Error(t, err)
+				require.Equal(t, tc.status, status)
+				return
+			}
+			require.NoError(t, err)
+
+			_, _, err = conn.Read(ctx)
+			require.Equal(t, tc.closeCode, websocket.CloseStatus(err))
 		})
 	}
 }

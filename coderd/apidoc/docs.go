@@ -22781,10 +22781,6 @@ const docTemplate = `{
                 "url": {
                     "description": "URL is the preview URL. From sign-in, it also carries a sign-in token\nfor the preview's host, valid for one minute, plus up to one minute of\nclock leeway between coderd and the server that checks it.",
                     "type": "string"
-                },
-                "watchable": {
-                    "description": "Watchable reports whether the preview is a file or directory preview that\ncan be watched via the app-previews/watch endpoint.",
-                    "type": "boolean"
                 }
             }
         },

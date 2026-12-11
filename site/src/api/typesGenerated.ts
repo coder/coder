@@ -1952,11 +1952,6 @@ export interface AppPreviewSignInResponse {
 	 * Sandbox is the iframe sandbox to frame the preview with.
 	 */
 	readonly sandbox: string;
-	/**
-	 * Watchable reports whether the preview is a file or directory preview that
-	 * can be watched via the app-previews/watch endpoint.
-	 */
-	readonly watchable?: boolean;
 }
 
 // From codersdk/apppreviews.go
@@ -9587,8 +9582,9 @@ export const PreviewSessionTokenCookie = "coder_preview_session_token";
 // From codersdk/apppreviews.go
 /**
  * PreviewWatchUnavailableCloseCode is the WebSocket close status code sent by
- * coderd when a file preview is unpublished or the workspace agent does not
- * support watching. Clients should not reconnect after receiving this code.
+ * coderd when a preview cannot be watched: it is not a published file
+ * preview, or the workspace agent does not support watching. Clients should
+ * not reconnect after receiving this code.
  */
 export const PreviewWatchUnavailableCloseCode = 4004;
 

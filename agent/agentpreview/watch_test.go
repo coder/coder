@@ -21,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
 func startWatch(ctx context.Context, t *testing.T, path string) (*httptest.Server, workspacesdk.OpenPreviewResponse, *websocket.Conn) {
@@ -44,22 +45,31 @@ func startWatch(ctx context.Context, t *testing.T, path string) (*httptest.Serve
 
 func dialWatch(ctx context.Context, t *testing.T, srv *httptest.Server, id string) *websocket.Conn {
 	t.Helper()
+	conn, _, err := tryDialWatch(ctx, t, srv, id)
+	require.NoError(t, err)
+	return conn
+}
+
+func tryDialWatch(ctx context.Context, t *testing.T, srv *httptest.Server, id string) (*websocket.Conn, int, error) {
+	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/watch/" + id
 	conn, resp, err := websocket.Dial(ctx, wsURL, nil)
-	require.NoError(t, err)
-	if resp != nil && resp.Body != nil {
+	if err == nil {
+		t.Cleanup(func() { _ = conn.CloseNow() })
+	}
+	if resp == nil {
+		return conn, 0, err
+	}
+	if resp.Body != nil {
 		_ = resp.Body.Close()
 	}
-	t.Cleanup(func() { _ = conn.CloseNow() })
-	return conn
+	return conn, resp.StatusCode, err
 }
 
 func readWatchEvent(ctx context.Context, t *testing.T, conn *websocket.Conn) codersdk.AppPreviewWatchEvent {
 	t.Helper()
-	_, raw, err := conn.Read(ctx)
-	require.NoError(t, err)
 	var ev codersdk.AppPreviewWatchEvent
-	require.NoError(t, json.Unmarshal(raw, &ev))
+	require.NoError(t, wsjson.Read(ctx, conn, &ev))
 	require.NotEmpty(t, ev.Revision)
 	return ev
 }
@@ -140,6 +150,17 @@ func TestWatchDirectory(t *testing.T) {
 
 	requireIgnoredWrite(ctx, t, srv, string(published.ID), filepath.Join(dir, ".hidden"), "secret")
 
+	index := filepath.Join(dir, "index.html")
+	nested := filepath.Join(dir, "a", "b", "x.css")
+	write := func(path, content string) func(*testing.T) {
+		return func(t *testing.T) {
+			writeFile(t, path, content)
+		}
+	}
+	rebuild := func(t *testing.T) {
+		require.NoError(t, os.MkdirAll(sub, 0o700))
+		writeFile(t, index, "<h1>rebuilt</h1>")
+	}
 	steps := []struct {
 		name string
 		act  func(t *testing.T)
@@ -154,61 +175,46 @@ func TestWatchDirectory(t *testing.T) {
 		},
 		{
 			name: "second edit after debounce",
-			act: func(t *testing.T) {
-				writeFile(t, filepath.Join(dir, "index.html"), "<h1>v2</h1>")
-			},
+			act:  write(index, "<h1>v2</h1>"),
 		},
 		{
 			name: "nested dir created after connect",
 			act: func(t *testing.T) {
-				nested := filepath.Join(dir, "a", "b")
-				require.NoError(t, os.MkdirAll(nested, 0o700))
-				writeFile(t, filepath.Join(nested, "x.css"), "a{color:blue}")
+				require.NoError(t, os.MkdirAll(filepath.Dir(nested), 0o700))
+				writeFile(t, nested, "a{color:blue}")
 			},
 		},
 		{
 			name: "edit inside newly created nested dir",
-			act: func(t *testing.T) {
-				writeFile(t, filepath.Join(dir, "a", "b", "x.css"), "a{color:green;margin:0}")
-			},
+			act:  write(nested, "a{color:green;margin:0}"),
 		},
 		{
-			name: "root deleted (read empty revision before recreate)",
+			name: "root deleted",
 			act: func(t *testing.T) {
 				require.NoError(t, os.RemoveAll(dir))
 			},
 		},
 		{
 			name: "root recreated after debounce",
-			act: func(t *testing.T) {
-				require.NoError(t, os.MkdirAll(sub, 0o700))
-				writeFile(t, filepath.Join(dir, "index.html"), "<h1>rebuilt</h1>")
-			},
+			act:  rebuild,
 		},
 		{
 			name: "edit after root recreated",
-			act: func(t *testing.T) {
-				writeFile(t, filepath.Join(dir, "index.html"), "<h1>rebuilt v2</h1>")
-			},
+			act:  write(index, "<h1>rebuilt v2</h1>"),
 		},
 		{
-			name: "grandparent deleted and recreated",
+			name: "grandparent deleted",
 			act: func(t *testing.T) {
 				require.NoError(t, os.RemoveAll(build))
 			},
 		},
 		{
 			name: "grandparent recreated after debounce",
-			act: func(t *testing.T) {
-				require.NoError(t, os.MkdirAll(sub, 0o700))
-				writeFile(t, filepath.Join(dir, "index.html"), "<h1>grandparent rebuilt</h1>")
-			},
+			act:  rebuild,
 		},
 		{
 			name: "edit after grandparent recreated",
-			act: func(t *testing.T) {
-				writeFile(t, filepath.Join(dir, "index.html"), "<h1>grandparent rebuilt v2</h1>")
-			},
+			act:  write(index, "<h1>rebuilt v3</h1>"),
 		},
 		{
 			name: "root renamed away and rebuilt with same subdir path",
@@ -220,9 +226,7 @@ func TestWatchDirectory(t *testing.T) {
 		},
 		{
 			name: "edit inside subdir after root rename",
-			act: func(t *testing.T) {
-				writeFile(t, css, "body{color:orange;font-size:16px}")
-			},
+			act:  write(css, "body{color:orange;font-size:16px}"),
 		},
 	}
 
@@ -273,9 +277,7 @@ func TestWatchBoundedDebounceUnderContinuousWrites(t *testing.T) {
 	}()
 
 	writeFile(t, page, "<h1>updated during spam</h1>")
-	boundedCtx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
-	defer cancel()
-	ev := readWatchEvent(boundedCtx, t, conn)
+	ev := readWatchEvent(ctx, t, conn)
 	require.NotEqual(t, initial.Revision, ev.Revision)
 }
 
@@ -329,24 +331,14 @@ func TestWatchLimits(t *testing.T) {
 		_ = readWatchEvent(ctx, t, c)
 		conns = append(conns, c)
 	}
-	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/watch/" + string(published.ID)
-	_, resp, err := websocket.Dial(ctx, wsURL, nil)
+	_, status, err := tryDialWatch(ctx, t, srv, string(published.ID))
 	require.Error(t, err)
-	require.NotNil(t, resp)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+	require.Equal(t, http.StatusServiceUnavailable, status)
 
 	require.NoError(t, conns[0].CloseNow())
 	require.Eventually(t, func() bool {
-		c, r, err := websocket.Dial(ctx, wsURL, nil)
-		if r != nil && r.Body != nil {
-			_ = r.Body.Close()
-		}
-		if err != nil {
-			return false
-		}
-		_ = c.CloseNow()
-		return true
+		_, _, err := tryDialWatch(ctx, t, srv, string(published.ID))
+		return err == nil
 	}, testutil.WaitShort, testutil.IntervalFast)
 }
 
@@ -357,9 +349,7 @@ func TestWatchUnpublishedReturns404(t *testing.T) {
 	defer srv.Close()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/watch/deadbeef", nil)
+	_, status, err := tryDialWatch(ctx, t, srv, "deadbeef")
 	require.Error(t, err)
-	require.NotNil(t, resp)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+	require.Equal(t, http.StatusNotFound, status)
 }

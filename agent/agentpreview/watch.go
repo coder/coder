@@ -5,13 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -118,14 +116,17 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var debounce, maxWait <-chan time.Time
+	// Each event pushes the flush back by watchDebounce, but never past
+	// watchMaxWait after the first unflushed event.
+	var flushAt <-chan time.Time
+	var deadline time.Time
 	needsResync := false
-	armDebounce := func(resync bool) {
+	arm := func(resync bool) {
 		needsResync = needsResync || resync
-		debounce = time.After(watchDebounce)
-		if maxWait == nil {
-			maxWait = time.After(watchMaxWait)
+		if deadline.IsZero() {
+			deadline = time.Now().Add(watchMaxWait)
 		}
+		flushAt = time.After(min(watchDebounce, time.Until(deadline)))
 	}
 
 	for {
@@ -137,10 +138,9 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			if !p.matchesEvent(event) {
-				continue
+			if p.matchesEvent(event) {
+				arm(event.Has(fsnotify.Create | fsnotify.Remove | fsnotify.Rename))
 			}
-			armDebounce(event.Has(fsnotify.Create | fsnotify.Remove | fsnotify.Rename))
 
 		case watchErr, ok := <-watcher.Errors:
 			if !ok {
@@ -148,19 +148,12 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 			}
 			logger.Warn(readCtx, "preview watcher error", slog.Error(watchErr))
 			if errors.Is(watchErr, fsnotify.ErrEventOverflow) {
-				armDebounce(true)
+				arm(true)
 			}
 
-		case <-debounce:
+		case <-flushAt:
 			resync := needsResync
-			debounce, maxWait, needsResync = nil, nil, false
-			if !flush(resync) {
-				return
-			}
-
-		case <-maxWait:
-			resync := needsResync
-			debounce, maxWait, needsResync = nil, nil, false
+			flushAt, deadline, needsResync = nil, time.Time{}, false
 			if !flush(resync) {
 				return
 			}
@@ -174,28 +167,24 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 // dirs and cap/resync failures set Truncated.
 func (p preview) fingerprint() codersdk.AppPreviewWatchEvent {
 	h := sha256.New()
+	hashFile := func(rel string, info fs.FileInfo) {
+		if info.Mode().IsRegular() {
+			_, _ = fmt.Fprintf(h, "%s\x00%d\x00%d\n", rel, info.Size(), info.ModTime().UnixNano())
+		}
+	}
 	var truncated bool
 	if p.file != "" {
-		if info, err := os.Stat(p.path); err == nil && info.Mode().IsRegular() {
-			_, _ = h.Write([]byte(statEntry(p.file, info)))
+		if info, err := os.Stat(p.path); err == nil {
+			hashFile(p.file, info)
 		}
 	} else {
-		var entries []string
-		truncated, _ = p.walkWatched(func(_ string, rel string, d fs.DirEntry) error {
-			if d.IsDir() {
-				return nil
+		// WalkDir visits entries in lexical order, so the hash is stable.
+		truncated, _ = p.walkWatched(func(_, rel string, d fs.DirEntry) error {
+			if info, err := d.Info(); err == nil {
+				hashFile(rel, info)
 			}
-			info, err := d.Info()
-			if err != nil || !info.Mode().IsRegular() {
-				return nil
-			}
-			entries = append(entries, statEntry(rel, info))
 			return nil
 		})
-		slices.Sort(entries)
-		for _, entry := range entries {
-			_, _ = h.Write([]byte(entry))
-		}
 	}
 	return codersdk.AppPreviewWatchEvent{
 		Revision:  hex.EncodeToString(h.Sum(nil)[:revisionBytes]),
@@ -203,23 +192,13 @@ func (p preview) fingerprint() codersdk.AppPreviewWatchEvent {
 	}
 }
 
-func statEntry(rel string, info fs.FileInfo) string {
-	return rel + "\x00" + strconv.FormatInt(info.Size(), 10) + "\x00" + strconv.FormatInt(info.ModTime().UnixNano(), 10) + "\n"
-}
-
 func syncPreviewWatches(w *fsnotify.Watcher, p preview) (bool, error) {
 	// Watch the nearest existing ancestor of p.dir so deleting/renaming p.dir
 	// or any ancestor (`rm -rf build && build`) is detected and re-watched.
-	for ancestor := filepath.Dir(p.dir); ; {
-		err := w.Add(ancestor)
-		if err == nil || !errors.Is(err, fs.ErrNotExist) {
+	for dir := filepath.Dir(p.dir); ; dir = filepath.Dir(dir) {
+		if err := w.Add(dir); !errors.Is(err, fs.ErrNotExist) || dir == filepath.Dir(dir) {
 			break
 		}
-		parent := filepath.Dir(ancestor)
-		if parent == ancestor {
-			break
-		}
-		ancestor = parent
 	}
 	if p.file != "" {
 		if err := w.Add(p.dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -293,36 +272,20 @@ func (p preview) walkWatched(fn func(path, rel string, d fs.DirEntry) error) (bo
 	return truncated, err
 }
 
+// matchesEvent reports whether ev can change p's fingerprint or watches:
+// p.dir or an ancestor, or a served entry in a watched dir (only served dirs
+// are watched).
 func (p preview) matchesEvent(ev fsnotify.Event) bool {
 	if !ev.Has(fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
 		return false
 	}
-	clean := filepath.Clean(ev.Name)
-	if clean == p.dir || isAncestorDir(clean, p.dir) {
+	name := filepath.Clean(ev.Name)
+	if rel, err := filepath.Rel(name, p.dir); err == nil && filepath.IsLocal(rel) {
 		return true
 	}
 	if p.file != "" {
-		return clean == p.path
+		return name == p.path
 	}
-	rel, err := filepath.Rel(p.dir, clean)
-	if err != nil || !filepath.IsLocal(rel) {
-		return false
-	}
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	for _, part := range parts[:len(parts)-1] {
-		if !isWatchedDirName(part) {
-			return false
-		}
-	}
-	return isServedComponent(parts[len(parts)-1])
-}
-
-func isAncestorDir(candidate, target string) bool {
-	rel, err := filepath.Rel(candidate, target)
-	return err == nil && rel != "." && filepath.IsLocal(rel)
-}
-
-func isWatchedDirName(name string) bool {
-	_, skipped := skippedWatchDirs[name]
-	return isServedComponent(name) && !skipped
+	rel, err := filepath.Rel(p.dir, name)
+	return err == nil && filepath.IsLocal(rel) && isServedComponent(filepath.Base(name))
 }

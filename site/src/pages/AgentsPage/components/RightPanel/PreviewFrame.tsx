@@ -1,6 +1,5 @@
 import escapeHTML from "lodash/escape";
 import { RefreshCwIcon } from "lucide-react";
-import type React from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useMutation, useQuery } from "react-query";
 import { previewAddress, previewSignIn } from "#/api/queries/previews";
@@ -22,8 +21,8 @@ type PreviewFrameProps = {
 	/** The preview to show, through the selected workspace proxy. */
 	preview: Omit<AppPreviewSignInRequest, "region_id">;
 	title: string;
-	/** Server revision for file previews; changing it reloads the frame. */
-	revision?: string;
+	/** Changing it reloads the frame. */
+	revision?: number;
 	/** Optional controls rendered in the toolbar next to Reload. */
 	toolbarActions?: React.ReactNode;
 };
@@ -73,7 +72,7 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 			</div>
 			{address ? (
 				<SignInOnRequestFrame
-					key={`${reloadCount}-${revision ?? ""}`}
+					key={`${reloadCount}-${revision}`}
 					address={address}
 					workspaceId={workspaceId}
 					request={request}
