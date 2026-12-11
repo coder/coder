@@ -131,6 +131,10 @@ func (api *API) putUserDefaultWorkspaceSchedule(rw http.ResponseWriter, r *http.
 		UserID:                   user.ID,
 		DefaultWorkspaceSchedule: string(value),
 	})
+	if dbauthz.IsNotAuthorizedError(err) {
+		httpapi.Forbidden(rw)
+		return
+	}
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating default workspace schedule.",

@@ -88,7 +88,8 @@ func TestUserDefaultWorkspaceSchedule(t *testing.T) {
 		}
 	})
 
-	// Template admins can read users, but not their personal settings.
+	// Template admins can read users, but not read or update their personal
+	// settings.
 	t.Run("Forbidden", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
@@ -99,6 +100,10 @@ func TestUserDefaultWorkspaceSchedule(t *testing.T) {
 
 		_, err := templateAdmin.UserDefaultWorkspaceSchedule(ctx, member.ID.String())
 		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+
+		_, err = templateAdmin.UpdateUserDefaultWorkspaceSchedule(ctx, member.ID.String(), codersdk.UpdateUserDefaultWorkspaceScheduleRequest{})
 		require.ErrorAs(t, err, &apiErr)
 		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
 	})
