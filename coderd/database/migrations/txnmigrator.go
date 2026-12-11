@@ -141,15 +141,15 @@ func (d *pgTxnDriver) SetVersion(version int, dirty bool) error {
 
 func (d *pgTxnDriver) Version() (version int, dirty bool, err error) {
 	// If the transaction is valid (we hold the exclusive lock), use the txn for
-	// the query.
-	var q queryRower = d.tx
-	// If we don't hold the lock just use the database. This only happens in the
-	// `Stepper` function and is only used in tests.
-	if d.tx == nil {
-		q = d.db
+	// the query. If we don't hold the lock just use the database. This only
+	// happens in the `Stepper` function and is only used in tests.
+	var row *sql.Row
+	if d.tx != nil {
+		row = d.tx.QueryRowContext(context.Background(), versionQuery)
+	} else {
+		row = d.db.QueryRowContext(context.Background(), versionQuery)
 	}
-
-	version, dirty, err = readVersion(context.Background(), q)
+	version, dirty, err = scanVersion(row)
 	if err != nil {
 		return 0, false, err
 	}
@@ -160,22 +160,19 @@ func (d *pgTxnDriver) Version() (version int, dirty bool, err error) {
 	return version, dirty, nil
 }
 
-type queryRower interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
+const versionQuery = `SELECT version, dirty FROM ` + migrationsTableName + ` LIMIT 1`
 
-// readVersion reads the version recorded in schema_migrations. A missing or
-// empty table returns database.NilVersion.
-func readVersion(ctx context.Context, q queryRower) (version int, dirty bool, err error) {
-	query := `SELECT version, dirty FROM ` + migrationsTableName + ` LIMIT 1`
-	err = q.QueryRowContext(ctx, query).Scan(&version, &dirty)
+// scanVersion reads the result of versionQuery.
+// A missing or empty table returns database.NilVersion.
+func scanVersion(row *sql.Row) (version int, dirty bool, err error) {
+	err = row.Scan(&version, &dirty)
 	switch {
 	case err == sql.ErrNoRows:
 		version, dirty = database.NilVersion, false
 
 	case err != nil:
 		if !isUndefinedTable(err) {
-			return 0, false, &database.Error{OrigErr: err, Query: []byte(query)}
+			return 0, false, &database.Error{OrigErr: err, Query: []byte(versionQuery)}
 		}
 		version, dirty = database.NilVersion, false
 	}

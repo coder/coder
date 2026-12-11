@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -14,6 +15,8 @@ import (
 	"github.com/golang-migrate/migrate/v4/database"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"golang.org/x/xerrors"
+
+	"cdr.dev/slog/v3"
 )
 
 // PreflightReport is what Up would apply to a database.
@@ -56,8 +59,8 @@ type TableChange struct {
 
 // Preflight reads which migrations Up would apply to db and the size of the
 // tables they change. It only reads: it doesn't take the migration lock and
-// stops if another process holds it.
-func Preflight(ctx context.Context, db *sql.DB) (PreflightReport, error) {
+// stops if another process holds it. A table size it can't read is logged.
+func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightReport, error) {
 	var report PreflightReport
 
 	// Every query runs in its own transaction, so the check holds a table
@@ -85,7 +88,7 @@ func Preflight(ctx context.Context, db *sql.DB) (PreflightReport, error) {
 		return report, nil
 	}
 
-	version, dirty, err := readVersion(ctx, conn)
+	version, dirty, err := scanVersion(conn.QueryRowContext(ctx, versionQuery))
 	if err != nil {
 		return report, xerrors.Errorf("read schema version: %w", err)
 	}
@@ -113,13 +116,17 @@ func Preflight(ctx context.Context, db *sql.DB) (PreflightReport, error) {
 	type tableStats struct{ size, rows int64 }
 	stats := map[string]tableStats{}
 	for _, m := range pendingFrom(src, version) {
+		// Stop instead of logging a failed lookup for every remaining table.
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 		pending := PendingMigration{Version: m.version, Name: m.name}
 		for i, c := range changes[m.version] {
 			change := TableChange{Change: c, Size: -1, Rows: -1}
 			if name := names.preUpgradeName(m.version, i, version); name != "" {
 				s, ok := stats[name]
 				if !ok {
-					s.size, s.rows = tableSize(ctx, conn, name)
+					s.size, s.rows = tableSize(ctx, logger, conn, name)
 					stats[name] = s
 				}
 				change.Size, change.Rows = s.size, s.rows
@@ -205,8 +212,9 @@ func (r PreflightReport) Render(w io.Writer) error {
 // migrationLockHeld reports whether a session holds the migration advisory
 // lock in this database, without requesting it.
 func migrationLockHeld(ctx context.Context, conn *sql.Conn) (bool, error) {
-	// A bigint advisory lock key is stored as its high and low 32 bits in
-	// classid and objid, with objsubid 1.
+	// pg_locks stores a bigint advisory lock key as its high 32 bits in
+	// classid and its low 32 bits in objid, with objsubid 1. The query puts
+	// the halves back together to compare them with lockID.
 	var held bool
 	err := conn.QueryRowContext(ctx, `
 		SELECT EXISTS (
@@ -219,15 +227,20 @@ func migrationLockHeld(ctx context.Context, conn *sql.Conn) (bool, error) {
 }
 
 // tableSize returns the total size and the row estimate of table, or -1 for
-// both when the table doesn't exist or the lookup fails.
-func tableSize(ctx context.Context, conn *sql.Conn, table string) (size int64, rows int64) {
+// both when the table doesn't exist or the lookup fails. It logs why.
+func tableSize(ctx context.Context, logger slog.Logger, conn *sql.Conn, table string) (size int64, rows int64) {
 	err := conn.QueryRowContext(ctx, `
 		SELECT pg_total_relation_size(oid), reltuples::bigint
 		FROM pg_class WHERE oid = to_regclass(quote_ident($1))`, table).Scan(&size, &rows)
-	if err != nil {
-		return -1, -1
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		logger.Warn(ctx, "table does not exist", slog.F("table", table))
+	case err != nil:
+		logger.Warn(ctx, "cannot read table size", slog.F("table", table), slog.Error(err))
+	default:
+		return size, rows
 	}
-	return size, rows
+	return -1, -1
 }
 
 // connectedVersions returns the distinct versions of the running coder server
@@ -321,8 +334,7 @@ func newNameHistory(changes map[int][]Change) nameHistory {
 }
 
 // preUpgradeName returns the name that the table of change i of migration
-// version had at dbVersion, or "" when the table is unknown or didn't exist
-// at dbVersion.
+// version had at dbVersion, or "" when the table is unknown or didn't exist at dbVersion.
 func (h nameHistory) preUpgradeName(version, i, dbVersion int) string {
 	id := h.refs[version][i]
 	if id == -1 {

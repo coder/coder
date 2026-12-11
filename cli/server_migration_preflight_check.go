@@ -48,7 +48,7 @@ func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 				_ = sqlDB.Close()
 			}()
 
-			report, err := migrations.Preflight(ctx, sqlDB)
+			report, err := migrations.Preflight(ctx, logger, sqlDB)
 			if err != nil {
 				return xerrors.Errorf("migration preflight check: %w", err)
 			}

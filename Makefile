@@ -1265,8 +1265,7 @@ coderd/database/dump.sql: coderd/database/gen/dump/main.go $(DBDUMP_INPUTS) | _g
 	_gen/bin/dbdump
 	touch "$@"
 
-# Runs migrations with event triggers to record the table changes of each
-# migration.
+# Runs migrations with event triggers to record the table changes of each migration.
 coderd/database/migrations/changes.json: coderd/database/gen/migrationchanges/main.go coderd/database/gen/migrationchanges/changes.sql $(DBDUMP_INPUTS) | _gen/bin/migrationchanges
 	_gen/bin/migrationchanges
 	touch "$@"

@@ -2774,8 +2774,7 @@ func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, d
 }
 
 // openPostgres connects to Postgres, retrying for up to 30 seconds, and checks
-// that the server runs PostgreSQL 13 or later. It doesn't migrate or check the
-// schema.
+// that the server runs PostgreSQL 13 or later. It doesn't migrate or check the schema.
 func openPostgres(ctx context.Context, logger slog.Logger, driver string, dbURL string) (*sql.DB, error) {
 	logger.Debug(ctx, "connecting to postgresql")
 
