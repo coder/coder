@@ -2138,10 +2138,16 @@ type ChatDiffContents struct {
 	Diff           string    `json:"diff,omitempty"`
 }
 
-// Chat git watch error messages. These are the user-visible messages
-// the server returns in 400 responses from
-// /api/v2/chats/{id}/stream/git when the chat cannot be
-// observed through a workspace agent.
+// ChatDiffFileMaxSize is the largest file size, in bytes, returned by
+// GetChatDiffLocalFile and used in chat diff file size errors.
+const ChatDiffFileMaxSize int64 = 1 << 20
+
+// ChatDiffFileContents contains the text used to expand a chat diff.
+type ChatDiffFileContents struct {
+	Contents string `json:"contents"`
+}
+
+// HTTP 400 messages for workspace lookup and agent availability.
 const (
 	ChatGitWatchNoWorkspaceMessage       = "Chat has no workspace to watch."
 	ChatGitWatchWorkspaceNotFoundMessage = "Chat workspace not found."
@@ -2151,9 +2157,8 @@ const (
 	ChatGitWatchAgentStatePrefix = "Agent state is "
 )
 
-// ChatGitWatchAgentStateMessage is the user-visible error message
-// returned from /api/v2/chats/{id}/stream/git when the
-// chat workspace's agent is not in the connected state.
+// ChatGitWatchAgentStateMessage returns the HTTP 400 response message
+// for chat endpoints that require a connected workspace agent.
 func ChatGitWatchAgentStateMessage(actual WorkspaceAgentStatus) string {
 	return fmt.Sprintf("%s%q, it must be in the %q state.", ChatGitWatchAgentStatePrefix, actual, WorkspaceAgentConnected)
 }
@@ -3524,6 +3529,16 @@ func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 		WithQueryParam("origin", ref.RemoteOrigin)(r)
 		WithQueryParam("branch", ref.GitBranch)(r)
 	}
+}
+
+// GetChatDiffLocalFile returns a file from the chat's workspace and requires
+// SSH access to the workspace. repoRoot is a caller-selected absolute
+// directory. path is relative to repoRoot and must not leave it.
+func (c *Client) GetChatDiffLocalFile(ctx context.Context, chatID uuid.UUID, repoRoot, path string) (ChatDiffFileContents, error) {
+	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/local-file", chatID), http.StatusOK, nil,
+		WithQueryParam("repo_root", repoRoot),
+		WithQueryParam("path", path),
+	)
 }
 
 // UploadChatFile uploads a file for use in chat messages.

@@ -1,14 +1,17 @@
 package coderd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha1" //#nosec // Required for Git blob IDs.
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"mime"
 	"net/http"
@@ -2269,8 +2272,7 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 }
 
 // authorizeChatWorkspaceExec enforces the workspace-level permissions
-// shared by the chat stream endpoints that proxy a live websocket into
-// the workspace agent (currently /stream/git and /stream/desktop).
+// for chat endpoints that reach the workspace agent.
 //
 // The chat row only authorizes the chat owner, so callers also need
 // exec-level access (ApplicationConnect or SSH) to the bound workspace.
@@ -2300,7 +2302,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts while the stream endpoints use 400.
+// these as 409 conflicts; authorizeChatWorkspaceExec uses 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2345,27 +2347,20 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
-// @Summary Watch chat workspace git state via WebSockets
-// @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
-// @ID watch-chat-workspace-git-state-via-websockets
-// @Security CoderSessionToken
-// @Tags Chats
-// @Produce json
-// @Param chat path string true "Chat ID" format(uuid)
-// @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
-// @Router /api/v2/chats/{chat}/stream/git [get]
-//
-//nolint:revive // HTTP handler writes to ResponseWriter.
-func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
-	var (
-		ctx    = r.Context()
-		chat   = httpmw.ChatParam(r)
-		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
-	)
+const (
+	chatWorkspaceAgentDialTimeout = 30 * time.Second
+	// Transport errors embed the agent's tailnet URL, so they are logged
+	// rather than returned to the client.
+	chatWorkspaceAgentUnreachableDetail = "The workspace agent could not be reached. Check that the workspace agent is connected and retry."
+)
 
-	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage); !ok {
-		return
-	}
+// dialChatWorkspaceAgent writes the error response before returning ok=false.
+func (api *API) dialChatWorkspaceAgent(
+	rw http.ResponseWriter,
+	r *http.Request,
+	chat database.Chat,
+) (agentConn workspacesdk.AgentConn, release func(), ok bool) {
+	ctx := r.Context()
 
 	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, chat.WorkspaceID.UUID)
 	if err != nil {
@@ -2373,7 +2368,7 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 			Message: "Internal error fetching workspace agents.",
 			Detail:  err.Error(),
 		})
-		return
+		return nil, nil, false
 	}
 	agent, err := agentselect.FindChatAgent(agents)
 	if err != nil {
@@ -2381,7 +2376,7 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 			Message: codersdk.ChatGitWatchNoEligibleAgentMessage,
 			Detail:  err.Error(),
 		})
-		return
+		return nil, nil, false
 	}
 
 	apiAgent, err := db2sdk.WorkspaceAgent(
@@ -2399,24 +2394,59 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 			Message: "Internal error reading workspace agent.",
 			Detail:  err.Error(),
 		})
-		return
+		return nil, nil, false
 	}
 	if apiAgent.Status != codersdk.WorkspaceAgentConnected {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: codersdk.ChatGitWatchAgentStateMessage(apiAgent.Status),
 		})
-		return
+		return nil, nil, false
 	}
 
-	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
+	dialCtx, dialCancel := context.WithTimeout(ctx, chatWorkspaceAgentDialTimeout)
 	defer dialCancel()
 
-	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agent.ID)
+	agentConn, release, err = api.agentProvider.AgentConn(dialCtx, agent.ID)
 	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error dialing workspace agent.",
-			Detail:  err.Error(),
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, nil, false
+		}
+		api.Logger.Error(ctx, "dial chat workspace agent",
+			slog.F("chat_id", chat.ID),
+			slog.F("workspace_id", chat.WorkspaceID.UUID),
+			slog.F("agent_id", agent.ID),
+			slog.Error(err),
+		)
+		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+			Message: "Failed to dial workspace agent.",
+			Detail:  chatWorkspaceAgentUnreachableDetail,
 		})
+		return nil, nil, false
+	}
+	return agentConn, release, true
+}
+
+// @Summary Watch chat workspace git state via WebSockets
+// @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
+// @ID watch-chat-workspace-git-state-via-websockets
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
+// @Router /api/v2/chats/{chat}/stream/git [get]
+func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx    = r.Context()
+		chat   = httpmw.ChatParam(r)
+		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
+	)
+
+	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage); !ok {
+		return
+	}
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat)
+	if !ok {
 		return
 	}
 	defer release()
@@ -2497,6 +2527,204 @@ proxyLoop:
 	cancel()
 	wg.Wait()
 	_ = clientStream.Close(websocket.StatusGoingAway)
+}
+
+const (
+	chatDiffFileTooLargeMessage  = "File is too large to expand."
+	chatDiffLocalFileReadLimit   = codersdk.ChatDiffFileMaxSize + 1
+	chatDiffMinObjectIDLength    = 4
+	chatDiffLocalFileReadTimeout = 30 * time.Second
+)
+
+func chatDiffFileTooLargeDetail() string {
+	return fmt.Sprintf("Files larger than %g MiB cannot load hidden context lines.", float64(codersdk.ChatDiffFileMaxSize)/(1<<20))
+}
+
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Get a file from a chat's workspace
+// @ID get-a-file-from-a-chats-workspace
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Param repo_root query string true "Caller-selected absolute directory in the workspace"
+// @Param path query string true "File path relative to repo_root"
+// @Param object_id query string false "Expected new-side Git blob ID or lowercase hex prefix; returns LF text if only CRLF-to-LF normalization matches, or 412 if neither matches"
+// @Success 200 {object} codersdk.ChatDiffFileContents
+// @Failure 400 {object} codersdk.Response
+// @Failure 403 {object} codersdk.Response
+// @Failure 404 {object} codersdk.Response
+// @Failure 409 {object} codersdk.Response "Workspace agent does not support rooted file reads"
+// @Failure 412 {object} codersdk.Response "File contents do not match object_id"
+// @Failure 413 {object} codersdk.Response
+// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8"
+// @Failure 500 {object} codersdk.Response
+// @Failure 502 {object} codersdk.Response
+// @Failure 504 {object} codersdk.Response
+// @Router /api/v2/chats/{chat}/diff/local-file [get]
+// @Description Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
+func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+
+	query, queryErr := url.ParseQuery(r.URL.RawQuery)
+	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("repo_root", "path")
+	repoRoot := parser.String(query, "", "repo_root")
+	filePath := parser.String(query, "", "path")
+	objectID := parser.String(query, "", "object_id")
+	if query.Has("object_id") && (len(objectID) < chatDiffMinObjectIDLength || len(objectID) > 2*sha256.Size || strings.Trim(objectID, "0123456789abcdef") != "") {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "object_id", Detail: fmt.Sprintf("Must be %d to %d lowercase hexadecimal characters.", chatDiffMinObjectIDLength, 2*sha256.Size)})
+	}
+	if queryErr != nil {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "query", Detail: "Query parameters must use valid URL encoding."})
+	}
+	parser.ErrorExcessParams(query)
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
+	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, "Chat has no workspace to read files from.")
+	if !ok {
+		return
+	}
+	// repo_root is caller-selected, so ApplicationConnect alone must not grant filesystem access.
+	if !api.Authorize(r, policy.ActionSSH, workspace) {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Reading workspace files requires SSH access to the workspace.",
+		})
+		return
+	}
+
+	agentConn, release, ok := api.dialChatWorkspaceAgent(rw, r, chat)
+	if !ok {
+		return
+	}
+	defer release()
+
+	logger := api.Logger.With(
+		slog.F("chat_id", chat.ID),
+		slog.F("workspace_id", chat.WorkspaceID.UUID),
+		slog.F("repo_root", repoRoot),
+		slog.F("path", filePath),
+	)
+
+	// Start the deadline after dialing so it covers the request and body read.
+	readCtx, readCancel := context.WithTimeout(ctx, chatDiffLocalFileReadTimeout)
+	defer readCancel()
+
+	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, chatDiffLocalFileReadLimit)
+	var contents []byte
+	readingBody := err == nil
+	if readingBody {
+		defer reader.Close()
+		contents, err = io.ReadAll(io.LimitReader(reader, chatDiffLocalFileReadLimit))
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
+	if err != nil {
+		timedOut := errors.Is(readCtx.Err(), context.DeadlineExceeded)
+		log := logger.Warn
+		if agentErr, ok := errors.AsType[*codersdk.Error](err); ok && !timedOut &&
+			agentErr.StatusCode() >= 400 && agentErr.StatusCode() < 500 {
+			log = logger.Debug
+		}
+		log(ctx, "read chat diff file", slog.Error(err))
+		switch {
+		case timedOut:
+			httpapi.Write(ctx, rw, http.StatusGatewayTimeout, codersdk.Response{
+				Message: "Failed to read workspace file.",
+				Detail:  fmt.Sprintf("The workspace agent did not send the file within %s. Retry.", chatDiffLocalFileReadTimeout),
+			})
+		case readingBody:
+			detail := "The file transfer ended early. Retry."
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				detail = "The file transfer ended early. The file may have changed during the read. Retry."
+			}
+			httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+				Message: "Failed to read workspace file.",
+				Detail:  detail,
+			})
+		default:
+			writeChatDiffLocalFileReadError(ctx, rw, err)
+		}
+		return
+	}
+	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
+		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
+			Message: chatDiffFileTooLargeMessage,
+			Detail:  chatDiffFileTooLargeDetail(),
+		})
+		return
+	}
+
+	if !utf8.Valid(contents) {
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: "File contents are not valid UTF-8."})
+		return
+	}
+	if objectID != "" {
+		matched := gitBlobMatches(contents, objectID)
+		if !matched && bytes.Contains(contents, []byte("\r\n")) {
+			// Git can normalize CRLF in working-tree files before diffing them.
+			contents = bytes.ReplaceAll(contents, []byte("\r\n"), []byte("\n"))
+			matched = gitBlobMatches(contents, objectID)
+		}
+		if !matched {
+			httpapi.Write(ctx, rw, http.StatusPreconditionFailed, codersdk.Response{
+				Message: "Workspace file no longer matches the text in the diff.",
+				Detail:  "Refresh the diff and try again. Some Git clean filters are not supported.",
+			})
+			return
+		}
+	}
+
+	rw.Header().Set("Cache-Control", "no-store")
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+}
+
+func gitBlobMatches(contents []byte, objectID string) bool {
+	header := fmt.Sprintf("blob %d\x00", len(contents))
+	matches := func(h hash.Hash) bool {
+		_, _ = h.Write([]byte(header))
+		_, _ = h.Write(contents)
+		return strings.HasPrefix(hex.EncodeToString(h.Sum(nil)), objectID)
+	}
+	// Older agents emit short prefixes, which can come from either hash.
+	return (len(objectID) <= 2*sha1.Size && matches(sha1.New())) || matches(sha256.New()) //nolint:gosec // Git SHA-1 IDs require SHA-1.
+}
+
+func writeChatDiffLocalFileReadError(ctx context.Context, rw http.ResponseWriter, err error) {
+	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok {
+		if slices.ContainsFunc(agentErr.Validations, func(v codersdk.ValidationError) bool {
+			return v.Field == "root"
+		}) {
+			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+				Message: "The workspace agent does not support expanding diff context. Restart the workspace to update its agent, then retry.",
+			})
+			return
+		}
+		if agentErr.StatusCode() == http.StatusNotFound {
+			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+				Message: "File not found in the workspace.",
+				Detail:  "Refresh to load the latest changes.",
+			})
+			return
+		}
+	}
+	if writeAgentError(ctx, rw, err, "Failed to read workspace file.") {
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+		Message: "Failed to read workspace file.",
+		Detail:  chatWorkspaceAgentUnreachableDetail,
+	})
 }
 
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
@@ -7441,10 +7669,6 @@ const (
 	chatWorkspaceUploadMissingFilenameMessage   = "Filename is required."
 	chatWorkspaceUploadUnusableFilenameMessage  = "Filename is unusable."
 	chatWorkspaceUploadNoChatAgentMessage       = "No chat-compatible workspace agent found."
-	chatWorkspaceUploadAgentDialTimeout         = 30 * time.Second
-	// Transport errors embed the agent's tailnet URL, so they are logged
-	// rather than returned to the client.
-	chatWorkspaceUploadAgentUnreachableDetail = "The workspace agent could not be reached. Check that the workspace agent is connected and retry."
 )
 
 func (api *API) chatWorkspaceUploadMiddleware(next http.Handler) http.Handler {
@@ -7667,7 +7891,7 @@ func (api *API) postChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 
 	defer r.Body.Close()
 
-	dialCtx, dialCancel := context.WithTimeout(ctx, chatWorkspaceUploadAgentDialTimeout)
+	dialCtx, dialCancel := context.WithTimeout(ctx, chatWorkspaceAgentDialTimeout)
 	defer dialCancel()
 	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, selectedAgent.ID)
 	if err != nil {
@@ -7676,7 +7900,7 @@ func (api *API) postChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 		// same class writeWorkspaceAgentUploadError maps to 502.
 		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
 			Message: "Failed to dial workspace agent.",
-			Detail:  chatWorkspaceUploadAgentUnreachableDetail,
+			Detail:  chatWorkspaceAgentUnreachableDetail,
 		})
 		return
 	}
@@ -7797,7 +8021,7 @@ func writeWorkspaceAgentUploadError(ctx context.Context, rw http.ResponseWriter,
 	}
 	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
 		Message: "Failed to upload file to workspace agent.",
-		Detail:  chatWorkspaceUploadAgentUnreachableDetail,
+		Detail:  chatWorkspaceAgentUnreachableDetail,
 	})
 }
 
