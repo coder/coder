@@ -34,6 +34,7 @@ import {
 	ArchiveAndDeleteError,
 	addChildToParentInCache,
 	applyChatArchiveStateToCaches,
+	applyChatReadStateToLists,
 	applyWatchedChatArchived,
 	applyWatchedChatCreatedOrUnarchived,
 	archiveAndDeleteChat,
@@ -2583,6 +2584,33 @@ describe("infiniteChats", () => {
 
 		expect(getChats).toHaveBeenLastCalledWith(
 			{ limit: PAGE_LIMIT, offset: PAGE_LIMIT + 1, q: "archived:false" },
+			expect.any(AbortSignal),
+		);
+	});
+
+	it("starts the next page after the rows an unread list still shows", async () => {
+		const fullPage = Array.from({ length: PAGE_LIMIT }, (_, i) =>
+			makeChat(`chat-${i}`, { has_unread: true }),
+		);
+		const getChats = vi
+			.mocked(API.experimental.getChats)
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce([]);
+		const queryClient = createTestQueryClient();
+		const unreadChats = infiniteChats({ chatStatus: "unread" });
+		await queryClient.fetchInfiniteQuery(unreadChats);
+		// Opening a chat marks it read: the row stays cached, and the server
+		// no longer lists it.
+		applyChatReadStateToLists(queryClient, "chat-0", true);
+
+		await new InfiniteQueryObserver(queryClient, unreadChats).fetchNextPage();
+
+		expect(getChats).toHaveBeenLastCalledWith(
+			{
+				limit: PAGE_LIMIT,
+				offset: PAGE_LIMIT - 1,
+				q: "archived:false has_unread:true",
+			},
 			expect.any(AbortSignal),
 		);
 	});

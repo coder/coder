@@ -1501,16 +1501,16 @@ export const getChatListQueryString = (
 };
 
 /**
- * Starts the next page after every loaded row rather than at a multiple of
- * the page size. A created chat is prepended to the loaded pages, and a
- * fixed offset would fetch the row it pushed down again.
+ * Starts the next page after the loaded rows the server still lists, not at
+ * a multiple of the page size. A created chat grows the first page, and a
+ * row whose read state left the list's filter stays cached but hidden.
  */
 const nextChatPageOffset =
-	(limit: number) =>
+	(limit: number, isListed: (chat: TypesGen.Chat) => boolean = () => true) =>
 	(lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]): number | undefined =>
 		lastPage.length < limit
 			? undefined
-			: pages.reduce((count, page) => count + page.length, 0);
+			: pages.reduce((count, page) => count + page.filter(isListed).length, 0);
 
 export const chatListKey = (params: ChatListParams) =>
 	[...chatListFamilyKey, params] as const;
@@ -1522,10 +1522,12 @@ const sidebarChatListOptions = <TQueryKey extends QueryKey>(
 ) => {
 	const limit = DEFAULT_CHAT_PAGE_LIMIT;
 	const q = getChatListQueryString(params);
+	const matchesReadFilter = (chat: TypesGen.Chat) =>
+		params.status === "all" || chat.has_unread === (params.status === "unread");
 
 	return infiniteQueryOptions({
 		queryKey,
-		getNextPageParam: nextChatPageOffset(limit),
+		getNextPageParam: nextChatPageOffset(limit, matchesReadFilter),
 		initialPageParam: 0,
 		queryFn: ({ pageParam, signal }) =>
 			API.experimental.getChats(
@@ -1550,11 +1552,7 @@ const sidebarChatListOptions = <TQueryKey extends QueryKey>(
 				? data
 				: {
 						...data,
-						pages: data.pages.map((page) =>
-							page.filter(
-								(chat) => chat.has_unread === (params.status === "unread"),
-							),
-						),
+						pages: data.pages.map((page) => page.filter(matchesReadFilter)),
 					},
 		refetchOnWindowFocus: true,
 		retry: 3,
