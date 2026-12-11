@@ -5,8 +5,9 @@
 VERSION=$1
 MODE=$2
 # In the modes "wait" and "initwait" the path of the file that lets the
-# command go on, and in the modes "planfile" and "statefile" the size of that
-# file in bytes.
+# command go on, in the modes "planfile" and "statefile" the size of that
+# file in bytes, and in the mode "foundationfile" the directory that gets a
+# copy of the foundation file.
 ARG=$3
 shift 3
 
@@ -41,15 +42,16 @@ if [ "$MODE" = showfails ]; then
 	esac
 fi
 
-# In the mode "applyargs" a session that is no foundation build plans before
-# it applies, and reads its plan.
-if [ "$MODE" = applyargs ] && [ "$1" = show ]; then
-	echo '{"format_version":"1.2","planned_values":{"root_module":{}}}'
-	exit 0
-fi
-
 json_print() {
 	echo "{\"@level\":\"error\",\"@message\":\"$*\"}"
+}
+
+# record_foundation_file copies the foundation file the step was given, and
+# writes the path it was given and its CODER_ variables beside the copy.
+record_foundation_file() {
+	printf '%s' "$CODER_FOUNDATION_FILE" >"$ARG/$1.path"
+	cp "$CODER_FOUNDATION_FILE" "$ARG/$1.json"
+	env | grep '^CODER_' >"$ARG/$1.env"
 }
 
 case "$1" in
@@ -109,11 +111,21 @@ plan)
 		head -c "$ARG" /dev/zero >"$out"
 		exit 0
 		;;
+	foundationfile)
+		record_foundation_file plan
+		for arg in "$@"; do
+			case "$arg" in
+			-out=*) out=${arg#-out=} ;;
+			esac
+		done
+		echo plan >"$out"
+		exit 0
+		;;
 	esac
 	;;
 show)
 	case "$2" in
-	-json) echo '{"format_version":"1.2"}' ;;
+	-json) echo '{"format_version":"1.2","planned_values":{"root_module":{}}}' ;;
 	*) echo "rendered" ;;
 	esac
 	exit 0
@@ -207,6 +219,11 @@ apply)
 		;;
 	statefile)
 		head -c "$ARG" /dev/zero >terraform.tfstate
+		exit 0
+		;;
+	foundationfile)
+		record_foundation_file apply
+		echo '{"version": 4, "serial": 1}' >terraform.tfstate
 		exit 0
 		;;
 	esac

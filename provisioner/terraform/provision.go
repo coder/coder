@@ -310,6 +310,11 @@ func (s *server) Plan(
 	if err != nil {
 		return provisionersdk.PlanErrorf("setup env: %s", err)
 	}
+	foundationEnv, err := writeFoundationFile(sess.Files, sess.Config, request.Metadata, request.GetFoundationOutputs())
+	if err != nil {
+		return provisionersdk.PlanErrorf("%s", foundationError(sess.Files, err))
+	}
+	env = append(env, foundationEnv)
 	env = otelEnvInject(ctx, env)
 
 	vars, sensitiveVars, err := planVars(request)
@@ -553,6 +558,8 @@ func (s *server) Apply(
 	if err != nil {
 		return provisionersdk.ApplyErrorf("provision env: %s", err)
 	}
+	// The Plan of the session wrote the foundation file.
+	env = append(env, foundationFileEnv(sess.Files))
 	env = otelEnvInject(ctx, env)
 	endStage := e.timings.startStage(database.ProvisionerJobTimingStageApply)
 	resp, err := e.apply(

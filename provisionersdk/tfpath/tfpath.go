@@ -52,6 +52,12 @@ func (l Layout) PlanFilePath() string {
 	return filepath.Join(l.WorkDirectory(), "terraform.tfplan")
 }
 
+// FoundationFilePath is the file that tells the Coder provider which
+// foundation a build belongs to, and what that foundation publishes.
+func (l Layout) FoundationFilePath() string {
+	return filepath.Join(l.WorkDirectory(), "coder_foundation.json")
+}
+
 func (l Layout) TerraformLockFile() string {
 	return filepath.Join(l.WorkDirectory(), ".terraform.lock.hcl")
 }

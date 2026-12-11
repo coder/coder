@@ -72,6 +72,75 @@ func writeFoundationState(files tfpath.Layout, state []byte) error {
 	return nil
 }
 
+// foundationFileEnvironmentVariable names the foundation file for the Coder
+// provider.
+const foundationFileEnvironmentVariable = "CODER_FOUNDATION_FILE"
+
+// foundationFile is the content of the foundation file. It holds the value
+// of each output as it is, sensitive ones included, and the user of the
+// provisioner can read it.
+type foundationFile struct {
+	// ID and Name are those of the foundation that the template is attached
+	// to, or in a foundation build of the foundation itself. They are empty
+	// for a template that is attached to none.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// FoundationBuild is true in a build of the foundation itself.
+	FoundationBuild bool `json:"foundation_build"`
+	// Outputs are the outputs that the foundation publishes, by name.
+	Outputs map[string]foundationFileOutput `json:"outputs"`
+}
+
+type foundationFileOutput struct {
+	// Type is the Terraform type, JSON encoded.
+	Type      json.RawMessage `json:"type"`
+	Sensitive bool            `json:"sensitive"`
+	Value     json.RawMessage `json:"value"`
+}
+
+// writeFoundationFile writes the foundation file of the session and returns
+// the environment variable that names it for Terraform. A file of that name
+// that the version's files brought is replaced.
+func writeFoundationFile(files tfpath.Layout, config *proto.Config, metadata *proto.Metadata, outputs []*proto.FoundationOutput) (string, error) {
+	content := foundationFile{
+		ID:              metadata.GetFoundationId(),
+		Name:            metadata.GetFoundationName(),
+		FoundationBuild: config.GetFoundationBuild(),
+		Outputs:         make(map[string]foundationFileOutput, len(outputs)),
+	}
+	for _, output := range outputs {
+		if !json.Valid(output.GetType()) || !json.Valid(output.GetValue()) {
+			return "", xerrors.Errorf("the type or the value of the foundation output %q is not JSON", output.GetName())
+		}
+		content.Outputs[output.GetName()] = foundationFileOutput{
+			Type:      output.GetType(),
+			Sensitive: output.GetSensitive(),
+			Value:     output.GetValue(),
+		}
+	}
+	data, err := json.Marshal(content)
+	if err != nil {
+		return "", xerrors.Errorf("marshal foundation file: %w", err)
+	}
+
+	filePath := files.FoundationFilePath()
+	err = os.Remove(filePath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", xerrors.Errorf("remove foundation file %q: %w", filePath, err)
+	}
+	err = os.WriteFile(filePath, data, 0o600)
+	if err != nil {
+		return "", xerrors.Errorf("write foundation file %q: %w", filePath, err)
+	}
+	return foundationFileEnv(files), nil
+}
+
+// foundationFileEnv is the environment variable that names the foundation
+// file of the session for Terraform.
+func foundationFileEnv(files tfpath.Layout) string {
+	return foundationFileEnvironmentVariable + "=" + files.FoundationFilePath()
+}
+
 // foundationStateBlocks are the blocks of a terraform block that say where
 // Terraform keeps the state.
 var foundationStateBlocks = []hcl.BlockHeaderSchema{
@@ -164,6 +233,12 @@ func (s *server) planFoundation(
 	if err != nil {
 		return provisionersdk.PlanErrorf("setup env: %s", err)
 	}
+	// A foundation reads no outputs of a foundation.
+	foundationEnv, err := writeFoundationFile(sess.Files, sess.Config, request.Metadata, nil)
+	if err != nil {
+		return provisionersdk.PlanErrorf("%s", foundationError(sess.Files, err))
+	}
+	env = append(env, foundationEnv)
 	env = otelEnvInject(ctx, env)
 
 	endStage := e.timings.startStage(database.ProvisionerJobTimingStagePlan)
@@ -367,6 +442,12 @@ func (s *server) applyFoundation(
 	if err != nil {
 		return provisionersdk.ApplyErrorf("provision env: %s", err)
 	}
+	// The session of an Apply has no Plan that wrote the file.
+	foundationEnv, err := writeFoundationFile(sess.Files, sess.Config, request.Metadata, nil)
+	if err != nil {
+		return provisionersdk.ApplyErrorf("%s", foundationError(sess.Files, err))
+	}
+	env = append(env, foundationEnv)
 	env = otelEnvInject(ctx, env)
 
 	// From here on Terraform may have changed the state, so every answer

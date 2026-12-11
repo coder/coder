@@ -650,6 +650,8 @@ func (r *Runner) runTemplateImport(ctx context.Context) (*proto.CompletedJob, *p
 		CoderUrl:             r.job.GetTemplateImport().Metadata.CoderUrl,
 		WorkspaceOwnerGroups: r.job.GetTemplateImport().Metadata.WorkspaceOwnerGroups,
 		WorkspaceTransition:  sdkproto.WorkspaceTransition_START,
+		FoundationId:         r.job.GetTemplateImport().Metadata.FoundationId,
+		FoundationName:       r.job.GetTemplateImport().Metadata.FoundationName,
 	})
 	if err != nil {
 		return nil, r.failedJobf("template import provision for start: %s", err)
@@ -666,6 +668,8 @@ func (r *Runner) runTemplateImport(ctx context.Context) (*proto.CompletedJob, *p
 		CoderUrl:             r.job.GetTemplateImport().Metadata.CoderUrl,
 		WorkspaceOwnerGroups: r.job.GetTemplateImport().Metadata.WorkspaceOwnerGroups,
 		WorkspaceTransition:  sdkproto.WorkspaceTransition_STOP,
+		FoundationId:         r.job.GetTemplateImport().Metadata.FoundationId,
+		FoundationName:       r.job.GetTemplateImport().Metadata.FoundationName,
 	})
 	if err != nil {
 		return nil, r.failedJobf("template import provision for stop: %s", err)
@@ -790,6 +794,7 @@ func (r *Runner) runTemplateImportProvisionWithRichParameters(
 		ExternalAuthProviders:   nil,
 		PreviousParameterValues: nil,
 		State:                   nil,
+		FoundationOutputs:       r.foundationOutputs(),
 	})
 	if failed != nil {
 		return nil, xerrors.Errorf("plan during template import provision: %w", failed)
@@ -1032,6 +1037,7 @@ func (r *Runner) runWorkspaceBuild(ctx context.Context) (*proto.CompletedJob, *p
 		ExternalAuthProviders:   r.job.GetWorkspaceBuild().ExternalAuthProviders,
 		PreviousParameterValues: r.job.GetWorkspaceBuild().PreviousParameterValues,
 		State:                   r.job.GetWorkspaceBuild().State,
+		FoundationOutputs:       r.foundationOutputs(),
 	})
 	if failed != nil {
 		return nil, failed

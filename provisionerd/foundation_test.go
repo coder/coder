@@ -684,3 +684,107 @@ func TestFoundationBuild_Close(t *testing.T) {
 		Type:  &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{}},
 	}, testutil.TryReceive(ctx, t, failed))
 }
+
+// Every Plan of a template gets the outputs of the foundation that the
+// template is attached to, with the foundation's ID and name.
+func TestFoundationOutputs(t *testing.T) {
+	t.Parallel()
+
+	outputs := []*sdkproto.FoundationOutput{
+		{Name: "cidr", Type: []byte(`"string"`), Value: []byte(`"10.0.0.0/16"`)},
+		{Name: "token", Type: []byte(`"string"`), Value: []byte(`"secret"`), Sensitive: true},
+	}
+	metadata := func() *sdkproto.Metadata {
+		return &sdkproto.Metadata{FoundationId: "foundation", FoundationName: "network"}
+	}
+
+	for _, tc := range []struct {
+		name    string
+		jobType func(job *proto.AcquiredJob)
+		// plans is the number of Plans that the job runs.
+		plans int
+	}{
+		{
+			name: "WorkspaceBuild",
+			jobType: func(job *proto.AcquiredJob) {
+				job.Type = &proto.AcquiredJob_WorkspaceBuild_{WorkspaceBuild: &proto.AcquiredJob_WorkspaceBuild{
+					Metadata:          metadata(),
+					FoundationOutputs: outputs,
+				}}
+			},
+			plans: 1,
+		},
+		{
+			name: "TemplateImport",
+			jobType: func(job *proto.AcquiredJob) {
+				job.Type = &proto.AcquiredJob_TemplateImport_{TemplateImport: &proto.AcquiredJob_TemplateImport{
+					Metadata:          metadata(),
+					FoundationOutputs: outputs,
+				}}
+			},
+			// One for a start and one for a stop.
+			plans: 2,
+		},
+		{
+			name: "TemplateDryRun",
+			jobType: func(job *proto.AcquiredJob) {
+				job.Type = &proto.AcquiredJob_TemplateDryRun_{TemplateDryRun: &proto.AcquiredJob_TemplateDryRun{
+					Metadata:          metadata(),
+					FoundationOutputs: outputs,
+				}}
+			},
+			plans: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			job := &proto.AcquiredJob{
+				JobId:                 "job",
+				Provisioner:           "someprovisioner",
+				TemplateSourceArchive: testutil.CreateTar(t, map[string]string{"main.tf": ""}),
+			}
+			tc.jobType(job)
+			var (
+				mu    sync.Mutex
+				plans []*sdkproto.PlanRequest
+			)
+			provisioner := provisionerTestServer{
+				init: func(*provisionersdk.Session, *provisionersdk.InitRequest, <-chan struct{}) *sdkproto.InitComplete {
+					return &sdkproto.InitComplete{}
+				},
+				parse: func(*provisionersdk.Session, *sdkproto.ParseRequest, <-chan struct{}) *sdkproto.ParseComplete {
+					return &sdkproto.ParseComplete{}
+				},
+				plan: func(_ *provisionersdk.Session, r *sdkproto.PlanRequest, _ <-chan struct{}) *sdkproto.PlanComplete {
+					mu.Lock()
+					defer mu.Unlock()
+					plans = append(plans, r)
+					return &sdkproto.PlanComplete{}
+				},
+				apply: func(*provisionersdk.Session, *sdkproto.ApplyRequest, <-chan struct{}) *sdkproto.ApplyComplete {
+					return &sdkproto.ApplyComplete{}
+				},
+				graph: func(*provisionersdk.Session, *sdkproto.GraphRequest, <-chan struct{}) *sdkproto.GraphComplete {
+					return &sdkproto.GraphComplete{}
+				},
+			}
+
+			run := runFoundationJob(t, job, provisionerd.LocalProvisioners{
+				"someprovisioner": createProvisionerClient(t, make(chan struct{}), provisioner),
+			}, nil)
+
+			require.Nil(t, run.failed, run.failed.GetError())
+			mu.Lock()
+			defer mu.Unlock()
+			require.Len(t, plans, tc.plans)
+			for _, plan := range plans {
+				requireProto(t,
+					&sdkproto.PlanRequest{FoundationOutputs: outputs},
+					&sdkproto.PlanRequest{FoundationOutputs: plan.GetFoundationOutputs()},
+				)
+				require.Equal(t, "foundation", plan.GetMetadata().GetFoundationId())
+				require.Equal(t, "network", plan.GetMetadata().GetFoundationName())
+			}
+		})
+	}
+}

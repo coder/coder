@@ -3,7 +3,9 @@
 package terraform_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1643,4 +1645,246 @@ func TestFoundation_Kill(t *testing.T) {
 		require.NotNil(t, msg.GetInit(), "got %T", msg.Type)
 		require.Contains(t, msg.GetInit().GetError(), "did not exit within the exit timeout")
 	})
+}
+
+// foundationFileProvisioner is setupProvisioner with a fake Terraform that
+// records the foundation file of each plan and apply. It returns the
+// directory of the records.
+func foundationFileProvisioner(t *testing.T) (proto.DRPCProvisionerClient, string) {
+	t.Helper()
+
+	records := t.TempDir()
+	_, api := setupProvisioner(t, &provisionerServeOptions{
+		binaryPath: fakeFoundationTerraform(t, "foundationfile", records),
+	})
+	return api, records
+}
+
+// requireFoundationFile checks what the step of the fake Terraform was
+// given: a file of the session with the content, named by the environment.
+// It returns the path of the file.
+func requireFoundationFile(t *testing.T, records, step, want string) string {
+	t.Helper()
+
+	path, err := os.ReadFile(filepath.Join(records, step+".path"))
+	require.NoError(t, err)
+	require.Equal(t, "coder_foundation.json", filepath.Base(string(path)))
+	require.Contains(t, filepath.Base(filepath.Dir(string(path))), "Session")
+	got, err := os.ReadFile(filepath.Join(records, step+".json"))
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(got))
+	return string(path)
+}
+
+// Terraform gets the foundation file in every session.
+//
+//nolint:paralleltest // See TestFoundationPlan_Cancel.
+func TestFoundationFile(t *testing.T) {
+	// The modes below are checked with the umask that leaves a mode of 0644
+	// as it is. The test and its subtests do not run in parallel.
+	umask := unix.Umask(0o022)
+	t.Cleanup(func() { unix.Umask(umask) })
+
+	metadata := &proto.Metadata{FoundationId: "6f1a2c9e-3b7d-4e55-9a41-0c8d5e2f7b13", FoundationName: "platform"}
+	outputs := []*proto.FoundationOutput{
+		{Name: "namespace", Type: []byte(`"string"`), Value: []byte(`"coder-workspaces"`)},
+		{Name: "token", Type: []byte(`"string"`), Value: []byte(`"secret"`), Sensitive: true},
+		{Name: "zones", Type: []byte(`["list","string"]`), Value: []byte(`["a","b"]`)},
+	}
+	plan := func(t *testing.T, sess proto.DRPCProvisioner_SessionClient, request *proto.PlanRequest) *proto.PlanComplete {
+		t.Helper()
+		err := sess.Send(&proto.Request{Type: &proto.Request_Plan{Plan: request}})
+		require.NoError(t, err)
+		_, msg := readProvisionLog(t, sess)
+		require.NotNil(t, msg.GetPlan(), "got %T", msg.Type)
+		return msg.GetPlan()
+	}
+	apply := func(t *testing.T, sess proto.DRPCProvisioner_SessionClient, request *proto.ApplyRequest) *proto.ApplyComplete {
+		t.Helper()
+		err := sess.Send(&proto.Request{Type: &proto.Request_Apply{Apply: request}})
+		require.NoError(t, err)
+		_, msg := readProvisionLog(t, sess)
+		require.NotNil(t, msg.GetApply(), "got %T", msg.Type)
+		return msg.GetApply()
+	}
+
+	//nolint:paralleltest // See TestFoundationPlan_Cancel.
+	t.Run("Template", func(t *testing.T) {
+		api, records := foundationFileProvisioner(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{})
+		defer sess.Close()
+		require.Empty(t, foundationInit(t, sess, nil, nil).GetError())
+
+		const want = `{
+			"id": "6f1a2c9e-3b7d-4e55-9a41-0c8d5e2f7b13",
+			"name": "platform",
+			"foundation_build": false,
+			"outputs": {
+				"namespace": {"type": "string", "sensitive": false, "value": "coder-workspaces"},
+				"token": {"type": "string", "sensitive": true, "value": "secret"},
+				"zones": {"type": ["list", "string"], "sensitive": false, "value": ["a", "b"]}
+			}
+		}`
+		planned := plan(t, sess, &proto.PlanRequest{Metadata: metadata, FoundationOutputs: outputs})
+		require.Empty(t, planned.GetError())
+		path := requireFoundationFile(t, records, "plan", want)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+		// The Apply of the session gets the file that its Plan wrote.
+		applied := apply(t, sess, &proto.ApplyRequest{Metadata: metadata})
+		require.Empty(t, applied.GetError())
+		require.Equal(t, path, requireFoundationFile(t, records, "apply", want))
+
+		// The file goes with the directory of the session.
+		require.NoError(t, sess.Close())
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			_, err := os.Stat(path)
+			return errors.Is(err, os.ErrNotExist)
+		}, testutil.IntervalFast)
+	})
+
+	// A template that is attached to no foundation.
+	//nolint:paralleltest // See TestFoundationPlan_Cancel.
+	t.Run("NoFoundation", func(t *testing.T) {
+		api, records := foundationFileProvisioner(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{})
+		defer sess.Close()
+		require.Empty(t, foundationInit(t, sess, nil, nil).GetError())
+
+		planned := plan(t, sess, &proto.PlanRequest{Metadata: &proto.Metadata{}})
+
+		require.Empty(t, planned.GetError())
+		requireFoundationFile(t, records, "plan", `{"id": "", "name": "", "foundation_build": false, "outputs": {}}`)
+	})
+
+	// A file of that name among the version's files is replaced.
+	//nolint:paralleltest // See TestFoundationPlan_Cancel.
+	t.Run("FileOfTheVersion", func(t *testing.T) {
+		api, records := foundationFileProvisioner(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{})
+		defer sess.Close()
+		files := map[string]string{"coder_foundation.json": `{"id": "from-the-files"}`}
+		require.Empty(t, foundationInit(t, sess, files, nil).GetError())
+
+		planned := plan(t, sess, &proto.PlanRequest{Metadata: &proto.Metadata{}})
+
+		require.Empty(t, planned.GetError())
+		path := requireFoundationFile(t, records, "plan", `{"id": "", "name": "", "foundation_build": false, "outputs": {}}`)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	})
+
+	//nolint:paralleltest // See TestFoundationPlan_Cancel.
+	t.Run("OutputNotJSON", func(t *testing.T) {
+		api, _ := foundationFileProvisioner(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{})
+		defer sess.Close()
+		require.Empty(t, foundationInit(t, sess, nil, nil).GetError())
+
+		planned := plan(t, sess, &proto.PlanRequest{Metadata: metadata, FoundationOutputs: []*proto.FoundationOutput{
+			{Name: "namespace", Value: []byte(`"coder-workspaces"`)},
+		}})
+
+		require.Equal(t, `the type or the value of the foundation output "namespace" is not JSON`, planned.GetError())
+	})
+
+	// The build of the foundation itself: its ID and name, and no outputs.
+	const wantFoundationBuild = `{
+		"id": "6f1a2c9e-3b7d-4e55-9a41-0c8d5e2f7b13",
+		"name": "platform",
+		"foundation_build": true,
+		"outputs": {}
+	}`
+
+	//nolint:paralleltest // See TestFoundationPlan_Cancel.
+	t.Run("FoundationPlan", func(t *testing.T) {
+		api, records := foundationFileProvisioner(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+		require.Empty(t, foundationInit(t, sess, nil, nil).GetError())
+
+		planned := plan(t, sess, &proto.PlanRequest{
+			Metadata:              metadata,
+			FoundationOutputs:     outputs,
+			RichParameterValues:   []*proto.RichParameterValue{{Name: "region", Value: "parameter-of-the-request"}},
+			ExternalAuthProviders: []*proto.ExternalAuthProvider{{Id: "github", AccessToken: "token-of-the-request"}},
+		})
+
+		require.Empty(t, planned.GetError())
+		requireFoundationFile(t, records, "plan", wantFoundationBuild)
+		// The plan gets no parameter and no external auth value.
+		environment, err := os.ReadFile(filepath.Join(records, "plan.env"))
+		require.NoError(t, err)
+		require.Contains(t, string(environment), "CODER_FOUNDATION_FILE=")
+		require.NotContains(t, string(environment), "parameter-of-the-request")
+		require.NotContains(t, string(environment), "token-of-the-request")
+	})
+
+	// The session of an Apply has no Plan before it.
+	//nolint:paralleltest // See TestFoundationPlan_Cancel.
+	t.Run("FoundationApply", func(t *testing.T) {
+		api, records := foundationFileProvisioner(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+		require.Empty(t, foundationInit(t, sess, nil, nil).GetError())
+
+		applied := apply(t, sess, &proto.ApplyRequest{Metadata: metadata, FoundationPlanFile: []byte("plan file")})
+
+		require.Empty(t, applied.GetError())
+		requireFoundationFile(t, records, "apply", wantFoundationBuild)
+	})
+
+	// The version's files hold a directory of that name, which the
+	// provisioner does not remove. The error names the file by its path in
+	// the directory of the session.
+	const wantNotReplaced = `remove foundation file "coder_foundation.json": remove coder_foundation.json: directory not empty`
+	for _, tc := range []struct {
+		name   string
+		config *proto.Config
+		// step runs the step that writes the file and returns its error.
+		step func(t *testing.T, sess proto.DRPCProvisioner_SessionClient) string
+	}{
+		{
+			name:   "TemplatePlanCannotReplace",
+			config: &proto.Config{},
+			step: func(t *testing.T, sess proto.DRPCProvisioner_SessionClient) string {
+				return plan(t, sess, &proto.PlanRequest{Metadata: metadata}).GetError()
+			},
+		},
+		{
+			name:   "FoundationPlanCannotReplace",
+			config: &proto.Config{FoundationBuild: true},
+			step: func(t *testing.T, sess proto.DRPCProvisioner_SessionClient) string {
+				return plan(t, sess, &proto.PlanRequest{Metadata: metadata}).GetError()
+			},
+		},
+		{
+			name:   "FoundationApplyCannotReplace",
+			config: &proto.Config{FoundationBuild: true},
+			step: func(t *testing.T, sess proto.DRPCProvisioner_SessionClient) string {
+				return apply(t, sess, &proto.ApplyRequest{Metadata: metadata, FoundationPlanFile: []byte("plan file")}).GetError()
+			},
+		},
+	} {
+		//nolint:paralleltest // See TestFoundationPlan_Cancel.
+		t.Run(tc.name, func(t *testing.T) {
+			api, _ := foundationFileProvisioner(t)
+			ctx := testutil.Context(t, testutil.WaitLong)
+			sess := configure(ctx, t, api, tc.config)
+			defer sess.Close()
+			files := map[string]string{"coder_foundation.json/kept": "a file of the version"}
+			require.Empty(t, foundationInit(t, sess, files, nil).GetError())
+
+			require.Equal(t, wantNotReplaced, tc.step(t, sess))
+		})
+	}
 }

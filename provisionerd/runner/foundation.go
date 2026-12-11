@@ -221,3 +221,18 @@ func foundationResultSize(completedJob *proto.CompletedJob) int {
 	build.ModuleFiles, build.ModuleFilesHash = moduleFiles, nil
 	return size
 }
+
+// foundationOutputs returns the outputs of the foundation that the template
+// of the job is attached to. A foundation build has none.
+func (r *Runner) foundationOutputs() []*sdkproto.FoundationOutput {
+	switch job := r.job.Type.(type) {
+	case *proto.AcquiredJob_WorkspaceBuild_:
+		return job.WorkspaceBuild.GetFoundationOutputs()
+	case *proto.AcquiredJob_TemplateImport_:
+		return job.TemplateImport.GetFoundationOutputs()
+	case *proto.AcquiredJob_TemplateDryRun_:
+		return job.TemplateDryRun.GetFoundationOutputs()
+	default:
+		return nil
+	}
+}
