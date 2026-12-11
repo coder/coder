@@ -8593,8 +8593,9 @@ func TestGetWorkspaceAgentByID_FastPath(t *testing.T) {
 }
 
 // TestAuthorizeProvisionerJob_SystemFastPath verifies that
-// authorizeProvisionerJob short-circuits for system-restricted callers
-// instead of fanning out into GetWorkspaceBuildByJobID -> GetWorkspaceByID.
+// authorizeProvisionerJob short-circuits for system-restricted callers and
+// provisioner daemons instead of fanning out into GetWorkspaceBuildByJobID ->
+// GetWorkspaceByID.
 // That cascade adds 2 SQL queries + 1 RBAC eval per provisioner-job lookup
 // and saturates the pgx pool when called repeatedly from agent
 // instance-identity auth (see incident report against v2.33.0-rc.3).
@@ -8609,25 +8610,30 @@ func TestAuthorizeProvisionerJob_SystemFastPath(t *testing.T) {
 
 	authorizer := rbac.NewAuthorizer(prometheus.NewRegistry())
 
-	t.Run("AsSystemRestricted/SkipsCascade", func(t *testing.T) {
-		t.Parallel()
+	for name, asActor := range map[string]func(context.Context) context.Context{
+		"AsSystemRestricted": dbauthz.AsSystemRestricted,
+		"AsProvisionerd":     dbauthz.AsProvisionerd,
+	} {
+		t.Run(name+"/SkipsCascade", func(t *testing.T) {
+			t.Parallel()
 
-		ctrl := gomock.NewController(t)
-		mockDB := dbmock.NewMockStore(ctrl)
+			ctrl := gomock.NewController(t)
+			mockDB := dbmock.NewMockStore(ctrl)
 
-		mockDB.EXPECT().Wrappers().Return([]string{})
-		// The fast-path must short-circuit before GetWorkspaceBuildByJobID
-		// or GetWorkspaceByID can be called. The strict mock will fail
-		// the test if either is invoked.
-		mockDB.EXPECT().GetProvisionerJobByID(gomock.Any(), jobID).Return(job, nil)
+			mockDB.EXPECT().Wrappers().Return([]string{})
+			// The fast-path must short-circuit before GetWorkspaceBuildByJobID
+			// or GetWorkspaceByID can be called. The strict mock will fail
+			// the test if either is invoked.
+			mockDB.EXPECT().GetProvisionerJobByID(gomock.Any(), jobID).Return(job, nil)
 
-		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
-		ctx := dbauthz.AsSystemRestricted(context.Background())
+			q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+			ctx := asActor(context.Background())
 
-		got, err := q.GetProvisionerJobByID(ctx, jobID)
-		require.NoError(t, err)
-		require.Equal(t, job, got)
-	})
+			got, err := q.GetProvisionerJobByID(ctx, jobID)
+			require.NoError(t, err)
+			require.Equal(t, job, got)
+		})
+	}
 
 	t.Run("AsSystemRestricted/TemplateVersion/SkipsCascade", func(t *testing.T) {
 		t.Parallel()

@@ -1801,6 +1801,10 @@ func (q *querier) authorizeProvisionerJob(ctx context.Context, job database.Prov
 	// incident report against v2.33.0-rc.3 with multi-agent
 	// instance-identity templates).
 	//
+	// Provisioner daemons skip it too. Their role has site-wide read on
+	// workspaces and templates, so the fan-out allows every job that
+	// still has its build or template version.
+	//
 	// We check the subject type directly rather than calling
 	// authorizeContext(ResourceSystem) so we do not record a site-scoped
 	// authz call on every provisioner-job lookup; tests like
@@ -1811,7 +1815,7 @@ func (q *querier) authorizeProvisionerJob(ctx context.Context, job database.Prov
 	// If a future system actor needs the same fast-path, add its
 	// SubjectType here explicitly rather than broadening to a permission
 	// check.
-	if actor, ok := ActorFromContext(ctx); ok && actor.Type == rbac.SubjectTypeSystemRestricted {
+	if actor, ok := ActorFromContext(ctx); ok && (actor.Type == rbac.SubjectTypeSystemRestricted || actor.Type == rbac.SubjectTypeProvisionerd) {
 		return nil
 	}
 	switch job.Type {
