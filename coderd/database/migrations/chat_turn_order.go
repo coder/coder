@@ -14,7 +14,7 @@ const (
 	// is not the schema migrator's lock, and waiters poll for it: CREATE INDEX
 	// CONCURRENTLY waits for every transaction with an older snapshot, which a
 	// session blocked on a lock holds, so a blocked waiter would deadlock with
-	// the index build.
+	// the index build. A down migration therefore does not wait for it.
 	chatTurnOrderLockID       = lockID + 1
 	chatTurnOrderLockInterval = 100 * time.Millisecond
 )

@@ -1143,8 +1143,9 @@ export const invalidateChatListsMissingChat = (
 	chat: TypesGen.Chat,
 	{ isOwnProjectChat }: { isOwnProjectChat: boolean },
 ) => {
-	// Watch events reach only a chat's owner, so the chat's owner is the
-	// viewer, whose pins the server lists first.
+	// Watch events reach only a chat's owner (the server's
+	// ChatWatchEventChannel), so the chat's owner is the viewer, whose pins
+	// the server lists first.
 	const isViewerPin = (c: TypesGen.Chat) =>
 		c.owner_id === chat.owner_id && c.pin_order > 0;
 	const isMissingFromLoadedRows = (data: unknown): boolean => {
