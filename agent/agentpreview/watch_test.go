@@ -102,7 +102,7 @@ func TestWatchSingleFile(t *testing.T) {
 	writeFile(t, page, "<h1>v1</h1>")
 	writeFile(t, sibling, "<p>other</p>")
 
-	ctx := testutil.Context(t, testutil.WaitShort)
+	ctx := testutil.Context(t, testutil.WaitLong)
 	srv, published, conn := startWatch(ctx, t, page)
 	initial := readWatchEvent(ctx, t, conn)
 
@@ -123,8 +123,11 @@ func TestWatchSingleFile(t *testing.T) {
 	writeFile(t, page, "<h1>rebuilt</h1>")
 	rebuilt := readWatchEvent(ctx, t, conn)
 	require.NotEqual(t, deleted.Revision, rebuilt.Revision)
+	rebuiltAt := time.Now()
 	writeFile(t, page, "<h1>rebuilt v2</h1>")
 	require.NotEqual(t, rebuilt.Revision, readWatchEvent(ctx, t, conn).Revision)
+	// Flushes are spaced by watchMinInterval (1s), well past watchDebounce.
+	require.Greater(t, time.Since(rebuiltAt), 2*testutil.IntervalMedium)
 }
 
 func TestWatchDirectory(t *testing.T) {
@@ -142,7 +145,7 @@ func TestWatchDirectory(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "node_modules", fmt.Sprintf("pkg%03d", i)), 0o700))
 	}
 
-	ctx := testutil.Context(t, testutil.WaitShort)
+	ctx := testutil.Context(t, testutil.WaitLong)
 	srv, published, conn := startWatch(ctx, t, dir)
 	ev := readWatchEvent(ctx, t, conn)
 	require.True(t, ev.Truncated)
@@ -299,7 +302,7 @@ func TestWatchUnreadableSubdirSetsTruncated(t *testing.T) {
 	writeFile(t, css, "body{}")
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	_, _, conn := startWatch(ctx, t, dir)
+	srv, published, conn := startWatch(ctx, t, dir)
 	initial := readWatchEvent(ctx, t, conn)
 	require.True(t, initial.Truncated)
 
@@ -308,6 +311,13 @@ func TestWatchUnreadableSubdirSetsTruncated(t *testing.T) {
 	updated := readWatchEvent(ctx, t, conn)
 	require.NotEqual(t, initial.Revision, updated.Revision)
 	require.True(t, updated.Truncated)
+
+	// An unreadable root fails the request so the client retries.
+	require.NoError(t, os.Chmod(dir, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	_, status, err := tryDialWatch(ctx, t, srv, string(published.ID))
+	require.Error(t, err)
+	require.Equal(t, http.StatusInternalServerError, status)
 }
 
 func TestWatchLimits(t *testing.T) {

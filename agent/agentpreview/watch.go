@@ -27,6 +27,7 @@ import (
 const (
 	watchDebounce     = 150 * time.Millisecond
 	watchMaxWait      = 3 * time.Second
+	watchMinInterval  = time.Second
 	watchWriteTimeout = 10 * time.Second
 	revisionBytes     = 8
 
@@ -73,6 +74,12 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = watcher.Close() }()
 
+	syncTruncated, err := syncPreviewWatches(watcher, p)
+	if err != nil {
+		httpapi.InternalServerError(rw, xerrors.Errorf("watch preview path %q: %w", p.dir, err))
+		return
+	}
+
 	conn, err := websocket.Accept(rw, r, &websocket.AcceptOptions{
 		CompressionMode: websocket.CompressionNoContextTakeover,
 	})
@@ -85,12 +92,11 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	readCtx := api.wsWatcher.Watch(conn.CloseRead(ctx), logger, conn)
 
 	var last codersdk.AppPreviewWatchEvent
-	var syncTruncated bool
 	flush := func(resync bool) bool {
 		if resync {
 			truncated, err := syncPreviewWatches(watcher, p)
 			if err != nil {
-				logger.Warn(readCtx, "sync preview watches failed (check fs.inotify.max_user_watches)", slog.Error(err))
+				logger.Warn(readCtx, "resync preview watches failed", slog.F("path", p.dir), slog.Error(err))
 				syncTruncated = true
 			} else {
 				syncTruncated = truncated
@@ -107,21 +113,22 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 		return wsjson.Write(writeCtx, conn, ev) == nil
 	}
 
-	if !flush(true) {
+	if !flush(false) {
 		return
 	}
 
 	// Each event pushes the flush back by watchDebounce, but never past
-	// watchMaxWait after the first unflushed event.
+	// watchMaxWait after the first unflushed event nor sooner than
+	// watchMinInterval after the previous flush.
 	var flushAt <-chan time.Time
-	var deadline time.Time
+	var deadline, nextFlush time.Time
 	needsResync := false
 	arm := func(resync bool) {
 		needsResync = needsResync || resync
 		if deadline.IsZero() {
 			deadline = time.Now().Add(watchMaxWait)
 		}
-		flushAt = time.After(min(watchDebounce, time.Until(deadline)))
+		flushAt = time.After(max(time.Until(nextFlush), min(watchDebounce, time.Until(deadline))))
 	}
 
 	for {
@@ -149,6 +156,7 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 		case <-flushAt:
 			resync := needsResync
 			flushAt, deadline, needsResync = nil, time.Time{}, false
+			nextFlush = time.Now().Add(watchMinInterval)
 			if !flush(resync) {
 				return
 			}
