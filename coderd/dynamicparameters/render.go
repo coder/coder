@@ -231,19 +231,21 @@ func (r *loader) dynamicRenderer(ctx context.Context, db database.Store, cache *
 
 	closeFiles = false // Caller will have to call close
 	return &dynamicRenderer{
-		data:        r,
-		templateFS:  templateFS,
-		db:          db,
-		ownerErrors: make(map[uuid.UUID]error),
-		close:       cache.Close,
-		tfvarValues: tfVarValues,
+		data:           r,
+		templateFS:     templateFS,
+		missingModules: missingModules(templateFS, r.terraformValues.CachedPlan),
+		db:             db,
+		ownerErrors:    make(map[uuid.UUID]error),
+		close:          cache.Close,
+		tfvarValues:    tfVarValues,
 	}, nil
 }
 
 type dynamicRenderer struct {
-	db         database.Store
-	data       *loader
-	templateFS fs.FS
+	db             database.Store
+	data           *loader
+	templateFS     fs.FS
+	missingModules bool
 
 	ownerErrors  map[uuid.UUID]error
 	currentOwner *previewtypes.WorkspaceOwner
@@ -285,7 +287,17 @@ func (r *dynamicRenderer) Render(ctx context.Context, ownerID uuid.UUID, values 
 		Logger: slog.New(slog.DiscardHandler),
 	}
 
-	return preview.Preview(ctx, input, r.templateFS, r.data.previewOptions...)
+	output, diags := preview.Preview(ctx, input, r.templateFS, r.data.previewOptions...)
+	if r.missingModules && !incompleteRender(diags) {
+		// preview infers unloaded modules from the blocks it sees and can miss
+		// one. Callers rely on this code to know the parameter set is partial.
+		diags = diags.Append(previewtypes.DiagnosticCode(&hcl.Diagnostic{
+			Severity: hcl.DiagWarning,
+			Summary:  "Module files not available",
+			Detail:   "This template version declares modules whose files are not cached, so parameters they declare are not shown.",
+		}, previewtypes.DiagnosticModuleNotLoaded))
+	}
+	return output, diags
 }
 
 func (r *dynamicRenderer) getWorkspaceOwnerData(ctx context.Context, ownerID uuid.UUID) error {
