@@ -171,7 +171,7 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 				className={cn(
 					// Its own background keeps the section opaque while it is
 					// dragged over its siblings.
-					"group/section flex flex-col bg-surface-tertiary px-1.5 py-2",
+					"group/section flex flex-col bg-surface-secondary px-1.5 py-2",
 					isDragging && "opacity-50",
 				)}
 			>
