@@ -38,7 +38,7 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 		>
 			{pricing.kind === "none" && (
 				<p className="m-0 text-sm text-content-secondary">
-					No price is set for this model, so its usage isn't costed.
+					No price is set for this model.
 				</p>
 			)}
 			{pricing.kind === "siteWide" && (
