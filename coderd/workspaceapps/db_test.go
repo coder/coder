@@ -821,6 +821,18 @@ func Test_ResolveRequest(t *testing.T) {
 				r.AddCookie(&http.Cookie{Name: codersdk.PreviewSessionTokenCookie, Value: sessionToken})
 			}
 		}
+		encryptPreviewSession := func(apiKey string, wsID uuid.UUID, agent, slug string) string {
+			tok := workspaceapps.PreviewSessionToken{
+				APIKey:      apiKey,
+				WorkspaceID: wsID,
+				AgentName:   agent,
+				PreviewSlug: slug,
+			}
+			tok.Fill(time.Now(), time.Now().Add(time.Hour))
+			encrypted, err := jwtutils.Encrypt(ctx, api.AppEncryptionKeyCache, tok)
+			require.NoError(t, err)
+			return encrypted
+		}
 
 		// Neither preview has an app row. A file preview logs as an app and a
 		// port preview as port forwarding, each under its preview slug.
@@ -831,7 +843,7 @@ func Test_ResolveRequest(t *testing.T) {
 			"preview--0123abcd": {fmt.Sprintf("http://127.0.0.1:%d/api/v0/previews/0123abcd", workspacesdk.AgentHTTPAPIServerPort), database.ConnectionLogMethodWorkspaceApp},
 			"preview--8080":     {"http://127.0.0.1:8080", database.ConnectionLogMethodPortForwarding},
 		} {
-			_, token, ok := resolve(api.WorkspaceAppsProvider, agentName, slug, previewCookie(client.SessionToken()))
+			_, token, ok := resolve(api.WorkspaceAppsProvider, agentName, slug, previewCookie(encryptPreviewSession(client.SessionToken(), workspace.ID, agentName, slug)))
 			require.True(t, ok, slug)
 			require.Equal(t, agentID, token.AgentID)
 			require.Equal(t, want.url, token.AppURL)
@@ -843,8 +855,10 @@ func Test_ResolveRequest(t *testing.T) {
 			}), slug)
 		}
 
-		// Only the preview cookie signs in, and a signed-out preview never
-		// redirects to the auth flow that sets the app wildcard cookie.
+		// Only a valid PreviewSessionToken bound to this workspace, agent,
+		// and preview slug signs in; raw API keys, revoked keys, and
+		// mismatched bindings return 401 rather than redirecting to the app
+		// auth flow, which would set the app wildcard cookie.
 		for name, setSession := range map[string]func(*http.Request){
 			"None": func(*http.Request) {},
 			"Header": func(r *http.Request) {
@@ -853,6 +867,11 @@ func Test_ResolveRequest(t *testing.T) {
 			"AppCookie": func(r *http.Request) {
 				r.AddCookie(&http.Cookie{Name: codersdk.SubdomainAppSessionTokenCookie + "_test", Value: client.SessionToken()})
 			},
+			"RawAPIKey":      previewCookie(client.SessionToken()),
+			"RevokedKey":     previewCookie(encryptPreviewSession("abcdefghij-0123456789abcdefghijkl", workspace.ID, agentName, "preview--8080")),
+			"OtherWorkspace": previewCookie(encryptPreviewSession(client.SessionToken(), uuid.New(), agentName, "preview--8080")),
+			"OtherAgent":     previewCookie(encryptPreviewSession(client.SessionToken(), workspace.ID, agentNameUnhealthy, "preview--8080")),
+			"OtherPreview":   previewCookie(encryptPreviewSession(client.SessionToken(), workspace.ID, agentName, "preview--3000")),
 		} {
 			rw, token, ok := resolve(api.WorkspaceAppsProvider, agentName, "preview--8080", setSession)
 			require.False(t, ok, name)
@@ -861,9 +880,26 @@ func Test_ResolveRequest(t *testing.T) {
 			require.Empty(t, rw.Header().Get("Location"), name)
 		}
 
+		// Mismatched agent or slug rejects with 401 before database lookup
+		// so a preview cannot probe missing or offline agents.
+		for name, tc := range map[string]struct {
+			tokenAgent string
+			agent      string
+			slug       string
+		}{
+			"MissingAgent": {tokenAgent: agentName, agent: "nonexistent-agent", slug: "preview--8080"},
+			"OfflineAgent": {tokenAgent: agentName, agent: agentNameUnhealthy, slug: "preview--8080"},
+			"OtherSlug":    {tokenAgent: agentNameUnhealthy, agent: agentNameUnhealthy, slug: "preview--3000"},
+		} {
+			rw, token, ok := resolve(api.WorkspaceAppsProvider, tc.agent, tc.slug, previewCookie(encryptPreviewSession(client.SessionToken(), workspace.ID, tc.tokenAgent, "preview--8080")))
+			require.False(t, ok, name)
+			require.Nil(t, token, name)
+			require.Equal(t, http.StatusUnauthorized, rw.Code, name)
+		}
+
 		// A site owner may connect to the workspace's apps, but a preview
 		// opens only for the workspace owner.
-		rw, token, ok := resolve(api.WorkspaceAppsProvider, agentName, "preview--8080", previewCookie(siteAdmin.SessionToken()))
+		rw, token, ok := resolve(api.WorkspaceAppsProvider, agentName, "preview--8080", previewCookie(encryptPreviewSession(siteAdmin.SessionToken(), workspace.ID, agentName, "preview--8080")))
 		require.False(t, ok)
 		require.Nil(t, token)
 		require.Equal(t, http.StatusNotFound, rw.Code)
@@ -872,14 +908,14 @@ func Test_ResolveRequest(t *testing.T) {
 		// which hides only the dashboard's ports UI, so its port and file
 		// previews both get as far as its offline page.
 		for _, slug := range []string{"preview--8080", "preview--0123abcd"} {
-			rw, _, ok := resolve(api.WorkspaceAppsProvider, agentNameUnhealthy, slug, previewCookie(client.SessionToken()))
+			rw, _, ok := resolve(api.WorkspaceAppsProvider, agentNameUnhealthy, slug, previewCookie(encryptPreviewSession(client.SessionToken(), workspace.ID, agentNameUnhealthy, slug)))
 			require.False(t, ok, slug)
 			require.Contains(t, rw.Body.String(), "Application Unavailable", slug)
 		}
 
 		withoutExperiment := *api.WorkspaceAppsProvider.(*workspaceapps.DBTokenProvider)
 		withoutExperiment.Experiments = nil
-		rw, token, ok = resolve(&withoutExperiment, agentName, "preview--8080", previewCookie(client.SessionToken()))
+		rw, token, ok = resolve(&withoutExperiment, agentName, "preview--8080", previewCookie(encryptPreviewSession(client.SessionToken(), workspace.ID, agentName, "preview--8080")))
 		require.False(t, ok)
 		require.Nil(t, token)
 		require.Equal(t, http.StatusNotFound, rw.Code)
@@ -888,7 +924,7 @@ func Test_ResolveRequest(t *testing.T) {
 		// without --host-prefix-cookie no region serves a preview.
 		withoutHostPrefix := *api.WorkspaceAppsProvider.(*workspaceapps.DBTokenProvider)
 		withoutHostPrefix.DeploymentValues = &codersdk.DeploymentValues{}
-		rw, token, ok = resolve(&withoutHostPrefix, agentName, "preview--8080", previewCookie(client.SessionToken()))
+		rw, token, ok = resolve(&withoutHostPrefix, agentName, "preview--8080", previewCookie(encryptPreviewSession(client.SessionToken(), workspace.ID, agentName, "preview--8080")))
 		require.False(t, ok)
 		require.Nil(t, token)
 		require.Equal(t, http.StatusNotFound, rw.Code)

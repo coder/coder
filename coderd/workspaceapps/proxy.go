@@ -452,34 +452,41 @@ func (s *Server) determineCORSBehavior(token *SignedToken, app appurl.Applicatio
 //
 // There are a lot of paths here:
 //  1. If api.Hostname is not set then we pass on.
-//  2. If we can't read the request hostname then we return a 400.
-//  3. If the request hostname matches api.AccessURL then we pass on.
+//  2. If the received r.Host is a preview hostname then we route it directly
+//     as a preview (or return 400 when previews are disabled) before consulting
+//     X-Forwarded-Host.
+//  3. If we can't read the request hostname then we return a 400. If the
+//     effective hostname is a covered preview host we serve it as a preview.
+//  4. If the request hostname matches api.AccessURL then we pass on.
 //  5. We split the subdomain into the subdomain and the "rest". If there are no
 //     periods in the hostname then we pass on.
-//  5. We parse the subdomain into a appurl.ApplicationURL struct. If we
+//  6. We parse the subdomain into a appurl.ApplicationURL struct. If we
 //     encounter an error:
 //     a. If the "rest" does not match api.Hostname then we pass on;
 //     b. Otherwise, we return a 400.
-//  6. Finally, we verify that the "rest" matches api.Hostname, else we
+//  7. Finally, we verify that the "rest" matches api.Hostname, else we
 //     return a 404.
 //
 // Rationales for each of the above steps:
 //  1. We pass on if api.Hostname is not set to avoid returning any errors if
 //     `--app-hostname` is not configured.
-//  2. Every request should have a valid Host header anyways.
-//  3. We pass on if the request hostname matches api.AccessURL so we can
+//  2. A preview page can set X-Forwarded-Host on same-origin fetches; matching
+//     r.Host first prevents a trusted proxy forwarding that header from routing
+//     a preview request to a non-preview app or dashboard.
+//  3. Every request should have a valid Host header anyways.
+//  4. We pass on if the request hostname matches api.AccessURL so we can
 //     support having the access URL be at the same level as the application
 //     base hostname.
-//  4. We pass on if there are no periods in the hostname as application URLs
+//  5. We pass on if there are no periods in the hostname as application URLs
 //     must be a subdomain of a hostname, which implies there must be at least
 //     one period.
-//  5. a. If the request subdomain is not a valid application URL, and the
+//  6. a. If the request subdomain is not a valid application URL, and the
 //     "rest" does not match api.Hostname, then it is very unlikely that
 //     the request was intended for this handler. We pass on.
 //     b. If the request subdomain is not a valid application URL, but the
 //     "rest" matches api.Hostname, then we return a 400 because the
 //     request is probably a typo or something.
-//  6. We finally verify that the "rest" matches api.Hostname for security
+//  7. We finally verify that the "rest" matches api.Hostname for security
 //     purposes regarding re-authentication and application proxy session
 //     tokens.
 func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler) func(http.Handler) http.Handler {
@@ -494,7 +501,21 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 				return
 			}
 
-			// Step 2: Get the request Host.
+			// Step 2: Route preview requests from the received Host before
+			// consulting X-Forwarded-Host. A preview page can set
+			// X-Forwarded-Host on same-origin fetches, which a trusted proxy
+			// that forwards it untouched would otherwise let escape preview
+			// isolation.
+			if _, _, ok := appurl.ParsePreviewHostname(s.HostnameRegex, r.Host); ok {
+				if s.PreviewHosts != nil {
+					s.servePreview(rw, r, r.Host, middlewares)
+					return
+				}
+				writeInvalidPreviewHostname(rw, r, s.DashboardURL)
+				return
+			}
+
+			// Step 3: Get the request Host.
 			host := httpmw.EffectiveHost(s.RealIPConfig, r)
 			if host == "" {
 				if r.URL.Path == "/derp" {
@@ -517,7 +538,7 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 				return
 			}
 
-			// Steps 3-6: Parse application from subdomain.
+			// Steps 4-7: Parse application from subdomain.
 			app, ok := s.parseHostname(rw, r, next, host)
 			if !ok {
 				return
@@ -527,12 +548,7 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 			// without preview hosts answers a preview host as an invalid app
 			// URL, so the response does not mention previews.
 			if _, isPreview := appurl.ParsePreviewSlug(app.AppSlugOrPort); isPreview {
-				site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
-					Status:      http.StatusBadRequest,
-					Title:       "Invalid Application URL",
-					Description: "Could not parse subdomain application URL.",
-					Actions:     []site.Action{{URL: s.DashboardURL.String(), Text: "Back to site"}},
-				})
+				writeInvalidPreviewHostname(rw, r, s.DashboardURL)
 				return
 			}
 
@@ -540,6 +556,17 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 			// requests that a template with cors_behavior set to passthru
 			// would let through.
 			if previewhost.FromOtherPreview(s.HostnameRegex, r, host) {
+				writeFromOtherPreview(rw, r, s.DashboardURL)
+				return
+			}
+
+			// Defense-in-depth for Host-rewriting proxies: a __Host- preview
+			// session cookie never belongs on another app's host. This does not
+			// isolate previews if a trusted proxy forwards client-supplied
+			// X-Forwarded-Host headers (for example, a preview could evict its
+			// cookie first). Checked after parseHostname so dashboard routes
+			// cannot be locked out by a planted cookie.
+			if hasPreviewSessionCookie(r) {
 				writeFromOtherPreview(rw, r, s.DashboardURL)
 				return
 			}

@@ -50,6 +50,7 @@ type DBTokenProvider struct {
 	WorkspaceAgentInactiveTimeout   time.Duration
 	WorkspaceAppAuditSessionTimeout time.Duration
 	Keycache                        cryptokeys.SigningKeycache
+	EncryptionKeycache              cryptokeys.EncryptionKeycache
 	Experiments                     codersdk.Experiments
 
 	// agentOfflineTotal counts requests that got the agent offline page. Unlike
@@ -73,6 +74,7 @@ func NewDBTokenProvider(ctx context.Context,
 	workspaceAgentInactiveTimeout time.Duration,
 	workspaceAppAuditSessionTimeout time.Duration,
 	signer cryptokeys.SigningKeycache,
+	encrypter cryptokeys.EncryptionKeycache,
 	reg prometheus.Registerer,
 	experiments codersdk.Experiments,
 ) SignedTokenProvider {
@@ -103,6 +105,7 @@ func NewDBTokenProvider(ctx context.Context,
 		WorkspaceAgentInactiveTimeout:   workspaceAgentInactiveTimeout,
 		WorkspaceAppAuditSessionTimeout: workspaceAppAuditSessionTimeout,
 		Keycache:                        signer,
+		EncryptionKeycache:              encrypter,
 		Experiments:                     experiments,
 		agentOfflineTotal:               agentOfflineTotal,
 	}
@@ -134,6 +137,56 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		Request: appReq,
 	}
 
+	// Check preview gates before validating credentials so disabled or invalid
+	// preview requests fail closed without touching the database.
+	_, isPreview := appurl.ParsePreviewSlug(appReq.AppSlugOrPort)
+	if isPreview && (!p.Experiments.Enabled(codersdk.ExperimentOpenPreview) || appReq.AccessMethod != AccessMethodSubdomain) {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews require the open-preview experiment and a subdomain app URL")
+		return nil, "", false
+	}
+	// This also refuses workspace proxies' previews, whose tokens coderd
+	// issues here.
+	if err := previewhost.CheckCookieConfig(p.DeploymentValues.HTTPCookies); isPreview && err != nil {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, err.Error())
+		return nil, "", false
+	}
+
+	apiKeyToken := issueReq.SessionToken
+	var previewSession PreviewSessionToken
+	if isPreview {
+		if apiKeyToken == "" {
+			writePreviewSignedOut(rw, r, p.DashboardURL)
+			return nil, "", false
+		}
+		if p.EncryptionKeycache == nil {
+			WriteWorkspaceApp500(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "preview encryption keycache not configured")
+			return nil, "", false
+		}
+		err := jwtutils.Decrypt(ctx, p.EncryptionKeycache, apiKeyToken, &previewSession)
+		if err != nil {
+			p.Logger.Debug(ctx, "invalid preview session token", slog.Error(err))
+			writePreviewSignedOut(rw, r, p.DashboardURL)
+			return nil, "", false
+		}
+		// Reject mismatched slug or agent before querying the database so a
+		// preview cannot probe workspace or agent state on other preview hosts.
+		// Terraform allows mixed-case agent names while preview hostnames are
+		// lowercased, so agent matching here is case-insensitive and verified
+		// against the exact DB agent name after getDatabase.
+		if previewSession.PreviewSlug != appReq.AppSlugOrPort ||
+			!strings.EqualFold(previewSession.AgentName, appReq.AgentNameOrID) {
+			p.Logger.Debug(ctx, "preview session token does not match requested target",
+				slog.F("token_agent_name", previewSession.AgentName),
+				slog.F("request_agent_name", appReq.AgentNameOrID),
+				slog.F("token_preview_slug", previewSession.PreviewSlug),
+				slog.F("request_preview_slug", appReq.AppSlugOrPort),
+			)
+			writePreviewSignedOut(rw, r, p.DashboardURL)
+			return nil, "", false
+		}
+		apiKeyToken = previewSession.APIKey
+	}
+
 	// We use the regular API apiKey extraction middleware fn here to avoid any
 	// differences in behavior between the two.
 	apiKey, authz, ok := httpmw.ExtractAPIKey(rw, r, httpmw.ExtractAPIKeyConfig{
@@ -146,7 +199,7 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		// redirected to the login page or app auth endpoint using code below.
 		Optional: true,
 		SessionTokenFunc: func(_ *http.Request) string {
-			return issueReq.SessionToken
+			return apiKeyToken
 		},
 	})
 	if !ok {
@@ -155,17 +208,6 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 
 	aReq.apiKey = apiKey // Update audit request.
 
-	_, isPreview := appurl.ParsePreviewSlug(appReq.AppSlugOrPort)
-	if isPreview && (!p.Experiments.Enabled(codersdk.ExperimentOpenPreview) || appReq.AccessMethod != AccessMethodSubdomain) {
-		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews require the open-preview experiment and a subdomain app URL")
-		return nil, "", false
-	}
-	// This also refuses workspace proxies' previews, whose tokens coderd
-	// issues here.
-	if err := previewhost.CheckCookieConfig(p.DeploymentValues.HTTPCookies); isPreview && err != nil {
-		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, err.Error())
-		return nil, "", false
-	}
 	// A preview signs in only from the dashboard. The auth redirect below
 	// would set the cookie for the whole app wildcard, and the wrapper's
 	// frame-src blocks its cross-origin hop anyway.
@@ -196,6 +238,21 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	// workspace is shared with. This check refuses them.
 	if isPreview && apiKey.UserID != dbReq.Workspace.OwnerID {
 		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews open only for the workspace owner")
+		return nil, "", false
+	}
+
+	// Verify the resolved workspace and exact agent match the session token.
+	// Returning the signed-out page lets the dashboard re-sign in if a
+	// workspace is deleted and recreated with the same name.
+	if isPreview && (previewSession.WorkspaceID != dbReq.Workspace.ID ||
+		previewSession.AgentName != dbReq.Agent.Name) {
+		p.Logger.Debug(ctx, "preview session token does not match resolved target",
+			slog.F("token_workspace_id", previewSession.WorkspaceID),
+			slog.F("resolved_workspace_id", dbReq.Workspace.ID),
+			slog.F("token_agent_name", previewSession.AgentName),
+			slog.F("resolved_agent_name", dbReq.Agent.Name),
+		)
+		writePreviewSignedOut(rw, r, p.DashboardURL)
 		return nil, "", false
 	}
 
