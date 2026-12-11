@@ -563,6 +563,7 @@ describe("AgentChatPage", () => {
 			diff_statuses: [mockOtherRef, MockChatDiffStatus],
 		};
 		mockChatPageApi(mockTwoPullRequestsChat);
+		mockWideChat();
 		const getDiff = vi
 			.spyOn(API.experimental, "getChatDiffContents")
 			.mockResolvedValue({ chat_id: mockTwoPullRequestsChat.id });
@@ -605,6 +606,7 @@ describe("AgentChatPage", () => {
 			diff_statuses: [mockLegacyRef, MockChatDiffStatus],
 		};
 		mockChatPageApi(mockLegacyRefChat);
+		mockWideChat();
 		const user = userEvent.setup();
 		renderChatPage(mockLegacyRefChat);
 		await waitForLoadedChat();
