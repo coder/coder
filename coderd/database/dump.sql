@@ -468,6 +468,13 @@ CREATE TYPE chat_title_source AS ENUM (
 
 COMMENT ON TYPE chat_title_source IS 'Where a chat title came from, in ascending rank. A title write applies only when its source ranks at or above the current source. fallback: derived from the first prompt, or the default title of a chat created without one. generated: written by automatic title generation. user: supplied by the caller at creation or by rename.';
 
+CREATE TYPE chat_tool_call_status AS ENUM (
+    'dispatched',
+    'completed',
+    'canceled',
+    'committed'
+);
+
 CREATE TYPE connection_log_method AS ENUM (
     'ssh',
     'reconnecting_pty',
@@ -2698,6 +2705,21 @@ CREATE SEQUENCE chat_queued_messages_id_seq
     CACHE 1;
 
 ALTER SEQUENCE chat_queued_messages_id_seq OWNED BY chat_queued_messages.id;
+
+CREATE TABLE chat_tool_calls (
+    id uuid NOT NULL,
+    chat_id uuid NOT NULL,
+    message_id bigint NOT NULL,
+    tool_name text NOT NULL,
+    status chat_tool_call_status NOT NULL,
+    recovery_class text NOT NULL,
+    dispatched_at timestamp with time zone NOT NULL,
+    deadline_at timestamp with time zone NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    completed_at timestamp with time zone,
+    result jsonb,
+    updated_at timestamp with time zone DEFAULT statement_timestamp() NOT NULL
+);
 
 CREATE TABLE chat_usage_limit_config (
     id bigint NOT NULL,
@@ -5035,6 +5057,9 @@ ALTER TABLE ONLY chat_projects
 ALTER TABLE ONLY chat_queued_messages
     ADD CONSTRAINT chat_queued_messages_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY chat_tool_calls
+    ADD CONSTRAINT chat_tool_calls_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY chat_usage_limit_config
     ADD CONSTRAINT chat_usage_limit_config_pkey PRIMARY KEY (id);
 
@@ -5574,6 +5599,10 @@ CREATE INDEX idx_chat_projects_user_acl ON chat_projects USING gin (user_acl);
 
 CREATE INDEX idx_chat_queued_messages_chat_id ON chat_queued_messages USING btree (chat_id);
 
+CREATE INDEX idx_chat_tool_calls_chat_message ON chat_tool_calls USING btree (chat_id, message_id);
+
+CREATE INDEX idx_chat_tool_calls_purge ON chat_tool_calls USING btree (updated_at) WHERE (status = ANY (ARRAY['committed'::chat_tool_call_status, 'canceled'::chat_tool_call_status]));
+
 CREATE INDEX idx_chats_agent_id ON chats USING btree (agent_id) WHERE (agent_id IS NOT NULL);
 
 CREATE INDEX idx_chats_auto_archive_candidates ON chats USING btree (created_at) WHERE ((archived = false) AND (pin_order = 0) AND (parent_chat_id IS NULL));
@@ -6078,6 +6107,9 @@ ALTER TABLE ONLY chat_projects
 
 ALTER TABLE ONLY chat_queued_messages
     ADD CONSTRAINT chat_queued_messages_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_tool_calls
+    ADD CONSTRAINT chat_tool_calls_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY chat_user_model_overrides
     ADD CONSTRAINT chat_user_model_overrides_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
