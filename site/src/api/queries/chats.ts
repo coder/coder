@@ -242,13 +242,7 @@ export const prependToInfiniteChatsCache = (
 		) {
 			continue;
 		}
-		if (
-			isOwnProjectChat &&
-			params !== null &&
-			typeof params === "object" &&
-			"excludeOwnProjectChats" in params &&
-			params.excludeOwnProjectChats === true
-		) {
+		if (isOwnProjectChat && excludesOwnProjectChats(queryKey)) {
 			continue;
 		}
 		queryClient.setQueryData<InfiniteChatsCacheData>(queryKey, (prev) => {
@@ -272,6 +266,18 @@ export const prependToInfiniteChatsCache = (
 			queryKey: projectChatsKey(chat.project_id),
 		});
 	}
+};
+
+// Reports whether a sidebar list asked the server to leave out the viewer's
+// own project chats, which project folders list instead.
+const excludesOwnProjectChats = (queryKey: readonly unknown[]): boolean => {
+	const params = queryKey[chatListFamilyKey.length];
+	return (
+		params !== null &&
+		typeof params === "object" &&
+		"excludeOwnProjectChats" in params &&
+		params.excludeOwnProjectChats === true
+	);
 };
 
 /**
@@ -781,6 +787,28 @@ const mergeDiffStatuses = (
 };
 
 /**
+ * Statuses in which a turn is in progress and can still add assistant
+ * messages.
+ */
+const TURN_IN_PROGRESS_STATUSES: ReadonlySet<TypesGen.ChatStatus> = new Set([
+	"running",
+	"interrupting",
+]);
+
+/**
+ * Reports whether a status change ends a turn. The server counts a chat as
+ * unread only once an assistant message lands past the read cursor, so
+ * other changes, such as paused to waiting after the last queued message is
+ * deleted, leave the cached unread state as it was. A turn that ends without
+ * assistant output still reads as unread until the list refetches.
+ */
+const endsTurn = (
+	from: TypesGen.ChatStatus,
+	to: TypesGen.ChatStatus,
+): boolean =>
+	TURN_IN_PROGRESS_STATUSES.has(from) && !TURN_IN_PROGRESS_STATUSES.has(to);
+
+/**
  * Merges event-scoped chat fields into a cached summary. Row fields,
  * including the model config, are ordered by updated_at. Title fields come
  * only from title_change events and are ordered by title_updated_at.
@@ -899,7 +927,10 @@ export const mergeWatchedChatSummary = (
 		? watchedChat.summary
 		: cachedChat.summary;
 	const nextHasUnread =
-		adoptsRowFields && isStatusEvent && watchedChat.id !== activeChatId
+		adoptsRowFields &&
+		isStatusEvent &&
+		watchedChat.id !== activeChatId &&
+		endsTurn(cachedChat.status, watchedChat.status)
 			? true
 			: cachedChat.has_unread;
 	const nextUpdatedAt = adoptsRowFields
@@ -1062,6 +1093,93 @@ export const invalidateChatListQueries = (queryClient: QueryClient) =>
 		queryClient.invalidateQueries({ queryKey: chatListFamilyKey }),
 		queryClient.invalidateQueries({ queryKey: chatProjectListFamilyKey }),
 	]);
+
+const hasStatusOrReadFilter = (params: unknown): boolean => {
+	if (!params || typeof params !== "object") {
+		return false;
+	}
+	if (
+		"status" in params &&
+		typeof params.status === "string" &&
+		params.status !== "all"
+	) {
+		return true;
+	}
+	if (!("statuses" in params) || !Array.isArray(params.statuses)) {
+		return false;
+	}
+	const statuses = canonicalizeChatListStatuses(params.statuses);
+	return (
+		statuses.length > 0 && statuses.length < CHAT_STATUS_FILTER_ORDER.length
+	);
+};
+
+/**
+ * Marks stale every cached chat list whose status or read filter can gain or
+ * lose a chat when its status changes. The watch merge writes the new status
+ * into these lists without rechecking their filters, so a list cached under
+ * an earlier sidebar filter would otherwise show the chat until it refetches.
+ * Keys follow chatListKey and projectFolderChatsKey; project page lists have
+ * no filters.
+ */
+export const invalidateStatusFilteredChatLists = (queryClient: QueryClient) =>
+	Promise.all(
+		[
+			{ queryKey: chatListFamilyKey, paramsIndex: chatListFamilyKey.length },
+			{
+				queryKey: chatProjectListFamilyKey,
+				paramsIndex: chatProjectListFamilyKey.length + 1,
+			},
+		].map(({ queryKey, paramsIndex }) =>
+			queryClient.invalidateQueries({
+				queryKey,
+				predicate: (query) =>
+					query.queryKey.length === paramsIndex + 1 &&
+					hasStatusOrReadFilter(query.queryKey[paramsIndex]),
+			}),
+		),
+	);
+
+/**
+ * Refetches the cached chat lists that could list a root chat but have not
+ * loaded it, as when a chat on a page not fetched yet starts a turn and the
+ * server moves it to the top. A watch event cannot add the row itself: it
+ * carries no subagents or unread state, and the server applies the list's
+ * filters. Lists that are not shown are only marked stale.
+ */
+export const invalidateChatListsMissingChat = (
+	queryClient: QueryClient,
+	chat: TypesGen.Chat,
+	{ isOwnProjectChat }: { isOwnProjectChat: boolean },
+) => {
+	const hasLoadedWithoutChat = (data: unknown): boolean =>
+		isInfiniteChatsCacheData(data) &&
+		!data.pages.some((page) => page.some((c) => c.id === chat.id));
+	const invalidations = [
+		queryClient.invalidateQueries({
+			queryKey: chatListFamilyKey,
+			predicate: ({ queryKey, state }) => {
+				const archived = archivedFilterForChatListKey(queryKey);
+				return (
+					(archived === undefined || archived === chat.archived) &&
+					!(isOwnProjectChat && excludesOwnProjectChats(queryKey)) &&
+					hasLoadedWithoutChat(state.data)
+				);
+			},
+		}),
+	];
+	if (chat.project_id) {
+		invalidations.push(
+			queryClient.invalidateQueries({
+				queryKey: [...chatProjectListFamilyKey, chat.project_id],
+				predicate: ({ queryKey, state }) =>
+					archivedFilterForProjectListKey(queryKey) === chat.archived &&
+					hasLoadedWithoutChat(state.data),
+			}),
+		);
+	}
+	return Promise.all(invalidations);
+};
 
 // Event kinds that can change which chat is newest for a workspace.
 const BY_WORKSPACE_AFFECTING_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>(
@@ -1335,6 +1453,18 @@ export const getChatListQueryString = (
 	return qParts.length > 0 ? qParts.join(" ") : undefined;
 };
 
+/**
+ * Starts the next page after every loaded row rather than at a multiple of
+ * the page size. A created chat is prepended to the loaded pages, and a
+ * fixed offset would fetch the row it pushed down again.
+ */
+const nextChatPageOffset =
+	(limit: number) =>
+	(lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]): number | undefined =>
+		lastPage.length < limit
+			? undefined
+			: pages.reduce((count, page) => count + page.length, 0);
+
 export const chatListKey = (params: ChatListParams) =>
 	[...chatListFamilyKey, params] as const;
 
@@ -1348,18 +1478,13 @@ const sidebarChatListOptions = <TQueryKey extends QueryKey>(
 
 	return infiniteQueryOptions({
 		queryKey,
-		getNextPageParam: (lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]) => {
-			if (lastPage.length < limit) {
-				return undefined;
-			}
-			return pages.length + 1;
-		},
+		getNextPageParam: nextChatPageOffset(limit),
 		initialPageParam: 0,
 		queryFn: ({ pageParam, signal }) =>
 			API.experimental.getChats(
 				{
 					limit,
-					offset: pageParam <= 0 ? 0 : (pageParam - 1) * limit,
+					offset: pageParam,
 					q,
 					project_id: projectId,
 					// Sending the flag would drop the user's own chats from their
@@ -1429,18 +1554,13 @@ export const projectChats = (projectId: string) => {
 
 	return infiniteQueryOptions({
 		queryKey: projectChatsKey(projectId),
-		getNextPageParam: (lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]) => {
-			if (lastPage.length < limit) {
-				return undefined;
-			}
-			return pages.length + 1;
-		},
+		getNextPageParam: nextChatPageOffset(limit),
 		initialPageParam: 0,
 		queryFn: ({ pageParam, signal }) =>
 			API.experimental.getChats(
 				{
 					limit,
-					offset: pageParam <= 0 ? 0 : (pageParam - 1) * limit,
+					offset: pageParam,
 					q: "archived:false",
 					project_id: projectId,
 				},

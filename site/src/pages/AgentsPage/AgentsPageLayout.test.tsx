@@ -26,6 +26,8 @@ import {
 	chatEntityKey,
 	chatListFamilyKey,
 	infiniteChats,
+	projectFolderChatsKey,
+	toChatListParams,
 } from "#/api/queries/chats";
 import type {
 	Chat,
@@ -445,6 +447,85 @@ describe("AgentsPageLayout manual read state", () => {
 			unsubscribe();
 			await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 		}
+	});
+});
+
+describe("AgentsPageLayout chat selection", () => {
+	it("drops an opened chat from the unread view without refetching the lists", async () => {
+		const user = userEvent.setup();
+		const mockAlphaChat: Chat = {
+			...MockChat,
+			id: "select-alpha",
+			title: "Alpha agent",
+			has_unread: true,
+		};
+		const mockBetaChat: Chat = {
+			...MockChat,
+			id: "select-beta",
+			title: "Beta agent",
+			has_unread: true,
+		};
+		const getChats = vi
+			.spyOn(API.experimental, "getChats")
+			.mockResolvedValue([mockAlphaChat, mockBetaChat]);
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(mockAlphaChat);
+		const { router, queryClient } = renderLayout("/agents?unread=true");
+		const unreadList = new InfiniteQueryObserver(queryClient, {
+			...infiniteChats({
+				chatStatus: "unread",
+				sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+				excludeOwnProjectChats: true,
+			}),
+			enabled: false,
+		});
+		onTestFinished(unreadList.subscribe(() => {}));
+		const listedIds = () =>
+			unreadList
+				.getCurrentResult()
+				.data?.pages.flat()
+				.map((chat) => chat.id);
+		const alphaLink = await screen.findByRole("link", { name: /Alpha agent/ });
+		expect(listedIds()).toEqual([mockAlphaChat.id, mockBetaChat.id]);
+		const listRequests = getChats.mock.calls.length;
+
+		await user.click(alphaLink);
+
+		await waitFor(() => expect(listedIds()).toEqual([mockBetaChat.id]));
+		expect(router.state.location.pathname).toBe(`/agents/${mockAlphaChat.id}`);
+		// A refetch would start in the same tick as the selection.
+		await act(async () => {});
+		expect(getChats).toHaveBeenCalledTimes(listRequests);
+	});
+
+	it("clears an opened subagent's unread state in its root's cached children", async () => {
+		const mockChildChat: Chat = {
+			...MockChat,
+			id: "select-child",
+			title: "Child agent",
+			parent_chat_id: "select-root",
+			has_unread: true,
+		};
+		const mockRootChat: Chat = {
+			...MockChat,
+			id: "select-root",
+			title: "Root agent",
+			children: [mockChildChat],
+		};
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([mockRootChat]);
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(mockChildChat);
+		const { router, queryClient } = renderLayout();
+		const cachedChild = () =>
+			queryClient
+				.getQueriesData<InfiniteData<Chat[]>>({ queryKey: chatListFamilyKey })
+				.flatMap(([, data]) => data?.pages.flat() ?? [])
+				.flatMap((chat) => chat.children ?? [])
+				.find((child) => child.id === mockChildChat.id);
+		await screen.findByRole("link", { name: /Root agent/ });
+		expect(cachedChild()?.has_unread).toBe(true);
+
+		await act(() => router.navigate(`/agents/${mockChildChat.id}`));
+
+		await waitFor(() => expect(cachedChild()?.has_unread).toBe(false));
 	});
 });
 
@@ -1292,6 +1373,43 @@ describe("AgentsPageLayout project chats", () => {
 		expect(getSummaries.mock.calls.length).toBeGreaterThan(1);
 	});
 
+	it("marks a folder list cached under a status filter stale on a status change", async () => {
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		const { queryClient } = renderLayout();
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		// Left behind when the user opened the folder under the Running filter
+		// and then switched to all statuses.
+		const runningFolderKey = projectFolderChatsKey(
+			"project-a",
+			toChatListParams({ statuses: ["running"] }),
+		);
+		const mockRunningChat: Chat = {
+			...MockChat,
+			project_id: "project-a",
+			status: "running",
+		};
+		queryClient.setQueryData(runningFolderKey, {
+			pages: [[mockRunningChat]],
+			pageParams: [0],
+		});
+
+		publishChatWatchEvent({
+			kind: "status_change",
+			chat: {
+				...mockRunningChat,
+				status: "waiting",
+				updated_at: new Date().toISOString(),
+			},
+		});
+
+		await waitFor(() =>
+			expect(queryClient.getQueryState(runningFolderKey)?.isInvalidated).toBe(
+				true,
+			),
+		);
+	});
+
 	it("does not refresh project summaries on a chat_summary_change event", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		onTestFinished(() => {
@@ -1314,5 +1432,67 @@ describe("AgentsPageLayout project chats", () => {
 		// Past the refresh debounce.
 		await act(() => vi.advanceTimersByTimeAsync(2000));
 		expect(getSummaries).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("AgentsPageLayout new turns", () => {
+	it("does not refetch the lists when a chat they have loaded starts a turn", async () => {
+		const mockWaitingChat: Chat = {
+			...MockChat,
+			id: "waiting-chat",
+			status: "waiting",
+			updated_at: "2026-01-01T00:00:00.000Z",
+		};
+		const getChats = vi
+			.spyOn(API.experimental, "getChats")
+			.mockResolvedValue([mockWaitingChat]);
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		const { queryClient } = renderLayout();
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		const listedStatuses = () =>
+			queryClient
+				.getQueryData<InfiniteData<Chat[]>>(
+					infiniteChats({
+						sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+						excludeOwnProjectChats: true,
+					}).queryKey,
+				)
+				?.pages.flat()
+				.map((chat) => chat.status);
+		await waitFor(() => expect(listedStatuses()).toEqual(["waiting"]));
+
+		publishChatWatchEvent({
+			kind: "status_change",
+			chat: {
+				...mockWaitingChat,
+				status: "running",
+				updated_at: "2026-01-02T00:00:00.000Z",
+			},
+		});
+
+		expect(listedStatuses()).toEqual(["running"]);
+		expect(getChats).toHaveBeenCalledTimes(1);
+	});
+
+	it("refetches a list that has not loaded a chat that starts a turn", async () => {
+		const getChats = vi
+			.spyOn(API.experimental, "getChats")
+			.mockResolvedValue([
+				{ ...MockChat, id: "loaded-chat", status: "waiting" },
+			]);
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		const publishChatWatchEvent = mockChatWatchSocket();
+		renderLayout();
+		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		await waitFor(() => expect(getChats).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(getChats.mock.results[0]?.type).toBe("return"));
+
+		publishChatWatchEvent({
+			kind: "status_change",
+			chat: { ...MockChat, id: "unloaded-chat", status: "running" },
+		});
+
+		await waitFor(() => expect(getChats).toHaveBeenCalledTimes(2));
 	});
 });
