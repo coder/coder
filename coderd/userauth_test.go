@@ -2556,6 +2556,15 @@ func TestUserOIDC(t *testing.T) {
 		err = json.NewDecoder(resp.Body).Decode(&respErr)
 		require.NoError(t, err)
 		require.Contains(t, respErr.Message, "Using an invalid jwt to authorize this action.")
+
+		// A failed conversion expires the conversion cookie.
+		var cleared bool
+		for _, c := range resp.Cookies() {
+			if c.Name == coderd.OAuthConvertCookieValue && c.MaxAge < 0 {
+				cleared = true
+			}
+		}
+		require.True(t, cleared, "conversion cookie should be expired")
 	})
 
 	t.Run("AlternateUsername", func(t *testing.T) {

@@ -57,7 +57,7 @@ var (
 
 const (
 	userAuthLoggerName      = "userauth"
-	OAuthConvertCookieValue = "coder_oauth_convert_jwt"
+	OAuthConvertCookieValue = codersdk.OAuthConvertCookie
 	mergeStateStringPrefix  = httpmw.OAuth2MergeStatePrefix
 )
 
@@ -1116,6 +1116,9 @@ func (api *API) userOAuth2Github(rw http.ResponseWriter, r *http.Request) {
 	cookies, user, key, err := api.oauthLogin(r, params)
 	defer params.CommitAuditLogs()
 	if err != nil {
+		for _, cookie := range cookies {
+			http.SetCookie(rw, cookie)
+		}
 		if httpErr := idpsync.IsHTTPError(err); httpErr != nil {
 			// In the device flow, the error page is rendered client-side.
 			if api.GithubOAuth2Config.DeviceFlowEnabled && httpErr.RenderStaticPage {
@@ -1576,6 +1579,9 @@ func (api *API) userOIDC(rw http.ResponseWriter, r *http.Request) {
 	cookies, user, key, err := api.oauthLogin(r, params)
 	defer params.CommitAuditLogs()
 	if err != nil {
+		for i := range cookies {
+			http.SetCookie(rw, cookies[i])
+		}
 		if hErr := idpsync.IsHTTPError(err); hErr != nil {
 			hErr.Write(rw, r)
 			return
@@ -2089,7 +2095,9 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		return nil
 	}, firstUserSetupTxOptions())
 	if err != nil {
-		return nil, database.User{}, database.APIKey{}, xerrors.Errorf("in tx: %w", err)
+		// Return the cookies collected so far so the caller still clears
+		// the conversion cookie when the login fails.
+		return cookies, database.User{}, database.APIKey{}, xerrors.Errorf("in tx: %w", err)
 	}
 
 	var key database.APIKey
