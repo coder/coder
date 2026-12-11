@@ -1402,6 +1402,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			defer jobReaper.Close()
 
 			waitForProvisionerJobs := false
+			var drainPeriod time.Duration
 			// Currently there is no way to ask the server to shut
 			// itself down, so any exit signal will result in a non-zero
 			// exit of the server.
@@ -1410,6 +1411,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			case <-stopCtx.Done():
 				exitErr = stopCtx.Err()
 				waitForProvisionerJobs = true
+				drainPeriod = vals.ShutdownDrainPeriod.Value()
 				_, _ = io.WriteString(inv.Stdout, cliui.Bold("Stop caught, waiting for provisioner jobs to complete and gracefully exiting. Use ctrl+\\ to force quit\n"))
 			case <-interruptCtx.Done():
 				exitErr = interruptCtx.Err()
@@ -1434,6 +1436,16 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			_, err = daemon.SdNotify(false, daemon.SdNotifyStopping)
 			if err != nil {
 				cliui.Errorf(inv.Stderr, "Notify systemd failed: %s", err)
+			}
+
+			// Keep serving while readiness fails and long-lived
+			// connections move to other replicas, spread over the period.
+			if drainPeriod > 0 {
+				// Fail readiness before announcing the drain, so that anything
+				// that waits for the message sees the new state.
+				coderAPI.BeginDrain(drainPeriod)
+				cliui.Infof(inv.Stdout, "Draining for %s...\n", drainPeriod)
+				time.Sleep(drainPeriod)
 			}
 
 			// Stop accepting new connections without interrupting

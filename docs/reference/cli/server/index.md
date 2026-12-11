@@ -77,6 +77,17 @@ Specifies the custom docs URL.
 
 Specifies whether to redirect requests that do not match the access URL host.
 
+### --shutdown-drain-period
+
+| Property    | Value                                     |
+|-------------|-------------------------------------------|
+| Type        | <code>duration</code>                     |
+| Environment | <code>$CODER_SHUTDOWN_DRAIN_PERIOD</code> |
+| YAML        | <code>shutdownDrainPeriod</code>          |
+| Default     | <code>0s</code>                           |
+
+How long to keep serving after a stop signal before the server shuts down. Readiness (/healthz) fails immediately, and agents and clients are disconnected at random times in the second half of the period so that they reconnect to other replicas spread out over time. Only agent RPC, client coordinate, tailnet RPC, and DERP map websockets are drained. Other long-lived connections, such as embedded DERP and workspace app websockets, close when the shutdown ends. A load balancer that closes established connections to unhealthy targets, such as an AWS NLB with default settings, can close all connections at once when it marks the replica unhealthy. This removes the spread. Disable that behavior, or set a period shorter than the health check takes to mark the target unhealthy. Set the termination grace period of the process above this value plus the time the shutdown takes. The Helm chart sets terminationGracePeriodSeconds to 60 and does not expose it. Zero disables the drain.
+
 ### --http-address
 
 | Property    | Value                                    |

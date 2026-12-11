@@ -596,6 +596,7 @@ Requires permission to read deployment configuration.
       "refresh_default_duration": 0
     },
     "setup_token": "string",
+    "shutdown_drain_period": 0,
     "ssh_keygen_algorithm": "string",
     "stats_collection": {
       "usage_stats": {
