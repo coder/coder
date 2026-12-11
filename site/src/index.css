@@ -1002,3 +1002,32 @@
 		}
 	}
 }
+
+@property --border-spin-angle {
+	syntax: "<angle>";
+	inherits: false;
+	initial-value: 0deg;
+}
+
+@keyframes border-spin {
+	to {
+		--border-spin-angle: 360deg;
+	}
+}
+
+@utility bg-border-spin {
+	--border-spin-track: color-mix(
+		in srgb,
+		var(--border-spin-base) 55%,
+		var(--color-surface-primary)
+	);
+	background:
+		linear-gradient(var(--color-surface-primary) 0 0) padding-box,
+		conic-gradient(
+			from var(--border-spin-angle),
+			var(--border-spin-track) 0deg 250deg,
+			var(--border-spin-base) 322deg,
+			var(--border-spin-track) 360deg
+		)
+		border-box;
+}

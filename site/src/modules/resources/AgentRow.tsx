@@ -90,23 +90,23 @@ type AgentRowProps = {
 const statusBorderClassByStatus: Partial<
 	Record<WorkspaceAgent["status"], string>
 > = {
-	connected: "border-border-success",
-	connecting: "border-border-pending",
-	timeout: "border-border-warning",
+	connected: "[--border-spin-color:var(--color-border-success)]",
+	connecting: "[--border-spin-color:var(--color-border-pending)]",
+	timeout: "[--border-spin-color:var(--color-border-warning)]",
 };
 
 const statusBorderClassByLifecycle: Partial<
 	Record<WorkspaceAgent["lifecycle_state"], string>
 > = {
-	starting: "border-border-pending",
-	shutting_down: "border-border-pending",
-	ready: "border-border-success",
+	starting: "[--border-spin-color:var(--color-border-pending)]",
+	shutting_down: "[--border-spin-color:var(--color-border-pending)]",
+	ready: "[--border-spin-color:var(--color-border-success)]",
 	// Script errors and timeouts do not affect agent connectivity; they are
 	// surfaced in the per-script log tabs instead.
-	start_timeout: "border-border-success",
-	shutdown_timeout: "border-border-warning",
-	start_error: "border-border-success",
-	shutdown_error: "border-border-warning",
+	start_timeout: "[--border-spin-color:var(--color-border-success)]",
+	shutdown_timeout: "[--border-spin-color:var(--color-border-warning)]",
+	start_error: "[--border-spin-color:var(--color-border-success)]",
+	shutdown_error: "[--border-spin-color:var(--color-border-warning)]",
 	off: "",
 };
 
@@ -213,6 +213,12 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	const hasSubdomainApps = agent.apps?.some((app) => app.subdomain);
 	const shouldShowWildcardWarning =
 		hasSubdomainApps && !proxy.proxy?.wildcard_hostname;
+	const buildStatus = workspace.latest_build.status;
+	const isBuildTransition =
+		buildStatus === "canceling" ||
+		buildStatus === "deleting" ||
+		buildStatus === "starting" ||
+		buildStatus === "stopping";
 	const borderClass = getAgentBorderClass(
 		agent,
 		Boolean(hasDevcontainerErrors || shouldShowWildcardWarning),
@@ -351,7 +357,12 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 		<div
 			key={agent.id}
 			className={cn(
-				"flex max-w-full flex-col rounded-lg border bg-surface-primary text-sm shadow-md overflow-clip",
+				"flex max-w-full flex-col rounded-lg border border-(--border-spin-base) bg-surface-primary text-sm shadow-md overflow-clip",
+				"[--border-spin-base:var(--border-spin-color,var(--color-border))]",
+				isBuildTransition && [
+					"motion-safe:border-transparent motion-safe:animate-[border-spin_2s_linear_0.5s_infinite]",
+					"motion-safe:bg-border-spin",
+				],
 				borderClass,
 			)}
 		>

@@ -240,6 +240,10 @@ export const Timeout: Story = {
 
 export const Starting: Story = {
 	args: {
+		workspace: {
+			...M.MockWorkspace,
+			latest_build: { ...M.MockWorkspace.latest_build, status: "starting" },
+		},
 		agent: {
 			...M.MockWorkspaceAgentStarting,
 			logs_length: logs.length,
