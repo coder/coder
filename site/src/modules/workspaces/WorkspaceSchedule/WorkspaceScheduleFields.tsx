@@ -176,7 +176,8 @@ export const TimezoneSelect: React.FC<TimezoneSelectProps> = ({
 );
 
 /**
- * Hours after a workspace starts until it stops.
+ * Hours after a workspace starts until it stops. Callers keep a positive
+ * value even while auto-stop is off, so the trigger always shows one.
  * @public
  */
 export const StopAfterSelect: React.FC<FieldProps<number>> = ({
@@ -187,7 +188,7 @@ export const StopAfterSelect: React.FC<FieldProps<number>> = ({
 	<ScheduleSelect
 		{...props}
 		label="Stop after"
-		value={value > 0 ? String(value) : ""}
+		value={String(value)}
 		onValueChange={(hours) => onValueChange(Number(hours))}
 		options={stopAfterOptions(value).map(String)}
 		formatOption={(hours) => formatHours(Number(hours))}
