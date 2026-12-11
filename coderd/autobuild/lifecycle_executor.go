@@ -186,9 +186,9 @@ func (e *Executor) runOnce(t time.Time) Stats {
 	// is what we compare against when performing autostop operations, rounded down
 	// to the minute.
 	//
-	// NOTE: If a workspace build is created with a given TTL and then the user either
-	//       changes or unsets the TTL, the deadline for the workspace build will not
-	//       have changed. This behavior is as expected per #2229.
+	// NOTE: Updating a workspace's TTL via PUT /api/v2/workspaces/{workspace}/ttl
+	//       also updates the running start build's deadline immediately (when
+	//       the provisioner job has completed).
 	workspaces, err := e.db.GetWorkspacesEligibleForLifecycleAction(e.ctx, currentTick)
 	if err != nil {
 		e.log.Error(e.ctx, "get workspaces for autostart or autostop", slog.Error(err))

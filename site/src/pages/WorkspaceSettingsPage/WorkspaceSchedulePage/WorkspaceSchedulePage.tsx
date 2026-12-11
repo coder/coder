@@ -1,5 +1,4 @@
 import dayjs from "dayjs";
-import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useParams } from "react-router";
 import { API, encodePathSegment } from "#/api/api";
@@ -9,7 +8,6 @@ import { workspaceByOwnerAndNameKey } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Alert } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import { Link } from "#/components/Link/Link";
 import { Loader } from "#/components/Loader/Loader";
 import {
@@ -67,11 +65,6 @@ const WorkspaceSchedulePage: React.FC = () => {
 	const error = getTemplateError;
 	const isLoading = !template;
 
-	const [isConfirmingApply, setIsConfirmingApply] = useState(false);
-	const { mutate: restartWorkspace } = useMutation({
-		mutationFn: () => API.restartWorkspace({ workspace }),
-	});
-
 	return (
 		<div className="flex flex-col gap-12">
 			<title>{pageTitle(workspaceName, "Schedule")}</title>
@@ -124,8 +117,8 @@ const WorkspaceSchedulePage: React.FC = () => {
 						onCancel={() => {
 							navigate(workspacePath);
 						}}
-						onSubmit={async (values) => {
-							const data = {
+						onSubmit={(values) => {
+							submitScheduleMutation.mutate({
 								workspace,
 								autostart: formValuesToAutostartRequest(values),
 								ttl: formValuesToTTLRequest(values),
@@ -137,48 +130,10 @@ const WorkspaceSchedulePage: React.FC = () => {
 									getAutostop(workspace),
 									values,
 								),
-							};
-
-							await submitScheduleMutation.mutateAsync(data);
-
-							// A running build's autostop deadline is calculated when the
-							// build starts, so updating the TTL does not retroactively
-							// change it. Prompt the user to restart so the new value takes
-							// effect immediately, but only when all of the following hold:
-							//   - autostop actually changed (toggled or new TTL value),
-							//   - autostop is enabled after the change; disabling clears the
-							//     running build's deadline server-side, so no restart is
-							//     needed, and
-							//   - the workspace is running; a stopped workspace picks up the
-							//     new value on its next start.
-							if (
-								data.autostopChanged &&
-								values.autostopEnabled &&
-								workspace.latest_build.status === "running"
-							) {
-								setIsConfirmingApply(true);
-							}
+							});
 						}}
 					/>
 				))}
-
-			<ConfirmDialog
-				open={isConfirmingApply}
-				title="Restart workspace?"
-				description="Would you like to restart your workspace now to apply your new autostop setting, or let it apply after your next workspace start?"
-				confirmText="Restart"
-				cancelText="Apply later"
-				hideCancel={false}
-				onConfirm={() => {
-					restartWorkspace();
-					navigate(workspacePath);
-				}}
-				onClose={() => {
-					// Keep the user on the schedule page; the saved value still
-					// applies on the next workspace start.
-					setIsConfirmingApply(false);
-				}}
-			/>
 		</div>
 	);
 };
