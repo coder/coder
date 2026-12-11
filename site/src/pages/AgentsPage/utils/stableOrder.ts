@@ -1,14 +1,7 @@
 /**
- * Orders `items` like `frozenItems`, keeping the rows of `frozenItems` that
- * are still in `items` where they were. A row that is new to the list goes
- * after every kept row that precedes it in `items`, or first if none does,
- * so no kept row changes its order relative to another. A new row is held
- * back until the order unfreezes, unless `showsWhileFrozen` accepts it or it
- * shows after every row of its own section, so a page loaded while frozen
- * still appears. A row that would start a section shows only when no listed
- * section comes after it. `keep` builds each kept row from its frozen copy
- * and its current value, and `sectionIndexOf` gives the position of the
- * section a row is listed under, as the sections show in display order.
+ * Orders `items` like `frozenItems`, dropping rows that left. A new row is
+ * held back unless it ends its section, starts a section after every listed
+ * one, or `showsWhileFrozen` accepts it, so a page loaded while frozen shows.
  */
 export const reconcileStableOrder = <T>(
 	frozenItems: readonly T[],

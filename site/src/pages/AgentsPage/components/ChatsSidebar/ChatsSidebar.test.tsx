@@ -24,7 +24,11 @@ import {
 	vi,
 } from "vitest";
 import { API } from "#/api/api";
-import { chatEntityKey, projectChatsKey } from "#/api/queries/chats";
+import {
+	chatEntityKey,
+	projectChatsKey,
+	updateInfiniteChatsCache,
+} from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -218,6 +222,72 @@ describe("ChatsSidebar projects", () => {
 		expect(requests[0].get("project_id")).toBe(MockChatProject.id);
 		expect(requests[0].get("q")).toBe("archived:false source:created_by_me");
 		expect(requests[0].has("exclude_own_project_chats")).toBe(false);
+	});
+
+	it("keeps an open folder's chats in order while the pointer is over the list", async () => {
+		const user = userEvent.setup();
+		const now = Date.now();
+		const mockRecentChat = buildChat({
+			id: "recent-chat",
+			title: "Recent chat",
+			project_id: MockChatProject.id,
+			updated_at: new Date(now - 1000).toISOString(),
+		});
+		const mockOlderChat = buildChat({
+			id: "older-chat",
+			title: "Older chat",
+			project_id: MockChatProject.id,
+			updated_at: new Date(now - 2000).toISOString(),
+		});
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+			http.get("/api/v2/chats", () =>
+				HttpResponse.json([mockRecentChat, mockOlderChat]),
+			),
+		);
+		const queryClient = createTestQueryClient();
+		render(
+			<Wrapper
+				initialEntry={`/agents/projects/${MockChatProject.id}`}
+				queryClient={queryClient}
+			>
+				<ChatsSidebar {...defaultProps} chats={[]} />
+			</Wrapper>,
+		);
+		const recentNode = await screen.findByTestId(
+			"agents-tree-node-recent-chat",
+		);
+		const olderNode = screen.getByTestId("agents-tree-node-older-chat");
+		const isOlderChatFirst = () =>
+			Boolean(
+				olderNode.compareDocumentPosition(recentNode) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+
+		await user.hover(recentNode);
+		// A watch event writes newer activity into the folder's cached row.
+		act(() =>
+			updateInfiniteChatsCache(queryClient, (chats) =>
+				chats.map((chat) =>
+					chat.id === mockOlderChat.id
+						? {
+								...chat,
+								title: "Older chat with new activity",
+								updated_at: new Date(now).toISOString(),
+							}
+						: chat,
+				),
+			),
+		);
+		await screen.findByText("Older chat with new activity");
+
+		expect(isOlderChatFirst()).toBe(false);
+
+		await user.unhover(recentNode);
+
+		expect(isOlderChatFirst()).toBe(true);
 	});
 
 	it("opens the folder of an active chat that the sidebar's list leaves out", async () => {
@@ -2167,11 +2237,7 @@ describe("ChatsSidebar project drops", () => {
 				<ChatsSidebar
 					{...defaultProps}
 					chats={[
-						buildChat({
-							id: "c1",
-							title: "Fix invoice dates",
-							updated_at: new Date(Date.parse(oneWeekAgo) + 1000).toISOString(),
-						}),
+						buildChat({ id: "c1", title: "Fix invoice dates" }),
 						buildChat({ id: "c2", title: "Draft release notes" }),
 					]}
 				/>

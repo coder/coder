@@ -35,10 +35,8 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { getOSKey, isMac } from "#/utils/platform";
-import {
-	useListInteraction,
-	useStableOrder,
-} from "../../../hooks/useStableOrder";
+import { useListInteraction } from "../../../hooks/useListInteraction";
+import { useStableOrder } from "../../../hooks/useStableOrder";
 import {
 	AGENT_CHAT_STATUS_ORDER,
 	type AgentSidebarFilters,
@@ -469,11 +467,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 				...entry,
 				sectionKey: frozenEntry.sectionKey,
 			}),
-			// A chat the user just created or opened shows right away.
 			showsWhileFrozen: (entry) => entry.id === activeChatId,
 			sectionIndexOf: (entry) =>
 				chatSectionIndex(entry.sectionKey, sidebarFilters.groupBy),
-			// New filters fetch a new list, which shows in its own order.
 			resetKey: JSON.stringify(sidebarFilters),
 		},
 	);
