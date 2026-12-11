@@ -36,6 +36,7 @@ import {
 import {
 	AssistantMessageActions,
 	MessageActionBar,
+	TurnTimestamp,
 	UserMessageActions,
 } from "./MessageActions";
 import {
@@ -59,6 +60,7 @@ import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
 import {
 	getBlockSources,
 	getBlockTurnAttachments,
+	getBlockTurnRowKey,
 	getExpansionKeys,
 	getSliceContent,
 	getTurnPillsByRow,
@@ -137,6 +139,8 @@ const ChatMessageItem = memo<{
 	isAfterEditingMessage?: boolean;
 	turnAttachments?: readonly MessageAttachment[];
 	turnSources?: SourceLink[];
+	turnCompletedAt?: string;
+	isLatestCompletedTurn?: boolean;
 	hasActiveStream?: boolean;
 	isAwaitingFirstStreamChunk?: boolean;
 	isLastMessage?: boolean;
@@ -173,6 +177,8 @@ const ChatMessageItem = memo<{
 		isAfterEditingMessage = false,
 		turnAttachments,
 		turnSources,
+		turnCompletedAt,
+		isLatestCompletedTurn,
 		hasActiveStream = false,
 		isAwaitingFirstStreamChunk = false,
 		isLastMessage = false,
@@ -371,6 +377,8 @@ const ChatMessageItem = memo<{
 						copyText={copyText}
 						turnAttachments={sliceTurnAttachments}
 						sources={hideSliceActions ? undefined : turnSources}
+						turnCompletedAt={hideSliceActions ? undefined : turnCompletedAt}
+						isLatestCompletedTurn={isLatestCompletedTurn}
 						keepsSpacing={
 							Boolean(displayState?.needsAssistantBottomSpacer) &&
 							!isLastMessage
@@ -468,6 +476,8 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const {
 			attachmentsByRow: turnAttachmentsByRow,
 			sourcesByRow: turnSourcesByRow,
+			completedAtByRow: turnCompletedAtByRow,
+			latestCompletedRowKey,
 		} = getTurnPillsByRow(renderRows, {
 			hidesAttachmentRows: collapseSteps,
 			// requires_action counts, since the submitted tool result resumes the
@@ -675,6 +685,10 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 					turnSources={
 						inWorkingBlock ? undefined : turnSourcesByRow.get(row.key)
 					}
+					turnCompletedAt={
+						inWorkingBlock ? undefined : turnCompletedAtByRow.get(row.key)
+					}
+					isLatestCompletedTurn={row.key === latestCompletedRowKey}
 					hasActiveStream={hasActiveStream}
 					isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
 					isLastMessage={row.isLastMessage}
@@ -722,13 +736,23 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 								turnSourcesByRow,
 							);
 
+							const blockTurnRowKey = getBlockTurnRowKey(
+								block,
+								renderRows,
+								turnCompletedAtByRow,
+							);
+							const blockCompletedAt =
+								blockTurnRowKey === undefined
+									? undefined
+									: turnCompletedAtByRow.get(blockTurnRowKey);
+
 							return (
 								<MessageScroller.Item
 									key={itemKey}
 									messageId={itemKey}
 									className={cn(
 										isAfterEditingMessage && "opacity-40 pointer-events-none",
-										"transition-opacity duration-200",
+										"group/msg transition-opacity duration-200",
 									)}
 									inert={isAfterEditingMessage ? true : undefined}
 									onFocus={() => keepBlock(block.liveKey)}
@@ -752,13 +776,23 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 												renderSlice(slice, { inWorkingBlock: true }),
 											)}
 									</WorkingBlockDisclosure>
-									{(blockAttachments || blockSources.length > 0) && (
+									{(blockAttachments ||
+										blockSources.length > 0 ||
+										blockCompletedAt) && (
 										<MessageActionBar>
 											{blockAttachments && (
 												<TurnAttachments attachments={blockAttachments} />
 											)}
 											{blockSources.length > 0 && (
 												<WebSearchSources sources={blockSources} />
+											)}
+											{blockCompletedAt && (
+												<TurnTimestamp
+													completedAt={blockCompletedAt}
+													alwaysVisible={
+														blockTurnRowKey === latestCompletedRowKey
+													}
+												/>
 											)}
 										</MessageActionBar>
 									)}
