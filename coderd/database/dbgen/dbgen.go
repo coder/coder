@@ -81,6 +81,32 @@ func AuditLog(t testing.TB, db database.Store, seed database.AuditLog) database.
 	return log
 }
 
+// ChatAutomation inserts a schedule automation. Without a target mode it
+// targets an existing chat. The organization and the owner must exist.
+func ChatAutomation(t testing.TB, db database.Store, seed database.ChatAutomation) database.ChatAutomation {
+	t.Helper()
+
+	automation, err := db.InsertChatAutomation(genCtx, database.InsertChatAutomationParams{
+		ID:                   uuid.NullUUID{UUID: seed.ID, Valid: seed.ID != uuid.Nil},
+		OrganizationID:       takeFirst(seed.OrganizationID, uuid.New()),
+		OwnerID:              takeFirst(seed.OwnerID, uuid.New()),
+		Name:                 takeFirst(seed.Name, testutil.GetRandomName(t)),
+		CreatedByChatID:      seed.CreatedByChatID,
+		Kind:                 takeFirst(seed.Kind, database.ChatAutomationKindSchedule),
+		Enabled:              seed.Enabled,
+		Prompt:               takeFirst(seed.Prompt, "Do the task."),
+		TargetMode:           takeFirst(seed.TargetMode, database.ChatAutomationTargetModeExistingChat),
+		TargetChatID:         seed.TargetChatID,
+		NewChatModelConfigID: seed.NewChatModelConfigID,
+		ProjectID:            seed.ProjectID,
+		ScheduleCron:         takeFirst(seed.ScheduleCron, sql.NullString{String: "0 9 * * *", Valid: true}),
+		ScheduleTimeZone:     takeFirst(seed.ScheduleTimeZone, sql.NullString{String: "UTC", Valid: true}),
+		ScheduleNextRunAt:    seed.ScheduleNextRunAt,
+	})
+	require.NoError(t, err, "insert chat automation")
+	return automation
+}
+
 func ChatProject(t testing.TB, db database.Store, seed database.ChatProject) database.ChatProject {
 	t.Helper()
 
@@ -99,6 +125,17 @@ func ChatProject(t testing.TB, db database.Store, seed database.ChatProject) dat
 	})
 	require.NoError(t, err, "insert chat project")
 	return project
+}
+
+// ChatProjectPin pins a project for a user at the end of their list.
+func ChatProjectPin(t testing.TB, db database.Store, seed database.ChatProjectPin) {
+	t.Helper()
+
+	err := db.PinChatProject(genCtx, database.PinChatProjectParams{
+		UserID:    seed.UserID,
+		ProjectID: seed.ProjectID,
+	})
+	require.NoError(t, err, "pin chat project")
 }
 
 // ChatProjectTemplate attaches a template to a chat project.
@@ -161,6 +198,7 @@ func Chat(t testing.TB, db database.Store, seed database.Chat) database.Chat {
 		Labels:            labels,
 		DynamicTools:      seed.DynamicTools,
 		ClientType:        takeFirst(seed.ClientType, database.ChatClientTypeUi),
+		AutomationID:      seed.AutomationID,
 	})
 	require.NoError(t, err, "insert chat")
 	return chat
@@ -195,6 +233,7 @@ func ChatMessage(t testing.TB, db database.Store, seed database.ChatMessage) dat
 		RuntimeMs:           []int64{seed.RuntimeMs.Int64},
 		ProviderResponseID:  []string{seed.ProviderResponseID.String},
 		QueuedMessageID:     []int64{seed.QueuedMessageID.Int64},
+		AutomationID:        []uuid.UUID{seed.AutomationID.UUID},
 	})
 	require.NoError(t, err, "insert chat message")
 	require.Len(t, msgs, 1)
@@ -290,9 +329,10 @@ func AIProvider(t testing.TB, db database.Store, seed database.AIProvider, munge
 		Icon:        seed.Icon,
 		Enabled:     takeFirst(seed.Enabled, true),
 		// Use an unsupported scheme so leaked test provider calls fail immediately without retries.
-		BaseUrl:       takeFirst(seed.BaseUrl, "invalid://test.invalid/"),
-		Settings:      seed.Settings,
-		SettingsKeyID: seed.SettingsKeyID,
+		BaseUrl:             takeFirst(seed.BaseUrl, "invalid://test.invalid/"),
+		Settings:            seed.Settings,
+		SettingsKeyID:       seed.SettingsKeyID,
+		SupportsKeylessAuth: seed.SupportsKeylessAuth,
 	}
 	for _, fn := range munge {
 		fn(&params)

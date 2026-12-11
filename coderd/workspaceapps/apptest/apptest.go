@@ -30,9 +30,11 @@ import (
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/websocket"
 )
 
 // Run runs the entire workspace app test suite against deployments minted
@@ -98,6 +100,43 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			unauthedAppClient := codersdk.New(appDetails.AppClient(t).URL)
 			testReconnectingPTY(ctx, t, unauthedAppClient, appDetails.Agent.ID, issueRes.SignedToken)
 			assertWorkspaceLastUsedAtUpdated(t, appDetails, testutil.WaitLong)
+		})
+
+		t.Run("Exited", func(t *testing.T) {
+			t.Parallel()
+			appDetails := setupProxyTest(t, nil)
+			ctx := testutil.Context(t, testutil.WaitLong)
+
+			client := appDetails.AppClient(t)
+			u, err := client.URL.Parse(fmt.Sprintf("/api/v2/workspaceagents/%s/pty", appDetails.Agent.ID))
+			require.NoError(t, err)
+			q := u.Query()
+			q.Set("reconnect", uuid.NewString())
+			q.Set("command", "exit 3")
+			// Only the buffered backend reports exit codes.
+			q.Set("backend_type", "buffered")
+			u.RawQuery = q.Encode()
+
+			//nolint:bodyclose // The websocket owns the response body.
+			conn, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+				HTTPClient: client.HTTPClient,
+				HTTPHeader: http.Header{
+					codersdk.SessionTokenHeader: []string{client.SessionToken()},
+				},
+			})
+			require.NoError(t, err)
+
+			// Reads fail, and close the connection, once coderd closes it.
+			for {
+				_, _, err = conn.Read(ctx)
+				if err != nil {
+					break
+				}
+			}
+			var closeErr websocket.CloseError
+			require.ErrorAs(t, err, &closeErr)
+			require.Equal(t, workspacesdk.ReconnectingPTYExitedCloseCode, closeErr.Code)
+			require.Equal(t, "3", closeErr.Reason)
 		})
 	})
 
@@ -961,7 +1000,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					require.Equal(t, u, *gotLocation)
 
 					// Verify the API key is set.
-					encryptedAPIKey := gotLocation.Query().Get(workspaceapps.SubdomainProxyAPIKeyParam)
+					encryptedAPIKey := gotLocation.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 					require.NotEmpty(t, encryptedAPIKey, "no API key was set in the query parameters")
 
 					// Decrypt the API key by following the request.
@@ -1047,7 +1086,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					})
 
 					u.RawQuery = (url.Values{
-						workspaceapps.SubdomainProxyAPIKeyParam: {badToken},
+						appurl.SubdomainProxyAPIKeyParam: {badToken},
 					}).Encode()
 
 					req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -1918,7 +1957,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			})
 
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-			t.Cleanup(cancel)
+			testutil.Cleanup(t, cancel)
 
 			// Create a template-admin user in the same org. We don't use an owner
 			// since they have access to everything.
@@ -2224,7 +2263,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				}()
 			}
 		}()
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			_ = ln.Close()
 		})
 		tcpAddr, ok := ln.Addr().(*net.TCPAddr)

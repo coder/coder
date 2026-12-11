@@ -64,8 +64,17 @@ func aibridgeTestFactoryPointer(factory aibridge.TransportFactory) *atomic.Point
 	return &ptr
 }
 
-func aibridgeTestAIProvider(providerID uuid.UUID, providerName string, providerType database.AIProviderType) database.AIProvider {
-	return database.AIProvider{
+func expectAIProvider(db *dbmock.MockStore, provider database.AIProviderSummary) {
+	db.EXPECT().GetAIProviderSummaryByID(gomock.Any(), provider.ID).Return(provider, nil).AnyTimes()
+}
+
+func expectAIProviderWithKey(db *dbmock.MockStore, provider database.AIProviderSummary) {
+	provider.HasKey = true
+	expectAIProvider(db, provider)
+}
+
+func aibridgeTestProvider(providerID uuid.UUID, providerName string, providerType database.AIProviderType) database.AIProviderSummary {
+	return database.AIProviderSummary{
 		ID:      providerID,
 		Name:    providerName,
 		Type:    providerType,
@@ -73,8 +82,8 @@ func aibridgeTestAIProvider(providerID uuid.UUID, providerName string, providerT
 	}
 }
 
-func aibridgeTestRoute(aiProvider database.AIProvider) aiGatewayModelRoute {
-	return newAIGatewayModelRoute(aiProvider, string(aiProvider.Type), aiGatewayProviderAuth{})
+func aibridgeTestRoute(provider database.AIProviderSummary) aiGatewayModelRoute {
+	return newAIGatewayModelRoute(provider, string(provider.Type), aiGatewayProviderAuth{})
 }
 
 func aibridgeTestRequest(chat database.Chat, model string) modelClientRequest {
@@ -123,7 +132,7 @@ func TestAIBridgeProviderFormatMapping(t *testing.T) {
 	}
 }
 
-func TestResolveModelRouteForConfigPreservesBaseURL(t *testing.T) {
+func TestResolveModelRouteForConfigProvider(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -131,15 +140,8 @@ func TestResolveModelRouteForConfigPreservesBaseURL(t *testing.T) {
 	db := dbmock.NewMockStore(ctrl)
 	ownerID := uuid.New()
 	providerID := uuid.New()
-	baseURL := "https://openai.example.com/v1"
 
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(database.AIProvider{
-		ID:      providerID,
-		Type:    database.AIProviderTypeOpenai,
-		Name:    "primary-openai",
-		Enabled: true,
-		BaseUrl: baseURL,
-	}, nil)
+	expectAIProvider(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
 	server := &Server{db: db}
 	route, err := server.resolveModelRouteForConfig(ctx, ownerID, database.ChatModelConfig{
@@ -148,7 +150,6 @@ func TestResolveModelRouteForConfigPreservesBaseURL(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "openai", route.ModelProviderHint)
 	require.Equal(t, providerID, route.Provider.ID)
-	require.Equal(t, baseURL, route.Provider.BaseUrl)
 }
 
 func TestAIGatewayProviderAuthForUser(t *testing.T) {
@@ -157,7 +158,6 @@ func TestAIGatewayProviderAuthForUser(t *testing.T) {
 	ctx := t.Context()
 	ownerID := uuid.New()
 	providerID := uuid.New()
-	provider := database.AIProvider{ID: providerID, Type: database.AIProviderTypeOpenai, Enabled: true}
 
 	t.Run("OpenAIUserKey", func(t *testing.T) {
 		t.Parallel()
@@ -170,7 +170,7 @@ func TestAIGatewayProviderAuthForUser(t *testing.T) {
 		}).Return(database.UserAIProviderKey{APIKey: "sk-user"}, nil)
 
 		server := &Server{db: db, allowBYOK: true}
-		auth, err := server.aiGatewayProviderAuthForUser(ctx, ownerID, provider, "openai")
+		auth, err := server.aiGatewayProviderAuthForUser(ctx, ownerID, providerID, "openai")
 		require.NoError(t, err)
 		require.Equal(t, "Bearer sk-user", auth.Headers["Authorization"])
 		require.Empty(t, auth.Headers["X-Api-Key"])
@@ -187,7 +187,7 @@ func TestAIGatewayProviderAuthForUser(t *testing.T) {
 		}).Return(database.UserAIProviderKey{APIKey: "sk-user"}, nil)
 
 		server := &Server{db: db, allowBYOK: true}
-		auth, err := server.aiGatewayProviderAuthForUser(ctx, ownerID, provider, "anthropic")
+		auth, err := server.aiGatewayProviderAuthForUser(ctx, ownerID, providerID, "anthropic")
 		require.NoError(t, err)
 		require.Equal(t, "sk-user", auth.Headers["X-Api-Key"])
 		require.Empty(t, auth.Headers["Authorization"])
@@ -204,7 +204,7 @@ func TestAIGatewayProviderAuthForUser(t *testing.T) {
 		}).Return(database.UserAIProviderKey{}, sql.ErrNoRows)
 
 		server := &Server{db: db, allowBYOK: true}
-		auth, err := server.aiGatewayProviderAuthForUser(ctx, ownerID, provider, "openai")
+		auth, err := server.aiGatewayProviderAuthForUser(ctx, ownerID, providerID, "openai")
 		require.NoError(t, err)
 		require.Empty(t, auth.Headers)
 	})
@@ -215,7 +215,7 @@ func TestAIGatewayProviderAuthForUser(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		db := dbmock.NewMockStore(ctrl)
 		server := &Server{db: db, allowBYOK: false}
-		auth, err := server.aiGatewayProviderAuthForUser(ctx, ownerID, provider, "openai")
+		auth, err := server.aiGatewayProviderAuthForUser(ctx, ownerID, providerID, "openai")
 		require.NoError(t, err)
 		require.Empty(t, auth.Headers)
 	})
@@ -245,7 +245,7 @@ func TestResolveModelRouteForConfigAIGatewayProviderAuth(t *testing.T) {
 	ctx := t.Context()
 	ownerID := uuid.New()
 	providerID := uuid.New()
-	provider := database.AIProvider{
+	provider := database.AIProviderSummary{
 		ID:      providerID,
 		Type:    database.AIProviderTypeOpenai,
 		Name:    "primary-openai",
@@ -262,7 +262,7 @@ func TestResolveModelRouteForConfigAIGatewayProviderAuth(t *testing.T) {
 
 		ctrl := gomock.NewController(t)
 		db := dbmock.NewMockStore(ctrl)
-		db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(provider, nil)
+		expectAIProvider(db, provider)
 		db.EXPECT().GetUserAIProviderKeyByProviderID(gomock.Any(), database.GetUserAIProviderKeyByProviderIDParams{
 			UserID:       ownerID,
 			AIProviderID: providerID,
@@ -292,7 +292,7 @@ func TestResolveModelRouteForConfigAIGatewayProviderAuth(t *testing.T) {
 
 			ctrl := gomock.NewController(t)
 			db := dbmock.NewMockStore(ctrl)
-			db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(typedProvider, nil)
+			expectAIProvider(db, typedProvider)
 			db.EXPECT().GetUserAIProviderKeyByProviderID(gomock.Any(), database.GetUserAIProviderKeyByProviderIDParams{
 				UserID:       ownerID,
 				AIProviderID: providerID,
@@ -310,7 +310,7 @@ func TestResolveModelRouteForConfigAIGatewayProviderAuth(t *testing.T) {
 
 		ctrl := gomock.NewController(t)
 		db := dbmock.NewMockStore(ctrl)
-		db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(provider, nil)
+		expectAIProvider(db, provider)
 
 		server := &Server{db: db, allowBYOK: false}
 		route, err := server.resolveModelRouteForConfig(ctx, ownerID, modelConfig)
@@ -329,7 +329,7 @@ func TestAIGatewayModelForwardsProviderAuth(t *testing.T) {
 		apiKeyID      string
 		path          string
 	}
-	newServer := func(t *testing.T, provider database.AIProvider, auth aiGatewayProviderAuth, seen chan seenRequest) (*Server, aiGatewayModelRoute) {
+	newServer := func(t *testing.T, provider database.AIProviderSummary, auth aiGatewayProviderAuth, seen chan seenRequest) (*Server, aiGatewayModelRoute) {
 		factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			apiKeyID, _ := aibridge.DelegatedAPIKeyIDFromContext(req.Context())
 			seen <- seenRequest{
@@ -361,7 +361,7 @@ func TestAIGatewayModelForwardsProviderAuth(t *testing.T) {
 		t.Parallel()
 
 		seen := make(chan seenRequest, 1)
-		provider := aibridgeTestAIProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
+		provider := aibridgeTestProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
 		server, route := newServer(t, provider, aiGatewayProviderAuth{
 			Headers: map[string]string{"Authorization": "Bearer sk-user"},
 		}, seen)
@@ -383,7 +383,7 @@ func TestAIGatewayModelForwardsProviderAuth(t *testing.T) {
 		t.Parallel()
 
 		seen := make(chan seenRequest, 1)
-		provider := aibridgeTestAIProvider(uuid.New(), "primary-anthropic", database.AIProviderTypeAnthropic)
+		provider := aibridgeTestProvider(uuid.New(), "primary-anthropic", database.AIProviderTypeAnthropic)
 		server, route := newServer(t, provider, aiGatewayProviderAuth{
 			Headers: map[string]string{"X-Api-Key": "sk-user"},
 		}, seen)
@@ -404,7 +404,7 @@ func TestAIGatewayModelForwardsProviderAuth(t *testing.T) {
 		t.Parallel()
 
 		seen := make(chan seenRequest, 1)
-		provider := aibridgeTestAIProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
+		provider := aibridgeTestProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
 		server, route := newServer(t, provider, aiGatewayProviderAuth{}, seen)
 		apiKeyID := uuid.NewString()
 		model, err := server.newModel(t.Context(), aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, "gpt-4"), route, modelBuildOptions{ActiveAPIKeyID: apiKeyID})
@@ -443,7 +443,7 @@ func TestAIGatewayModelBedrockInferredOpenAIDefaultsToResponses(t *testing.T) {
 		}, nil
 	})}
 	server := &Server{aibridgeTransportFactory: aibridgeTestFactoryPointer(factory)}
-	provider := aibridgeTestAIProvider(uuid.New(), "primary-bedrock", database.AIProviderTypeBedrock)
+	provider := aibridgeTestProvider(uuid.New(), "primary-bedrock", database.AIProviderTypeBedrock)
 	route := newAIGatewayModelRoute(provider, string(provider.Type), aiGatewayProviderAuth{})
 	req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, "mistral.ministral-3-3b-instruct")
 	model, err := server.newModel(t.Context(), req, route, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
@@ -460,45 +460,65 @@ func TestAIGatewayModelBedrockInferredOpenAIDefaultsToResponses(t *testing.T) {
 func TestAIGatewayModelBedrockReasoningModelOverride(t *testing.T) {
 	t.Parallel()
 
-	bodies := make(chan []byte, 1)
-	factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		bodyBytes, err := io.ReadAll(req.Body)
-		if err != nil {
-			return nil, err
-		}
-		bodies <- bodyBytes
-		body := `{"id":"resp_test","object":"response","created_at":0,"status":"completed","model":"openai.brand-new-model","output":[{"id":"msg_test","type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
-		if strings.HasSuffix(req.URL.Path, "/chat/completions") {
-			body = `{"id":"chatcmpl_test","object":"chat.completion","created":0,"model":"openai.brand-new-model","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
-		}
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     http.Header{"Content-Type": []string{"application/json"}},
-			Body:       io.NopCloser(strings.NewReader(body)),
-			Request:    req,
-		}, nil
-	})}
-	server := &Server{aibridgeTransportFactory: aibridgeTestFactoryPointer(factory)}
-	provider := aibridgeTestAIProvider(uuid.New(), "primary-bedrock", database.AIProviderTypeBedrock)
-	route := newAIGatewayModelRoute(provider, string(provider.Type), aiGatewayProviderAuth{})
-	req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, "openai.brand-new-model")
-	req.CallConfig = codersdk.ChatModelCallConfig{
-		OpenAIConfig:    &codersdk.ChatModelOpenAIConfig{ReasoningModel: new(true)},
-		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new(codersdk.ChatModelReasoningEffortHigh), Max: new(codersdk.ChatModelReasoningEffortHigh)},
-	}
-	model, err := server.newModel(t.Context(), req, route, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
-	require.NoError(t, err)
-	_, err = model.LanguageModel().Generate(t.Context(), fantasy.Call{Temperature: new(0.7), TopP: new(0.9), ProviderOptions: chatprovider.ProviderOptionsForCall(model, req.CallConfig, nil), Prompt: []fantasy.Message{{
-		Role:    fantasy.MessageRoleUser,
-		Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
-	}}})
-	require.NoError(t, err)
+	// Each row overrides what the SDK decides from the model name.
+	for _, tt := range []struct {
+		name      string
+		model     string
+		reasoning bool
+	}{
+		{name: "On", model: "openai.gpt-4o", reasoning: true},
+		{name: "Off", model: "openai.brand-new-model", reasoning: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	var body map[string]any
-	require.NoError(t, json.Unmarshal(<-bodies, &body))
-	require.Equal(t, map[string]any{"effort": "high"}, body["reasoning"])
-	require.NotContains(t, body, "temperature")
-	require.NotContains(t, body, "top_p")
+			bodies := make(chan []byte, 1)
+			factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				bodyBytes, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				bodies <- bodyBytes
+				body := `{"id":"resp_test","object":"response","created_at":0,"status":"completed","model":"openai.brand-new-model","output":[{"id":"msg_test","type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+				if strings.HasSuffix(req.URL.Path, "/chat/completions") {
+					body = `{"id":"chatcmpl_test","object":"chat.completion","created":0,"model":"openai.brand-new-model","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    req,
+				}, nil
+			})}
+			server := &Server{aibridgeTransportFactory: aibridgeTestFactoryPointer(factory)}
+			provider := aibridgeTestProvider(uuid.New(), "primary-bedrock", database.AIProviderTypeBedrock)
+			route := newAIGatewayModelRoute(provider, string(provider.Type), aiGatewayProviderAuth{})
+			req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, tt.model)
+			req.CallConfig = codersdk.ChatModelCallConfig{
+				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: new(tt.reasoning)},
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new(codersdk.ChatModelReasoningEffortHigh), Max: new(codersdk.ChatModelReasoningEffortHigh)},
+			}
+			model, err := server.newModel(t.Context(), req, route, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
+			require.NoError(t, err)
+			_, err = model.LanguageModel().Generate(t.Context(), fantasy.Call{Temperature: new(0.7), TopP: new(0.9), ProviderOptions: chatprovider.ProviderOptionsForCall(model, req.CallConfig, nil), Prompt: []fantasy.Message{{
+				Role:    fantasy.MessageRoleUser,
+				Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
+			}}})
+			require.NoError(t, err)
+
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(<-bodies, &body))
+			if !tt.reasoning {
+				require.NotContains(t, body, "reasoning")
+				require.Equal(t, 0.7, body["temperature"])
+				require.Equal(t, 0.9, body["top_p"])
+				return
+			}
+			require.Equal(t, map[string]any{"effort": "high"}, body["reasoning"])
+			require.NotContains(t, body, "temperature")
+			require.NotContains(t, body, "top_p")
+		})
+	}
 }
 
 func TestBedrockReasoningSummary(t *testing.T) {
@@ -576,9 +596,9 @@ func TestAIGatewayModelBedrockReasoningSummary(t *testing.T) {
 					Request:    req,
 				}, nil
 			})}
-			provider := aibridgeTestAIProvider(uuid.New(), "test-provider", tt.providerType)
+			provider := aibridgeTestProvider(uuid.New(), "test-provider", tt.providerType)
 			db := dbmock.NewMockStore(gomock.NewController(t))
-			db.EXPECT().GetAIProviderByID(gomock.Any(), provider.ID).Return(provider, nil)
+			expectAIProvider(db, provider)
 			server := &Server{
 				db:                       db,
 				logger:                   slogtest.Make(t, nil),
@@ -681,7 +701,7 @@ func TestAIGatewayModelAppliesResponsesAPIOverride(t *testing.T) {
 
 			paths := make(chan string, 1)
 			server := newServer(t, paths)
-			provider := aibridgeTestAIProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
+			provider := aibridgeTestProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
 			req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, tt.model)
 			req.CallConfig = callConfig(tt.override)
 
@@ -743,12 +763,45 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 			absentField: "max_tokens",
 		},
 		{
-			name:         "OpenAICompatKeepsMaxTokens",
+			name:         "OpenAICompatIgnoresReasoningModel",
 			providerType: database.AIProviderTypeOpenaiCompat,
 			model:        "qwen/qwen3",
-			wantField:    "max_tokens",
+			callConfig: codersdk.ChatModelCallConfig{
+				Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
+			},
+			wantField:   "max_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_completion_tokens",
+		},
+		{
+			name:         "AzureGPT6",
+			providerType: database.AIProviderTypeAzure,
+			model:        "gpt-6-luna",
+			wantField:    "max_completion_tokens",
 			wantLimit:    float64(callLimit),
-			absentField:  "max_completion_tokens",
+			absentField:  "max_tokens",
+		},
+		{
+			name:         "AzureReasoningModelOn",
+			providerType: database.AIProviderTypeAzure,
+			model:        "my-deployment",
+			callConfig: codersdk.ChatModelCallConfig{
+				Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
+			},
+			wantField:   "max_completion_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_tokens",
+		},
+		{
+			name:         "AzureReasoningModelOff",
+			providerType: database.AIProviderTypeAzure,
+			model:        "gpt-6-luna",
+			callConfig: codersdk.ChatModelCallConfig{
+				Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(false)},
+			},
+			wantField:   "max_tokens",
+			wantLimit:   float64(callLimit),
+			absentField: "max_completion_tokens",
 		},
 	}
 
@@ -772,7 +825,7 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 				}, nil
 			})}
 			server := &Server{aibridgeTransportFactory: aibridgeTestFactoryPointer(factory)}
-			provider := aibridgeTestAIProvider(uuid.New(), "primary", tt.providerType)
+			provider := aibridgeTestProvider(uuid.New(), "primary", tt.providerType)
 			req := aibridgeTestRequest(database.Chat{ID: uuid.New(), OwnerID: uuid.New()}, tt.model)
 			req.CallConfig = tt.callConfig
 			model, err := server.newModel(t.Context(), req, aibridgeTestRoute(provider), modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
@@ -795,12 +848,107 @@ func TestAIGatewayModelChatCompletionsTokenLimitField(t *testing.T) {
 	}
 }
 
+func TestResolveModelCallReasoningCapability(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name               string
+		providerType       database.AIProviderType
+		model              string
+		options            string
+		wantReasoningShape bool
+		wantEffort         string
+		wantThinkingConfig map[string]any
+	}{
+		{
+			// Stored by a release that only had the OpenAI override.
+			name:               "LegacyReasoningModelOnAzure",
+			providerType:       database.AIProviderTypeAzure,
+			model:              "my-deployment",
+			options:            `{"openai_config":{"reasoning_model":true}}`,
+			wantReasoningShape: true,
+		},
+		{
+			// The name rules do not know this model, so only the admin's
+			// answer makes it think. It must not change the sampling shape.
+			name:               "ReasoningOnUnknownGemini",
+			providerType:       database.AIProviderTypeGoogle,
+			model:              "gemini-robotics-er-2-preview",
+			options:            `{"capabilities":{"reasoning":true},"reasoning_effort":{"default":"none","max":"high"}}`,
+			wantEffort:         "low",
+			wantThinkingConfig: map[string]any{"include_thoughts": true, "thinking_level": "low"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			bodies := make(chan []byte, 1)
+			factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				bodyBytes, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				bodies <- bodyBytes
+				body := `{"id":"chatcmpl_test","object":"chat.completion","created":0,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    req,
+				}, nil
+			})}
+			provider := aibridgeTestProvider(uuid.New(), "test-provider", tt.providerType)
+			db := dbmock.NewMockStore(gomock.NewController(t))
+			expectAIProvider(db, provider)
+			server := &Server{
+				db:                       db,
+				logger:                   slogtest.Make(t, nil),
+				aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
+			}
+			resolved, err := server.resolveModelCall(t.Context(), modelCallSpec{
+				chat: database.Chat{ID: uuid.New(), OwnerID: uuid.New()},
+				explicitConfig: &database.ChatModelConfig{
+					ID:           uuid.New(),
+					Model:        tt.model,
+					AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true},
+					Options:      json.RawMessage(tt.options),
+				},
+				buildOptions: modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
+			})
+			require.NoError(t, err)
+			call := resolved.newCall()
+			call.Prompt = []fantasy.Message{{
+				Role:    fantasy.MessageRoleUser,
+				Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
+			}}
+			_, err = resolved.model.LanguageModel().Generate(t.Context(), call)
+			require.NoError(t, err)
+
+			var body struct {
+				MaxTokens           *int64 `json:"max_tokens"`
+				MaxCompletionTokens *int64 `json:"max_completion_tokens"`
+				ReasoningEffort     string `json:"reasoning_effort"`
+				ExtraBody           struct {
+					Google struct {
+						ThinkingConfig map[string]any `json:"thinking_config"`
+					} `json:"google"`
+				} `json:"extra_body"`
+			}
+			require.NoError(t, json.Unmarshal(<-bodies, &body))
+			require.Equal(t, tt.wantReasoningShape, body.MaxCompletionTokens != nil)
+			require.Equal(t, !tt.wantReasoningShape, body.MaxTokens != nil)
+			require.Equal(t, tt.wantEffort, body.ReasoningEffort)
+			require.Equal(t, tt.wantThinkingConfig, body.ExtraBody.Google.ThinkingConfig)
+		})
+	}
+}
+
 func TestAIBridgeRoutingFailClosed(t *testing.T) {
 	t.Parallel()
 
 	providerID := uuid.New()
 	chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
-	aiProvider := aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai)
+	aiProvider := aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai)
 
 	t.Run("NilFactory", func(t *testing.T) {
 		t.Parallel()
@@ -822,7 +970,7 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 	t.Run("MissingProviderName", func(t *testing.T) {
 		t.Parallel()
 		server := &Server{}
-		missingNameProvider := aibridgeTestAIProvider(providerID, "", database.AIProviderTypeOpenai)
+		missingNameProvider := aibridgeTestProvider(providerID, "", database.AIProviderTypeOpenai)
 		_, err := server.newModel(t.Context(), aibridgeTestRequest(chat, "gpt-4"), aibridgeTestRoute(missingNameProvider), modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
 		require.ErrorContains(t, err, "AI provider name")
 	})
@@ -845,32 +993,10 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 		require.False(t, classified.Retryable)
 	})
 
-	t.Run("OpenRouterMisconfiguredAsOpenAI", func(t *testing.T) {
-		t.Parallel()
-		factory := &aibridgeTestFactory{rt: roundTripFunc(func(*http.Request) (*http.Response, error) {
-			t.Fatal("transport must not be used for invalid provider config")
-			return nil, xerrors.New("unreachable")
-		})}
-		server := &Server{
-			aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
-		}
-		provider := aibridgeTestAIProvider(providerID, "openrouter", database.AIProviderTypeOpenai)
-		_, err := server.newModel(
-			t.Context(),
-			aibridgeTestRequest(chat, "anthropic/claude-opus-4.6"),
-			aibridgeTestRoute(provider),
-			modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
-		)
-		require.ErrorContains(t, err, "does not support slash-namespaced models")
-		classified := chaterror.Classify(err)
-		require.Equal(t, codersdk.ChatErrorKindConfig, classified.Kind)
-		require.False(t, classified.Retryable)
-	})
-
 	t.Run("StaticModel", func(t *testing.T) {
 		t.Parallel()
 		server := &Server{}
-		_, err := server.newModel(t.Context(), aibridgeTestRequest(chat, "gpt-4"), newAIGatewayModelRoute(database.AIProvider{}, "", aiGatewayProviderAuth{}), modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
+		_, err := server.newModel(t.Context(), aibridgeTestRequest(chat, "gpt-4"), newAIGatewayModelRoute(database.AIProviderSummary{}, "", aiGatewayProviderAuth{}), modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
 		require.ErrorContains(t, err, "concrete AI provider")
 	})
 }
@@ -893,6 +1019,11 @@ func TestAIBridgeGatewayProviderTypesPreserveSlashModelID(t *testing.T) {
 			name:         "OpenAICompat",
 			providerName: "openai-compatible-relay",
 			providerType: database.AIProviderTypeOpenaiCompat,
+		},
+		{
+			name:         "OpenRouterTypedOpenAI",
+			providerName: "openrouter",
+			providerType: database.AIProviderTypeOpenai,
 		},
 	}
 
@@ -961,7 +1092,7 @@ func TestAIBridgeGatewayProviderTypesPreserveSlashModelID(t *testing.T) {
 			model, err := server.newModel(
 				t.Context(),
 				aibridgeTestRequest(chat, modelName),
-				aibridgeTestRoute(aibridgeTestAIProvider(uuid.New(), tt.providerName, tt.providerType)),
+				aibridgeTestRoute(aibridgeTestProvider(uuid.New(), tt.providerName, tt.providerType)),
 				modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
 			)
 			require.NoError(t, err)
@@ -1037,9 +1168,9 @@ func TestResolveModelCallRequireOpenAIResponses(t *testing.T) {
 				t.Fatal("model construction must not send a request")
 				return nil, xerrors.New("unreachable")
 			})}
-			provider := aibridgeTestAIProvider(uuid.New(), "test-provider", tt.providerType)
+			provider := aibridgeTestProvider(uuid.New(), "test-provider", tt.providerType)
 			db := dbmock.NewMockStore(gomock.NewController(t))
-			db.EXPECT().GetAIProviderByID(gomock.Any(), provider.ID).Return(provider, nil)
+			expectAIProvider(db, provider)
 			server := &Server{
 				db:                       db,
 				logger:                   slogtest.Make(t, nil),
@@ -1109,7 +1240,7 @@ func TestAIBridgeDelegatedContextPropagation(t *testing.T) {
 	}
 
 	ctx := aibridge.WithDelegatedAPIKeyID(t.Context(), "context-key-must-be-ignored")
-	model, err := server.newModel(ctx, aibridgeTestRequest(chat, "gpt-4"), aibridgeTestRoute(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai)), modelBuildOptions{ActiveAPIKeyID: apiKeyID, RecordHTTP: true})
+	model, err := server.newModel(ctx, aibridgeTestRequest(chat, "gpt-4"), aibridgeTestRoute(aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai)), modelBuildOptions{ActiveAPIKeyID: apiKeyID, RecordHTTP: true})
 	require.NoError(t, err)
 	_, err = model.LanguageModel().Generate(t.Context(), fantasy.Call{Prompt: []fantasy.Message{{
 		Role:    fantasy.MessageRoleUser,
@@ -1151,7 +1282,7 @@ func TestNewModelAttributionImmutablePerRequest(t *testing.T) {
 	t.Parallel()
 
 	const sharedAPIKeyID = "shared-synthetic-key"
-	provider := aibridgeTestAIProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
+	provider := aibridgeTestProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
 	wsID1 := uuid.New()
 	wsID2 := uuid.New()
 	orgID := uuid.New()

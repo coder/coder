@@ -1,5 +1,7 @@
 ---
 title: Community install methods
+description: Community-contributed methods for installing Coder on platforms Coder doesn't package itself.
+icon_path: ./images/icons/generic.svg
 ---
 
 The methods on this page are contributed and maintained by the Coder community, not by Coder.
@@ -20,3 +22,4 @@ Contributions are welcome.
 | Easypanel                                                                                                                                                         | [Deploy Coder on Easypanel](https://easypanel.io/templates/coder)                            |
 | Pethost                                                                                                                                                           | [Deploy Coder on Pethost](https://pethost.dev/templates/coder/)                              |
 | Simafri                                                                                                                                                           | [Self-host Coder on Simafri](https://www.simafri.com/en/guides/self-host-coder/)             |
+| Weeny Cloud                                                                                                                                                       | [Deploy Coder on Weeny Cloud](https://weeny.cloud/deploy/coder)                              |

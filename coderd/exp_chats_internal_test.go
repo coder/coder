@@ -573,119 +573,6 @@ func TestValidateChatModelProviderOptions_GoogleThinkingLevel(t *testing.T) {
 	}
 }
 
-func TestValidateChatModelConfigProviderModel(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		model      string
-		provider   database.AIProvider
-		wantErr    bool
-		wantDetail string
-	}{
-		{
-			name:  "OpenRouterNameWithOpenAITypeAndSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name: "openrouter",
-				Type: database.AIProviderTypeOpenai,
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterNameWithWhitespaceAndCase",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name: " OpenRouter ",
-				Type: database.AIProviderTypeOpenai,
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterHostWithOpenAITypeAndSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name:    "private-relay",
-				Type:    database.AIProviderTypeOpenai,
-				BaseUrl: "https://openrouter.ai/api/v1",
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterHostWithPort",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name:    "private-relay",
-				Type:    database.AIProviderTypeOpenai,
-				BaseUrl: "https://openrouter.ai:443/api/v1",
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterSubdomainWithOpenAIType",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name:    "private-relay",
-				Type:    database.AIProviderTypeOpenai,
-				BaseUrl: "https://api.openrouter.ai/v1",
-			},
-			wantErr:    true,
-			wantDetail: "Change the AI provider type to openrouter or openai-compat.",
-		},
-		{
-			name:  "OpenRouterTypeAllowsSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name: "openrouter",
-				Type: database.AIProviderTypeOpenrouter,
-			},
-		},
-		{
-			name:  "OpenAICompatTypeAllowsSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name: "openrouter",
-				Type: database.AIProviderTypeOpenaiCompat,
-			},
-		},
-		{
-			name:  "PrivateOpenAIProxyAllowsSlashModel",
-			model: "anthropic/claude-opus-4.6",
-			provider: database.AIProvider{
-				Name:    "private-relay",
-				Type:    database.AIProviderTypeOpenai,
-				BaseUrl: "https://llm-relay.internal/v1",
-			},
-		},
-		{
-			name:  "OpenRouterNameWithPlainModelAllowed",
-			model: "gpt-4.1",
-			provider: database.AIProvider{
-				Name: "openrouter",
-				Type: database.AIProviderTypeOpenai,
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := validateChatModelConfigProviderModel(tt.provider, tt.model, nil)
-			if tt.wantErr {
-				require.NotNil(t, got)
-				require.Contains(t, got.Response.Detail, tt.wantDetail)
-				return
-			}
-			require.Nil(t, got)
-		})
-	}
-}
-
 func TestWriteChatFileErrorUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -776,6 +663,9 @@ func TestIsZeroChatModelCallConfigCoversEveryField(t *testing.T) {
 		FrequencyPenalty: new(0.2),
 		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
 			Default: new("medium"),
+		},
+		Capabilities: codersdk.ChatModelCapabilities{
+			Reasoning: new(true),
 		},
 		OpenAIConfig: &codersdk.ChatModelOpenAIConfig{
 			UseResponsesAPI: new(true),
@@ -893,6 +783,20 @@ func TestMaybeWriteManualTitleTimeoutErr(t *testing.T) {
 			require.Empty(t, resp.Detail, "translated copy must not leak the raw error detail")
 		})
 	}
+}
+
+func TestConvertChatModelConfigMovesReasoningModel(t *testing.T) {
+	t.Parallel()
+
+	stored := database.ChatModelConfig{
+		Model:   "gpt-7-nova",
+		Options: json.RawMessage(`{"openai_config":{"reasoning_model":true}}`),
+	}
+	require.Equal(t,
+		&codersdk.ChatModelCallConfig{Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)}},
+		convertChatModelConfig(stored, database.AIProviderTypeOpenai).ModelConfig,
+	)
+	require.Nil(t, convertChatModelConfig(stored, database.AIProviderTypeOpenaiCompat).ModelConfig)
 }
 
 func TestIsZeroChatModelCallConfigReasoningModel(t *testing.T) {

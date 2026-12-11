@@ -3,7 +3,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { QueryClient } from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import * as apiModule from "#/api/api";
 import { templateVersionVariablesKey } from "#/api/queries/templates";
 import type { TemplateVersion } from "#/api/typesGenerated";
@@ -444,51 +444,50 @@ test("Renaming a file does not throw and opens the new path", async () => {
 	expect(router.state.location.search).toBe("?path=renamed.tf");
 });
 
-describe.each([
-	{
-		testName: "Do not ask when template version has no errors",
-		initialVariables: undefined,
-		loadedVariables: undefined,
-		templateVersion: MockTemplateVersion,
-		askForVariables: false,
-	},
-	{
-		testName:
-			"Do not ask when template version has no errors even when having previously loaded variables",
-		initialVariables: [
-			MockTemplateVersionVariable1,
-			MockTemplateVersionVariable2,
-		],
-		loadedVariables: undefined,
-		templateVersion: MockTemplateVersion,
-		askForVariables: false,
-	},
-	{
-		testName: "Ask when template version has errors",
-		initialVariables: undefined,
-		templateVersion: {
-			...MockTemplateVersion,
-			job: {
-				...MockTemplateVersion.job,
-				error_code: "REQUIRED_TEMPLATE_VARIABLES",
-			},
+describe("Missing template variables", () => {
+	it.each([
+		{
+			testName: "Do not ask when template version has no errors",
+			initialVariables: undefined,
+			loadedVariables: undefined,
+			templateVersion: MockTemplateVersion,
+			askForVariables: false,
 		},
-		loadedVariables: [
-			MockTemplateVersionVariable1,
-			MockTemplateVersionVariable2,
-		],
-		askForVariables: true,
-	},
-])(
-	"Missing template variables",
-	({
-		testName,
-		initialVariables,
-		loadedVariables,
-		templateVersion,
-		askForVariables,
-	}) => {
-		it(testName, async () => {
+		{
+			testName:
+				"Do not ask when template version has no errors even when having previously loaded variables",
+			initialVariables: [
+				MockTemplateVersionVariable1,
+				MockTemplateVersionVariable2,
+			],
+			loadedVariables: undefined,
+			templateVersion: MockTemplateVersion,
+			askForVariables: false,
+		},
+		{
+			testName: "Ask when template version has errors",
+			initialVariables: undefined,
+			templateVersion: {
+				...MockTemplateVersion,
+				job: {
+					...MockTemplateVersion.job,
+					error_code: "REQUIRED_TEMPLATE_VARIABLES",
+				},
+			},
+			loadedVariables: [
+				MockTemplateVersionVariable1,
+				MockTemplateVersionVariable2,
+			],
+			askForVariables: true,
+		},
+	])(
+		"$testName",
+		async ({
+			initialVariables,
+			loadedVariables,
+			templateVersion,
+			askForVariables,
+		}) => {
 			vi.resetAllMocks();
 			const queryClient = new QueryClient();
 			queryClient.setQueryData(
@@ -522,9 +521,9 @@ describe.each([
 			} else {
 				expect(screen.queryByText(dialogSelector)).not.toBeInTheDocument();
 			}
-		});
-	},
-);
+		},
+	);
+});
 
 test("display pending badge and update it to running when status changes", async () => {
 	const MockPendingTemplateVersion = {

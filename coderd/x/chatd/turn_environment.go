@@ -156,6 +156,12 @@ func (p *Server) buildTurnEnvironment(
 		}
 	}()
 
+	owner, err := loadChatOwner(ctx, p.db, chat.OwnerID)
+	if err != nil {
+		return turnEnvironment{}, xerrors.Errorf("load chat owner: %w", err)
+	}
+	ctx = withChatOwner(ctx, owner)
+
 	var (
 		promptRows       []database.ChatMessage
 		mcpConfigs       []database.MCPServerConfig
@@ -300,6 +306,7 @@ func (p *Server) buildTurnEnvironment(
 		advisorRuntime, advisorErr = p.newAdvisorRuntime(
 			ctx,
 			chat,
+			resolved.modelCallSource,
 			advisorCfg,
 			advisorUses,
 			modelOpts,
@@ -408,7 +415,6 @@ func (p *Server) buildTurnEnvironment(
 		workspaceSkills     []chattool.SkillMeta
 		personalSkills      []skillspkg.Skill
 		orgSkills           []skillspkg.Skill
-		orgSkillReader      rbac.Subject
 		projectSkills       []skillspkg.Skill
 		usableProjectID     uuid.NullUUID
 		resolvedUserPrompt  string
@@ -436,7 +442,7 @@ func (p *Server) buildTurnEnvironment(
 	// sanitizer only rewrites assistant rows.
 	pendingRowsStart := pendingUserSegmentStart(promptRows)
 	reasoningSource.Epoch = currentReasoningEpoch(promptRows[:pendingRowsStart], reasoningSource)
-	sanitizedHead, err := p.sanitizeForeignProviderStateRows(ctx, logger, promptRows[:pendingRowsStart], chat.OwnerID, reasoningSource)
+	sanitizedHead, err := p.sanitizeForeignProviderStateRows(ctx, logger, promptRows[:pendingRowsStart], chat.OwnerID, reasoningSource, resolved.modelCallSource)
 	if err != nil {
 		return turnEnvironment{}, err
 	}
@@ -523,11 +529,7 @@ func (p *Server) buildTurnEnvironment(
 	})
 	g2.Go(func() error {
 		var err error
-		orgSkillReader, err = p.chatOwnerSubject(ctx, chat.OwnerID)
-		if err != nil {
-			return err
-		}
-		orgSkills, err = p.fetchOrganizationSkillMetadata(ctx, orgSkillReader, chat.OwnerID, chat.OrganizationID)
+		orgSkills, err = p.fetchOrganizationSkillMetadata(ctx, owner, chat.OwnerID, chat.OrganizationID)
 		return err
 	})
 	g2.Go(func() error {
@@ -780,7 +782,7 @@ func (p *Server) buildTurnEnvironment(
 		LoadStoredSkillBody: func(ctx context.Context, skill skillspkg.Skill) (skillspkg.ParsedSkill, error) {
 			switch skill.Source {
 			case skillspkg.SourceOrganization:
-				return p.loadOrganizationSkillBody(ctx, orgSkillReader, chat.OwnerID, chat.OrganizationID, skill.Name, skillLoaderModel)
+				return p.loadOrganizationSkillBody(ctx, owner, chat.OwnerID, chat.OrganizationID, skill.Name, skillLoaderModel)
 			case skillspkg.SourceProject:
 				return p.loadProjectSkillBody(ctx, usableProjectID.UUID, skill.Name, skillLoaderModel)
 			default:
@@ -879,7 +881,7 @@ func (p *Server) buildTurnEnvironment(
 			logger.Debug(ctx, "skipping dynamic tools: caller-supplied tools are disabled on this deployment")
 		}
 	} else {
-		tools, dynamicToolNames, err = appendDynamicTools(ctx, logger, tools, chat.DynamicTools, currentPlanMode, chat.Mode)
+		tools, dynamicToolNames, err = appendDynamicTools(ctx, logger, tools, chat.DynamicTools, currentPlanMode, chat.Mode, p.reservedDynamicToolNames())
 		if err != nil {
 			return turnEnvironment{}, err
 		}
@@ -1785,19 +1787,31 @@ func (c *turnWorkspaceContext) externalAgentPreflightError(
 	return newChatExternalAgentUnavailableError(agent)
 }
 
+type workspaceBinding struct {
+	conn        workspacesdk.AgentConn
+	agent       database.WorkspaceAgent
+	workspaceID uuid.UUID
+}
+
 func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspacesdk.AgentConn, error) {
+	binding, err := c.getWorkspaceBinding(ctx)
+	return binding.conn, err
+}
+
+func (c *turnWorkspaceContext) getWorkspaceBinding(ctx context.Context) (workspaceBinding, error) {
 	if c.server.agentConnFn == nil {
-		return nil, xerrors.New("workspace agent connector is not configured")
+		return workspaceBinding{}, xerrors.New("workspace agent connector is not configured")
 	}
 
 	for attempt := 0; attempt < 2; attempt++ {
 		c.mu.Lock()
 		currentConn, staleRelease := c.getWorkspaceConnLocked()
-		// Capture agentID in the same lock section as
+		// Capture the binding in the same lock section as
 		// currentConn to prevent a TOCTOU race with
 		// concurrent clearCachedWorkspaceState calls.
-		agentID := c.agent.ID
+		binding := workspaceBinding{conn: currentConn, agent: c.agent, workspaceID: c.cachedWorkspaceID.UUID}
 		c.mu.Unlock()
+		agentID := binding.agent.ID
 
 		// Status check on cache hit: re-fetch the agent
 		// row so we see the latest heartbeat rather than
@@ -1823,7 +1837,7 @@ func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspaces
 				}
 			}
 			c.trackWorkspaceUsage(ctx, chatSnapshot)
-			return currentConn, nil
+			return binding, nil
 		}
 		if staleRelease != nil {
 			staleRelease()
@@ -1831,10 +1845,10 @@ func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspaces
 
 		chatSnapshot, agent, err := c.ensureWorkspaceAgent(ctx)
 		if err != nil {
-			return nil, err
+			return workspaceBinding{}, err
 		}
 		if err := c.externalAgentPreflightError(ctx, chatSnapshot, agent); err != nil {
-			return nil, err
+			return workspaceBinding{}, err
 		}
 
 		// Wrap the dial in a timeout to bound the time spent
@@ -1867,7 +1881,7 @@ func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspaces
 		if err != nil {
 			if xerrors.Is(err, errChatHasNoWorkspaceAgent) {
 				c.clearCachedWorkspaceState()
-				return nil, err
+				return workspaceBinding{}, err
 			}
 			// Surface the dial timeout sentinel only when the
 			// parent context is still alive. If the parent was
@@ -1875,9 +1889,9 @@ func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspaces
 			// the runner can recognize cancellation.
 			if ctx.Err() == nil && errors.Is(context.Cause(dialCtx), errChatDialTimeout) {
 				c.clearCachedWorkspaceState()
-				return nil, c.latestWorkspaceAgentRecoveryError(ctx, chatSnapshot.WorkspaceID.UUID)
+				return workspaceBinding{}, c.latestWorkspaceAgentRecoveryError(ctx, chatSnapshot.WorkspaceID.UUID)
 			}
-			return nil, err
+			return workspaceBinding{}, err
 		}
 		agentConn := dialResult.Conn
 		agentRelease := dialResult.Release
@@ -1887,7 +1901,7 @@ func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspaces
 				if agentRelease != nil {
 					agentRelease()
 				}
-				return nil, xerrors.Errorf("get latest workspace build: %w", err)
+				return workspaceBinding{}, xerrors.Errorf("get latest workspace build: %w", err)
 			}
 
 			switchedAgent, err := c.server.db.GetWorkspaceAgentByID(ctx, dialResult.AgentID)
@@ -1895,7 +1909,7 @@ func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspaces
 				if agentRelease != nil {
 					agentRelease()
 				}
-				return nil, xerrors.Errorf("get workspace agent by id: %w", err)
+				return workspaceBinding{}, xerrors.Errorf("get workspace agent by id: %w", err)
 			}
 
 			updatedChat, err := c.persistBuildAgentBinding(
@@ -1908,29 +1922,26 @@ func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspaces
 				if agentRelease != nil {
 					agentRelease()
 				}
-				return nil, err
+				return workspaceBinding{}, err
 			}
 			chatSnapshot = updatedChat
-
-			c.mu.Lock()
-			c.agent = switchedAgent
-			c.agentLoaded = true
-			c.cachedWorkspaceID = chatSnapshot.WorkspaceID
-			c.mu.Unlock()
+			agent = switchedAgent
 		}
 
+		c.mu.Lock()
 		if _, workspaceMatches := c.currentWorkspaceMatches(chatSnapshot.WorkspaceID); !workspaceMatches {
+			c.mu.Unlock()
 			if agentRelease != nil {
 				agentRelease()
 			}
 			c.clearCachedWorkspaceState()
 			continue
 		}
-
-		c.mu.Lock()
 		if c.conn == nil {
 			c.conn = agentConn
 			c.releaseConn = agentRelease
+			c.agent = agent
+			c.agentLoaded = true
 			c.cachedWorkspaceID = chatSnapshot.WorkspaceID
 
 			var ancestorIDs []string
@@ -1954,19 +1965,38 @@ func (c *turnWorkspaceContext) getWorkspaceConn(ctx context.Context) (workspaces
 				slog.F("agent_id", dialResult.AgentID),
 			)
 			c.trackWorkspaceUsage(ctx, chatSnapshot)
-			return agentConn, nil
+			return workspaceBinding{conn: agentConn, agent: agent, workspaceID: chatSnapshot.WorkspaceID.UUID}, nil
 		}
-		currentConn = c.conn
+		binding = workspaceBinding{conn: c.conn, agent: c.agent, workspaceID: c.cachedWorkspaceID.UUID}
 		c.mu.Unlock()
 
 		if agentRelease != nil {
 			agentRelease()
 		}
 		c.trackWorkspaceUsage(ctx, chatSnapshot)
-		return currentConn, nil
+		return binding, nil
 	}
 
-	return nil, xerrors.New("chat workspace changed while connecting")
+	return workspaceBinding{}, xerrors.New("chat workspace changed while connecting")
+}
+
+func (c *turnWorkspaceContext) getPreviewWorkspace(ctx context.Context) (chattool.PreviewWorkspace, error) {
+	binding, err := c.getWorkspaceBinding(ctx)
+	if err != nil {
+		return chattool.PreviewWorkspace{}, err
+	}
+	workspace, err := c.server.db.GetWorkspaceByID(ctx, binding.workspaceID)
+	if err != nil {
+		return chattool.PreviewWorkspace{}, xerrors.Errorf("load workspace: %w", err)
+	}
+	return chattool.PreviewWorkspace{
+		Conn:          binding.conn,
+		WorkspaceID:   binding.workspaceID,
+		WorkspaceName: workspace.Name,
+		OwnerID:       workspace.OwnerID,
+		OwnerUsername: workspace.OwnerUsername,
+		Agent:         binding.agent,
+	}, nil
 }
 
 func isExploreSubagentMode(mode database.NullChatMode) bool {
@@ -2260,11 +2290,7 @@ func (p *Server) loadPlanModeInstructions(
 		return "", nil
 	}
 
-	// Plan-mode instructions live in deployment config, but chat workers do
-	// not carry a deployment-config actor during background execution.
-	//nolint:gocritic // Required to read deployment config during background chat processing.
-	systemCtx := dbauthz.AsSystemRestricted(ctx)
-	fetched, err := p.db.GetChatPlanModeInstructions(systemCtx)
+	fetched, err := p.db.GetChatPlanModeInstructions(ctx)
 	if err != nil {
 		return "", xerrors.Errorf("get plan mode instructions: %w", err)
 	}
@@ -2557,6 +2583,15 @@ func (p *Server) appendRootChatTools(
 		p.publishChatPubsubEvent(updatedChat, codersdk.ChatWatchEventKindStatusChange, nil)
 	}
 
+	if p.experiments.Enabled(codersdk.ExperimentOpenPreview) {
+		tools = append(tools, chattool.OpenPreview(chattool.OpenPreviewOptions{
+			PreviewsUnavailable: p.previewsUnavailable,
+			PreviewHosts:        p.previewHosts,
+			ChatOwnerID:         opts.chat.OwnerID,
+			GetPreviewWorkspace: opts.workspaceCtx.getPreviewWorkspace,
+		}))
+	}
+
 	tools = append(tools,
 		chattool.ListTemplates(p.db, opts.chat.OrganizationID, chattool.ListTemplatesOptions{
 			OwnerID: opts.chat.OwnerID,
@@ -2593,6 +2628,9 @@ func (p *Server) appendRootChatTools(
 			Logger:        p.logger,
 		}),
 	)
+	if p.manageAutomationsAvailable(ctx, opts.chat) {
+		tools = append(tools, p.manageAutomationsTool(opts.chat))
+	}
 	if opts.isPlanModeTurn {
 		tools = append(tools, chattool.ProposePlan(chattool.ProposePlanOptions{
 			GetWorkspaceConn: opts.workspaceCtx.getWorkspaceConn,
@@ -2612,6 +2650,15 @@ func (p *Server) appendRootChatTools(
 	return append(tools, subagentTools...), nil
 }
 
+// reservedDynamicToolNames returns the names of built-in tools that a
+// dynamic tool may not take. open_preview exists only with its experiment.
+func (p *Server) reservedDynamicToolNames() []string {
+	if p.experiments.Enabled(codersdk.ExperimentOpenPreview) {
+		return []string{chattool.OpenPreviewToolName}
+	}
+	return nil
+}
+
 func appendDynamicTools(
 	ctx context.Context,
 	logger slog.Logger,
@@ -2619,6 +2666,7 @@ func appendDynamicTools(
 	raw pqtype.NullRawMessage,
 	planMode database.NullChatPlanMode,
 	chatMode database.NullChatMode,
+	reservedNames []string,
 ) ([]fantasy.AgentTool, map[string]bool, error) {
 	if isExploreSubagentMode(chatMode) || (planMode.Valid && planMode.ChatPlanMode == database.ChatPlanModePlan) {
 		return tools, nil, nil
@@ -2627,6 +2675,12 @@ func appendDynamicTools(
 	dynamicToolNames, err := parseDynamicToolNames(raw)
 	if err != nil {
 		return nil, nil, xerrors.Errorf("parse dynamic tool names: %w", err)
+	}
+	for _, name := range reservedNames {
+		if dynamicToolNames[name] {
+			logger.Warn(ctx, "dropping dynamic tool with a reserved name", slog.F("tool_name", name))
+			delete(dynamicToolNames, name)
+		}
 	}
 	if len(dynamicToolNames) == 0 {
 		return tools, dynamicToolNames, nil

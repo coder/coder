@@ -1,0 +1,32 @@
+title: Workspace access
+path: ./index.md
+children:
+  - title: Visual Studio Code
+    path: ./vscode.md
+  - title: Web terminal
+    path: ./web-terminal.md
+  - folder: jetbrains
+  - title: Remote desktops
+    path: ./remote-desktops.md
+  - title: Emacs TRAMP
+    path: ./emacs-tramp.md
+  - title: Workspace ports
+    path: ./port-forwarding.md
+  - title: File browser
+    path: ./filebrowser.md
+  - title: Web IDEs
+    path: ./web-ides.md
+  - title: code-server
+    path: ./code-server.md
+  - title: Zed
+    path: ./zed.md
+  - title: Cursor
+    path: ./cursor.md
+  - title: Devin Desktop
+    path: ./devin-desktop.md
+  - title: Antigravity
+    path: ./antigravity.md
+  - title: Claude Desktop
+    path: ./claude-desktop.md
+  - title: Claude Code with a Claude subscription
+    path: ./claude-code-subscription.md

@@ -44,7 +44,7 @@ const renderFilters = (route = "/agents") => {
 	);
 };
 
-describe(getAgentSidebarFilters.name, () => {
+describe("getAgentSidebarFilters", () => {
 	it.each<{
 		name: string;
 		route: string;

@@ -113,9 +113,14 @@ func (api *API) registerChatAPIRoutes(r chi.Router, apiKeyMiddleware func(http.H
 // registerExperimentalChatRoutes mounts the chat routes that were not
 // promoted to /api/v2 on r, the /api/experimental root router.
 func (api *API) registerExperimentalChatRoutes(r chi.Router, apiKeyMiddleware func(http.Handler) http.Handler) {
+	// MCP servers sign each delivery with the subscription's secret, so the
+	// route stays outside the API key middleware.
+	r.Post("/chats/automations/{automation}/mcp-events", api.postChatAutomationMCPEvents)
 	r.Route("/chats", func(r chi.Router) {
 		r.Use(apiKeyMiddleware)
 		r.Get("/projects", api.listChatProjects)
+		r.Get("/projects/summaries", api.listChatProjectSummaries)
+		r.Put("/projects/pins/order", api.putChatProjectPinOrder)
 		// Reserve the promoted /config segment so it returns 404 instead
 		// of falling into the {chat} wildcard and failing UUID parsing
 		// with a 400.
@@ -139,6 +144,17 @@ func (api *API) registerExperimentalChatRoutes(r chi.Router, apiKeyMiddleware fu
 // chat routes that were not promoted to /api/v2; r must already extract the
 // organization parameter.
 func (api *API) registerExperimentalOrganizationChatRoutes(r chi.Router) {
+	r.Route("/chats/automations", func(r chi.Router) {
+		r.Use(api.requireChatAutomationsExperiment)
+		r.Get("/", api.listChatAutomations)
+		r.Post("/", api.postChatAutomation)
+		r.Route("/{automation}", func(r chi.Router) {
+			r.Get("/", api.getChatAutomation)
+			r.Patch("/", api.patchChatAutomation)
+			r.Delete("/", api.deleteChatAutomation)
+			r.Post("/runs", api.postChatAutomationRun)
+		})
+	})
 	r.Route("/chats/projects", func(r chi.Router) {
 		r.Post("/", api.postChatProject)
 		r.Route("/{project}", func(r chi.Router) {
@@ -146,6 +162,8 @@ func (api *API) registerExperimentalOrganizationChatRoutes(r chi.Router) {
 			r.Get("/", api.getChatProject)
 			r.Patch("/", api.patchChatProject)
 			r.Delete("/", api.deleteChatProject)
+			r.Put("/pin", api.putChatProjectPin)
+			r.Delete("/pin", api.deleteChatProjectPin)
 			r.Route("/acl", func(r chi.Router) {
 				r.Use(httpmw.RequireExperimentWithDevBypass(api.Experiments, codersdk.ExperimentChatProjectSharing))
 				r.Get("/", api.getChatProjectACL)
