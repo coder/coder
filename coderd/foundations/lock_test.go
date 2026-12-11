@@ -802,6 +802,132 @@ func TestLocked_CheckReturnedState(t *testing.T) {
 	}
 }
 
+func TestLocked_Cancel(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	now := dbtime.Now()
+
+	type testCase struct {
+		foundation testFoundation
+		// locked is the foundation whose row is locked, when it is not
+		// foundation.
+		locked *testFoundation
+		build  database.FoundationBuild
+		// caller is what the caller may do with the foundation. A template
+		// admin calls when it is empty.
+		caller []policy.Action
+		// wantCompleted is true when the cancel completes the job.
+		wantCompleted bool
+		// wantRefusal is the refusal. wantNotAuthorized is set when the
+		// caller may not cancel the build, and wantError when the answer
+		// is another error.
+		wantRefusal       error
+		wantNotAuthorized bool
+		wantError         bool
+	}
+	withJob := func(t *testing.T, action database.FoundationBuildAction, job database.ProvisionerJob) (testFoundation, database.FoundationBuild) {
+		foundation := f.foundation(t, database.Foundation{})
+		return foundation, foundation.build(t, database.FoundationBuildTable{Action: action}, job)
+	}
+	for name, setup := range map[string]func(t *testing.T) testCase{
+		"QueuedPlan": func(t *testing.T) testCase {
+			foundation, plan := withJob(t, actionPlan, queuedJob())
+			return testCase{foundation: foundation, build: plan, caller: []policy.Action{policy.ActionRead, policy.ActionUpdate}, wantCompleted: true}
+		},
+		"QueuedApply": func(t *testing.T) testCase {
+			foundation, apply := withJob(t, actionApply, queuedJob())
+			return testCase{foundation: foundation, build: apply, caller: []policy.Action{policy.ActionRead, policy.ActionApply}, wantCompleted: true}
+		},
+		"RunningPlan": func(t *testing.T) testCase {
+			foundation, plan := withJob(t, actionPlan, runningJob(minute(2)))
+			return testCase{foundation: foundation, build: plan}
+		},
+		"RunningDestroy": func(t *testing.T) testCase {
+			foundation, destroy := withJob(t, actionDestroy, runningJob(minute(2)))
+			return testCase{foundation: foundation, build: destroy, caller: []policy.Action{policy.ActionRead, policy.ActionApply}}
+		},
+		"Ended": func(t *testing.T) testCase {
+			foundation, apply := withJob(t, actionApply, succeededJob(minute(2), minute(3)))
+			return testCase{foundation: foundation, build: apply, wantRefusal: foundations.ErrBuildEnded}
+		},
+		"CanceledWhileQueued": func(t *testing.T) testCase {
+			foundation, apply := withJob(t, actionApply, canceledWhileQueuedJob(minute(3)))
+			return testCase{foundation: foundation, build: apply, wantRefusal: foundations.ErrBuildEnded}
+		},
+		"CancelRequested": func(t *testing.T) testCase {
+			job := runningJob(minute(2))
+			job.CanceledAt = minute(3)
+			foundation, apply := withJob(t, actionApply, job)
+			return testCase{foundation: foundation, build: apply, wantRefusal: foundations.ErrCancelRequested}
+		},
+		"ApplyByACallerWhoMayNotApply": func(t *testing.T) testCase {
+			foundation, apply := withJob(t, actionApply, queuedJob())
+			return testCase{foundation: foundation, build: apply, caller: []policy.Action{policy.ActionRead, policy.ActionUpdate}, wantNotAuthorized: true}
+		},
+		"PlanByACallerWhoMayNotUpdate": func(t *testing.T) testCase {
+			foundation, plan := withJob(t, actionPlan, queuedJob())
+			return testCase{foundation: foundation, build: plan, caller: []policy.Action{policy.ActionRead, policy.ActionApply}, wantNotAuthorized: true}
+		},
+		"BuildOfAnotherFoundation": func(t *testing.T) testCase {
+			foundation, apply := withJob(t, actionApply, queuedJob())
+			other := f.foundation(t, database.Foundation{})
+			return testCase{foundation: foundation, locked: &other, build: apply, wantError: true}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			tc := setup(t)
+			callerCtx := f.asAdmin(ctx)
+			if len(tc.caller) > 0 {
+				callerCtx = f.as(ctx, tc.caller...)
+			}
+			locked := tc.foundation
+			if tc.locked != nil {
+				locked = *tc.locked
+			}
+			before := tc.foundation.job(ctx, t, tc.build)
+			var completed bool
+			// The lock is taken for a read. What the caller may cancel is
+			// decided by what Cancel writes.
+			err := f.withLock(callerCtx, locked, policy.ActionRead, func(_ database.Store, locked *foundations.Locked) error {
+				var err error
+				completed, err = locked.Cancel(callerCtx, tc.build, now)
+				return err
+			})
+			after := tc.foundation.job(ctx, t, tc.build)
+			if tc.wantRefusal != nil || tc.wantNotAuthorized || tc.wantError {
+				require.Error(t, err)
+				if tc.wantRefusal != nil {
+					require.ErrorIs(t, err, tc.wantRefusal)
+				} else {
+					require.NotErrorIs(t, err, foundations.ErrBuildEnded)
+					require.NotErrorIs(t, err, foundations.ErrCancelRequested)
+				}
+				require.Equal(t, tc.wantNotAuthorized, dbauthz.IsNotAuthorizedError(err), "got %v", err)
+				require.False(t, completed)
+				require.Equal(t, before, after, "a refused cancel changes nothing")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantCompleted, completed)
+			require.True(t, after.CanceledAt.Valid)
+			require.WithinDuration(t, now, after.CanceledAt.Time, 0)
+			if tc.wantCompleted {
+				require.Equal(t, database.ProvisionerJobStatusCanceled, after.JobStatus)
+				require.WithinDuration(t, now, after.CompletedAt.Time, 0)
+			} else {
+				require.Equal(t, database.ProvisionerJobStatusCanceling, after.JobStatus)
+				require.False(t, after.CompletedAt.Valid)
+			}
+			require.False(t, after.ErrorCode.Valid)
+			require.False(t, after.Error.Valid)
+		})
+	}
+}
+
 func TestLocked_ForceCancel(t *testing.T) {
 	t.Parallel()
 

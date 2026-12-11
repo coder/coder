@@ -137,6 +137,15 @@ func refusal(err error) (int, codersdk.Response, bool) {
 			Message: "The Plan is stale.",
 			Detail:  "The foundation's state changed, or an Apply or a Destroy ran, after the Plan started. Run a new Plan.",
 		}, true
+	case errors.Is(err, foundations.ErrBuildEnded):
+		return http.StatusConflict, codersdk.Response{
+			Message: "The build has ended.",
+		}, true
+	case errors.Is(err, foundations.ErrCancelRequested):
+		return http.StatusConflict, codersdk.Response{
+			Message: "A cancel of the build is already requested.",
+			Detail:  "The build ends when its provisioner returns. A forced cancel ends it at once.",
+		}, true
 	case errors.As(err, &inProgress):
 		return http.StatusConflict, codersdk.Response{
 			Message: "An Apply or a Destroy of this foundation has not finished.",

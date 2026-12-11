@@ -199,6 +199,24 @@ func (c *ExperimentalClient) FoundationBuildLogsAfter(ctx context.Context, organ
 	return c.provisionerJobLogsAfter(ctx, foundationPath(organizationID, foundation, "builds", build, "logs"), after)
 }
 
+// CancelFoundationBuildOptions are the query parameters of a cancel of a
+// foundation build.
+type CancelFoundationBuildOptions struct {
+	// Force ends the build at once, whether or not a provisioner holds it.
+	Force bool `json:"force,omitempty"`
+}
+
+// CancelFoundationBuild cancels a build of a foundation, which is named by
+// its name or ID. The build is named by its build number or ID. The response
+// says what the cancel did.
+func (c *ExperimentalClient) CancelFoundationBuild(ctx context.Context, organizationID uuid.UUID, foundation string, build string, opts CancelFoundationBuildOptions) (Response, error) {
+	var reqOpts []RequestOption
+	if opts.Force {
+		reqOpts = append(reqOpts, WithQueryParam("force", "true"))
+	}
+	return requestJSON[Response](ctx, c.Client, http.MethodPatch, foundationPath(organizationID, foundation, "builds", build, "cancel"), http.StatusOK, nil, reqOpts...)
+}
+
 // FoundationStateBuildIDHeader is a header of the responses that carry a
 // Terraform state file. It holds the ID of the build that holds the state.
 const FoundationStateBuildIDHeader = "Coder-Foundation-State-Build-Id"

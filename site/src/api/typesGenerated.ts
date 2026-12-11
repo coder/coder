@@ -2271,6 +2271,18 @@ export type CORSBehavior = "passthru" | "simple";
 
 export const CORSBehaviors: CORSBehavior[] = ["passthru", "simple"];
 
+// From codersdk/foundationbuilds.go
+/**
+ * CancelFoundationBuildOptions are the query parameters of a cancel of a
+ * foundation build.
+ */
+export interface CancelFoundationBuildOptions {
+	/**
+	 * Force ends the build at once, whether or not a provisioner holds it.
+	 */
+	readonly force?: boolean;
+}
+
 // From codersdk/workspacebuilds.go
 export interface CancelWorkspaceBuildParams {
 	/**

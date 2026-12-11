@@ -108,6 +108,19 @@ func TestWriteError(t *testing.T) {
 			wantMessage: "The Plan's plan file is no longer stored.",
 		},
 		{
+			name:        "BuildEnded",
+			err:         foundations.ErrBuildEnded,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "The build has ended.",
+		},
+		{
+			name:        "CancelRequested",
+			err:         foundations.ErrCancelRequested,
+			wantStatus:  http.StatusConflict,
+			wantMessage: "A cancel of the build is already requested.",
+			wantDetail:  []string{"A forced cancel ends it at once."},
+		},
+		{
 			name:        "PlanStale",
 			err:         foundations.ErrPlanStale,
 			wantStatus:  http.StatusConflict,

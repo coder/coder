@@ -487,6 +487,38 @@ func ReturnedStateRefusal(err error) (string, bool) {
 	}
 }
 
+// Cancel requests the cancel of the build: its job is canceled. A job that
+// no provisioner daemon holds is completed at once, and Cancel returns true
+// for it. A job that a daemon holds ends when the daemon returns its result.
+//
+// It refuses with ErrBuildEnded when the build's job is completed, and with
+// ErrCancelRequested when the job is canceled.
+func (l *Locked) Cancel(ctx context.Context, build database.FoundationBuild, now time.Time) (bool, error) {
+	if build.FoundationID != l.foundation.ID {
+		return false, xerrors.Errorf("build %s is not a build of foundation %s", build.ID, l.foundation.ID)
+	}
+	job, err := l.tx.GetProvisionerJobByIDWithLock(ctx, build.JobID)
+	if err != nil {
+		return false, xerrors.Errorf("lock job of build %s: %w", build.ID, err)
+	}
+	if job.CompletedAt.Valid {
+		return false, ErrBuildEnded
+	}
+	if job.CanceledAt.Valid {
+		return false, ErrCancelRequested
+	}
+	completed := !job.WorkerID.Valid
+	err = l.tx.UpdateProvisionerJobWithCancelByID(ctx, database.UpdateProvisionerJobWithCancelByIDParams{
+		ID:          job.ID,
+		CanceledAt:  sql.NullTime{Time: now, Valid: true},
+		CompletedAt: sql.NullTime{Time: now, Valid: completed},
+	})
+	if err != nil {
+		return false, xerrors.Errorf("cancel job of build %s: %w", build.ID, err)
+	}
+	return completed, nil
+}
+
 // ForceCanceled is what a forced cancel of a build ended.
 type ForceCanceled struct {
 	// WorkerID is the provisioner daemon that held the build's job. It is

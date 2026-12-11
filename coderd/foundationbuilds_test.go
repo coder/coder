@@ -1680,6 +1680,296 @@ func TestFoundationBuildLogs(t *testing.T) {
 	})
 }
 
+func TestPatchFoundationBuildCancel(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationsTest(t)
+	cancel := func(ctx context.Context, client *codersdk.ExperimentalClient, foundation database.Foundation, build string, force bool) (codersdk.Response, error) {
+		return client.CancelFoundationBuild(ctx, ft.orgID, foundation.Name, build, codersdk.CancelFoundationBuildOptions{Force: force})
+	}
+	// built returns a foundation whose build 1 has the given action and job.
+	built := func(t *testing.T, action database.FoundationBuildAction, job database.ProvisionerJob) (database.Foundation, database.FoundationBuild) {
+		foundation := ft.foundation(t)
+		return foundation, ft.build(t, ft.version(t, foundation), database.FoundationBuildTable{Action: action}, job)
+	}
+	queued := database.ProvisionerJob{}
+	job := func(ctx context.Context, t *testing.T, build database.FoundationBuild) database.ProvisionerJob {
+		t.Helper()
+		stored, err := ft.db.GetProvisionerJobByID(ctx, build.JobID)
+		require.NoError(t, err)
+		return stored
+	}
+	// requireNotAudited requires that no audit entry names the build.
+	requireNotAudited := func(t *testing.T, build database.FoundationBuild) {
+		t.Helper()
+		for _, entry := range ft.auditor.AuditLogs() {
+			require.NotEqual(t, build.ID, entry.ResourceID)
+		}
+	}
+
+	// No provisioner holds the job, so the cancel completes it, and a
+	// follower of the build's logs reaches their end.
+	t.Run("QueuedPlan", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, plan := built(t, database.FoundationBuildActionPlan, queued)
+		logs, closer, err := ft.reader.FoundationBuildLogsAfter(ctx, ft.orgID, foundation.Name, "1", 0)
+		require.NoError(t, err)
+		defer closer.Close()
+
+		// A caller who can read and update the foundation, and nothing else.
+		response, err := cancel(ctx, ft.planner, foundation, "1", false)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.Response{Message: "The build was canceled."}, response)
+		stored := job(ctx, t, plan)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, stored.JobStatus)
+		require.False(t, stored.ErrorCode.Valid)
+		select {
+		case log, open := <-logs:
+			require.False(t, open, "got the log %q", log.Output)
+		case <-ctx.Done():
+			require.FailNow(t, "the stream of logs did not end")
+		}
+		requireNotAudited(t, plan)
+	})
+
+	// A Plan is canceled with update, and an Apply with apply.
+	t.Run("Callers", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		plan := ft.build(t, version, database.FoundationBuildTable{}, queued)
+		apply := ft.build(t, version, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, queued)
+
+		for _, client := range []*codersdk.ExperimentalClient{ft.member, ft.otherOrgAdmin} {
+			for _, build := range []string{"1", "2"} {
+				_, err := cancel(ctx, client, foundation, build, false)
+				requireStatus(t, err, http.StatusNotFound)
+			}
+		}
+		for _, refused := range []struct {
+			client *codersdk.ExperimentalClient
+			build  string
+		}{
+			{ft.reader, "1"},
+			{ft.reader, "2"},
+			{ft.applier, "1"},
+			{ft.planner, "2"},
+		} {
+			for _, force := range []bool{false, true} {
+				_, err := cancel(ctx, refused.client, foundation, refused.build, force)
+				requireStatus(t, err, http.StatusForbidden)
+			}
+		}
+		require.Equal(t, database.ProvisionerJobStatusPending, job(ctx, t, plan).JobStatus)
+		require.Equal(t, database.ProvisionerJobStatusPending, job(ctx, t, apply).JobStatus)
+
+		_, err := cancel(ctx, ft.planner, foundation, "1", false)
+		require.NoError(t, err)
+		_, err = cancel(ctx, ft.applier, foundation, "2", false)
+		require.NoError(t, err)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, job(ctx, t, plan).JobStatus)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, job(ctx, t, apply).JobStatus)
+	})
+
+	// The Destroy withdrew the outputs when it was created. After its
+	// cancel the foundation reads as before it.
+	t.Run("QueuedDestroy", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation := ft.foundation(t)
+		version := ft.version(t, foundation)
+		applied := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			Action:           database.FoundationBuildActionApply,
+			ProvisionerState: foundationStateFile,
+			Outputs:          []byte(`{"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"}}`),
+		}, 0)
+		destroyPlan := ft.finishedBuild(t, version, database.FoundationBuildTable{
+			PlanMode:          database.NullFoundationPlanMode{FoundationPlanMode: database.FoundationPlanModeDestroy, Valid: true},
+			InputStateBuildID: uuid.NullUUID{UUID: applied.ID, Valid: true},
+		}, 2)
+		before, err := ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.FoundationStatusApplied, before.Status)
+		require.Len(t, before.Outputs, 1)
+
+		destroy, err := ft.applier.CreateFoundationDestroy(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationDestroyRequest{PlanBuildID: destroyPlan.ID})
+		require.NoError(t, err)
+		waiting, err := ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Empty(t, waiting.Outputs)
+
+		// The build is named by its ID.
+		_, err = cancel(ctx, ft.applier, foundation, destroy.ID.String(), false)
+		require.NoError(t, err)
+		after, err := ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, before.Status, after.Status)
+		require.Equal(t, before.AppliedBuildID, after.AppliedBuildID)
+		require.Nil(t, after.InProgressBuildID)
+		require.Equal(t, before.Outputs, after.Outputs)
+	})
+
+	// A provisioner holds the job. The build ends when the provisioner
+	// returns, or with a forced cancel.
+	t.Run("Running", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, apply := built(t, database.FoundationBuildActionApply, runningFoundationJob(0))
+		response, err := cancel(ctx, ft.applier, foundation, "1", false)
+		require.NoError(t, err)
+		require.Equal(t, "The cancel of the build was requested.", response.Message)
+		canceling := job(ctx, t, apply)
+		require.Equal(t, database.ProvisionerJobStatusCanceling, canceling.JobStatus)
+		inProgress, err := ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, &apply.ID, inProgress.InProgressBuildID)
+
+		_, err = cancel(ctx, ft.applier, foundation, "1", false)
+		sdkErr := requireStatus(t, err, http.StatusConflict)
+		require.Equal(t, "A cancel of the build is already requested.", sdkErr.Message)
+		require.Equal(t, canceling, job(ctx, t, apply))
+
+		// A forced cancel is accepted. The job keeps the time of the
+		// cancel request.
+		response, err = cancel(ctx, ft.applier, foundation, "1", true)
+		require.NoError(t, err)
+		require.Equal(t, "The build was ended.", response.Message)
+		ended := job(ctx, t, apply)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, ended.JobStatus)
+		require.Equal(t, canceling.CanceledAt, ended.CanceledAt)
+		require.Equal(t, string(codersdk.TerraformKilled), ended.ErrorCode.String)
+		requireNotAudited(t, apply)
+	})
+
+	// The answer names the provisioner that held the build. The foundation
+	// then takes a new Plan and Apply.
+	t.Run("Force", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		daemon := dbgen.ProvisionerDaemon(t, ft.db, database.ProvisionerDaemon{OrganizationID: ft.orgID})
+		running := runningFoundationJob(0)
+		running.WorkerID = uuid.NullUUID{UUID: daemon.ID, Valid: true}
+		foundation, apply := built(t, database.FoundationBuildActionApply, running)
+		lastUpdate := job(ctx, t, apply).UpdatedAt
+		logs, closer, err := ft.reader.FoundationBuildLogsAfter(ctx, ft.orgID, foundation.Name, "1", 0)
+		require.NoError(t, err)
+		defer closer.Close()
+
+		response, err := cancel(ctx, ft.admin, foundation, "1", true)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.Response{
+			Message: "The build was ended.",
+			Detail: fmt.Sprintf("Provisioner %q (%s) held the build. It was last heard from at %s.",
+				daemon.Name, daemon.ID, lastUpdate.Format(time.RFC3339)),
+		}, response)
+		// A follower of the build's logs reaches their end.
+		select {
+		case log, open := <-logs:
+			require.False(t, open, "got the log %q", log.Output)
+		case <-ctx.Done():
+			require.FailNow(t, "the stream of logs did not end")
+		}
+		ended := job(ctx, t, apply)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, ended.JobStatus)
+		require.Equal(t, string(codersdk.TerraformKilled), ended.ErrorCode.String)
+		after, err := ft.reader.Foundation(ctx, ft.orgID, foundation.Name)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.FoundationStatusFailed, after.Status)
+		require.True(t, after.StateMayBeIncomplete)
+		require.Nil(t, after.InProgressBuildID)
+
+		plan, err := ft.planner.CreateFoundationPlan(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationPlanRequest{})
+		require.NoError(t, err)
+		ft.completePlan(ctx, t, plan)
+		_, err = ft.applier.CreateFoundationApply(ctx, ft.orgID, foundation.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: plan.ID})
+		require.NoError(t, err)
+	})
+
+	// The provisioner that held the build is not stored any more.
+	t.Run("ForceWhenTheProvisionerIsGone", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, destroy := built(t, database.FoundationBuildActionDestroy, runningFoundationJob(0))
+		running := job(ctx, t, destroy)
+
+		response, err := cancel(ctx, ft.applier, foundation, "1", true)
+		require.NoError(t, err)
+		require.Equal(t, fmt.Sprintf("Provisioner %s held the build. It was last heard from at %s.",
+			running.WorkerID.UUID, running.UpdatedAt.Format(time.RFC3339)), response.Detail)
+	})
+
+	// No provisioner holds the job: a forced cancel is a cancel.
+	t.Run("ForceQueued", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, apply := built(t, database.FoundationBuildActionApply, queued)
+		response, err := cancel(ctx, ft.applier, foundation, "1", true)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.Response{Message: "The build was canceled."}, response)
+		stored := job(ctx, t, apply)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, stored.JobStatus)
+		require.False(t, stored.ErrorCode.Valid)
+	})
+
+	// force with no value is a cancel with no force.
+	t.Run("ForceWithNoValue", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, plan := built(t, database.FoundationBuildActionPlan, runningFoundationJob(0))
+		path := fmt.Sprintf("/api/experimental/organizations/%s/foundations/%s/builds/1/cancel", ft.orgID, foundation.Name)
+		res, err := ft.planner.Request(ctx, http.MethodPatch, path+"?force", nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		require.Equal(t, database.ProvisionerJobStatusCanceling, job(ctx, t, plan).JobStatus)
+
+		res, err = ft.planner.Request(ctx, http.MethodPatch, path+"?force=perhaps", nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		require.Equal(t, database.ProvisionerJobStatusCanceling, job(ctx, t, plan).JobStatus)
+	})
+
+	t.Run("Ended", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, apply := built(t, database.FoundationBuildActionApply, succeededFoundationJob(0))
+		ended := job(ctx, t, apply)
+		for _, build := range []string{"1", apply.ID.String()} {
+			for _, force := range []bool{false, true} {
+				_, err := cancel(ctx, ft.applier, foundation, build, force)
+				sdkErr := requireStatus(t, err, http.StatusConflict)
+				require.Equal(t, "The build has ended.", sdkErr.Message)
+			}
+		}
+		require.Equal(t, ended, job(ctx, t, apply))
+	})
+
+	t.Run("BuildOfAnotherFoundation", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		foundation, _ := built(t, database.FoundationBuildActionPlan, queued)
+		_, other := built(t, database.FoundationBuildActionPlan, queued)
+		_, err := cancel(ctx, ft.admin, foundation, other.ID.String(), true)
+		requireStatus(t, err, http.StatusNotFound)
+		_, err = cancel(ctx, ft.admin, foundation, "2", false)
+		requireStatus(t, err, http.StatusNotFound)
+		require.Equal(t, database.ProvisionerJobStatusPending, job(ctx, t, other).JobStatus)
+	})
+}
+
 func TestFoundationBuildState(t *testing.T) {
 	t.Parallel()
 

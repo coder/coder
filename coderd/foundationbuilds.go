@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
@@ -276,6 +277,118 @@ func (api *API) foundationBuildLogs(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.provisionerJobLogs(rw, r, job)
+}
+
+// @Summary Cancel foundation build
+// @ID cancel-foundation-build
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Organizations
+// @Param organization path string true "Organization ID or name"
+// @Param foundation path string true "Foundation ID or name"
+// @Param build path string true "Build number or ID"
+// @Param force query boolean false "End the build at once, whether or not a provisioner holds it."
+// @Success 200 {object} codersdk.Response
+// @Router /api/experimental/organizations/{organization}/foundations/{foundation}/builds/{build}/cancel [patch]
+// @x-apidocgen {"skip": true}
+func (api *API) patchFoundationBuildCancel(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx        = r.Context()
+		foundation = httpmw.FoundationParam(r)
+		build      = httpmw.FoundationBuildParam(r)
+	)
+	parser := httpapi.NewQueryParamParser()
+	force := parser.Boolean(r.URL.Query(), false, "force")
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid query parameters.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
+	// A Plan is canceled with update, an Apply or a Destroy with apply.
+	action := policy.ActionApply
+	if build.Action == database.FoundationBuildActionPlan {
+		action = policy.ActionUpdate
+	}
+	var (
+		// completed is true when the cancel completed the build's job.
+		completed bool
+		forced    foundations.ForceCanceled
+	)
+	err := foundations.WithLock(ctx, api.Database, api.Authorizer, foundation, action, func(_ database.Store, locked *foundations.Locked) error {
+		now := dbtime.Now()
+		var err error
+		if force {
+			forced, err = locked.ForceCancel(ctx, build, now)
+			if err != nil {
+				return err
+			}
+			completed = true
+			return nil
+		}
+		completed, err = locked.Cancel(ctx, build, now)
+		return err
+	})
+	if err != nil {
+		foundationshttp.WriteError(ctx, rw, err)
+		return
+	}
+	if completed {
+		api.publishProvisionerJobLogsEnd(ctx, build.JobID)
+	}
+
+	switch {
+	case forced.WorkerID.Valid:
+		httpapi.Write(ctx, rw, http.StatusOK, codersdk.Response{
+			Message: "The build was ended.",
+			Detail: fmt.Sprintf("Provisioner %s held the build. It was last heard from at %s.",
+				api.provisionerDaemonName(ctx, foundation.OrganizationID, forced.WorkerID.UUID), forced.LastHeartbeatAt.Format(time.RFC3339)),
+		})
+	case completed:
+		httpapi.Write(ctx, rw, http.StatusOK, codersdk.Response{
+			Message: "The build was canceled.",
+		})
+	default:
+		httpapi.Write(ctx, rw, http.StatusOK, codersdk.Response{
+			Message: "The cancel of the build was requested.",
+			Detail:  "The build ends when its provisioner returns.",
+		})
+	}
+}
+
+// publishProvisionerJobLogsEnd tells the followers of the job's logs that
+// the job logs nothing more.
+func (api *API) publishProvisionerJobLogsEnd(ctx context.Context, jobID uuid.UUID) {
+	message, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{EndOfLogs: true})
+	if err != nil {
+		api.Logger.Error(ctx, "marshal end of job logs", slog.F("job_id", jobID), slog.Error(err))
+		return
+	}
+	if err := api.Pubsub.Publish(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), message); err != nil {
+		api.Logger.Warn(ctx, "publish end of job logs", slog.F("job_id", jobID), slog.Error(err))
+	}
+}
+
+// provisionerDaemonName returns how a response names a provisioner daemon of
+// the organization: by its name and ID, or by its ID alone when the daemon
+// is not stored any more or the caller cannot read it.
+func (api *API) provisionerDaemonName(ctx context.Context, organizationID uuid.UUID, daemonID uuid.UUID) string {
+	daemons, err := api.Database.GetProvisionerDaemonsByOrganization(ctx, database.GetProvisionerDaemonsByOrganizationParams{
+		OrganizationID: organizationID,
+		WantTags:       nil,
+	})
+	if err != nil {
+		api.Logger.Warn(ctx, "get provisioner daemons", slog.F("organization_id", organizationID), slog.Error(err))
+		return daemonID.String()
+	}
+	for _, daemon := range daemons {
+		if daemon.ID == daemonID {
+			return fmt.Sprintf("%q (%s)", daemon.Name, daemon.ID)
+		}
+	}
+	return daemonID.String()
 }
 
 // @Summary Get foundation build state

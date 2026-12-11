@@ -38,6 +38,9 @@ var (
 	ErrFoundationDeleted = xerrors.New("foundation is deleted")
 	// ErrBuildEnded refuses a cancel of a build whose job is completed.
 	ErrBuildEnded = xerrors.New("build has ended")
+	// ErrCancelRequested refuses a cancel of a build whose cancel is
+	// requested. A forced cancel is not refused with it.
+	ErrCancelRequested = xerrors.New("cancel of the build is requested")
 	// ErrPlanStale refuses a Plan after the state changed, or an Apply or a
 	// Destroy ran, since the Plan started.
 	ErrPlanStale = xerrors.New("plan is stale")
