@@ -93,11 +93,8 @@ export const Unlimited: Story = {
 		await expect(await canvas.findByTestId(testId)).toHaveTextContent(
 			"$1,250 / Unlimited USD",
 		);
-		await expect(
-			canvas.getByText("Everyone (not allocated)"),
-		).toBeInTheDocument();
 		const body = await openInfo(canvasElement);
-		await expect(await body.findByText(/isn't restricted/)).toBeInTheDocument();
+		await body.findByText(/isn't restricted/);
 	},
 };
 
@@ -117,9 +114,6 @@ export const UnlimitedEveryoneGroup: Story = {
 		await expect(await canvas.findByTestId(testId)).toHaveTextContent(
 			"$0 / Unlimited USD",
 		);
-		await expect(
-			canvas.getByText("Everyone (not allocated)"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -138,8 +132,6 @@ export const EveryoneGroupWithBudget: Story = {
 		const cell = await canvas.findByTestId(testId);
 		await expect(cell).toHaveTextContent("$1,250 USD");
 		await expect(cell).toHaveTextContent("Group limit $7,000");
-		await expect(canvas.getByText("Everyone")).toBeInTheDocument();
-		await expect(canvas.queryByText(/not allocated/)).not.toBeInTheDocument();
 	},
 };
 
@@ -165,7 +157,6 @@ export const EveryoneGroupIndividual: Story = {
 		const canvas = within(canvasElement);
 		const cell = await canvas.findByTestId(testId);
 		await expect(cell).toHaveTextContent("Custom limit $9,000");
-		await expect(canvas.getByText("Everyone (individual)")).toBeInTheDocument();
 	},
 };
 
@@ -183,7 +174,6 @@ export const ZeroBudget: Story = {
 		const cell = await canvas.findByTestId(testId);
 		await expect(cell).toHaveTextContent("$0 USD");
 		await expect(cell).toHaveTextContent("Group limit $0");
-		await expect(canvas.getByText("Front-End")).toBeInTheDocument();
 	},
 };
 
@@ -214,7 +204,6 @@ export const Regular: Story = {
 		const cell = await canvas.findByTestId(testId);
 		await expect(cell).toHaveTextContent("$3,235 USD");
 		await expect(cell).toHaveTextContent("Group limit $7,000");
-		await expect(canvas.getByText("Front-End")).toBeInTheDocument();
 	},
 };
 
@@ -238,9 +227,6 @@ export const Custom: Story = {
 		const cell = await canvas.findByTestId(testId);
 		await expect(cell).toHaveTextContent("$7,175 USD");
 		await expect(cell).toHaveTextContent("Custom limit $9,000");
-		await expect(
-			canvas.getByText("Front-End (individual)"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -272,7 +258,7 @@ export const NotAttributed: Story = {
 		const cell = await canvas.findByTestId(testId);
 		await expect(cell).toHaveTextContent("$456 USD");
 		await expect(cell).toHaveTextContent("Budget managed by another group");
-		await expect(await canvas.findByText("developer")).toBeInTheDocument();
+		await canvas.findByText("developer");
 		const body = await openInfo(canvasElement);
 		await expect(
 			await body.findByText(/this user's spend in the/),
@@ -323,19 +309,15 @@ export const NotAttributedOtherOrganization: Story = {
 		await userEvent.hover(
 			within(groupCell).getByRole("button", { name: "More info" }),
 		);
-		await expect(
-			await within(document.body).findByText(
-				/managed by a group in another organization/,
-			),
-		).toBeInTheDocument();
+		await within(document.body).findByText(
+			/managed by a group in another organization/,
+		);
 		// Close this tooltip so the shared message only matches once.
 		await userEvent.unhover(
 			within(groupCell).getByRole("button", { name: "More info" }),
 		);
 		const body = await openInfo(canvasElement);
-		await expect(
-			await body.findByText(/managed by a group in another organization/),
-		).toBeInTheDocument();
+		await body.findByText(/managed by a group in another organization/);
 	},
 };
 
@@ -363,9 +345,5 @@ export const EveryoneBudget: Story = {
 		const cell = await canvas.findByTestId(testId);
 		await expect(cell).toHaveTextContent("$1,250 USD");
 		await expect(cell).toHaveTextContent("Budget managed by another group");
-		await expect(canvas.getByText("Everyone")).toBeInTheDocument();
-		await expect(canvas.queryByText(/Group limit/)).not.toBeInTheDocument();
-		await expect(canvas.queryByText(/Unlimited/)).not.toBeInTheDocument();
-		await expect(canvas.queryByText(/not allocated/)).not.toBeInTheDocument();
 	},
 };

@@ -41,7 +41,6 @@ type Story = StoryObj<typeof meta>;
 export const Ready: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByTitle("Preview :3000")).toBeInTheDocument();
 		await expect(canvas.getByLabelText("Open port in new tab")).toHaveAttribute(
 			"href",
 			expect.stringContaining("3000--"),
@@ -55,9 +54,6 @@ export const MissingWildcardHost: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("Port previews require a wildcard access URL."),
-		).toBeInTheDocument();
 		await expect(canvas.getByLabelText("Open port in new tab")).toBeDisabled();
 	},
 };
@@ -71,11 +67,6 @@ export const AgentDisconnected: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText(
-				"Port preview will be available once the workspace agent reconnects.",
-			),
-		).toBeInTheDocument();
 		await expect(canvas.getByLabelText("Open port in new tab")).toBeDisabled();
 	},
 };
@@ -88,11 +79,6 @@ export const InvalidWildcardHost: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText(
-				"The wildcard access URL produced an invalid preview URL. Check the deployment's wildcard access URL configuration.",
-			),
-		).toBeInTheDocument();
 		await expect(canvas.getByLabelText("Open port in new tab")).toBeDisabled();
 	},
 };

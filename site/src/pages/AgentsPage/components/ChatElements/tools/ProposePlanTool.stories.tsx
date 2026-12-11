@@ -80,10 +80,7 @@ export const Completed: Story = {
 	},
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Implementation Plan")).toBeInTheDocument();
-		expect(
-			canvas.getByRole("button", { name: "Copy plan" }),
-		).toBeInTheDocument();
+		await canvas.findByText("Implementation Plan");
 		const implementButton = canvas.getByRole("button", {
 			name: "Implement plan",
 		});

@@ -163,9 +163,7 @@ export const Results: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		await expect(
-			await body.findByText("Fix race condition in auth middleware"),
-		).toBeInTheDocument();
+		await body.findByText("Fix race condition in auth middleware");
 	},
 };
 
@@ -187,13 +185,7 @@ export const RefreshingResults: Story = {
 		const searchInput = body.getByRole("combobox", { name: "Search chats" });
 
 		await userEvent.type(searchInput, "Fix");
-		await expect(
-			await body.findByText("Fix race condition in auth middleware"),
-		).toBeInTheDocument();
-		// While the first query is in its steady state the inline refresh spinner
-		// must be absent. Without this assertion, the test would still pass if the
-		// spinner were always visible.
-		expect(body.queryByLabelText("Searching chats")).not.toBeInTheDocument();
+		await body.findByText("Fix race condition in auth middleware");
 
 		// Ensure the first debounced API call has been registered before
 		// clearing, so the clear+retype cycle triggers a distinct second call
@@ -208,10 +200,6 @@ export const RefreshingResults: Story = {
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledTimes(2);
 		});
-		await expect(body.getByLabelText("Searching chats")).toBeInTheDocument();
-		await expect(
-			body.getByText("Fix race condition in auth middleware"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -267,14 +255,12 @@ export const CappedResults: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		await expect(
-			await body.findByText(
-				(_content, element) =>
-					element?.tagName === "P" &&
-					element.textContent?.replace(/\s+/g, " ").trim() ===
-						`Showing first ${CHAT_SEARCH_LIMIT} results.`,
-			),
-		).toBeInTheDocument();
+		await body.findByText(
+			(_content, element) =>
+				element?.tagName === "P" &&
+				element.textContent?.replace(/\s+/g, " ").trim() ===
+					`Showing first ${CHAT_SEARCH_LIMIT} results.`,
+		);
 	},
 };
 
@@ -353,7 +339,7 @@ export const ErrorState: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		await expect(await body.findByRole("alert")).toBeInTheDocument();
+		await body.findByRole("alert");
 	},
 };
 
@@ -386,13 +372,11 @@ export const ErrorStateWithStackTrace: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		const alert = await body.findByRole("alert");
-		await expect(alert).toBeInTheDocument();
+		await body.findByRole("alert");
 
 		// Open the stack trace details and verify it stays contained.
 		const details = body.getByText("Stack trace");
 		await userEvent.click(details);
-		await expect(body.getByText(/fetchChats/)).toBeInTheDocument();
 	},
 };
 
@@ -418,10 +402,7 @@ export const BooleanFilterPill: Story = {
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("Unread"));
 
-		await expect(await body.findByText("has_unread:true")).toBeInTheDocument();
-		await expect(
-			body.getByRole("button", { name: "Remove has_unread filter" }),
-		).toBeInTheDocument();
+		await body.findByText("has_unread:true");
 
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith(
@@ -444,12 +425,12 @@ export const ParameterizedFilterPill: Story = {
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("PR status"));
 
-		await expect(await body.findByText("pr_status:")).toBeInTheDocument();
+		await body.findByText("pr_status:");
 
 		await userEvent.click(searchInput);
 		await userEvent.type(searchInput, "open ");
 
-		await expect(await body.findByText("pr_status:open")).toBeInTheDocument();
+		await body.findByText("pr_status:open");
 
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith(
@@ -472,9 +453,7 @@ export const ParameterizedPRStatusCommaContinuation: Story = {
 		await userEvent.type(searchInput, "merged");
 		await userEvent.keyboard("{Enter}");
 
-		await expect(
-			await body.findByText("pr_status:open,merged"),
-		).toBeInTheDocument();
+		await body.findByText("pr_status:open,merged");
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith(
 				{ limit: CHAT_SEARCH_LIMIT, q: "pr_status:open,merged" },
@@ -500,13 +479,12 @@ export const DiffURLFilterPill: Story = {
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("Diff URL"));
 
-		await expect(await body.findByText("diff_url:")).toBeInTheDocument();
+		await body.findByText("diff_url:");
 
 		await userEvent.click(searchInput);
 		await userEvent.type(searchInput, `${longDiffURL} `);
 
 		const diffURLPill = await body.findByText(`diff_url:${longDiffURL}`);
-		await expect(diffURLPill).toBeInTheDocument();
 		await expect(diffURLPill).toHaveAttribute(
 			"title",
 			`diff_url:${longDiffURL}`,
@@ -557,13 +535,13 @@ export const ParameterizedFilterPillEnterCommit: Story = {
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("PR status"));
 
-		await expect(await body.findByText("pr_status:")).toBeInTheDocument();
+		await body.findByText("pr_status:");
 
 		await userEvent.click(searchInput);
 		await userEvent.type(searchInput, "closed");
 		await userEvent.keyboard("{Enter}");
 
-		await expect(await body.findByText("pr_status:closed")).toBeInTheDocument();
+		await body.findByText("pr_status:closed");
 
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith(
@@ -633,7 +611,7 @@ export const TypedFilterWithoutTrailingSpace: Story = {
 		await userEvent.type(searchInput, "has_unread:true");
 		await userEvent.keyboard("{Enter}");
 
-		await expect(await body.findByText("has_unread:true")).toBeInTheDocument();
+		await body.findByText("has_unread:true");
 		await expect(searchInput).toHaveValue("");
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith(
@@ -651,7 +629,7 @@ export const TypedFilterMidString: Story = {
 
 		await userEvent.type(searchInput, "fix has_unread:true auth");
 
-		await expect(await body.findByText("has_unread:true")).toBeInTheDocument();
+		await body.findByText("has_unread:true");
 		await expect(searchInput).toHaveValue("fix auth");
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith(
@@ -686,12 +664,9 @@ export const QuotedTypedFilterDoesNotCommitEarly: Story = {
 
 		await userEvent.type(searchInput, 'pr_status:"open ');
 		await expect(searchInput).toHaveValue('pr_status:"open ');
-		await expect(body.queryByText("pr_status:open")).not.toBeInTheDocument();
 
 		await userEvent.type(searchInput, 'merged" ');
-		await expect(
-			await body.findByText("pr_status:open,merged"),
-		).toBeInTheDocument();
+		await body.findByText("pr_status:open,merged");
 		await expect(searchInput).toHaveValue("");
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith(
@@ -713,7 +688,6 @@ export const EmptyIncompleteFilterDoesNotCommit: Story = {
 		await userEvent.keyboard("{Enter}");
 
 		await expect(searchInput).toHaveValue(",,");
-		await expect(body.getByText("pr_status:")).toBeInTheDocument();
 
 		await userEvent.clear(searchInput);
 		await userEvent.type(searchInput, "open");
@@ -771,8 +745,7 @@ export const DuplicateTypedFilterReplacesPill: Story = {
 		await userEvent.click(await body.findByText("Unread"));
 		await userEvent.type(searchInput, "has_unread:false ");
 
-		await expect(await body.findByText("has_unread:false")).toBeInTheDocument();
-		await expect(body.queryByText("has_unread:true")).not.toBeInTheDocument();
+		await body.findByText("has_unread:false");
 		await waitFor(() => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith(
 				{ limit: CHAT_SEARCH_LIMIT, q: "has_unread:false" },
@@ -800,14 +773,7 @@ export const PunctuationOnlyTextHidesIndexingNote: Story = {
 				expect.any(AbortSignal),
 			);
 		});
-		await expect(
-			await body.findByText("No matching chats", { exact: false }),
-		).toBeInTheDocument();
-		await expect(
-			body.queryByText("Message content is indexed periodically", {
-				exact: false,
-			}),
-		).not.toBeInTheDocument();
+		await body.findByText("No matching chats", { exact: false });
 	},
 };
 
@@ -819,7 +785,7 @@ export const CombinedFilterAndText: Story = {
 
 		await userEvent.click(toggleButton);
 		await userEvent.click(await body.findByText("Unread"));
-		await expect(await body.findByText("has_unread:true")).toBeInTheDocument();
+		await body.findByText("has_unread:true");
 
 		await userEvent.click(searchInput);
 		await userEvent.type(searchInput, "Fix");

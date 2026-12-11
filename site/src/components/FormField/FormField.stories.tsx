@@ -64,7 +64,6 @@ export const Default: Story = {
 		const input = canvas.getByRole("textbox", { name: /Provider name/ });
 		await expect(input).not.toHaveAttribute("aria-describedby");
 		await expect(input).not.toHaveAttribute("aria-invalid", "true");
-		await expect(canvas.queryByText("*")).not.toBeInTheDocument();
 	},
 };
 

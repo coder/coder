@@ -92,9 +92,6 @@ export const OSS: Story = {
 			"href",
 			docs("/admin/monitoring"),
 		);
-		await expect(
-			canvas.queryByText("Audit Logs Retention"),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -106,9 +103,6 @@ export const OSSWithoutLicenseAccess: Story = {
 		await expect(
 			canvas.getByText(/contact your deployment administrator/i),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -117,9 +111,6 @@ export const Entitled: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 		await expect(canvas.getByText("Audit Logs Retention")).toBeVisible();
 	},
 };

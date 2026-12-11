@@ -34,8 +34,7 @@ export const SingleImage: Story = {
 	})(),
 	play: async ({ args, canvasElement }) => {
 		const canvas = within(canvasElement);
-		const thumbnail = await canvas.findByRole("img", { name: "photo.png" });
-		expect(thumbnail).toBeInTheDocument();
+		await canvas.findByRole("img", { name: "photo.png" });
 		await userEvent.click(canvas.getByRole("button", { name: "photo.png" }));
 		expect(args.onPreview).toHaveBeenCalledWith(TINY_PNG);
 	},

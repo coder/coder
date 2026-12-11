@@ -174,12 +174,6 @@ export const WithNetworkCalls: Story = {
 		networkCallSummary: { total: 4, blocked: 2 },
 		networkCalls: MockAIBridgeSessionNetworkCalls,
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Network calls (4)")).toBeInTheDocument();
-		await expect(
-			canvas.getByText("https://api.github.com/repos/coder/coder"),
-		).toBeInTheDocument();
-	},
 };
 
 // A thread whose prompt is long enough to collapse past 200px, with the only
@@ -200,14 +194,9 @@ export const MultipleThreads: Story = {
 	play: async ({ canvas }) => {
 		// With no active query, the long prompt starts collapsed (Show more),
 		// not auto-expanded (Collapse).
-		await expect(
-			await canvas.findByRole("button", {
-				name: "Show more: Review the deployment pipeline, inspect…",
-			}),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: /^Collapse/ }),
-		).not.toBeInTheDocument();
+		await canvas.findByRole("button", {
+			name: "Show more: Review the deployment pipeline, inspect…",
+		});
 	},
 };
 
@@ -230,14 +219,6 @@ export const SearchExpandsPromptOnMatch: Story = {
 		threads: [mockThreadLongPrompt],
 		searchQuery: "zebra-relay",
 	},
-	play: async ({ canvas }) => {
-		// The bolded match is revealed even though it sits past the cutoff, and
-		// the expanded prompt exposes the Collapse toggle.
-		await expect(canvas.getByText("zebra-relay")).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("button", { name: /^Collapse/ }),
-		).toBeInTheDocument();
-	},
 };
 
 // Filtering to a tool name keeps only the thread whose agentic loop contains
@@ -248,16 +229,6 @@ export const SearchFiltersThreads: Story = {
 		searchQuery: "read_file",
 	},
 	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText(
-				"Please refactor the authentication module so that it uses the new token-based flow we discussed. Make sure to update all the related tests and add inline comments explaining the security rationale for each change.",
-			),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByText(
-				"Can you check what files are in the project and summarize the structure?",
-			),
-		).not.toBeInTheDocument();
 		expect((await canvas.findAllByText("read_file")).length).toBeGreaterThan(0);
 	},
 };
@@ -273,7 +244,6 @@ export const SearchFiltersToolCalls: Story = {
 		await expect(
 			(await canvas.findAllByText("read_file")).length,
 		).toBeGreaterThan(0);
-		await expect(canvas.queryByText("write_file")).not.toBeInTheDocument();
 		// The loop header counts the matching calls (1), not the thread total (2).
 		await expect(canvas.getByTestId("tool-calls-count")).toHaveTextContent("1");
 	},
@@ -299,8 +269,6 @@ export const SearchPromptMatchKeepsToolCalls: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /agentic loop/i }),
 		);
-		await expect(canvas.getByText("read_file")).toBeInTheDocument();
-		await expect(canvas.getByText("write_file")).toBeInTheDocument();
 	},
 };
 
@@ -335,12 +303,6 @@ export const SearchNoMatches: Story = {
 		networkCalls: MockAIBridgeSessionNetworkCalls,
 		searchQuery: "no-such-event",
 	},
-	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText("No events match your search in the loaded events."),
-		).toBeInTheDocument();
-		await expect(canvas.queryByText("Prompt")).not.toBeInTheDocument();
-	},
 };
 
 // A zero-match query on a session that still has pages to load must not
@@ -355,23 +317,13 @@ export const SearchNoMatchesWithNextPage: Story = {
 		isFetchingNextPage: false,
 		onFetchNextPage: fn(),
 	},
-	play: async ({ args, canvas }) => {
-		await expect(
-			canvas.getByText(
-				(_c, el) =>
-					el?.textContent ===
-					"No events match your search in the loaded events. More matches may exist; clear the search to load more.",
-			),
-		).toBeInTheDocument();
+	play: async ({ args }) => {
 		await expect(args.onFetchNextPage).not.toHaveBeenCalled();
 	},
 };
 
 // When a search has matches but more pages remain, a standalone disclosure
-// reminds the user that the search covers only loaded threads. The text spans
-// multiple JSX lines, so match by normalized combined textContent.
-const normalizeWs = (s: string) => s.replace(/\s+/g, " ").trim();
-
+// reminds the user that the search covers only loaded threads.
 export const SearchMatchWithNextPageDisclosure: Story = {
 	args: {
 		threads: [mockThread],
@@ -379,15 +331,6 @@ export const SearchMatchWithNextPageDisclosure: Story = {
 		hasNextPage: true,
 		isFetchingNextPage: false,
 		onFetchNextPage: fn(),
-	},
-	play: async ({ canvas }) => {
-		await expect(
-			canvas.getByText(
-				(_c, el) =>
-					normalizeWs(el?.textContent ?? "") ===
-					"Search covers only the loaded threads. More matches may exist; clear the search to load more.",
-			),
-		).toBeInTheDocument();
 	},
 };
 

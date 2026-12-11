@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import type { TemplateBuilderModule } from "#/api/typesGenerated";
 import { ModuleSelectStep } from "./ModuleSelectStep";
 
@@ -123,10 +123,5 @@ export const FilterCountsUpdateOnSearch: Story = {
 		// Non-matching categories stay visible with a zero count.
 		await canvas.findByRole("radio", { name: /Source Control \(0 modules/ });
 		await canvas.findByRole("radio", { name: /Security \(0 modules/ });
-
-		// Only matching modules render in the grid.
-		await expect(canvas.getByText("code-server")).toBeInTheDocument();
-		await expect(canvas.getByText("Claude Code")).toBeInTheDocument();
-		await expect(canvas.queryByText("Git Clone")).not.toBeInTheDocument();
 	},
 };

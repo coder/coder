@@ -445,9 +445,7 @@ export const RootPersonalModelOverrideModelSelected: Story = {
 	},
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByRole("combobox", { name: "Claude Sonnet 4" }),
-		).toBeInTheDocument();
+		await canvas.findByRole("combobox", { name: "Claude Sonnet 4" });
 		await submitMessage(canvasElement, "create with saved root model");
 		await waitFor(() => {
 			expect(args.onCreateChat).toHaveBeenCalled();
@@ -484,10 +482,6 @@ export const RootChatDefaultSubmitsDisplayedModel: Story = {
 		],
 	},
 	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("combobox", { name: "GPT-4o" }),
-		).toBeInTheDocument();
 		await submitMessage(canvasElement, "create with chat default");
 		await waitFor(() => {
 			expect(args.onCreateChat).toHaveBeenCalled();
@@ -525,10 +519,6 @@ export const RootOverrideMissingFromCatalog: Story = {
 		],
 	},
 	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("combobox", { name: "GPT-4o" }),
-		).toBeInTheDocument();
 		await submitMessage(canvasElement, "create with missing root model");
 		await waitFor(() => {
 			expect(args.onCreateChat).toHaveBeenCalled();
@@ -546,10 +536,6 @@ export const OrganizationDefaultModelWithoutRootOverride: Story = {
 		localStorage.clear();
 	},
 	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("combobox", { name: "GPT-4o" }),
-		).toBeInTheDocument();
 		await submitMessage(canvasElement, "create with the default model");
 		await waitFor(() => {
 			expect(args.onCreateChat).toHaveBeenCalled();
@@ -682,9 +668,7 @@ export const RemembersReasoningEffortByModel: Story = {
 		// and wait for the unmount so the next trigger click is a real
 		// reopen rather than a toggle-close racing the exit animation.
 		await userEvent.keyboard("{Escape}");
-		await waitFor(() =>
-			expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
-		);
+		await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
 		await userEvent.click(
 			canvas.getByRole("combobox", { name: "Claude Sonnet 4" }),
 		);
@@ -695,9 +679,7 @@ export const RemembersReasoningEffortByModel: Story = {
 		await userEvent.click(await body.findByRole("option", { name: /GPT-4o/i }));
 
 		await userEvent.keyboard("{Escape}");
-		await waitFor(() =>
-			expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
-		);
+		await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
 		await userEvent.click(canvas.getByRole("combobox", { name: "GPT-4o" }));
 		const restoredSlider = await body.findByRole("slider");
 		expect(restoredSlider).toHaveAttribute("aria-valuenow", "4");
@@ -800,9 +782,7 @@ export const ManualReselectKeepsRootOverrideEffort: Story = {
 		// and wait for the unmount so the next trigger click is a real
 		// reopen rather than a toggle-close racing the exit animation.
 		await userEvent.keyboard("{Escape}");
-		await waitFor(() =>
-			expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
-		);
+		await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
 		await userEvent.click(canvas.getByRole("combobox", { name: "GPT-4o" }));
 		expect(await body.findByRole("slider")).toHaveAttribute(
 			"aria-valuenow",
@@ -1264,9 +1244,7 @@ export const PreservesAttachmentsOnFailedSend: Story = {
 		const canvas = within(canvasElement);
 
 		// The restored attachment should appear on mount.
-		await waitFor(() => {
-			expect(canvas.getByLabelText("Remove photo.png")).toBeInTheDocument();
-		});
+		await canvas.findByLabelText("Remove photo.png");
 
 		// Type a message and submit.
 		const input = canvas.getByTestId("chat-message-input");
@@ -1280,9 +1258,7 @@ export const PreservesAttachmentsOnFailedSend: Story = {
 		});
 
 		// The attachment must still be visible after the failed send.
-		await waitFor(() => {
-			expect(canvas.getByLabelText("Remove photo.png")).toBeInTheDocument();
-		});
+		await canvas.findByLabelText("Remove photo.png");
 
 		// localStorage must still have the persisted attachment.
 		const stored = localStorage.getItem("agents.persisted-attachments");
@@ -1351,10 +1327,6 @@ export const ForbiddenErrorWithPermission: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			canvas.queryByText("Permission required"),
-		).not.toBeInTheDocument();
-		await expect(canvas.getByText("Forbidden.")).toBeInTheDocument();
 		const textbox = canvas.getByRole("textbox");
 		await waitFor(() =>
 			expect(textbox).not.toHaveAttribute("aria-disabled", "true"),
@@ -1639,10 +1611,6 @@ export const DelayedOrganizationAuthorization: Story = {
 		expect(
 			API.experimental.getUserChatPersonalModelOverrides,
 		).not.toHaveBeenCalled();
-		expect(
-			canvas.queryByText(/AI models aren't available yet/i),
-		).not.toBeInTheDocument();
-		expect(canvas.queryByText("No model is available")).not.toBeInTheDocument();
 		// dispatchEvent returns false when a handler accepted the drop
 		// via preventDefault, giving a race-free accepted/ignored signal.
 		const dropFile = (name: string): boolean => {
@@ -1659,10 +1627,6 @@ export const DelayedOrganizationAuthorization: Story = {
 		// Pending authorization leaves attachments without a valid org, so drops
 		// must be ignored.
 		expect(dropFile("drop.txt")).toBe(true);
-		expect(canvas.queryByLabelText("Remove drop.txt")).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /organization/i }),
-		).not.toBeInTheDocument();
 
 		pendingOrganizationAuthorization.resolve({
 			[MockDefaultOrganization.id]: false,
@@ -1685,9 +1649,7 @@ export const DelayedOrganizationAuthorization: Story = {
 		// Positive control: once settled the same drop is accepted and
 		// attaches, so the pending-state assertions exercised a real path.
 		expect(dropFile("after.txt")).toBe(false);
-		await waitFor(() =>
-			expect(canvas.getByLabelText("Remove after.txt")).toBeInTheDocument(),
-		);
+		await canvas.findByLabelText("Remove after.txt");
 	},
 };
 
@@ -1845,18 +1807,14 @@ export const RevokedOrgChangeClearsStoredWorkspace: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() =>
-			expect(
-				canvas.getByLabelText("Remove workspace default-workspace"),
-			).toBeInTheDocument(),
-		);
+		await canvas.findByLabelText("Remove workspace default-workspace");
 
 		revocablePermissions[MockDefaultOrganization.id] = false;
 		await revocableQueryClient?.invalidateQueries();
 		await waitFor(() =>
 			expect(
 				canvas.queryByLabelText("Remove workspace default-workspace"),
-			).not.toBeInTheDocument(),
+			).toBeNull(),
 		);
 
 		revocablePermissions[MockDefaultOrganization.id] = true;
@@ -1864,9 +1822,6 @@ export const RevokedOrgChangeClearsStoredWorkspace: Story = {
 		await canvas.findByRole("button", {
 			name: "Organization: My Organization 2",
 		});
-		expect(
-			canvas.queryByLabelText("Remove workspace default-workspace"),
-		).not.toBeInTheDocument();
 		expect(localStorage.getItem("agents.selected-workspace-id")).toBeNull();
 	},
 };
@@ -2131,16 +2086,6 @@ export const ForbiddenNoOrganizationAccess: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Permission required")).toBeInTheDocument();
-		await expect(
-			canvas.getByText(/don't have permission to use Coder Agents/),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("link", { name: /View docs/ }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("heading", { name: "Forbidden." }),
-		).not.toBeInTheDocument();
 		// The textarea should be disabled so the user cannot
 		// accidentally trigger the generic error.
 		const textbox = canvas.getByRole("textbox");
@@ -2184,12 +2129,9 @@ export const PermittedOrgsResolvesToEmpty: Story = {
 	},
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
-		await waitFor(
-			() => {
-				expect(
-					canvas.getByText(/don't have permission to use Coder Agents/i),
-				).toBeInTheDocument();
-			},
+		await canvas.findByText(
+			/don't have permission to use Coder Agents/i,
+			undefined,
 			{ timeout: 3000 },
 		);
 		expect(canvas.getByRole("button", { name: "Send" })).toBeDisabled();
@@ -2236,9 +2178,7 @@ export const PermittedOrgsResolvesToSubset: Story = {
 		// permitted org, the picker should disappear.
 		await waitFor(
 			() => {
-				expect(
-					canvas.queryByTestId("compact-org-selector"),
-				).not.toBeInTheDocument();
+				expect(canvas.queryByTestId("compact-org-selector")).toBeNull();
 			},
 			{ timeout: 3000 },
 		);

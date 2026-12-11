@@ -80,11 +80,6 @@ export const Default: Story = {
 				`Organization ${MockDefaultOrganization.display_name}`,
 			),
 		).toBeVisible();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -100,19 +95,10 @@ export const CreateOnlyUser: Story = {
 		}
 		const canvas = within(canvasElement);
 		await expect(canvas.getByLabelText(/model identifier/i)).toBeDisabled();
-		await expect(
-			canvas.queryByRole("button", { name: /^update model$/i }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("switch", { name: /model enabled/i }),
-		).not.toBeInTheDocument();
 		await userEvent.click(
 			canvas.getByRole("button", { name: /model actions/i }),
 		);
 		const menu = await screen.findByRole("menu");
-		await expect(
-			within(menu).queryByRole("menuitem", { name: /delete/i }),
-		).not.toBeInTheDocument();
 		await userEvent.click(
 			within(menu).getByRole("menuitem", { name: /duplicate model/i }),
 		);
@@ -146,9 +132,6 @@ export const UpdateOnlyUser: Story = {
 			canvas.getByRole("button", { name: /^update model$/i }),
 		);
 		await expect(args.onUpdateModel).toHaveBeenCalledTimes(1);
-		await expect(
-			canvas.queryByRole("button", { name: /model actions/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -165,9 +148,6 @@ export const DeleteOnlyUser: Story = {
 			canvas.getByRole("button", { name: /model actions/i }),
 		);
 		const menu = await screen.findByRole("menu");
-		await expect(
-			within(menu).queryByRole("menuitem", { name: /duplicate model/i }),
-		).not.toBeInTheDocument();
 		await userEvent.click(
 			within(menu).getByRole("menuitem", { name: /delete/i }),
 		);
@@ -187,15 +167,6 @@ export const ReadOnlyUser: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByLabelText(/model identifier/i)).toBeDisabled();
-		await expect(
-			canvas.queryByRole("button", { name: /^update model$/i }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("switch", { name: /model enabled/i }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: /model actions/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

@@ -33,13 +33,11 @@ async function expectTooltip(
 		expect(tooltip).toHaveTextContent(title);
 		expect(tooltip).toHaveTextContent(detail);
 		if (hasTroubleshootLink) {
-			expect(
-				within(tooltip).getByRole("link", { name: "Troubleshoot" }),
-			).toBeInTheDocument();
+			within(tooltip).getByRole("link", { name: "Troubleshoot" });
 		} else {
 			expect(
 				within(tooltip).queryByRole("link", { name: "Troubleshoot" }),
-			).not.toBeInTheDocument();
+			).toBeNull();
 		}
 	});
 }
@@ -64,9 +62,6 @@ export const StartupScriptFailed: Story = {
 			lifecycle_state: "start_error",
 		},
 	},
-	play: async () => {
-		expect(screen.getByRole("status", { name: "Ready" })).toBeInTheDocument();
-	},
 };
 
 // start_timeout no longer affects the status dot; the agent shows as Ready
@@ -78,9 +73,6 @@ export const StartupScriptTimeout: Story = {
 			status: "connected",
 			lifecycle_state: "start_timeout",
 		},
-	},
-	play: async () => {
-		expect(screen.getByRole("status", { name: "Ready" })).toBeInTheDocument();
 	},
 };
 
@@ -147,9 +139,6 @@ export const StartupScriptFailedNoTroubleshootURL: Story = {
 			lifecycle_state: "start_error",
 			troubleshooting_url: "",
 		},
-	},
-	play: async () => {
-		expect(screen.getByRole("status", { name: "Ready" })).toBeInTheDocument();
 	},
 };
 

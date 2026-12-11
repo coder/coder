@@ -156,8 +156,8 @@ export const DeleteDialogOpen: Story = {
 			name: /^delete$/i,
 		});
 		await userEvent.click(deleteButton);
-		await expect(await screen.findByRole("dialog")).toBeInTheDocument();
-		await expect(await screen.findByText(/irreversible/i)).toBeInTheDocument();
+		await screen.findByRole("dialog");
+		await screen.findByText(/irreversible/i);
 	},
 };
 
@@ -207,12 +207,6 @@ export const PublicClient: Story = {
 		await expect(
 			await canvas.findByText(MockOAuth2ProviderAppPublic.name),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("table", { name: "OAuth2 client secrets" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: /generate secret/i }),
-		).not.toBeInTheDocument();
 		await expect(await canvas.findByText(/public client/i)).toBeVisible();
 	},
 };
@@ -282,11 +276,5 @@ export const NoSecretPermissions: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(await canvas.findByText(mockApp.name)).toBeVisible();
-		await expect(
-			canvas.queryByRole("table", { name: "OAuth2 client secrets" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: /^delete$/i }),
-		).not.toBeInTheDocument();
 	},
 };

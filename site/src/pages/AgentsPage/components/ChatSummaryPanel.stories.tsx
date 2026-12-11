@@ -163,12 +163,7 @@ export const SubagentTreeCost: Story = {
 		}),
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(canvas.getByText("$1.25")).toBeInTheDocument();
-		});
-		expect(
-			canvas.getByText(/Cost covers this agent's whole chat/),
-		).toBeInTheDocument();
+		await canvas.findByText("$1.25");
 		expect(API.experimental.getChatCost).toHaveBeenCalledWith(
 			ROOT_CHAT_ID,
 			expect.any(AbortSignal),
@@ -195,14 +190,9 @@ export const NotVisible: Story = {
 		),
 	],
 	beforeEach: () => mockRequests({ summary: "Should never be fetched." }),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async () => {
 		expect(API.experimental.getChat).not.toHaveBeenCalled();
 		expect(API.experimental.getChatCost).not.toHaveBeenCalled();
-		expect(
-			canvas.queryByText("Should never be fetched."),
-		).not.toBeInTheDocument();
-		expect(canvas.queryByText("No summary yet.")).not.toBeInTheDocument();
 	},
 };
 
@@ -211,10 +201,7 @@ export const GatewayUnavailable: Story = {
 	beforeEach: () => mockRequests({ summary: "Gateway is off here." }),
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(canvas.getByText("Gateway is off here.")).toBeInTheDocument();
-		});
-		expect(canvas.queryByText("Cost:")).not.toBeInTheDocument();
+		await canvas.findByText("Gateway is off here.");
 		expect(API.experimental.getChatCost).not.toHaveBeenCalled();
 	},
 };

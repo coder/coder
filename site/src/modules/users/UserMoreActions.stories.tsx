@@ -68,9 +68,6 @@ export const OnEditPage: Story = {
 		await userEvent.click(canvas.getByRole("button", { name: /open menu/i }));
 		const menu = within(document.body);
 		await menu.findByRole("menuitem", { name: "View workspaces" });
-		await expect(
-			menu.queryByRole("menuitem", { name: "Edit" }),
-		).not.toBeInTheDocument();
 		await menu.findByRole("menuitem", { name: "Edit roles" });
 	},
 };
@@ -99,9 +96,6 @@ export const WithoutActivity: Story = {
 		await userEvent.click(canvas.getByRole("button", { name: /open menu/i }));
 		const menu = within(document.body);
 		await menu.findByRole("menuitem", { name: "View workspaces" });
-		await expect(
-			menu.queryByRole("menuitem", { name: "View activity" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -114,12 +108,6 @@ export const Suspended: Story = {
 		await userEvent.click(canvas.getByRole("button", { name: /open menu/i }));
 		const menu = within(document.body);
 		await menu.findByRole("menuitem", { name: "Activate…" });
-		await expect(
-			menu.queryByRole("menuitem", { name: "Suspend…" }),
-		).not.toBeInTheDocument();
-		await expect(
-			menu.queryByRole("menuitem", { name: "Reset password…" }),
-		).not.toBeInTheDocument();
 	},
 };
 

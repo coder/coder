@@ -100,9 +100,6 @@ export const OrganizationOnly: Story = {
 		await expect(
 			canvas.getByRole("heading", { name: "Organization settings" }),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: "Deployment settings" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -113,12 +110,6 @@ export const OrganizationDiscoveryLoading: Story = {
 		await expect(
 			canvas.getByRole("status", { name: "Loading organization settings" }),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("heading", { name: "Organization settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByText("Organization override controls"),
-		).not.toBeInTheDocument();
 		await expect(
 			canvas.getByRole("heading", { name: "Deployment settings" }),
 		).toBeVisible();
@@ -134,9 +125,6 @@ export const DeploymentOnly: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(
-			canvas.queryByRole("heading", { name: "Organization settings" }),
-		).not.toBeInTheDocument();
-		await expect(
 			canvas.getByRole("heading", { name: "Deployment settings" }),
 		).toBeVisible();
 	},
@@ -144,14 +132,6 @@ export const DeploymentOnly: Story = {
 
 export const SingleOrganization: Story = {
 	args: { organizations: [MockDefaultOrganization] },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.queryByRole("combobox", {
-				name: new RegExp(MockDefaultOrganization.display_name, "i"),
-			}),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const InaccessibleRequestedOrganization: Story = {

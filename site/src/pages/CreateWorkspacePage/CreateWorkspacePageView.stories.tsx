@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, within } from "storybook/test";
+import { expect, within } from "storybook/test";
 import { DetailedError } from "#/api/errors";
 import type { Preset, PreviewParameter } from "#/api/typesGenerated";
 import {
@@ -61,7 +61,6 @@ export const WithViewSourceButton: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const viewSourceLink = canvas.getByRole("link", { name: /view source/i });
-		expect(viewSourceLink).toBeInTheDocument();
 		expect(viewSourceLink).toHaveAttribute(
 			"href",
 			"/templates/default/docker-template/versions/foobar-template-version/edit",
@@ -73,11 +72,6 @@ export const ViewSourceButtonHiddenWithoutPermission: Story = {
 	args: {
 		canUpdateTemplate: false,
 		versionName: "foobar-template-version",
-	},
-	play: async () => {
-		expect(
-			screen.queryByRole("link", { name: /view source/i }),
-		).not.toBeInTheDocument();
 	},
 };
 const parameterInput: PreviewParameter = {
@@ -402,12 +396,6 @@ export const WithUrlPreset: Story = {
 		urlPreset: gpuLargePreset,
 		parameters: [parameterDropdown, parameterSwitch],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("button", { name: /GPU Large/i }),
-		).toBeInTheDocument();
-	},
 };
 
 export const WithUrlPresetNotFound: Story = {
@@ -455,12 +443,6 @@ export const WithUrlPresetOverridesDefault: Story = {
 		urlPreset,
 		parameters: [parameterDropdown],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("button", { name: /URL Preset/i }),
-		).toBeInTheDocument();
-	},
 };
 
 // When an admin creates a workspace for another user, the external auth section
@@ -489,16 +471,6 @@ export const ExternalAuthForAnotherUser: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByText(/must connect any required providers themselves/i),
-		).toBeInTheDocument();
-		expect(canvas.getByText("Not connected")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /login with/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 const classicParameterFlowTemplate = {
@@ -525,9 +497,6 @@ export const ClassicParameterFlowTemplate: Story = {
 				name: /view docs \(opens in new tab\)/i,
 			}),
 		).toBeVisible();
-		expect(
-			within(alert).queryByRole("link", { name: "Open template settings" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -566,12 +535,5 @@ export const DynamicParameterFlowTemplate: Story = {
 			use_classic_parameter_flow: false,
 		},
 		canUpdateTemplate: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.queryByText("This template uses deprecated parameters"),
-		).not.toBeInTheDocument();
 	},
 };

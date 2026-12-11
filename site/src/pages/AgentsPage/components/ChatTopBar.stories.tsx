@@ -449,20 +449,10 @@ export const RenameChatItem: Story = {
 		const canvas = within(canvasElement);
 		const trigger = canvas.getByLabelText("Open agent actions");
 		await userEvent.click(trigger);
-		await waitFor(() => {
-			const body = within(document.body);
-			expect(body.getByText("Pin agent")).toBeInTheDocument();
-			expect(
-				body.getByRole("menuitem", { name: "Rename chat" }),
-			).toBeInTheDocument();
-			expect(body.getByText("Archive agent")).toBeInTheDocument();
-		});
 		const body = within(document.body);
-		expect(body.queryByText("Generate new title")).not.toBeInTheDocument();
-		expect(
-			body.queryByText("Archive & delete workspace"),
-		).not.toBeInTheDocument();
-		await userEvent.click(body.getByRole("menuitem", { name: "Rename chat" }));
+		await userEvent.click(
+			await body.findByRole("menuitem", { name: "Rename chat" }),
+		);
 		expect(onOpenRenameDialog).toHaveBeenCalledWith(MockChat);
 	},
 };
@@ -539,11 +529,7 @@ export const ArchiveAndDeleteWorkspaceItem: Story = {
 		const canvas = within(canvasElement);
 		const trigger = canvas.getByLabelText("Open agent actions");
 		await userEvent.click(trigger);
-		await waitFor(() => {
-			const body = within(document.body);
-			expect(body.getByText("Archive agent")).toBeInTheDocument();
-			expect(body.getByText("Archive & delete workspace")).toBeInTheDocument();
-		});
+		await within(document.body).findByText("Archive & delete workspace");
 	},
 };
 

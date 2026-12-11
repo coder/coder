@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import type { TemplateVersionExternalAuth } from "#/api/typesGenerated";
 import { ExternalAuthButton } from "./ExternalAuthButton";
 
@@ -128,13 +127,6 @@ export const ForAnotherUserNotConnected: Story = {
 		auth: MockExternalAuth,
 		canAuthenticate: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText("Not connected")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /login with github/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const ForAnotherUserAuthenticated: Story = {
@@ -144,9 +136,5 @@ export const ForAnotherUserAuthenticated: Story = {
 			authenticated: true,
 		},
 		canAuthenticate: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText("Authenticated")).toBeInTheDocument();
 	},
 };

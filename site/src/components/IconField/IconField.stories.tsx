@@ -54,7 +54,7 @@ export const OpenPicker: Story = {
 		await waitFor(() => {
 			expect(
 				within(dialog).queryByRole("status", { name: "Loading" }),
-			).not.toBeInTheDocument();
+			).toBeNull();
 		});
 		await expect(dialog).toBeVisible();
 	},

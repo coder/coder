@@ -73,9 +73,7 @@ export const RestoresFocusToOpener: Story = {
 		const canvas = within(canvasElement);
 		const opener = canvas.getByRole("button", { name: "Show build logs" });
 		await userEvent.click(opener);
-		await waitFor(() =>
-			expect(screen.getByText("Creating template...")).toBeInTheDocument(),
-		);
+		await screen.findByText("Creating template...");
 		await userEvent.click(
 			screen.getByRole("button", { name: "Close build logs" }),
 		);

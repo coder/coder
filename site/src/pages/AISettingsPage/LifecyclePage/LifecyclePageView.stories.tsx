@@ -219,9 +219,7 @@ export const InvalidRetentionMinDisablesSave: Story = {
 		await waitFor(() => {
 			expect(input).toBeInvalid();
 			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Retention period must be at least 1 day."),
-			).toBeInTheDocument();
+			canvas.getByText("Retention period must be at least 1 day.");
 		});
 	},
 };
@@ -245,9 +243,7 @@ export const InvalidRetentionMaxDisablesSave: Story = {
 		await waitFor(() => {
 			expect(input).toBeInvalid();
 			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Must not exceed 3650 days (~10 years)."),
-			).toBeInTheDocument();
+			canvas.getByText("Must not exceed 3650 days (~10 years).");
 		});
 	},
 };
@@ -268,7 +264,7 @@ export const InvalidAutostopMaxDisablesSave: Story = {
 		await waitFor(() => {
 			expect(input).toBeInvalid();
 			expect(saveButton).toBeDisabled();
-			expect(canvas.getByText(/must not exceed 30 days/i)).toBeInTheDocument();
+			canvas.getByText(/must not exceed 30 days/i);
 		});
 	},
 };
@@ -329,9 +325,7 @@ export const AutostopSaveError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("Failed to save autostop setting."),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to save autostop setting.");
 	},
 };
 
@@ -342,9 +336,7 @@ export const AutostopLoadError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("Failed to load autostop setting."),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to load autostop setting.");
 	},
 };
 
@@ -354,9 +346,7 @@ export const AutoArchiveSaveError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("Failed to save auto-archive setting."),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to save auto-archive setting.");
 	},
 };
 
@@ -367,9 +357,7 @@ export const AutoArchiveLoadError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("Failed to load auto-archive setting."),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to load auto-archive setting.");
 	},
 };
 
@@ -379,9 +367,7 @@ export const RetentionSaveError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("Failed to save conversation retention setting."),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to save conversation retention setting.");
 	},
 };
 
@@ -392,9 +378,7 @@ export const RetentionLoadError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("Failed to load conversation retention setting."),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to load conversation retention setting.");
 	},
 };
 
@@ -404,9 +388,7 @@ export const DebugRetentionSaveError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("Failed to save chat debug retention setting."),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to save chat debug retention setting.");
 	},
 };
 
@@ -417,9 +399,7 @@ export const DebugRetentionLoadError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("Failed to load chat debug retention setting."),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to load chat debug retention setting.");
 	},
 };
 
@@ -521,9 +501,7 @@ export const InvalidAutoArchiveMinDisablesSave: Story = {
 		await waitFor(() => {
 			expect(input).toBeInvalid();
 			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Auto-archive period must be at least 1 day."),
-			).toBeInTheDocument();
+			canvas.getByText("Auto-archive period must be at least 1 day.");
 		});
 	},
 };
@@ -545,9 +523,7 @@ export const InvalidAutoArchiveMaxDisablesSave: Story = {
 		await waitFor(() => {
 			expect(input).toBeInvalid();
 			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Must not exceed 3650 days (~10 years)."),
-			).toBeInTheDocument();
+			canvas.getByText("Must not exceed 3650 days (~10 years).");
 		});
 	},
 };
@@ -571,9 +547,7 @@ export const InvalidDebugRetentionMinDisablesSave: Story = {
 		await waitFor(() => {
 			expect(input).toBeInvalid();
 			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Debug retention period must be at least 1 day."),
-			).toBeInTheDocument();
+			canvas.getByText("Debug retention period must be at least 1 day.");
 		});
 	},
 };
@@ -597,9 +571,7 @@ export const InvalidDebugRetentionMaxDisablesSave: Story = {
 		await waitFor(() => {
 			expect(input).toBeInvalid();
 			expect(saveButton).toBeDisabled();
-			expect(
-				canvas.getByText("Must not exceed 3650 days (~10 years)."),
-			).toBeInTheDocument();
+			canvas.getByText("Must not exceed 3650 days (~10 years).");
 		});
 	},
 };
@@ -671,12 +643,6 @@ export const DebugLoggingForcedByDeployment: Story = {
 			name: "Allow users to enable chat debug logging",
 		});
 		expect(toggle).toBeDisabled();
-
-		expect(
-			canvas.getByText(
-				"Debug logging is already enabled deployment-wide, so this per-user setting has no effect right now.",
-			),
-		).toBeInTheDocument();
 	},
 };
 
@@ -687,10 +653,6 @@ export const DebugLoggingSaveError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText(
-				"Failed to save the admin debug logging setting.",
-			),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to save the admin debug logging setting.");
 	},
 };

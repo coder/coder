@@ -107,16 +107,12 @@ export const Connected: Story = {
 
 		await step("show controls", async () => {
 			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() =>
-				expect(screen.getByText(autostopText)).toBeInTheDocument(),
-			);
+			await screen.findByText(autostopText);
 		});
 
 		await step("hide controls", async () => {
 			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() =>
-				expect(screen.queryByText(autostopText)).not.toBeInTheDocument(),
-			);
+			await waitFor(() => expect(screen.queryByText(autostopText)).toBeNull());
 		});
 	},
 };
@@ -144,16 +140,12 @@ export const ConnectedWithMaxDeadline: Story = {
 
 		await step("show controls", async () => {
 			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() =>
-				expect(screen.getByText(autostopText)).toBeInTheDocument(),
-			);
+			await screen.findByText(autostopText);
 		});
 
 		await step("hide controls", async () => {
 			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() =>
-				expect(screen.queryByText(autostopText)).not.toBeInTheDocument(),
-			);
+			await waitFor(() => expect(screen.queryByText(autostopText)).toBeNull());
 		});
 	},
 };

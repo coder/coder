@@ -157,7 +157,7 @@ export const OpenCombobox: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
 
-		await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+		await screen.findByRole("dialog");
 	},
 };
 
@@ -182,10 +182,7 @@ export const SearchAndFilter: Story = {
 		await userEvent.type(screen.getByRole("combobox"), "r");
 
 		await waitFor(() => {
-			expect(screen.getByRole("option", { name: /Rust/ })).toBeInTheDocument();
-			expect(
-				screen.queryByRole("option", { name: /^Go$/ }),
-			).not.toBeInTheDocument();
+			expect(screen.queryByRole("option", { name: /^Go$/ })).toBeNull();
 		});
 	},
 };

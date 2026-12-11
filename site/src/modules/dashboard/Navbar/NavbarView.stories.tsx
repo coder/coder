@@ -148,9 +148,7 @@ export const ForTemplateUpdateOnlyAdmin: Story = {
 		const aiSettingsLink = body.getByRole("menuitem", { name: "AI" });
 		await expect(aiSettingsLink).toHaveAttribute("href", "/ai/settings");
 		await userEvent.click(aiSettingsLink);
-		await expect(
-			await canvas.findByRole("heading", { name: "Templates" }),
-		).toBeInTheDocument();
+		await canvas.findByRole("heading", { name: "Templates" });
 	},
 };
 
@@ -193,9 +191,7 @@ export const ForMCPUpdateOnlyAdmin: Story = {
 		const aiSettingsLink = body.getByRole("menuitem", { name: "AI" });
 		await expect(aiSettingsLink).toHaveAttribute("href", "/ai/settings");
 		await userEvent.click(aiSettingsLink);
-		await expect(
-			await canvas.findByRole("heading", { name: "MCP servers" }),
-		).toBeInTheDocument();
+		await canvas.findByRole("heading", { name: "MCP servers" });
 	},
 };
 
@@ -236,9 +232,7 @@ export const ForMCPDeleteOnlyAdmin: Story = {
 		);
 		const body = within(canvasElement.ownerDocument.body);
 		await userEvent.click(body.getByRole("menuitem", { name: "AI" }));
-		await expect(
-			await canvas.findByRole("heading", { name: "MCP servers" }),
-		).toBeInTheDocument();
+		await canvas.findByRole("heading", { name: "MCP servers" });
 	},
 };
 
@@ -279,9 +273,7 @@ export const ForMCPCreateOnlyAdmin: Story = {
 		);
 		const body = within(canvasElement.ownerDocument.body);
 		await userEvent.click(body.getByRole("menuitem", { name: "AI" }));
-		await expect(
-			await canvas.findByRole("heading", { name: "Add MCP server" }),
-		).toBeInTheDocument();
+		await canvas.findByRole("heading", { name: "Add MCP server" });
 	},
 };
 

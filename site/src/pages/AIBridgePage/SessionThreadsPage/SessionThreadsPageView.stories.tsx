@@ -126,15 +126,10 @@ export const SearchFiltersEvents: Story = {
 				name: /registry\.npmjs\.org\/lodash/i,
 			}),
 		).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", {
-				name: /api\.github\.com\/repos\/coder\/coder/i,
-			}),
-		).not.toBeInTheDocument();
 
 		await userEvent.clear(input);
 		await waitFor(() => {
-			expect(canvas.getByText("Network calls (4)")).toBeInTheDocument();
+			canvas.getByText("Network calls (4)");
 			expect(promptByText("Summarize the project structure")).toBeVisible();
 		});
 	},

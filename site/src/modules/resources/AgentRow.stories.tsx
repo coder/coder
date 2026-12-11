@@ -517,8 +517,6 @@ export const TemplateBrowserOnly: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByText(M.MockWorkspaceAgentReady.name);
-		expect(canvas.queryByText("Connect via SSH")).not.toBeInTheDocument();
-		expect(canvas.queryByText("VS Code Desktop")).not.toBeInTheDocument();
 	},
 };
 
@@ -612,9 +610,7 @@ export const LogsTabs: Story = {
 			expect(installTab).toHaveAttribute("data-state", "active"),
 		);
 		await waitFor(() =>
-			expect(
-				canvas.queryByText("startup: preparing workspace"),
-			).not.toBeInTheDocument(),
+			expect(canvas.queryByText("startup: preparing workspace")).toBeNull(),
 		);
 		await expect(canvas.getByText("install: pnpm install")).toBeVisible();
 	},

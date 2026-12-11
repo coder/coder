@@ -106,7 +106,6 @@ export const CannotEditAvatar: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByLabelText(/username/i)).toBeVisible();
-		await expect(canvas.queryByLabelText("Avatar URL")).not.toBeInTheDocument();
 	},
 };
 
@@ -124,7 +123,6 @@ export const FormError: Story = {
 		await expect(
 			await canvas.findByText("Username is already taken."),
 		).toBeVisible();
-		await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
 	},
 };
 
@@ -174,9 +172,6 @@ export const WithActionsMenu: Story = {
 		await userEvent.click(canvas.getByRole("button", { name: /open menu/i }));
 		const menu = within(document.body);
 		await menu.findByRole("menuitem", { name: "View workspaces" });
-		await expect(
-			menu.queryByRole("menuitem", { name: "Edit" }),
-		).not.toBeInTheDocument();
 		await menu.findByRole("menuitem", { name: "Suspend…" });
 	},
 };

@@ -211,7 +211,7 @@ export const SequentialAuthFlow: Story = {
 			await waitFor(() => {
 				expect(
 					canvas.queryByRole("button", { name: /login with github/i }),
-				).not.toBeInTheDocument();
+				).toBeNull();
 			});
 		});
 

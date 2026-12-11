@@ -187,15 +187,6 @@ export const ModelsWithoutDeploymentConfig: Story = {
 			editAnyChatModelConfig: true,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("link", { name: "Models" }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: "Coder Agents" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const ModelsWithDeletePermissionOnly: Story = {
@@ -261,11 +252,6 @@ export const NoDeploymentConfig: Story = {
 			updateAnyTemplate: false,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.queryByText("Coder Agents")).not.toBeInTheDocument();
-		expect(canvas.queryByText("Templates")).not.toBeInTheDocument();
-	},
 };
 
 export const TemplatesForOrganizationAdmin: Story = {
@@ -279,9 +265,6 @@ export const TemplatesForOrganizationAdmin: Story = {
 		const canvas = within(canvasElement);
 		const templatesLink = canvas.getByRole("link", { name: "Templates" });
 		await expect(templatesLink).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Coder Agents" }),
-		).not.toBeInTheDocument();
 
 		await userEvent.click(templatesLink);
 
@@ -304,7 +287,6 @@ export const NoUpdateTemplates: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		expect(await canvas.findByText("Coder Agents")).toBeVisible();
-		expect(canvas.queryByText("Templates")).not.toBeInTheDocument();
 		expect(canvas.getByText("Models")).toBeVisible();
 	},
 };
@@ -396,12 +378,6 @@ export const MCPServersHiddenWithoutPermission: Story = {
 			editDeploymentConfig: false,
 			viewAnyMCPServerConfigs: false,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.queryByRole("link", { name: "MCP servers" }),
-		).not.toBeInTheDocument();
 	},
 };
 

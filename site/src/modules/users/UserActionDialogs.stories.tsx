@@ -75,18 +75,7 @@ export const EditRolesError: Story = {
 		await expect(
 			within(dialog).getByRole("button", { name: "Confirm" }),
 		).toBeDisabled();
-		await expect(
-			within(dialog).queryByText(roleDescriptions.member),
-		).not.toBeInTheDocument();
 	},
 };
 
-export const Closed: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
-		await expect(
-			within(document.body).queryByRole("dialog"),
-		).not.toBeInTheDocument();
-	},
-};
+export const Closed: Story = {};

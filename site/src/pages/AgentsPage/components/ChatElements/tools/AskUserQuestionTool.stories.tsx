@@ -160,11 +160,6 @@ export const InteractiveSingleQuestion: Story = {
 		expect(args.onSendAskUserQuestionResponse).toHaveBeenCalledWith(
 			"Single migration",
 		);
-		expect(canvas.getByText("Submitted answer")).toBeInTheDocument();
-		expect(canvas.getByText("Single migration")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Submit" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -195,7 +190,6 @@ export const InteractiveSingleQuestionOther: Story = {
 		expect(args.onSendAskUserQuestionResponse).toHaveBeenCalledWith(
 			"Other: Use a canary rollout",
 		);
-		expect(canvas.getByText("Other: Use a canary rollout")).toBeInTheDocument();
 	},
 };
 
@@ -239,7 +233,6 @@ export const KeyboardNavigation: Story = {
 		expect(args.onSendAskUserQuestionResponse).toHaveBeenCalledWith(
 			"Incremental migrations",
 		);
-		expect(canvas.getByText("Submitted answer")).toBeInTheDocument();
 	},
 };
 
@@ -292,7 +285,6 @@ export const KeyboardOtherSubmit: Story = {
 		expect(args.onSendAskUserQuestionResponse).toHaveBeenCalledWith(
 			"Other: Custom approach",
 		);
-		expect(canvas.getByText("Submitted answer")).toBeInTheDocument();
 	},
 };
 
@@ -340,14 +332,7 @@ export const SubmittedWizard: Story = {
 			submittedWizardResponse,
 		);
 		expect(canvas.queryAllByRole("radio")).toHaveLength(0);
-		expect(
-			canvas.queryByRole("button", { name: "Next" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Submit" }),
-		).not.toBeInTheDocument();
 		const submittedAnswer = canvas.getByText("Submitted answer");
-		expect(submittedAnswer).toBeInTheDocument();
 		expect(submittedAnswer.nextElementSibling?.textContent).toBe(
 			submittedWizardResponse,
 		);

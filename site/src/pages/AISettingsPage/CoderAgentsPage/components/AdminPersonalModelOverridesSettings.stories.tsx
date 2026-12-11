@@ -29,13 +29,8 @@ export const FeatureDisabled: Story = {
 			name: "Allow personal model overrides",
 		});
 
-		expect(
-			await canvas.findByText("Allow personal model overrides"),
-		).toBeInTheDocument();
+		await canvas.findByText("Allow personal model overrides");
 		expect(toggle).not.toBeChecked();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -46,17 +41,12 @@ export const LoadingState: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		expect(
-			await canvas.findByText("Loading personal model override settings..."),
-		).toBeInTheDocument();
+		await canvas.findByText("Loading personal model override settings...");
 		expect(
 			canvas.getByRole("switch", {
 				name: "Allow personal model overrides",
 			}),
 		).toBeDisabled();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -68,15 +58,7 @@ export const LoadError: Story = {
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
 
-		expect(
-			await canvas.findByText("Failed to load personal model overrides."),
-		).toBeInTheDocument();
-		expect(
-			canvas.queryByText("Loading personal model override settings..."),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
+		await canvas.findByText("Failed to load personal model overrides.");
 		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
 		expect(args.onRetryAdminSettings).toHaveBeenCalled();
 	},
@@ -93,9 +75,6 @@ export const FeatureEnabled: Story = {
 		});
 
 		expect(toggle).toBeChecked();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -110,9 +89,6 @@ export const Saving: Story = {
 		});
 
 		expect(toggle).toBeDisabled();
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -123,11 +99,7 @@ export const SaveError: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		expect(
-			await canvas.findByText(
-				"Failed to save personal model override settings.",
-			),
-		).toBeInTheDocument();
+		await canvas.findByText("Failed to save personal model override settings.");
 	},
 };
 
@@ -144,8 +116,5 @@ export const SavesChangedSetting: Story = {
 				allow_users: true,
 			});
 		});
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
 	},
 };

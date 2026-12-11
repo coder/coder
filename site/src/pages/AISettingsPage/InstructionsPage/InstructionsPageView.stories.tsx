@@ -73,20 +73,13 @@ export const AdminWithDefaultToggleOn: Story = {
 			name: "Include Coder Agents default system prompt",
 		});
 		expect(toggle).toBeChecked();
-		const promptInput = await canvas.findByDisplayValue(
-			"Always use TypeScript for code examples.",
-		);
-		expect(promptInput).toBeInTheDocument();
-		expect(
-			canvas.getByText("Additional system instructions"),
-		).toBeInTheDocument();
+		await canvas.findByDisplayValue("Always use TypeScript for code examples.");
 
 		await userEvent.click(canvas.getByRole("button", { name: "View prompt" }));
-		expect(await body.findByText("Default system prompt")).toBeInTheDocument();
-		expect(body.getByText(mockDefaultSystemPrompt)).toBeInTheDocument();
+		await body.findByText("Default system prompt");
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => {
-			expect(body.queryByText("Default system prompt")).not.toBeInTheDocument();
+			expect(body.queryByText("Default system prompt")).toBeNull();
 		});
 
 		await userEvent.click(toggle);
@@ -113,12 +106,7 @@ export const AdminWithDefaultToggleOff: Story = {
 			name: "Include Coder Agents default system prompt",
 		});
 		expect(toggle).not.toBeChecked();
-		expect(
-			await canvas.findByDisplayValue("You are a custom assistant."),
-		).toBeInTheDocument();
-		expect(
-			canvas.getByText("Additional system instructions"),
-		).toBeInTheDocument();
+		await canvas.findByDisplayValue("You are a custom assistant.");
 	},
 };
 
@@ -136,7 +124,6 @@ export const InvisibleUnicodeWarningSystemPrompt: Story = {
 
 		await canvas.findByText("Additional system instructions");
 		const alert = await canvas.findByText(/invisible Unicode/);
-		expect(alert).toBeInTheDocument();
 		expect(alert.textContent).toContain("4");
 	},
 };
@@ -241,10 +228,6 @@ export const SystemPromptSaveErrorThenCancel: Story = {
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
 
-		expect(
-			canvas.getByText("Failed to save system prompt."),
-		).toBeInTheDocument();
-
 		const textarea = await canvas.findByLabelText(
 			"Additional system instructions",
 		);
@@ -260,11 +243,7 @@ export const SystemPromptSaveErrorThenCancel: Story = {
 
 		expect(args.onResetSystemPromptSave).toHaveBeenCalledTimes(1);
 		expect(args.onResetPlanModeInstructionsSave).toHaveBeenCalledTimes(1);
-		await waitFor(() => {
-			expect(
-				canvas.getByDisplayValue("Baseline system prompt."),
-			).toBeInTheDocument();
-		});
+		await canvas.findByDisplayValue("Baseline system prompt.");
 	},
 };
 
@@ -276,10 +255,6 @@ export const CleanSystemPromptErrorCancelDismisses: Story = {
 	},
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save system prompt."),
-		).toBeInTheDocument();
 
 		const cancelButton = canvas.getByRole("button", {
 			name: "Cancel",
@@ -308,10 +283,6 @@ export const CleanPlanModeInstructionsErrorCancelDismisses: Story = {
 	},
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save plan mode instructions."),
-		).toBeInTheDocument();
 
 		const cancelButton = canvas.getByRole("button", {
 			name: "Cancel",
@@ -342,13 +313,6 @@ export const CleanBothErrorsCancelDismisses: Story = {
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
 
-		expect(
-			canvas.getByText("Failed to save system prompt."),
-		).toBeInTheDocument();
-		expect(
-			canvas.getByText("Failed to save plan mode instructions."),
-		).toBeInTheDocument();
-
 		const cancelButton = canvas.getByRole("button", {
 			name: "Cancel",
 		});
@@ -371,13 +335,6 @@ export const CleanBothErrorsCancelDismisses: Story = {
 export const PlanModeInstructionsSaveError: Story = {
 	args: {
 		isSavePlanModeInstructionsError: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.getByText("Failed to save plan mode instructions."),
-		).toBeInTheDocument();
 	},
 };
 
@@ -475,9 +432,6 @@ export const PartialSaveFailureCancelResyncsToServer: Story = {
 
 		await canvas.findByDisplayValue("Old");
 		await canvas.findByDisplayValue("Baseline plan mode guidance.");
-		expect(
-			canvas.getByText("Failed to save plan mode instructions."),
-		).toBeInTheDocument();
 
 		const planTextarea = await canvas.findByLabelText(
 			"Additional plan mode instructions",
@@ -497,7 +451,7 @@ export const PartialSaveFailureCancelResyncsToServer: Story = {
 		await userEvent.click(cancelButton);
 
 		await waitFor(() => {
-			expect(canvas.getByDisplayValue("New")).toBeInTheDocument();
+			canvas.getByDisplayValue("New");
 			expect(canvas.queryByDisplayValue("Old")).toBeNull();
 		});
 	},

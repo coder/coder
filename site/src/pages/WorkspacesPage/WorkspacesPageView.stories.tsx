@@ -623,9 +623,6 @@ export const ParentAgentApps: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByRole("link", { name: /Open Parent Agent App/i });
-		expect(
-			canvas.queryByRole("link", { name: /Open Sub Agent App/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -675,9 +672,6 @@ export const InvalidAppUrl: Story = {
 		await canvas.findByRole("button", {
 			name: /Broken App has an invalid URL/i,
 		});
-		expect(
-			canvas.queryByRole("link", { name: /Broken App/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

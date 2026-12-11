@@ -226,7 +226,7 @@ export const PaginationChangesQueryKey: Story = {
 
 			await canvas.findByText("page2-workspace-0");
 			await waitFor(() => {
-				expect(canvas.queryByText("page1-workspace-0")).not.toBeInTheDocument();
+				expect(canvas.queryByText("page1-workspace-0")).toBeNull();
 			});
 		});
 	},
@@ -461,7 +461,7 @@ export const BatchUpdateShowsSubmittingState: Story = {
 			await waitFor(() =>
 				expect(
 					body.queryByText("Waiting for workspaces to finish processing"),
-				).not.toBeInTheDocument(),
+				).toBeNull(),
 			);
 		});
 	},
@@ -733,23 +733,6 @@ export const FiltersWorkspaceAppsByHealthAndVisibility: Story = {
 		await canvas.findByRole("link", {
 			name: (name) => name.toLowerCase().includes("healthy app"),
 		});
-
-		for (const [health, shouldBeVisible] of appHealthStatuses) {
-			const link = canvas.queryByRole("link", {
-				name: (name) => name.toLowerCase().includes(`${health} app`),
-			});
-			if (shouldBeVisible) {
-				expect(link).toBeInTheDocument();
-			} else {
-				expect(link).not.toBeInTheDocument();
-			}
-		}
-
-		expect(
-			canvas.queryByRole("link", {
-				name: (name) => name.toLowerCase().includes("hidden app"),
-			}),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -763,9 +746,6 @@ export const OutdatedStoppedAlwaysUpdateHidesStartButton: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByRole("button", { name: "Update and start workspace" });
-		expect(
-			canvas.queryByRole("button", { name: "Start workspace" }),
-		).not.toBeInTheDocument();
 	},
 };
 

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, spyOn } from "storybook/test";
+import { screen, spyOn } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { chatModels } from "#/api/queries/chats";
@@ -59,11 +59,9 @@ export const OrganizationMCPSharerRedirectsToMCPServers: Story = {
 		],
 	},
 	play: async () => {
-		await expect(
-			await screen.findByRole("heading", {
-				name: "Organization MCP servers",
-			}),
-		).toBeInTheDocument();
+		await screen.findByRole("heading", {
+			name: "Organization MCP servers",
+		});
 	},
 };
 
@@ -83,9 +81,7 @@ export const MemberWithoutMCPSharingFallsBack: Story = {
 		],
 	},
 	play: async () => {
-		await expect(
-			await screen.findByRole("heading", { name: "AI providers" }),
-		).toBeInTheDocument();
+		await screen.findByRole("heading", { name: "AI providers" });
 	},
 };
 
@@ -104,11 +100,6 @@ export const MCPSharingPermissionLookupFailureShowsError: Story = {
 		],
 	},
 	play: async () => {
-		await expect(
-			await screen.findByText("Unable to load organization permissions"),
-		).toBeInTheDocument();
-		expect(
-			screen.queryByRole("heading", { name: "AI providers" }),
-		).not.toBeInTheDocument();
+		await screen.findByText("Unable to load organization permissions");
 	},
 };

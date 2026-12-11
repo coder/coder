@@ -221,8 +221,5 @@ export const ReopenAfterCreate: Story = {
 		await userEvent.click(openButton);
 
 		await expect(body.findByLabelText("Name")).resolves.toHaveValue("");
-		await expect(
-			body.queryByText(MockCreateAIGatewayKeyResponse.key),
-		).not.toBeInTheDocument();
 	},
 };

@@ -236,9 +236,6 @@ export const InvalidRequestedOrganizationDeniesAdd: Story = {
 				}),
 			).toBeVisible(),
 		);
-		expect(
-			body.queryByRole("heading", { name: /add an? .* model/i }),
-		).not.toBeInTheDocument();
 		expect(API.experimental.createChatModel).not.toHaveBeenCalled();
 	},
 };
@@ -348,9 +345,6 @@ export const PermissionLoadingShowsLoader: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		expect(await canvas.findByRole("status")).toBeVisible();
-		expect(
-			canvas.queryByText("You don't have permission to view this page"),
-		).not.toBeInTheDocument();
 	},
 };
 

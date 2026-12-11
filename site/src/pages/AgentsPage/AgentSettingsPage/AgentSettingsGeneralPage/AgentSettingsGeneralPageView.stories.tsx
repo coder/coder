@@ -152,7 +152,7 @@ export const TogglesSendShortcut: Story = {
 			name: "Require Cmd/Ctrl+Enter to send messages",
 		});
 
-		expect(await canvas.findByText("Keyboard shortcuts")).toBeInTheDocument();
+		await canvas.findByText("Keyboard shortcuts");
 		expect(toggle).not.toBeChecked();
 
 		await userEvent.click(toggle);
@@ -223,9 +223,7 @@ export const ShowsChatDebugLoggingToggle: Story = {
 			name: "Enable personal chat debug logging",
 		});
 
-		expect(
-			await canvas.findByText("Record debug logs for my chats"),
-		).toBeInTheDocument();
+		await canvas.findByText("Record debug logs for my chats");
 		await userEvent.click(toggle);
 		await waitFor(() => {
 			expect(args.onSaveUserDebugLogging).toHaveBeenCalledWith({

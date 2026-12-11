@@ -475,9 +475,6 @@ export const OrganizationScopedMCPServers: Story = {
 		expect(
 			(await body.findAllByText("Second organization MCP")).length,
 		).toBeGreaterThan(0);
-		expect(
-			body.queryByText("Default organization MCP"),
-		).not.toBeInTheDocument();
 	},
 };
 

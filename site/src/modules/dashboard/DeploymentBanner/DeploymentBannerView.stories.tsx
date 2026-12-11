@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor, within } from "storybook/test";
+import { screen, userEvent, waitFor, within } from "storybook/test";
 import type {
 	AppFamilyName,
 	DeploymentStats,
@@ -156,8 +156,6 @@ export const WithDismissedHealthIssues: Story = {
 		const canvas = within(canvasElement);
 		const trigger = canvas.getByTestId("deployment-health-trigger");
 		await userEvent.hover(trigger);
-		await waitFor(() =>
-			expect(screen.getByRole("tooltip")).toBeInTheDocument(),
-		);
+		await screen.findByRole("tooltip");
 	},
 };

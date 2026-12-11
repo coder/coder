@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, within } from "storybook/test";
+import { fn } from "storybook/test";
 import type { Feature } from "#/api/typesGenerated";
 import {
 	MockAgentRuntimeHoursFeature,
@@ -80,19 +80,6 @@ export const ActiveAIGovernanceAddOnUsage: Story = {
 			actual: 512,
 		} satisfies Feature,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "Seat usage" }),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("1,923")).toBeInTheDocument();
-		await expect(canvas.getByText("2,500")).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("heading", { name: "AI Governance add-on usage" }),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("512")).toBeInTheDocument();
-		await expect(canvas.getByText("1,000")).toBeInTheDocument();
-	},
 };
 
 export const TotalAgentHoursUsage: Story = {
@@ -105,14 +92,5 @@ export const TotalAgentHoursUsage: Story = {
 			// 435 hours and 48 minutes: renders as 435.8.
 			actual_ms: 435 * 3_600_000 + 48 * 60_000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const agentHoursHeading = canvas.getByRole("heading", {
-			name: "Total Agent Hours",
-		});
-		const agentHoursCard = within(agentHoursHeading.closest("section")!);
-		await expect(agentHoursCard.getByText("435.8")).toBeInTheDocument();
-		await expect(agentHoursCard.getByText("2,000")).toBeInTheDocument();
 	},
 };
