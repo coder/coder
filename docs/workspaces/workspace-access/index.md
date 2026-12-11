@@ -131,6 +131,8 @@ The **Connect via SSH** button on the workspace page shows the exact command for
 
 `coder` is the default hostname suffix.
 Your administrator can change it with [`CODER_WORKSPACE_HOSTNAME_SUFFIX`](../../reference/cli/server/index.md#--workspace-hostname-suffix).
+If the suffix isn't `coder`, `coder config-ssh` asks before it writes the suffix to your SSH config.
+To skip the question, pass `--hostname-suffix <suffix>` or `--yes`.
 
 > [!TIP]
 > If you use a third-party SSH client that discovers hosts by parsing `~/.ssh/config` (such as the VS Code Remote-SSH sidebar or scripts that enumerate known hosts), run `coder config-ssh --no-wildcard` instead.

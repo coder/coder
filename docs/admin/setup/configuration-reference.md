@@ -752,7 +752,7 @@ Valid values are 'canvas', 'webgl', or 'dom'.
 
 Workspace hostnames use this suffix in SSH config and Coder Connect on Coder Desktop.
 By default it is coder, resulting in names like myworkspace.coder.
-The suffix must not start with a dot, and must not contain spaces, newlines, or glob characters (* and ?).
+The suffix may contain only ASCII letters, digits, '.', '-' and '_', and must not start with a dot or a hyphen.
 
 - Type: `string`
 - Environment variable: `CODER_WORKSPACE_HOSTNAME_SUFFIX`

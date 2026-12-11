@@ -149,6 +149,7 @@ func TestConfigSSH(t *testing.T) {
 	matches := []struct {
 		match, write string
 	}{
+		{match: `"test-coder.*"`, write: "yes"},
 		{match: "Continue?", write: "yes"},
 	}
 	for _, m := range matches {
@@ -392,6 +393,57 @@ func TestConfigSSH_DeploymentOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfigSSH_DeploymentHostnameSuffix(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("See coder/internal#117")
+	}
+
+	client := coderdtest.New(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{HostnameSuffix: "com"},
+	})
+	_ = coderdtest.CreateFirstUser(t, client)
+
+	run := func(t *testing.T, sshConfigPath string, args []string, matches ...string) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+		inv, root := clitest.New(t, append([]string{"config-ssh", "--ssh-config-file", sshConfigPath}, args...)...)
+		clitest.SetupConfig(t, client, root)
+		stdout := expecter.NewAttachedToInvocation(t, inv)
+		stdin := testutil.NewWriterAttachedToInvocation(t, testutil.Logger(t), inv)
+		done := tGo(t, func() { assert.NoError(t, inv.Run()) })
+		for i := 0; i < len(matches); i += 2 {
+			stdout.ExpectMatch(ctx, matches[i])
+			stdin.WriteLine(matches[i+1])
+		}
+		<-done
+	}
+
+	t.Run("Decline", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		run(t, path, nil, `"*.com"`, "no", "Continue?", "yes")
+		require.NotContains(t, sshConfigFileRead(t, path), "*.com")
+	})
+
+	t.Run("AllowThenNoPrompt", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		run(t, path, nil, `"*.com"`, "yes", "Continue?", "yes")
+		require.Contains(t, sshConfigFileRead(t, path), "Host *.com\n")
+		// Each run uses a new global config path, so the section still changes.
+		run(t, path, nil, "Continue?", "yes")
+		require.Contains(t, sshConfigFileRead(t, path), "Host *.com\n")
+	})
+
+	t.Run("FlagNoPrompt", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		run(t, path, []string{"--hostname-suffix", "com"}, "Continue?", "yes")
+		require.Contains(t, sshConfigFileRead(t, path), "Host *.com\n")
+	})
 }
 
 func TestConfigSSH_MissingDirectory(t *testing.T) {
