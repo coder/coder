@@ -1,6 +1,7 @@
 package coderd_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -12,6 +13,8 @@ import (
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
@@ -214,4 +217,38 @@ func TestApplyDefaultScheduleToExistingWorkspaces(t *testing.T) {
 		Action:     database.AuditActionWrite,
 	}))
 	require.False(t, auditor.Contains(t, database.AuditLog{ResourceID: excluded.ID}))
+}
+
+func TestApplyDefaultScheduleKeepsPendingStart(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	weekdays := "CRON_TZ=UTC 0 9 * * 1-5"
+	workspace := coderdtest.CreateWorkspace(t, member, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+		cwr.AutostartSchedule = &weekdays
+	})
+	ctx := testutil.Context(t, testutil.WaitLong)
+	// A start that is due, but the lifecycle executor has not run it yet.
+	due := dbtime.Now().Add(-time.Minute)
+	err := db.UpdateWorkspaceNextStartAt(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceNextStartAtParams{
+		ID:          workspace.ID,
+		NextStartAt: sql.NullTime{Valid: true, Time: due},
+	})
+	require.NoError(t, err)
+
+	// Only the TTL changes, so the pending start stays.
+	_, err = member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{UserDefaultWorkspaceSchedule: codersdk.UserDefaultWorkspaceSchedule{
+		AutostartSchedule:         weekdays,
+		TTLMillis:                 ptr.Ref(3 * time.Hour.Milliseconds()),
+		ApplyToExistingWorkspaces: true,
+	}})
+	require.NoError(t, err)
+	got, err := member.Workspace(ctx, workspace.ID)
+	require.NoError(t, err)
+	require.WithinDuration(t, due, *got.NextStartAt, time.Second)
 }
