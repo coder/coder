@@ -473,7 +473,9 @@ export interface AIModel {
 	readonly org_price: AIModelTokenPrices;
 	/**
 	 * PriceSource is where the price in effect for the model comes from. It
-	 * is none when the provider is deleted, whatever prices are recorded.
+	 * is none when the provider is deleted, whatever prices are recorded. A
+	 * retired model's organization price does not apply, so its source is the
+	 * site-wide price, or none.
 	 */
 	readonly price_source: AIModelEffectivePriceSource;
 	/**
