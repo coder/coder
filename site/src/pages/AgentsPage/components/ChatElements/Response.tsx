@@ -14,6 +14,7 @@ import {
 import { CopyButton } from "#/components/CopyButton/CopyButton";
 import { useTheme } from "#/theme/context";
 import { chatRemarkPlugins } from "./chatMarkdown";
+import { rehypeInlineCodeSpacing } from "./inlineCodeSpacing";
 import {
 	type InlineNode,
 	inlineNodeIndexProperty,
@@ -41,8 +42,10 @@ type ResponseProps = Omit<React.ComponentProps<"div">, "children"> & {
 // this, JSX fragments such as <ComponentName prop={value} /> are
 // consumed by rehype-raw and then stripped by rehype-sanitize,
 // silently destroying content mid-stream.
+// Inline code spacing must run after sanitize, which strips its classes.
 const chatRehypePlugins = [
 	defaultRehypePlugins.sanitize,
+	rehypeInlineCodeSpacing,
 	defaultRehypePlugins.harden,
 ];
 
@@ -53,6 +56,7 @@ const chatRehypePlugins = [
 const inlineNodeRehypePlugins = [
 	defaultRehypePlugins.sanitize,
 	rehypeInlineNodes,
+	rehypeInlineCodeSpacing,
 	defaultRehypePlugins.harden,
 ];
 
@@ -68,11 +72,17 @@ const markdownRootClassName = cn(
 	// only matches numeric steps and overrides heading and block margins).
 	"space-y-[0px] [&>*]:my-0 [&>*+*]:mt-4",
 	"[&>:where(h1)+*]:mt-3 [&>:where(h2)+*]:mt-2.5 [&>:where(h3)+*]:mt-2 [&>:where(h4,h5,h6)+*]:mt-1.5",
-	"[&>*+h1]:mt-7 [&>*+h2]:mt-6 [&>*+h3]:mt-5 [&>*+hr]:mt-6 [&>hr+*]:mt-6",
+	"[&>:where(h3)+:is(ul,ol)]:mt-2.5 [&>:where(h3)+p]:mt-3",
+	"[&>*+h1]:mt-7 [&>*+h2]:mt-6 [&>*+h3]:mt-7 [&>*+hr]:mt-6 [&>hr+*]:mt-6",
 	// Streamdown places list markers inside the text box, so wrapped lines
 	// start under the marker. Outside markers align them with the item text.
-	"[&_ol]:list-outside [&_ol]:pl-6 [&_ul]:list-outside [&_ul]:pl-6",
-	"[&_li>ol]:mt-1 [&_li>ul]:mt-1",
+	"[&_ol]:list-outside [&_ol]:pl-6",
+	// Drawn bullets sit in the 16px gutter, centered on the first line.
+	"[&_ul]:pl-4 [&_ul>li]:relative [&_ul>li]:list-none",
+	"[&_ul>li:not(.task-list-item)]:before:absolute [&_ul>li:not(.task-list-item)]:before:-left-4 [&_ul>li:not(.task-list-item)]:before:top-3.5 [&_ul>li:not(.task-list-item)]:before:-translate-y-1/2",
+	"[&_ul>li:not(.task-list-item)]:before:size-[5px] [&_ul>li:not(.task-list-item)]:before:rounded-full [&_ul>li:not(.task-list-item)]:before:bg-content-primary",
+	"[&_ul_ul>li:not(.task-list-item)]:before:size-1.5 [&_ul_ul>li:not(.task-list-item)]:before:border [&_ul_ul>li:not(.task-list-item)]:before:border-content-primary [&_ul_ul>li:not(.task-list-item)]:before:bg-transparent",
+	"[&>ul>li+li]:mt-1.5 [&_li>ol]:mt-1 [&_li>ul]:mt-0.5 [&_li>ul>li+li]:mt-0.5",
 	// The checkbox replaces the marker only on task items, so mixed lists
 	// keep their other bullets and nested task lists keep their indent.
 	"[&_.task-list-item]:list-none",
@@ -278,8 +288,13 @@ const createComponents = (
 			</td>
 		),
 		// Inline code only, fenced blocks are handled by the pre override.
-		code: ({ children }: MarkdownComponentProps) => (
-			<code className="rounded bg-surface-quaternary/25 px-1.5 py-0.5 font-mono text-xs font-normal leading-none text-content-primary">
+		code: ({ children, className }: MarkdownComponentProps) => (
+			<code
+				className={cn(
+					"rounded bg-surface-quaternary/25 px-1 py-0 font-mono text-xs font-normal leading-none text-content-primary",
+					className,
+				)}
+			>
 				{children}
 			</code>
 		),
