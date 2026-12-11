@@ -54,9 +54,7 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({
 	});
 
 	const queryClient = useQueryClient();
-	const loginMutation = useMutation(
-		login({ checks: permissionChecks }, queryClient),
-	);
+	const loginMutation = useMutation(login());
 
 	const logoutMutation = useMutation(logout(queryClient));
 	const updateProfileMutation = useMutation({
@@ -78,7 +76,8 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({
 	const isConfiguringTheFirstUser =
 		!hasFirstUserQuery.isLoading && !hasFirstUserQuery.data;
 	const isSignedIn = userQuery.isSuccess && userQuery.data !== undefined;
-	const isSigningIn = loginMutation.isPending;
+	// A successful sign-in reloads the page, so stay pending until it does.
+	const isSigningIn = loginMutation.isPending || loginMutation.isSuccess;
 	const isUpdatingProfile = updateProfileMutation.isPending;
 
 	const signOut = useCallback(() => {
