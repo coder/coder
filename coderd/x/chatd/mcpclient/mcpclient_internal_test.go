@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
@@ -86,4 +87,25 @@ func TestBuildAuthHeadersSkipsFailedToken(t *testing.T) {
 		)
 		require.Equal(t, "Bearer valid", headers["Authorization"])
 	})
+}
+
+func TestNewMCPToolReadOnlyHint(t *testing.T) {
+	t.Parallel()
+
+	ro := newMCPTool(uuid.New(), "srv", &mcp.Tool{
+		Name:        "search",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, nil, false, secretRedactor{}, 0, false)
+	require.True(t, ro.IsReadOnlyMCPTool())
+
+	rw := newMCPTool(uuid.New(), "srv", &mcp.Tool{
+		Name:        "write",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false},
+	}, nil, false, secretRedactor{}, 0, false)
+	require.False(t, rw.IsReadOnlyMCPTool())
+
+	nilAnnot := newMCPTool(uuid.New(), "srv", &mcp.Tool{
+		Name: "plain",
+	}, nil, false, secretRedactor{}, 0, false)
+	require.False(t, nilAnnot.IsReadOnlyMCPTool())
 }
