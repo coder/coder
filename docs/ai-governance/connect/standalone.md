@@ -106,6 +106,7 @@ If Coder requires client mTLS, also set `aigateway.coderTLS.clientSecret.name`.
 The chart defaults to one replica, a `ClusterIP` Service, and a data-plane listener on port 4001.
 It also enables a separate Prometheus listener on port 2112.
 Ingress and `HTTPRoute` are disabled by default.
+To change the data-plane listener port, set `aigateway.containerPorts.http`.
 
 For the complete chart configuration, including private CAs, mTLS, Ingress, Kubernetes Gateway API, and additional manifests, refer to the [AI Gateway Helm chart README](../../../helm/ai-gateway/README.md).
 
