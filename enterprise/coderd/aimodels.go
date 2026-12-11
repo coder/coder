@@ -85,7 +85,7 @@ func (api *API) listOrganizationAIModels(rw http.ResponseWriter, r *http.Request
 	}
 
 	filtered := providerID != uuid.Nil
-	models, err := api.organizationAIModels(ctx, database.GetAIModelsParams{
+	models, err := organizationAIModels(ctx, api.Database, database.GetAIModelsParams{
 		OrganizationID: org.ID,
 		States:         []string{string(state)},
 		ID:             uuid.NullUUID{},
@@ -132,7 +132,7 @@ func (api *API) organizationAIModel(rw http.ResponseWriter, r *http.Request) {
 	logger := api.Logger.With(slog.F("organization_id", org.ID), slog.F("ai_model_id", id))
 
 	// A model is named by its ID here, so every state is selected.
-	models, err := api.organizationAIModels(ctx, database.GetAIModelsParams{
+	models, err := organizationAIModels(ctx, api.Database, database.GetAIModelsParams{
 		OrganizationID: org.ID,
 		States:         []string{string(codersdk.AIModelStateActive), string(codersdk.AIModelStateRetired)},
 		ID:             uuid.NullUUID{UUID: id, Valid: true},
@@ -302,13 +302,32 @@ func (api *API) changeOrganizationAIModelPrice(
 	cacheRead, cacheWrite := nullPrice(prices.CacheReadPrice), nullPrice(prices.CacheWritePrice)
 
 	// The audit diff is set only after the transaction commits, so a
-	// rolled-back change is not audited.
+	// rolled-back change is not audited. The response is read in the same
+	// transaction, so a failure to build it leaves the price unchanged.
 	var (
 		changed           bool
 		previous, updated database.AuditableAIModelOrgPrice
+		model             codersdk.AIModel
 	)
 	err := api.Database.InTx(func(tx database.Store) error {
 		changed = false
+		readModel := func() error {
+			models, err := organizationAIModels(ctx, tx, database.GetAIModelsParams{
+				OrganizationID: org.ID,
+				States:         []string{string(codersdk.AIModelStateActive)},
+				ID:             uuid.NullUUID{UUID: id, Valid: true},
+				ProviderID:     uuid.NullUUID{},
+				Model:          sql.NullString{},
+			})
+			if err != nil {
+				return xerrors.Errorf("get ai model after changing its org price: %w", err)
+			}
+			if len(models) == 0 {
+				return xerrors.New("ai model not found after changing its org price")
+			}
+			model = models[0]
+			return nil
+		}
 		// The per-model lock serializes reading the price being replaced
 		// with storing its replacement.
 		if err := tx.AcquireLock(ctx, database.LockIDAIModelOrgPrice(id)); err != nil {
@@ -330,7 +349,7 @@ func (api *API) changeOrganizationAIModelPrice(
 		row := rows[0]
 		previous = row.AIModel.AuditableOrgPrice(row.ProviderName, row.InputPrice, row.OutputPrice, row.CacheReadPrice, row.CacheWritePrice)
 		if row.InputPrice == input && row.OutputPrice == output && row.CacheReadPrice == cacheRead && row.CacheWritePrice == cacheWrite {
-			return nil
+			return readModel()
 		}
 		// The insert checks the model and its provider again, under row
 		// locks, in case either changed since the read above.
@@ -351,7 +370,7 @@ func (api *API) changeOrganizationAIModelPrice(
 		}
 		updated = row.AIModel.AuditableOrgPrice(row.ProviderName, inserted.InputPrice, inserted.OutputPrice, inserted.CacheReadPrice, inserted.CacheWritePrice)
 		changed = true
-		return nil
+		return readModel()
 	}, nil)
 	if errors.Is(err, errAIModelNotPriceable) {
 		httpapi.ResourceNotFound(rw)
@@ -372,30 +391,13 @@ func (api *API) changeOrganizationAIModelPrice(
 	} else {
 		commitAudit(false)
 	}
-
-	models, err := api.organizationAIModels(ctx, database.GetAIModelsParams{
-		OrganizationID: org.ID,
-		States:         []string{string(codersdk.AIModelStateActive), string(codersdk.AIModelStateRetired)},
-		ID:             uuid.NullUUID{UUID: id, Valid: true},
-		ProviderID:     uuid.NullUUID{},
-		Model:          sql.NullString{},
-	})
-	if err != nil {
-		logger.Error(ctx, "failed to get ai model after changing its org price", slog.Error(err))
-		httpapi.InternalServerError(rw, err)
-		return
-	}
-	if len(models) == 0 {
-		httpapi.ResourceNotFound(rw)
-		return
-	}
-	httpapi.Write(ctx, rw, http.StatusOK, models[0])
+	httpapi.Write(ctx, rw, http.StatusOK, model)
 }
 
 // organizationAIModels returns the models that match params, each with the
 // Coder Agents configurations that serve it and that the caller can read.
-func (api *API) organizationAIModels(ctx context.Context, params database.GetAIModelsParams) ([]codersdk.AIModel, error) {
-	rows, err := api.Database.GetAIModels(ctx, params)
+func organizationAIModels(ctx context.Context, db database.Store, params database.GetAIModelsParams) ([]codersdk.AIModel, error) {
+	rows, err := db.GetAIModels(ctx, params)
 	if err != nil {
 		return nil, xerrors.Errorf("get ai models: %w", err)
 	}
@@ -404,7 +406,7 @@ func (api *API) organizationAIModels(ctx context.Context, params database.GetAIM
 	}
 
 	// GetChatModelConfigs returns only the configurations the caller can read.
-	configs, err := api.Database.GetChatModelConfigs(ctx, params.OrganizationID)
+	configs, err := db.GetChatModelConfigs(ctx, params.OrganizationID)
 	if err != nil {
 		return nil, xerrors.Errorf("get coder agents configurations: %w", err)
 	}
