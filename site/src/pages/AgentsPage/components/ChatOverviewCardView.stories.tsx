@@ -56,6 +56,7 @@ const mockChatOverview: ChatOverview = {
 				additions: 120,
 				deletions: 41,
 			},
+			isSelectable: true,
 		},
 	],
 	subagents: [

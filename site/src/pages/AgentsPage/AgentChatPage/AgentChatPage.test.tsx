@@ -550,6 +550,76 @@ describe("AgentChatPage", () => {
 		expect(await findPanelToggle(false)).toHaveFocus();
 	});
 
+	it("opens a pull request row's diff in the Git tab", async () => {
+		const mockOtherRef = {
+			...MockChatDiffStatus,
+			git_branch: "feat/other",
+			pr_number: 23020,
+			url: "https://github.com/coder/coder/pull/23020",
+		};
+		const mockTwoPullRequestsChat = {
+			...MockChat,
+			diff_status: MockChatDiffStatus,
+			diff_statuses: [mockOtherRef, MockChatDiffStatus],
+		};
+		mockChatPageApi(mockTwoPullRequestsChat);
+		mockWideChat();
+		const getDiff = vi
+			.spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValue({ chat_id: mockTwoPullRequestsChat.id });
+		const user = userEvent.setup();
+		renderChatPage(mockTwoPullRequestsChat);
+		await waitForLoadedChat();
+
+		const card = await screen.findByRole("complementary", {
+			name: "Overview",
+		});
+		await user.click(within(card).getByRole("button", { name: /#23020/ }));
+
+		await waitFor(() =>
+			expect(getDiff).toHaveBeenLastCalledWith(
+				mockTwoPullRequestsChat.id,
+				expect.objectContaining({
+					remote_origin: mockOtherRef.remote_origin,
+					git_branch: mockOtherRef.git_branch,
+				}),
+				expect.any(AbortSignal),
+			),
+		);
+		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
+			"href",
+			mockOtherRef.url,
+		);
+	});
+
+	it("leaves a pull request row the Git panel cannot select as text", async () => {
+		const mockLegacyRef = {
+			...MockChatDiffStatus,
+			remote_origin: "",
+			git_branch: "",
+			pr_number: 23019,
+			url: "https://github.com/coder/coder/pull/23019",
+		};
+		const mockLegacyRefChat = {
+			...MockChat,
+			diff_status: MockChatDiffStatus,
+			diff_statuses: [mockLegacyRef, MockChatDiffStatus],
+		};
+		mockChatPageApi(mockLegacyRefChat);
+		mockWideChat();
+		const user = userEvent.setup();
+		renderChatPage(mockLegacyRefChat);
+		await waitForLoadedChat();
+
+		const card = await screen.findByRole("complementary", {
+			name: "Overview",
+		});
+		await user.click(within(card).getByText(/#23019/));
+
+		expect(screen.getByRole("tab", { name: "Git" })).not.toHaveFocus();
+		screen.getByRole("button", { name: "Toggle panel", expanded: false });
+	});
+
 	it("retries the overview card's earlier attachments after a failure", async () => {
 		mockChatPageApi(MockChat);
 		mockWideChat();
