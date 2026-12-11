@@ -35,6 +35,15 @@ Directory to store cached data.
 
 Tags to filter provisioner jobs by.
 
+### --job-type
+
+| Property    | Value                                                                                               |
+|-------------|-----------------------------------------------------------------------------------------------------|
+| Type        | <code>[template_version_import\|workspace_build\|template_version_dry_run\|foundation_build]</code> |
+| Environment | <code>$CODER_PROVISIONER_DAEMON_JOB_TYPES</code>                                                    |
+
+Job types that this provisioner daemon accepts. Give the flag once for each type, or give a comma-separated list. The daemon accepts the given types and no others. With none given, it accepts template_version_import, workspace_build, template_version_dry_run.
+
 ### --poll-interval
 
 | Property    | Value                                          |

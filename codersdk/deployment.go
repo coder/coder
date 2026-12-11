@@ -27,6 +27,7 @@ import (
 
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/agentmetrics"
+	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/serpent"
 )
@@ -1406,6 +1407,9 @@ type ProvisionerConfig struct {
 	// template import for every template in the deployment. Templates cannot
 	// opt back in.
 	DisableModuleCache serpent.Bool `json:"disable_module_cache" typescript:",notnull"`
+	// DaemonJobTypes are the job types that the built-in provisioner daemons
+	// accept.
+	DaemonJobTypes serpent.StringArray `json:"daemon_job_types" typescript:",notnull"`
 }
 
 type RateLimitConfig struct {
@@ -3434,6 +3438,29 @@ communicating directly.`,
 			}),
 			Group: &deploymentGroupProvisioning,
 			YAML:  "daemonTypes",
+		},
+		{
+			Name: "Provisioner Job Types",
+			Description: fmt.Sprintf("The job types that the built-in provisioner daemons accept. Supported types: %s.",
+				strings.Join(slice.ToStrings(ProvisionerJobTypeEnums()), ", ")),
+			Flag:    "provisioner-job-types",
+			Env:     "CODER_PROVISIONER_JOB_TYPES",
+			Default: strings.Join(slice.ToStrings(DefaultProvisionerDaemonJobTypes()), ","),
+			Value: serpent.Validate(&c.Provisioner.DaemonJobTypes, func(values *serpent.StringArray) error {
+				if values == nil {
+					return nil
+				}
+
+				for _, value := range *values {
+					if !slices.Contains(ProvisionerJobTypeEnums(), ProvisionerJobType(value)) {
+						return xerrors.Errorf("job type %q is not supported", value)
+					}
+				}
+
+				return nil
+			}),
+			Group: &deploymentGroupProvisioning,
+			YAML:  "daemonJobTypes",
 		},
 		{
 			Name:        "Poll Interval",

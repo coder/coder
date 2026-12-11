@@ -372,7 +372,7 @@ func CreateOrganization(t *testing.T, client *codersdk.Client, opts CreateOrgani
 // NewExternalProvisionerDaemonTerraform instead.
 func NewExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string) io.Closer {
 	t.Helper()
-	return newExternalProvisionerDaemon(t, client, org, tags, codersdk.ProvisionerTypeEcho, "")
+	return newExternalProvisionerDaemon(t, client, org, tags, codersdk.ProvisionerTypeEcho, "", nil)
 }
 
 // NewExternalProvisionerDaemonTerraform runs an external provisioner daemon in
@@ -384,13 +384,16 @@ func NewExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uui
 // to Terraform. When it is empty, Terraform uses its default config. Pass the
 // path here instead of setting TF_CLI_CONFIG_FILE with t.Setenv, which stops
 // the test from running in parallel.
-func NewExternalProvisionerDaemonTerraform(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string, cliConfigPath string) io.Closer {
+//
+// jobTypes are the job types that the daemon declares. With none it declares
+// none, and accepts codersdk.DefaultProvisionerDaemonJobTypes.
+func NewExternalProvisionerDaemonTerraform(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string, cliConfigPath string, jobTypes ...codersdk.ProvisionerJobType) io.Closer {
 	t.Helper()
-	return newExternalProvisionerDaemon(t, client, org, tags, codersdk.ProvisionerTypeTerraform, cliConfigPath)
+	return newExternalProvisionerDaemon(t, client, org, tags, codersdk.ProvisionerTypeTerraform, cliConfigPath, jobTypes)
 }
 
 // nolint // This function is a helper for tests and should not be linted.
-func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string, provisionerType codersdk.ProvisionerType, cliConfigPath string) io.Closer {
+func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uuid.UUID, tags map[string]string, provisionerType codersdk.ProvisionerType, cliConfigPath string, jobTypes []codersdk.ProvisionerJobType) io.Closer {
 	t.Helper()
 
 	entitlements, err := client.Entitlements(context.Background())
@@ -456,6 +459,7 @@ func newExternalProvisionerDaemon(t testing.TB, client *codersdk.Client, org uui
 			Name:         testutil.GetRandomName(t),
 			Organization: org,
 			Provisioners: []codersdk.ProvisionerType{provisionerType},
+			JobTypes:     jobTypes,
 			Tags:         tags,
 		})
 	}, &provisionerd.Options{

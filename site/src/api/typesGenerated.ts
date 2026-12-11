@@ -9776,6 +9776,11 @@ export interface ProvisionerConfig {
 	 * opt back in.
 	 */
 	readonly disable_module_cache: boolean;
+	/**
+	 * DaemonJobTypes are the job types that the built-in provisioner daemons
+	 * accept.
+	 */
+	readonly daemon_job_types: string;
 }
 
 // From codersdk/provisionerdaemons.go

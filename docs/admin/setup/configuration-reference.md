@@ -2222,6 +2222,17 @@ If builds are stuck in queued state for a long time, consider increasing this.
 - YAML key: `provisioning.daemons`
 - Default value: `3`
 
+### Provisioner job types
+
+The job types that the built-in provisioner daemons accept.
+Supported types: template_version_import, workspace_build, template_version_dry_run, foundation_build.
+
+- Type: `string-array`
+- Environment variable: `CODER_PROVISIONER_JOB_TYPES`
+- CLI flag: [`--provisioner-job-types`](../../reference/cli/server/index.md#--provisioner-job-types)
+- YAML key: `provisioning.daemonJobTypes`
+- Default value: `template_version_import,workspace_build,template_version_dry_run`
+
 ### Poll interval
 
 **Deprecated** and ignored.

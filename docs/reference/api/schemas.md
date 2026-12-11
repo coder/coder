@@ -8979,6 +8979,9 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "enable": true
     },
     "provisioner": {
+      "daemon_job_types": [
+        "string"
+      ],
       "daemon_poll_interval": 0,
       "daemon_poll_jitter": 0,
       "daemon_psk": "string",
@@ -9620,6 +9623,9 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     "enable": true
   },
   "provisioner": {
+    "daemon_job_types": [
+      "string"
+    ],
     "daemon_poll_interval": 0,
     "daemon_poll_jitter": 0,
     "daemon_psk": "string",
@@ -15023,6 +15029,9 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 ```json
 {
+  "daemon_job_types": [
+    "string"
+  ],
   "daemon_poll_interval": 0,
   "daemon_poll_jitter": 0,
   "daemon_psk": "string",
@@ -15039,6 +15048,7 @@ Git clone makes use of this by parsing the URL from: 'Username for "https://gith
 
 | Name                    | Type            | Required | Restrictions | Description                                                                                                                                                |
 |-------------------------|-----------------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `daemon_job_types`      | array of string | false    |              | Daemon job types are the job types that the built-in provisioner daemons accept.                                                                           |
 | `daemon_poll_interval`  | integer         | false    |              |                                                                                                                                                            |
 | `daemon_poll_jitter`    | integer         | false    |              |                                                                                                                                                            |
 | `daemon_psk`            | string          | false    |              |                                                                                                                                                            |

@@ -64,7 +64,7 @@ Coder fails jobs that stop making progress, so that they don't block a workspace
 - A **Running** job fails when its provisioner sends no updates for 5 minutes.
 - A **Pending** job fails after 30 minutes in the queue, unless a provisioner that can run it is online and making progress.
 
-A provisioner can run a job when it belongs to the same organization and its [tags](./index.md#provisioner-tags) match the job.
+A provisioner can run a job when the provisioner belongs to the same organization, has [tags](./index.md#provisioner-tags) that match the job, and accepts the [job type](./index.md#provisioner-job-types).
 It is making progress when it completed a job in the last 30 minutes, or when it is running a job that still sends updates.
 
 Pending jobs behind provisioners that are making progress have no maximum wait time.
@@ -82,8 +82,8 @@ Coder: Build has been detected as pending for 30 minutes and has been terminated
 A job might need to be canceled when:
 
 - It has been stuck in **Pending** for too long.
-  This can be due to misconfigured tags, unavailable provisioners, or a long queue behind busy provisioners.
-  Coder fails the job after 30 minutes in the first two cases.
+  The cause can be misconfigured tags, provisioners that don't accept the job type, unavailable provisioners, or a long queue behind busy provisioners.
+  Coder fails the job after 30&nbsp;minutes in the first three cases.
   A job behind provisioners that keep making progress stays queued until you cancel it.
 - It is **Running** indefinitely, often caused by external system failures or buggy templates.
 - An admin wants to abort a failed attempt, fix the root cause, and retry provisioning.

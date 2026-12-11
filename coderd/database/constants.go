@@ -31,10 +31,9 @@ const (
 	OAuth2ProviderAppClientTypePublic       = string(codersdk.OAuth2ClientTypePublic)
 )
 
-// DefaultProvisionerDaemonJobTypes returns the job types of a provisioner
-// daemon that declares none. It matches the default of
-// provisioner_daemons.job_types, which the row of such a daemon holds when an
-// older coderd replica writes it.
+// DefaultProvisionerDaemonJobTypes returns the default of the column
+// provisioner_daemons.job_types. The row of a provisioner daemon holds it
+// when an older coderd replica writes the row.
 func DefaultProvisionerDaemonJobTypes() []ProvisionerJobType {
 	return []ProvisionerJobType{
 		ProvisionerJobTypeTemplateVersionImport,

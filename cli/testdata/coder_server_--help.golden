@@ -931,6 +931,11 @@ updating, and deleting workspace resources.
           Number of provisioner daemons to create on start. If builds are stuck
           in queued state for a long time, consider increasing this.
 
+      --provisioner-job-types string-array, $CODER_PROVISIONER_JOB_TYPES (default: template_version_import,workspace_build,template_version_dry_run)
+          The job types that the built-in provisioner daemons accept. Supported
+          types: template_version_import, workspace_build,
+          template_version_dry_run, foundation_build.
+
 RETENTION OPTIONS: 
 Configure data retention policies for various database tables. Retention
 policies automatically purge old data to reduce database size and improve

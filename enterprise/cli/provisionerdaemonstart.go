@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +26,7 @@ import (
 	"github.com/coder/coder/v2/cli/cliutil"
 	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/provisioner/terraform"
@@ -44,6 +46,7 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 		logFilter      []string
 		name           string
 		rawTags        []string
+		rawJobTypes    []string
 		pollInterval   time.Duration
 		pollJitter     time.Duration
 		preSharedKey   string
@@ -103,12 +106,22 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 				return err
 			}
 
+			// The flag takes a job type in any case.
+			jobTypes := make([]codersdk.ProvisionerJobType, 0, len(rawJobTypes))
+			for _, jobType := range rawJobTypes {
+				jobTypes = append(jobTypes, codersdk.ProvisionerJobType(strings.ToLower(jobType)))
+			}
+
 			displayedTags := make(map[string]string, len(tags))
+			// keyTags are the tags of the provisioner key, which the daemon
+			// has when a key is given.
+			var keyTags map[string]string
 			if provisionerKey != "" {
 				pkDetails, err := client.GetProvisionerKey(ctx, provisionerKey)
 				if err != nil {
 					return xerrors.Errorf("unable to get provisioner key details: %w", err)
 				}
+				keyTags = pkDetails.Tags
 
 				for k, v := range pkDetails.Tags {
 					displayedTags[k] = v
@@ -160,6 +173,14 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 				logger.Info(ctx, "provisioner key auth automatically sets tag "+provisionersdk.TagScope+" empty")
 				// no scope tag will default to org scope
 				delete(tags, provisionersdk.TagScope)
+			}
+			// A user-scoped daemon does not accept foundation builds.
+			scope := tags[provisionersdk.TagScope]
+			if provisionerKey != "" {
+				scope = keyTags[provisionersdk.TagScope]
+			}
+			if scope == provisionersdk.ScopeUser && slice.Contains(jobTypes, codersdk.ProvisionerJobTypeFoundationBuild) {
+				return xerrors.Errorf("a provisioner daemon with scope %q cannot accept the job type %q", provisionersdk.ScopeUser, codersdk.ProvisionerJobTypeFoundationBuild)
 			}
 
 			err = os.MkdirAll(cacheDir, 0o700)
@@ -229,6 +250,7 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 					Provisioners: []codersdk.ProvisionerType{
 						codersdk.ProvisionerTypeTerraform,
 					},
+					JobTypes:       jobTypes,
 					Tags:           tags,
 					PreSharedKey:   preSharedKey,
 					Organization:   orgID,
@@ -302,6 +324,15 @@ func (r *RootCmd) provisionerDaemonStart() *serpent.Command {
 			Env:           "CODER_PROVISIONERD_TAGS",
 			Description:   "Tags to filter provisioner jobs by.",
 			Value:         serpent.StringArrayOf(&rawTags),
+		},
+		{
+			Flag: "job-type",
+			Env:  "CODER_PROVISIONER_DAEMON_JOB_TYPES",
+			Description: fmt.Sprintf(
+				"Job types that this provisioner daemon accepts. Give the flag once for each type, or give a comma-separated list. The daemon accepts the given types and no others. With none given, it accepts %s.",
+				strings.Join(slice.ToStrings(codersdk.DefaultProvisionerDaemonJobTypes()), ", "),
+			),
+			Value: serpent.EnumArrayOf(&rawJobTypes, slice.ToStrings(codersdk.ProvisionerJobTypeEnums())...),
 		},
 		{
 			Flag:        "poll-interval",

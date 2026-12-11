@@ -493,6 +493,15 @@ provisioning:
   # (default: terraform, type: string-array)
   daemonTypes:
     - terraform
+  # The job types that the built-in provisioner daemons accept. Supported types:
+  # template_version_import, workspace_build, template_version_dry_run,
+  # foundation_build.
+  # (default: template_version_import,workspace_build,template_version_dry_run,
+  # type: string-array)
+  daemonJobTypes:
+    - template_version_import
+    - workspace_build
+    - template_version_dry_run
   # Deprecated and ignored.
   # (default: 1s, type: duration)
   daemonPollInterval: 1s

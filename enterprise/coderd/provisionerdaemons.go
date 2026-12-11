@@ -194,25 +194,15 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// A daemon that declares no job types accepts the default ones.
-	jobTypes := database.DefaultProvisionerDaemonJobTypes()
-	if declared := r.URL.Query()["job_type"]; len(declared) > 0 {
-		for _, jobType := range declared {
-			if !database.ProvisionerJobType(jobType).Valid() {
-				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-					Message: fmt.Sprintf("Unknown job type %q", jobType),
-				})
-				return
-			}
-		}
-		// The list is stored in the order of the enum, so that daemons that
-		// declare the same job types store the same list.
-		jobTypes = make([]database.ProvisionerJobType, 0, len(declared))
-		for _, jobType := range database.AllProvisionerJobTypeValues() {
-			if slices.Contains(declared, string(jobType)) {
-				jobTypes = append(jobTypes, jobType)
-			}
-		}
+	jobTypes, err := provisionerdserver.DaemonJobTypes(r.URL.Query()["job_type"])
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Unknown job type",
+			Validations: []codersdk.ValidationError{
+				{Field: "job_type", Detail: err.Error()},
+			},
+		})
+		return
 	}
 
 	name := namesgenerator.NameDigitWith("_")
@@ -362,7 +352,7 @@ func (api *API) provisionerDaemonServe(rw http.ResponseWriter, r *http.Request) 
 	logger := api.Logger.Named(fmt.Sprintf("ext-provisionerd-%s", name))
 	srvCtx, srvCancel := context.WithCancel(ctx)
 	defer srvCancel()
-	logger.Info(ctx, "starting external provisioner daemon")
+	logger.Info(ctx, "starting external provisioner daemon", slog.F("job_types", jobTypes))
 	srv, err := provisionerdserver.NewServer(
 		srvCtx,
 		daemon.APIVersion,

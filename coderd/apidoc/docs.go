@@ -32621,6 +32621,13 @@ const docTemplate = `{
         "codersdk.ProvisionerConfig": {
             "type": "object",
             "properties": {
+                "daemon_job_types": {
+                    "description": "DaemonJobTypes are the job types that the built-in provisioner daemons\naccept.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "daemon_poll_interval": {
                     "type": "integer"
                 },

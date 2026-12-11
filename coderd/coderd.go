@@ -2581,6 +2581,11 @@ func (api *API) CreateInMemoryTaggedProvisionerDaemon(dialCtx context.Context, n
 		return nil, xerrors.Errorf("failed to parse built-in provisioner key ID: %w", err)
 	}
 
+	jobTypes, err := provisionerdserver.DaemonJobTypes(api.DeploymentValues.Provisioner.DaemonJobTypes.Value())
+	if err != nil {
+		return nil, xerrors.Errorf("job types of the built-in provisioner daemons: %w", err)
+	}
+
 	apiVersion := proto.CurrentVersion.String()
 	if options.versionOverride != "" && flag.Lookup("test.v") != nil {
 		// This should only be usable for unit testing. To fake a different provisioner version
@@ -2593,7 +2598,7 @@ func (api *API) CreateInMemoryTaggedProvisionerDaemon(dialCtx context.Context, n
 		OrganizationID: defaultOrg.ID,
 		CreatedAt:      dbtime.Now(),
 		Provisioners:   dbTypes,
-		JobTypes:       database.DefaultProvisionerDaemonJobTypes(),
+		JobTypes:       jobTypes,
 		Tags:           provisionersdk.MutateTags(uuid.Nil, provisionerTags),
 		LastSeenAt:     sql.NullTime{Time: dbtime.Now(), Valid: true},
 		Version:        buildinfo.Version(),

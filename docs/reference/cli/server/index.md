@@ -815,6 +815,17 @@ Enables capturing of logs as events in traces. This is useful for debugging, but
 
 Number of provisioner daemons to create on start. If builds are stuck in queued state for a long time, consider increasing this.
 
+### --provisioner-job-types
+
+| Property    | Value                                                                         |
+|-------------|-------------------------------------------------------------------------------|
+| Type        | <code>string-array</code>                                                     |
+| Environment | <code>$CODER_PROVISIONER_JOB_TYPES</code>                                     |
+| YAML        | <code>provisioning.daemonJobTypes</code>                                      |
+| Default     | <code>template_version_import,workspace_build,template_version_dry_run</code> |
+
+The job types that the built-in provisioner daemons accept. Supported types: template_version_import, workspace_build, template_version_dry_run, foundation_build.
+
 ### --provisioner-daemon-poll-interval
 
 | Property    | Value                                                |

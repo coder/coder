@@ -859,7 +859,10 @@ func TestProvisionerDaemonServe(t *testing.T) {
 		var apiError *codersdk.Error
 		require.ErrorAs(t, err, &apiError)
 		require.Equal(t, http.StatusBadRequest, apiError.StatusCode())
-		require.Contains(t, apiError.Message, "Unknown job type")
+		require.Equal(t, "Unknown job type", apiError.Message)
+		require.Equal(t, []codersdk.ValidationError{
+			{Field: "job_type", Detail: `unknown job type "unknown"`},
+		}, apiError.Validations)
 
 		// The job types a daemon declares are stored, and it is handed a job
 		// of one of them.
@@ -1621,4 +1624,130 @@ func (p *captureKeyDeletePubsub) waitListener(ctx context.Context, t *testing.T)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.listener
+}
+
+// An external provisioner daemon that declares the job type foundation_build
+// runs the builds of a foundation with Terraform: a Plan and its Apply, and
+// a destroy Plan and its Destroy.
+func TestProvisionerDaemonFoundationBuilds(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// padding is the size of the value of a second resource, which the
+		// state holds.
+		padding int
+	}{
+		{name: "OK"},
+		// The job of a build and its result are larger than the 4 MiB that
+		// a daemon which does not accept foundation builds sends and gets.
+		{name: "StateOverFourMiB", padding: 5 << 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, owner := coderdenttest.New(t, &coderdenttest.Options{
+				Options: &coderdtest.Options{
+					DeploymentValues: coderdtest.DeploymentValues(t, func(v *codersdk.DeploymentValues) {
+						v.Experiments = []string{string(codersdk.ExperimentFoundations)}
+					}),
+				},
+				LicenseOptions: &coderdenttest.LicenseOptions{
+					Features: license.Features{
+						codersdk.FeatureExternalProvisionerDaemons: 1,
+					},
+				},
+			})
+			templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.ScopedRoleOrgTemplateAdmin(owner.OrganizationID))
+			admin := codersdk.NewExperimentalClient(templateAdmin)
+			_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, nil, "", codersdk.ProvisionerJobTypeFoundationBuild)
+			ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+			foundation, err := admin.CreateFoundation(ctx, owner.OrganizationID, codersdk.CreateFoundationRequest{Name: "network"})
+			require.NoError(t, err)
+			// Terraform's range gives at most 1024 values.
+			const paddingParts = 1024
+			file, err := admin.Upload(ctx, codersdk.ContentTypeTar, bytes.NewReader(testutil.CreateTar(t, map[string]string{
+				"main.tf": fmt.Sprintf(`
+resource "terraform_data" "network" {
+  input = "10.0.0.0/16"
+}
+
+resource "terraform_data" "padding" {
+  input = join("", [for i in range(%d) : %q])
+}
+
+output "cidr" {
+  value = terraform_data.network.output
+}
+
+output "token" {
+  value     = "secret-token"
+  sensitive = true
+}
+`, paddingParts, strings.Repeat("x", tc.padding/paddingParts)),
+				// With a lock file the Plan has a module archive, which the
+				// daemon downloads for the Apply and for the Destroy. This
+				// lock file names no provider.
+				".terraform.lock.hcl": "# This file is maintained automatically by \"terraform init\".\n",
+			})))
+			require.NoError(t, err)
+			_, err = admin.CreateFoundationVersion(ctx, owner.OrganizationID, foundation.Name, codersdk.CreateFoundationVersionRequest{FileID: file.ID})
+			require.NoError(t, err)
+
+			// succeeded waits for the job of the build to complete, requires
+			// that it succeeded, and returns the build as it reads then.
+			succeeded := func(build codersdk.FoundationBuild, err error) codersdk.FoundationBuild {
+				t.Helper()
+				require.NoError(t, err)
+				buildID := build.ID.String()
+				testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+					build, err = admin.FoundationBuild(ctx, owner.OrganizationID, foundation.Name, buildID)
+					return assert.NoError(t, err) && build.Job.CompletedAt != nil
+				}, testutil.IntervalFast)
+				require.Equal(t, codersdk.ProvisionerJobSucceeded, build.Job.Status, build.Job.Error)
+				return build
+			}
+
+			plan := succeeded(admin.CreateFoundationPlan(ctx, owner.OrganizationID, foundation.Name, codersdk.CreateFoundationPlanRequest{}))
+			require.NotNil(t, plan.PlanSummary)
+			require.Equal(t, []codersdk.FoundationResourceChange{
+				{Address: "terraform_data.network", Actions: []string{"create"}},
+				{Address: "terraform_data.padding", Actions: []string{"create"}},
+			}, plan.PlanSummary.ResourceChanges)
+			require.Contains(t, plan.PlanDiff, "terraform_data.network will be created")
+			require.NotNil(t, plan.PlanReview)
+			require.True(t, plan.PlanReview.CanApply, plan.PlanReview.BlockedReason)
+
+			apply := succeeded(admin.CreateFoundationApply(ctx, owner.OrganizationID, foundation.Name, codersdk.CreateFoundationApplyRequest{PlanBuildID: plan.ID}))
+			foundation, err = admin.Foundation(ctx, owner.OrganizationID, foundation.Name)
+			require.NoError(t, err)
+			require.Equal(t, codersdk.FoundationStatusApplied, foundation.Status)
+			require.Equal(t, &apply.ID, foundation.AppliedBuildID)
+			require.Equal(t, []codersdk.FoundationOutput{
+				{Name: "cidr", Type: []byte(`"string"`), Value: []byte(`"10.0.0.0/16"`)},
+				{Name: "token", Type: []byte(`"string"`), Sensitive: true},
+			}, foundation.Outputs)
+			state, _, err := admin.FoundationState(ctx, owner.OrganizationID, foundation.Name)
+			require.NoError(t, err)
+			require.Greater(t, len(state), tc.padding)
+
+			// The job of the destroy Plan holds the state.
+			destroyPlan := succeeded(admin.CreateFoundationPlan(ctx, owner.OrganizationID, foundation.Name, codersdk.CreateFoundationPlanRequest{
+				PlanMode: codersdk.FoundationPlanModeDestroy,
+			}))
+			require.NotNil(t, destroyPlan.PlanSummary)
+			require.Equal(t, []codersdk.FoundationResourceChange{
+				{Address: "terraform_data.network", Actions: []string{"delete"}},
+				{Address: "terraform_data.padding", Actions: []string{"delete"}},
+			}, destroyPlan.PlanSummary.ResourceChanges)
+
+			destroy := succeeded(admin.CreateFoundationDestroy(ctx, owner.OrganizationID, foundation.Name, codersdk.CreateFoundationDestroyRequest{PlanBuildID: destroyPlan.ID}))
+			foundation, err = admin.Foundation(ctx, owner.OrganizationID, foundation.Name)
+			require.NoError(t, err)
+			require.Equal(t, codersdk.FoundationStatusDestroyed, foundation.Status)
+			require.Equal(t, &destroy.ID, foundation.StateBuildID)
+			require.Empty(t, foundation.Outputs)
+		})
+	}
 }

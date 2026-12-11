@@ -14,6 +14,8 @@ import (
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
@@ -452,6 +454,145 @@ func TestProvisionerDaemon_ProvisionerKey(t *testing.T) {
 		require.Equal(t, provisionersdk.ScopeOrganization, daemons[0].Tags[provisionersdk.TagScope])
 		require.Equal(t, buildinfo.Version(), daemons[0].Version)
 		require.Equal(t, proto.CurrentVersion.String(), daemons[0].APIVersion)
+	})
+}
+
+// A provisioner daemon accepts the job types that --job-type gives, and no
+// others. Without the flag it accepts the default ones.
+func TestProvisionerDaemon_JobTypes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		// env is the value of CODER_PROVISIONER_DAEMON_JOB_TYPES.
+		env  string
+		want []database.ProvisionerJobType
+	}{
+		{
+			name: "Given",
+			// The flag takes a job type in any case.
+			args: []string{"--job-type", "foundation_build", "--job-type", "Workspace_Build"},
+			want: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeWorkspaceBuild,
+				database.ProvisionerJobTypeFoundationBuild,
+			},
+		},
+		{
+			name: "CommaSeparated",
+			args: []string{"--job-type", "workspace_build,template_version_import"},
+			want: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeTemplateVersionImport,
+				database.ProvisionerJobTypeWorkspaceBuild,
+			},
+		},
+		{
+			name: "Environment",
+			env:  "workspace_build,template_version_import",
+			want: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeTemplateVersionImport,
+				database.ProvisionerJobTypeWorkspaceBuild,
+			},
+		},
+		{
+			name: "NoneGiven",
+			want: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeTemplateVersionImport,
+				database.ProvisionerJobTypeWorkspaceBuild,
+				database.ProvisionerJobTypeTemplateVersionDryRun,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			db, ps := dbtestutil.NewDB(t)
+			client, _ := coderdenttest.New(t, &coderdenttest.Options{
+				Options: &coderdtest.Options{
+					Database: db,
+					Pubsub:   ps,
+				},
+				ProvisionerDaemonPSK: "provisionersftw",
+				LicenseOptions: &coderdenttest.LicenseOptions{
+					Features: license.Features{
+						codersdk.FeatureExternalProvisionerDaemons: 1,
+					},
+				},
+			})
+			args := append([]string{"provisionerd", "start", "--psk=provisionersftw", "--name=job-types"}, tc.args...)
+			inv, conf := newCLI(t, args...)
+			if tc.env != "" {
+				inv.Environ.Set("CODER_PROVISIONER_DAEMON_JOB_TYPES", tc.env)
+			}
+			err := conf.URL().Write(client.URL.String())
+			require.NoError(t, err)
+			ctx := testutil.Context(t, testutil.WaitLong)
+			clitest.Start(t, inv.WithContext(ctx))
+
+			var daemons []database.ProvisionerDaemon
+			testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+				daemons, err = db.GetProvisionerDaemons(ctx)
+				return assert.NoError(t, err) && len(daemons) == 1
+			}, testutil.IntervalFast)
+			require.Len(t, daemons, 1)
+			require.Equal(t, "job-types", daemons[0].Name)
+			require.Equal(t, tc.want, daemons[0].JobTypes)
+		})
+	}
+
+	// The command refuses a user-scoped daemon that accepts foundation
+	// builds, and does not connect.
+	t.Run("UserScopeWithFoundationBuild", func(t *testing.T) {
+		t.Parallel()
+
+		client, admin := coderdenttest.New(t, &coderdenttest.Options{
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureExternalProvisionerDaemons: 1,
+				},
+			},
+		})
+		anotherClient, _ := coderdtest.CreateAnotherUser(t, client, admin.OrganizationID)
+		inv, conf := newCLI(t, "provisionerd", "start", "--name=user-scoped", "--tag", "scope=user", "--job-type", "foundation_build")
+		clitest.SetupConfig(t, anotherClient, conf)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := inv.WithContext(ctx).Run()
+		require.ErrorContains(t, err, `a provisioner daemon with scope "user" cannot accept the job type "foundation_build"`)
+	})
+
+	// The same with a provisioner key whose tags make the daemon
+	// user-scoped.
+	t.Run("UserScopedKeyWithFoundationBuild", func(t *testing.T) {
+		t.Parallel()
+
+		client, owner := coderdenttest.New(t, &coderdenttest.Options{
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureExternalProvisionerDaemons: 1,
+				},
+			},
+		})
+		ctx := testutil.Context(t, testutil.WaitLong)
+		//nolint:gocritic // Only an owner creates a provisioner key.
+		key, err := client.CreateProvisionerKey(ctx, owner.OrganizationID, codersdk.CreateProvisionerKeyRequest{
+			Name: "user-scoped",
+			Tags: map[string]string{provisionersdk.TagScope: provisionersdk.ScopeUser},
+		})
+		require.NoError(t, err)
+		inv, conf := newCLI(t, "provisionerd", "start", "--key", key.Key, "--name=user-scoped", "--job-type", "foundation_build")
+		require.NoError(t, conf.URL().Write(client.URL.String()))
+		err = inv.WithContext(ctx).Run()
+		require.ErrorContains(t, err, `a provisioner daemon with scope "user" cannot accept the job type "foundation_build"`)
+	})
+
+	// The command refuses a value that is no job type.
+	t.Run("Unknown", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		inv, _ := newCLI(t, "provisionerd", "start", "--psk=provisionersftw", "--job-type", "unknown")
+		err := inv.WithContext(ctx).Run()
+		require.ErrorContains(t, err, "invalid choice: unknown")
 	})
 }
 

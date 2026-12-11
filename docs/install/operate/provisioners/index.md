@@ -155,7 +155,7 @@ See the [workspace tags documentation](../../../templates/extending-templates/wo
 > Workspace tags defined with the `coder_workspace_tags` data source template **do not** automatically apply to the template import job!
 > You might need to specify the desired tags when importing the template.
 
-A provisioner can run a given build job if one of the below is true:
+A provisioner can run a build job when the provisioner accepts the [job type](#provisioner-job-types) and one of the following is true:
 
 1. A job with no explicit tags can only be run on a provisioner with no explicit tags.
 
@@ -210,6 +210,32 @@ This is illustrated in the below table:
 > ```go
 > go test -v -count=1 ./coderd/provisionerdserver/ -test.run='^TestAcquirer_MatchTags/GenTable$'
 > ```
+
+## Provisioner job types
+
+A provisioner daemon picks up only jobs that match its tags and have a type that it accepts.
+By default, a provisioner daemon accepts `template_version_import`, `workspace_build`, and `template_version_dry_run` jobs.
+
+Coder creates a job of the listed type for each of these actions:
+
+- `template_version_import`: creating a template version (for example, with `coder templates push`).
+- `workspace_build`: starting, stopping, or deleting a workspace.
+- `template_version_dry_run`: checking a workspace's parameters before `coder create` or `coder update` builds the workspace.
+
+When you limit job types, keep at least one provisioner daemon that has matching tags for each type of job that your deployment creates.
+
+To limit the job types that an external provisioner daemon accepts, set `CODER_PROVISIONER_DAEMON_JOB_TYPES` to a comma-separated list or pass [`--job-type`](../../../reference/cli/provisioner/start.md#--job-type) once for each type.
+For example, this provisioner daemon picks up workspace builds and no other jobs:
+
+```sh
+coder provisioner start --job-type workspace_build
+```
+
+The provisioner daemon logs `starting provisioner daemon` and keeps running.
+
+To limit the job types that the built-in provisioner daemons accept, set [`CODER_PROVISIONER_JOB_TYPES`](../../../reference/cli/server/index.md#--provisioner-job-types) on the control plane to a comma-separated list.
+
+When no matching provisioner daemon accepts a job's type, the job stays **Pending**, and Coder fails the job after 30&nbsp;minutes.
 
 ## Types of provisioners
 
@@ -374,7 +400,8 @@ An external provisioner daemon also exports the standard `go_*`, `process_*`, an
 
 The control plane records the queue wait time when a provisioner daemon acquires a job.
 A rising queue wait time means that jobs wait longer before a provisioner daemon acquires them (for example, because every matching provisioner daemon is busy).
-A job that no provisioner daemon's [tags](#provisioner-tags) match doesn't appear in this metric until a matching provisioner daemon acquires it.
+A provisioner daemon can acquire a job only when the provisioner daemon has matching [tags](#provisioner-tags) and accepts the [job type](#provisioner-job-types).
+A job that no provisioner daemon can acquire isn't in this metric.
 To find these jobs, refer to [Troubleshoot provisioner jobs](./manage-provisioner-jobs.md#troubleshoot-provisioner-jobs).
 
 For each metric's type and labels, and for the full list of Coder metrics, refer to [Available metrics](../../../admin/integrations/prometheus.md#available-metrics).

@@ -166,6 +166,27 @@ const (
 	ProvisionerJobTypeFoundationBuild       ProvisionerJobType = "foundation_build"
 )
 
+func ProvisionerJobTypeEnums() []ProvisionerJobType {
+	return []ProvisionerJobType{
+		ProvisionerJobTypeTemplateVersionImport,
+		ProvisionerJobTypeWorkspaceBuild,
+		ProvisionerJobTypeTemplateVersionDryRun,
+		ProvisionerJobTypeFoundationBuild,
+	}
+}
+
+// DefaultProvisionerDaemonJobTypes returns the job types that a provisioner
+// daemon accepts when it is told none: an external daemon that declares no
+// job types, and the built-in daemons of a server whose
+// --provisioner-job-types is empty. It is also the default of that option.
+func DefaultProvisionerDaemonJobTypes() []ProvisionerJobType {
+	return []ProvisionerJobType{
+		ProvisionerJobTypeTemplateVersionImport,
+		ProvisionerJobTypeWorkspaceBuild,
+		ProvisionerJobTypeTemplateVersionDryRun,
+	}
+}
+
 // JobErrorCode defines the error code returned by job runner.
 type JobErrorCode string
 
@@ -289,8 +310,7 @@ type ServeProvisionerDaemonRequest struct {
 	// Provisioners is a list of provisioner types hosted by the provisioner daemon
 	Provisioners []ProvisionerType `json:"provisioners"`
 	// JobTypes is a list of job types the provisioner daemon accepts. A
-	// daemon that sends none accepts template version imports, workspace
-	// builds and template version dry-runs.
+	// daemon that sends none accepts DefaultProvisionerDaemonJobTypes.
 	JobTypes []ProvisionerJobType `json:"job_types"`
 	// Tags is a map of key-value pairs that tag the jobs this provisioner daemon can handle
 	Tags map[string]string `json:"tags"`

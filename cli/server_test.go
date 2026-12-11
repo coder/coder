@@ -2381,6 +2381,80 @@ func TestServer_AIGatewayEmbedded(t *testing.T) {
 	}
 }
 
+// The built-in provisioner daemons accept the job types that
+// --provisioner-job-types gives.
+func TestServer_ProvisionerJobTypes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []database.ProvisionerJobType
+	}{
+		{
+			name: "Default",
+			want: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeTemplateVersionImport,
+				database.ProvisionerJobTypeWorkspaceBuild,
+				database.ProvisionerJobTypeTemplateVersionDryRun,
+			},
+		},
+		{
+			name: "Given",
+			args: []string{"--provisioner-job-types", "foundation_build,workspace_build"},
+			want: []database.ProvisionerJobType{
+				database.ProvisionerJobTypeWorkspaceBuild,
+				database.ProvisionerJobTypeFoundationBuild,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			dbURL, err := dbtestutil.Open(t)
+			require.NoError(t, err)
+			args := append([]string{
+				"server",
+				"--postgres-url", dbURL,
+				"--http-address", "127.0.0.1:0",
+				"--access-url", "http://example.com",
+				"--provisioner-daemons", "1",
+				"--cache-dir", t.TempDir(),
+			}, tc.args...)
+			inv, cfg := clitest.New(t, args...)
+			clitest.Start(t, inv)
+			_ = waitAccessURL(t, cfg)
+
+			sqlDB, err := cli.ConnectToPostgres(ctx, testutil.Logger(t), "postgres", dbURL, nil)
+			require.NoError(t, err)
+			defer sqlDB.Close()
+			db := database.New(sqlDB)
+			var daemons []database.ProvisionerDaemon
+			testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+				daemons, err = db.GetProvisionerDaemons(ctx)
+				return assert.NoError(t, err) && len(daemons) == 1
+			}, testutil.IntervalFast)
+			require.Equal(t, tc.want, daemons[0].JobTypes)
+		})
+	}
+
+	// The server refuses a value that is no job type.
+	t.Run("Unknown", func(t *testing.T) {
+		t.Parallel()
+
+		// The server refuses the value before it connects to the database.
+		ctx := testutil.Context(t, testutil.WaitShort)
+		inv, _ := clitest.New(t,
+			"server",
+			"--postgres-url", "postgres://example.com",
+			"--provisioner-job-types", "unknown",
+		)
+		err := inv.WithContext(ctx).Run()
+		require.ErrorContains(t, err, `job type "unknown" is not supported`)
+	})
+}
+
 func TestServer_GracefulShutdown(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
