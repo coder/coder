@@ -7088,6 +7088,21 @@ func (mr *MockStoreMockRecorder) GetUserActivityInsights(ctx, arg any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserActivityInsights", reflect.TypeOf((*MockStore)(nil).GetUserActivityInsights), ctx, arg)
 }
 
+// GetUserAgentChatOverviewOpen mocks base method.
+func (m *MockStore) GetUserAgentChatOverviewOpen(ctx context.Context, userID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserAgentChatOverviewOpen", ctx, userID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserAgentChatOverviewOpen indicates an expected call of GetUserAgentChatOverviewOpen.
+func (mr *MockStoreMockRecorder) GetUserAgentChatOverviewOpen(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserAgentChatOverviewOpen", reflect.TypeOf((*MockStore)(nil).GetUserAgentChatOverviewOpen), ctx, userID)
+}
+
 // GetUserAgentChatSendShortcut mocks base method.
 func (m *MockStore) GetUserAgentChatSendShortcut(ctx context.Context, userID uuid.UUID) (string, error) {
 	m.ctrl.T.Helper()
@@ -12486,6 +12501,21 @@ func (m *MockStore) UpdateUserAIProviderKey(ctx context.Context, arg database.Up
 func (mr *MockStoreMockRecorder) UpdateUserAIProviderKey(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserAIProviderKey", reflect.TypeOf((*MockStore)(nil).UpdateUserAIProviderKey), ctx, arg)
+}
+
+// UpdateUserAgentChatOverviewOpen mocks base method.
+func (m *MockStore) UpdateUserAgentChatOverviewOpen(ctx context.Context, arg database.UpdateUserAgentChatOverviewOpenParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserAgentChatOverviewOpen", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserAgentChatOverviewOpen indicates an expected call of UpdateUserAgentChatOverviewOpen.
+func (mr *MockStoreMockRecorder) UpdateUserAgentChatOverviewOpen(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserAgentChatOverviewOpen", reflect.TypeOf((*MockStore)(nil).UpdateUserAgentChatOverviewOpen), ctx, arg)
 }
 
 // UpdateUserAgentChatSendShortcut mocks base method.

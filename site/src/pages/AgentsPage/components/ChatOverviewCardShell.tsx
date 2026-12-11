@@ -5,24 +5,31 @@ import { Skeleton } from "#/components/Skeleton/Skeleton";
 const OVERVIEW_CARD_MAX_HEIGHT = "36rem";
 const OVERVIEW_CARD_VIEWPORT_MAX_HEIGHT = "calc(100vh - 6rem)";
 
-export const chatOverviewContainerClassName = "@container/chat";
-export const chatOverviewHiddenWhenNarrowClassName = "@max-[72rem]/chat:hidden";
-
-/** Places the card below the chat top bar, at the chat's right edge. */
-export const chatOverviewCardPositionClassName = cn(
-	"absolute top-full right-4 z-20 mt-2",
-	chatOverviewHiddenWhenNarrowClassName,
-);
+/**
+ * The narrowest chat column that docks the card beside the transcript. A
+ * narrower one shows the card on top of the transcript, and only on request.
+ */
+export const CHAT_OVERVIEW_DOCKED_MIN_WIDTH_REM = 72;
 
 /**
- * Apply while the card is open. Sets `--chat-overview-reserve`, the right
- * padding the transcript and composer leave so the card does not cover them.
- * From 89.5rem the centered transcript already clears the card.
+ * From this chat column width, the centered transcript clears a docked card
+ * without `chatOverviewReserveClassName`.
+ */
+export const CHAT_OVERVIEW_CLEAR_MIN_WIDTH_REM = 89.5;
+
+/** Places the card below the chat top bar, at the chat's right edge. */
+export const chatOverviewCardPositionClassName =
+	"absolute top-full right-4 z-20 mt-2";
+
+/**
+ * Sets `--chat-overview-reserve`, the right padding the transcript and
+ * composer leave so a docked card does not cover them.
  */
 export const chatOverviewReserveClassName =
-	"@min-[72rem]/chat:@max-[89.5rem]/chat:[--chat-overview-reserve:20.75rem]";
+	"[--chat-overview-reserve:20.75rem]";
 
 type ChatOverviewCardShellProps = React.PropsWithChildren<{
+	ref?: React.Ref<HTMLElement>;
 	id?: string;
 	isLoading: boolean;
 	className?: string;
@@ -33,6 +40,7 @@ type ChatOverviewCardShellProps = React.PropsWithChildren<{
  * route skeleton, which the router imports eagerly, can render it too.
  */
 export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
+	ref,
 	id,
 	isLoading,
 	className,
@@ -41,6 +49,7 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 	const headingId = useId();
 	return (
 		<aside
+			ref={ref}
 			id={id}
 			aria-labelledby={headingId}
 			aria-busy={isLoading}

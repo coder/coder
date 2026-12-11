@@ -2784,6 +2784,38 @@ func TestUserCollapseAssistantSteps(t *testing.T) {
 	}
 }
 
+func TestUserAgentChatOverviewOpen(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, nil)
+	coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	// A user without a stored choice has the card open.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.True(t, settings.AgentChatOverviewOpen)
+
+	for _, open := range []bool{false, true} {
+		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			AgentChatOverviewOpen: &open,
+		})
+		require.NoError(t, err)
+		require.Equal(t, open, updated.AgentChatOverviewOpen)
+
+		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, open, settings.AgentChatOverviewOpen)
+
+		// An update that leaves the field out keeps the stored choice.
+		updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+		})
+		require.NoError(t, err)
+		require.Equal(t, open, updated.AgentChatOverviewOpen)
+	}
+}
+
 func TestThinkingDisplayMode(t *testing.T) {
 	t.Parallel()
 
