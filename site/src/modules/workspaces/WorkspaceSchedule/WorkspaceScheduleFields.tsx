@@ -37,27 +37,21 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 	title,
 	description,
 	children,
-}) => {
-	const id = useId();
-	return (
-		<section
-			aria-labelledby={id}
-			className="flex flex-col gap-6 border-b border-border p-6"
-		>
-			<div className="flex flex-col gap-1">
-				<h2 id={id} className="m-0 text-xl font-semibold text-content-primary">
-					{title}
-				</h2>
-				{description && (
-					<p className="m-0 text-xs font-medium text-content-secondary">
-						{description}
-					</p>
-				)}
-			</div>
-			{children}
-		</section>
-	);
-};
+}) => (
+	<section className="flex flex-col gap-6 border-b border-border p-6">
+		<div className="flex flex-col gap-1">
+			<h2 className="m-0 text-xl font-semibold text-content-primary">
+				{title}
+			</h2>
+			{description && (
+				<p className="m-0 text-xs font-medium text-content-secondary">
+					{description}
+				</p>
+			)}
+		</div>
+		{children}
+	</section>
+);
 
 type ScheduleSwitchProps = {
 	label: string;
