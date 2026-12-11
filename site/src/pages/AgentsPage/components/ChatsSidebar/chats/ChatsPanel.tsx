@@ -625,18 +625,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			</nav>
 			<div className="relative min-h-0 flex-1 flex flex-col">
 				{!chatProjectsEnabled && chatsHeader}
-				<ScrollArea
-					className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:block!"
-					scrollBarClassName="w-1.5"
-					// The default 24px hit-target extends ~18px left of this narrow
-					// scrollbar, onto the row controls (actions menu, timestamp,
-					// indicators). Disable it so those controls stay clickable.
-					scrollThumbClassName="before:hidden"
-					viewportClassName={cn(
-						"mask-[linear-gradient(to_bottom,transparent_0,black_calc(var(--spacing)*5),black_calc(100%-var(--spacing)*5),transparent_100%)]",
-						"[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,black_calc(var(--spacing)*5),black_calc(100%-var(--spacing)*5),transparent_100%)]",
-					)}
-				>
+				<ChatListScrollArea>
 					<DragDropProvider
 						sensors={dragSensors}
 						// The Accessibility plugin gives each drag handle role="button",
@@ -834,9 +823,54 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							projectPinCount={pinnedProjects.length}
 						/>
 					</DragDropProvider>
-				</ScrollArea>
+				</ChatListScrollArea>
 			</div>
 			<UserSidebarFooter />
 		</div>
+	);
+};
+
+type ChatListScrollAreaProps = {
+	readonly children: React.ReactNode;
+};
+
+const ChatListScrollArea: React.FC<ChatListScrollAreaProps> = ({
+	children,
+}) => {
+	const scrollViewportRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const viewport = scrollViewportRef.current;
+		if (!viewport) {
+			return;
+		}
+
+		// Keep scroll-only styling from rerendering the chat tree.
+		const updateTopFade = () => {
+			viewport.style.setProperty(
+				"--chat-list-top-mask",
+				viewport.scrollTop > 0 ? "transparent" : "black",
+			);
+		};
+		updateTopFade();
+		viewport.addEventListener("scroll", updateTopFade, { passive: true });
+		return () => viewport.removeEventListener("scroll", updateTopFade);
+	}, []);
+
+	return (
+		<ScrollArea
+			className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:block!"
+			scrollBarClassName="w-1.5"
+			// The default 24px hit-target extends ~18px left of this narrow
+			// scrollbar, onto the row controls (actions menu, timestamp,
+			// indicators). Disable it so those controls stay clickable.
+			scrollThumbClassName="before:hidden"
+			viewportRef={scrollViewportRef}
+			viewportClassName={cn(
+				"mask-[linear-gradient(to_bottom,var(--chat-list-top-mask,black)_0,black_calc(var(--spacing)*5),black_calc(100%-var(--spacing)*5),transparent_100%)]",
+				"[-webkit-mask-image:linear-gradient(to_bottom,var(--chat-list-top-mask,black)_0,black_calc(var(--spacing)*5),black_calc(100%-var(--spacing)*5),transparent_100%)]",
+			)}
+		>
+			{children}
+		</ScrollArea>
 	);
 };

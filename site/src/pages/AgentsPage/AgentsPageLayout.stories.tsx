@@ -533,8 +533,34 @@ export const WithChatList: Story = {
 	},
 };
 
-// 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
-// a usable height next to the composer.
+export const ChatListScrolled: Story = {
+	beforeEach: WithChatList.beforeEach,
+	decorators: [
+		(Story) => (
+			<div className="h-100">
+				<Story />
+			</div>
+		),
+	],
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	play: async ({ canvasElement }) => {
+		const lastChat = await within(canvasElement).findByRole("link", {
+			name: /Debug memory leak in worker/,
+		});
+		lastChat.scrollIntoView({ block: "end", behavior: "instant" });
+		await new Promise<void>((resolve) =>
+			requestAnimationFrame(() => resolve()),
+		);
+	},
+};
+
+const mockWorkspaceQuotaWithUsage = {
+	...MockWorkspaceQuota,
+	credits_consumed: 30,
+};
+
 export const WithUsageGauges: Story = {
 	beforeEach: WithChatList.beforeEach,
 	parameters: {
@@ -546,7 +572,7 @@ export const WithUsageGauges: Story = {
 					MockDefaultOrganization.name,
 					MockUserOwner.username,
 				),
-				data: { ...MockWorkspaceQuota, credits_consumed: 30 },
+				data: mockWorkspaceQuotaWithUsage,
 			},
 			{
 				key: workspacesKey({
@@ -559,6 +585,17 @@ export const WithUsageGauges: Story = {
 	},
 };
 
+export const AccountMenuOpen: Story = {
+	...WithUsageGauges,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: /Account menu for/ }),
+		);
+	},
+};
+
+// 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
+// a usable height next to the composer.
 export const ShortMobileViewport: Story = {
 	beforeEach: WithChatList.beforeEach,
 	decorators: [
@@ -813,12 +850,22 @@ export const LoadingChats: Story = {
 	},
 };
 
+export const LoadingChatsWithoutOrganizations: Story = {
+	...LoadingChats,
+	parameters: { organizations: [] },
+};
+
 export const ChatsLoadError: Story = {
 	beforeEach: () => {
 		spyOn(API.experimental, "getChats").mockRejectedValue(
 			new Error("Failed to fetch chats"),
 		);
 	},
+};
+
+export const ChatsLoadErrorWithoutOrganizations: Story = {
+	...ChatsLoadError,
+	parameters: { organizations: [] },
 };
 
 // The collapsed state is internal to the layout; drive it through the UI.
