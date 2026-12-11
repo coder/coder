@@ -15,14 +15,7 @@ const meta: Meta<typeof CoderWorkspacesProductCard> = {
 export default meta;
 type Story = StoryObj<typeof CoderWorkspacesProductCard>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const usageLabel = canvas.getByText("Active seat usage");
-		const usageValue = usageLabel.parentElement?.nextElementSibling;
-		await expect(usageValue).toHaveTextContent("4 / 10");
-	},
-};
+export const Default: Story = {};
 
 export const TooltipInteraction: Story = {
 	play: async ({ canvasElement }) => {

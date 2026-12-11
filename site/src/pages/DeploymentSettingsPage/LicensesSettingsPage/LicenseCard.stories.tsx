@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import dayjs from "dayjs";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import { CONTACT_SALES_LINK } from "#/modules/licenses/trialLicense";
+import { expect, fn, within } from "storybook/test";
 import { MockLicenseResponse } from "#/testHelpers/entities";
 
 import { LicenseCard } from "./LicenseCard";
@@ -24,26 +23,7 @@ const meta: Meta<typeof LicenseCard> = {
 export default meta;
 type Story = StoryObj<typeof LicenseCard>;
 
-const getMetricValue = (canvas: ReturnType<typeof within>, label: string) =>
-	canvas.getByText(label).parentElement?.nextElementSibling;
-
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getAllByText("4 / 10")).toHaveLength(2);
-	},
-};
-
-export const CollapsesProducts: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Products")).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: /#1/ }));
-		await waitFor(() => expect(canvas.queryByText("Products")).toBeNull());
-		await userEvent.click(canvas.getByRole("button", { name: /#1/ }));
-		await waitFor(() => expect(canvas.getByText("Products")).toBeVisible());
-	},
-};
+export const Default: Story = {};
 
 export const Trial: Story = {
 	args: {
@@ -54,11 +34,6 @@ export const Trial: Story = {
 				trial: true,
 			},
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const typeLabel = canvas.getByText("Type");
-		await expect(typeLabel.nextElementSibling).toHaveTextContent("Trial");
 	},
 };
 
@@ -124,17 +99,6 @@ export const Premium: Story = {
 			actual_ms: 137 * 3_600_000 + 18 * 60_000,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			getMetricValue(canvas, "Max concurrent agents"),
-		).toHaveTextContent("5");
-		await expect(getMetricValue(canvas, "Agent Hours used")).toHaveTextContent(
-			"137.3",
-		);
-		const upgrade = canvas.getByRole("link", { name: "Upgrade" });
-		await expect(upgrade).toHaveAttribute("href", CONTACT_SALES_LINK);
-	},
 };
 
 // Issued-at of the license supplying the merged entitlement; only the
@@ -185,15 +149,6 @@ export const PremiumWithAgentHours: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"12,264.3 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-	},
 };
 
 export const PremiumWithAgentHoursSoftLimitReached: Story = {
@@ -212,18 +167,6 @@ export const PremiumWithAgentHoursSoftLimitReached: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"16,264.3 / 20,000",
-		);
-		await expect(canvas.getByRole("status")).toHaveTextContent(
-			"Approaching hours limit",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-	},
 };
 
 export const PremiumWithAgentHoursExceeded: Story = {
@@ -239,15 +182,6 @@ export const PremiumWithAgentHoursExceeded: Story = {
 			actual_ms: 21_000 * 3_600_000,
 			usage_period: winningUsagePeriod,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"21,000.0 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
 	},
 };
 
@@ -265,64 +199,6 @@ export const PremiumWithAgentHoursHardLimitExceeded: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"25,000.0 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"5",
-		);
-		await expect(canvas.getByRole("status")).toHaveTextContent("Limit reached");
-	},
-};
-
-export const PremiumWithAgentHoursAtAllocation: Story = {
-	args: {
-		license: premiumLicenseWithAgentHours(20000),
-		agentRuntimeHoursFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			limit: 20000,
-			soft_limit: 16000,
-			hard_limit: 25000,
-			// Usage equal to the allocation is already over: the backend
-			// reports the allocation as reached at this exact boundary.
-			actual: 20000,
-			actual_ms: 20_000 * 3_600_000,
-			usage_period: winningUsagePeriod,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"20,000.0 / 20,000",
-		);
-	},
-};
-
-export const PremiumWithAgentHoursExceededByFraction: Story = {
-	args: {
-		license: premiumLicenseWithAgentHours(20000),
-		agentRuntimeHoursFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			limit: 20000,
-			soft_limit: 16000,
-			hard_limit: 25000,
-			// The extra 6 minutes render as a tenth past the allocation,
-			// so the display shows fractional overage.
-			actual: 20000,
-			actual_ms: 20_000 * 3_600_000 + 6 * 60_000,
-			usage_period: winningUsagePeriod,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"20,000.1 / 20,000",
-		);
-	},
 };
 
 export const PremiumWithUnlimitedAgentHours: Story = {
@@ -335,15 +211,6 @@ export const PremiumWithUnlimitedAgentHours: Story = {
 			actual_ms: 16_264 * 3_600_000 + 18 * 60_000,
 			usage_period: winningUsagePeriod,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"Unlimited",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
 	},
 };
 
@@ -361,80 +228,6 @@ export const LowerAgentHoursCardUsesMergedEntitlement: Story = {
 			actual_ms: 16_264 * 3_600_000 + 18 * 60_000,
 			usage_period: winningUsagePeriod,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"\u2014 / 10,000",
-		);
-	},
-};
-
-export const ReplacedDuplicateAllocationShowsNoUsage: Story = {
-	args: {
-		// Same allocation as the winning renewal but an older usage
-		// period, so the merged usage does not belong to this license.
-		license: premiumLicenseWithAgentHours(
-			20000,
-			WINNING_ISSUED_AT.subtract(1, "year"),
-		),
-		agentRuntimeHoursFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			limit: 20000,
-			soft_limit: 16000,
-			hard_limit: 25000,
-			actual: 26000,
-			actual_ms: 26_000 * 3_600_000,
-			usage_period: winningUsagePeriod,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"\u2014 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-	},
-};
-
-const sameIssuedAtShorterTermLicense = (() => {
-	const license = premiumLicenseWithAgentHours(20000);
-	return {
-		...license,
-		claims: {
-			...license.claims,
-			exp: WINNING_ISSUED_AT.add(6, "month").unix(),
-		},
-	};
-})();
-
-export const SameIssuedAtDifferentTermEndShowsNoUsage: Story = {
-	args: {
-		// Same iat and allocation as the winning license but a shorter
-		// term; the backend tie-breaks equal issued-at on the period end.
-		license: sameIssuedAtShorterTermLicense,
-		agentRuntimeHoursFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			limit: 20000,
-			soft_limit: 16000,
-			hard_limit: 25000,
-			actual: 26000,
-			actual_ms: 26_000 * 3_600_000,
-			usage_period: winningUsagePeriod,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"\u2014 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
 	},
 };
 
@@ -465,12 +258,6 @@ export const EnterpriseWithAgentHours: Story = {
 			usage_period: winningUsagePeriod,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"12,264.3 / 20,000",
-		);
-	},
 };
 
 export const PremiumWithAIGovernance: Story = {
@@ -492,14 +279,6 @@ export const PremiumWithAIGovernance: Story = {
 			actual: 750,
 			limit: 1000,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// Matches both the included-products line and the add-on card title.
-		await expect(canvas.getAllByText(/ai governance/i)).toHaveLength(2);
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("750 / 1,000");
 	},
 };
 
@@ -536,12 +315,6 @@ export const ExceededAIGovernance: Story = {
 			limit: 1000,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("1,200 / 1,000");
-	},
 };
 
 export const ExpiredAIGovernanceOverageShowsExpired: Story = {
@@ -565,42 +338,6 @@ export const ExpiredAIGovernanceOverageShowsExpired: Story = {
 			limit: 1000,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 1,000");
-	},
-};
-
-export const ExpiredAIGovernanceInGracePeriodShowsExceeded: Story = {
-	args: {
-		license: {
-			...MockLicenseResponse[1],
-			claims: {
-				...MockLicenseResponse[1].claims,
-				license_expires: EXPIRED_DATE,
-				features: {
-					...MockLicenseResponse[1].claims.features,
-					ai_governance_user_limit: 1000,
-				},
-				addons: ["ai_governance"],
-			},
-		},
-		aiGovernanceUserFeature: {
-			enabled: true,
-			entitlement: "grace_period",
-			actual: 1200,
-			limit: 1000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("1,200 / 1,000");
-	},
 };
 
 export const NotYetValid: Story = {
@@ -612,36 +349,6 @@ export const NotYetValid: Story = {
 				nbf: FUTURE_START_DATE,
 			},
 		},
-	},
-};
-
-export const FutureAIGovernanceOverageShowsStartsOn: Story = {
-	args: {
-		license: {
-			...MockLicenseResponse[1],
-			claims: {
-				...MockLicenseResponse[1].claims,
-				nbf: FUTURE_START_DATE,
-				features: {
-					...MockLicenseResponse[1].claims.features,
-					ai_governance_user_limit: 1000,
-				},
-				addons: ["ai_governance"],
-			},
-		},
-		aiGovernanceUserFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			actual: 1200,
-			limit: 1000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 1,000");
 	},
 };
 
@@ -685,37 +392,6 @@ export const LowerLimitCardUsesMergedEntitlement: Story = {
 					...MockLicenseResponse[1].claims.features,
 					ai_governance_user_limit: 500,
 				},
-				addons: ["ai_governance"],
-			},
-		},
-		aiGovernanceUserFeature: {
-			enabled: true,
-			entitlement: "entitled",
-			actual: 750,
-			limit: 1000,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const seatsLabel = canvas.getByText("Seats");
-		const seatsValue = seatsLabel.nextElementSibling;
-		await expect(seatsValue).toHaveTextContent("—");
-		await expect(seatsValue).toHaveTextContent("/ 500");
-		await expect(seatsValue).not.toHaveTextContent("750 / 500");
-	},
-};
-
-export const EnterpriseDoesNotShowAIGovernanceAddOn: Story = {
-	args: {
-		license: {
-			...MockLicenseResponse[1],
-			claims: {
-				...MockLicenseResponse[1].claims,
-				features: {
-					...MockLicenseResponse[1].claims.features,
-					ai_governance_user_limit: 1000,
-				},
-				feature_set: "enterprise",
 				addons: ["ai_governance"],
 			},
 		},

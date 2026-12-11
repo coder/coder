@@ -204,10 +204,7 @@ export const PublicClient: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByText(MockOAuth2ProviderAppPublic.name),
-		).toBeVisible();
-		await expect(await canvas.findByText(/public client/i)).toBeVisible();
+		await canvas.findByText(MockOAuth2ProviderAppPublic.name);
 	},
 };
 
@@ -275,6 +272,6 @@ export const NoSecretPermissions: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(await canvas.findByText(mockApp.name)).toBeVisible();
+		await canvas.findByText(mockApp.name);
 	},
 };

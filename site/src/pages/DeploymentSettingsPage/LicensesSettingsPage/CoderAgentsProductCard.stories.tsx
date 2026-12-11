@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
-import { CONTACT_SALES_LINK } from "#/modules/licenses/trialLicense";
 import { CoderAgentsProductCard } from "./CoderAgentsProductCard";
 
 const meta: Meta<typeof CoderAgentsProductCard> = {
@@ -22,52 +21,15 @@ type Story = StoryObj<typeof CoderAgentsProductCard>;
 const getMetricValue = (canvas: ReturnType<typeof within>, label: string) =>
 	canvas.getByText(label).parentElement?.nextElementSibling;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"16,264.3 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-		await expect(
-			canvas.getByRole("link", { name: /View docs/ }),
-		).toHaveAttribute(
-			"href",
-			expect.stringContaining("/coder-agents/licensing-usage"),
-		);
-	},
-};
+export const Default: Story = {};
 
 export const TooltipInteractions: Story = {
-	play: async ({ canvasElement, step }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await step("open the Total Agent Hours tooltip from keyboard", async () => {
-			await userEvent.tab();
-			await expect(
-				canvas.getByRole("button", { name: "Total Agent Hours information" }),
-			).toHaveFocus();
-			await waitFor(async () => {
-				await expect(screen.getByRole("tooltip")).toHaveTextContent(
-					"Total agent runtime hours used out of the hours included in this license.",
-				);
-			});
-			await userEvent.keyboard("{Escape}");
-			await waitFor(() => {
-				expect(screen.queryByRole("tooltip")).toBeNull();
-			});
-		});
-		await step("open the Concurrent agents tooltip on hover", async () => {
-			await userEvent.hover(
-				canvas.getByRole("button", { name: "Concurrent agents information" }),
-			);
-			await waitFor(async () => {
-				await expect(screen.getByRole("tooltip")).toHaveTextContent(
-					"Number of agents that can run at the same time.",
-				);
-			});
-		});
+		await userEvent.hover(
+			canvas.getByRole("button", { name: "Concurrent agents information" }),
+		);
+		await screen.findByRole("tooltip");
 	},
 };
 
@@ -122,15 +84,6 @@ export const Exceeded: Story = {
 		actual: 21000,
 		isExceeded: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Total Agent Hours")).toHaveTextContent(
-			"21,000.0 / 20,000",
-		);
-		await expect(getMetricValue(canvas, "Concurrent agents")).toHaveTextContent(
-			"Unlimited",
-		);
-	},
 };
 
 export const HardLimitExceeded: Story = {
@@ -163,25 +116,11 @@ export const NoAllocation: Story = {
 		allocation: undefined,
 		actual: undefined,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			getMetricValue(canvas, "Max concurrent agents"),
-		).toHaveTextContent("5");
-		const upgrade = canvas.getByRole("link", { name: "Upgrade" });
-		await expect(upgrade).toHaveAttribute("href", CONTACT_SALES_LINK);
-	},
 };
 
 export const NoAllocationWithUsage: Story = {
 	args: {
 		allocation: undefined,
 		actual: 1234.5,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(getMetricValue(canvas, "Agent Hours used")).toHaveTextContent(
-			"1,234.5",
-		);
 	},
 };

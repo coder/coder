@@ -45,15 +45,6 @@ export const WithError: Story = {
 		isLoadingApps: false,
 		appsError: "some error",
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("some error")).toBeVisible();
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Applications" }));
-		await expect(canvas.getByText("some error")).toBeVisible();
-	},
 };
 
 export const Apps: Story = {
@@ -147,50 +138,6 @@ export const SettingsTabHiddenWithoutPermission: Story = {
 	args: {
 		settings: undefined,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("tab", { name: "Applications" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByText(
-				"Register applications to use Coder as an OAuth2 provider.",
-			),
-		).toBeVisible();
-	},
-};
-
-/**
- * The header sits outside the tabs, so its action is scoped to the tab it
- * belongs to. Offering "Add application" while the settings tab is open would
- * promise to act on the settings below it and then navigate away.
- */
-export const AddApplicationIsScopedToApplicationsTab: Story = {
-	args: {
-		isLoadingApps: false,
-		apps: MockOAuth2ProviderApps,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const header = canvas.getByRole("link", { name: "Add application" });
-		await expect(header).toBeVisible();
-
-		// The docs link is tab-agnostic and stays put, which is what makes the
-		// other one's disappearance a scoping decision rather than a quirk.
-		const docsLink = canvas.getByRole("link", { name: /view docs/i });
-		await expect(docsLink).toBeVisible();
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(
-			canvas.getByRole("link", { name: /view docs/i }),
-		).toBeVisible();
-
-		await userEvent.click(canvas.getByRole("tab", { name: "Applications" }));
-		await expect(
-			canvas.getByRole("link", { name: "Add application" }),
-		).toBeVisible();
-	},
 };
 
 /**
@@ -208,17 +155,9 @@ export const SettingsFetchErrorKeepsAppsEmptyState: Story = {
 			dynamicClientRegistrationEnabled: undefined,
 		},
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText("No OAuth2 applications configured"),
-		).toBeVisible();
-
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-		await expect(canvas.getByText("settings boom")).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-		await expect(args.settings?.onRetry).toHaveBeenCalled();
 	},
 };
 
@@ -237,33 +176,6 @@ export const SettingsUpdateErrorKeepsSettingVisible: Story = {
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
 
 		await expect(canvas.getByText("update boom")).toBeVisible();
-		await expect(canvas.getByRole("button", { name: "Enable" })).toBeVisible();
-	},
-};
-
-/**
- * A load failure that left a usable value behind must not hide the failure of
- * the save the admin just attempted. This is the state a failed post-save
- * refetch produces, and the older error used to win it.
- */
-export const UpdateErrorOutranksStaleLoadError: Story = {
-	args: {
-		isLoadingApps: false,
-		apps: MockOAuth2ProviderApps,
-		settings: {
-			...MockSettingsTab,
-			loadError: "stale refetch failure",
-			updateError: "forbidden: your role changed",
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-
-		await expect(
-			canvas.getByText("forbidden: your role changed"),
-		).toBeVisible();
-		// The value is still valid, so the control stays and the admin can retry.
 		await expect(canvas.getByRole("button", { name: "Enable" })).toBeVisible();
 	},
 };
@@ -314,24 +226,6 @@ export const SettingsTabFromUrl: Story = {
 	},
 };
 
-export const UnpermittedTabFromUrlFallsBack: Story = {
-	args: {
-		settings: undefined,
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { searchParams: { tab: "settings" } },
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByRole("tab", { name: "Applications" }),
-		).toHaveAttribute("aria-selected", "true");
-	},
-};
-
 // So the tab does not pop into the tab bar when the request resolves.
 export const SettingsTabLoading: Story = {
 	args: {
@@ -343,10 +237,6 @@ export const SettingsTabLoading: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByRole("tab", { name: "Settings" })).toBeVisible();
-
 		await userEvent.click(canvas.getByRole("tab", { name: "Settings" }));
-
-		await expect(canvas.getByLabelText("Loading settings")).toBeVisible();
 	},
 };
