@@ -169,9 +169,8 @@ type ReconnectingPTY interface {
 	// from the ptty.  If the context ends or the process dies the connection will
 	// be detached.
 	Attach(ctx context.Context, connID string, conn net.Conn, height, width uint16, logger slog.Logger) error
-	// Wait waits for the reconnecting pty to close and returns the reason it
-	// closed, which is an *ExitError if the process exited on its own.  The
-	// underlying process might still be exiting.
+	// Wait waits for the reconnecting pty to finish shutting down and returns the
+	// reason it closed, which is an *ExitError if the process exited on its own.
 	Wait() error
 	// Close kills the reconnecting pty process.
 	Close(err error)
@@ -315,16 +314,12 @@ func (s *ptyState) waitForStateOrContext(ctx context.Context, state State) (Stat
 	s.cond.L.Lock()
 	defer s.cond.L.Unlock()
 
-	nevermind := make(chan struct{})
-	defer close(nevermind)
-	go func() {
-		select {
-		case <-ctx.Done():
-			// Wake up when the context ends.
-			s.cond.Broadcast()
-		case <-nevermind:
-		}
-	}()
+	stop := context.AfterFunc(ctx, func() {
+		s.cond.L.Lock()
+		s.cond.Broadcast()
+		s.cond.L.Unlock()
+	})
+	defer stop()
 
 	for ctx.Err() == nil && state > s.state {
 		s.cond.Wait()

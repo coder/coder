@@ -240,7 +240,7 @@ func (rpty *bufferedReconnectingPTY) doAttach(connID string, conn net.Conn) erro
 }
 
 func (rpty *bufferedReconnectingPTY) Wait() error {
-	_, err := rpty.state.waitForState(StateClosing)
+	_, err := rpty.state.waitForState(StateDone)
 	return err
 }
 
