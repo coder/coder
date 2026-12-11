@@ -7,20 +7,22 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 	protobuf "google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"storj.io/drpc/drpcerr"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -54,6 +56,7 @@ type foundationFixture struct {
 	srv        proto.DRPCProvisionerDaemonServer
 	db         database.Store
 	ps         pubsub.Pubsub
+	auditor    *audit.MockAuditor
 	daemon     database.ProvisionerDaemon
 	user       database.User
 	files      []byte
@@ -69,8 +72,10 @@ func newFoundationFixture(t *testing.T, ov *overrides) foundationFixture {
 	}
 	ov.jobTypes = foundationJobTypes()
 	ov.accessURL = &url.URL{Scheme: "https", Host: foundationAccessURLHost}
+	auditor := audit.NewMock()
+	ov.auditor = auditor
 	srv, db, ps, daemon := setup(t, true, ov)
-	f := foundationFixture{srv: srv, db: db, ps: ps, daemon: daemon, files: []byte("the version's files")}
+	f := foundationFixture{srv: srv, db: db, ps: ps, auditor: auditor, daemon: daemon, files: []byte("the version's files")}
 	f.user = dbgen.User(t, db, database.User{})
 	f.foundation, f.version = f.newFoundation(t, daemon.OrganizationID, f.files)
 	return f
@@ -175,22 +180,112 @@ func (f foundationFixture) runningTemplateImport(t *testing.T) database.Provisio
 	})
 }
 
-// endOfLogs returns a channel that is closed when the end of the job's logs
-// is published.
-func (f foundationFixture) endOfLogs(t *testing.T, jobID uuid.UUID) <-chan struct{} {
+// logNotifications returns what is published about the job's logs, in the
+// order it is published.
+func (f foundationFixture) logNotifications(t *testing.T, jobID uuid.UUID) <-chan provisionersdk.ProvisionerJobLogsNotifyMessage {
 	t.Helper()
 
-	published := make(chan struct{})
-	var once sync.Once
-	cancel, err := f.ps.Subscribe(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), func(_ context.Context, raw []byte) {
+	published := make(chan provisionersdk.ProvisionerJobLogsNotifyMessage, 8)
+	cancel, err := f.ps.Subscribe(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), func(ctx context.Context, raw []byte) {
 		var message provisionersdk.ProvisionerJobLogsNotifyMessage
-		if json.Unmarshal(raw, &message) == nil && message.EndOfLogs {
-			once.Do(func() { close(published) })
+		if !assert.NoError(t, json.Unmarshal(raw, &message)) {
+			return
+		}
+		select {
+		case published <- message:
+		case <-ctx.Done():
 		}
 	})
 	require.NoError(t, err)
 	t.Cleanup(cancel)
 	return published
+}
+
+// foundationStateFile is a Terraform state file with no resources.
+func foundationStateFile(lineage string, serial int) []byte {
+	return []byte(fmt.Sprintf(`{"version": 4, "serial": %d, "lineage": %q, "resources": []}`, serial, lineage))
+}
+
+// applied inserts an Apply of the fixture's foundation that succeeded and
+// holds the given state and outputs.
+func (f foundationFixture) applied(t *testing.T, state, outputs []byte) database.FoundationBuild {
+	t.Helper()
+
+	return f.build(t, f.version, database.FoundationBuildTable{
+		Action:           database.FoundationBuildActionApply,
+		ProvisionerState: state,
+		Outputs:          outputs,
+	}, succeededFoundationJob())
+}
+
+// run inserts an Apply or a Destroy of the fixture's foundation with the
+// given job, and the Plan that it runs. Both read the state of the given
+// build.
+func (f foundationFixture) run(t *testing.T, action database.FoundationBuildAction, input uuid.NullUUID, job database.ProvisionerJob) database.FoundationBuild {
+	t.Helper()
+
+	mode := database.FoundationPlanModeNormal
+	if action == database.FoundationBuildActionDestroy {
+		mode = database.FoundationPlanModeDestroy
+	}
+	plan := f.build(t, f.version, database.FoundationBuildTable{
+		PlanMode:          database.NullFoundationPlanMode{FoundationPlanMode: mode, Valid: true},
+		InputStateBuildID: input,
+		PlanFile:          []byte("the plan file"),
+	}, succeededFoundationJob())
+	return f.build(t, f.version, database.FoundationBuildTable{
+		Action:            action,
+		PlanBuildID:       nullID(plan.ID),
+		InputStateBuildID: input,
+	}, job)
+}
+
+// storedRun is an Apply or a Destroy and its job as they are stored, and
+// what the foundation reads with them.
+type storedRun struct {
+	build database.FoundationBuild
+	job   database.ProvisionerJob
+	state []byte
+	logs  []database.ProvisionerJobLog
+	// summary is the foundation's summary, and published the outputs that
+	// the foundation publishes.
+	summary   foundations.Summary
+	published []foundations.Output
+}
+
+func (f foundationFixture) storedRun(ctx context.Context, t *testing.T, id uuid.UUID) storedRun {
+	t.Helper()
+
+	build, err := f.db.GetFoundationBuildByID(ctx, id)
+	require.NoError(t, err)
+	job, err := f.db.GetProvisionerJobByID(ctx, build.JobID)
+	require.NoError(t, err)
+	state, err := f.db.GetFoundationBuildProvisionerStateByID(ctx, id)
+	require.NoError(t, err)
+	logs, err := f.db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{JobID: build.JobID, CreatedAfter: 0})
+	require.NoError(t, err)
+	summary, err := foundations.SummaryByID(ctx, f.db, f.foundation.ID)
+	require.NoError(t, err)
+	published, err := summary.PublishedOutputs(ctx, f.db)
+	require.NoError(t, err)
+	return storedRun{build: build, job: job, state: state.ProvisionerState, logs: logs, summary: summary, published: published}
+}
+
+// requireAudited requires that the build has the one audit entry there is.
+func (f foundationFixture) requireAudited(t *testing.T, build database.FoundationBuild, action database.AuditAction, status int) {
+	t.Helper()
+
+	logs := f.auditor.AuditLogs()
+	require.Len(t, logs, 1)
+	require.Equal(t, action, logs[0].Action)
+	require.Equal(t, database.ResourceTypeFoundationBuild, logs[0].ResourceType)
+	require.Equal(t, build.ID, logs[0].ResourceID)
+	require.Equal(t, build.JobID, logs[0].RequestID)
+	require.Equal(t, f.user.ID, logs[0].UserID)
+	require.Equal(t, f.foundation.OrganizationID, logs[0].OrganizationID)
+	require.EqualValues(t, status, logs[0].StatusCode)
+	require.JSONEq(t, fmt.Sprintf(`{"foundation_id": %q, "foundation_name": %q, "build_number": %d}`,
+		f.foundation.ID, f.foundation.Name, build.BuildNumber), string(logs[0].AdditionalFields))
 }
 
 // storedPlan is a Plan and its job as they are stored.
@@ -660,7 +755,7 @@ func TestCompleteJob_FoundationPlan(t *testing.T) {
 		plan := f.build(t, f.version, database.FoundationBuildTable{InputStateBuildID: nullID(apply.ID)}, runningFoundationJob())
 		before, err := foundations.SummaryByID(ctx, f.db, f.foundation.ID)
 		require.NoError(t, err)
-		endOfLogs := f.endOfLogs(t, plan.JobID)
+		logNotifications := f.logNotifications(t, plan.JobID)
 
 		moduleFiles := []byte("the module archive")
 		started := dbtime.Now().Add(-time.Second)
@@ -683,7 +778,7 @@ func TestCompleteJob_FoundationPlan(t *testing.T) {
 			ModuleFiles: moduleFiles,
 		})
 		require.NoError(t, err)
-		testutil.TryReceive(ctx, t, endOfLogs)
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
 
 		stored := f.storedPlan(ctx, t, plan.ID)
 		require.Equal(t, database.ProvisionerJobStatusSucceeded, stored.job.JobStatus)
@@ -707,6 +802,8 @@ func TestCompleteJob_FoundationPlan(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, before, after)
 		require.NoError(t, after.ReviewPlan(f.foundation, stored.build, stored.job, nil))
+		// A Plan gets no audit entry.
+		require.Empty(t, f.auditor.AuditLogs())
 	})
 
 	// A large module archive is uploaded first, and the result names it by
@@ -899,10 +996,10 @@ func TestCompleteJob_FoundationPlan(t *testing.T) {
 		require.NoError(t, complete(ctx, f, plan, result))
 		first := f.storedPlan(ctx, t, plan.ID)
 
-		endOfLogs := f.endOfLogs(t, plan.JobID)
+		logNotifications := f.logNotifications(t, plan.JobID)
 		require.NoError(t, complete(ctx, f, plan, result))
 		require.Equal(t, first, f.storedPlan(ctx, t, plan.ID))
-		testutil.TryReceive(ctx, t, endOfLogs)
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
 
 		// Another result for the Plan, and a failure of it.
 		otherModuleFiles := []byte("another module archive " + uuid.NewString())
@@ -1167,7 +1264,7 @@ func TestFailJob_FoundationPlan(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		plan := f.build(t, f.version, database.FoundationBuildTable{}, runningFoundationJob())
-		endOfLogs := f.endOfLogs(t, plan.JobID)
+		logNotifications := f.logNotifications(t, plan.JobID)
 		_, err := f.srv.FailJob(ctx, &proto.FailedJob{
 			JobId:     plan.JobID.String(),
 			Error:     "terraform plan: exit status 1",
@@ -1178,7 +1275,7 @@ func TestFailJob_FoundationPlan(t *testing.T) {
 			}},
 		})
 		require.NoError(t, err)
-		testutil.TryReceive(ctx, t, endOfLogs)
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
 
 		stored := f.storedPlan(ctx, t, plan.ID)
 		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
@@ -1300,11 +1397,11 @@ func TestFailJob_FoundationPlan(t *testing.T) {
 		require.NoError(t, err)
 		first := f.storedPlan(ctx, t, plan.ID)
 
-		endOfLogs := f.endOfLogs(t, plan.JobID)
+		logNotifications := f.logNotifications(t, plan.JobID)
 		_, err = f.srv.FailJob(ctx, failed)
 		require.NoError(t, err)
 		require.Equal(t, first, f.storedPlan(ctx, t, plan.ID))
-		testutil.TryReceive(ctx, t, endOfLogs)
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
 
 		// A result that completes the Plan, and a failure with no type.
 		_, err = f.srv.CompleteJob(ctx, &proto.CompletedJob{
@@ -1383,5 +1480,615 @@ func TestFailJob_FoundationPlan(t *testing.T) {
 		templateImport, err = f.db.GetProvisionerJobByID(ctx, templateImport.ID)
 		require.NoError(t, err)
 		require.False(t, templateImport.CompletedAt.Valid)
+	})
+}
+
+func TestCompleteJob_FoundationRun(t *testing.T) {
+	t.Parallel()
+
+	const (
+		actionApply   = database.FoundationBuildActionApply
+		actionDestroy = database.FoundationBuildActionDestroy
+	)
+	// earlierOutputs are the outputs of the Apply that ran before the build
+	// of each test, and wantEarlier what the foundation publishes of them.
+	earlierOutputs := []byte(`{"region": {"type": "string", "sensitive": false, "value": "eu"}}`)
+	wantEarlier := []foundations.Output{{Name: "region", Type: json.RawMessage(`"string"`), Value: json.RawMessage(`"eu"`)}}
+	outputs := []*sdkproto.FoundationOutput{
+		{Name: "region", Type: []byte(`"string"`), Value: []byte(`"us"`)},
+		{Name: "token", Type: []byte(`"string"`), Value: []byte(`"hunter2"`), Sensitive: true},
+	}
+	complete := func(ctx context.Context, f foundationFixture, build database.FoundationBuild, result *proto.CompletedJob_FoundationBuild) error {
+		_, err := f.srv.CompleteJob(ctx, &proto.CompletedJob{
+			JobId: build.JobID.String(),
+			Type:  &proto.CompletedJob_FoundationBuild_{FoundationBuild: result},
+		})
+		return err
+	}
+
+	t.Run("Apply", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		logNotifications := f.logNotifications(t, apply.JobID)
+
+		state := foundationStateFile("a", 2)
+		started := dbtime.Now().Add(-time.Second)
+		// An Apply stores no plan file, summary or diff in its result.
+		err := complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{
+			State:       state,
+			Outputs:     outputs,
+			PlanFile:    []byte("another plan file"),
+			PlanSummary: &sdkproto.FoundationPlanSummary{},
+			PlanDiff:    "a diff",
+			Timings: []*sdkproto.Timing{{
+				Start:    timestamppb.New(started),
+				End:      timestamppb.New(started.Add(time.Second)),
+				Action:   "create",
+				Source:   "null",
+				Resource: "null_resource.a",
+				Stage:    "apply",
+				State:    sdkproto.TimingState_COMPLETED,
+			}},
+		})
+		require.NoError(t, err)
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusSucceeded, stored.job.JobStatus)
+		require.Equal(t, state, stored.state)
+		require.Empty(t, stored.logs)
+		require.Equal(t, codersdk.FoundationStatusApplied, stored.summary.Status())
+		require.Equal(t, nullID(apply.ID), stored.summary.StateBuildID)
+		require.Equal(t, nullID(apply.ID), stored.summary.AppliedBuildID)
+		require.False(t, stored.summary.StateMayBeIncomplete())
+		// The value of a sensitive output is left out.
+		require.Equal(t, []foundations.Output{
+			{Name: "region", Type: json.RawMessage(`"string"`), Value: json.RawMessage(`"us"`)},
+			{Name: "token", Type: json.RawMessage(`"string"`), Sensitive: true},
+		}, stored.published)
+
+		require.False(t, stored.build.HasPlanFile)
+		require.False(t, stored.build.PlanSummary.Valid)
+		diff, err := f.db.GetFoundationBuildPlanDiffByID(ctx, apply.ID)
+		require.NoError(t, err)
+		require.False(t, diff.PlanDiff.Valid)
+		timings, err := f.db.GetProvisionerJobTimingsByJobID(ctx, apply.JobID)
+		require.NoError(t, err)
+		require.Len(t, timings, 1)
+		f.requireAudited(t, apply, database.AuditActionWrite, http.StatusOK)
+	})
+
+	// A Destroy stores its state and no outputs.
+	t.Run("Destroy", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		destroy := f.run(t, actionDestroy, nullID(first.ID), runningFoundationJob())
+		state := foundationStateFile("a", 2)
+		require.NoError(t, complete(ctx, f, destroy, &proto.CompletedJob_FoundationBuild{State: state, Outputs: outputs}))
+
+		stored := f.storedRun(ctx, t, destroy.ID)
+		require.Equal(t, database.ProvisionerJobStatusSucceeded, stored.job.JobStatus)
+		require.Equal(t, state, stored.state)
+		require.False(t, stored.build.HasOutputs)
+		require.Equal(t, codersdk.FoundationStatusDestroyed, stored.summary.Status())
+		require.Equal(t, nullID(destroy.ID), stored.summary.StateBuildID)
+		require.Empty(t, stored.published)
+		f.requireAudited(t, destroy, database.AuditActionDelete, http.StatusOK)
+	})
+
+	// The first Apply of a foundation read no state, and returns no
+	// outputs.
+	t.Run("FirstApply", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		apply := f.run(t, actionApply, uuid.NullUUID{}, runningFoundationJob())
+		state := foundationStateFile("any", 0)
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{State: state}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusSucceeded, stored.job.JobStatus)
+		require.Equal(t, state, stored.state)
+		require.False(t, stored.build.HasOutputs)
+		require.Equal(t, nullID(apply.ID), stored.summary.AppliedBuildID)
+		require.Empty(t, stored.published)
+	})
+
+	// A build that its provisioner completed and whose state is not saved
+	// ends failed, and stores no outputs.
+	for name, tc := range map[string]struct {
+		state       []byte
+		wantRefusal string
+	}{
+		"StateOfAnotherLineage": {
+			state:       foundationStateFile("b", 2),
+			wantRefusal: "The build's state was not saved: it has another lineage than the state that the build read.",
+		},
+		"NoState": {
+			state:       nil,
+			wantRefusal: "The build's state was not saved: it is not a Terraform state file, it is empty.",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFoundationFixture(t, nil)
+			ctx := testutil.Context(t, testutil.WaitShort)
+
+			first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+			apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+			logNotifications := f.logNotifications(t, apply.JobID)
+			require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{State: tc.state, Outputs: outputs}))
+
+			stored := f.storedRun(ctx, t, apply.ID)
+			require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+			require.Equal(t, tc.wantRefusal, stored.job.Error.String)
+			require.False(t, stored.build.HasState)
+			require.False(t, stored.build.HasOutputs)
+			require.Equal(t, codersdk.FoundationStatusFailed, stored.summary.Status())
+			require.Equal(t, nullID(first.ID), stored.summary.StateBuildID)
+			require.Equal(t, nullID(first.ID), stored.summary.AppliedBuildID)
+			require.True(t, stored.summary.StateMayBeIncomplete())
+			require.Equal(t, wantEarlier, stored.published)
+
+			// The refusal is a line of the build's log, and its followers
+			// are told of it before the end of the logs.
+			require.Len(t, stored.logs, 1)
+			require.Equal(t, tc.wantRefusal, stored.logs[0].Output)
+			require.Equal(t, database.LogLevelError, stored.logs[0].Level)
+			require.Equal(t, "Storing the result", stored.logs[0].Stage)
+			require.Equal(t, provisionersdk.ProvisionerJobLogsNotifyMessage{CreatedAfter: stored.logs[0].ID - 1},
+				testutil.TryReceive(ctx, t, logNotifications))
+			require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+			f.requireAudited(t, apply, database.AuditActionWrite, http.StatusInternalServerError)
+		})
+	}
+
+	// An Apply whose outputs are too large ends failed. Its state is saved.
+	t.Run("OutputsTooLarge", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		state := foundationStateFile("a", 2)
+		large := []*sdkproto.FoundationOutput{{
+			Name:  "large",
+			Type:  []byte(`"string"`),
+			Value: []byte(`"` + strings.Repeat("v", foundations.MaxOutputsBytes) + `"`),
+		}}
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{State: state, Outputs: large}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+		require.Regexp(t, `^The build's outputs were not stored: they are \d+ bytes, and at most 262144 are stored\.$`, stored.job.Error.String)
+		require.Equal(t, state, stored.state)
+		require.False(t, stored.build.HasOutputs)
+		require.Equal(t, nullID(apply.ID), stored.summary.StateBuildID)
+		require.Equal(t, nullID(first.ID), stored.summary.AppliedBuildID)
+		require.Equal(t, wantEarlier, stored.published)
+		require.Len(t, stored.logs, 1)
+		require.Equal(t, stored.job.Error.String, stored.logs[0].Output)
+	})
+
+	// The name of an output and the texts of a timing hold NUL characters
+	// and bytes that are not UTF-8. They are stored without them.
+	t.Run("TextsWithNULCharacters", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		state := foundationStateFile("a", 2)
+		started := dbtime.Now().Add(-time.Second)
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{
+			State:   state,
+			Outputs: []*sdkproto.FoundationOutput{{Name: "reg\x00ion\xff", Type: []byte(`"string"`), Value: []byte(`"us"`)}},
+			Timings: []*sdkproto.Timing{{
+				Start:    timestamppb.New(started),
+				End:      timestamppb.New(started.Add(time.Second)),
+				Action:   "cre\x00ate\xff",
+				Source:   "nu\x00ll\xff",
+				Resource: "null_resource.\x00a\xff",
+				Stage:    "apply",
+				State:    sdkproto.TimingState_COMPLETED,
+			}},
+		}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusSucceeded, stored.job.JobStatus)
+		require.Equal(t, state, stored.state)
+		require.Empty(t, stored.logs)
+		require.Equal(t, []foundations.Output{{Name: "region", Type: json.RawMessage(`"string"`), Value: json.RawMessage(`"us"`)}}, stored.published)
+		timings, err := f.db.GetProvisionerJobTimingsByJobID(ctx, apply.JobID)
+		require.NoError(t, err)
+		require.Len(t, timings, 1)
+		require.Equal(t, "create", timings[0].Action)
+		require.Equal(t, "null", timings[0].Source)
+		require.Equal(t, "null_resource.a", timings[0].Resource)
+	})
+
+	// A cancel was requested before the provisioner completed the Apply.
+	t.Run("AfterACancelRequest", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		job := runningFoundationJob()
+		job.CanceledAt = sql.NullTime{Time: dbtime.Now(), Valid: true}
+		apply := f.run(t, actionApply, nullID(first.ID), job)
+		state := foundationStateFile("a", 2)
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{State: state, Outputs: outputs}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusCanceled, stored.job.JobStatus)
+		require.Equal(t, state, stored.state)
+		require.False(t, stored.build.HasOutputs)
+		require.Equal(t, codersdk.FoundationStatusFailed, stored.summary.Status())
+		require.Equal(t, nullID(first.ID), stored.summary.AppliedBuildID)
+		require.Equal(t, wantEarlier, stored.published)
+		f.requireAudited(t, apply, database.AuditActionWrite, http.StatusInternalServerError)
+	})
+
+	// A result that arrives again is answered as the first was, and the
+	// first stays as it is stored.
+	t.Run("Twice", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		apply := f.run(t, actionApply, uuid.NullUUID{}, runningFoundationJob())
+		result := &proto.CompletedJob_FoundationBuild{State: foundationStateFile("a", 1), Outputs: outputs}
+		require.NoError(t, complete(ctx, f, apply, result))
+		first := f.storedRun(ctx, t, apply.ID)
+
+		logNotifications := f.logNotifications(t, apply.JobID)
+		require.NoError(t, complete(ctx, f, apply, result))
+		require.Equal(t, first, f.storedRun(ctx, t, apply.ID))
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+
+		// Another result for the Apply, and a failure of it.
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{
+			State:   foundationStateFile("a", 2),
+			Outputs: []*sdkproto.FoundationOutput{{Name: "other", Type: []byte(`"string"`), Value: []byte(`"other"`)}},
+		}))
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{
+			JobId: apply.JobID.String(),
+			Error: "terraform apply: exit status 1",
+			Type: &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{
+				State:           foundationStateFile("a", 3),
+				TerraformKilled: true,
+			}},
+		})
+		require.NoError(t, err)
+		require.Equal(t, first, f.storedRun(ctx, t, apply.ID))
+		require.Len(t, f.auditor.AuditLogs(), 1)
+	})
+
+	// The job is completed while the result is on its way to the store, as
+	// by the same result sent a second time.
+	t.Run("CompletedMeanwhile", func(t *testing.T) {
+		t.Parallel()
+		armed := &atomic.Bool{}
+		f := newFoundationFixture(t, &overrides{wrapStore: func(store database.Store) database.Store {
+			return completesJobMeanwhile{Store: store, armed: armed}
+		}})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		apply := f.run(t, actionApply, uuid.NullUUID{}, runningFoundationJob())
+		armed.Store(true)
+		require.NoError(t, complete(ctx, f, apply, &proto.CompletedJob_FoundationBuild{State: foundationStateFile("a", 1), Outputs: outputs}))
+		require.False(t, armed.Load())
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, completedMeanwhile, stored.job.Error.String)
+		require.False(t, stored.build.HasState)
+		require.False(t, stored.build.HasOutputs)
+		require.Empty(t, f.auditor.AuditLogs())
+	})
+
+	// The database refuses the store of the state once. The job is left as
+	// it is, and the same result stores the state when it is sent again.
+	t.Run("StoreIsRefused", func(t *testing.T) {
+		t.Parallel()
+		refused := xerrors.New("the store is refused")
+		failures := &atomic.Int32{}
+		failures.Store(1)
+		f := newFoundationFixture(t, &overrides{wrapStore: func(store database.Store) database.Store {
+			return resultStoreFails{Store: store, failures: failures, err: refused}
+		}})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		apply := f.run(t, actionApply, uuid.NullUUID{}, runningFoundationJob())
+		state := foundationStateFile("a", 1)
+		result := &proto.CompletedJob_FoundationBuild{State: state, Outputs: outputs}
+		err := complete(ctx, f, apply, result)
+		require.ErrorContains(t, err, refused.Error())
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.False(t, stored.job.CompletedAt.Valid)
+		require.False(t, stored.build.HasState)
+		require.Empty(t, f.auditor.AuditLogs())
+
+		require.NoError(t, complete(ctx, f, apply, result))
+		stored = f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusSucceeded, stored.job.JobStatus)
+		require.Equal(t, state, stored.state)
+		require.True(t, stored.build.HasOutputs)
+	})
+}
+
+// resultStoreFails is a store whose store of the result of an Apply or a
+// Destroy fails as often as failures says, in and out of a transaction.
+type resultStoreFails struct {
+	database.Store
+	failures *atomic.Int32
+	err      error
+}
+
+func (s resultStoreFails) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
+	return s.Store.InTx(func(tx database.Store) error {
+		return fn(resultStoreFails{Store: tx, failures: s.failures, err: s.err})
+	}, opts)
+}
+
+func (s resultStoreFails) UpdateFoundationBuildStateAndOutputsByID(ctx context.Context, arg database.UpdateFoundationBuildStateAndOutputsByIDParams) (int64, error) {
+	if s.failures.Add(-1) >= 0 {
+		return 0, s.err
+	}
+	return s.Store.UpdateFoundationBuildStateAndOutputsByID(ctx, arg)
+}
+
+func TestFailJob_FoundationRun(t *testing.T) {
+	t.Parallel()
+
+	const actionApply = database.FoundationBuildActionApply
+	earlierOutputs := []byte(`{"region": {"type": "string", "sensitive": false, "value": "eu"}}`)
+	wantEarlier := []foundations.Output{{Name: "region", Type: json.RawMessage(`"string"`), Value: json.RawMessage(`"eu"`)}}
+	const jobError = "terraform apply: exit status 1"
+	fail := func(ctx context.Context, f foundationFixture, build database.FoundationBuild, errorCode string, result *proto.FailedJob_FoundationBuild) error {
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{
+			JobId:     build.JobID.String(),
+			Error:     jobError,
+			ErrorCode: errorCode,
+			Type:      &proto.FailedJob_FoundationBuild_{FoundationBuild: result},
+		})
+		return err
+	}
+
+	// The state of an Apply that failed is saved. The foundation publishes
+	// the outputs of the Apply before it.
+	t.Run("WithState", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		logNotifications := f.logNotifications(t, apply.JobID)
+		state := foundationStateFile("a", 2)
+		require.NoError(t, fail(ctx, f, apply, "SOME_CODE", &proto.FailedJob_FoundationBuild{State: state}))
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+		require.Equal(t, jobError, stored.job.Error.String)
+		require.Equal(t, "SOME_CODE", stored.job.ErrorCode.String)
+		require.Equal(t, state, stored.state)
+		require.False(t, stored.build.HasOutputs)
+		require.Equal(t, codersdk.FoundationStatusFailed, stored.summary.Status())
+		require.Equal(t, nullID(apply.ID), stored.summary.StateBuildID)
+		require.Equal(t, nullID(first.ID), stored.summary.AppliedBuildID)
+		require.False(t, stored.summary.StateMayBeIncomplete())
+		require.Equal(t, wantEarlier, stored.published)
+		f.requireAudited(t, apply, database.AuditActionWrite, http.StatusInternalServerError)
+	})
+
+	// The apply step did not start.
+	t.Run("WithNoState", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		require.NoError(t, fail(ctx, f, apply, "", &proto.FailedJob_FoundationBuild{}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+		require.Equal(t, jobError, stored.job.Error.String)
+		require.False(t, stored.build.HasState)
+		require.Empty(t, stored.logs)
+		require.Equal(t, nullID(first.ID), stored.summary.StateBuildID)
+		require.True(t, stored.summary.StateMayBeIncomplete())
+	})
+
+	// The error and its code hold NUL characters and bytes that are not
+	// UTF-8. They are stored without them, with the state.
+	t.Run("TextsWithNULCharacters", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		state := foundationStateFile("a", 2)
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{
+			JobId:     apply.JobID.String(),
+			Error:     "terraform apply:\x00 exit status 1\xff",
+			ErrorCode: "SOME\x00_CODE\xff",
+			Type:      &proto.FailedJob_FoundationBuild_{FoundationBuild: &proto.FailedJob_FoundationBuild{State: state}},
+		})
+		require.NoError(t, err)
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+		require.Equal(t, "terraform apply: exit status 1", stored.job.Error.String)
+		require.Equal(t, "SOME_CODE", stored.job.ErrorCode.String)
+		require.Equal(t, state, stored.state)
+	})
+
+	t.Run("TerraformKilled", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		state := foundationStateFile("a", 2)
+		require.NoError(t, fail(ctx, f, apply, "SOME_CODE", &proto.FailedJob_FoundationBuild{State: state, TerraformKilled: true}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, string(codersdk.TerraformKilled), stored.job.ErrorCode.String)
+		require.Equal(t, state, stored.state)
+		require.True(t, stored.summary.StateMayBeIncomplete())
+	})
+
+	// A result that arrives again is answered as the first was, and the
+	// first stays as it is stored.
+	t.Run("Twice", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		result := &proto.FailedJob_FoundationBuild{State: foundationStateFile("a", 2), TerraformKilled: true}
+		require.NoError(t, fail(ctx, f, apply, "", result))
+		stored := f.storedRun(ctx, t, apply.ID)
+
+		logNotifications := f.logNotifications(t, apply.JobID)
+		require.NoError(t, fail(ctx, f, apply, "", result))
+		require.Equal(t, stored, f.storedRun(ctx, t, apply.ID))
+		require.True(t, testutil.TryReceive(ctx, t, logNotifications).EndOfLogs)
+
+		// Another failure of the Apply that reports no kill, a failure with
+		// no type, and a result that completes it.
+		require.NoError(t, fail(ctx, f, apply, "", &proto.FailedJob_FoundationBuild{State: foundationStateFile("a", 3)}))
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{JobId: apply.JobID.String(), Error: "another error"})
+		require.NoError(t, err)
+		_, err = f.srv.CompleteJob(ctx, &proto.CompletedJob{
+			JobId: apply.JobID.String(),
+			Type: &proto.CompletedJob_FoundationBuild_{FoundationBuild: &proto.CompletedJob_FoundationBuild{
+				State:   foundationStateFile("a", 4),
+				Outputs: []*sdkproto.FoundationOutput{{Name: "other", Type: []byte(`"string"`), Value: []byte(`"other"`)}},
+			}},
+		})
+		require.NoError(t, err)
+		require.Equal(t, stored, f.storedRun(ctx, t, apply.ID))
+		require.Len(t, f.auditor.AuditLogs(), 1)
+	})
+
+	// The job is completed while the result is on its way to the store, as
+	// by the same result sent a second time.
+	t.Run("CompletedMeanwhile", func(t *testing.T) {
+		t.Parallel()
+		armed := &atomic.Bool{}
+		f := newFoundationFixture(t, &overrides{wrapStore: func(store database.Store) database.Store {
+			return completesJobMeanwhile{Store: store, armed: armed}
+		}})
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		apply := f.run(t, actionApply, uuid.NullUUID{}, runningFoundationJob())
+		armed.Store(true)
+		require.NoError(t, fail(ctx, f, apply, "", &proto.FailedJob_FoundationBuild{State: foundationStateFile("a", 1), TerraformKilled: true}))
+		require.False(t, armed.Load())
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, completedMeanwhile, stored.job.Error.String)
+		require.False(t, stored.job.ErrorCode.Valid)
+		require.False(t, stored.build.HasState)
+		require.Empty(t, f.auditor.AuditLogs())
+	})
+
+	// A failure that has no type holds no result of the build. The Apply
+	// ends failed and gets its audit entry.
+	t.Run("WithNoType", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{JobId: apply.JobID.String(), Error: jobError, ErrorCode: "SOME_CODE"})
+		require.NoError(t, err)
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+		require.Equal(t, jobError, stored.job.Error.String)
+		require.Equal(t, "SOME_CODE", stored.job.ErrorCode.String)
+		require.False(t, stored.build.HasState)
+		require.Equal(t, codersdk.FoundationStatusFailed, stored.summary.Status())
+		require.True(t, stored.summary.StateMayBeIncomplete())
+		f.requireAudited(t, apply, database.AuditActionWrite, http.StatusInternalServerError)
+	})
+
+	// Whether Terraform was killed is read from the result of a foundation
+	// build, and not from an error code.
+	t.Run("ErrorCodeOfAKill", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		state := foundationStateFile("a", 2)
+		require.NoError(t, fail(ctx, f, apply, string(codersdk.TerraformKilled), &proto.FailedJob_FoundationBuild{State: state}))
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+		require.False(t, stored.job.ErrorCode.Valid)
+		require.False(t, stored.summary.StateMayBeIncomplete())
+
+		// A failure that is not the result of a foundation build.
+		second := f.run(t, actionApply, nullID(apply.ID), runningFoundationJob())
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{
+			JobId:     second.JobID.String(),
+			Error:     jobError,
+			ErrorCode: string(codersdk.TerraformKilled),
+		})
+		require.NoError(t, err)
+		stored = f.storedRun(ctx, t, second.ID)
+		require.Equal(t, database.ProvisionerJobStatusFailed, stored.job.JobStatus)
+		require.False(t, stored.job.ErrorCode.Valid)
+
+		// The code is compared as the job stores it, with no NUL character.
+		withNUL := string(codersdk.TerraformKilled) + "\x00"
+		third := f.run(t, actionApply, nullID(apply.ID), runningFoundationJob())
+		require.NoError(t, fail(ctx, f, third, withNUL, &proto.FailedJob_FoundationBuild{}))
+		require.False(t, f.storedRun(ctx, t, third.ID).job.ErrorCode.Valid)
+		fourth := f.run(t, actionApply, nullID(apply.ID), runningFoundationJob())
+		_, err = f.srv.FailJob(ctx, &proto.FailedJob{
+			JobId:     fourth.JobID.String(),
+			Error:     jobError,
+			ErrorCode: withNUL,
+		})
+		require.NoError(t, err)
+		require.False(t, f.storedRun(ctx, t, fourth.ID).job.ErrorCode.Valid)
+	})
+
+	// The job keeps the error of its provisioner, and the refusal of the
+	// state is a line of the build's log.
+	t.Run("StateOfAnotherLineage", func(t *testing.T) {
+		t.Parallel()
+		f := newFoundationFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		first := f.applied(t, foundationStateFile("a", 1), earlierOutputs)
+		apply := f.run(t, actionApply, nullID(first.ID), runningFoundationJob())
+		require.NoError(t, fail(ctx, f, apply, "", &proto.FailedJob_FoundationBuild{State: foundationStateFile("b", 2)}))
+
+		stored := f.storedRun(ctx, t, apply.ID)
+		require.Equal(t, jobError, stored.job.Error.String)
+		require.False(t, stored.build.HasState)
+		require.Equal(t, nullID(first.ID), stored.summary.StateBuildID)
+		require.Len(t, stored.logs, 1)
+		require.Equal(t, "The build's state was not saved: it has another lineage than the state that the build read.", stored.logs[0].Output)
 	})
 }

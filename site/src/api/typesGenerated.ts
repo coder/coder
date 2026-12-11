@@ -7423,12 +7423,14 @@ export interface IssueReconnectingPTYSignedTokenResponse {
 export type JobErrorCode =
 	| "INSUFFICIENT_QUOTA"
 	| "MISSING_TEMPLATE_PARAMETER"
-	| "REQUIRED_TEMPLATE_VARIABLES";
+	| "REQUIRED_TEMPLATE_VARIABLES"
+	| "TERRAFORM_KILLED";
 
 export const JobErrorCodes: JobErrorCode[] = [
 	"INSUFFICIENT_QUOTA",
 	"MISSING_TEMPLATE_PARAMETER",
 	"REQUIRED_TEMPLATE_VARIABLES",
+	"TERRAFORM_KILLED",
 ];
 
 // From codersdk/licenses.go

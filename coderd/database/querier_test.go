@@ -24140,6 +24140,20 @@ func TestFoundationBuildPayloads(t *testing.T) {
 	require.EqualValues(t, 1, rows)
 	requireApplyHoldsBoth()
 
+	// A build's state is written once: a second store with another state
+	// keeps the state that the Apply holds, with its key ID.
+	rows, err = f.db.UpdateFoundationBuildStateAndOutputsByID(ctx, database.UpdateFoundationBuildStateAndOutputsByIDParams{
+		ID:                    apply.ID,
+		ProvisionerState:      []byte("another state"),
+		ProvisionerStateKeyID: missingKey,
+		Outputs:               []byte{},
+		OutputsKeyID:          missingKey,
+		UpdatedAt:             dbtime.Now(),
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows)
+	requireApplyHoldsBoth()
+
 	// A later Apply that stores no state and no outputs holds neither.
 	failed := f.build(t, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, foundationJobFailed)
 	rows, err = f.db.UpdateFoundationBuildStateAndOutputsByID(ctx, database.UpdateFoundationBuildStateAndOutputsByIDParams{

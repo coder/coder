@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,7 +14,12 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 )
+
+// MaxOutputsBytes is the size of the largest outputs that an Apply stores,
+// as a build stores them.
+const MaxOutputsBytes = 256 << 10
 
 // Output is a Terraform output of an Apply.
 type Output struct {
@@ -60,6 +67,66 @@ func ParseOutputs(raw []byte) ([]Output, error) {
 		return strings.Compare(a.Name, b.Name)
 	})
 	return outputs, nil
+}
+
+// EncodeOutputs encodes the outputs that a provisioner sent with the result
+// of an Apply as a build stores them. No outputs encode as no bytes. The
+// name of an output is cleaned with CleanText. It refuses with:
+//   - OutputInvalidError for an output with no name, with the name of
+//     another, or with a type or a value that is not JSON.
+//   - OutputsTooLargeError when the encoded outputs are larger than
+//     MaxOutputsBytes.
+func EncodeOutputs(outputs []*sdkproto.FoundationOutput) ([]byte, error) {
+	if len(outputs) == 0 {
+		return nil, nil
+	}
+	stored := make(map[string]storedOutput, len(outputs))
+	for _, output := range outputs {
+		name := CleanText(output.GetName())
+		if name == "" {
+			return nil, OutputInvalidError{Reason: "an output has no name"}
+		}
+		if _, ok := stored[name]; ok {
+			return nil, OutputInvalidError{Reason: "two outputs have one name"}
+		}
+		if !json.Valid(output.GetType()) {
+			return nil, OutputInvalidError{Reason: "the type of an output is not JSON"}
+		}
+		if !json.Valid(output.GetValue()) {
+			return nil, OutputInvalidError{Reason: "the value of an output is not JSON"}
+		}
+		stored[name] = storedOutput{
+			Type:      output.GetType(),
+			Sensitive: output.GetSensitive(),
+			Value:     output.GetValue(),
+		}
+	}
+	raw, err := json.Marshal(stored)
+	if err != nil {
+		return nil, xerrors.Errorf("marshal outputs: %w", err)
+	}
+	if len(raw) > MaxOutputsBytes {
+		return nil, OutputsTooLargeError{Size: len(raw)}
+	}
+	return raw, nil
+}
+
+// OutputsRefusal returns why the outputs that an Apply returned are not
+// stored, as the build's job and its log say it, and false when err is no
+// refusal of EncodeOutputs.
+func OutputsRefusal(err error) (string, bool) {
+	var (
+		invalid  OutputInvalidError
+		tooLarge OutputsTooLargeError
+	)
+	switch {
+	case errors.As(err, &tooLarge):
+		return fmt.Sprintf("The build's outputs were not stored: they are %d bytes, and at most %d are stored.", tooLarge.Size, MaxOutputsBytes), true
+	case errors.As(err, &invalid):
+		return fmt.Sprintf("The build's outputs were not stored: %s.", invalid.Reason), true
+	default:
+		return "", false
+	}
 }
 
 // DroppedOutputs returns the names of the outputs in current that next does

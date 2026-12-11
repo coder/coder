@@ -29662,12 +29662,14 @@ const docTemplate = `{
             "enum": [
                 "REQUIRED_TEMPLATE_VARIABLES",
                 "INSUFFICIENT_QUOTA",
-                "MISSING_TEMPLATE_PARAMETER"
+                "MISSING_TEMPLATE_PARAMETER",
+                "TERRAFORM_KILLED"
             ],
             "x-enum-varnames": [
                 "RequiredTemplateVariables",
                 "InsufficientQuota",
-                "MissingTemplateParameter"
+                "MissingTemplateParameter",
+                "TerraformKilled"
             ]
         },
         "codersdk.License": {

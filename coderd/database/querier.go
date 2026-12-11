@@ -1854,6 +1854,8 @@ type sqlcQuerier interface {
 	// An empty plan_file or plan_diff is stored as NULL, with a NULL key ID.
 	UpdateFoundationBuildPlanResultByID(ctx context.Context, arg UpdateFoundationBuildPlanResultByIDParams) (int64, error)
 	// Writes the result of an Apply or a Destroy. A Plan is left as it is.
+	// A build's state is written once: a provisioner_state is stored when the
+	// build holds none, and leaves a stored one and its key ID as they are.
 	// An empty provisioner_state or outputs leaves the stored value and its key
 	// ID as they are.
 	UpdateFoundationBuildStateAndOutputsByID(ctx context.Context, arg UpdateFoundationBuildStateAndOutputsByIDParams) (int64, error)

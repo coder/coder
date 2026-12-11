@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
@@ -13,6 +15,7 @@ import (
 	"storj.io/drpc/drpcerr"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
@@ -192,6 +195,15 @@ func (s *server) completeFoundationBuildJob(ctx context.Context, job database.Pr
 	switch build.Action {
 	case database.FoundationBuildActionPlan:
 		return s.completeFoundationPlan(ctx, job, build, completed)
+	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
+		return s.finishFoundationRun(ctx, job.ID, build, foundationRunResult{
+			completed:    true,
+			state:        completed.GetState(),
+			outputs:      completed.GetOutputs(),
+			timings:      completed.GetTimings(),
+			jobError:     sql.NullString{},
+			jobErrorCode: sql.NullString{},
+		})
 	default:
 		return xerrors.Errorf("unhandled foundation build action %q", build.Action)
 	}
@@ -199,7 +211,10 @@ func (s *server) completeFoundationBuildJob(ctx context.Context, job database.Pr
 
 // failFoundationBuildJob stores the result of a foundation build that its
 // provisioner daemon failed, and completes the job with the error and the
-// error code that the job holds. What is stored goes by the build's action.
+// error code that the job holds. failed is nil for a failure that has no
+// type. The error code is that of a build whose Terraform was killed when
+// the result says so, and only then: a failure that names that code as its
+// error code is stored with none. What is stored goes by the build's action.
 // The error is errFoundationBuildJobCompleted for a job that is completed.
 func (s *server) failFoundationBuildJob(ctx context.Context, job database.ProvisionerJob, failed *proto.FailedJob_FoundationBuild) error {
 	build, err := s.foundationBuildOfJob(ctx, job)
@@ -211,6 +226,13 @@ func (s *server) failFoundationBuildJob(ctx context.Context, job database.Provis
 	if !jobError.Valid {
 		jobError = sql.NullString{String: foundationBuildNoError, Valid: true}
 	}
+	jobErrorCode := job.ErrorCode
+	if jobErrorCode.String == foundations.JobErrorCodeTerraformKilled {
+		jobErrorCode = sql.NullString{}
+	}
+	if failed.GetTerraformKilled() {
+		jobErrorCode = sql.NullString{String: foundations.JobErrorCodeTerraformKilled, Valid: true}
+	}
 	switch build.Action {
 	case database.FoundationBuildActionPlan:
 		return s.finishFoundationPlan(ctx, job.ID, build, foundationPlanResult{
@@ -220,7 +242,16 @@ func (s *server) failFoundationBuildJob(ctx context.Context, job database.Provis
 			diff:          failed.GetPlanDiff(),
 			timings:       nil,
 			jobError:      jobError,
-			jobErrorCode:  job.ErrorCode,
+			jobErrorCode:  jobErrorCode,
+		})
+	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
+		return s.finishFoundationRun(ctx, job.ID, build, foundationRunResult{
+			completed:    false,
+			state:        failed.GetState(),
+			outputs:      nil,
+			timings:      nil,
+			jobError:     jobError,
+			jobErrorCode: jobErrorCode,
 		})
 	default:
 		return xerrors.Errorf("unhandled foundation build action %q", build.Action)
@@ -391,4 +422,223 @@ func (s *server) finishFoundationPlan(ctx context.Context, jobID uuid.UUID, buil
 		}
 		return nil
 	}, nil)
+}
+
+// foundationRunLogStage is the stage of the lines that coderd writes into
+// the log of an Apply or a Destroy when it stores the build's result.
+const foundationRunLogStage = "Storing the result"
+
+// foundationRunResult is what an Apply or a Destroy returned, and the error
+// that its provisioner daemon failed it with.
+type foundationRunResult struct {
+	// completed is true when the provisioner daemon completed the job, and
+	// false when it failed the job.
+	completed    bool
+	state        []byte
+	outputs      []*sdkproto.FoundationOutput
+	timings      []*sdkproto.Timing
+	jobError     sql.NullString
+	jobErrorCode sql.NullString
+}
+
+// finishFoundationRun stores what an Apply or a Destroy returned and
+// completes its job, in one transaction under the lock on the foundation's
+// row and a lock on the job's row.
+//
+// The state is saved when it continues the state that the build read. An
+// Apply that its provisioner daemon completed stores its outputs, unless a
+// cancel was requested. A build that its daemon completed and whose state or
+// outputs are refused ends failed, with the refusal as its job's error. Each
+// refusal is a line in the build's log. The error is
+// errFoundationBuildJobCompleted for a job that is completed.
+func (s *server) finishFoundationRun(ctx context.Context, jobID uuid.UUID, build database.FoundationBuild, result foundationRunResult) error {
+	foundation, err := s.Database.GetFoundationByID(ctx, build.FoundationID)
+	if err != nil {
+		return xerrors.Errorf("get foundation %s: %w", build.FoundationID, err)
+	}
+
+	var (
+		ended     database.ProvisionerJob
+		refusals  []string
+		logsAfter int64
+	)
+	err = foundations.WithLock(ctx, s.Database, s.Authorizer, foundation, policy.ActionApply, func(tx database.Store, locked *foundations.Locked) error {
+		job, err := tx.GetProvisionerJobByIDWithLock(ctx, jobID)
+		if err != nil {
+			return xerrors.Errorf("lock job %s: %w", jobID, err)
+		}
+		if job.CompletedAt.Valid {
+			return errFoundationBuildJobCompleted
+		}
+		jobError := result.jobError
+
+		// A build that its daemon completed returns a state. One that its
+		// daemon failed returns a state when the apply step started.
+		var state []byte
+		if result.completed || len(result.state) > 0 {
+			err := locked.CheckReturnedState(ctx, build, result.state)
+			refusal, refused := foundations.ReturnedStateRefusal(err)
+			switch {
+			case err == nil:
+				state = result.state
+			case refused:
+				refusals = append(refusals, refusal)
+				if !jobError.Valid {
+					jobError = sql.NullString{String: refusal, Valid: true}
+				}
+			default:
+				return err
+			}
+		}
+
+		var outputs []byte
+		if build.Action == database.FoundationBuildActionApply && result.completed && !jobError.Valid && !job.CanceledAt.Valid {
+			encoded, err := foundations.EncodeOutputs(result.outputs)
+			refusal, refused := foundations.OutputsRefusal(err)
+			switch {
+			case err == nil:
+				outputs = encoded
+			case refused:
+				refusals = append(refusals, refusal)
+				jobError = sql.NullString{String: refusal, Valid: true}
+			default:
+				return err
+			}
+		}
+
+		now := s.timeNow()
+		if len(state) > 0 || len(outputs) > 0 {
+			rows, err := tx.UpdateFoundationBuildStateAndOutputsByID(ctx, database.UpdateFoundationBuildStateAndOutputsByIDParams{
+				ProvisionerState:      state,
+				ProvisionerStateKeyID: sql.NullString{},
+				Outputs:               outputs,
+				OutputsKeyID:          sql.NullString{},
+				UpdatedAt:             now,
+				ID:                    build.ID,
+			})
+			if err != nil {
+				return xerrors.Errorf("store result of build %s: %w", build.ID, err)
+			}
+			if rows != 1 {
+				s.Logger.Error(ctx, "result of a foundation build was not stored",
+					slog.F("job_id", jobID),
+					slog.F("foundation_build_id", build.ID),
+					slog.F("rows", rows),
+				)
+				return xerrors.Errorf("store result of build %s: %d rows changed", build.ID, rows)
+			}
+		}
+		if len(result.timings) > 0 {
+			logger := s.Logger.With(slog.F("job_id", jobID), slog.F("foundation_build_id", build.ID))
+			_, err = tx.InsertProvisionerJobTimings(ctx, foundationJobTimings(ctx, logger, jobID, result.timings))
+			if err != nil {
+				return xerrors.Errorf("store timings of job %s: %w", jobID, err)
+			}
+		}
+		if len(refusals) > 0 {
+			//nolint:exhaustruct // One entry per refusal is appended below.
+			logs := database.InsertProvisionerJobLogsParams{JobID: jobID}
+			for i, refusal := range refusals {
+				// Each line gets its own time, so that the lines sort.
+				logs.CreatedAt = append(logs.CreatedAt, now.Add(time.Duration(i)*time.Millisecond))
+				logs.Source = append(logs.Source, database.LogSourceProvisionerDaemon)
+				logs.Level = append(logs.Level, database.LogLevelError)
+				logs.Stage = append(logs.Stage, foundationRunLogStage)
+				logs.Output = append(logs.Output, refusal)
+			}
+			inserted, err := tx.InsertProvisionerJobLogs(ctx, logs)
+			if err != nil {
+				return xerrors.Errorf("write log of job %s: %w", jobID, err)
+			}
+			logsAfter = inserted[0].ID - 1
+		}
+		err = tx.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
+			ID:          jobID,
+			UpdatedAt:   now,
+			CompletedAt: sql.NullTime{Time: now, Valid: true},
+			Error:       jobError,
+			ErrorCode:   result.jobErrorCode,
+		})
+		if err != nil {
+			return xerrors.Errorf("complete job %s: %w", jobID, err)
+		}
+		ended, err = tx.GetProvisionerJobByID(ctx, jobID)
+		if err != nil {
+			return xerrors.Errorf("get job %s: %w", jobID, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(refusals) > 0 {
+		s.publishFoundationRunLogs(ctx, jobID, logsAfter)
+	}
+	s.foundationRunEnded(ctx, foundation, build, ended)
+	return nil
+}
+
+// publishFoundationRunLogs tells the followers of the job's log that lines
+// were written after the log with the given ID.
+func (s *server) publishFoundationRunLogs(ctx context.Context, jobID uuid.UUID, after int64) {
+	message, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{CreatedAfter: after, EndOfLogs: false})
+	if err != nil {
+		s.Logger.Error(ctx, "marshal job log notification", slog.F("job_id", jobID), slog.Error(err))
+		return
+	}
+	if err := s.Pubsub.Publish(provisionersdk.ProvisionerJobLogsNotifyChannel(jobID), message); err != nil {
+		s.Logger.Warn(ctx, "publish job log notification", slog.F("job_id", jobID), slog.Error(err))
+	}
+}
+
+// foundationBuildAuditFields are the additional fields of the audit entry of
+// an Apply or a Destroy.
+type foundationBuildAuditFields struct {
+	FoundationID   uuid.UUID `json:"foundation_id"`
+	FoundationName string    `json:"foundation_name"`
+	BuildNumber    int32     `json:"build_number"`
+}
+
+// foundationRunAuditAction is the action of the audit entry of an Apply or a
+// Destroy.
+func foundationRunAuditAction(action database.FoundationBuildAction) database.AuditAction {
+	if action == database.FoundationBuildActionDestroy {
+		return database.AuditActionDelete
+	}
+	return database.AuditActionWrite
+}
+
+// foundationRunEnded is called when the result of its provisioner daemon
+// completed the job of an Apply or a Destroy. job is the job as it ended. It
+// writes the build's audit entry.
+func (s *server) foundationRunEnded(ctx context.Context, foundation database.Foundation, build database.FoundationBuild, job database.ProvisionerJob) {
+	status := http.StatusOK
+	if job.JobStatus != database.ProvisionerJobStatusSucceeded {
+		status = http.StatusInternalServerError
+	}
+	fields, err := json.Marshal(foundationBuildAuditFields{
+		FoundationID:   foundation.ID,
+		FoundationName: foundation.Name,
+		BuildNumber:    build.BuildNumber,
+	})
+	if err != nil {
+		s.Logger.Error(ctx, "marshal additional fields of a foundation build's audit entry", slog.F("foundation_build_id", build.ID), slog.Error(err))
+		fields = []byte("{}")
+	}
+	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.FoundationBuild]{
+		Audit:            *s.Auditor.Load(),
+		Log:              s.Logger,
+		UserID:           job.InitiatorID,
+		RequestID:        job.ID,
+		Time:             time.Time{},
+		Status:           status,
+		Action:           foundationRunAuditAction(build.Action),
+		OrganizationID:   build.OrganizationID,
+		IP:               audit.BaggageFromContext(ctx).IP,
+		UserAgent:        "",
+		AdditionalFields: fields,
+		New:              build,
+		Old:              database.FoundationBuild{},
+	})
 }

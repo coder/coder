@@ -3,6 +3,8 @@ package foundations_test
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/foundations"
+	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -48,6 +51,118 @@ func TestOutputs(t *testing.T) {
 
 		_, err := foundations.ParseOutputs([]byte(`["vpc_id"]`))
 		require.Error(t, err)
+	})
+}
+
+func TestEncodeOutputs(t *testing.T) {
+	t.Parallel()
+
+	// What an Apply stores is read back, with the value of a sensitive
+	// output stored.
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+
+		raw, err := foundations.EncodeOutputs([]*sdkproto.FoundationOutput{
+			{Name: "vpc_id", Type: []byte(`"string"`), Value: []byte(`"vpc-1"`)},
+			{Name: "db_password", Type: []byte(`"string"`), Value: []byte(`"hunter2"`), Sensitive: true},
+			{Name: "subnets", Type: []byte(`["list", "string"]`), Value: []byte(`["a", "b"]`)},
+		})
+		require.NoError(t, err)
+		require.JSONEq(t, `{
+			"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"},
+			"db_password": {"type": "string", "sensitive": true, "value": "hunter2"},
+			"subnets": {"type": ["list", "string"], "sensitive": false, "value": ["a", "b"]}
+		}`, string(raw))
+
+		outputs, err := foundations.ParseOutputs(raw)
+		require.NoError(t, err)
+		require.Equal(t, []foundations.Output{
+			{Name: "db_password", Type: json.RawMessage(`"string"`), Sensitive: true, Value: nil},
+			{Name: "subnets", Type: json.RawMessage(`["list","string"]`), Sensitive: false, Value: json.RawMessage(`["a","b"]`)},
+			{Name: "vpc_id", Type: json.RawMessage(`"string"`), Sensitive: false, Value: json.RawMessage(`"vpc-1"`)},
+		}, outputs)
+	})
+
+	// An Apply that returns no outputs stores none.
+	t.Run("None", func(t *testing.T) {
+		t.Parallel()
+
+		raw, err := foundations.EncodeOutputs(nil)
+		require.NoError(t, err)
+		require.Empty(t, raw)
+	})
+
+	t.Run("Refused", func(t *testing.T) {
+		t.Parallel()
+
+		// largest is the longest value with which one output named "a"
+		// is stored in MaxOutputsBytes.
+		overhead := len(`{"a":{"type":"string","sensitive":false,"value":""}}`)
+		largest := strings.Repeat("v", foundations.MaxOutputsBytes-overhead)
+		output := func(value string) []*sdkproto.FoundationOutput {
+			return []*sdkproto.FoundationOutput{{Name: "a", Type: []byte(`"string"`), Value: []byte(`"` + value + `"`)}}
+		}
+		raw, err := foundations.EncodeOutputs(output(largest))
+		require.NoError(t, err)
+		require.Len(t, raw, foundations.MaxOutputsBytes)
+
+		for _, tc := range []struct {
+			name        string
+			outputs     []*sdkproto.FoundationOutput
+			wantRefusal string
+		}{
+			{
+				name:        "TooLarge",
+				outputs:     output(largest + "v"),
+				wantRefusal: fmt.Sprintf("The build's outputs were not stored: they are %d bytes, and at most %d are stored.", foundations.MaxOutputsBytes+1, foundations.MaxOutputsBytes),
+			},
+			{
+				name:        "NoName",
+				outputs:     []*sdkproto.FoundationOutput{{Type: []byte(`"string"`), Value: []byte(`"a"`)}},
+				wantRefusal: "The build's outputs were not stored: an output has no name.",
+			},
+			{
+				name: "OneNameTwice",
+				outputs: []*sdkproto.FoundationOutput{
+					{Name: "a", Type: []byte(`"string"`), Value: []byte(`"a"`)},
+					{Name: "a", Type: []byte(`"string"`), Value: []byte(`"b"`)},
+				},
+				wantRefusal: "The build's outputs were not stored: two outputs have one name.",
+			},
+			// A name is compared as it is stored, without NUL characters.
+			{
+				name:        "NameOfNULCharacters",
+				outputs:     []*sdkproto.FoundationOutput{{Name: "\x00", Type: []byte(`"string"`), Value: []byte(`"a"`)}},
+				wantRefusal: "The build's outputs were not stored: an output has no name.",
+			},
+			{
+				name: "OneNameTwiceOnceCleaned",
+				outputs: []*sdkproto.FoundationOutput{
+					{Name: "a", Type: []byte(`"string"`), Value: []byte(`"a"`)},
+					{Name: "a\x00", Type: []byte(`"string"`), Value: []byte(`"b"`)},
+				},
+				wantRefusal: "The build's outputs were not stored: two outputs have one name.",
+			},
+			{
+				name:        "TypeIsNotJSON",
+				outputs:     []*sdkproto.FoundationOutput{{Name: "a", Type: []byte(`string`), Value: []byte(`"a"`)}},
+				wantRefusal: "The build's outputs were not stored: the type of an output is not JSON.",
+			},
+			{
+				name:        "NoValue",
+				outputs:     []*sdkproto.FoundationOutput{{Name: "a", Type: []byte(`"string"`)}},
+				wantRefusal: "The build's outputs were not stored: the value of an output is not JSON.",
+			},
+		} {
+			raw, err := foundations.EncodeOutputs(tc.outputs)
+			require.Empty(t, raw, tc.name)
+			refusal, refused := foundations.OutputsRefusal(err)
+			require.True(t, refused, "%s: got %v", tc.name, err)
+			require.Equal(t, tc.wantRefusal, refusal, tc.name)
+		}
+
+		_, refused := foundations.OutputsRefusal(sql.ErrNoRows)
+		require.False(t, refused)
 	})
 }
 

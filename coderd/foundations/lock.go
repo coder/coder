@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -401,6 +402,68 @@ func PickUpRefusal(err error) (string, bool) {
 		return "The foundation's state changed after the Plan read it. Run a new Plan.", true
 	case errors.Is(err, ErrPlanFileMissing):
 		return "The Plan's plan file is no longer stored. Run a new Plan.", true
+	default:
+		return "", false
+	}
+}
+
+// CheckReturnedState refuses a Terraform state file that the build returned
+// and that is not saved on it, with:
+//   - StateTooLargeError when it is larger than MaxStateBytes.
+//   - StateInvalidError when it is not a Terraform state file.
+//   - StateLineageError or StateSerialError when it does not continue the
+//     state that the build read, which is the state of its input state
+//     build. A build that read no state may return any state, and so may a
+//     build whose input state build holds no state any more.
+func (l *Locked) CheckReturnedState(ctx context.Context, build database.FoundationBuild, raw []byte) error {
+	if build.FoundationID != l.foundation.ID {
+		return xerrors.Errorf("build %s is not a build of foundation %s", build.ID, l.foundation.ID)
+	}
+	if err := CheckStateSize(raw); err != nil {
+		return err
+	}
+	returned, err := ParseState(raw)
+	if err != nil {
+		return err
+	}
+	if !build.InputStateBuildID.Valid {
+		return nil
+	}
+	row, err := l.tx.GetFoundationBuildProvisionerStateByID(ctx, build.InputStateBuildID.UUID)
+	if err != nil {
+		return xerrors.Errorf("get state of build %s: %w", build.InputStateBuildID.UUID, err)
+	}
+	if len(row.ProvisionerState) == 0 {
+		return nil
+	}
+	read, err := ParseState(row.ProvisionerState)
+	if err != nil {
+		// Not wrapped: a StateInvalidError refuses the returned state, and
+		// this is a stored one.
+		return xerrors.Errorf("parse state of build %s: %s", build.InputStateBuildID.UUID, err.Error())
+	}
+	return CheckStateContinues(&read, returned)
+}
+
+// ReturnedStateRefusal returns why the state that a build returned is not
+// saved, as the build's job and its log say it, and false when err is no
+// refusal of CheckReturnedState.
+func ReturnedStateRefusal(err error) (string, bool) {
+	var (
+		invalid  StateInvalidError
+		tooLarge StateTooLargeError
+		lineage  StateLineageError
+		serial   StateSerialError
+	)
+	switch {
+	case errors.As(err, &tooLarge):
+		return fmt.Sprintf("The build's state was not saved: it is %d bytes, and at most %d are stored.", tooLarge.Size, MaxStateBytes), true
+	case errors.As(err, &invalid):
+		return fmt.Sprintf("The build's state was not saved: it is not a Terraform state file, %s.", invalid.Reason), true
+	case errors.As(err, &lineage):
+		return "The build's state was not saved: it has another lineage than the state that the build read.", true
+	case errors.As(err, &serial):
+		return fmt.Sprintf("The build's state was not saved: it has the serial %d, and the state that the build read has %d.", serial.Next, serial.Previous), true
 	default:
 		return "", false
 	}

@@ -1436,9 +1436,14 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 		Valid:  failJob.ErrorCode != "",
 	}
 
-	if isFoundationResult {
+	if isFoundationResult || job.Type == database.ProvisionerJobTypeFoundationBuild {
 		// The result is stored in the transaction that completes the job.
-		err = s.failFoundationBuildJob(ctx, job, foundationBuild.FoundationBuild)
+		// A failure with no type holds no result.
+		var failed *proto.FailedJob_FoundationBuild
+		if isFoundationResult {
+			failed = foundationBuild.FoundationBuild
+		}
+		err = s.failFoundationBuildJob(ctx, job, failed)
 		if xerrors.Is(err, errFoundationBuildJobCompleted) {
 			return s.foundationResultRepeated(ctx, jobID)
 		}

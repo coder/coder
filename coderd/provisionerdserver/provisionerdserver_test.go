@@ -99,6 +99,7 @@ func TestTokenIsRefreshedEarly(t *testing.T) {
 		template := coderdtest.CreateTemplate(t, owner, first.OrganizationID, version.ID)
 
 		// Setup an OIDC user.
+		//nolint:bodyclose // The login response is not read.
 		client, _ := fake.Login(t, owner, map[string]any{
 			"email":          "user@unauthorized.com",
 			"email_verified": true,

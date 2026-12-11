@@ -143,6 +143,27 @@ func (e StateSerialError) Error() string {
 	return fmt.Sprintf("state has the serial %d, the state before it has %d", e.Next, e.Previous)
 }
 
+// OutputInvalidError refuses the outputs of an Apply for one of them that a
+// build cannot store.
+type OutputInvalidError struct {
+	Reason string
+}
+
+func (e OutputInvalidError) Error() string {
+	return "outputs cannot be stored: " + e.Reason
+}
+
+// OutputsTooLargeError refuses the outputs of an Apply that are larger than
+// MaxOutputsBytes as a build stores them.
+type OutputsTooLargeError struct {
+	// Size is the size of the stored outputs in bytes.
+	Size int
+}
+
+func (e OutputsTooLargeError) Error() string {
+	return fmt.Sprintf("outputs are %d bytes, and at most %d are stored", e.Size, MaxOutputsBytes)
+}
+
 // StateBuildChangedError refuses a state push that names another build than
 // the one that holds the current state.
 type StateBuildChangedError struct {

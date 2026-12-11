@@ -18690,8 +18690,9 @@ const updateFoundationBuildStateAndOutputsByID = `-- name: UpdateFoundationBuild
 UPDATE
 	foundation_builds
 SET
-	provisioner_state = COALESCE(NULLIF($1 :: bytea, '' :: bytea), provisioner_state),
+	provisioner_state = COALESCE(provisioner_state, NULLIF($1 :: bytea, '' :: bytea)),
 	provisioner_state_key_id = CASE
+		WHEN provisioner_state IS NOT NULL THEN provisioner_state_key_id
 		WHEN NULLIF($1 :: bytea, '' :: bytea) IS NULL THEN provisioner_state_key_id
 		ELSE $2 :: text
 	END,
@@ -18716,6 +18717,8 @@ type UpdateFoundationBuildStateAndOutputsByIDParams struct {
 }
 
 // Writes the result of an Apply or a Destroy. A Plan is left as it is.
+// A build's state is written once: a provisioner_state is stored when the
+// build holds none, and leaves a stored one and its key ID as they are.
 // An empty provisioner_state or outputs leaves the stored value and its key
 // ID as they are.
 func (q *sqlQuerier) UpdateFoundationBuildStateAndOutputsByID(ctx context.Context, arg UpdateFoundationBuildStateAndOutputsByIDParams) (int64, error) {

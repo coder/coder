@@ -169,6 +169,9 @@ const (
 	RequiredTemplateVariables JobErrorCode = "REQUIRED_TEMPLATE_VARIABLES"
 	InsufficientQuota         JobErrorCode = "INSUFFICIENT_QUOTA"
 	MissingTemplateParameter  JobErrorCode = "MISSING_TEMPLATE_PARAMETER"
+	// TerraformKilled is the error code of the job of a foundation build
+	// whose Terraform was killed.
+	TerraformKilled JobErrorCode = "TERRAFORM_KILLED"
 )
 
 // JobIsMissingParameterErrorCode returns whether the error is a missing parameter error.

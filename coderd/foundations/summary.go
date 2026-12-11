@@ -18,7 +18,7 @@ import (
 
 // JobErrorCodeTerraformKilled is the error code of the job of a build whose
 // Terraform was killed.
-const JobErrorCodeTerraformKilled = "TERRAFORM_KILLED"
+const JobErrorCodeTerraformKilled = string(codersdk.TerraformKilled)
 
 // Summary is what a foundation's versions and builds say about it at the
 // moment they were read. None of it is stored on the foundation.

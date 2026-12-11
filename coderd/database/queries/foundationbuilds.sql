@@ -214,13 +214,16 @@ WHERE
 
 -- name: UpdateFoundationBuildStateAndOutputsByID :execrows
 -- Writes the result of an Apply or a Destroy. A Plan is left as it is.
+-- A build's state is written once: a provisioner_state is stored when the
+-- build holds none, and leaves a stored one and its key ID as they are.
 -- An empty provisioner_state or outputs leaves the stored value and its key
 -- ID as they are.
 UPDATE
 	foundation_builds
 SET
-	provisioner_state = COALESCE(NULLIF(@provisioner_state :: bytea, '' :: bytea), provisioner_state),
+	provisioner_state = COALESCE(provisioner_state, NULLIF(@provisioner_state :: bytea, '' :: bytea)),
 	provisioner_state_key_id = CASE
+		WHEN provisioner_state IS NOT NULL THEN provisioner_state_key_id
 		WHEN NULLIF(@provisioner_state :: bytea, '' :: bytea) IS NULL THEN provisioner_state_key_id
 		ELSE sqlc.narg('provisioner_state_key_id') :: text
 	END,

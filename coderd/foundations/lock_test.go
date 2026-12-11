@@ -657,6 +657,149 @@ func TestLocked_PickUp(t *testing.T) {
 	}
 }
 
+func TestLocked_CheckReturnedState(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	stateFile := func(lineage string, serial int) []byte {
+		return []byte(fmt.Sprintf(`{"version": 4, "serial": %d, "lineage": %q, "resources": []}`, serial, lineage))
+	}
+	// run returns an Apply that a provisioner picked up, of a foundation
+	// whose build 1 holds the given state, which the Apply read. The Apply
+	// read no state when the given state is nil.
+	run := func(t *testing.T, read []byte) (testFoundation, database.FoundationBuild) {
+		foundation := f.foundation(t, database.Foundation{})
+		var input uuid.NullUUID
+		if read != nil {
+			first := foundation.build(t, database.FoundationBuildTable{
+				Action:           actionApply,
+				ProvisionerState: read,
+			}, succeededJob(minute(0), minute(1)))
+			input = nullUUID(first.ID)
+		}
+		apply := foundation.build(t, database.FoundationBuildTable{
+			Action:            actionApply,
+			InputStateBuildID: input,
+		}, runningJob(minute(2)))
+		return foundation, apply
+	}
+
+	type testCase struct {
+		foundation testFoundation
+		// locked is the foundation whose row is locked, when it is not
+		// foundation.
+		locked   *testFoundation
+		build    database.FoundationBuild
+		returned []byte
+		// wantRefusal is what the build's job says when the state is
+		// refused. wantError is set when the answer is an error that is no
+		// refusal.
+		wantRefusal string
+		wantError   bool
+	}
+	for name, setup := range map[string]func(t *testing.T) testCase{
+		"HigherSerial": func(t *testing.T) testCase {
+			foundation, apply := run(t, stateFile("a", 3))
+			return testCase{foundation: foundation, build: apply, returned: stateFile("a", 4)}
+		},
+		"EqualSerial": func(t *testing.T) testCase {
+			foundation, apply := run(t, stateFile("a", 3))
+			return testCase{foundation: foundation, build: apply, returned: stateFile("a", 3)}
+		},
+		"LowerSerial": func(t *testing.T) testCase {
+			foundation, apply := run(t, stateFile("a", 3))
+			return testCase{
+				foundation:  foundation,
+				build:       apply,
+				returned:    stateFile("a", 2),
+				wantRefusal: "The build's state was not saved: it has the serial 2, and the state that the build read has 3.",
+			}
+		},
+		"AnotherLineage": func(t *testing.T) testCase {
+			foundation, apply := run(t, stateFile("a", 3))
+			return testCase{
+				foundation:  foundation,
+				build:       apply,
+				returned:    stateFile("b", 4),
+				wantRefusal: "The build's state was not saved: it has another lineage than the state that the build read.",
+			}
+		},
+		// A build that read no state may return any state.
+		"ReadNoState": func(t *testing.T) testCase {
+			foundation, apply := run(t, nil)
+			return testCase{foundation: foundation, build: apply, returned: stateFile("b", 0)}
+		},
+		// The build that held the state that the Apply read holds none any
+		// more.
+		"ReadStateIsNotStored": func(t *testing.T) testCase {
+			foundation := f.foundation(t, database.Foundation{})
+			first := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, succeededJob(minute(0), minute(1)))
+			apply := foundation.build(t, database.FoundationBuildTable{
+				Action:            actionApply,
+				InputStateBuildID: nullUUID(first.ID),
+			}, runningJob(minute(2)))
+			return testCase{foundation: foundation, build: apply, returned: stateFile("b", 0)}
+		},
+		"NotAStateFile": func(t *testing.T) testCase {
+			foundation, apply := run(t, stateFile("a", 3))
+			return testCase{
+				foundation:  foundation,
+				build:       apply,
+				returned:    []byte("not a state file"),
+				wantRefusal: "The build's state was not saved: it is not a Terraform state file, it is not JSON.",
+			}
+		},
+		"Empty": func(t *testing.T) testCase {
+			foundation, apply := run(t, nil)
+			return testCase{
+				foundation:  foundation,
+				build:       apply,
+				wantRefusal: "The build's state was not saved: it is not a Terraform state file, it is empty.",
+			}
+		},
+		"TooLarge": func(t *testing.T) testCase {
+			foundation, apply := run(t, nil)
+			return testCase{
+				foundation:  foundation,
+				build:       apply,
+				returned:    make([]byte, foundations.MaxStateBytes+1),
+				wantRefusal: fmt.Sprintf("The build's state was not saved: it is %d bytes, and at most %d are stored.", foundations.MaxStateBytes+1, foundations.MaxStateBytes),
+			}
+		},
+		"BuildOfAnotherFoundation": func(t *testing.T) testCase {
+			foundation, apply := run(t, stateFile("a", 3))
+			other := f.foundation(t, database.Foundation{})
+			return testCase{foundation: foundation, locked: &other, build: apply, returned: stateFile("a", 4), wantError: true}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// A provisioner daemon returns the state.
+			ctx := dbauthz.AsProvisionerd(testutil.Context(t, testutil.WaitShort))
+
+			tc := setup(t)
+			locked := tc.foundation
+			if tc.locked != nil {
+				locked = *tc.locked
+			}
+			err := f.withLock(ctx, locked, policy.ActionApply, func(_ database.Store, locked *foundations.Locked) error {
+				return locked.CheckReturnedState(ctx, tc.build, tc.returned)
+			})
+			refusal, refused := foundations.ReturnedStateRefusal(err)
+			switch {
+			case tc.wantError:
+				require.Error(t, err)
+				require.False(t, refused, "unexpected refusal: %v", err)
+			case tc.wantRefusal != "":
+				require.True(t, refused, "got %v", err)
+				require.Equal(t, tc.wantRefusal, refusal)
+			default:
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestLocked_CheckStatePush(t *testing.T) {
 	t.Parallel()
 
