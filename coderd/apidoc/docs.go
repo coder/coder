@@ -16127,7 +16127,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/preferences": {
             "get": {
-                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, and the send shortcut.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
+                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, and the order of the chat overview sections.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -16181,7 +16181,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "New preference settings. ` + "`" + `thinking_display_mode` + "`" + ` accepts ` + "`" + `auto` + "`" + `, ` + "`" + `preview` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `shell_tool_display_mode` + "`" + ` and ` + "`" + `code_diff_display_mode` + "`" + ` accept ` + "`" + `auto` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `agent_chat_send_shortcut` + "`" + ` accepts ` + "`" + `enter` + "`" + ` or ` + "`" + `modifier_enter` + "`" + `.",
+                        "description": "New preference settings. ` + "`" + `thinking_display_mode` + "`" + ` accepts ` + "`" + `auto` + "`" + `, ` + "`" + `preview` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `shell_tool_display_mode` + "`" + ` and ` + "`" + `code_diff_display_mode` + "`" + ` accept ` + "`" + `auto` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `agent_chat_send_shortcut` + "`" + ` accepts ` + "`" + `enter` + "`" + ` or ` + "`" + `modifier_enter` + "`" + `. ` + "`" + `chat_overview_section_order` + "`" + ` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -21919,6 +21919,11 @@ const docTemplate = `{
                 "ai_gateway_key:delete",
                 "ai_gateway_key:read",
                 "ai_gateway_key:update",
+                "ai_model_config:*",
+                "ai_model_config:create",
+                "ai_model_config:delete",
+                "ai_model_config:read",
+                "ai_model_config:update",
                 "ai_model_price:*",
                 "ai_model_price:read",
                 "ai_model_price:update",
@@ -22194,6 +22199,11 @@ const docTemplate = `{
                 "APIKeyScopeAiGatewayKeyDelete",
                 "APIKeyScopeAiGatewayKeyRead",
                 "APIKeyScopeAiGatewayKeyUpdate",
+                "APIKeyScopeAiModelConfigAll",
+                "APIKeyScopeAiModelConfigCreate",
+                "APIKeyScopeAiModelConfigDelete",
+                "APIKeyScopeAiModelConfigRead",
+                "APIKeyScopeAiModelConfigUpdate",
                 "APIKeyScopeAiModelPriceAll",
                 "APIKeyScopeAiModelPriceRead",
                 "APIKeyScopeAiModelPriceUpdate",
@@ -32777,6 +32787,7 @@ const docTemplate = `{
             "enum": [
                 "*",
                 "ai_gateway_key",
+                "ai_model_config",
                 "ai_model_price",
                 "ai_provider",
                 "ai_seat",
@@ -32836,6 +32847,7 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "ResourceWildcard",
                 "ResourceAIGatewayKey",
+                "ResourceAIModelConfig",
                 "ResourceAiModelPrice",
                 "ResourceAIProvider",
                 "ResourceAiSeat",
@@ -35809,8 +35821,18 @@ const docTemplate = `{
         "codersdk.UpdateUserPreferenceSettingsRequest": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
+                },
+                "chat_overview_section_order": {
+                    "description": "Replaces the stored chat overview section order when set. Omitting it\nleaves the order unchanged, and an empty list resets it to the default\norder.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "code_diff_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
@@ -36526,8 +36548,19 @@ const docTemplate = `{
         "codersdk.UserPreferenceSettings": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "description": "AgentChatOverviewOpen is whether the chat overview card shows when the\nchat has room for it. It is true until the user closes the card.",
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
+                },
+                "chat_overview_section_order": {
+                    "description": "The chat overview section IDs in the user's display order. Empty, never\nnull, when the user keeps the default order.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "code_diff_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"

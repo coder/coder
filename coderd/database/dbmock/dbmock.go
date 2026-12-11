@@ -7088,6 +7088,21 @@ func (mr *MockStoreMockRecorder) GetUserActivityInsights(ctx, arg any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserActivityInsights", reflect.TypeOf((*MockStore)(nil).GetUserActivityInsights), ctx, arg)
 }
 
+// GetUserAgentChatOverviewOpen mocks base method.
+func (m *MockStore) GetUserAgentChatOverviewOpen(ctx context.Context, userID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserAgentChatOverviewOpen", ctx, userID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserAgentChatOverviewOpen indicates an expected call of GetUserAgentChatOverviewOpen.
+func (mr *MockStoreMockRecorder) GetUserAgentChatOverviewOpen(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserAgentChatOverviewOpen", reflect.TypeOf((*MockStore)(nil).GetUserAgentChatOverviewOpen), ctx, userID)
+}
+
 // GetUserAgentChatSendShortcut mocks base method.
 func (m *MockStore) GetUserAgentChatSendShortcut(ctx context.Context, userID uuid.UUID) (string, error) {
 	m.ctrl.T.Helper()
@@ -7191,6 +7206,21 @@ func (m *MockStore) GetUserChatDebugLoggingEnabled(ctx context.Context, userID u
 func (mr *MockStoreMockRecorder) GetUserChatDebugLoggingEnabled(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserChatDebugLoggingEnabled", reflect.TypeOf((*MockStore)(nil).GetUserChatDebugLoggingEnabled), ctx, userID)
+}
+
+// GetUserChatOverviewSectionOrder mocks base method.
+func (m *MockStore) GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserChatOverviewSectionOrder", ctx, userID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserChatOverviewSectionOrder indicates an expected call of GetUserChatOverviewSectionOrder.
+func (mr *MockStoreMockRecorder) GetUserChatOverviewSectionOrder(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserChatOverviewSectionOrder", reflect.TypeOf((*MockStore)(nil).GetUserChatOverviewSectionOrder), ctx, userID)
 }
 
 // GetUserCodeDiffDisplayMode mocks base method.
@@ -12473,6 +12503,21 @@ func (mr *MockStoreMockRecorder) UpdateUserAIProviderKey(ctx, arg any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserAIProviderKey", reflect.TypeOf((*MockStore)(nil).UpdateUserAIProviderKey), ctx, arg)
 }
 
+// UpdateUserAgentChatOverviewOpen mocks base method.
+func (m *MockStore) UpdateUserAgentChatOverviewOpen(ctx context.Context, arg database.UpdateUserAgentChatOverviewOpenParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserAgentChatOverviewOpen", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserAgentChatOverviewOpen indicates an expected call of UpdateUserAgentChatOverviewOpen.
+func (mr *MockStoreMockRecorder) UpdateUserAgentChatOverviewOpen(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserAgentChatOverviewOpen", reflect.TypeOf((*MockStore)(nil).UpdateUserAgentChatOverviewOpen), ctx, arg)
+}
+
 // UpdateUserAgentChatSendShortcut mocks base method.
 func (m *MockStore) UpdateUserAgentChatSendShortcut(ctx context.Context, arg database.UpdateUserAgentChatSendShortcutParams) (string, error) {
 	m.ctrl.T.Helper()
@@ -12516,6 +12561,21 @@ func (m *MockStore) UpdateUserChatCustomPrompt(ctx context.Context, arg database
 func (mr *MockStoreMockRecorder) UpdateUserChatCustomPrompt(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserChatCustomPrompt", reflect.TypeOf((*MockStore)(nil).UpdateUserChatCustomPrompt), ctx, arg)
+}
+
+// UpdateUserChatOverviewSectionOrder mocks base method.
+func (m *MockStore) UpdateUserChatOverviewSectionOrder(ctx context.Context, arg database.UpdateUserChatOverviewSectionOrderParams) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserChatOverviewSectionOrder", ctx, arg)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserChatOverviewSectionOrder indicates an expected call of UpdateUserChatOverviewSectionOrder.
+func (mr *MockStoreMockRecorder) UpdateUserChatOverviewSectionOrder(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserChatOverviewSectionOrder", reflect.TypeOf((*MockStore)(nil).UpdateUserChatOverviewSectionOrder), ctx, arg)
 }
 
 // UpdateUserCodeDiffDisplayMode mocks base method.

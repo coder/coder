@@ -3752,6 +3752,14 @@ func (m queryMetricsStore) GetUserActivityInsights(ctx context.Context, arg data
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetUserAgentChatOverviewOpen(ctx context.Context, userID uuid.UUID) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetUserAgentChatOverviewOpen(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetUserAgentChatOverviewOpen").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserAgentChatOverviewOpen").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetUserAgentChatSendShortcut(ctx context.Context, userID uuid.UUID) (string, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetUserAgentChatSendShortcut(ctx, userID)
@@ -3805,6 +3813,14 @@ func (m queryMetricsStore) GetUserChatDebugLoggingEnabled(ctx context.Context, u
 	r0, r1 := m.s.GetUserChatDebugLoggingEnabled(ctx, userID)
 	m.queryLatencies.WithLabelValues("GetUserChatDebugLoggingEnabled").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserChatDebugLoggingEnabled").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetUserChatOverviewSectionOrder(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetUserChatOverviewSectionOrder").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserChatOverviewSectionOrder").Inc()
 	return r0, r1
 }
 
@@ -6601,6 +6617,14 @@ func (m queryMetricsStore) UpdateUserAIProviderKey(ctx context.Context, arg data
 	return r0, r1
 }
 
+func (m queryMetricsStore) UpdateUserAgentChatOverviewOpen(ctx context.Context, arg database.UpdateUserAgentChatOverviewOpenParams) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateUserAgentChatOverviewOpen(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateUserAgentChatOverviewOpen").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserAgentChatOverviewOpen").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) UpdateUserAgentChatSendShortcut(ctx context.Context, arg database.UpdateUserAgentChatSendShortcutParams) (string, error) {
 	start := time.Now()
 	r0, r1 := m.s.UpdateUserAgentChatSendShortcut(ctx, arg)
@@ -6622,6 +6646,14 @@ func (m queryMetricsStore) UpdateUserChatCustomPrompt(ctx context.Context, arg d
 	r0, r1 := m.s.UpdateUserChatCustomPrompt(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateUserChatCustomPrompt").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserChatCustomPrompt").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) UpdateUserChatOverviewSectionOrder(ctx context.Context, arg database.UpdateUserChatOverviewSectionOrderParams) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateUserChatOverviewSectionOrder(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateUserChatOverviewSectionOrder").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserChatOverviewSectionOrder").Inc()
 	return r0, r1
 }
 

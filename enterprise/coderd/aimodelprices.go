@@ -373,7 +373,7 @@ func (api *API) organizationUnpricedAIModels(rw http.ResponseWriter, r *http.Req
 
 	// dbauthz enforces the same read on the organization's prices, but checking
 	// here first answers with 403 instead of an internal error.
-	if !api.Authorize(r, policy.ActionRead, rbac.ResourceAiModelPrice.InOrg(org.ID)) {
+	if !api.Authorize(r, policy.ActionRead, rbac.ResourceAIModelConfig.InOrg(org.ID)) {
 		httpapi.Forbidden(rw)
 		return
 	}
