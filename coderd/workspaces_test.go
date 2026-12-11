@@ -1688,6 +1688,96 @@ func TestCreateWorkspaceExternalAuth(t *testing.T) {
 		require.Equal(t, member.ID, workspace.OwnerID)
 	})
 
+	t.Run("ServiceAccountOwner", func(t *testing.T) {
+		t.Parallel()
+		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			IncludeProvisionerDaemon: true,
+			ExternalAuthConfigs: []*externalauth.Config{{
+				InstrumentedOAuth2Config: &testutil.OAuth2Config{},
+				ID:                       "github",
+				Regex:                    regexp.MustCompile(`github\.com`),
+				Type:                     codersdk.EnhancedExternalAuthProviderGitHub.String(),
+				DisplayName:              "GitHub",
+				RefreshGroup:             new(singleflight.Group),
+			}},
+		})
+		first := coderdtest.CreateFirstUser(t, client)
+		version := coderdtest.CreateTemplateVersion(t, client, first.OrganizationID,
+			externalAuthVersion(&proto.ExternalAuthProviderResource{Id: "github"}))
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		template := coderdtest.CreateTemplate(t, client, first.OrganizationID, version.ID)
+		// The API creates a service account only with a license.
+		account := dbgen.User(t, api.Database, database.User{IsServiceAccount: true})
+		dbgen.OrganizationMember(t, api.Database, database.OrganizationMember{
+			OrganizationID: first.OrganizationID,
+			UserID:         account.ID,
+		})
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// Without the scope to read users, the server knows the owner only
+		// as an organization member.
+		token, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{
+				codersdk.APIKeyScopeOrganizationMemberRead,
+				codersdk.APIKeyScopeTemplateRead,
+				codersdk.APIKeyScopeTemplateUse,
+				codersdk.APIKeyScopeWorkspaceCreate,
+			},
+		})
+		require.NoError(t, err)
+		memberOnlyClient := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+
+		req := codersdk.CreateWorkspaceRequest{
+			TemplateID: template.ID,
+			Name:       coderdtest.RandomUsername(t),
+		}
+		// Each create loads the owner in another way before the check.
+		creates := []struct {
+			name   string
+			create func(ctx context.Context) error
+		}{
+			{"UserRoute", func(ctx context.Context) error {
+				_, err := client.CreateUserWorkspace(ctx, account.Username, req)
+				return err
+			}},
+			{"UserRouteWithoutUserRead", func(ctx context.Context) error {
+				_, err := memberOnlyClient.CreateUserWorkspace(ctx, account.Username, req)
+				return err
+			}},
+			{"OrganizationRoute", func(ctx context.Context) error {
+				res, err := client.Request(ctx, http.MethodPost, fmt.Sprintf(
+					"/api/v2/organizations/%s/members/%s/workspaces", first.OrganizationID, account.Username,
+				), req)
+				if err != nil {
+					return err
+				}
+				defer res.Body.Close()
+				return codersdk.ReadBodyAsError(res)
+			}},
+		}
+		for _, tc := range creates {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				var apiErr *codersdk.Error
+				require.ErrorAs(t, tc.create(ctx), &apiErr)
+				assert.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+				// Nobody can sign in as a service account, so the response has no
+				// link that a person would open for their own account.
+				assert.Equal(t, codersdk.Response{
+					Message: externalAuthRequiredMessage,
+					Detail: "The workspace owner is a service account and cannot sign in. " +
+						"An administrator must connect the following external auth providers for it: GitHub.",
+					Validations: []codersdk.ValidationError{{
+						Field:  "external_auth_service_account",
+						Detail: "github",
+					}},
+				}, apiErr.Response)
+			})
+		}
+	})
+
 	t.Run("OptionalProvider", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, &coderdtest.Options{
