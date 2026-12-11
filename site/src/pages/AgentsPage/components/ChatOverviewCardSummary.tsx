@@ -33,7 +33,8 @@ type ChatOverviewCardSummaryProps = {
 
 /**
  * The card's top area: the chat's cost beside its workspace. Either cell
- * takes the full width when the other has nothing to show.
+ * takes the full width alone. With both, the cost keeps its usual width when
+ * its text and the workspace name fit, and never shrinks past that text.
  */
 export const ChatOverviewCardSummary: React.FC<
 	ChatOverviewCardSummaryProps
@@ -45,18 +46,21 @@ export const ChatOverviewCardSummary: React.FC<
 		<div className="flex divide-x divide-solid divide-border">
 			{cost && (
 				<div
+					// flex-shrink: 1 would truncate the name while spare cost width remains.
 					className={cn(
-						"flex min-w-0 flex-col items-start px-3 py-2 text-content-primary",
-						workspace ? "shrink-0 basis-2/5" : "flex-1",
+						"flex flex-col items-start px-3 pt-2 pb-3 text-content-primary",
+						workspace
+							? "box-content w-18 min-w-min shrink-[100000]"
+							: "min-w-0 flex-1",
 					)}
 				>
 					<CellLabel>Cost</CellLabel>
 					{cost === "unavailable" ? (
-						<CellValue className="text-content-secondary">
+						<CellValue className="whitespace-nowrap text-content-secondary">
 							Unavailable
 						</CellValue>
 					) : (
-						<CellValue className="tabular-nums">
+						<CellValue className="whitespace-nowrap tabular-nums">
 							{formatCostMicros(cost.total_cost_micros)}
 						</CellValue>
 					)}
@@ -126,7 +130,7 @@ const WorkspaceCell: React.FC<WorkspaceCellProps> = ({ workspace }) => {
 	return (
 		<section
 			aria-labelledby={labelId}
-			className="flex min-w-0 flex-1 flex-col px-3 py-2"
+			className="flex min-w-0 flex-auto flex-col px-3 py-2"
 		>
 			<CellLabel id={labelId}>Workspace</CellLabel>
 			{workspace === "unavailable" ? (
@@ -147,7 +151,7 @@ const WorkspaceCell: React.FC<WorkspaceCellProps> = ({ workspace }) => {
 								"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
 							)}
 						>
-							<CellValue className="min-w-0 wrap-anywhere">
+							<CellValue className="min-w-0 truncate">
 								{workspace.name}
 							</CellValue>
 							<ArrowUpRightIcon

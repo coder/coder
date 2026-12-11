@@ -12480,6 +12480,7 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly code_diff_display_mode?: AgentDisplayMode;
 	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
+	readonly agent_chat_overview_open?: boolean;
 	/**
 	 * Replaces the stored chat overview section order when set. Omitting it
 	 * leaves the order unchanged, and an empty list resets it to the default
@@ -13048,6 +13049,11 @@ export interface UserPreferenceSettings {
 	readonly code_diff_display_mode: AgentDisplayMode;
 	readonly collapse_assistant_steps: boolean;
 	readonly agent_chat_send_shortcut: AgentChatSendShortcut;
+	/**
+	 * AgentChatOverviewOpen is whether the chat overview card shows when the
+	 * chat has room for it. It is true until the user closes the card.
+	 */
+	readonly agent_chat_overview_open: boolean;
 	/**
 	 * The chat overview section IDs in the user's display order. Empty, never
 	 * null, when the user keeps the default order.

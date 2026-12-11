@@ -35821,6 +35821,9 @@ const docTemplate = `{
         "codersdk.UpdateUserPreferenceSettingsRequest": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
                 },
@@ -36545,6 +36548,10 @@ const docTemplate = `{
         "codersdk.UserPreferenceSettings": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "description": "AgentChatOverviewOpen is whether the chat overview card shows when the\nchat has room for it. It is true until the user closes the card.",
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
                 },

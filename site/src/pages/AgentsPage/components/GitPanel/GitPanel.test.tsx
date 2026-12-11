@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import {
 	type QueryClient,
 	QueryClientProvider,
@@ -10,6 +11,7 @@ import { API } from "#/api/api";
 import { chat as chatById, chatDiffContents } from "#/api/queries/chats";
 import type {
 	ChatDiffContents,
+	ChatDiffStatus,
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { TooltipProvider } from "#/components/Tooltip/Tooltip";
@@ -19,6 +21,7 @@ import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import themes, { DEFAULT_THEME } from "#/theme";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { GitPanel } from "./GitPanel";
+import { type GitView, type GitViewRequest, viewIdFor } from "./gitViews";
 
 vi.mock("../DiffViewer/LocalDiffPanel", () => ({
 	LocalDiffPanel: () => null,
@@ -427,5 +430,166 @@ describe("GitPanel per-ref views", () => {
 		expect(itemNames).toContain("Branchcoder/coder · feature/shared");
 		expect(itemNames).toContain("Branchcoder/other-project · feature/shared");
 		expect(new Set(itemNames).size).toBe(itemNames.length);
+	});
+});
+
+describe("GitPanel view requests", () => {
+	const mockFirstRef = {
+		...MockChatDiffStatus,
+		git_branch: "feat/first",
+		pr_number: 23020,
+		url: "https://github.com/coder/coder/pull/23020",
+	};
+	const mockPrimaryRef = {
+		...MockChatDiffStatus,
+		git_branch: "fix/second",
+		pr_number: 23021,
+		url: "https://github.com/coder/coder/pull/23021",
+	};
+	const refs = {
+		remoteDiffStats: [mockFirstRef, mockPrimaryRef],
+		primaryDiffStatus: mockPrimaryRef,
+	};
+	const spyOnDiff = () =>
+		vi
+			.spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValue(mockDiffContents);
+	const expectFetchedRef = (
+		getDiff: ReturnType<typeof spyOnDiff>,
+		ref: ChatDiffStatus,
+	) =>
+		waitFor(() =>
+			expect(getDiff).toHaveBeenLastCalledWith(
+				"test-chat",
+				expect.objectContaining({
+					remote_origin: ref.remote_origin,
+					git_branch: ref.git_branch,
+				}),
+				expect.any(AbortSignal),
+			),
+		);
+
+	it("switches a mounted panel to the requested ref", async () => {
+		const getDiff = spyOnDiff();
+		const { rerenderPanel } = renderPanel(refs);
+
+		rerenderPanel({
+			...refs,
+			viewRequest: {
+				id: 1,
+				view: { type: "remote", refId: viewIdFor(mockFirstRef) },
+			},
+		});
+
+		await expectFetchedRef(getDiff, mockFirstRef);
+		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
+			"href",
+			mockFirstRef.url,
+		);
+	});
+
+	it("opens on the requested repo when the request comes before mount", async () => {
+		const user = userEvent.setup();
+		const input = mockComposer();
+		const otherRoot = "/workspace/another-repo";
+		renderPanel({
+			repositories: new Map([
+				[otherRoot, { ...repo, repo_root: otherRoot }],
+				[repoRoot, repo],
+			]),
+			chatInputRef: { current: input },
+			viewRequest: { id: 1, view: { type: "local", repoRoot } },
+		});
+
+		await user.click(screen.getByRole("button", { name: "Commit" }));
+
+		expect(input.insertText).toHaveBeenCalledWith(commitPrompt);
+	});
+
+	it("falls back to the primary ref when the requested ref is gone", async () => {
+		const user = userEvent.setup();
+		const getDiff = spyOnDiff();
+		const { rerenderPanel } = renderPanel(refs);
+		await user.click(screen.getByRole("button", { name: "Switch git view" }));
+		await user.click(
+			within(await screen.findByRole("menu")).getByText("PR #23020"),
+		);
+
+		rerenderPanel({
+			...refs,
+			viewRequest: {
+				id: 1,
+				view: { type: "remote", refId: "remote:gone:branch" },
+			},
+		});
+
+		await expectFetchedRef(getDiff, mockPrimaryRef);
+		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
+			"href",
+			mockPrimaryRef.url,
+		);
+	});
+
+	it("does not show an applied request again after a remount", async () => {
+		const getDiff = spyOnDiff();
+		const queryClient = createTestQueryClient();
+		const OverviewHarness: React.FC<{ isMounted: boolean }> = ({
+			isMounted,
+		}) => {
+			const [request, setRequest] = useState<GitViewRequest>();
+			const [appliedId, setAppliedId] = useState<number>();
+			return (
+				<Wrapper queryClient={queryClient}>
+					<button
+						type="button"
+						onClick={() => {
+							const view: GitView = {
+								type: "remote",
+								refId: viewIdFor(mockFirstRef),
+							};
+							setRequest((previous) => ({
+								id: (previous?.id ?? 0) + 1,
+								view,
+							}));
+						}}
+					>
+						Open the first ref
+					</button>
+					{isMounted && (
+						<GitPanel
+							chatId="test-chat"
+							onRefresh={() => true}
+							repositories={new Map()}
+							isGitStatusLoading={false}
+							everDirty={new Set()}
+							chatInputRef={{ current: null }}
+							{...refs}
+							viewRequest={request?.id !== appliedId ? request : undefined}
+							onViewRequestApplied={setAppliedId}
+						/>
+					)}
+				</Wrapper>
+			);
+		};
+		const user = userEvent.setup();
+		const { rerender } = render(<OverviewHarness isMounted />);
+
+		await user.click(
+			screen.getByRole("button", { name: "Open the first ref" }),
+		);
+		await expectFetchedRef(getDiff, mockFirstRef);
+		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
+			"href",
+			mockFirstRef.url,
+		);
+
+		rerender(<OverviewHarness isMounted={false} />);
+		rerender(<OverviewHarness isMounted />);
+
+		await expectFetchedRef(getDiff, mockPrimaryRef);
+		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
+			"href",
+			mockPrimaryRef.url,
+		);
 	});
 });

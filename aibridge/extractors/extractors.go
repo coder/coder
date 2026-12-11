@@ -5,6 +5,7 @@ package extractors
 
 import (
 	"context"
+	"errors"
 	"mime"
 	"net/http"
 	"strconv"
@@ -18,16 +19,18 @@ import (
 
 // Extractor provides a way to extract facts from a request and response body.
 // It is request-scoped. Each method runs at most once, in declaration order.
+// Methods only parse the bytes they are given and do no I/O, so they do not
+// observe ctx cancellation. ctx carries the request's log fields.
 type Extractor interface {
 	// ExtractRequest adds Model and CorrelatingToolCallID to the start record.
-	ExtractRequest(reqBody []byte, start *recorder.InterceptionRecord) error
+	ExtractRequest(ctx context.Context, reqBody []byte, start *recorder.InterceptionRecord) error
 	// RewriteRequest returns the request body to forward upstream. reqBody
 	// must not be modified. On error, the caller forwards reqBody.
 	RewriteRequest(reqBody []byte) ([]byte, error)
 	// ExtractResponse returns the recording facts of the final upstream
 	// response. body is the completed capture, partial if capture failed, and
 	// nil if no response was received, which yields an empty result. On error,
-	// the result holds the facts extracted before the failure.
+	// the result still holds every fact that could be recovered.
 	ExtractResponse(ctx context.Context, statusCode int, header http.Header, body []byte) (ResponseResult, error)
 }
 
@@ -75,6 +78,18 @@ func stringField(parent gjson.Result, path string) (string, error) {
 		return "", xerrors.Errorf("unexpected %s type: %s", path, field.Type)
 	}
 	return field.Str, nil
+}
+
+// missingToolIdentity reports an empty tool call id or name.
+func missingToolIdentity(id string, name string) error {
+	var err error
+	if id == "" {
+		err = xerrors.New("missing tool call id")
+	}
+	if name == "" {
+		err = errors.Join(err, xerrors.New("missing tool call name"))
+	}
+	return err
 }
 
 // intField retains the previous value if the field is absent or invalid.

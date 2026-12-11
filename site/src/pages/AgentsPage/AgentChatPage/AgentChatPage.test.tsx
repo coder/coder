@@ -40,6 +40,7 @@ import {
 	mockApiError,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { server } from "#/testHelpers/server";
 import { MockSkill } from "#/testHelpers/skills";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
@@ -51,7 +52,6 @@ import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
 import { parseStoredDraft } from "../utils/draftStorage";
-import { overviewCardOpenStorageKey } from "../utils/overviewCardStorage";
 import {
 	getPersistedDefaultTerminalHidden,
 	getPersistedDefaultTerminalReconnectionToken,
@@ -67,6 +67,10 @@ import {
 import AgentChatPage from "./AgentChatPage";
 
 const mockProjectChat = { ...MockChat, project_id: "project-1" };
+const mockPullRequestChat = {
+	...MockChat,
+	diff_statuses: [MockChatDiffStatus],
+};
 
 const outletContext: Partial<AgentsPageOutletContext> = {
 	chatErrorReasons: {},
@@ -137,7 +141,18 @@ const renderChatPage = (chat: Chat) =>
 const waitForLoadedChat = () =>
 	screen.findByRole("region", { name: "Messages" });
 
+/**
+ * jsdom has no layout, so the chat measures 0px wide and shows the overview
+ * card on top of the transcript. A wide chat docks the card beside it.
+ */
+const mockWideChat = () =>
+	vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1920);
+
+const findOverviewToggle = ({ expanded }: { expanded: boolean }) =>
+	screen.findByRole("button", { name: "Toggle overview", expanded });
+
 afterEach(() => {
+	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 	localStorage.clear();
 });
@@ -323,34 +338,90 @@ describe("AgentChatPage", () => {
 		},
 	);
 
-	it("shows the overview card in a new chat and keeps the toggle's choice", async () => {
+	it("docks the overview card in a wide chat and saves the toggle's choice", async () => {
 		mockChatPageApi(MockChat);
+		mockWideChat();
+		let preferences = MockUserPreferenceSettings;
+		vi.spyOn(API, "getUserPreferenceSettings").mockImplementation(
+			async () => preferences,
+		);
+		const updatePreferences = vi
+			.spyOn(API, "updateUserPreferenceSettings")
+			.mockImplementation(async (req) => {
+				preferences = { ...preferences, ...req };
+				return preferences;
+			});
 		const user = userEvent.setup();
 		const firstPage = renderChatPage(MockChat);
 		await waitForLoadedChat();
 
-		await user.click(
-			await screen.findByRole("button", {
-				name: "Toggle overview",
-				expanded: true,
-			}),
-		);
-		expect(localStorage.getItem(overviewCardOpenStorageKey)).toBe("false");
+		await user.click(await findOverviewToggle({ expanded: true }));
+		await findOverviewToggle({ expanded: false });
+		expect(updatePreferences).toHaveBeenCalledWith({
+			agent_chat_overview_open: false,
+		});
 
 		firstPage.unmount();
 		renderChatPage(MockChat);
 		await waitForLoadedChat();
-		await screen.findByRole("button", {
-			name: "Toggle overview",
-			expanded: false,
-		});
+		await findOverviewToggle({ expanded: false });
 	});
 
-	it("focuses a row's panel tab and hides the overview card while the panel is open", async () => {
-		const chat = { ...MockChat, diff_statuses: [MockChatDiffStatus] };
-		mockChatPageApi(chat);
+	it("keeps the docked overview card's stored state when the save fails", async () => {
+		mockChatPageApi(MockChat);
+		mockWideChat();
+		vi.spyOn(API, "updateUserPreferenceSettings").mockRejectedValue(
+			mockApiError({ message: "Internal error." }),
+		);
+		const toastError = vi.spyOn(toast, "error");
 		const user = userEvent.setup();
-		renderChatPage(chat);
+		renderChatPage(MockChat);
+		await waitForLoadedChat();
+
+		await user.click(await findOverviewToggle({ expanded: true }));
+
+		await waitFor(() =>
+			expect(toastError).toHaveBeenCalledWith("Internal error."),
+		);
+		await findOverviewToggle({ expanded: true });
+	});
+
+	it("saves quick presses of the docked overview toggle one at a time", async () => {
+		mockChatPageApi(MockChat);
+		mockWideChat();
+		const firstSave = createDeferred<TypesGen.UserPreferenceSettings>();
+		const updatePreferences = vi
+			.spyOn(API, "updateUserPreferenceSettings")
+			.mockReturnValueOnce(firstSave.promise)
+			.mockResolvedValue(MockUserPreferenceSettings);
+		const user = userEvent.setup();
+		renderChatPage(MockChat);
+		await waitForLoadedChat();
+
+		await user.click(await findOverviewToggle({ expanded: true }));
+		await user.click(await findOverviewToggle({ expanded: false }));
+		await findOverviewToggle({ expanded: true });
+		expect(updatePreferences).toHaveBeenCalledTimes(1);
+
+		act(() =>
+			firstSave.resolve({
+				...MockUserPreferenceSettings,
+				agent_chat_overview_open: false,
+			}),
+		);
+		await waitFor(() =>
+			expect(updatePreferences).toHaveBeenLastCalledWith({
+				agent_chat_overview_open: true,
+			}),
+		);
+	});
+
+	it("focuses a row's panel tab and keeps the docked overview card beside a chat that still has room", async () => {
+		mockChatPageApi(mockPullRequestChat);
+		mockWideChat();
+		const updatePreferences = vi.spyOn(API, "updateUserPreferenceSettings");
+		const user = userEvent.setup();
+		renderChatPage(mockPullRequestChat);
 		await waitForLoadedChat();
 
 		const card = await screen.findByRole("complementary", {
@@ -358,23 +429,200 @@ describe("AgentChatPage", () => {
 		});
 		await user.click(within(card).getByRole("button", { name: /#123/ }));
 		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
-		expect(
-			screen.queryByRole("complementary", { name: "Overview" }),
-		).toBeNull();
+		screen.getByRole("button", { name: "Toggle panel", expanded: true });
+		await findOverviewToggle({ expanded: true });
+		expect(updatePreferences).not.toHaveBeenCalled();
+	});
 
+	it("hides the docked overview card while the chat is too narrow for it, without saving", async () => {
+		mockChatPageApi(MockChat);
+		MockResizeObserver.reset();
+		vi.stubGlobal("ResizeObserver", MockResizeObserver);
+		const chatWidth = mockWideChat();
+		// The right panel and the window resize the chat the same way.
+		const resizeChat = (width: number) => {
+			chatWidth.mockReturnValue(width);
+			act(() => {
+				for (const observer of MockResizeObserver.instances) {
+					observer.simulateResize(width);
+				}
+			});
+		};
+		const updatePreferences = vi.spyOn(API, "updateUserPreferenceSettings");
+		const user = userEvent.setup();
+		renderChatPage(MockChat);
+		await waitForLoadedChat();
+		await findOverviewToggle({ expanded: true });
+
+		resizeChat(1000);
+		await user.click(await findOverviewToggle({ expanded: false }));
+		await findOverviewToggle({ expanded: true });
+
+		resizeChat(1920);
+		await findOverviewToggle({ expanded: true });
+		resizeChat(1000);
+		await findOverviewToggle({ expanded: false });
+
+		expect(updatePreferences).not.toHaveBeenCalled();
+	});
+
+	it("shows the overview card on top of a narrow chat until Escape or a press outside, without saving", async () => {
+		mockChatPageApi(MockChat);
+		const updatePreferences = vi.spyOn(API, "updateUserPreferenceSettings");
+		const user = userEvent.setup();
+		renderChatPage(MockChat);
+		const transcript = await waitForLoadedChat();
+
+		await user.click(await findOverviewToggle({ expanded: false }));
+		await findOverviewToggle({ expanded: true });
+		await user.keyboard("{Escape}");
+		await findOverviewToggle({ expanded: false });
+
+		await user.click(await findOverviewToggle({ expanded: false }));
 		await user.click(
-			screen.getByRole("button", { name: "Toggle panel", expanded: true }),
+			within(
+				await screen.findByRole("complementary", { name: "Overview" }),
+			).getByRole("heading", { name: "Overview" }),
 		);
-		screen.getByRole("button", { name: "Toggle panel", expanded: false });
-		await screen.findByRole("button", {
-			name: "Toggle overview",
-			expanded: true,
+		await findOverviewToggle({ expanded: true });
+		await user.click(transcript);
+		await findOverviewToggle({ expanded: false });
+
+		expect(updatePreferences).not.toHaveBeenCalled();
+	});
+
+	it("leaves Escape to an open menu, then closes the overview card on top of the chat and returns focus to its toggle", async () => {
+		mockChatPageApi(mockPullRequestChat);
+		const user = userEvent.setup();
+		renderChatPage(mockPullRequestChat);
+		await waitForLoadedChat();
+		await user.click(await findOverviewToggle({ expanded: false }));
+
+		screen.getByRole("button", { name: "Open agent actions" }).focus();
+		await user.keyboard("{Enter}");
+		await screen.findByRole("menu");
+		await user.keyboard("{Escape}");
+		await findOverviewToggle({ expanded: true });
+
+		within(screen.getByRole("complementary", { name: "Overview" }))
+			.getByRole("button", { name: /#123/ })
+			.focus();
+		await user.keyboard("{Escape}");
+		expect(await findOverviewToggle({ expanded: false })).toHaveFocus();
+	});
+
+	it("closes the overview card on top of the chat when a row opens the panel, and keeps it when the panel is already open", async () => {
+		mockChatPageApi(mockPullRequestChat);
+		const user = userEvent.setup();
+		renderChatPage(mockPullRequestChat);
+		await waitForLoadedChat();
+		const clickPullRequestRow = async () =>
+			user.click(
+				within(
+					await screen.findByRole("complementary", { name: "Overview" }),
+				).getByRole("button", { name: /#123/ }),
+			);
+
+		await user.click(await findOverviewToggle({ expanded: false }));
+		await clickPullRequestRow();
+		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
+		await findOverviewToggle({ expanded: false });
+
+		await user.click(await findOverviewToggle({ expanded: false }));
+		await clickPullRequestRow();
+		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
+		await findOverviewToggle({ expanded: true });
+	});
+
+	it("keeps focus on the panel toggle when the panel takes it over from the top bar and gives it back", async () => {
+		mockChatPageApi(MockChat);
+		const user = userEvent.setup();
+		renderChatPage(MockChat);
+		await waitForLoadedChat();
+		const findPanelToggle = (expanded: boolean) =>
+			screen.findByRole("button", { name: "Toggle panel", expanded });
+
+		(await findPanelToggle(false)).focus();
+		await user.keyboard("{Enter}");
+		expect(await findPanelToggle(true)).toHaveFocus();
+
+		await user.keyboard("{Enter}");
+		expect(await findPanelToggle(false)).toHaveFocus();
+	});
+
+	it("opens a pull request row's diff in the Git tab", async () => {
+		const mockOtherRef = {
+			...MockChatDiffStatus,
+			git_branch: "feat/other",
+			pr_number: 23020,
+			url: "https://github.com/coder/coder/pull/23020",
+		};
+		const mockTwoPullRequestsChat = {
+			...MockChat,
+			diff_status: MockChatDiffStatus,
+			diff_statuses: [mockOtherRef, MockChatDiffStatus],
+		};
+		mockChatPageApi(mockTwoPullRequestsChat);
+		mockWideChat();
+		const getDiff = vi
+			.spyOn(API.experimental, "getChatDiffContents")
+			.mockResolvedValue({ chat_id: mockTwoPullRequestsChat.id });
+		const user = userEvent.setup();
+		renderChatPage(mockTwoPullRequestsChat);
+		await waitForLoadedChat();
+
+		const card = await screen.findByRole("complementary", {
+			name: "Overview",
 		});
-		expect(localStorage.getItem(overviewCardOpenStorageKey)).toBeNull();
+		await user.click(within(card).getByRole("button", { name: /#23020/ }));
+
+		await waitFor(() =>
+			expect(getDiff).toHaveBeenLastCalledWith(
+				mockTwoPullRequestsChat.id,
+				expect.objectContaining({
+					remote_origin: mockOtherRef.remote_origin,
+					git_branch: mockOtherRef.git_branch,
+				}),
+				expect.any(AbortSignal),
+			),
+		);
+		expect(screen.getByRole("link", { name: "View PR" })).toHaveAttribute(
+			"href",
+			mockOtherRef.url,
+		);
+	});
+
+	it("leaves a pull request row the Git panel cannot select as text", async () => {
+		const mockLegacyRef = {
+			...MockChatDiffStatus,
+			remote_origin: "",
+			git_branch: "",
+			pr_number: 23019,
+			url: "https://github.com/coder/coder/pull/23019",
+		};
+		const mockLegacyRefChat = {
+			...MockChat,
+			diff_status: MockChatDiffStatus,
+			diff_statuses: [mockLegacyRef, MockChatDiffStatus],
+		};
+		mockChatPageApi(mockLegacyRefChat);
+		mockWideChat();
+		const user = userEvent.setup();
+		renderChatPage(mockLegacyRefChat);
+		await waitForLoadedChat();
+
+		const card = await screen.findByRole("complementary", {
+			name: "Overview",
+		});
+		await user.click(within(card).getByText(/#23019/));
+
+		expect(screen.getByRole("tab", { name: "Git" })).not.toHaveFocus();
+		screen.getByRole("button", { name: "Toggle panel", expanded: false });
 	});
 
 	it("retries the overview card's earlier attachments after a failure", async () => {
 		mockChatPageApi(MockChat);
+		mockWideChat();
 		mockOlderMessages();
 		const getChatAttachments = vi
 			.spyOn(API.experimental, "getChatAttachments")

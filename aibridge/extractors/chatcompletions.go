@@ -100,7 +100,7 @@ func NewChatCompletions() Extractor {
 	return &chatCompletionsExtractor{}
 }
 
-func (e *chatCompletionsExtractor) ExtractRequest(reqBody []byte, start *recorder.InterceptionRecord) error {
+func (e *chatCompletionsExtractor) ExtractRequest(_ context.Context, reqBody []byte, start *recorder.InterceptionRecord) error {
 	var req chatcompletions.ChatCompletionNewParamsWrapper
 	if err := json.Unmarshal(reqBody, &req); err != nil {
 		return xerrors.Errorf("parse chat completions request: %w", err)
@@ -184,6 +184,7 @@ func (e *chatCompletionsExtractor) extractBlocking(body []byte) (ResponseResult,
 		usage.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: serviceTier}
 	}
 	usageErr := updateChatCompletionsTokenUsage(&usage, completion.Get(chatCompletionsRespPathUsage))
+	excludeChatCompletionsCacheTokens(&usage)
 	result.Tokens = []recorder.TokenUsageRecord{usage}
 	extractErr = errors.Join(extractErr, usageErr)
 
@@ -258,10 +259,8 @@ func chatCompletionsToolCalls(msgID string, choices gjson.Result) ([]recorder.To
 		}
 		nameErr = chatCompletionsToolCallError(index, nameErr)
 		inputErr = chatCompletionsToolCallError(index, inputErr)
-		extractErr = errors.Join(extractErr, idErr, nameErr, inputErr)
-		if idErr != nil || nameErr != nil || toolCallID == "" {
-			continue
-		}
+		extractErr = errors.Join(extractErr, idErr, nameErr, inputErr,
+			chatCompletionsToolCallError(index, missingToolIdentity(toolCallID, toolName)))
 		tools = append(tools, recorder.ToolUsageRecord{
 			MsgID:      msgID,
 			ToolCallID: toolCallID,
@@ -303,8 +302,9 @@ type chatCompletionsStreamTool struct {
 	toolType string
 	name     strings.Builder
 	input    strings.Builder
-	// invalid reports a fragment with an invalid id, type or name. Like a
-	// blocking tool call with such a field, the call is not recorded.
+	// invalid reports a fragment with an invalid type, which selects the name
+	// and input fields. Like a blocking tool call with such a type, the call is
+	// not recorded.
 	invalid bool
 }
 
@@ -314,17 +314,18 @@ type chatCompletionsStream struct {
 	msgID       string
 	model       string
 	serviceTier string
-	// usage is the latest reported usage. Some providers report cumulative
-	// usage on every chunk, so the latest one is the total.
-	usage         gjson.Result
+	// usage holds the last valid value of each reported token count.
+	// Cached tokens are removed from Input when constructing the result.
+	usage         *recorder.TokenUsageRecord
 	responseError error
 	tools         []*chatCompletionsStreamTool // tools preserves order.
 	toolsByIndex  map[int64]*chatCompletionsStreamTool
 }
 
 // extractStreaming extracts facts from a Chat Completions SSE stream. Like the
-// OpenAI SDK, it ignores events after [DONE] and stops at the first error event
-// or chunk that is not a JSON object.
+// OpenAI SDK processing stops at [DONE] or the first upstream error. Unlike the SDK,
+// unknown or malformed events before the terminal event are skipped and reported
+// as extraction errors.
 func (e *chatCompletionsExtractor) extractStreaming(body []byte) (ResponseResult, error) {
 	parser := sse.NewParser()
 	var extractErr error
@@ -333,36 +334,61 @@ func (e *chatCompletionsExtractor) extractStreaming(body []byte) (ResponseResult
 	}
 
 	stream := &chatCompletionsStream{toolsByIndex: make(map[int64]*chatCompletionsStreamTool)}
-	var done bool
+	// terminal is the event that ended the stream, empty while it goes on.
+	var terminal string
+	var trailing int
 	for _, event := range parser.Events() {
+		if event.Type == sse.EventTypePing {
+			continue
+		}
+		if terminal != "" {
+			// If there are any events after the terminal one (DONE or error),
+			// ignore them, count for error reporting.
+			trailing++
+			continue
+		}
 		if strings.HasPrefix(event.Data, chatCompletionsStreamDone) {
-			done = true
-			break
+			terminal = chatCompletionsStreamDone
+			continue
 		}
 		data := gjson.Parse(event.Data)
 		valid := gjson.Valid(event.Data)
-		// The SDK decodes a null chunk as an empty one, which carries no facts.
-		if valid && data.Type == gjson.Null {
-			continue
-		}
-		// Like the SDK, a chunk that is not a JSON object ends the stream with
-		// an error, so the client failed there too. Its raw data, such as an
-		// error envelope in another provider's shape, is the message.
-		if !valid || !data.IsObject() {
-			stream.responseError = &intercept.ResponseError{ErrorObject: &shared.ErrorObject{Message: event.Data}}
-			break
-		}
-		if errField := data.Get(chatCompletionsStreamPathError); errField.Type != gjson.Null {
+		errField := data.Get(chatCompletionsStreamPathError)
+		switch {
+		// An OpenAI error envelope, whatever the event type.
+		case valid && data.IsObject() && errField.Type != gjson.Null:
 			stream.responseError = decodeChatCompletionsStreamError(event.Data, errField)
-			break
+			terminal = sse.EventTypeError
+
+		// An error event without an OpenAI envelope, or a Gemini array of error
+		// envelopes. The raw data is the message.
+		case event.Type == sse.EventTypeError || (valid && data.IsArray() && data.Get("0."+chatCompletionsStreamPathError).IsObject()):
+			stream.responseError = &intercept.ResponseError{ErrorObject: &shared.ErrorObject{Message: event.Data}}
+			terminal = sse.EventTypeError
+
+		// An event of an unknown type.
+		case event.Type != sse.EventTypeMessage:
+			extractErr = errors.Join(extractErr, xerrors.Errorf("unexpected chat completions event type %q", event.Type))
+
+		// A null chunk, which the SDK decodes as an empty one without facts.
+		case valid && data.Type == gjson.Null:
+
+		// A malformed chunk.
+		case !valid || !data.IsObject():
+			extractErr = errors.Join(extractErr, xerrors.New("chunk is not a JSON object"))
+
+		// A completion chunk.
+		default:
+			extractErr = errors.Join(extractErr, stream.processChunk(data))
 		}
-		extractErr = errors.Join(extractErr, stream.processChunk(data))
+	}
+	if trailing > 0 {
+		extractErr = errors.Join(extractErr, xerrors.Errorf("unexpected events after %s: %d", terminal, trailing))
 	}
 
 	result, resultErr := stream.result(e.prompt)
 	extractErr = errors.Join(extractErr, resultErr)
-	// An upstream error ends the stream without [DONE].
-	if !done && result.ResponseError == nil {
+	if terminal == "" {
 		extractErr = errors.Join(extractErr, xerrors.New("chat completions stream ended without [DONE]"))
 	}
 	return result, extractErr
@@ -370,10 +396,9 @@ func (e *chatCompletionsExtractor) extractStreaming(body []byte) (ResponseResult
 
 // processChunk applies one completion processChunk to the stream.
 func (s *chatCompletionsStream) processChunk(data gjson.Result) error {
-	id, err := stringField(data, chatCompletionsRespPathID)
-	if err != nil {
-		return err
-	}
+	// A chunk whose id is not a string is reported and merged like a chunk
+	// without an id, so its usage and tool calls are still recorded.
+	id, idErr := stringField(data, chatCompletionsRespPathID)
 
 	// Like the SDK accumulator, chunks of another completion are not merged.
 	if s.msgID == "" {
@@ -393,11 +418,14 @@ func (s *chatCompletionsStream) processChunk(data gjson.Result) error {
 	// An invalid usage does not replace an earlier valid one.
 	var usageErr error
 	if usage := data.Get(chatCompletionsRespPathUsage); usage.IsObject() {
-		s.usage = usage
+		if s.usage == nil {
+			s.usage = &recorder.TokenUsageRecord{}
+		}
+		usageErr = updateChatCompletionsTokenUsage(s.usage, usage)
 	} else if usage.Type != gjson.Null {
 		usageErr = xerrors.Errorf("unexpected %s type: %s", chatCompletionsRespPathUsage, usage.Type)
 	}
-	extractErr := errors.Join(modelErr, tierErr, usageErr)
+	extractErr := errors.Join(idErr, modelErr, tierErr, usageErr)
 
 	choices := data.Get(chatCompletionsRespPathChoices)
 	if choices.Type == gjson.Null {
@@ -469,13 +497,12 @@ func (s *chatCompletionsStream) toolCallDeltas(deltas gjson.Result) error {
 		if toolType != "" {
 			tool.toolType = toolType
 		}
-		// An invalid id or type invalidates the call: the id identifies the
-		// recorded call, and the type selects its name and input fields.
-		if idErr != nil || typeErr != nil {
+		if idErr != nil {
+			extractErr = errors.Join(extractErr, chatCompletionsToolCallError(int(index), idErr))
+		}
+		if typeErr != nil {
 			tool.invalid = true
-			extractErr = errors.Join(extractErr,
-				chatCompletionsToolCallError(int(index), idErr),
-				chatCompletionsToolCallError(int(index), typeErr))
+			extractErr = errors.Join(extractErr, chatCompletionsToolCallError(int(index), typeErr))
 			continue
 		}
 
@@ -498,9 +525,6 @@ func (s *chatCompletionsStream) toolCallDeltas(deltas gjson.Result) error {
 		input, inputErr := stringField(delta, inputPath)
 		_, _ = tool.name.WriteString(name)
 		_, _ = tool.input.WriteString(input)
-		if nameErr != nil {
-			tool.invalid = true
-		}
 		extractErr = errors.Join(extractErr,
 			chatCompletionsToolCallError(int(index), nameErr),
 			chatCompletionsToolCallError(int(index), inputErr))
@@ -517,12 +541,14 @@ func (s *chatCompletionsStream) result(prompt *string) (ResponseResult, error) {
 	}
 	var extractErr error
 	// Like the interceptor, a stream without usage records no token usage.
-	if s.usage.Exists() {
-		usage := recorder.TokenUsageRecord{MsgID: s.msgID, ProviderModel: s.model}
+	if s.usage != nil {
+		usage := *s.usage
+		usage.MsgID = s.msgID
+		usage.ProviderModel = s.model
+		excludeChatCompletionsCacheTokens(&usage)
 		if s.serviceTier != "" {
 			usage.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: s.serviceTier}
 		}
-		extractErr = updateChatCompletionsTokenUsage(&usage, s.usage)
 		result.Tokens = []recorder.TokenUsageRecord{usage}
 	}
 	for _, tool := range s.tools {
@@ -541,6 +567,9 @@ func (s *chatCompletionsStream) result(prompt *string) (ResponseResult, error) {
 			extractErr = errors.Join(extractErr, xerrors.Errorf("unsupported tool call type %q at index %d", tool.toolType, tool.index))
 			continue
 		}
+		// Identity can arrive in fragments, validate when stream has ended.
+		extractErr = errors.Join(extractErr, chatCompletionsToolCallError(int(tool.index),
+			missingToolIdentity(tool.id, tool.name.String())))
 		result.Tools = append(result.Tools, recorder.ToolUsageRecord{
 			MsgID:      s.msgID,
 			ToolCallID: tool.id,
@@ -552,7 +581,9 @@ func (s *chatCompletionsStream) result(prompt *string) (ResponseResult, error) {
 }
 
 // updateChatCompletionsTokenUsage sets the record's token counts from usage.
-// Values are replaced since chat completions usage contains totals, not increments.
+// Values are replaced since chat completions usage contains totals, not
+// increments. Omitted or invalid counts keep their previous values. Input is
+// set to the prompt count, see excludeChatCompletionsCacheTokens.
 func updateChatCompletionsTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Result) error {
 	if usage.Type != gjson.Null && !usage.IsObject() {
 		return xerrors.Errorf("unexpected usage type: %s", usage.Type)
@@ -564,18 +595,15 @@ func updateChatCompletionsTokenUsage(record *recorder.TokenUsageRecord, usage gj
 			usageErr = errors.Join(usageErr, xerrors.Errorf("unexpected %s type: %s", path, field.Type))
 		}
 	}
-	readInt := func(path string) int64 {
-		value, err := intField(usage, path, 0)
+	readInt := func(path string, previous int64) int64 {
+		value, err := intField(usage, path, previous)
 		usageErr = errors.Join(usageErr, err)
 		return value
 	}
-	promptTokens := readInt(chatCompletionsUsagePathPromptTokens)
-	record.Output = readInt(chatCompletionsUsagePathCompletionTokens)
-	record.CacheReadInputTokens = readInt(chatCompletionsUsagePathCachedTokens)
-	record.CacheWriteInputTokens = readInt(chatCompletionsUsagePathCacheWriteTokens)
-	// The prompt count includes cache read and write tokens, which are priced
-	// differently, so they are excluded from input.
-	record.Input = max(0, promptTokens-record.CacheReadInputTokens-record.CacheWriteInputTokens)
+	record.Input = readInt(chatCompletionsUsagePathPromptTokens, record.Input)
+	record.Output = readInt(chatCompletionsUsagePathCompletionTokens, record.Output)
+	record.CacheReadInputTokens = readInt(chatCompletionsUsagePathCachedTokens, record.CacheReadInputTokens)
+	record.CacheWriteInputTokens = readInt(chatCompletionsUsagePathCacheWriteTokens, record.CacheWriteInputTokens)
 	for _, extra := range chatCompletionsExtraTokenTypes {
 		if usage.Get(extra.path).Type == gjson.Null {
 			continue
@@ -591,6 +619,13 @@ func updateChatCompletionsTokenUsage(record *recorder.TokenUsageRecord, usage gj
 		record.ExtraTokenTypes[extra.key] = count
 	}
 	return usageErr
+}
+
+// excludeChatCompletionsCacheTokens turns the prompt count in Input into input
+// tokens. The prompt count includes cache read and write tokens, which are
+// priced differently, so they are excluded from input.
+func excludeChatCompletionsCacheTokens(record *recorder.TokenUsageRecord) {
+	record.Input = max(0, record.Input-record.CacheReadInputTokens-record.CacheWriteInputTokens)
 }
 
 // decodeChatCompletionsError decodes the OpenAI error envelope of an HTTP

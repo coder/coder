@@ -3,19 +3,17 @@ path: ./index.md
 children:
   - title: Requirements
     path: ./requirements.md
-  - title: Docker
-    path: ./docker.md
   - folder: kubernetes
-  - title: Rancher
-    path: ./rancher.md
-  - title: OpenShift
-    path: ./openshift.md
+  - title: Linux
+    path: ./linux.md
   - title: RHEL-family Linux
     path: ./rpm.md
+  - title: Docker
+    path: ./docker.md
   - folder: cloud
-  - title: Community install methods
+  - title: Community methods
     path: ./community.md
-  - title: Use an external database
+  - title: External database
     path: ./external-database.md
   - title: PostgreSQL SSL
     path: ./postgres-ssl.md

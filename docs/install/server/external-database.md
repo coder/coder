@@ -1,5 +1,5 @@
 ---
-title: Use Coder with an external database
+title: Use an external database
 description: Configure Coder to use an external PostgreSQL database for production deployments.
 ---
 
