@@ -44,6 +44,7 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 		initial?: string;
 		current?: string;
 		unavailable?: boolean;
+		disconnected?: boolean;
 		truncated?: boolean;
 	}>({});
 	// Clear 4004 unavailability when open_preview reloads the tab (e.g. after
@@ -76,7 +77,11 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 						if (prev.initial === undefined) {
 							return { initial: next, current: next, truncated };
 						}
-						if (prev.current === next && prev.truncated === truncated) {
+						if (
+							prev.current === next &&
+							prev.truncated === truncated &&
+							!prev.disconnected
+						) {
 							return prev;
 						}
 						return { initial: prev.initial, current: next, truncated };
@@ -89,10 +94,21 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 							...prev,
 							forReload: reloadCount,
 							unavailable: true,
+							disconnected: false,
 						}));
 					}
 				});
 				return socket;
+			},
+			onOpen() {
+				setWatchState((prev) =>
+					prev.disconnected ? { ...prev, disconnected: false } : prev,
+				);
+			},
+			onDisconnect() {
+				setWatchState((prev) =>
+					prev.disconnected ? prev : { ...prev, disconnected: true },
+				);
 			},
 		});
 		return dispose;
@@ -110,6 +126,17 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 		watchState.current !== watchState.initial ? watchState.current : undefined;
 	const revision = `${reloadCount}-${watchRevision ?? ""}`;
 
+	let switchLabel = "Auto-refresh";
+	let switchTitle: string | undefined;
+	if (autoRefresh && watchState.disconnected) {
+		switchLabel = "Auto-refresh (reconnecting)";
+		switchTitle = "Preview file watcher disconnected; retrying";
+	} else if (watchState.truncated) {
+		switchLabel = "Auto-refresh (partial)";
+		switchTitle =
+			"Some subdirectories are excluded or exceed the watch limit and will not trigger auto-refresh";
+	}
+
 	return (
 		<PreviewFrame
 			workspaceId={workspaceId}
@@ -121,15 +148,9 @@ export const WatchedPreviewFrame: React.FC<WatchedPreviewFrameProps> = ({
 					<label
 						htmlFor={switchId}
 						className="flex cursor-pointer items-center gap-1.5 px-1 text-xs text-content-secondary"
-						title={
-							watchState.truncated
-								? "Some subdirectories exceed the watch limit and will not trigger auto-refresh"
-								: undefined
-						}
+						title={switchTitle}
 					>
-						<span>
-							{watchState.truncated ? "Auto-refresh (partial)" : "Auto-refresh"}
-						</span>
+						<span>{switchLabel}</span>
 						<Switch
 							id={switchId}
 							size="sm"

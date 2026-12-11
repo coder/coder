@@ -1907,10 +1907,10 @@ None
 
 ### Properties
 
-| Name        | Type    | Required | Restrictions | Description                                                                                                               |
-|-------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------|
-| `revision`  | string  | false    |              | Revision is an opaque fingerprint of the preview's served files. Compare only for equality; it is not ordered.            |
-| `truncated` | boolean | false    |              | Truncated is true when a directory preview exceeds the watcher's directory limit and some subdirectories are not watched. |
+| Name        | Type    | Required | Restrictions | Description                                                                                                                                                                 |
+|-------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `revision`  | string  | false    |              | Revision is an opaque fingerprint of the preview's served files. Compare only for equality; it is not ordered.                                                              |
+| `truncated` | boolean | false    |              | Truncated is true when some served subdirectories are not watched (because they are excluded dependency dirs, exceed the watcher's directory limit, or failed to re-watch). |
 
 ## codersdk.AppearanceConfig
 

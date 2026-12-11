@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/httpapi"
@@ -70,13 +70,13 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		httpapi.InternalServerError(rw, fmt.Errorf("create fsnotify watcher (check fs.inotify.max_user_instances): %w", err))
+		httpapi.InternalServerError(rw, xerrors.Errorf("create fsnotify watcher (check fs.inotify.max_user_instances): %w", err))
 		return
 	}
 	defer func() { _ = watcher.Close() }()
 
 	if _, err := syncPreviewWatches(watcher, p); err != nil {
-		httpapi.InternalServerError(rw, fmt.Errorf("watch preview path %q (check fs.inotify.max_user_watches): %w", p.dir, err))
+		httpapi.InternalServerError(rw, xerrors.Errorf("watch preview path %q (check fs.inotify.max_user_watches): %w", p.dir, err))
 		return
 	}
 
@@ -94,7 +94,7 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	var last codersdk.AppPreviewWatchEvent
 	flush := func(resync bool) bool {
 		var syncErr bool
-		if resync && p.file == "" {
+		if resync {
 			if _, err := syncPreviewWatches(watcher, p); err != nil {
 				logger.Warn(readCtx, "resync preview watches failed", slog.Error(err))
 				syncErr = true
@@ -116,7 +116,9 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	var debounce, maxWait <-chan time.Time
-	armDebounce := func() {
+	needsResync := false
+	armDebounce := func(resync bool) {
+		needsResync = needsResync || resync
 		debounce = time.After(watchDebounce)
 		if maxWait == nil {
 			maxWait = time.After(watchMaxWait)
@@ -135,7 +137,7 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 			if !p.matchesEvent(event) {
 				continue
 			}
-			armDebounce()
+			armDebounce(event.Has(fsnotify.Create | fsnotify.Remove | fsnotify.Rename))
 
 		case watchErr, ok := <-watcher.Errors:
 			if !ok {
@@ -143,18 +145,20 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 			}
 			logger.Warn(readCtx, "preview watcher error", slog.Error(watchErr))
 			if errors.Is(watchErr, fsnotify.ErrEventOverflow) {
-				armDebounce()
+				armDebounce(true)
 			}
 
 		case <-debounce:
-			debounce, maxWait = nil, nil
-			if !flush(true) {
+			resync := needsResync
+			debounce, maxWait, needsResync = nil, nil, false
+			if !flush(resync) {
 				return
 			}
 
 		case <-maxWait:
-			debounce, maxWait = nil, nil
-			if !flush(true) {
+			resync := needsResync
+			debounce, maxWait, needsResync = nil, nil, false
+			if !flush(resync) {
 				return
 			}
 		}
@@ -162,7 +166,9 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 }
 
 // fingerprint hashes served regular files' relative path, size, and mtime.
-// Symlinked content and directories past maxWatchedDirs are not watched.
+// Symlinked content, skipped dependency dirs (node_modules, __pycache__,
+// vendor, target), and directories past maxWatchedDirs are not watched; skipped
+// dirs and cap/resync failures set Truncated.
 func (p preview) fingerprint() codersdk.AppPreviewWatchEvent {
 	h := sha256.New()
 	var truncated bool
@@ -199,24 +205,22 @@ func statEntry(rel string, info fs.FileInfo) string {
 }
 
 func syncPreviewWatches(w *fsnotify.Watcher, p preview) (bool, error) {
-	if p.file != "" {
-		return false, w.Add(p.dir)
-	}
-	// Watch the root's parent so `rm -rf dist && build` is detected and re-watched.
+	// Watch the root's parent so `rm -rf dist && build` or `mv dist dist.old`
+	// is detected and re-watched for both file and directory previews.
 	if parentDir := filepath.Dir(p.dir); parentDir != p.dir {
 		_ = w.Add(parentDir)
 	}
-	existing := make(map[string]struct{}, len(w.WatchList()))
-	for _, watchedPath := range w.WatchList() {
-		existing[filepath.Clean(watchedPath)] = struct{}{}
+	if p.file != "" {
+		if err := w.Add(p.dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+		return false, nil
 	}
 	return p.walkWatched(func(path, _ string, d fs.DirEntry) error {
 		if !d.IsDir() {
 			return nil
 		}
-		if _, ok := existing[filepath.Clean(path)]; ok {
-			return nil
-		}
+		// Always call w.Add so renamed/recreated subdirectories rebind to the new inode.
 		if err := w.Add(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -235,8 +239,14 @@ func (p preview) walkWatched(fn func(path, rel string, d fs.DirEntry) error) (bo
 			return err
 		}
 		if d.IsDir() {
-			if path != p.dir && !isWatchedDirName(d.Name()) {
-				return filepath.SkipDir
+			if path != p.dir {
+				if !isServedComponent(d.Name()) {
+					return filepath.SkipDir
+				}
+				if _, skipped := skippedWatchDirs[d.Name()]; skipped {
+					truncated = true
+					return filepath.SkipDir
+				}
 			}
 			if visitedDirs >= maxWatchedDirs {
 				truncated = true
@@ -260,11 +270,11 @@ func (p preview) matchesEvent(ev fsnotify.Event) bool {
 		return false
 	}
 	clean := filepath.Clean(ev.Name)
-	if p.file != "" {
-		return clean == p.path
-	}
 	if clean == p.dir {
 		return true
+	}
+	if p.file != "" {
+		return clean == p.path
 	}
 	rel, err := filepath.Rel(p.dir, clean)
 	if err != nil || !filepath.IsLocal(rel) {

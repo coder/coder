@@ -20564,7 +20564,7 @@
 					"type": "string"
 				},
 				"truncated": {
-					"description": "Truncated is true when a directory preview exceeds the watcher's\ndirectory limit and some subdirectories are not watched.",
+					"description": "Truncated is true when some served subdirectories are not watched\n(because they are excluded dependency dirs, exceed the watcher's\ndirectory limit, or failed to re-watch).",
 					"type": "boolean"
 				}
 			}

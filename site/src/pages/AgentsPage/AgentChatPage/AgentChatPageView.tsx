@@ -1,7 +1,9 @@
 import { cn } from "cn";
 import { ArchiveIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { useQueryClient } from "react-query";
 import type { UrlTransform } from "streamdown";
+import { previewAddressKey } from "#/api/queries/previews";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatMessagePart } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -240,6 +242,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	onMCPSelectionChange,
 	desktopChatId,
 }) => {
+	const queryClient = useQueryClient();
 	const { proxy } = useProxy();
 	const { user: currentUser } = useAuthenticated();
 	const wildcardHostname = proxy.preferredWildcardHostname;
@@ -596,6 +599,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 				...counts,
 				[existingTab.id]: (counts[existingTab.id] ?? 0) + 1,
 			}));
+			void queryClient.invalidateQueries({
+				queryKey: previewAddressKey(existingTab.workspaceId),
+			});
 			activateRightPanelTab(existingTab.id);
 			return;
 		}

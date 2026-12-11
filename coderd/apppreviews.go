@@ -173,16 +173,21 @@ func (api *API) watchAppPreview(rw http.ResponseWriter, r *http.Request) {
 	)
 	eventsCh, closer, err := agentConn.WatchPreview(dialCtx, logger, target.ID)
 	if err != nil {
-		if sdkErr, ok := errors.AsType[*codersdk.Error](err); ok && sdkErr.StatusCode() == http.StatusNotFound {
+		if sdkErr, ok := errors.AsType[*codersdk.Error](err); ok &&
+			(sdkErr.StatusCode() == http.StatusNotFound || sdkErr.StatusCode() == http.StatusServiceUnavailable) {
 			if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 				conn, acceptErr := websocket.Accept(rw, r, nil)
 				if acceptErr == nil {
-					_ = conn.Close(codersdk.PreviewWatchUnavailableCloseCode, "preview unavailable")
+					reason := "preview unavailable"
+					if sdkErr.StatusCode() == http.StatusServiceUnavailable && sdkErr.Message != "" {
+						reason = sdkErr.Message
+					}
+					_ = conn.Close(codersdk.PreviewWatchUnavailableCloseCode, reason)
 				}
 				return
 			}
-			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
-				Message: "Preview is not published or watching is unsupported by this workspace agent.",
+			httpapi.Write(ctx, rw, sdkErr.StatusCode(), codersdk.Response{
+				Message: sdkErr.Message,
 			})
 			return
 		}

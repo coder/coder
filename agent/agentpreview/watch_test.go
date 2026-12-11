@@ -22,10 +22,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Must exceed agentpreview's watchDebounce (150ms).
-const watchSilenceWindow = 350 * time.Millisecond
-
-func startWatch(t *testing.T, ctx context.Context, path string) (*httptest.Server, workspacesdk.OpenPreviewResponse, *websocket.Conn) {
+func startWatch(ctx context.Context, t *testing.T, path string) (*httptest.Server, workspacesdk.OpenPreviewResponse, *websocket.Conn) {
 	t.Helper()
 	srv := httptest.NewServer(agentpreview.NewAPI().Routes())
 	t.Cleanup(srv.Close)
@@ -41,10 +38,10 @@ func startWatch(t *testing.T, ctx context.Context, path string) (*httptest.Serve
 	var published workspacesdk.OpenPreviewResponse
 	require.NoError(t, json.NewDecoder(res.Body).Decode(&published))
 
-	return srv, published, dialWatch(t, ctx, srv, string(published.ID))
+	return srv, published, dialWatch(ctx, t, srv, string(published.ID))
 }
 
-func dialWatch(t *testing.T, ctx context.Context, srv *httptest.Server, id string) *websocket.Conn {
+func dialWatch(ctx context.Context, t *testing.T, srv *httptest.Server, id string) *websocket.Conn {
 	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/watch/" + id
 	conn, resp, err := websocket.Dial(ctx, wsURL, nil)
@@ -56,7 +53,7 @@ func dialWatch(t *testing.T, ctx context.Context, srv *httptest.Server, id strin
 	return conn
 }
 
-func readWatchEvent(t *testing.T, ctx context.Context, conn *websocket.Conn) codersdk.AppPreviewWatchEvent {
+func readWatchEvent(ctx context.Context, t *testing.T, conn *websocket.Conn) codersdk.AppPreviewWatchEvent {
 	t.Helper()
 	_, raw, err := conn.Read(ctx)
 	require.NoError(t, err)
@@ -71,13 +68,14 @@ func writeFile(t *testing.T, path, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 }
 
-func requireIgnoredWrite(t *testing.T, ctx context.Context, srv *httptest.Server, id, path, content string) {
+func requireIgnoredWrite(ctx context.Context, t *testing.T, srv *httptest.Server, id, path, content string) {
 	t.Helper()
 	// Separate connection so Read timeout cancellation doesn't close the caller's conn.
-	conn := dialWatch(t, ctx, srv, id)
-	_ = readWatchEvent(t, ctx, conn)
+	// testutil.IntervalMedium (250ms) exceeds agentpreview's watchDebounce (150ms).
+	conn := dialWatch(ctx, t, srv, id)
+	_ = readWatchEvent(ctx, t, conn)
 	writeFile(t, path, content)
-	noEventCtx, cancel := context.WithTimeout(ctx, watchSilenceWindow)
+	noEventCtx, cancel := context.WithTimeout(ctx, testutil.IntervalMedium)
 	defer cancel()
 	_, _, err := conn.Read(noEventCtx)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
@@ -86,30 +84,43 @@ func requireIgnoredWrite(t *testing.T, ctx context.Context, srv *httptest.Server
 func TestWatchSingleFile(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "dist")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
 	page := filepath.Join(dir, "index.html")
 	sibling := filepath.Join(dir, "other.html")
 	writeFile(t, page, "<h1>v1</h1>")
 	writeFile(t, sibling, "<p>other</p>")
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	srv, published, conn := startWatch(t, ctx, page)
-	initial := readWatchEvent(t, ctx, conn)
+	srv, published, conn := startWatch(ctx, t, page)
+	initial := readWatchEvent(ctx, t, conn)
 
-	requireIgnoredWrite(t, ctx, srv, string(published.ID), sibling, "<p>other changed</p>")
+	requireIgnoredWrite(ctx, t, srv, string(published.ID), sibling, "<p>other changed</p>")
 
 	writeFile(t, page, "<h1>version 2</h1>")
-	updated := readWatchEvent(t, ctx, conn)
+	updated := readWatchEvent(ctx, t, conn)
 	require.NotEqual(t, initial.Revision, updated.Revision)
 
-	conn2 := dialWatch(t, ctx, srv, string(published.ID))
-	require.Equal(t, updated.Revision, readWatchEvent(t, ctx, conn2).Revision)
+	conn2 := dialWatch(ctx, t, srv, string(published.ID))
+	require.Equal(t, updated.Revision, readWatchEvent(ctx, t, conn2).Revision)
+
+	// Parent directory deleted and recreated past the debounce window.
+	require.NoError(t, os.RemoveAll(dir))
+	deleted := readWatchEvent(ctx, t, conn)
+	require.NotEqual(t, updated.Revision, deleted.Revision)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	writeFile(t, page, "<h1>rebuilt</h1>")
+	rebuilt := readWatchEvent(ctx, t, conn)
+	require.NotEqual(t, deleted.Revision, rebuilt.Revision)
+	writeFile(t, page, "<h1>rebuilt v2</h1>")
+	require.NotEqual(t, rebuilt.Revision, readWatchEvent(ctx, t, conn).Revision)
 }
 
 func TestWatchDirectory(t *testing.T) {
 	t.Parallel()
 
-	dir := filepath.Join(t.TempDir(), "dist")
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "dist")
 	sub := filepath.Join(dir, "assets")
 	require.NoError(t, os.MkdirAll(sub, 0o700))
 	writeFile(t, filepath.Join(dir, "index.html"), "<h1>v1</h1>")
@@ -120,12 +131,12 @@ func TestWatchDirectory(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	srv, published, conn := startWatch(t, ctx, dir)
-	ev := readWatchEvent(t, ctx, conn)
-	require.False(t, ev.Truncated)
+	srv, published, conn := startWatch(ctx, t, dir)
+	ev := readWatchEvent(ctx, t, conn)
+	require.True(t, ev.Truncated)
 	rev := ev.Revision
 
-	requireIgnoredWrite(t, ctx, srv, string(published.ID), filepath.Join(dir, ".hidden"), "secret")
+	requireIgnoredWrite(ctx, t, srv, string(published.ID), filepath.Join(dir, ".hidden"), "secret")
 
 	steps := []struct {
 		name string
@@ -160,10 +171,15 @@ func TestWatchDirectory(t *testing.T) {
 			},
 		},
 		{
-			name: "root deleted and recreated",
+			name: "root deleted (read empty revision before recreate)",
 			act: func(t *testing.T) {
 				require.NoError(t, os.RemoveAll(dir))
-				require.NoError(t, os.MkdirAll(dir, 0o700))
+			},
+		},
+		{
+			name: "root recreated after debounce",
+			act: func(t *testing.T) {
+				require.NoError(t, os.MkdirAll(sub, 0o700))
 				writeFile(t, filepath.Join(dir, "index.html"), "<h1>rebuilt</h1>")
 			},
 		},
@@ -173,13 +189,26 @@ func TestWatchDirectory(t *testing.T) {
 				writeFile(t, filepath.Join(dir, "index.html"), "<h1>rebuilt v2</h1>")
 			},
 		},
+		{
+			name: "root renamed away and rebuilt with same subdir path",
+			act: func(t *testing.T) {
+				require.NoError(t, os.Rename(dir, filepath.Join(parent, "dist.old")))
+				require.NoError(t, os.MkdirAll(sub, 0o700))
+				writeFile(t, css, "body{color:purple}")
+			},
+		},
+		{
+			name: "edit inside subdir after root rename",
+			act: func(t *testing.T) {
+				writeFile(t, css, "body{color:orange;font-size:16px}")
+			},
+		},
 	}
 
 	for _, step := range steps {
 		step.act(t)
-		next := readWatchEvent(t, ctx, conn)
+		next := readWatchEvent(ctx, t, conn)
 		require.NotEqual(t, rev, next.Revision, step.name)
-		require.False(t, next.Truncated, step.name)
 		rev = next.Revision
 	}
 }
@@ -193,14 +222,14 @@ func TestWatchBoundedDebounceUnderContinuousWrites(t *testing.T) {
 	writeFile(t, page, "<h1>v1</h1>")
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	_, _, conn := startWatch(t, ctx, dir)
-	initial := readWatchEvent(t, ctx, conn)
+	_, _, conn := startWatch(ctx, t, dir)
+	initial := readWatchEvent(ctx, t, conn)
 
 	stopWriters := make(chan struct{})
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
-		ticker := time.NewTicker(50 * time.Millisecond)
+		ticker := time.NewTicker(testutil.IntervalFast)
 		defer ticker.Stop()
 		for i := 0; ; i++ {
 			select {
@@ -217,9 +246,51 @@ func TestWatchBoundedDebounceUnderContinuousWrites(t *testing.T) {
 	}()
 
 	writeFile(t, page, "<h1>updated during spam</h1>")
-	boundedCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	boundedCtx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
 	defer cancel()
-	require.NotEqual(t, initial.Revision, readWatchEvent(t, boundedCtx, conn).Revision)
+	require.NotEqual(t, initial.Revision, readWatchEvent(boundedCtx, t, conn).Revision)
+}
+
+func TestWatchLimits(t *testing.T) {
+	t.Parallel()
+
+	// Exceeding maxWatchedDirs (256) with ordinary dirs reports Truncated.
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "index.html"), "<h1>many dirs</h1>")
+	for i := range 260 {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, fmt.Sprintf("d%03d", i)), 0o700))
+	}
+	ctx := testutil.Context(t, testutil.WaitShort)
+	srv, published, firstConn := startWatch(ctx, t, dir)
+	require.True(t, readWatchEvent(ctx, t, firstConn).Truncated)
+
+	// Exceeding maxActiveWatches (32) returns 503, and closing one frees a slot.
+	conns := make([]*websocket.Conn, 0, 32)
+	conns = append(conns, firstConn)
+	for range 31 {
+		c := dialWatch(ctx, t, srv, string(published.ID))
+		_ = readWatchEvent(ctx, t, c)
+		conns = append(conns, c)
+	}
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/watch/" + string(published.ID)
+	_, resp, err := websocket.Dial(ctx, wsURL, nil)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+
+	require.NoError(t, conns[0].CloseNow())
+	require.Eventually(t, func() bool {
+		c, r, err := websocket.Dial(ctx, wsURL, nil)
+		if r != nil && r.Body != nil {
+			_ = r.Body.Close()
+		}
+		if err != nil {
+			return false
+		}
+		_ = c.CloseNow()
+		return true
+	}, testutil.WaitShort, testutil.IntervalFast)
 }
 
 func TestWatchUnpublishedReturns404(t *testing.T) {

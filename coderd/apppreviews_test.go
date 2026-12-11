@@ -512,7 +512,7 @@ func TestAppPreviewWatch(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	agentConn, err := workspacesdk.New(client).DialAgent(ctx, agentID, nil)
 	require.NoError(t, err)
-	defer func() { _ = agentConn.Close() }()
+	t.Cleanup(func() { _ = agentConn.Close() })
 
 	published, err := agentConn.OpenPreview(ctx, workspacesdk.OpenPreviewRequest{Path: page})
 	require.NoError(t, err)
@@ -556,13 +556,14 @@ func TestAppPreviewWatch(t *testing.T) {
 
 	conn, _, err := dialWatch(ctx, published.ID.Slug(), client.SessionToken())
 	require.NoError(t, err)
-	defer func() { _ = conn.CloseNow() }()
+	t.Cleanup(func() { _ = conn.CloseNow() })
 
 	initial := readEvent(t, conn)
 	require.NoError(t, os.WriteFile(page, []byte("<h1>version 2</h1>"), 0o600))
 	require.NotEqual(t, initial.Revision, readEvent(t, conn).Revision)
 
 	t.Run("UnpublishedClosesWith4004", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
 		unpubConn, _, err := dialWatch(ctx, "preview--deadbeef", client.SessionToken())
 		require.NoError(t, err)
@@ -572,6 +573,11 @@ func TestAppPreviewWatch(t *testing.T) {
 		require.Equal(t, websocket.StatusCode(codersdk.PreviewWatchUnavailableCloseCode), websocket.CloseStatus(readErr))
 	})
 
+	readOnlyToken, err := client.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+		Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeWorkspaceRead},
+	})
+	require.NoError(t, err)
+
 	for _, tc := range []struct {
 		name   string
 		slug   string
@@ -580,8 +586,10 @@ func TestAppPreviewWatch(t *testing.T) {
 	}{
 		{"PortSlugReturns400", "preview--3000", client.SessionToken(), http.StatusBadRequest},
 		{"NonOwnerReturns404", published.ID.Slug(), otherClient.SessionToken(), http.StatusNotFound},
+		{"ReadOnlyScopeReturns404", published.ID.Slug(), readOnlyToken.Key, http.StatusNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitShort)
 			_, status, err := dialWatch(ctx, tc.slug, tc.token)
 			require.Error(t, err)

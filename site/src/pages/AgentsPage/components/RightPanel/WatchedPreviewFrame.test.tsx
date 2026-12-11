@@ -133,11 +133,19 @@ describe("WatchedPreviewFrame", () => {
 
 			act(() => {
 				sockets[0].emit("close", { code: 1006 });
+			});
+			expect(
+				screen.getByRole("switch", { name: "Auto-refresh (reconnecting)" }),
+			).toBeChecked();
+			act(() => {
 				vi.advanceTimersByTime(1500);
 			});
 			expect(sockets).toHaveLength(2);
 			emitRevision(sockets[1], "rev-1", { open: true });
 			expect(screen.getByTitle("File preview")).toBe(initialFrame);
+			expect(
+				screen.getByRole("switch", { name: "Auto-refresh" }),
+			).toBeChecked();
 
 			emitRevision(sockets[1], "rev-2");
 			const reloadedFrame = screen.getByTitle("File preview");

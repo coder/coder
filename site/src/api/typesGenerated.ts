@@ -1971,8 +1971,9 @@ export interface AppPreviewWatchEvent {
 	 */
 	readonly revision: string;
 	/**
-	 * Truncated is true when a directory preview exceeds the watcher's
-	 * directory limit and some subdirectories are not watched.
+	 * Truncated is true when some served subdirectories are not watched
+	 * (because they are excluded dependency dirs, exceed the watcher's
+	 * directory limit, or failed to re-watch).
 	 */
 	readonly truncated?: boolean;
 }

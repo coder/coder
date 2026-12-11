@@ -5,7 +5,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/coder/quartz"
 	"github.com/go-chi/chi/v5"
 
 	"cdr.dev/slog/v3"
@@ -13,6 +12,7 @@ import (
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
+	"github.com/coder/quartz"
 )
 
 // API publishes workspace files as previews and serves them.
