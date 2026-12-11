@@ -3067,7 +3067,7 @@ export interface ChatDiffContents {
 	 * ExternalAuthRequired is set when the diff cannot be fetched because
 	 * the chat owner has no usable token for the git provider, either
 	 * because the account was never linked or because the provider
-	 * rejected the stored token. The owner must authenticate again.
+	 * rejected the stored token. The owner must authenticate.
 	 */
 	readonly external_auth_required?: ChatDiffExternalAuth;
 }

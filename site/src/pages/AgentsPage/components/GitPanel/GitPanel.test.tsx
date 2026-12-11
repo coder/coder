@@ -241,6 +241,11 @@ describe("GitPanel per-ref views", () => {
 
 		window.dispatchEvent(new FocusEvent("focus"));
 		await waitFor(() => expect(getDiff).toHaveBeenCalledTimes(2));
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("button", { name: "Log in with GitHub" }),
+			).not.toBeInTheDocument(),
+		);
 	});
 
 	it("fetches and links the selected ref, not the primary", async () => {

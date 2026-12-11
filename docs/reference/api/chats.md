@@ -2723,7 +2723,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff \
 `GET /api/v2/chats/{chat}/diff`
 
 Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.
-The `diff` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.
+The `diff` field is empty when the chat tracks no repository or no git provider matches the remote.
+When the chat owner has no usable token for the provider, `diff` is empty and `external_auth_required` is set.
 Set `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.
 
 ### Parameters

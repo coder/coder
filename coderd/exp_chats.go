@@ -4472,7 +4472,8 @@ func (api *API) proposeChatTitle(rw http.ResponseWriter, r *http.Request) {
 
 // @Summary Get chat diff contents
 // @Description Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.
-// @Description The `diff` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.
+// @Description The `diff` field is empty when the chat tracks no repository or no git provider matches the remote.
+// @Description When the chat owner has no usable token for the provider, `diff` is empty and `external_auth_required` is set.
 // @Description Set `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.
 // @ID get-chat-diff-contents
 // @Security CoderSessionToken
@@ -4778,8 +4779,6 @@ func (api *API) resolveChatDiffContents(
 		})
 	}
 	if unauthorized, ok := errors.AsType[gitprovider.UnauthorizedError](err); ok {
-		// The provider rejected the stored token, for example because the
-		// owner revoked the OAuth authorization on the provider's side.
 		api.Logger.Debug(ctx, "git provider rejected chat owner token for chat diff",
 			slog.F("chat_id", chat.ID),
 			slog.F("remote_origin", reference.RepositoryRef.RemoteOrigin),
