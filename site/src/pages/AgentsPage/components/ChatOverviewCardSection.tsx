@@ -6,15 +6,20 @@ import {
 	ChevronDownIcon,
 	ChevronRightIcon,
 	GripVerticalIcon,
-	type LucideIcon,
 } from "lucide-react";
-import { useId, useState } from "react";
-import { Button, type ButtonProps } from "#/components/Button/Button";
+import { useId, useRef, useState } from "react";
+import { Button } from "#/components/Button/Button";
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "#/components/Collapsible/Collapsible";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/components/DropdownMenu/DropdownMenu";
 import type { OverviewSectionDragData } from "../utils/overviewSectionDrag";
 import {
 	type OverviewSectionId,
@@ -42,9 +47,9 @@ export type ChatOverviewCardSectionProps = React.PropsWithChildren<{
 }>;
 
 /**
- * A named section whose heading shows and hides its rows. While the order can
- * change, controls beside the heading move the section to another place in
- * the card: the arrows by one place, and the handle by dragging.
+ * A named section whose heading shows and hides its rows. With `onMove`, a
+ * handle beside the heading reorders the section: dragging it moves the
+ * section anywhere, and its menu moves the section one place.
  */
 export const ChatOverviewCardSection: React.FC<
 	ChatOverviewCardSectionProps
@@ -73,12 +78,20 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 		index,
 		data: { name } satisfies OverviewSectionDragData,
 	});
-	// Moving the section's element drops the focus, and React can only return
-	// it to an arrow that is still shown. So after a keyboard press the
-	// controls stay shown until the focus leaves them.
-	const [keepsControlsShown, setKeepsControlsShown] = useState(false);
-	const moveByArrow = (to: number, isKeyboardPress: boolean) => {
-		setKeepsControlsShown(isKeyboardPress);
+	const [isMenuOpen, setIsMenuOpen] = useState(false);
+	const [keepsHandleShownWhileMenuOpen, setKeepsHandleShownWhileMenuOpen] =
+		useState(false);
+	const changeMenuOpen = (open: boolean) => {
+		setIsMenuOpen(open);
+		if (open) {
+			setKeepsHandleShownWhileMenuOpen(true);
+		}
+	};
+	const wasMenuOpenAtPress = useRef(false);
+	const [keepsHandleShownAfterMove, setKeepsHandleShownAfterMove] =
+		useState(false);
+	const moveByMenu = (to: number) => {
+		setKeepsHandleShownAfterMove(true);
 		onMove(index, to);
 	};
 	return (
@@ -87,54 +100,74 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 			sectionRef={ref}
 			isDragging={isDragging}
 			controls={
-				// Hidden controls leave the tab order. Hiding waits 150ms, so Tab
-				// can still reach them from the heading that showed them.
 				<div
 					className={cn(
 						"invisible flex shrink-0 items-center transition-[visibility] duration-150",
 						"group-hover/section:visible group-hover/section:transition-none",
 						"group-has-focus-visible/section:visible group-has-focus-visible/section:transition-none",
 						"[@media(hover:none)]:visible",
-						(isDragging || isDropping || keepsControlsShown) &&
+						(isDragging ||
+							isDropping ||
+							keepsHandleShownWhileMenuOpen ||
+							keepsHandleShownAfterMove) &&
 							"visible transition-none",
 					)}
 					onBlur={(event) => {
+						if (!event.currentTarget.contains(event.target)) {
+							return;
+						}
 						// Setting the state when it is already false still renders,
 						// which hides the handle before a drop returns the focus.
 						if (
-							keepsControlsShown &&
+							keepsHandleShownAfterMove &&
 							!event.currentTarget.contains(event.relatedTarget)
 						) {
-							setKeepsControlsShown(false);
+							setKeepsHandleShownAfterMove(false);
 						}
 					}}
 				>
-					{/* Hidden in a drag, when `index` is still the place it began. */}
-					<div className={cn("flex", isDragging && "invisible")}>
-						<MoveSectionButton
-							label={`Move ${name} up`}
-							icon={ArrowUpIcon}
-							isDisabled={index === 0}
-							onMove={(isKeyboardPress) =>
-								moveByArrow(index - 1, isKeyboardPress)
-							}
-						/>
-						<MoveSectionButton
-							label={`Move ${name} down`}
-							icon={ArrowDownIcon}
-							isDisabled={index === count - 1}
-							onMove={(isKeyboardPress) =>
-								moveByArrow(index + 1, isKeyboardPress)
-							}
-						/>
-					</div>
-					<SectionControl
-						ref={handleRef}
-						aria-label={`Reorder ${name}`}
-						className="cursor-grab"
-					>
-						<GripVerticalIcon aria-hidden />
-					</SectionControl>
+					<DropdownMenu open={isMenuOpen} onOpenChange={changeMenuOpen}>
+						<DropdownMenuTrigger asChild>
+							<Button
+								ref={handleRef}
+								variant="subtle"
+								size="icon"
+								aria-label={`Reorder ${name}`}
+								aria-roledescription="draggable menu button"
+								className="size-6 cursor-grab px-0"
+								onPointerDown={(event) => {
+									wasMenuOpenAtPress.current = isMenuOpen;
+									event.preventDefault();
+								}}
+								onClick={(event) => {
+									if (event.detail > 0 && !wasMenuOpenAtPress.current) {
+										changeMenuOpen(true);
+									}
+								}}
+							>
+								<GripVerticalIcon aria-hidden />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent
+							align="end"
+							onCloseAutoFocus={() => setKeepsHandleShownWhileMenuOpen(false)}
+						>
+							<DropdownMenuItem
+								disabled={index === 0}
+								onSelect={() => moveByMenu(index - 1)}
+							>
+								<ArrowUpIcon aria-hidden />
+								Move up
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								disabled={index === count - 1}
+								onSelect={() => moveByMenu(index + 1)}
+							>
+								<ArrowDownIcon aria-hidden />
+								Move down
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
 				</div>
 			}
 		/>
@@ -194,41 +227,3 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 		</Collapsible>
 	);
 };
-
-type MoveSectionButtonProps = {
-	label: string;
-	icon: LucideIcon;
-	/** The section is already first, or last, so it cannot move this way. */
-	isDisabled: boolean;
-	onMove: (isKeyboardPress: boolean) => void;
-};
-
-/**
- * Moves the section one place without a drag. At the first or last place the
- * button is `aria-disabled` instead of `disabled`, so it keeps the focus after
- * it moves its section there.
- */
-const MoveSectionButton: React.FC<MoveSectionButtonProps> = ({
-	label,
-	icon: Icon,
-	isDisabled,
-	onMove,
-}) => (
-	<SectionControl
-		aria-label={label}
-		aria-disabled={isDisabled}
-		// A click that a key press sends has no click count.
-		onClick={isDisabled ? undefined : (event) => onMove(event.detail === 0)}
-	>
-		<Icon aria-hidden />
-	</SectionControl>
-);
-
-const SectionControl: React.FC<ButtonProps> = ({ className, ...props }) => (
-	<Button
-		variant="subtle"
-		size="icon"
-		className={cn("size-6 px-0", className)}
-		{...props}
-	/>
-);

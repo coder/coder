@@ -26,7 +26,10 @@ import {
 	type OverviewSectionId,
 	overviewSectionNames,
 } from "../utils/overviewSections";
-import { refocusKeyboardSortableDrag } from "../utils/sortableDrag";
+import {
+	clickableHandleDragSensors,
+	refocusKeyboardSortableDrag,
+} from "../utils/sortableDrag";
 import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
 import { getAttachmentDisplayName } from "./ChatConversation/AttachmentBlocks";
 import type { MessageAttachment } from "./ChatConversation/messageHelpers";
@@ -251,6 +254,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			/>
 
 			<DragDropProvider
+				sensors={clickableHandleDragSensors}
 				plugins={(defaults) => [
 					...defaults.filter((plugin) => plugin !== Accessibility),
 					overviewSectionDragAccessibility,

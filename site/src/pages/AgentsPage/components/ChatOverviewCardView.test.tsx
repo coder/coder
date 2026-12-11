@@ -188,18 +188,17 @@ describe("ChatOverviewCardView", () => {
 		},
 	);
 
-	it("moves a section one place from its arrows, but not past the first place", async () => {
+	it("moves a section one place from its handle's menu, but not past the first place", async () => {
 		const user = userEvent.setup();
 		const { onReorderSections } = renderCard();
 
 		await user.click(
-			screen.getByRole("button", { name: "Move Repositories up" }),
+			screen.getByRole("button", { name: "Reorder Repositories" }),
 		);
+		await user.click(screen.getByRole("menuitem", { name: "Move up" }));
 		expect(onReorderSections).not.toHaveBeenCalled();
 
-		await user.click(
-			screen.getByRole("button", { name: "Move Repositories down" }),
-		);
+		await user.click(screen.getByRole("menuitem", { name: "Move down" }));
 		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
 			"pull_requests",
 			"repositories",

@@ -136,16 +136,17 @@ export const ReorderedSections: Story = {
 };
 
 /**
- * Keyboard focus inside a section shows its reorder controls, as hovering
- * does. They are hidden until then, so focus reaches them through the
- * heading.
+ * A click on a section's handle opens its move menu. The handle is hidden
+ * until hovering or keyboard focus inside the section shows it.
  */
-export const SectionReorderControls: Story = {
+export const SectionMoveMenu: Story = {
 	play: async ({ canvasElement }) => {
-		// The first section, so the capture has an arrow that cannot move it.
+		// The first section, so the capture has a menu item that cannot move it.
 		const canvas = within(canvasElement);
 		canvas.getByRole("button", { name: "Repositories" }).focus();
-		canvas.getByRole("button", { name: "Reorder Repositories" }).focus();
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Reorder Repositories" }),
+		);
 	},
 };
 
