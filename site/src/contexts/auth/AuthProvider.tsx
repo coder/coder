@@ -27,7 +27,15 @@ export type AuthContextValue = {
 	signInError: unknown;
 	updateProfileError: unknown;
 	signOut: () => void;
-	signIn: (email: string, password: string) => Promise<void>;
+	/**
+	 * Signs in, then reloads to `redirectTo` so the server renders the user,
+	 * permissions, and a CSRF token that matches the cookie.
+	 */
+	signIn: (
+		email: string,
+		password: string,
+		redirectTo: string,
+	) => Promise<void>;
 	updateProfile: (data: UpdateUserProfileRequest) => void;
 };
 
@@ -85,8 +93,9 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({
 	}, [logoutMutation]);
 
 	const signIn = useCallback(
-		async (email: string, password: string) => {
+		async (email: string, password: string, redirectTo: string) => {
 			await loginMutation.mutateAsync({ email, password });
+			location.href = redirectTo;
 		},
 		[loginMutation],
 	);
