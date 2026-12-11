@@ -911,6 +911,14 @@ describe("shouldInvalidateFilteredChatList", () => {
 		...DEFAULT_AGENT_SIDEBAR_FILTERS,
 		prStatuses: ["open"],
 	};
+	const mockChatStatusFilters: AgentSidebarFilters = {
+		...DEFAULT_AGENT_SIDEBAR_FILTERS,
+		chatStatuses: ["running"],
+	};
+	const mockUnreadFilters: AgentSidebarFilters = {
+		...DEFAULT_AGENT_SIDEBAR_FILTERS,
+		unread: true,
+	};
 
 	it.each<{
 		name: string;
@@ -920,10 +928,24 @@ describe("shouldInvalidateFilteredChatList", () => {
 		expected: boolean;
 	}>([
 		{
-			name: "invalidates root chats for membership events",
+			name: "ignores status changes when no status or unread filter is set",
 			updatedChat: chatForFilterInvalidation(),
 			eventKind: "status_change",
-			filters: DEFAULT_AGENT_SIDEBAR_FILTERS,
+			filters: mockPRStatusFilters,
+			expected: false,
+		},
+		{
+			name: "invalidates root chats whose status changes under a status filter",
+			updatedChat: chatForFilterInvalidation(),
+			eventKind: "status_change",
+			filters: mockChatStatusFilters,
+			expected: true,
+		},
+		{
+			name: "invalidates root chats whose status changes under the unread filter",
+			updatedChat: chatForFilterInvalidation(),
+			eventKind: "status_change",
+			filters: mockUnreadFilters,
 			expected: true,
 		},
 		{

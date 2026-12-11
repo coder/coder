@@ -207,9 +207,10 @@ export const updateInfiniteChatsCache = (
  * in the cache, but only if the chat doesn't already exist in any
  * page. This avoids the per-page duplication that would occur if
  * a prepend updater were passed to updateInfiniteChatsCache, which
- * runs independently on each page. Lists whose archive or status
+ * runs independently on each page. Lists whose archive, status or source
  * filters exclude the chat are skipped, and so are lists that exclude own
- * project chats when the caller knows the chat is one.
+ * project chats when the caller knows the chat is one. Lists with a PR
+ * status or read filter are refetched instead.
  */
 export const prependToInfiniteChatsCache = (
 	queryClient: QueryClient,
@@ -225,17 +226,9 @@ export const prependToInfiniteChatsCache = (
 			continue;
 		}
 		const params = queryKey[chatListFamilyKey.length];
-		const statuses =
-			queryKey.length === chatListFamilyKey.length + 1 &&
-			params !== null &&
-			typeof params === "object" &&
-			"statuses" in params &&
-			Array.isArray(params.statuses)
-				? canonicalizeChatListStatuses(params.statuses)
-				: [];
+		const statuses = partialStatusFilterOf(params);
 		if (
-			statuses.length > 0 &&
-			statuses.length < CHAT_STATUS_FILTER_ORDER.length &&
+			statuses &&
 			!statuses.includes(
 				chat.status === "interrupting" ? "running" : chat.status,
 			)
@@ -243,12 +236,15 @@ export const prependToInfiniteChatsCache = (
 			continue;
 		}
 		if (
-			isOwnProjectChat &&
-			params !== null &&
-			typeof params === "object" &&
-			"excludeOwnProjectChats" in params &&
-			params.excludeOwnProjectChats === true
+			leavesOutOwnChats(params) ||
+			(isOwnProjectChat && excludesOwnProjectChats(queryKey))
 		) {
+			continue;
+		}
+		// The event cannot tell whether a PR status or read filter lists the
+		// chat, and a row the server leaves out would shift the next page.
+		if (hasPRStatusFilter(params) || hasReadFilter(params)) {
+			void queryClient.invalidateQueries({ queryKey, exact: true });
 			continue;
 		}
 		queryClient.setQueryData<InfiniteChatsCacheData>(queryKey, (prev) => {
@@ -265,14 +261,69 @@ export const prependToInfiniteChatsCache = (
 			return { ...prev, pages: nextPages };
 		});
 	}
-	// Growing the first page of a project list would shift its offset
-	// pagination and duplicate a row on the next page, so refetch it instead.
+	// Project lists refetch instead, so the server applies their filters.
 	if (chat.project_id && !chat.archived && !chat.parent_chat_id) {
 		void queryClient.invalidateQueries({
 			queryKey: projectChatsKey(chat.project_id),
 		});
 	}
 };
+
+// Reports whether a sidebar list asked the server to leave out the viewer's
+// own project chats, which project folders list instead.
+const excludesOwnProjectChats = (queryKey: readonly unknown[]): boolean => {
+	const params = queryKey[chatListFamilyKey.length];
+	return (
+		params !== null &&
+		typeof params === "object" &&
+		"excludeOwnProjectChats" in params &&
+		params.excludeOwnProjectChats === true
+	);
+};
+
+// The statuses a list's key params limit it to, or undefined when the list
+// shows every status.
+const partialStatusFilterOf = (
+	params: unknown,
+): readonly TypesGen.ChatStatus[] | undefined => {
+	if (
+		params === null ||
+		typeof params !== "object" ||
+		!("statuses" in params) ||
+		!Array.isArray(params.statuses)
+	) {
+		return undefined;
+	}
+	const statuses = canonicalizeChatListStatuses(params.statuses);
+	return statuses.length > 0 &&
+		statuses.length < CHAT_STATUS_FILTER_ORDER.length
+		? statuses
+		: undefined;
+};
+
+// Watch events only cover the viewer's own chats, which a list limited to
+// other sources never shows.
+const leavesOutOwnChats = (params: unknown): boolean =>
+	params !== null &&
+	typeof params === "object" &&
+	"sources" in params &&
+	Array.isArray(params.sources) &&
+	params.sources.length > 0 &&
+	!params.sources.includes("created_by_me");
+
+const hasReadFilter = (params: unknown): boolean =>
+	params !== null &&
+	typeof params === "object" &&
+	"status" in params &&
+	typeof params.status === "string" &&
+	params.status !== "all";
+
+const hasPRStatusFilter = (params: unknown): boolean =>
+	params !== null &&
+	typeof params === "object" &&
+	"prStatuses" in params &&
+	Array.isArray(params.prStatuses) &&
+	params.prStatuses.length > 0;
 
 /**
  * A pin or move takes a folder-only chat out of its folder, so it needs a
@@ -780,6 +831,18 @@ const mergeDiffStatuses = (
 	return statuses.length > 0 ? statuses : undefined;
 };
 
+// The server counts a chat unread only once an assistant message lands past
+// the read cursor, and a chat adds those only while running or interrupting.
+// A chat that stops without output still reads as unread until a refetch.
+const stopsGenerating = (
+	from: TypesGen.ChatStatus,
+	to: TypesGen.ChatStatus,
+): boolean => {
+	const generates = (status: TypesGen.ChatStatus) =>
+		status === "running" || status === "interrupting";
+	return generates(from) && !generates(to);
+};
+
 /**
  * Merges event-scoped chat fields into a cached summary. Row fields,
  * including the model config, are ordered by updated_at. Title fields come
@@ -899,7 +962,10 @@ export const mergeWatchedChatSummary = (
 		? watchedChat.summary
 		: cachedChat.summary;
 	const nextHasUnread =
-		adoptsRowFields && isStatusEvent && watchedChat.id !== activeChatId
+		adoptsRowFields &&
+		isStatusEvent &&
+		watchedChat.id !== activeChatId &&
+		stopsGenerating(cachedChat.status, watchedChat.status)
 			? true
 			: cachedChat.has_unread;
 	const nextUpdatedAt = adoptsRowFields
@@ -1063,6 +1129,75 @@ export const invalidateChatListQueries = (queryClient: QueryClient) =>
 		queryClient.invalidateQueries({ queryKey: chatProjectListFamilyKey }),
 	]);
 
+/**
+ * Drops the cached chat lists that are not shown and whose status or read
+ * filter a status change can add a chat to or remove it from. The watch
+ * merge writes the new status into them without rechecking their filters.
+ */
+export const removeInactiveStatusFilteredChatLists = (
+	queryClient: QueryClient,
+) => {
+	for (const { queryKey, paramsIndex } of [
+		{ queryKey: chatListFamilyKey, paramsIndex: chatListFamilyKey.length },
+		{
+			queryKey: chatProjectListFamilyKey,
+			paramsIndex: chatProjectListFamilyKey.length + 1,
+		},
+	]) {
+		queryClient.removeQueries({
+			queryKey,
+			type: "inactive",
+			predicate: (query) => {
+				const params = query.queryKey[paramsIndex];
+				return (
+					hasReadFilter(params) || partialStatusFilterOf(params) !== undefined
+				);
+			},
+		});
+	}
+};
+
+/**
+ * Refetches the shown chat lists that could list a root chat but have not
+ * loaded it. A watch event cannot add the row itself: it carries no
+ * subagents or unread state, and the server applies the list's filters.
+ */
+export const invalidateChatListsMissingChat = (
+	queryClient: QueryClient,
+	chat: TypesGen.Chat,
+	{ isOwnProjectChat }: { isOwnProjectChat: boolean },
+) => {
+	const hasLoadedWithoutChat = (data: unknown): boolean =>
+		isInfiniteChatsCacheData(data) &&
+		!data.pages.some((page) => page.some((c) => c.id === chat.id));
+	const invalidations = [
+		queryClient.invalidateQueries({
+			queryKey: chatListFamilyKey,
+			predicate: ({ queryKey, state }) => {
+				const archived = archivedFilterForChatListKey(queryKey);
+				return (
+					(archived === undefined || archived === chat.archived) &&
+					!leavesOutOwnChats(queryKey[chatListFamilyKey.length]) &&
+					!(isOwnProjectChat && excludesOwnProjectChats(queryKey)) &&
+					hasLoadedWithoutChat(state.data)
+				);
+			},
+		}),
+	];
+	if (chat.project_id) {
+		invalidations.push(
+			queryClient.invalidateQueries({
+				queryKey: projectChatsKey(chat.project_id),
+				predicate: ({ queryKey, state }) =>
+					archivedFilterForProjectListKey(queryKey) === chat.archived &&
+					!leavesOutOwnChats(queryKey[chatProjectListFamilyKey.length + 1]) &&
+					hasLoadedWithoutChat(state.data),
+			}),
+		);
+	}
+	return Promise.all(invalidations);
+};
+
 // Event kinds that can change which chat is newest for a workspace.
 const BY_WORKSPACE_AFFECTING_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>(
 	["status_change", "action_required"],
@@ -1160,6 +1295,36 @@ export const cancelChatListRefetches = (queryClient: QueryClient) =>
 			queryClient.cancelQueries({ queryKey, predicate: isChatListRefetch }),
 		),
 	);
+
+/**
+ * Cancels background chat-list refetches like {@link cancelChatListRefetches}
+ * and returns a function that starts them again. Call it after the watch
+ * event's cache write: nothing else restarts a cancelled refetch.
+ */
+export const interruptChatListRefetches = (
+	queryClient: QueryClient,
+): (() => void) => {
+	const interrupted = [chatListFamilyKey, chatProjectListFamilyKey].flatMap(
+		(queryKey) =>
+			queryClient.getQueryCache().findAll({
+				queryKey,
+				fetchStatus: "fetching",
+				predicate: isChatListRefetch,
+			}),
+	);
+	void cancelChatListRefetches(queryClient);
+	return () => {
+		for (const { queryKey } of interrupted) {
+			// A list this event already refetches is fetching again by now.
+			void queryClient.refetchQueries({
+				queryKey,
+				exact: true,
+				type: "active",
+				fetchStatus: "idle",
+			});
+		}
+	};
+};
 
 export const cancelChatEntity = (queryClient: QueryClient, chatId: string) =>
 	queryClient.cancelQueries({
@@ -1335,6 +1500,18 @@ export const getChatListQueryString = (
 	return qParts.length > 0 ? qParts.join(" ") : undefined;
 };
 
+/**
+ * Starts the next page after the loaded rows the server still lists, not at
+ * a multiple of the page size. A created chat grows the first page, and a
+ * row whose read state left the list's filter stays cached but hidden.
+ */
+const nextChatPageOffset =
+	(limit: number, isListed: (chat: TypesGen.Chat) => boolean = () => true) =>
+	(lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]): number | undefined =>
+		lastPage.length < limit
+			? undefined
+			: pages.reduce((count, page) => count + page.filter(isListed).length, 0);
+
 export const chatListKey = (params: ChatListParams) =>
 	[...chatListFamilyKey, params] as const;
 
@@ -1345,21 +1522,18 @@ const sidebarChatListOptions = <TQueryKey extends QueryKey>(
 ) => {
 	const limit = DEFAULT_CHAT_PAGE_LIMIT;
 	const q = getChatListQueryString(params);
+	const matchesReadFilter = (chat: TypesGen.Chat) =>
+		params.status === "all" || chat.has_unread === (params.status === "unread");
 
 	return infiniteQueryOptions({
 		queryKey,
-		getNextPageParam: (lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]) => {
-			if (lastPage.length < limit) {
-				return undefined;
-			}
-			return pages.length + 1;
-		},
+		getNextPageParam: nextChatPageOffset(limit, matchesReadFilter),
 		initialPageParam: 0,
 		queryFn: ({ pageParam, signal }) =>
 			API.experimental.getChats(
 				{
 					limit,
-					offset: pageParam <= 0 ? 0 : (pageParam - 1) * limit,
+					offset: pageParam,
 					q,
 					project_id: projectId,
 					// Sending the flag would drop the user's own chats from their
@@ -1378,11 +1552,7 @@ const sidebarChatListOptions = <TQueryKey extends QueryKey>(
 				? data
 				: {
 						...data,
-						pages: data.pages.map((page) =>
-							page.filter(
-								(chat) => chat.has_unread === (params.status === "unread"),
-							),
-						),
+						pages: data.pages.map((page) => page.filter(matchesReadFilter)),
 					},
 		refetchOnWindowFocus: true,
 		retry: 3,
@@ -1429,18 +1599,13 @@ export const projectChats = (projectId: string) => {
 
 	return infiniteQueryOptions({
 		queryKey: projectChatsKey(projectId),
-		getNextPageParam: (lastPage: TypesGen.Chat[], pages: TypesGen.Chat[][]) => {
-			if (lastPage.length < limit) {
-				return undefined;
-			}
-			return pages.length + 1;
-		},
+		getNextPageParam: nextChatPageOffset(limit),
 		initialPageParam: 0,
 		queryFn: ({ pageParam, signal }) =>
 			API.experimental.getChats(
 				{
 					limit,
-					offset: pageParam <= 0 ? 0 : (pageParam - 1) * limit,
+					offset: pageParam,
 					q: "archived:false",
 					project_id: projectId,
 				},
@@ -2028,7 +2193,7 @@ type ChatListSnapshot = ReadonlyArray<
  * Patches read state without removing roots. The list selector hides roots
  * excluded by its read filter, keeping rollback independent of a refetch.
  */
-const applyChatReadStateToLists = (
+export const applyChatReadStateToLists = (
 	queryClient: QueryClient,
 	chatId: string,
 	read: boolean,

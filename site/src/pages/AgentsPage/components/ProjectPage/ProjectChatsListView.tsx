@@ -4,6 +4,7 @@ import type { Chat, User } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { compareChatsByRecentActivity } from "../../utils/chatListOrder";
 import { getOwnPinnedChats } from "../../utils/pinnedChats";
 import { LoadMoreSentinel } from "../ChatsSidebar/chats/LoadMoreSentinel";
 import { ProjectChatRow, type ProjectChatRowActions } from "./ProjectChatRow";
@@ -100,9 +101,11 @@ export const ProjectChatsListView: React.FC<ProjectChatsListViewProps> = ({
 }) => {
 	const pinnedChats = getOwnPinnedChats(chats ?? [], currentUser.id);
 	const pinnedChatIds = new Set(pinnedChats.map((chat) => chat.id));
-	const unpinnedChats = (chats ?? []).filter(
-		(chat) => !pinnedChatIds.has(chat.id),
-	);
+	// Watch events update cached rows in place, so a chat with new activity
+	// keeps its old position unless the list sorts again.
+	const unpinnedChats = (chats ?? [])
+		.filter((chat) => !pinnedChatIds.has(chat.id))
+		.sort(compareChatsByRecentActivity);
 	const isShowingChatsSection =
 		pinnedChats.length === 0 ||
 		unpinnedChats.length > 0 ||

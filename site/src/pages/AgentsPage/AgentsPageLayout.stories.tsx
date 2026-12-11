@@ -529,6 +529,24 @@ export const WithChatList: Story = {
 	},
 };
 
+// The cached list holds the chat with the newest activity second.
+export const SidebarSortedByRecentActivity: Story = {
+	beforeEach: () => {
+		mockChats([
+			buildChat({
+				id: "chat-1",
+				title: "Listed first, active earlier",
+				updated_at: new Date(Date.parse(todayTimestamp) - 1000).toISOString(),
+			}),
+			buildChat({
+				id: "chat-2",
+				title: "Listed second, active most recently",
+				updated_at: todayTimestamp,
+			}),
+		]);
+	},
+};
+
 // 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
 // a usable height next to the composer.
 export const ShortMobileViewport: Story = {
