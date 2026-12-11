@@ -29,6 +29,9 @@
 # If the --boringcrypto parameter is specified, builds use boringcrypto instead of
 # the standard go crypto libraries.
 #
+# If CODER_RELEASE_CANDIDATE is set (e.g. "2.41.0-rc.1"), it is recorded in the
+# binary as the release candidate the build came from.
+#
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -46,6 +49,7 @@ boringcrypto=${CODER_BUILD_BORINGCRYPTO:-0}
 windows_resources="${CODER_WINDOWS_RESOURCES:-0}"
 debug=0
 develop_in_coder="${DEVELOP_IN_CODER:-0}"
+release_candidate="${CODER_RELEASE_CANDIDATE:-}"
 
 bin_ident="com.coder.cli"
 
@@ -142,6 +146,11 @@ fi
 ldflags=(
 	-X "'github.com/coder/coder/v2/buildinfo.tag=$version'"
 )
+# Remove the "v" prefix.
+release_candidate="${release_candidate#v}"
+if [[ "$release_candidate" != "" ]]; then
+	ldflags+=(-X "'github.com/coder/coder/v2/buildinfo.releaseCandidate=$release_candidate'")
+fi
 # Disable deubgger information if not building a binary for debuggers.
 if [[ "$debug" == 0 ]]; then
 	ldflags+=(-s -w)

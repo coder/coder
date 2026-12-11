@@ -30,6 +30,11 @@ func TestBuildInfo(t *testing.T) {
 		_, valid := buildinfo.Time()
 		require.False(t, valid)
 	})
+	// Tests aren't built from a release candidate.
+	t.Run("NoReleaseCandidate", func(t *testing.T) {
+		t.Parallel()
+		require.Empty(t, buildinfo.ReleaseCandidate())
+	})
 
 	t.Run("VersionsMatch", func(t *testing.T) {
 		t.Parallel()

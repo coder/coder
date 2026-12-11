@@ -638,11 +638,12 @@ func (s *Server) handleRegisterFailure(err error) {
 
 func (s *Server) buildInfo(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(r.Context(), rw, http.StatusOK, codersdk.BuildInfoResponse{
-		ExternalURL:     buildinfo.ExternalURL(),
-		Version:         buildinfo.Version(),
-		AgentAPIVersion: coderd.AgentAPIVersionREST,
-		DashboardURL:    s.DashboardURL.String(),
-		WorkspaceProxy:  true,
+		ExternalURL:      buildinfo.ExternalURL(),
+		Version:          buildinfo.Version(),
+		ReleaseCandidate: buildinfo.ReleaseCandidate(),
+		AgentAPIVersion:  coderd.AgentAPIVersionREST,
+		DashboardURL:     s.DashboardURL.String(),
+		WorkspaceProxy:   true,
 	})
 }
 

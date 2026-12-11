@@ -2223,6 +2223,11 @@ export interface BuildInfoResponse {
 	 */
 	readonly version: string;
 	/**
+	 * The release candidate the build came from, for example "v2.41.0-rc.1".
+	 * Omitted when the build did not come from one.
+	 */
+	readonly release_candidate?: string;
+	/**
 	 * The URL to hit the deployment's dashboard. For external workspace proxies,
 	 * this is the coderd they are connected to.
 	 */

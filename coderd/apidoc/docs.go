@@ -23112,6 +23112,10 @@ const docTemplate = `{
                     "description": "The current version of the Provisioner API",
                     "type": "string"
                 },
+                "release_candidate": {
+                    "description": "The release candidate the build came from, for example \"v2.41.0-rc.1\".\nOmitted when the build did not come from one.",
+                    "type": "string"
+                },
                 "telemetry": {
                     "description": "A boolean that indicates whether telemetry is enabled.",
                     "type": "boolean"

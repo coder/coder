@@ -5633,6 +5633,9 @@ type BuildInfoResponse struct {
 	ExternalURL string `json:"external_url"`
 	// Returns the semantic version of the build.
 	Version string `json:"version"`
+	// The release candidate the build came from, for example "v2.41.0-rc.1".
+	// Omitted when the build did not come from one.
+	ReleaseCandidate string `json:"release_candidate,omitempty"`
 	// The URL to hit the deployment's dashboard. For external workspace proxies,
 	// this is the coderd they are connected to.
 	DashboardURL string `json:"dashboard_url"`

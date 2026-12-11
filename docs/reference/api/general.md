@@ -70,6 +70,7 @@ Doesn't require a session token.
   "external_url": "string",
   "oauth2_provider": true,
   "provisioner_api_version": "string",
+  "release_candidate": "string",
   "telemetry": true,
   "upgrade_message": "string",
   "version": "string",
