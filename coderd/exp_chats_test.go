@@ -12639,6 +12639,9 @@ func TestGetChatDiffContents(t *testing.T) {
 		require.Equal(t, "feature/cached-diff", *diffContents.Branch)
 		require.Nil(t, diffContents.PullRequestURL)
 		require.Empty(t, diffContents.Diff)
+		// The owner never linked the provider, so the response asks them to.
+		require.NotNil(t, diffContents.ExternalAuthRequired)
+		require.Equal(t, "gitlab-test", diffContents.ExternalAuthRequired.ProviderID)
 	})
 
 	t.Run("SuccessWithoutCachedReference", func(t *testing.T) {
@@ -12817,6 +12820,83 @@ func TestGetChatDiffContents(t *testing.T) {
 		require.Equal(t, origin, statuses[0].GitRemoteOrigin)
 		require.True(t, statuses[0].Url.Valid)
 		require.Equal(t, prURL, statuses[0].Url.String)
+	})
+
+	t.Run("RevokedTokenRequiresExternalAuth", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// GitHub answers every request with 401 Bad credentials, as it
+		// does after the user revokes the OAuth authorization.
+		githubServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message": "Bad credentials", "status": "401"}`))
+		}))
+		t.Cleanup(githubServer.Close)
+		host := strings.TrimPrefix(githubServer.URL, "https://")
+		origin := "https://" + host + "/acme/project.git"
+
+		rawClient, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			DeploymentValues: coderdtest.DeploymentValues(t),
+			ExternalAuthConfigs: []*externalauth.Config{
+				{
+					ID:           "github-test",
+					Type:         "github",
+					DisplayName:  "GitHub",
+					Regex:        regexp.MustCompile(`^https?://` + regexp.QuoteMeta(host) + `(/.*)?$`),
+					APIBaseURL:   githubServer.URL + "/api/v3",
+					HTTPClient:   githubServer.Client(),
+					RefreshGroup: new(singleflight.Group),
+				},
+			},
+		})
+		aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
+		client := codersdk.NewExperimentalClient(rawClient)
+		db := api.Database
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		modelConfig := createChatModel(t, client)
+
+		_, err := db.InsertExternalAuthLink(dbauthz.AsSystemRestricted(ctx), database.InsertExternalAuthLinkParams{
+			ProviderID:       "github-test",
+			UserID:           user.UserID,
+			OAuthAccessToken: "revoked-token",
+			OAuthExpiry:      dbtime.Now().Add(24 * time.Hour),
+			CreatedAt:        dbtime.Now(),
+			UpdatedAt:        dbtime.Now(),
+		})
+		require.NoError(t, err)
+
+		chat := dbgen.Chat(t, db, database.Chat{
+			OrganizationID:    user.OrganizationID,
+			OwnerID:           user.UserID,
+			LastModelConfigID: modelConfig.ID,
+			Title:             "revoked token requires external auth",
+		})
+		_, err = db.UpsertChatDiffStatusReference(
+			dbauthz.AsSystemRestricted(ctx),
+			database.UpsertChatDiffStatusReferenceParams{
+				ChatID:          chat.ID,
+				Url:             sql.NullString{},
+				GitBranch:       "feature/revoked",
+				GitRemoteOrigin: origin,
+				StaleAt:         time.Now().UTC().Add(time.Hour),
+			},
+		)
+		require.NoError(t, err)
+
+		diffContents, err := client.GetChatDiffContents(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Empty(t, diffContents.Diff)
+		require.NotNil(t, diffContents.Branch)
+		require.Equal(t, "feature/revoked", *diffContents.Branch)
+		require.NotNil(t, diffContents.ExternalAuthRequired)
+		require.Equal(t, codersdk.ChatDiffExternalAuth{
+			ProviderID:      "github-test",
+			DisplayName:     "GitHub",
+			AuthenticateURL: client.URL.String() + "/external-auth/github-test",
+		}, *diffContents.ExternalAuthRequired)
 	})
 
 	t.Run("DiscoveryWriteDoesNotReorderPrimary", func(t *testing.T) {

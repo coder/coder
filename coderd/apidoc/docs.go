@@ -5464,7 +5464,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff": {
             "get": {
-                "description": "Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.\nThe ` + "`" + `diff` + "`" + ` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.\nSet ` + "`" + `origin` + "`" + ` and ` + "`" + `branch` + "`" + ` together to pick one tracked ref, or omit both to use the chat's primary ref.",
+                "description": "Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.\nThe ` + "`" + `diff` + "`" + ` field is empty when the chat tracks no repository or no git provider matches the remote.\nWhen the chat owner has no usable token for the provider, ` + "`" + `diff` + "`" + ` is empty and ` + "`" + `external_auth_required` + "`" + ` is set.\nSet ` + "`" + `origin` + "`" + ` and ` + "`" + `branch` + "`" + ` together to pick one tracked ref, or omit both to use the chat's primary ref.",
                 "produces": [
                     "application/json"
                 ],
@@ -24042,6 +24042,14 @@ const docTemplate = `{
                 "diff": {
                     "type": "string"
                 },
+                "external_auth_required": {
+                    "description": "ExternalAuthRequired is set when the diff cannot be fetched because\nthe chat owner has no usable token for the git provider, either\nbecause the account was never linked or because the provider\nrejected the stored token. The owner must authenticate.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatDiffExternalAuth"
+                        }
+                    ]
+                },
                 "provider": {
                     "type": "string"
                 },
@@ -24049,6 +24057,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "remote_origin": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.ChatDiffExternalAuth": {
+            "type": "object",
+            "properties": {
+                "authenticate_url": {
+                    "type": "string"
+                },
+                "display_icon": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "provider_id": {
                     "type": "string"
                 }
             }
