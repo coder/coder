@@ -3,6 +3,7 @@ package computeruse
 import (
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"charm.land/fantasy"
@@ -36,6 +37,10 @@ func ResultProviderMetadata(response fantasy.ToolResponse) fantasy.ProviderMetad
 		},
 	}
 }
+
+// OpenAIWaitDuration is the fixed duration of one OpenAI computer-use "wait"
+// action.
+const OpenAIWaitDuration = time.Second
 
 // OpenAI scroll deltas are pixels, but Coder desktop scroll amounts are
 // wheel clicks.
@@ -187,7 +192,7 @@ func DesktopActions(
 				return nil, err
 			}
 		case "wait":
-			actions = append(actions, DesktopAction{WaitDurationMillis: 1000})
+			actions = append(actions, DesktopAction{WaitDurationMillis: OpenAIWaitDuration.Milliseconds()})
 		default:
 			return nil, xerrors.Errorf(
 				"unsupported OpenAI computer action type %q",
