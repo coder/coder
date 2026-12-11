@@ -4,13 +4,25 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"time"
 
 	"golang.org/x/xerrors"
 )
 
+const (
+	// chatTurnOrderLockID serializes finishChatTurnOrder across replicas. It
+	// is not the schema migrator's lock, and waiters poll for it: CREATE INDEX
+	// CONCURRENTLY waits for every transaction with an older snapshot, which a
+	// session blocked on a lock holds, so a blocked waiter would deadlock with
+	// the index build.
+	chatTurnOrderLockID       = lockID + 1
+	chatTurnOrderLockInterval = 100 * time.Millisecond
+)
+
 func chatTurnOrderPending(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) (bool, error) {
+},
+) (bool, error) {
 	var pending bool
 	err := q.QueryRowContext(ctx, `SELECT to_regclass('migration_000657_pending') IS NOT NULL`).Scan(&pending)
 	return pending, err
@@ -29,14 +41,22 @@ func finishChatTurnOrder(db *sql.DB) error {
 		return err
 	}
 	defer conn.Close()
-	// Use the schema migrator's advisory lock on a dedicated session: concurrent
-	// replicas and down migrations must not race the separately committed steps.
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, lockID); err != nil {
-		return err
+	// Hold a session lock on a dedicated connection: concurrent replicas must
+	// not race the separately committed steps.
+	for {
+		var locked bool
+		if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1)`, chatTurnOrderLockID).Scan(&locked); err != nil {
+			return err
+		}
+		if locked {
+			break
+		}
+		time.Sleep(chatTurnOrderLockInterval)
 	}
 	defer func() {
-		if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, lockID); err != nil {
+		if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, chatTurnOrderLockID); err != nil {
 			// Never return a possibly locked session to the pool.
+			//nolint:errcheck // Raw returns the ErrBadConn that discards the session.
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 	}()

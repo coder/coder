@@ -82,6 +82,18 @@ func TestMigration000657ChatTurnStartedAtBackfill(t *testing.T) {
 		)`).Scan(&blocked)
 		return err == nil && blocked
 	}, testutil.IntervalFast)
+	// A second replica reaches its lock step while the first holds the
+	// backfill. The concurrent index build waits for every older snapshot, so
+	// it deadlocks with a waiter that blocks on a lock.
+	waiter := make(chan error, 1)
+	go func() { waiter <- migrations.Up(sqlDB, opts) }()
+	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+		var waiting bool
+		err := sqlDB.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT FROM pg_stat_activity WHERE datname = current_database() AND query LIKE $1
+		)`, "%advisory_lock($1)%").Scan(&waiting)
+		return err == nil && waiting
+	}, testutil.IntervalFast)
 	var title string
 	require.NoError(t, sqlDB.QueryRowContext(ctx, "SELECT title FROM chats_expanded WHERE id = $1", seed).Scan(&title))
 	liveTurn := createdAt.Add(24 * time.Hour)
@@ -89,6 +101,7 @@ func TestMigration000657ChatTurnStartedAtBackfill(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, blocker.Commit())
 	require.NoError(t, testutil.TryReceive(ctx, t, done))
+	require.NoError(t, testutil.TryReceive(ctx, t, waiter))
 	var valid bool
 	err = sqlDB.QueryRowContext(ctx, "SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_chats_owner_root_turn_order'::regclass").Scan(&valid)
 	require.NoError(t, err)
