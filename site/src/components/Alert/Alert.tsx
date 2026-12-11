@@ -53,11 +53,24 @@ const alertVariants = cva(
 	},
 );
 
-const severityIcons = {
-	info: { icon: InfoIcon, className: "text-highlight-sky" },
-	success: { icon: CircleCheckIcon, className: "text-content-success" },
-	warning: { icon: TriangleAlertIcon, className: "text-content-warning" },
-	error: { icon: CircleAlertIcon, className: "text-content-destructive" },
+/** The icon, icon color, and screen reader label for each alert severity. */
+export const severityIcons = {
+	info: { icon: InfoIcon, className: "text-highlight-sky", label: "Info" },
+	success: {
+		icon: CircleCheckIcon,
+		className: "text-content-success",
+		label: "Success",
+	},
+	warning: {
+		icon: TriangleAlertIcon,
+		className: "text-content-warning",
+		label: "Warning",
+	},
+	error: {
+		icon: CircleAlertIcon,
+		className: "text-content-destructive",
+		label: "Error",
+	},
 } as const;
 
 export type AlertColor = "info" | "success" | "warning" | "error";
