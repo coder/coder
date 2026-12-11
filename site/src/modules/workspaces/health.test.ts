@@ -52,7 +52,10 @@ describe("getAgentConnectivityIssues", () => {
 				"No logs have been received from the workspace agent. Verify that the workspace can resolve and reach the Coder access URL (check DNS and firewall rules), has curl or wget installed, and matches the configured OS and architecture.",
 			severity: "warning",
 			prominent: false,
-			showWorkspaceLogsLink: true,
+			secondaryDocsLink: {
+				label: "View workspace logs docs",
+				path: "/admin/monitoring/logs#workspace-logs",
+			},
 		});
 	});
 
@@ -67,41 +70,52 @@ describe("getAgentConnectivityIssues", () => {
 			detail: agentConnectionMessages.timeout.detail,
 			severity: "warning",
 			prominent: false,
-			showWorkspaceLogsLink: false,
+			secondaryDocsLink: undefined,
 		});
 	});
 
 	it.each([
 		{
-			name: "Unix architecture mismatch",
+			name: "architecture mismatch",
 			output:
-				"ERROR: Failed to execute downloaded agent binary (exit code 126): OS or CPU architecture mismatch.",
+				"ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary (exit code 126): OS or CPU architecture mismatch.",
 			title: "Unsupported OS or architecture",
 			detail:
 				"The downloaded agent binary could not run on this workspace host. Check the bootstrap script logs below and verify the OS and architecture settings in your template.",
+			secondaryDocsLink: {
+				label: "View supported platforms",
+				path: "/install/server/requirements",
+			},
 		},
 		{
-			name: "Windows binary execution failure",
+			name: "HTTP download error",
 			output:
-				"ERROR: Failed to execute downloaded agent binary: OS or CPU architecture mismatch (configured windows/amd64, host PROCESSOR_ARCHITECTURE=ARM64)",
-			title: "Unsupported OS or architecture",
+				"ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned an HTTP error downloading https://coder.example.com/bin/coder-linux-amd64 (curl exit 22).",
+			title: "Failed to download agent binary",
 			detail:
-				"The downloaded agent binary could not run on this workspace host. Check the bootstrap script logs below and verify the OS and architecture settings in your template.",
+				"The Coder server returned an HTTP error when downloading the agent binary. Check the bootstrap script logs below, verify the configured OS and architecture, and inspect any reverse proxy in front of Coder.",
+			secondaryDocsLink: {
+				label: "View supported platforms",
+				path: "/install/server/requirements",
+			},
 		},
 		{
-			name: "noexec directory",
-			output: "The directory /tmp/coder.abc123 may be mounted with noexec.",
+			name: "execution blocked",
+			output:
+				"ERROR [CODER_BOOTSTRAP_EXEC_BLOCKED]: Permission denied executing /tmp/coder.abc123/coder despite chmod +x (exit code 126).",
 			title: "Agent binary cannot be executed",
 			detail:
 				"The workspace blocked executing the downloaded agent binary. Check the bootstrap script logs below and set BINARY_DIR to a writable, executable directory.",
+			secondaryDocsLink: undefined,
 		},
 		{
-			name: "unexpected binary output",
+			name: "invalid binary output",
 			output:
-				"ERROR: Downloaded agent binary returned unexpected version output",
+				"ERROR: Downloaded agent binary returned unexpected version output [CODER_BOOTSTRAP_INVALID_BINARY]",
 			title: "Downloaded agent binary is invalid",
 			detail:
 				"The downloaded agent binary returned unexpected output. Verify that a reverse proxy or authentication gateway is not intercepting agent binary downloads.",
+			secondaryDocsLink: undefined,
 		},
 		{
 			name: "generic bootstrap error",
@@ -109,10 +123,11 @@ describe("getAgentConnectivityIssues", () => {
 			title: "Agent bootstrap script failed",
 			detail:
 				"The agent bootstrap script exited with an error before the agent could connect. Check the bootstrap script logs below for details.",
+			secondaryDocsLink: undefined,
 		},
 	])(
 		"classifies $name from bootstrap error logs while connecting",
-		({ output, title, detail }) => {
+		({ output, title, detail, secondaryDocsLink }) => {
 			expect(
 				getAgentConnectivityIssues(
 					{
@@ -127,6 +142,7 @@ describe("getAgentConnectivityIssues", () => {
 					detail,
 					severity: "warning",
 					prominent: true,
+					...(secondaryDocsLink ? { secondaryDocsLink } : {}),
 				},
 			]);
 		},

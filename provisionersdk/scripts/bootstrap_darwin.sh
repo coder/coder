@@ -1,7 +1,6 @@
 #!/usr/bin/env sh
 set -eux
 
-BOOTSTRAP_LOG_SOURCE_ID="9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10"
 BOOTSTRAP_LOG_ENTRIES=""
 
 json_escape() {
@@ -103,13 +102,14 @@ BINARY_URL=${ACCESS_URL}bin/coder-darwin-${ARCH}
 cd "$BINARY_DIR"
 
 if ! command -v curl >/dev/null 2>&1; then
-	log_error "error: curl not found, please install curl to download the coder agent"
+	log_error "error: curl not found, please install curl to download the coder agent (for example: brew install curl or xcode-select --install)"
 	exit 127
 fi
 
 # Attempt to download the coder agent.
 # This could fail for a number of reasons, many of which are likely transient.
 # So just keep trying!
+reported_download_err=0
 while :; do
 	status=""
 	curl -fsSL --compressed "${BINARY_URL}" -o "${BINARY_NAME}" && break
@@ -117,12 +117,17 @@ while :; do
 	echo "error: failed to download coder agent using curl"
 	echo "curl exit code: ${status}"
 	print_download_hint "${status}"
+	if [ "$reported_download_err" -eq 0 ] && [ "$status" -eq 22 ]; then
+		record_bootstrap_log "error" "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned an HTTP error downloading ${BINARY_URL} (curl exit ${status}). Verify that darwin/${ARCH} is supported (https://coder.com/docs/install/server/requirements) and check reverse proxy configuration."
+		report_bootstrap_logs
+		reported_download_err=1
+	fi
 	echo "Trying again in 30 seconds..."
 	sleep 30
 done
 
 if ! chmod +x "$BINARY_NAME"; then
-	log_error "Failed to make ${BINARY_DIR}/${BINARY_NAME} executable. Check directory permissions or set BINARY_DIR to a writable directory."
+	log_error "ERROR [CODER_BOOTSTRAP_EXEC_BLOCKED]: Failed to make ${BINARY_DIR}/${BINARY_NAME} executable. Check directory permissions or set BINARY_DIR to a writable directory."
 	exit 1
 fi
 
@@ -144,19 +149,19 @@ output=$(printf "%s\n" "${raw_output}" | head -n1)
 
 if [ "$version_rc" -ne 0 ]; then
 	if [ "$arch_matched" -eq 0 ] || printf "%s" "${raw_output}" | grep -qi "exec format error\|cannot execute binary file\|bad cpu type"; then
-		log_error "ERROR: Failed to execute downloaded agent binary (exit code ${version_rc}): OS or CPU architecture mismatch."
-		log_error "Configured agent binary is darwin/${ARCH}, but host reports ${host_os}/${host_arch}. Update os or arch on the coder_agent resource in your template."
+		log_error "ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary (exit code ${version_rc}): OS or CPU architecture mismatch."
+		log_error "Configured agent binary is darwin/${ARCH}, but host reports ${host_os}/${host_arch}. Update os or arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/install/server/requirements)."
 		exit 2
 	fi
 	if printf "%s" "${raw_output}" | grep -qi "permission denied"; then
-		log_error "ERROR: Permission denied executing ${BINARY_DIR}/${BINARY_NAME} despite chmod +x (exit code ${version_rc})."
+		log_error "ERROR [CODER_BOOTSTRAP_EXEC_BLOCKED]: Permission denied executing ${BINARY_DIR}/${BINARY_NAME} despite chmod +x (exit code ${version_rc})."
 		log_error "The directory ${BINARY_DIR} may be mounted with noexec. Set BINARY_DIR to an executable directory in your template."
 		exit 2
 	fi
 fi
 
 if ! printf "%s\n" "${output}" | grep -q Coder; then
-	log_error "ERROR: Downloaded agent binary returned unexpected version output"
+	log_error "ERROR: Downloaded agent binary returned unexpected version output [CODER_BOOTSTRAP_INVALID_BINARY]"
 	log_error "${BINARY_NAME} --version output: \"${output}\""
 	log_error "Hint: Verify that ${BINARY_URL} points directly to the Coder server and is not intercepted by a reverse proxy or authentication gateway."
 	exit 2

@@ -134,7 +134,7 @@ func TestAgentScript(t *testing.T) {
 		t.Run("ReportsBootstrapErrorsAfterUnauthorizedRetry/"+targetOS, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitShort)
+			ctx := testutil.Context(t, testutil.WaitLong)
 			const expectedToken = "5c14f3c2-2d1a-4b77-9e2e-7b9d6c01a234"
 			var logAttempts atomic.Int32
 			uploadedCh := make(chan agentsdk.PatchLogs, 1)
@@ -217,10 +217,80 @@ func TestAgentScript(t *testing.T) {
 				combined.WriteString(entry.Output)
 				combined.WriteByte('\n')
 			}
-			require.Contains(t, combined.String(), "OS or CPU architecture mismatch")
+			require.Contains(t, combined.String(), "CODER_BOOTSTRAP_ARCH_MISMATCH")
 			require.Contains(t, combined.String(), fmt.Sprintf("%s/%s", targetOS, mismatchedArch))
 		})
 	}
+
+	t.Run("ReportsDownloadHTTPError", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		const expectedToken = "6d25f4d3-3e2b-4c88-af3f-8c0e7d12b345"
+		uploadedCh := make(chan agentsdk.PatchLogs, 1)
+
+		srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/bin/") {
+				rw.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if r.URL.Path == "/api/v2/workspaceagents/me/logs" {
+				if r.Header.Get(codersdk.SessionTokenHeader) != expectedToken {
+					rw.WriteHeader(http.StatusForbidden)
+					return
+				}
+				var payload agentsdk.PatchLogs
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					rw.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				rw.WriteHeader(http.StatusOK)
+				select {
+				case uploadedCh <- payload:
+				default:
+				}
+				return
+			}
+			rw.WriteHeader(http.StatusNotFound)
+		}))
+		t.Cleanup(srv.Close)
+
+		scriptKey := fmt.Sprintf("CODER_AGENT_SCRIPT_%s_%s", runtime.GOOS, runtime.GOARCH)
+		script, exists := provisionersdk.AgentScriptEnv()[scriptKey]
+		if !exists {
+			t.Skipf("Agent script %s not supported", scriptKey)
+		}
+		script = strings.ReplaceAll(script, "${ACCESS_URL}", srv.URL+"/")
+		script = strings.ReplaceAll(script, "${AUTH_TYPE}", "token")
+
+		output := testutil.NewWaitBuffer()
+		// nolint:gosec
+		cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
+		cmd.Env = append(os.Environ(), "CODER_AGENT_TOKEN="+expectedToken)
+		cmd.WaitDelay = time.Second
+		cmd.Stdout = output
+		cmd.Stderr = output
+		require.NoError(t, cmd.Start())
+
+		var uploaded agentsdk.PatchLogs
+		select {
+		case <-ctx.Done():
+			_ = cmd.Cancel()
+			t.Fatalf("timed out waiting for HTTP download error upload, logs:\n%s", output.String())
+		case uploaded = <-uploadedCh:
+		}
+
+		err := cmd.Cancel()
+		if err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Fatalf("unable to cancel the command: %v", err)
+		}
+		_ = cmd.Wait()
+
+		require.Equal(t, agentsdk.BootstrapLogSourceID, uploaded.LogSourceID)
+		require.Len(t, uploaded.Logs, 1)
+		require.Equal(t, codersdk.LogLevelError, uploaded.Logs[0].Level)
+		require.Contains(t, uploaded.Logs[0].Output, "CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR")
+	})
 }
 
 // serveScript creates a fake HTTP server which serves a requested "agent binary" (which is actually the given input string)

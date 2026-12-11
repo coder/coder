@@ -1,4 +1,4 @@
-$BOOTSTRAP_LOG_SOURCE_ID = "9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10"
+$BOOTSTRAP_LOG_SOURCE_ID = "${BOOTSTRAP_LOG_SOURCE_ID}"
 $script:BootstrapLogs = @()
 $BASE_URL = "${ACCESS_URL}".TrimEnd("/")
 
@@ -62,6 +62,7 @@ trap {
 # Attempt to download the coder agent.
 # This could fail for a number of reasons, many of which are likely transient.
 # So just keep trying!
+$reportedDownloadErr = $false
 while ($true) {
 	try {
 		$ProgressPreference = "SilentlyContinue"
@@ -82,6 +83,13 @@ while ($true) {
 			Write-Output "Hint: TLS handshake or certificate verification failed for ${BINARY_URL}. Ensure any custom Coder server CA certificate is trusted inside the workspace."
 		} elseif ($errMsg -match "Unable to connect|actively refused|timed out") {
 			Write-Output "Hint: Could not connect to ${BINARY_URL}. Check firewall rules, routing, and CODER_ACCESS_URL."
+		} elseif (-not $reportedDownloadErr -and $_.Exception.Response) {
+			$statusCode = [int]$_.Exception.Response.StatusCode
+			if ($statusCode -ge 400) {
+				Write-BootstrapError "ERROR [CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR]: Server returned HTTP ${statusCode} downloading ${BINARY_URL}. Verify that windows/${ARCH} is supported (https://coder.com/docs/install/server/requirements) and check reverse proxy configuration."
+				Send-BootstrapLogs
+				$reportedDownloadErr = $true
+			}
 		}
 		Write-Output "$(Get-Date) trying again in 30 seconds..."
 		Start-Sleep -Seconds 30
@@ -109,13 +117,13 @@ try {
 	$p.WaitForExit()
 } catch {
 	$hostArch = $env:PROCESSOR_ARCHITECTURE
-	Write-BootstrapError "ERROR: Failed to execute downloaded agent binary: OS or CPU architecture mismatch (configured windows/${ARCH}, host PROCESSOR_ARCHITECTURE=${hostArch}): $($_.Exception.Message). Verify os and arch on the coder_agent resource in your template."
+	Write-BootstrapError "ERROR [CODER_BOOTSTRAP_ARCH_MISMATCH]: Failed to execute downloaded agent binary: OS or CPU architecture mismatch (configured windows/${ARCH}, host PROCESSOR_ARCHITECTURE=${hostArch}): $($_.Exception.Message). Verify os and arch on the coder_agent resource in your template (supported platforms: https://coder.com/docs/install/server/requirements)."
 	Throw "failed to execute agent binary"
 }
 
 if ($output -notlike "*Coder*") {
   Write-Output "$env:TEMP\sshd.exe --version output: `"$output`""
-  Write-BootstrapError "ERROR: Downloaded agent binary returned unexpected version output: `"$output`". Verify that ${BINARY_URL} points directly to the Coder server and is not intercepted by a proxy."
+  Write-BootstrapError "ERROR: Downloaded agent binary returned unexpected version output [CODER_BOOTSTRAP_INVALID_BINARY]: `"$output`". Verify that ${BINARY_URL} points directly to the Coder server and is not intercepted by a proxy."
   Throw "unexpected binary"
 }
 
@@ -125,7 +133,7 @@ if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name 'ContainerT
     $inContainer = $true
 }
 if ($inContainer) {
-    # If we're in a container, run in the foreground!
+    # If we're in a container, run in a the foreground!
     Start-Process -FilePath $env:TEMP\sshd.exe -ArgumentList "agent" -Wait -NoNewWindow
 } else {
     Start-Process -FilePath $env:TEMP\sshd.exe -ArgumentList "agent" -PassThru

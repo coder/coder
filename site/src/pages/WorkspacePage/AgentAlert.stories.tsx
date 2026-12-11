@@ -51,10 +51,13 @@ export const WithoutTroubleshootingURL: Story = {
 	},
 };
 
-export const WithWorkspaceLogsLink: Story = {
+export const WithSecondaryDocsLink: Story = {
 	args: {
 		severity: "warning",
 		prominent: false,
-		showWorkspaceLogsLink: true,
+		secondaryDocsLink: {
+			label: "View workspace logs docs",
+			path: "/admin/monitoring/logs#workspace-logs",
+		},
 	},
 };

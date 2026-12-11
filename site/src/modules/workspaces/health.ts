@@ -57,6 +57,11 @@ export const agentConnectionMessages = {
 	},
 } as const;
 
+type AgentAlertDocsLink = {
+	label: string;
+	path: string;
+};
+
 type AgentHealthIssue = {
 	title: string;
 	detail: string;
@@ -65,8 +70,23 @@ type AgentHealthIssue = {
 	// warnings, but connection timeout and startup timeout are
 	// exceptions (warning severity without prominent styling).
 	prominent: boolean;
-	showWorkspaceLogsLink?: boolean;
+	secondaryDocsLink?: AgentAlertDocsLink;
 };
+
+function getBootstrapErrorOutputs(
+	agent: WorkspaceAgent,
+	logs: readonly WorkspaceAgentLog[],
+): string[] {
+	if (agent.status !== "connecting" && agent.status !== "timeout") {
+		return [];
+	}
+	return logs
+		.filter(
+			(log) =>
+				log.source_id === BOOTSTRAP_LOG_SOURCE_ID && log.level === "error",
+		)
+		.map((log) => log.output);
+}
 
 /**
  * Reports whether an agent that has not yet connected has recorded
@@ -76,45 +96,46 @@ export function hasAgentBootstrapFailure(
 	agent: WorkspaceAgent,
 	logs: readonly WorkspaceAgentLog[],
 ): boolean {
-	return (
-		(agent.status === "connecting" || agent.status === "timeout") &&
-		logs.some(
-			(log) =>
-				log.source_id === BOOTSTRAP_LOG_SOURCE_ID && log.level === "error",
-		)
-	);
+	return getBootstrapErrorOutputs(agent, logs).length > 0;
 }
 
 function classifyBootstrapIssue(
 	agent: WorkspaceAgent,
 	logs: readonly WorkspaceAgentLog[],
 ): AgentHealthIssue | undefined {
-	if (!hasAgentBootstrapFailure(agent, logs)) {
+	const errorOutputs = getBootstrapErrorOutputs(agent, logs);
+	if (errorOutputs.length === 0) {
 		return undefined;
 	}
 
-	const combined = logs
-		.filter(
-			(log) =>
-				log.source_id === BOOTSTRAP_LOG_SOURCE_ID && log.level === "error",
-		)
-		.map((log) => log.output)
-		.join("\n");
-
-	if (
-		/architecture mismatch|Failed to execute downloaded agent binary/i.test(
-			combined,
-		)
-	) {
+	const combined = errorOutputs.join("\n");
+	if (combined.includes("CODER_BOOTSTRAP_ARCH_MISMATCH")) {
 		return {
 			title: "Unsupported OS or architecture",
 			detail:
 				"The downloaded agent binary could not run on this workspace host. Check the bootstrap script logs below and verify the OS and architecture settings in your template.",
 			severity: "warning",
 			prominent: true,
+			secondaryDocsLink: {
+				label: "View supported platforms",
+				path: "/install/server/requirements",
+			},
 		};
 	}
-	if (/mounted with noexec|Failed to make .* executable/i.test(combined)) {
+	if (combined.includes("CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR")) {
+		return {
+			title: "Failed to download agent binary",
+			detail:
+				"The Coder server returned an HTTP error when downloading the agent binary. Check the bootstrap script logs below, verify the configured OS and architecture, and inspect any reverse proxy in front of Coder.",
+			severity: "warning",
+			prominent: true,
+			secondaryDocsLink: {
+				label: "View supported platforms",
+				path: "/install/server/requirements",
+			},
+		};
+	}
+	if (combined.includes("CODER_BOOTSTRAP_EXEC_BLOCKED")) {
 		return {
 			title: "Agent binary cannot be executed",
 			detail:
@@ -123,7 +144,7 @@ function classifyBootstrapIssue(
 			prominent: true,
 		};
 	}
-	if (/unexpected version output/i.test(combined)) {
+	if (combined.includes("CODER_BOOTSTRAP_INVALID_BINARY")) {
 		return {
 			title: "Downloaded agent binary is invalid",
 			detail:
@@ -175,7 +196,12 @@ export function getAgentConnectivityIssues(
 				: "No logs have been received from the workspace agent. Verify that the workspace can resolve and reach the Coder access URL (check DNS and firewall rules), has curl or wget installed, and matches the configured OS and architecture.",
 			severity: "warning",
 			prominent: false,
-			showWorkspaceLogsLink: !hasReceivedLogs,
+			secondaryDocsLink: hasReceivedLogs
+				? undefined
+				: {
+						label: "View workspace logs docs",
+						path: "/admin/monitoring/logs#workspace-logs",
+					},
 		});
 	}
 

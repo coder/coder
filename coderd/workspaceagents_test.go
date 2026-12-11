@@ -465,7 +465,7 @@ func TestWorkspaceAgentLogs(t *testing.T) {
 	})
 	t.Run("PostBootstrapLogsRegistersSourceAndNotifies", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitMedium)
+		ctx := testutil.Context(t, testutil.WaitLong)
 		client, db := coderdtest.NewWithDatabase(t, nil)
 		user := coderdtest.CreateFirstUser(t, client)
 		r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{

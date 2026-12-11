@@ -168,55 +168,17 @@ func (api *API) patchWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
-	var createdLogSource bool
-	switch req.LogSourceID {
-	case uuid.Nil:
-		// This is to support the legacy API where the log source ID was
-		// not provided in the request body. We default to the external
-		// log source in this case.
-		externalSources, err := api.Database.InsertWorkspaceAgentLogSources(ctx, database.InsertWorkspaceAgentLogSourcesParams{
-			WorkspaceAgentID: workspaceAgent.ID,
-			CreatedAt:        dbtime.Now(),
-			ID:               []uuid.UUID{agentsdk.ExternalLogSourceID},
-			DisplayName:      []string{"External"},
-			Icon:             []string{"/emojis/1f310.png"},
+	var (
+		createdLogSource bool
+		err              error
+	)
+	req.LogSourceID, createdLogSource, err = agentapi.EnsureBuiltInLogSource(ctx, api.Database, dbtime.Now(), workspaceAgent.ID, req.LogSourceID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Failed to create built-in log source.",
+			Detail:  err.Error(),
 		})
-		if database.IsUniqueViolation(err, database.UniqueWorkspaceAgentLogSourcesPkey) {
-			err = nil
-			req.LogSourceID = agentsdk.ExternalLogSourceID
-		}
-		if err != nil {
-			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-				Message: "Failed to create external log source.",
-				Detail:  err.Error(),
-			})
-			return
-		}
-		if len(externalSources) == 1 {
-			req.LogSourceID = externalSources[0].ID
-			createdLogSource = true
-		}
-	case agentsdk.BootstrapLogSourceID:
-		bootstrapSources, err := api.Database.InsertWorkspaceAgentLogSources(ctx, database.InsertWorkspaceAgentLogSourcesParams{
-			WorkspaceAgentID: workspaceAgent.ID,
-			CreatedAt:        dbtime.Now(),
-			ID:               []uuid.UUID{agentsdk.BootstrapLogSourceID},
-			DisplayName:      []string{"Bootstrap script"},
-			Icon:             []string{""},
-		})
-		if database.IsUniqueViolation(err, database.UniqueWorkspaceAgentLogSourcesPkey) {
-			err = nil
-		}
-		if err != nil {
-			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-				Message: "Failed to create bootstrap log source.",
-				Detail:  err.Error(),
-			})
-			return
-		}
-		if len(bootstrapSources) == 1 {
-			createdLogSource = true
-		}
+		return
 	}
 	output := make([]string, 0)
 	level := make([]database.LogLevel, 0)
