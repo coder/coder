@@ -1,5 +1,6 @@
 import {
 	act,
+	fireEvent,
 	render as renderReact,
 	screen,
 	waitFor,
@@ -205,18 +206,40 @@ describe("ChatOverviewCardView", () => {
 		},
 	);
 
-	it("moves a section one place from its arrows, but not past the first place", async () => {
+	it("moves a section one place from its handle's menu, but not past the first place", async () => {
 		const user = userEvent.setup();
 		const { onReorderSections } = renderCard();
 
 		await user.click(
-			screen.getByRole("button", { name: "Move Repositories up" }),
+			screen.getByRole("button", { name: "Reorder Repositories" }),
 		);
+		await user.click(screen.getByRole("menuitem", { name: "Move up" }));
 		expect(onReorderSections).not.toHaveBeenCalled();
 
+		await user.click(screen.getByRole("menuitem", { name: "Move down" }));
+		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"pull_requests",
+			"repositories",
+			"subagents",
+			"attachments",
+		]);
+	});
+
+	it("opens its menu from a screen reader's click after a press closed it", async () => {
+		const user = userEvent.setup();
+		const { onReorderSections } = renderCard();
+		const handle = screen.getByRole("button", { name: "Reorder Repositories" });
+		// The closing press's click never reaches the handle.
+		await user.click(handle);
+		await user.click(handle);
+
+		// Assistive technology clicks with no pointer press and a click count
+		// of 0.
+		fireEvent.click(handle);
 		await user.click(
-			screen.getByRole("button", { name: "Move Repositories down" }),
+			await screen.findByRole("menuitem", { name: "Move down" }),
 		);
+
 		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
 			"pull_requests",
 			"repositories",

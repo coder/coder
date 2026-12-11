@@ -208,7 +208,7 @@ describe("ChatOverviewCard section order", () => {
 		},
 	);
 
-	it("keeps the focus on an arrow that moves its section with the keyboard", async () => {
+	it("keeps the focus on the handle whose menu moves its section with the keyboard", async () => {
 		const user = userEvent.setup();
 		let saved = MockUserPreferenceSettings;
 		const load = vi
@@ -226,17 +226,24 @@ describe("ChatOverviewCard section order", () => {
 			},
 		);
 		renderOverviewCard();
-		const arrow = await screen.findByRole("button", {
-			name: "Move Repositories down",
+		const handle = await screen.findByRole("button", {
+			name: "Reorder Repositories",
 		});
 
-		act(() => arrow.focus());
+		act(() => handle.focus());
+		await user.keyboard("{Enter}");
+		// Move up is disabled for the first section, so the menu focuses Move down.
+		await waitFor(() =>
+			expect(screen.getByRole("menuitem", { name: "Move down" })).toHaveFocus(),
+		);
 		await user.keyboard("{Enter}");
 		// The saved order loads again once the move is saved and shown.
 		await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
 
-		expect(
-			screen.getByRole("button", { name: "Move Repositories down" }),
-		).toHaveFocus();
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Reorder Repositories" }),
+			).toHaveFocus(),
+		);
 	});
 });

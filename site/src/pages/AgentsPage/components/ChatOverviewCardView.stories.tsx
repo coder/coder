@@ -137,16 +137,28 @@ export const ReorderedSections: Story = {
 };
 
 /**
- * Keyboard focus inside a section shows its reorder controls, as hovering
- * does. They are hidden until then, so focus reaches them through the
- * heading.
+ * A click on a section's handle opens its move menu. The handle is hidden
+ * until hovering or keyboard focus inside the section shows it.
  */
-export const SectionReorderControls: Story = {
+export const SectionMoveMenu: Story = {
 	play: async ({ canvasElement }) => {
-		// The first section, so the capture has an arrow that cannot move it.
+		// The first section, so the capture has a menu item that cannot move it.
 		const canvas = within(canvasElement);
 		canvas.getByRole("button", { name: "Repositories" }).focus();
-		canvas.getByRole("button", { name: "Reorder Repositories" }).focus();
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Reorder Repositories" }),
+		);
+	},
+};
+
+/** A press on the handle while its menu is open closes the menu. */
+export const SectionMoveMenuClosedByHandle: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Repositories" }).focus();
+		const handle = canvas.getByRole("button", { name: "Reorder Repositories" });
+		await userEvent.click(handle);
+		await userEvent.click(handle);
 	},
 };
 
@@ -166,6 +178,17 @@ export const SectionDragged: Story = {
 		const canvas = within(canvasElement);
 		canvas.getByRole("button", { name: "Pull requests" }).focus();
 		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		await userEvent.keyboard("[Space]");
+	},
+};
+
+/** Space picks a section up and drops it without opening the move menu. */
+export const SectionDroppedWithKeyboard: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		canvas.getByRole("button", { name: "Pull requests" }).focus();
+		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		await userEvent.keyboard("[Space]");
 		await userEvent.keyboard("[Space]");
 	},
 };
