@@ -144,6 +144,25 @@ Actions: `login`, `logout`, `register`, `create`, `write`, `delete`
 </tbody>
 </table>
 
+### AuditableAIModelOrgPrice
+
+Actions: `write`, `delete`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>ai_model_id</code></td><td>No</td></tr>
+<tr><td><code>cache_read_price</code></td><td>Yes</td></tr>
+<tr><td><code>cache_write_price</code></td><td>Yes</td></tr>
+<tr><td><code>display_name</code></td><td>No</td></tr>
+<tr><td><code>input_price</code></td><td>Yes</td></tr>
+<tr><td><code>model</code></td><td>No</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>output_price</code></td><td>Yes</td></tr>
+<tr><td><code>provider_name</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### AuditableChatProjectInstructions
 
 Actions: `write`, `delete`

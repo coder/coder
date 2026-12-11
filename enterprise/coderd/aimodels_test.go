@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
@@ -17,6 +18,8 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/codersdk"
+	entaudit "github.com/coder/coder/v2/enterprise/audit"
+	"github.com/coder/coder/v2/enterprise/audit/backends"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
 	"github.com/coder/coder/v2/enterprise/coderd/license"
 	"github.com/coder/coder/v2/testutil"
@@ -31,20 +34,24 @@ type aiModelsTest struct {
 	provider    database.AIProvider
 }
 
-// setupAIModelsTest starts a deployment entitled to AI Governance, with an
-// Anthropic provider and a second organization.
+// setupAIModelsTest starts a deployment entitled to AI Governance and audit
+// logs, with an Anthropic provider and a second organization. Audit entries
+// are written to the database, with their diffs.
 func setupAIModelsTest(t *testing.T) aiModelsTest {
 	t.Helper()
 
 	db, ps := dbtestutil.NewDB(t)
+	auditor := entaudit.NewAuditor(db, entaudit.DefaultFilter, backends.NewPostgres(db, true))
 	ownerClient, owner := coderdenttest.New(t, &coderdenttest.Options{
-		Options: &coderdtest.Options{Database: db, Pubsub: ps},
+		AuditLogging: true,
+		Options:      &coderdtest.Options{Database: db, Pubsub: ps, Auditor: auditor},
 		LicenseOptions: &coderdenttest.LicenseOptions{
 			Features: license.Features{
 				codersdk.FeatureTemplateRBAC:          1,
 				codersdk.FeatureAIBridge:              1,
 				codersdk.FeatureMultipleOrganizations: 1,
 				codersdk.FeatureCustomRoles:           1,
+				codersdk.FeatureAuditLog:              1,
 			},
 		},
 	})
@@ -332,4 +339,187 @@ func TestListOrganizationAIModelsRequiresLicense(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	_, err := codersdk.NewExperimentalClient(ownerClient).AIModels(ctx, owner.OrganizationID, codersdk.AIModelsFilter{})
 	requireAIModelStatus(t, err, http.StatusForbidden)
+}
+
+// priceAuditLogs returns the audit entries for the model's price, keyed by
+// entry ID.
+func (s aiModelsTest) priceAuditLogs(t *testing.T, modelID uuid.UUID) map[uuid.UUID]database.AuditLog {
+	t.Helper()
+	rows, err := s.db.GetAuditLogsOffset(testutil.Context(t, testutil.WaitShort), database.GetAuditLogsOffsetParams{
+		ResourceType: string(database.ResourceTypeAIModel),
+		ResourceID:   modelID,
+		LimitOpt:     100,
+	})
+	require.NoError(t, err)
+	logs := make(map[uuid.UUID]database.AuditLog, len(rows))
+	for _, row := range rows {
+		logs[row.AuditLog.ID] = row.AuditLog
+	}
+	return logs
+}
+
+// newPriceAuditLog returns the only audit entry for the model's price that is
+// not in seen, and adds it to seen.
+func (s aiModelsTest) newPriceAuditLog(t *testing.T, modelID uuid.UUID, seen map[uuid.UUID]database.AuditLog) (database.AuditLog, audit.Map) {
+	t.Helper()
+	var added []database.AuditLog
+	for id, log := range s.priceAuditLogs(t, modelID) {
+		if _, ok := seen[id]; !ok {
+			added = append(added, log)
+			seen[id] = log
+		}
+	}
+	require.Len(t, added, 1)
+	var diff audit.Map
+	require.NoError(t, json.Unmarshal(added[0].Diff, &diff))
+	return added[0], diff
+}
+
+func TestOrganizationAIModelPrice(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	model := s.insertModel(t, s.orgID, s.provider.ID, "claude-priced")
+	s.insertSiteWidePrice(t, "claude-priced", database.AIModelPriceSourceDefault, 1_000_000)
+	seen := map[uuid.UUID]database.AuditLog{}
+
+	// Setting a price replaces the site-wide price and audits a write with
+	// the old and new prices in dollars. Unset prices stay unset.
+	got, err := s.owner.SetAIModelOrgPrice(ctx, s.orgID, model.ID, codersdk.AIModelTokenPrices{
+		InputPrice:     ptr.Ref[int64](3_000_000),
+		CacheReadPrice: ptr.Ref[int64](75_000),
+	})
+	require.NoError(t, err)
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceOrganization, got.PriceSource)
+	require.Equal(t, codersdk.AIModelTokenPrices{
+		InputPrice:     ptr.Ref[int64](3_000_000),
+		CacheReadPrice: ptr.Ref[int64](75_000),
+	}, got.OrgPrice)
+	log, diff := s.newPriceAuditLog(t, model.ID, seen)
+	require.Equal(t, database.AuditActionWrite, log.Action)
+	require.Equal(t, s.orgID, log.OrganizationID)
+	require.Equal(t, s.provider.Name+"/claude-priced", log.ResourceTarget)
+	require.Equal(t, audit.Map{
+		"input_price":      {Old: "", New: "$3.00"},
+		"cache_read_price": {Old: "", New: "$0.075"},
+	}, diff)
+
+	// Setting the same price again changes nothing and audits nothing.
+	_, err = s.owner.SetAIModelOrgPrice(ctx, s.orgID, model.ID, got.OrgPrice)
+	require.NoError(t, err)
+	require.Len(t, s.priceAuditLogs(t, model.ID), len(seen))
+
+	// A price of zero is a price, not a removal.
+	zero := ptr.Ref[int64](0)
+	got, err = s.owner.SetAIModelOrgPrice(ctx, s.orgID, model.ID, codersdk.AIModelTokenPrices{
+		InputPrice: zero, OutputPrice: zero, CacheReadPrice: zero, CacheWritePrice: zero,
+	})
+	require.NoError(t, err)
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceOrganization, got.PriceSource)
+	_, diff = s.newPriceAuditLog(t, model.ID, seen)
+	require.Equal(t, audit.Map{
+		"input_price":       {Old: "$3.00", New: "$0.00"},
+		"output_price":      {Old: "", New: "$0.00"},
+		"cache_read_price":  {Old: "$0.075", New: "$0.00"},
+		"cache_write_price": {Old: "", New: "$0.00"},
+	}, diff)
+
+	// Removing the price keeps the model, brings back the site-wide price
+	// and audits a delete.
+	got, err = s.owner.DeleteAIModelOrgPrice(ctx, s.orgID, model.ID)
+	require.NoError(t, err)
+	require.Equal(t, model.ID, got.ID)
+	require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, got.PriceSource)
+	require.Equal(t, codersdk.AIModelTokenPrices{}, got.OrgPrice)
+	log, diff = s.newPriceAuditLog(t, model.ID, seen)
+	require.Equal(t, database.AuditActionDelete, log.Action)
+	require.Equal(t, "$0.00", diff["input_price"].Old)
+	require.Equal(t, "", diff["input_price"].New)
+
+	// Removing a price that is not set changes nothing and audits nothing.
+	_, err = s.owner.DeleteAIModelOrgPrice(ctx, s.orgID, model.ID)
+	require.NoError(t, err)
+	require.Len(t, s.priceAuditLogs(t, model.ID), len(seen))
+}
+
+func TestOrganizationAIModelPriceErrors(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	price := codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](1_000_000)}
+
+	t.Run("Invalid", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		model := s.insertModel(t, s.orgID, s.provider.ID, "claude-invalid")
+		for _, tc := range []struct {
+			name      string
+			prices    codersdk.AIModelTokenPrices
+			wantField string
+		}{
+			{name: "Negative", prices: codersdk.AIModelTokenPrices{OutputPrice: ptr.Ref[int64](-1)}, wantField: "output_price"},
+			// Removing a price is a DELETE, so a PUT must set one.
+			{name: "Empty", prices: codersdk.AIModelTokenPrices{}, wantField: "input_price"},
+		} {
+			_, err := s.owner.SetAIModelOrgPrice(ctx, s.orgID, model.ID, tc.prices)
+			requireAIModelStatus(t, err, http.StatusBadRequest)
+			var sdkErr *codersdk.Error
+			require.ErrorAs(t, err, &sdkErr)
+			require.Len(t, sdkErr.Validations, 1, tc.name)
+			require.Equal(t, tc.wantField, sdkErr.Validations[0].Field, tc.name)
+		}
+	})
+
+	// Models that cannot be priced are not found, for both methods.
+	t.Run("NotPriceable", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		retired := s.insertModel(t, s.orgID, s.provider.ID, "claude-retired-price")
+		_, err := s.db.RetireAIModel(ctx, retired.ID)
+		require.NoError(t, err)
+		deletedProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-gone", Type: database.AIProviderTypeAnthropic})
+		onDeletedProvider := s.insertModel(t, s.orgID, deletedProvider.ID, "claude-deleted-provider")
+		require.NoError(t, s.db.DeleteAIProviderByID(ctx, deletedProvider.ID))
+		elsewhere := s.insertModel(t, s.otherOrgID, s.provider.ID, "claude-other-org")
+
+		for name, id := range map[string]uuid.UUID{
+			"Unknown":         uuid.New(),
+			"Retired":         retired.ID,
+			"DeletedProvider": onDeletedProvider.ID,
+			"OtherOrg":        elsewhere.ID,
+		} {
+			_, err := s.owner.SetAIModelOrgPrice(ctx, s.orgID, id, price)
+			requireAIModelStatus(t, err, http.StatusNotFound)
+			_, err = s.owner.DeleteAIModelOrgPrice(ctx, s.orgID, id)
+			requireAIModelStatus(t, err, http.StatusNotFound)
+			require.Empty(t, s.priceAuditLogs(t, id), name)
+		}
+	})
+
+	t.Run("Roles", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		model := s.insertModel(t, s.orgID, s.provider.ID, "claude-price-roles")
+		orgAdminClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.ScopedRoleOrgAdmin(s.orgID))
+		orgAuditorClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.ScopedRoleOrgAuditor(s.orgID))
+		memberClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID)
+		otherOrgAdminClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.otherOrgID, rbac.ScopedRoleOrgAdmin(s.otherOrgID))
+
+		for _, tc := range []struct {
+			name       string
+			client     *codersdk.Client
+			wantStatus int // zero means the request succeeds
+		}{
+			{name: "OrgAdmin", client: orgAdminClient},
+			// Auditors read models but cannot change their prices.
+			{name: "OrgAuditor", client: orgAuditorClient, wantStatus: http.StatusForbidden},
+			{name: "Member", client: memberClient, wantStatus: http.StatusForbidden},
+			{name: "OtherOrgAdmin", client: otherOrgAdminClient, wantStatus: http.StatusNotFound},
+		} {
+			client := codersdk.NewExperimentalClient(tc.client)
+			_, err := client.SetAIModelOrgPrice(ctx, s.orgID, model.ID, price)
+			requireAIModelStatus(t, err, tc.wantStatus)
+			_, err = client.DeleteAIModelOrgPrice(ctx, s.orgID, model.ID)
+			requireAIModelStatus(t, err, tc.wantStatus)
+		}
+	})
 }

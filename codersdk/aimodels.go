@@ -160,3 +160,32 @@ func (c *ExperimentalClient) AIModel(ctx context.Context, organization, id uuid.
 	var model AIModel
 	return model, ReadBodyAsJSON(res, &model)
 }
+
+// SetAIModelOrgPrice sets the organization's price for one of its active AI
+// Governance models, and returns the model. At least one price must be set.
+func (c *ExperimentalClient) SetAIModelOrgPrice(ctx context.Context, organization, id uuid.UUID, prices AIModelTokenPrices) (AIModel, error) {
+	return c.changeAIModelOrgPrice(ctx, http.MethodPut, organization, id, prices)
+}
+
+// DeleteAIModelOrgPrice removes the organization's price for one of its
+// active AI Governance models, so the site-wide price applies, and returns
+// the model.
+func (c *ExperimentalClient) DeleteAIModelOrgPrice(ctx context.Context, organization, id uuid.UUID) (AIModel, error) {
+	return c.changeAIModelOrgPrice(ctx, http.MethodDelete, organization, id, nil)
+}
+
+func (c *ExperimentalClient) changeAIModelOrgPrice(ctx context.Context, method string, organization, id uuid.UUID, body any) (AIModel, error) {
+	res, err := c.Request(ctx, method,
+		fmt.Sprintf("/api/experimental/organizations/%s/ai/models/%s/price", organization.String(), id.String()),
+		body,
+	)
+	if err != nil {
+		return AIModel{}, xerrors.Errorf("make request: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return AIModel{}, ReadBodyAsError(res)
+	}
+	var model AIModel
+	return model, ReadBodyAsJSON(res, &model)
+}
