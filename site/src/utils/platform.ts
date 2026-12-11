@@ -9,6 +9,14 @@ export function isMac(): boolean {
 	return Boolean(navigator.platform.match("Mac"));
 }
 
+/** `KeyboardEvent.key` values for keys that only modify another key. */
+export const MODIFIER_KEYS: ReadonlySet<string> = new Set([
+	"Alt",
+	"Control",
+	"Meta",
+	"Shift",
+]);
+
 /**
  * Returns true if the current platform is Windows.
  */

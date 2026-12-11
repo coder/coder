@@ -471,6 +471,8 @@ type FilterComboboxChipProps = React.ComponentProps<typeof Badge> & {
 	removeLabel?: string;
 	/** Replaces the root's `onRemoveValue` for chips that are not query tokens. */
 	onRemove?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+	/** Selected from the input for removal by Backspace. */
+	highlighted: boolean;
 };
 
 /** Height shared by chips and controls that sit in the chip row. */
@@ -483,6 +485,7 @@ export const FilterComboboxChip: React.FC<FilterComboboxChipProps> = ({
 	showRemove = true,
 	removeLabel,
 	onRemove,
+	highlighted,
 	...props
 }) => {
 	const { onRemoveValue } = useFilterComboboxState();
@@ -501,6 +504,8 @@ export const FilterComboboxChip: React.FC<FilterComboboxChipProps> = ({
 			className={cn(
 				"group/chip min-w-0 max-w-full pl-2 font-medium text-content-secondary hover:text-content-primary",
 				chipRowItemHeightClassName,
+				highlighted &&
+					"text-content-primary ring-2 ring-inset ring-content-link",
 				className,
 			)}
 			{...props}

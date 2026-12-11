@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { render } from "#/testHelpers/renderHelpers";
 import { mobileViewportMediaQuery } from "#/utils/mobile";
+import { isMac } from "#/utils/platform";
 import {
 	CATEGORY_HOVER_DELAY_MS,
 	FilterCombobox,
@@ -98,6 +99,8 @@ const settleTypedText = () =>
 
 // Runs due timers and promise callbacks without moving the fake clock.
 const flushTimers = () => act(() => vi.advanceTimersByTimeAsync(0));
+
+const SELECT_ALL = isMac() ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}";
 
 const attributesCategory: FilterCategory = {
 	key: "attribute",
@@ -1136,7 +1139,9 @@ describe("FilterCombobox", () => {
 		});
 
 		await user.click(input);
-		await user.keyboard("{End}{Backspace}{Backspace}{Backspace}{Backspace}");
+		await user.keyboard(
+			"{End}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}",
+		);
 		await settleTypedText();
 
 		expect(onChange).toHaveBeenLastCalledWith("");
@@ -2769,7 +2774,7 @@ describe("FilterCombobox", () => {
 				}
 
 				await harness.user.click(harness.input);
-				await harness.user.keyboard("{Escape}{Backspace}");
+				await harness.user.keyboard("{Escape}{Backspace}{Backspace}");
 				await waitFor(() =>
 					expect(harness.onChange).toHaveBeenLastCalledWith(
 						initialValue.split(" ")[0],
@@ -2857,11 +2862,11 @@ describe("FilterCombobox", () => {
 					initialValue: "user:alice",
 				});
 				await user.click(input);
-				await user.keyboard("{Backspace}");
+				await user.keyboard("{Backspace}{Backspace}");
 				await waitFor(() =>
 					expect(onChange).toHaveBeenLastCalledWith("owner:alice"),
 				);
-				await user.keyboard("{Backspace}");
+				await user.keyboard("{Backspace}{Backspace}");
 
 				await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
 			});
@@ -3150,17 +3155,98 @@ describe("FilterCombobox", () => {
 		expect(input).not.toHaveFocus();
 	});
 
-	it("reaches Clear all from the input with Escape and Tab", async () => {
-		const { user, input } = setup(
+	it("clears every chip with Cmd or Ctrl+A then Backspace", async () => {
+		const { user, onChange, input } = setup(
 			[ownerCategory, statusCategory, attributesCategory],
 			{ initialValue: "owner:alice status:running outdated:true" },
 		);
 
 		await user.click(input);
-		await user.keyboard("{Escape}");
-		await user.tab();
+		await user.keyboard(`${SELECT_ALL}{Backspace}`);
 
-		expect(screen.getByRole("button", { name: "Clear all" })).toHaveFocus();
+		expect(onChange).toHaveBeenLastCalledWith("");
+		expect(input).toHaveFocus();
+	});
+
+	it("selects typed text before chips with Cmd or Ctrl+A", async () => {
+		const { user, onChange, input } = setup([ownerCategory], {
+			initialValue: "owner:alice",
+			fakeTimers: true,
+		});
+
+		await user.click(input);
+		await user.type(input, "dev");
+		await user.keyboard(`${SELECT_ALL}{Backspace}`);
+		await settleTypedText();
+		expect(onChange).not.toHaveBeenCalledWith("");
+		await user.type(input, "dev");
+		await user.keyboard(`${SELECT_ALL}${SELECT_ALL}{Backspace}`);
+
+		expect(onChange).toHaveBeenLastCalledWith("");
+	});
+
+	it("drops the chip selection on any other key", async () => {
+		const { user, onChange, input } = setup([ownerCategory, statusCategory], {
+			initialValue: "owner:alice status:running",
+			fakeTimers: true,
+		});
+
+		await user.click(input);
+		await user.keyboard(`${SELECT_ALL}x{Backspace}`);
+		await settleTypedText();
+
+		expect(onChange).not.toHaveBeenCalledWith("");
+		expect(onChange).not.toHaveBeenCalledWith("owner:alice");
+	});
+
+	it("removes a middle chip by moving the Backspace highlight", async () => {
+		const { user, onChange, input } = setup(
+			[scopedOwnerCategory, statusCategory, attributesCategory],
+			{ initialValue: "user:alice status:running outdated:true" },
+		);
+
+		await user.click(input);
+		await user.keyboard("{Backspace}");
+		expect(onChange).not.toHaveBeenCalled();
+		// Left stops at the first chip, then Right steps past the scope pill.
+		await user.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+		await user.keyboard("{ArrowRight}{ArrowRight}{Backspace}");
+
+		expect(onChange).toHaveBeenLastCalledWith("user:alice outdated:true");
+		expect(input).toHaveFocus();
+	});
+
+	it.each<[string, (harness: ReturnType<typeof setup>) => Promise<void>]>([
+		[
+			"ArrowRight past the last chip",
+			({ user }) => user.keyboard("{ArrowRight}"),
+		],
+		["a click", ({ user, input }) => user.click(input)],
+	])("drops the Backspace highlight on %s", async (_, dropHighlight) => {
+		const harness = setup([ownerCategory, statusCategory], {
+			initialValue: "owner:alice status:running",
+		});
+
+		await harness.user.click(harness.input);
+		await harness.user.keyboard("{Backspace}");
+		await dropHighlight(harness);
+		await harness.user.keyboard("{Backspace}");
+
+		expect(harness.onChange).not.toHaveBeenCalled();
+	});
+
+	it("clears every chip with Cmd or Ctrl+A then Backspace while a category is open", async () => {
+		const { user, onChange, filtersButton } = setup(
+			[ownerCategory, statusCategory],
+			{ initialValue: "owner:alice status:running" },
+		);
+
+		await user.click(filtersButton);
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("option", { name: "alice" });
+		await user.keyboard(`${SELECT_ALL}{Backspace}`);
+
+		expect(onChange).toHaveBeenLastCalledWith("");
 	});
 
 	it("clears every chip with Clear all while a category is open", async () => {
@@ -3248,9 +3334,7 @@ describe("FilterCombobox", () => {
 		await user.click(input);
 		await screen.findByRole("option", { name: "Template" });
 		await user.keyboard("{ArrowDown}");
-		await user.keyboard("{Escape}");
-		await user.tab();
-		await user.keyboard("{Enter}");
+		await user.keyboard(`${SELECT_ALL}{Backspace}`);
 		await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
 		await user.keyboard("{Enter}");
 		await user.click(await screen.findByRole("option", { name: "alice" }));
@@ -3288,7 +3372,7 @@ describe("FilterCombobox", () => {
 					screen.getByRole("button", { name: "Remove template:docker" }),
 				);
 			} else {
-				await user.keyboard("{Backspace}");
+				await user.keyboard("{Backspace}{Backspace}");
 			}
 			await user.click(input);
 			await user.keyboard("{Enter}");

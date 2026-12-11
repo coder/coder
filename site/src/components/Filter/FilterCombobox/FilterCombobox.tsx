@@ -135,6 +135,7 @@ export function FilterCombobox({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
+		isChipHighlighted,
 		isOptionSelected,
 		highlightRef,
 		scopeState,
@@ -514,6 +515,7 @@ export function FilterCombobox({
 									<FilterComboboxChip
 										value={token}
 										removeLabel={`Remove ${displayText}`}
+										highlighted={isChipHighlighted(token, false)}
 										className={cn(
 											labelOnly && labelOnlyChipClassName,
 											pillToggle && "rounded-r-none",
@@ -524,6 +526,7 @@ export function FilterCombobox({
 									{category && pillToggle && (
 										<FilterComboboxChip
 											removeLabel={pillToggle.pillRemoveLabel(value)}
+											highlighted={isChipHighlighted(token, true)}
 											onRemove={(event) => {
 												// Assistive-technology activation unmounts the focused
 												// pill, so focus moves to the search input.
@@ -601,6 +604,9 @@ export function FilterCombobox({
 							>
 								<button
 									type="button"
+									// Cmd+A (Ctrl+A off macOS) then Backspace in the input
+									// clears all, so this is a pointer target.
+									tabIndex={-1}
 									// A click does not move focus to the button, so a focused
 									// input keeps it.
 									onMouseDown={(event) => event.preventDefault()}
