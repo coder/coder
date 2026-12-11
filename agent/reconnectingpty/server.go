@@ -129,7 +129,7 @@ func (s *Server) Serve(ctx, hardCtx context.Context, l net.Listener) (retErr err
 		go func() {
 			defer close(closed)
 			defer wg.Done()
-			err := s.handleConn(ctx, hardCtx, clog, conn, &wg)
+			err := s.handleConn(ctx, clog, conn, &wg)
 			var reason codersdk.DisconnectReason
 			var code int
 			var detail string
@@ -194,7 +194,7 @@ func (s *Server) Status(id uuid.UUID) (workspacesdk.ReconnectingPTYStatus, bool)
 	}, true
 }
 
-func (s *Server) handleConn(ctx, hardCtx context.Context, logger slog.Logger, conn net.Conn, wg *sync.WaitGroup) (retErr error) {
+func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Conn, wg *sync.WaitGroup) (retErr error) {
 	defer conn.Close()
 	s.connectionsTotal.Add(1)
 	s.connCount.Add(1)
@@ -290,10 +290,9 @@ func (s *Server) handleConn(ctx, hardCtx context.Context, logger slog.Logger, co
 			s.commandCreator.Execer,
 			cmd,
 			&Options{
-				Timeout:         s.timeout,
-				Metrics:         s.errorsTotal,
-				BackendType:     msg.BackendType,
-				ShutdownContext: hardCtx,
+				Timeout:     s.timeout,
+				Metrics:     s.errorsTotal,
+				BackendType: msg.BackendType,
 			},
 		)
 

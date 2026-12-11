@@ -52,8 +52,6 @@ type screenReconnectingPTY struct {
 
 	metrics *prometheus.CounterVec
 
-	shutdownCtx context.Context
-
 	state *ptyState
 	// timer will close the reconnecting pty when it expires.  The timer will be
 	// reset as long as there are active connections.
@@ -68,18 +66,13 @@ type screenReconnectingPTY struct {
 // experience.  Instead we will let the attach command spawn the daemon on its
 // own which causes it to spawn with the specified size.
 func newScreen(ctx context.Context, logger slog.Logger, execer agentexec.Execer, cmd *pty.Cmd, options *Options) *screenReconnectingPTY {
-	shutdownCtx := options.ShutdownContext
-	if shutdownCtx == nil {
-		shutdownCtx = context.Background()
-	}
 	rpty := &screenReconnectingPTY{
-		logger:      logger,
-		execer:      execer,
-		command:     cmd,
-		metrics:     options.Metrics,
-		shutdownCtx: shutdownCtx,
-		state:       newState(),
-		timeout:     options.Timeout,
+		logger:  logger,
+		execer:  execer,
+		command: cmd,
+		metrics: options.Metrics,
+		state:   newState(),
+		timeout: options.Timeout,
 	}
 
 	// Socket paths are limited to around 100 characters on Linux and macOS which
@@ -168,7 +161,7 @@ func (rpty *screenReconnectingPTY) lifecycle(ctx context.Context, logger slog.Lo
 	rpty.timer.Stop()
 
 	// If the command errors that the session is already gone that is fine.
-	err := rpty.sendCommand(rpty.shutdownCtx, "quit", []string{"No screen session found"})
+	err := rpty.sendCommand(context.Background(), "quit", []string{"No screen session found"})
 	if err != nil {
 		logger.Error(ctx, "close screen session", slog.Error(err))
 	}

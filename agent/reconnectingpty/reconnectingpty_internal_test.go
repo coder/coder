@@ -237,5 +237,7 @@ func TestScreenReconnectingPTY_DeletedWorkDirAndShutdown(t *testing.T) {
 	finalState := rpty.state.state
 	rpty.state.cond.L.Unlock()
 	require.Equal(t, State(StateDone), finalState)
-	require.False(t, rpty.sessionExists(ctx), "screen session should be terminated before Serve returns")
+	require.Eventually(t, func() bool {
+		return !rpty.sessionExists(ctx)
+	}, testutil.WaitShort, testutil.IntervalFast, "screen session should terminate after quit")
 }
