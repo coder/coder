@@ -1757,7 +1757,7 @@ func wrapTransportWithTelemetryHeader(transport http.RoundTripper, inv *serpent.
 			// first goes out, hence the complexity with locking here.
 			var topts []telemetry.Option
 			for _, opt := range inv.Command.FullOptions() {
-				if opt.ValueSource == serpent.ValueSourceNone || opt.ValueSource == serpent.ValueSourceDefault {
+				if !userSetValueSource(opt.ValueSource) {
 					continue
 				}
 				topts = append(topts, telemetry.Option{
@@ -1996,7 +1996,7 @@ func PrintDeprecatedOptions() serpent.MiddlewareFunc {
 					continue
 				}
 
-				if opt.ValueSource == serpent.ValueSourceNone || opt.ValueSource == serpent.ValueSourceDefault {
+				if !userSetValueSource(opt.ValueSource) {
 					continue
 				}
 
