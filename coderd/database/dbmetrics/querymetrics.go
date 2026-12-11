@@ -1352,14 +1352,6 @@ func (m queryMetricsStore) GetAIProviderByID(ctx context.Context, id uuid.UUID) 
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetAIProviderByIDForReferenceLock(ctx, id)
-	m.queryLatencies.WithLabelValues("GetAIProviderByIDForReferenceLock").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderByIDForReferenceLock").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) GetAIProviderByName(ctx context.Context, name string) (database.AIProvider, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIProviderByName(ctx, name)
@@ -1373,14 +1365,6 @@ func (m queryMetricsStore) GetAIProviderKeyByID(ctx context.Context, id uuid.UUI
 	r0, r1 := m.s.GetAIProviderKeyByID(ctx, id)
 	m.queryLatencies.WithLabelValues("GetAIProviderKeyByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderKeyByID").Inc()
-	return r0, r1
-}
-
-func (m queryMetricsStore) GetAIProviderKeyPresence(ctx context.Context, arg []uuid.UUID) ([]uuid.UUID, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetAIProviderKeyPresence(ctx, arg)
-	m.queryLatencies.WithLabelValues("GetAIProviderKeyPresence").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderKeyPresence").Inc()
 	return r0, r1
 }
 
@@ -1408,11 +1392,27 @@ func (m queryMetricsStore) GetAIProviderKeysByProviderIDs(ctx context.Context, p
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.GetAIProviderSummariesRow, error) {
+func (m queryMetricsStore) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.AIProviderSummary, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIProviderSummaries(ctx, includeDeleted)
 	m.queryLatencies.WithLabelValues("GetAIProviderSummaries").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderSummaries").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIProviderSummaryByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetAIProviderSummaryByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderSummaryByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIProviderSummaryByIDForReferenceLock(ctx, id)
+	m.queryLatencies.WithLabelValues("GetAIProviderSummaryByIDForReferenceLock").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIProviderSummaryByIDForReferenceLock").Inc()
 	return r0, r1
 }
 
@@ -3752,6 +3752,14 @@ func (m queryMetricsStore) GetUserActivityInsights(ctx context.Context, arg data
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetUserAgentChatOverviewOpen(ctx context.Context, userID uuid.UUID) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetUserAgentChatOverviewOpen(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetUserAgentChatOverviewOpen").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserAgentChatOverviewOpen").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetUserAgentChatSendShortcut(ctx context.Context, userID uuid.UUID) (string, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetUserAgentChatSendShortcut(ctx, userID)
@@ -3805,6 +3813,14 @@ func (m queryMetricsStore) GetUserChatDebugLoggingEnabled(ctx context.Context, u
 	r0, r1 := m.s.GetUserChatDebugLoggingEnabled(ctx, userID)
 	m.queryLatencies.WithLabelValues("GetUserChatDebugLoggingEnabled").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserChatDebugLoggingEnabled").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetUserChatOverviewSectionOrder(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetUserChatOverviewSectionOrder").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserChatOverviewSectionOrder").Inc()
 	return r0, r1
 }
 
@@ -6601,6 +6617,14 @@ func (m queryMetricsStore) UpdateUserAIProviderKey(ctx context.Context, arg data
 	return r0, r1
 }
 
+func (m queryMetricsStore) UpdateUserAgentChatOverviewOpen(ctx context.Context, arg database.UpdateUserAgentChatOverviewOpenParams) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateUserAgentChatOverviewOpen(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateUserAgentChatOverviewOpen").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserAgentChatOverviewOpen").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) UpdateUserAgentChatSendShortcut(ctx context.Context, arg database.UpdateUserAgentChatSendShortcutParams) (string, error) {
 	start := time.Now()
 	r0, r1 := m.s.UpdateUserAgentChatSendShortcut(ctx, arg)
@@ -6622,6 +6646,14 @@ func (m queryMetricsStore) UpdateUserChatCustomPrompt(ctx context.Context, arg d
 	r0, r1 := m.s.UpdateUserChatCustomPrompt(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateUserChatCustomPrompt").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserChatCustomPrompt").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) UpdateUserChatOverviewSectionOrder(ctx context.Context, arg database.UpdateUserChatOverviewSectionOrderParams) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateUserChatOverviewSectionOrder(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateUserChatOverviewSectionOrder").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserChatOverviewSectionOrder").Inc()
 	return r0, r1
 }
 

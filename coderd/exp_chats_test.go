@@ -525,14 +525,14 @@ func consumeChatModelConfigHook(hook *atomic.Pointer[uuid.UUID], id uuid.UUID) b
 	return hook.CompareAndSwap(target, nil)
 }
 
-func (s *chatModelConfigHookStore) GetAIProviderByIDForReferenceLock(
+func (s *chatModelConfigHookStore) GetAIProviderSummaryByIDForReferenceLock(
 	ctx context.Context,
 	id uuid.UUID,
-) (database.AIProvider, error) {
+) (database.AIProviderSummary, error) {
 	if consumeChatModelConfigHook(s.failProviderReferenceLock, id) {
-		return database.AIProvider{}, stderrors.New("forced provider reference lock failure")
+		return database.AIProviderSummary{}, stderrors.New("forced provider reference lock failure")
 	}
-	return s.Store.GetAIProviderByIDForReferenceLock(ctx, id)
+	return s.Store.GetAIProviderSummaryByIDForReferenceLock(ctx, id)
 }
 
 func (s *chatModelConfigHookStore) UpdateChatModelConfig(

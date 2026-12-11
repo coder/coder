@@ -270,7 +270,10 @@ func checkRateLimitError(resp *http.Response, clk quartz.Clock, resetHeader, rem
 	if retryAfter <= 0 {
 		return nil
 	}
-	return &RateLimitError{RetryAfter: clk.Now().Add(retryAfter + RateLimitPadding)}
+	// Add retryAfter and RateLimitPadding to time.Time separately rather than
+	// summing them as time.Duration; a retryAfter near math.MaxInt64 would
+	// overflow the duration sum and schedule RetryAfter in the past.
+	return &RateLimitError{RetryAfter: clk.Now().Add(retryAfter).Add(RateLimitPadding)}
 }
 
 // clampToInt32 saturates n to the int32 range used by the

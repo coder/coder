@@ -156,11 +156,13 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	return interceptor, nil
 }
 
-// CreateExtractor serves the chat completions route. The responses route has
-// no extractor yet.
-func (p *OpenAI) CreateExtractor(path string) extractors.Extractor {
-	if path == p.RoutePrefix()+routeChatCompletions {
+// CreateExtractor serves the chat completions and responses routes.
+func (p *OpenAI) CreateExtractor(path string, logger slog.Logger) extractors.Extractor {
+	switch path {
+	case p.RoutePrefix() + routeChatCompletions:
 		return extractors.NewChatCompletions()
+	case p.RoutePrefix() + routeResponses:
+		return extractors.NewResponses(logger)
 	}
 	return nil
 }

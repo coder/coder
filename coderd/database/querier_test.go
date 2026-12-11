@@ -13404,6 +13404,68 @@ func TestGetEnabledChatModelConfigsUsesAIProviders(t *testing.T) {
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
+func TestAIProviderSummaries(t *testing.T) {
+	t.Parallel()
+
+	settings := sql.NullString{String: `{"_type":"bedrock","_version":1,"region":"us-east-1"}`, Valid: true}
+	// Rows are in name order, the order GetAIProviderSummaries returns.
+	tests := []struct {
+		seed                database.AIProvider
+		hasKey, keylessAuth bool
+	}{
+		{seed: database.AIProvider{Name: "anthropic-keyed-settings", Type: database.AIProviderTypeAnthropic, Settings: settings}},
+		{
+			seed: database.AIProvider{
+				Name:                "anthropic-keyless-settings",
+				Type:                database.AIProviderTypeAnthropic,
+				Settings:            settings,
+				SupportsKeylessAuth: true,
+			},
+			keylessAuth: true,
+		},
+		{seed: database.AIProvider{Name: "bedrock", Type: database.AIProviderTypeBedrock}, keylessAuth: true},
+		{seed: database.AIProvider{Name: "key"}, hasKey: true},
+		{seed: database.AIProvider{Name: "no-key"}},
+	}
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _ := dbtestutil.NewDB(t)
+
+	for _, tt := range tests {
+		row := dbgen.AIProvider(t, db, tt.seed)
+		if tt.hasKey {
+			dbgen.AIProviderKey(t, db, database.AIProviderKey{ProviderID: row.ID})
+		}
+	}
+	deleted := dbgen.AIProvider(t, db, database.AIProvider{Name: "deleted"})
+	require.NoError(t, db.DeleteAIProviderByID(ctx, deleted.ID))
+
+	got, err := db.GetAIProviderSummaries(ctx, false)
+	require.NoError(t, err)
+	require.Len(t, got, len(tests))
+	for i, tt := range tests {
+		require.Equal(t, tt.seed.Name, got[i].Name)
+		require.Equal(t,
+			[]bool{tt.hasKey, tt.keylessAuth},
+			[]bool{got[i].HasKey, got[i].KeylessAuth},
+			tt.seed.Name,
+		)
+
+		byID, err := db.GetAIProviderSummaryByID(ctx, got[i].ID)
+		require.NoError(t, err)
+		require.Equal(t, got[i], byID)
+	}
+
+	_, err = db.GetAIProviderSummaryByID(ctx, deleted.ID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+
+	require.NoError(t, db.InTx(func(tx database.Store) error {
+		locked, err := tx.GetAIProviderSummaryByIDForReferenceLock(ctx, got[0].ID)
+		require.Equal(t, got[0], locked)
+		return err
+	}, nil))
+}
+
 func TestGetEnabledChatModelConfigsByOrganization(t *testing.T) {
 	t.Parallel()
 

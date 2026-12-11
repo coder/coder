@@ -619,6 +619,11 @@ const (
 	ApiKeyScopeChatAutomationUpdate                APIKeyScope = "chat_automation:update"
 	ApiKeyScopeChatAutomationDelete                APIKeyScope = "chat_automation:delete"
 	ApiKeyScopeChatAutomationRun                   APIKeyScope = "chat_automation:run"
+	ApiKeyScopeAIModelConfig                       APIKeyScope = "ai_model_config:*"
+	ApiKeyScopeAIModelConfigCreate                 APIKeyScope = "ai_model_config:create"
+	ApiKeyScopeAIModelConfigRead                   APIKeyScope = "ai_model_config:read"
+	ApiKeyScopeAIModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
+	ApiKeyScopeAIModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -928,7 +933,12 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeChatAutomationRead,
 		ApiKeyScopeChatAutomationUpdate,
 		ApiKeyScopeChatAutomationDelete,
-		ApiKeyScopeChatAutomationRun:
+		ApiKeyScopeChatAutomationRun,
+		ApiKeyScopeAIModelConfig,
+		ApiKeyScopeAIModelConfigCreate,
+		ApiKeyScopeAIModelConfigRead,
+		ApiKeyScopeAIModelConfigUpdate,
+		ApiKeyScopeAIModelConfigDelete:
 		return true
 	}
 	return false
@@ -1207,6 +1217,11 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeChatAutomationUpdate,
 		ApiKeyScopeChatAutomationDelete,
 		ApiKeyScopeChatAutomationRun,
+		ApiKeyScopeAIModelConfig,
+		ApiKeyScopeAIModelConfigCreate,
+		ApiKeyScopeAIModelConfigRead,
+		ApiKeyScopeAIModelConfigUpdate,
+		ApiKeyScopeAIModelConfigDelete,
 	}
 }
 
@@ -5631,6 +5646,8 @@ type AIProvider struct {
 	CreatedAt     time.Time      `db:"created_at" json:"created_at"`
 	UpdatedAt     time.Time      `db:"updated_at" json:"updated_at"`
 	Icon          string         `db:"icon" json:"icon"`
+	// Whether the settings let the provider authenticate without a key. Written with settings, which SQL cannot read when they are encrypted.
+	SupportsKeylessAuth bool `db:"supports_keyless_auth" json:"supports_keyless_auth"`
 }
 
 // API keys associated with AI providers. Bedrock providers have zero keys (they authenticate via settings). OpenAI and Anthropic providers have one or more keys for failover.
@@ -5643,6 +5660,21 @@ type AIProviderKey struct {
 	ApiKeyKeyID sql.NullString `db:"api_key_key_id" json:"api_key_key_id"`
 	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
+}
+
+// What the ai_provider read action may see. Never add the base URL, the settings or a key.
+type AIProviderSummary struct {
+	ID          uuid.UUID      `db:"id" json:"id"`
+	Type        AIProviderType `db:"type" json:"type"`
+	Name        string         `db:"name" json:"name"`
+	DisplayName sql.NullString `db:"display_name" json:"display_name"`
+	Icon        string         `db:"icon" json:"icon"`
+	Enabled     bool           `db:"enabled" json:"enabled"`
+	Deleted     bool           `db:"deleted" json:"deleted"`
+	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
+	HasKey      bool           `db:"has_key" json:"has_key"`
+	KeylessAuth bool           `db:"keyless_auth" json:"keyless_auth"`
 }
 
 type AISeatState struct {

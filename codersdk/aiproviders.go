@@ -118,13 +118,28 @@ func (s AIProviderSettings) MarshalJSON() ([]byte, error) {
 	if err := s.validateSingleVariant(); err != nil {
 		return nil, err
 	}
+	v := s.variant()
+	if v == nil {
+		return []byte("null"), nil
+	}
+	return marshalSettings(v)
+}
+
+// KeylessAuth reports whether the settings let the provider authenticate
+// without an API key.
+func (s AIProviderSettings) KeylessAuth() bool {
+	v := s.variant()
+	return v != nil && v.keylessAuth()
+}
+
+func (s AIProviderSettings) variant() settingsTyped {
 	switch {
 	case s.Bedrock != nil:
-		return marshalSettings(*s.Bedrock)
+		return *s.Bedrock
 	case s.ClaudePlatformAWS != nil:
-		return marshalSettings(*s.ClaudePlatformAWS)
+		return *s.ClaudePlatformAWS
 	default:
-		return []byte("null"), nil
+		return nil
 	}
 }
 
@@ -202,6 +217,7 @@ type aiProviderSettingsHeader struct {
 type settingsTyped interface {
 	settingsType() string
 	settingsVersion() int
+	keylessAuth() bool
 }
 
 // marshalSettings encodes a concrete settings struct and merges the

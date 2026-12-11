@@ -52,6 +52,7 @@ Actions: `create`, `write`, `delete`
 <tr><td><code>name</code></td><td>Yes</td></tr>
 <tr><td><code>settings</code></td><td>Yes</td></tr>
 <tr><td><code>settings_key_id</code></td><td>No</td></tr>
+<tr><td><code>supports_keyless_auth</code></td><td>Yes</td></tr>
 <tr><td><code>type</code></td><td>Yes</td></tr>
 <tr><td><code>updated_at</code></td><td>No</td></tr>
 </tbody>

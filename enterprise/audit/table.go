@@ -430,18 +430,19 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"updated_at":   ActionIgnore,
 	},
 	&database.AIProvider{}: {
-		"id":              ActionTrack,
-		"type":            ActionTrack,
-		"name":            ActionTrack,
-		"display_name":    ActionTrack,
-		"icon":            ActionTrack,
-		"enabled":         ActionTrack,
-		"deleted":         ActionTrack,
-		"base_url":        ActionTrack,
-		"settings":        ActionSecret, // Encrypted JSON blob may contain provider secrets (e.g. Bedrock access key + secret).
-		"settings_key_id": ActionIgnore, // dbcrypt key reference, derivable.
-		"created_at":      ActionIgnore, // Implicit; not useful in a diff.
-		"updated_at":      ActionIgnore, // Changes; not useful in a diff.
+		"id":                    ActionTrack,
+		"type":                  ActionTrack,
+		"name":                  ActionTrack,
+		"display_name":          ActionTrack,
+		"icon":                  ActionTrack,
+		"enabled":               ActionTrack,
+		"deleted":               ActionTrack,
+		"base_url":              ActionTrack,
+		"settings":              ActionSecret, // Encrypted JSON blob may contain provider secrets (e.g. Bedrock access key + secret).
+		"settings_key_id":       ActionIgnore, // dbcrypt key reference, derivable.
+		"supports_keyless_auth": ActionTrack,
+		"created_at":            ActionIgnore, // Implicit; not useful in a diff.
+		"updated_at":            ActionIgnore, // Changes; not useful in a diff.
 	},
 	&database.AIProviderKey{}: {
 		"id":             ActionTrack,

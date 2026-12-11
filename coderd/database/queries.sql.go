@@ -292,41 +292,6 @@ func (q *sqlQuerier) GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (AI
 	return i, err
 }
 
-const getAIProviderKeyPresence = `-- name: GetAIProviderKeyPresence :many
-SELECT DISTINCT
-    provider_id
-FROM
-    ai_provider_keys
-WHERE
-    provider_id = ANY($1::uuid[])
-ORDER BY
-    provider_id ASC
-`
-
-// Returns the provider IDs that have at least one provider-scoped key.
-func (q *sqlQuerier) GetAIProviderKeyPresence(ctx context.Context, providerIds []uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.QueryContext(ctx, getAIProviderKeyPresence, pq.Array(providerIds))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var provider_id uuid.UUID
-		if err := rows.Scan(&provider_id); err != nil {
-			return nil, err
-		}
-		items = append(items, provider_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getAIProviderKeys = `-- name: GetAIProviderKeys :many
 SELECT
     ai_provider_keys.id, ai_provider_keys.provider_id, ai_provider_keys.api_key, ai_provider_keys.api_key_key_id, ai_provider_keys.created_at, ai_provider_keys.updated_at
@@ -571,7 +536,7 @@ func (q *sqlQuerier) DeleteAIProviderByID(ctx context.Context, id uuid.UUID) err
 
 const getAIProviderByID = `-- name: GetAIProviderByID :one
 SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 FROM
     ai_providers
 WHERE
@@ -594,46 +559,14 @@ func (q *sqlQuerier) GetAIProviderByID(ctx context.Context, id uuid.UUID) (AIPro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
-	)
-	return i, err
-}
-
-const getAIProviderByIDForReferenceLock = `-- name: GetAIProviderByIDForReferenceLock :one
-SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon
-FROM
-    ai_providers
-WHERE
-    id = $1::uuid AND deleted = FALSE
-FOR SHARE
-`
-
-// Lock the provider row until the model-config write completes. The
-// transaction alone does not stop a concurrent soft-delete or disable
-// between validation and writing the model config reference.
-func (q *sqlQuerier) GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (AIProvider, error) {
-	row := q.db.QueryRowContext(ctx, getAIProviderByIDForReferenceLock, id)
-	var i AIProvider
-	err := row.Scan(
-		&i.ID,
-		&i.Type,
-		&i.Name,
-		&i.DisplayName,
-		&i.Enabled,
-		&i.Deleted,
-		&i.BaseUrl,
-		&i.Settings,
-		&i.SettingsKeyID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Icon,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
 
 const getAIProviderByName = `-- name: GetAIProviderByName :one
 SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 FROM
     ai_providers
 WHERE
@@ -656,23 +589,16 @@ func (q *sqlQuerier) GetAIProviderByName(ctx context.Context, name string) (AIPr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
 
 const getAIProviderSummaries = `-- name: GetAIProviderSummaries :many
 SELECT DISTINCT ON (name)
-    id,
-    type,
-    name,
-    display_name,
-    icon,
-    enabled,
-    deleted,
-    created_at,
-    updated_at
+    id, type, name, display_name, icon, enabled, deleted, created_at, updated_at, has_key, keyless_auth
 FROM
-    ai_providers
+    ai_provider_summaries
 WHERE
     $1::boolean OR NOT deleted
 ORDER BY
@@ -681,27 +607,15 @@ ORDER BY
     updated_at DESC
 `
 
-type GetAIProviderSummariesRow struct {
-	ID          uuid.UUID      `db:"id" json:"id"`
-	Type        AIProviderType `db:"type" json:"type"`
-	Name        string         `db:"name" json:"name"`
-	DisplayName sql.NullString `db:"display_name" json:"display_name"`
-	Icon        string         `db:"icon" json:"icon"`
-	Enabled     bool           `db:"enabled" json:"enabled"`
-	Deleted     bool           `db:"deleted" json:"deleted"`
-	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
-	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
-}
-
-func (q *sqlQuerier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]GetAIProviderSummariesRow, error) {
+func (q *sqlQuerier) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]AIProviderSummary, error) {
 	rows, err := q.db.QueryContext(ctx, getAIProviderSummaries, includeDeleted)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetAIProviderSummariesRow
+	var items []AIProviderSummary
 	for rows.Next() {
-		var i GetAIProviderSummariesRow
+		var i AIProviderSummary
 		if err := rows.Scan(
 			&i.ID,
 			&i.Type,
@@ -712,6 +626,8 @@ func (q *sqlQuerier) GetAIProviderSummaries(ctx context.Context, includeDeleted 
 			&i.Deleted,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.HasKey,
+			&i.KeylessAuth,
 		); err != nil {
 			return nil, err
 		}
@@ -726,9 +642,69 @@ func (q *sqlQuerier) GetAIProviderSummaries(ctx context.Context, includeDeleted 
 	return items, nil
 }
 
+const getAIProviderSummaryByID = `-- name: GetAIProviderSummaryByID :one
+SELECT
+    id, type, name, display_name, icon, enabled, deleted, created_at, updated_at, has_key, keyless_auth
+FROM
+    ai_provider_summaries
+WHERE
+    id = $1::uuid AND deleted = FALSE
+`
+
+func (q *sqlQuerier) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (AIProviderSummary, error) {
+	row := q.db.QueryRowContext(ctx, getAIProviderSummaryByID, id)
+	var i AIProviderSummary
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Name,
+		&i.DisplayName,
+		&i.Icon,
+		&i.Enabled,
+		&i.Deleted,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasKey,
+		&i.KeylessAuth,
+	)
+	return i, err
+}
+
+const getAIProviderSummaryByIDForReferenceLock = `-- name: GetAIProviderSummaryByIDForReferenceLock :one
+SELECT
+    id, type, name, display_name, icon, enabled, deleted, created_at, updated_at, has_key, keyless_auth
+FROM
+    ai_provider_summaries
+WHERE
+    id = $1::uuid AND deleted = FALSE
+FOR SHARE
+`
+
+// Lock the provider row until the model-config write completes. The
+// transaction alone does not stop a concurrent soft-delete or disable
+// between validation and writing the model config reference.
+func (q *sqlQuerier) GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (AIProviderSummary, error) {
+	row := q.db.QueryRowContext(ctx, getAIProviderSummaryByIDForReferenceLock, id)
+	var i AIProviderSummary
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Name,
+		&i.DisplayName,
+		&i.Icon,
+		&i.Enabled,
+		&i.Deleted,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HasKey,
+		&i.KeylessAuth,
+	)
+	return i, err
+}
+
 const getAIProviders = `-- name: GetAIProviders :many
 SELECT
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 FROM
     ai_providers
 WHERE
@@ -767,6 +743,7 @@ func (q *sqlQuerier) GetAIProviders(ctx context.Context, arg GetAIProvidersParam
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Icon,
+			&i.SupportsKeylessAuth,
 		); err != nil {
 			return nil, err
 		}
@@ -791,7 +768,8 @@ INSERT INTO ai_providers (
     enabled,
     base_url,
     settings,
-    settings_key_id
+    settings_key_id,
+    supports_keyless_auth
 ) VALUES (
     $1::uuid,
     $2::ai_provider_type,
@@ -801,22 +779,24 @@ INSERT INTO ai_providers (
     $6::boolean,
     $7::text,
     $8::text,
-    $9::text
+    $9::text,
+    $10::boolean
 )
 RETURNING
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 `
 
 type InsertAIProviderParams struct {
-	ID            uuid.UUID      `db:"id" json:"id"`
-	Type          AIProviderType `db:"type" json:"type"`
-	Name          string         `db:"name" json:"name"`
-	DisplayName   sql.NullString `db:"display_name" json:"display_name"`
-	Icon          string         `db:"icon" json:"icon"`
-	Enabled       bool           `db:"enabled" json:"enabled"`
-	BaseUrl       string         `db:"base_url" json:"base_url"`
-	Settings      sql.NullString `db:"settings" json:"settings"`
-	SettingsKeyID sql.NullString `db:"settings_key_id" json:"settings_key_id"`
+	ID                  uuid.UUID      `db:"id" json:"id"`
+	Type                AIProviderType `db:"type" json:"type"`
+	Name                string         `db:"name" json:"name"`
+	DisplayName         sql.NullString `db:"display_name" json:"display_name"`
+	Icon                string         `db:"icon" json:"icon"`
+	Enabled             bool           `db:"enabled" json:"enabled"`
+	BaseUrl             string         `db:"base_url" json:"base_url"`
+	Settings            sql.NullString `db:"settings" json:"settings"`
+	SettingsKeyID       sql.NullString `db:"settings_key_id" json:"settings_key_id"`
+	SupportsKeylessAuth bool           `db:"supports_keyless_auth" json:"supports_keyless_auth"`
 }
 
 func (q *sqlQuerier) InsertAIProvider(ctx context.Context, arg InsertAIProviderParams) (AIProvider, error) {
@@ -830,6 +810,7 @@ func (q *sqlQuerier) InsertAIProvider(ctx context.Context, arg InsertAIProviderP
 		arg.BaseUrl,
 		arg.Settings,
 		arg.SettingsKeyID,
+		arg.SupportsKeylessAuth,
 	)
 	var i AIProvider
 	err := row.Scan(
@@ -845,6 +826,7 @@ func (q *sqlQuerier) InsertAIProvider(ctx context.Context, arg InsertAIProviderP
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
@@ -860,22 +842,24 @@ SET
     base_url = $5::text,
     settings = $6::text,
     settings_key_id = $7::text,
+    supports_keyless_auth = $8::boolean,
     updated_at = NOW()
 WHERE
-    id = $8::uuid AND deleted = FALSE
+    id = $9::uuid AND deleted = FALSE
 RETURNING
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 `
 
 type UpdateAIProviderParams struct {
-	Type          AIProviderType `db:"type" json:"type"`
-	DisplayName   sql.NullString `db:"display_name" json:"display_name"`
-	Icon          string         `db:"icon" json:"icon"`
-	Enabled       bool           `db:"enabled" json:"enabled"`
-	BaseUrl       string         `db:"base_url" json:"base_url"`
-	Settings      sql.NullString `db:"settings" json:"settings"`
-	SettingsKeyID sql.NullString `db:"settings_key_id" json:"settings_key_id"`
-	ID            uuid.UUID      `db:"id" json:"id"`
+	Type                AIProviderType `db:"type" json:"type"`
+	DisplayName         sql.NullString `db:"display_name" json:"display_name"`
+	Icon                string         `db:"icon" json:"icon"`
+	Enabled             bool           `db:"enabled" json:"enabled"`
+	BaseUrl             string         `db:"base_url" json:"base_url"`
+	Settings            sql.NullString `db:"settings" json:"settings"`
+	SettingsKeyID       sql.NullString `db:"settings_key_id" json:"settings_key_id"`
+	SupportsKeylessAuth bool           `db:"supports_keyless_auth" json:"supports_keyless_auth"`
+	ID                  uuid.UUID      `db:"id" json:"id"`
 }
 
 func (q *sqlQuerier) UpdateAIProvider(ctx context.Context, arg UpdateAIProviderParams) (AIProvider, error) {
@@ -887,6 +871,7 @@ func (q *sqlQuerier) UpdateAIProvider(ctx context.Context, arg UpdateAIProviderP
 		arg.BaseUrl,
 		arg.Settings,
 		arg.SettingsKeyID,
+		arg.SupportsKeylessAuth,
 		arg.ID,
 	)
 	var i AIProvider
@@ -903,6 +888,7 @@ func (q *sqlQuerier) UpdateAIProvider(ctx context.Context, arg UpdateAIProviderP
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
@@ -917,7 +903,7 @@ SET
 WHERE
     id = $3::uuid
 RETURNING
-    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon
+    id, type, name, display_name, enabled, deleted, base_url, settings, settings_key_id, created_at, updated_at, icon, supports_keyless_auth
 `
 
 type UpdateEncryptedAIProviderSettingsParams struct {
@@ -946,6 +932,7 @@ func (q *sqlQuerier) UpdateEncryptedAIProviderSettings(ctx context.Context, arg 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Icon,
+		&i.SupportsKeylessAuth,
 	)
 	return i, err
 }
@@ -36576,6 +36563,25 @@ func (q *sqlQuerier) GetAuthorizationUserRoles(ctx context.Context, userID uuid.
 	return i, err
 }
 
+const getUserAgentChatOverviewOpen = `-- name: GetUserAgentChatOverviewOpen :one
+SELECT
+	COALESCE((
+		SELECT value::boolean
+		FROM user_configs
+		WHERE user_id = $1
+			AND key = 'preference_agent_chat_overview_open'
+	), true)::boolean AS agent_chat_overview_open
+`
+
+// The overview card is open until the user closes it, so a user without a
+// stored choice reads as open.
+func (q *sqlQuerier) GetUserAgentChatOverviewOpen(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getUserAgentChatOverviewOpen, userID)
+	var agent_chat_overview_open bool
+	err := row.Scan(&agent_chat_overview_open)
+	return agent_chat_overview_open, err
+}
+
 const getUserAgentChatSendShortcut = `-- name: GetUserAgentChatSendShortcut :one
 SELECT
 	value AS agent_chat_send_shortcut
@@ -36771,6 +36777,23 @@ func (q *sqlQuerier) GetUserChatDebugLoggingEnabled(ctx context.Context, userID 
 	var debug_logging_enabled bool
 	err := row.Scan(&debug_logging_enabled)
 	return debug_logging_enabled, err
+}
+
+const getUserChatOverviewSectionOrder = `-- name: GetUserChatOverviewSectionOrder :one
+SELECT
+	value AS chat_overview_section_order
+FROM
+	user_configs
+WHERE
+	user_id = $1
+	AND key = 'preference_chat_overview_section_order'
+`
+
+func (q *sqlQuerier) GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUserChatOverviewSectionOrder, userID)
+	var chat_overview_section_order string
+	err := row.Scan(&chat_overview_section_order)
+	return chat_overview_section_order, err
 }
 
 const getUserCodeDiffDisplayMode = `-- name: GetUserCodeDiffDisplayMode :one
@@ -37361,6 +37384,33 @@ func (q *sqlQuerier) UpdateInactiveUsersToDormant(ctx context.Context, arg Updat
 	return items, nil
 }
 
+const updateUserAgentChatOverviewOpen = `-- name: UpdateUserAgentChatOverviewOpen :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	($1, 'preference_agent_chat_overview_open', ($2::boolean)::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = ($2::boolean)::text
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'preference_agent_chat_overview_open'
+RETURNING value::boolean AS agent_chat_overview_open
+`
+
+type UpdateUserAgentChatOverviewOpenParams struct {
+	UserID                uuid.UUID `db:"user_id" json:"user_id"`
+	AgentChatOverviewOpen bool      `db:"agent_chat_overview_open" json:"agent_chat_overview_open"`
+}
+
+func (q *sqlQuerier) UpdateUserAgentChatOverviewOpen(ctx context.Context, arg UpdateUserAgentChatOverviewOpenParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, updateUserAgentChatOverviewOpen, arg.UserID, arg.AgentChatOverviewOpen)
+	var agent_chat_overview_open bool
+	err := row.Scan(&agent_chat_overview_open)
+	return agent_chat_overview_open, err
+}
+
 const updateUserAgentChatSendShortcut = `-- name: UpdateUserAgentChatSendShortcut :one
 INSERT INTO
 	user_configs (user_id, key, value)
@@ -37434,6 +37484,33 @@ func (q *sqlQuerier) UpdateUserChatCustomPrompt(ctx context.Context, arg UpdateU
 	var i UserConfig
 	err := row.Scan(&i.UserID, &i.Key, &i.Value)
 	return i, err
+}
+
+const updateUserChatOverviewSectionOrder = `-- name: UpdateUserChatOverviewSectionOrder :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	($1, 'preference_chat_overview_section_order', $2::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = $2
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'preference_chat_overview_section_order'
+RETURNING value AS chat_overview_section_order
+`
+
+type UpdateUserChatOverviewSectionOrderParams struct {
+	UserID                   uuid.UUID `db:"user_id" json:"user_id"`
+	ChatOverviewSectionOrder string    `db:"chat_overview_section_order" json:"chat_overview_section_order"`
+}
+
+func (q *sqlQuerier) UpdateUserChatOverviewSectionOrder(ctx context.Context, arg UpdateUserChatOverviewSectionOrderParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, updateUserChatOverviewSectionOrder, arg.UserID, arg.ChatOverviewSectionOrder)
+	var chat_overview_section_order string
+	err := row.Scan(&chat_overview_section_order)
+	return chat_overview_section_order, err
 }
 
 const updateUserCodeDiffDisplayMode = `-- name: UpdateUserCodeDiffDisplayMode :one
