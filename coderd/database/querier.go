@@ -1463,7 +1463,8 @@ type sqlcQuerier interface {
 	// Returns true when there is no heartbeat row for (chat_id, runner_id)
 	// or the existing row is older than @stale_seconds seconds by database
 	// time. chatstate calls this in a single query so the staleness check
-	// is atomic and does not depend on the caller's local clock.
+	// is atomic and does not depend on the caller's local clock. Anchoring
+	// on chats ensures a missing chat returns sql.ErrNoRows.
 	IsChatHeartbeatStale(ctx context.Context, arg IsChatHeartbeatStaleParams) (bool, error)
 	IsChatProjectUsableByUserID(ctx context.Context, arg IsChatProjectUsableByUserIDParams) (bool, error)
 	// LinkChatFilesAfterLock requires the chat row lock. When the batch would

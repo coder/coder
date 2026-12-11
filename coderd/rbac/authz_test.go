@@ -427,4 +427,223 @@ func TestCache(t *testing.T) {
 		rec.AssertActor(t, subj2, pairs...)
 		require.NoError(t, rec.AllAsserted(), "all assertions should have been made")
 	})
+
+	t.Run("AlwaysAllowedCacheHitAndIsolation", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := context.Background()
+		rec := &coderdtest.RecordingAuthorizer{
+			Wrapped: rbac.NewStrictAuthorizer(prometheus.NewRegistry()),
+		}
+		authz := rbac.Cacher(rec)
+		uncond, ok := authz.(rbac.UnconditionalAuthorizer)
+		require.True(t, ok)
+
+		owner := rbac.Subject{
+			ID:    uuid.NewString(),
+			Roles: rbac.RoleIdentifiers{rbac.RoleOwner()},
+			Scope: rbac.ScopeAll,
+		}
+		member := rbac.Subject{
+			ID:    uuid.NewString(),
+			Roles: rbac.RoleIdentifiers{rbac.RoleMember()},
+			Scope: rbac.ScopeAll,
+		}
+		scopedOwner := rbac.Subject{
+			ID:    owner.ID,
+			Roles: owner.Roles,
+			Scope: rbac.Scope{
+				Role: rbac.Role{
+					Identifier: rbac.RoleIdentifier{Name: "allowlist"},
+					Site:       rbac.Permissions(map[string][]policy.Action{rbac.ResourceChat.Type: {policy.ActionRead}}),
+				},
+				AllowIDList: []rbac.AllowListElement{{Type: rbac.ResourceChat.Type, ID: uuid.NewString()}},
+			},
+		}
+
+		// Calling AlwaysAllowed twice for the same subject/action/objectType
+		// hits the underlying authorizer only once.
+		a1, err := uncond.AlwaysAllowed(ctx, owner, policy.ActionUpdate, rbac.ResourceChat.Type)
+		require.NoError(t, err)
+		require.True(t, a1)
+		a2, err := uncond.AlwaysAllowed(ctx, owner, policy.ActionUpdate, rbac.ResourceChat.Type)
+		require.NoError(t, err)
+		require.True(t, a2)
+		require.Equal(t, 1, rec.PrepareCount(owner.ID, policy.ActionUpdate, rbac.ResourceChat.Type))
+
+		// Different action is cached separately.
+		aRead, err := uncond.AlwaysAllowed(ctx, owner, policy.ActionRead, rbac.ResourceChat.Type)
+		require.NoError(t, err)
+		require.True(t, aRead)
+		require.Equal(t, 1, rec.PrepareCount(owner.ID, policy.ActionRead, rbac.ResourceChat.Type))
+
+		// Members have no site-level chat permission, so AlwaysAllowed
+		// short-circuits before touching the cache or calling the wrapped
+		// authorizer.
+		am1, err := uncond.AlwaysAllowed(ctx, member, policy.ActionUpdate, rbac.ResourceChat.Type)
+		require.NoError(t, err)
+		require.False(t, am1)
+		am2, err := uncond.AlwaysAllowed(ctx, member, policy.ActionUpdate, rbac.ResourceChat.Type)
+		require.NoError(t, err)
+		require.False(t, am2)
+		require.Equal(t, 0, rec.PrepareCount(member.ID, policy.ActionUpdate, rbac.ResourceChat.Type))
+
+		// Same subject ID with a narrower scope holds a site-level role
+		// permission so it evaluates via Rego, returns false, and caches that
+		// false result without colliding with ScopeAll.
+		as1, err := uncond.AlwaysAllowed(ctx, scopedOwner, policy.ActionRead, rbac.ResourceChat.Type)
+		require.NoError(t, err)
+		require.False(t, as1)
+		as2, err := uncond.AlwaysAllowed(ctx, scopedOwner, policy.ActionRead, rbac.ResourceChat.Type)
+		require.NoError(t, err)
+		require.False(t, as2)
+		// owner.ID had 1 call for ScopeAll ActionRead + 1 call for scopedOwner ActionRead.
+		require.Equal(t, 2, rec.PrepareCount(owner.ID, policy.ActionRead, rbac.ResourceChat.Type))
+	})
+}
+
+func TestUnconditionalAuthorizer(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	authz := rbac.NewStrictAuthorizer(prometheus.NewRegistry())
+	uncond, ok := authz.(rbac.UnconditionalAuthorizer)
+	require.True(t, ok, "expected RegoAuthorizer to implement UnconditionalAuthorizer")
+	orgID := uuid.New()
+	chatID := uuid.New()
+
+	alwaysAllowed := func(t *testing.T, subject rbac.Subject, action policy.Action, objectType string) bool {
+		t.Helper()
+		allowed, err := uncond.AlwaysAllowed(ctx, subject, action, objectType)
+		require.NoError(t, err)
+		return allowed
+	}
+
+	t.Run("UnrestrictedOwner", func(t *testing.T) {
+		t.Parallel()
+		owner := rbac.Subject{
+			ID:    uuid.NewString(),
+			Roles: rbac.RoleIdentifiers{rbac.RoleOwner()},
+			Scope: rbac.ScopeAll,
+		}
+		require.True(t, alwaysAllowed(t, owner, policy.ActionRead, rbac.ResourceChat.Type))
+		require.True(t, alwaysAllowed(t, owner, policy.ActionUpdate, rbac.ResourceChat.Type))
+	})
+
+	t.Run("OrgScopedMemberWithAgentsAccess", func(t *testing.T) {
+		t.Parallel()
+		member := rbac.Subject{
+			ID: uuid.NewString(),
+			Roles: rbac.RoleIdentifiers{
+				rbac.RoleMember(),
+				rbac.ScopedRoleAgentsAccess(orgID),
+			},
+			Scope: rbac.ScopeAll,
+		}
+		require.False(t, alwaysAllowed(t, member, policy.ActionRead, rbac.ResourceChat.Type))
+		require.False(t, alwaysAllowed(t, member, policy.ActionUpdate, rbac.ResourceChat.Type))
+	})
+
+	t.Run("IDScopedOwnerToken", func(t *testing.T) {
+		t.Parallel()
+		allScope, err := rbac.ScopeAll.Expand()
+		require.NoError(t, err)
+		scopedOwner := rbac.Subject{
+			ID:    uuid.NewString(),
+			Roles: rbac.RoleIdentifiers{rbac.RoleOwner()},
+			Scope: rbac.Scope{
+				Role:        allScope.Role,
+				AllowIDList: []rbac.AllowListElement{{Type: rbac.ResourceChat.Type, ID: chatID.String()}},
+			},
+		}
+		require.False(t, alwaysAllowed(t, scopedOwner, policy.ActionRead, rbac.ResourceChat.Type))
+		require.False(t, alwaysAllowed(t, scopedOwner, policy.ActionUpdate, rbac.ResourceChat.Type))
+	})
+
+	t.Run("ExplicitSiteDeny", func(t *testing.T) {
+		t.Parallel()
+		denied := rbac.Subject{
+			ID: uuid.NewString(),
+			Roles: rbac.Roles{
+				{
+					Identifier: rbac.RoleIdentifier{Name: "site-allow-and-deny"},
+					Site: []rbac.Permission{
+						{ResourceType: rbac.ResourceChat.Type, Action: policy.ActionUpdate},
+						{Negate: true, ResourceType: rbac.ResourceChat.Type, Action: policy.ActionUpdate},
+					},
+					User:    []rbac.Permission{},
+					ByOrgID: map[string]rbac.OrgPermissions{},
+				},
+			},
+			Scope: rbac.ScopeAll,
+		}
+		require.False(t, alwaysAllowed(t, denied, policy.ActionUpdate, rbac.ResourceChat.Type))
+	})
+
+	t.Run("UserLevelOnlyGrantWithBlankID", func(t *testing.T) {
+		t.Parallel()
+		// A bare synthetic object check would match blank owner == blank ID,
+		// whereas partial evaluation leaves owner unknown and must return false.
+		userOnly := rbac.Subject{
+			ID: "",
+			Roles: rbac.Roles{
+				{
+					Identifier: rbac.RoleIdentifier{Name: "user-only"},
+					Site:       []rbac.Permission{},
+					User:       rbac.Permissions(map[string][]policy.Action{rbac.ResourceChat.Type: {policy.ActionRead}}),
+					ByOrgID:    map[string]rbac.OrgPermissions{},
+				},
+			},
+			Scope: rbac.ScopeAll,
+		}
+		require.False(t, alwaysAllowed(t, userOnly, policy.ActionRead, rbac.ResourceChat.Type))
+	})
+
+	t.Run("SiteWideCustomRole", func(t *testing.T) {
+		t.Parallel()
+		siteRole := rbac.Subject{
+			ID: uuid.NewString(),
+			Roles: rbac.Roles{
+				{
+					Identifier: rbac.RoleIdentifier{Name: "site-chat-rw"},
+					Site: rbac.Permissions(map[string][]policy.Action{
+						rbac.ResourceChat.Type: {policy.ActionRead, policy.ActionUpdate},
+					}),
+					User:    []rbac.Permission{},
+					ByOrgID: map[string]rbac.OrgPermissions{},
+				},
+			},
+			Scope: rbac.ScopeAll,
+		}
+		require.True(t, alwaysAllowed(t, siteRole, policy.ActionRead, rbac.ResourceChat.Type))
+		require.True(t, alwaysAllowed(t, siteRole, policy.ActionUpdate, rbac.ResourceChat.Type))
+		require.False(t, alwaysAllowed(t, siteRole, policy.ActionShare, rbac.ResourceChat.Type))
+	})
+}
+
+//nolint:paralleltest // ReloadBuiltinRoles mutates global state.
+func TestAlwaysAllowedCacheInvalidatedOnReloadBuiltinRoles(t *testing.T) {
+	t.Cleanup(func() { rbac.ReloadBuiltinRoles(nil) })
+
+	ctx := context.Background()
+	authz := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+	uncond, ok := authz.(rbac.UnconditionalAuthorizer)
+	require.True(t, ok)
+	// Every real user carries RoleMember alongside RoleOwner; NoChatSharing
+	// attaches the site-level deny to RoleMember.
+	owner := rbac.Subject{
+		ID:    uuid.NewString(),
+		Roles: rbac.RoleIdentifiers{rbac.RoleMember(), rbac.RoleOwner()},
+		Scope: rbac.ScopeAll,
+	}
+
+	rbac.ReloadBuiltinRoles(nil)
+	a1, err := uncond.AlwaysAllowed(ctx, owner, policy.ActionShare, rbac.ResourceChat.Type)
+	require.NoError(t, err)
+	require.True(t, a1)
+
+	rbac.ReloadBuiltinRoles(&rbac.RoleOptions{NoChatSharing: true})
+	a2, err := uncond.AlwaysAllowed(ctx, owner, policy.ActionShare, rbac.ResourceChat.Type)
+	require.NoError(t, err)
+	require.False(t, a2)
 }

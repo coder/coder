@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,29 +35,71 @@ type AuthCall struct {
 	Object Object
 }
 
-// hashAuthorizeCall guarantees a unique hash for a given auth call.
-// If two hashes are equal, then the result of a given authorize() call
-// will be the same.
-//
-// Note that this ignores some fields such as the permissions within a given
-// role, as this assumes all roles are static to a given role name.
-func hashAuthorizeCall(actor Subject, action policy.Action, object Object) [32]byte {
+// hashCacheKey hashes builtInRolesVersion together with all supplied JSON
+// values so that ReloadBuiltinRoles invalidates cached entries. Returns false
+// if encoding fails so callers bypass the cache rather than colliding keys.
+func hashCacheKey(values ...any) ([32]byte, bool) {
 	var hashOut [32]byte
 	hash := sha256.New()
+
+	var verBuf [8]byte
+	binary.LittleEndian.PutUint64(verBuf[:], builtInRolesVersion.Load())
+	if _, err := hash.Write(verBuf[:]); err != nil {
+		return hashOut, false
+	}
 
 	// We use JSON for the forward security benefits if the rbac structs are
 	// modified without consideration for the caching layer.
 	enc := json.NewEncoder(hash)
-	_ = enc.Encode(actor)
-	_ = enc.Encode(action)
-	_ = enc.Encode(object)
+	for _, v := range values {
+		if err := enc.Encode(v); err != nil {
+			return hashOut, false
+		}
+	}
 
-	// We might be able to avoid this extra copy?
-	// sha256.Sum256() returns a [32]byte. We need to return
-	// an array vs a slice so we can use it as a key in the cache.
-	image := hash.Sum(nil)
-	copy(hashOut[:], image)
-	return hashOut
+	copy(hashOut[:], hash.Sum(nil))
+	return hashOut, true
+}
+
+// hashAuthorizeCall guarantees a unique hash for a given auth call.
+// If two hashes are equal, then the result of a given authorize() call
+// will be the same.
+func hashAuthorizeCall(actor Subject, action policy.Action, object Object) ([32]byte, bool) {
+	return hashCacheKey(actor, action, object)
+}
+
+// hashAlwaysAllowedCall hashes an AlwaysAllowed call input together with the
+// built-in roles version so that ReloadBuiltinRoles invalidates cached entries.
+func hashAlwaysAllowedCall(actor Subject, action policy.Action, objectType string) ([32]byte, bool) {
+	return hashCacheKey(actor, action, objectType)
+}
+
+// hasPositiveSitePermission reports whether any expanded role on subject grants
+// a non-negated site-level permission matching action and objectType. In
+// policy.rego, user, org, org-member, and ACL rules all inspect unknown object
+// fields during partial evaluation and can never yield an empty residual, so a
+// subject without a matching positive site permission can never be
+// unconditionally allowed.
+func hasPositiveSitePermission(subject Subject, action policy.Action, objectType string) (bool, error) {
+	if subject.Roles == nil {
+		return false, xerrors.Errorf("subject must have roles")
+	}
+	roles, err := subject.Roles.Expand()
+	if err != nil {
+		return false, xerrors.Errorf("expand roles: %w", err)
+	}
+	for _, role := range roles {
+		for _, perm := range role.Site {
+			if perm.Negate {
+				continue
+			}
+			if (perm.ResourceType == policy.WildcardSymbol || perm.ResourceType == objectType) &&
+				(perm.Action == policy.WildcardSymbol || perm.Action == action) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // SubjectType represents the type of subject in the RBAC system.
@@ -213,6 +256,13 @@ type PreparedAuthorized interface {
 	CompileToSQL(ctx context.Context, cfg regosql.ConvertConfig) (string, error)
 }
 
+// UnconditionalAuthorizer is an optional capability implemented by Authorizer
+// implementations that can prove a subject is allowed to perform action on any
+// concrete object of objectType regardless of ID, owner, organization, or ACLs.
+type UnconditionalAuthorizer interface {
+	AlwaysAllowed(ctx context.Context, subject Subject, action policy.Action, objectType string) (bool, error)
+}
+
 // DefaultFilterThreshold is the object count at or above which Filter switches
 // from a full evaluation per object to a single partial evaluation (Prepare)
 // reused across the set. Benchmarks show Authorize is faster than the Prepare
@@ -313,7 +363,10 @@ type RegoAuthorizer struct {
 	strict bool
 }
 
-var _ Authorizer = (*RegoAuthorizer)(nil)
+var (
+	_ Authorizer              = (*RegoAuthorizer)(nil)
+	_ UnconditionalAuthorizer = (*RegoAuthorizer)(nil)
+)
 
 var (
 	// Load the policy from policy.rego in this directory.
@@ -526,6 +579,37 @@ func (a RegoAuthorizer) Prepare(ctx context.Context, subject Subject, action pol
 
 	a.prepareHist.Observe(time.Since(start).Seconds())
 	return prepared, nil
+}
+
+// AlwaysAllowed reports whether partial evaluation proves subject may perform
+// action on any concrete object of objectType regardless of object ID, owner,
+// organization, or ACLs. It inspects only the partial-evaluation queries
+// without compiling or retaining residual ASTs.
+func (a RegoAuthorizer) AlwaysAllowed(ctx context.Context, subject Subject, action policy.Action, objectType string) (bool, error) {
+	if subject.Scope == nil {
+		return false, xerrors.Errorf("subject must have a scope")
+	}
+	hasSite, err := hasPositiveSitePermission(subject, action, objectType)
+	if err != nil || !hasSite {
+		return false, err
+	}
+
+	input, err := regoPartialInputValue(subject, action, objectType)
+	if err != nil {
+		return false, xerrors.Errorf("prepare input: %w", err)
+	}
+
+	partialQueries, err := a.partialQuery.Partial(ctx, rego.EvalParsedInput(input))
+	if err != nil {
+		return false, xerrors.Errorf("prepare: %w", correctCancelError(err))
+	}
+
+	for _, q := range partialQueries.Queries {
+		if q.String() == "" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // PartialAuthorizer is a prepared authorizer with the subject, action, and
@@ -780,8 +864,15 @@ type authCache struct {
 	// deterministic function.
 	cache *tlru.Cache[[32]byte, error]
 
+	// alwaysAllowedCache caches boolean unconditional-permission proofs keyed by
+	// subject, action, objectType, and built-in role version so repeated checks
+	// avoid re-running Rego partial evaluation without retaining residual ASTs.
+	alwaysAllowedCache *tlru.Cache[[32]byte, bool]
+
 	authz Authorizer
 }
+
+var _ UnconditionalAuthorizer = (*authCache)(nil)
 
 // Cacher returns an Authorizer that can use a cache to short circuit duplicate
 // calls to the Authorizer. This is useful when multiple calls are made to the
@@ -795,16 +886,19 @@ func Cacher(authz Authorizer) Authorizer {
 		authz: authz,
 		// In practice, this cache should never come close to filling since the
 		// authorization calls are kept for a minute at most.
-		cache: tlru.New[[32]byte](tlru.ConstantCost[error], 64*1024),
+		cache:              tlru.New[[32]byte](tlru.ConstantCost[error], 64*1024),
+		alwaysAllowedCache: tlru.New[[32]byte](tlru.ConstantCost[bool], 4*1024),
 	}
 }
 
 func (c *authCache) Authorize(ctx context.Context, subject Subject, action policy.Action, object Object) error {
-	authorizeCacheKey := hashAuthorizeCall(subject, action, object)
-
-	var err error
-	err, _, ok := c.cache.Get(authorizeCacheKey)
+	authorizeCacheKey, ok := hashAuthorizeCall(subject, action, object)
 	if !ok {
+		return c.authz.Authorize(ctx, subject, action, object)
+	}
+
+	err, _, hit := c.cache.Get(authorizeCacheKey)
+	if !hit {
 		err = c.authz.Authorize(ctx, subject, action, object)
 		// If there is a transient error such as a context cancellation, do not
 		// cache it.
@@ -822,6 +916,36 @@ func (c *authCache) Authorize(ctx context.Context, subject Subject, action polic
 // therefore the cache is not needed.
 func (c *authCache) Prepare(ctx context.Context, subject Subject, action policy.Action, objectType string) (PreparedAuthorized, error) {
 	return c.authz.Prepare(ctx, subject, action, objectType)
+}
+
+func (c *authCache) AlwaysAllowed(ctx context.Context, subject Subject, action policy.Action, objectType string) (bool, error) {
+	uncond, ok := c.authz.(UnconditionalAuthorizer)
+	if !ok {
+		return false, nil
+	}
+	if subject.Scope == nil {
+		return false, xerrors.Errorf("subject must have a scope")
+	}
+	hasSite, err := hasPositiveSitePermission(subject, action, objectType)
+	if err != nil || !hasSite {
+		return false, err
+	}
+
+	key, cacheable := hashAlwaysAllowedCall(subject, action, objectType)
+	if cacheable {
+		if allowed, _, hit := c.alwaysAllowedCache.Get(key); hit {
+			return allowed, nil
+		}
+	}
+
+	allowed, err := uncond.AlwaysAllowed(ctx, subject, action, objectType)
+	if err != nil {
+		return false, err
+	}
+	if cacheable {
+		c.alwaysAllowedCache.Set(key, allowed, time.Minute)
+	}
+	return allowed, nil
 }
 
 // setRBACAttributes attaches the attributes added to all spans created by the
@@ -870,6 +994,18 @@ func (c *authRecorder) Authorize(ctx context.Context, subject Subject, action po
 
 func (c *authRecorder) Prepare(ctx context.Context, subject Subject, action policy.Action, objectType string) (PreparedAuthorized, error) {
 	return c.authz.Prepare(ctx, subject, action, objectType)
+}
+
+func (c *authRecorder) AlwaysAllowed(ctx context.Context, subject Subject, action policy.Action, objectType string) (bool, error) {
+	uncond, ok := c.authz.(UnconditionalAuthorizer)
+	if !ok {
+		return false, nil
+	}
+	allowed, err := uncond.AlwaysAllowed(ctx, subject, action, objectType)
+	if err == nil && allowed {
+		recordAuthzCheck(ctx, action, Object{Type: objectType}, true)
+	}
+	return allowed, err
 }
 
 type authzCheckRecorderKey struct{}

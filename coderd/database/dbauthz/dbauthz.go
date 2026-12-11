@@ -149,6 +149,31 @@ func (q *querier) authorizeContext(ctx context.Context, action policy.Action, ob
 	return nil
 }
 
+// authorizeChatAction verifies that the actor in ctx may perform action on
+// chatID, skipping the parent GetChatByID pre-read when the authorizer proves
+// unconditional access to ResourceChat regardless of ID, owner, organization,
+// or ACLs. It is positive-only: a preparation error, an authorizer that does
+// not implement rbac.UnconditionalAuthorizer, or AlwaysAllowed == false falls
+// back to fetching and authorizing the concrete chat row. Callers must only
+// use this helper when the subsequent query independently preserves
+// sql.ErrNoRows for a missing chat.
+func (q *querier) authorizeChatAction(ctx context.Context, action policy.Action, chatID uuid.UUID) error {
+	act, ok := ActorFromContext(ctx)
+	if !ok {
+		return ErrNoActor
+	}
+	if uncond, ok := q.auth.(rbac.UnconditionalAuthorizer); ok {
+		if allowed, err := uncond.AlwaysAllowed(ctx, act, action, rbac.ResourceChat.Type); err == nil && allowed {
+			return nil
+		}
+	}
+	chat, err := q.db.GetChatByID(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	return q.authorizeContext(ctx, action, chat)
+}
+
 // authorizeWorkspaceByAgentID authorizes an action against the workspace
 // that owns the given agent.
 //
@@ -2268,8 +2293,7 @@ func (q *querier) CountChatProjectsByOwnerID(ctx context.Context, ownerID uuid.U
 }
 
 func (q *querier) CountChatQueuedMessages(ctx context.Context, chatID uuid.UUID) (int64, error) {
-	_, err := q.GetChatByID(ctx, chatID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, chatID); err != nil {
 		return 0, err
 	}
 	return q.db.CountChatQueuedMessages(ctx, chatID)
@@ -3579,12 +3603,7 @@ func (q *querier) GetChatDebugRunByID(ctx context.Context, id uuid.UUID) (databa
 	if err != nil {
 		return database.ChatDebugRun{}, err
 	}
-	// Authorize via the owning chat.
-	chat, err := q.db.GetChatByID(ctx, run.ChatID)
-	if err != nil {
-		return database.ChatDebugRun{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionRead, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, run.ChatID); err != nil {
 		return database.ChatDebugRun{}, err
 	}
 	return run, nil
@@ -3778,8 +3797,7 @@ func (q *querier) GetChatGatewayAPIKey(ctx context.Context, arg database.GetChat
 }
 
 func (q *querier) GetChatHeartbeat(ctx context.Context, arg database.GetChatHeartbeatParams) (database.ChatHeartbeat, error) {
-	_, err := q.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, arg.ChatID); err != nil {
 		return database.ChatHeartbeat{}, err
 	}
 	return q.db.GetChatHeartbeat(ctx, arg)
@@ -3816,14 +3834,11 @@ func (q *querier) GetChatMCPServersByChatOwnerID(ctx context.Context, ownerID uu
 
 func (q *querier) GetChatMessageByID(ctx context.Context, id int64) (database.ChatMessage, error) {
 	// ChatMessages are authorized through their parent Chat.
-	// We need to fetch the message first to get its chat_id.
 	msg, err := q.db.GetChatMessageByID(ctx, id)
 	if err != nil {
 		return database.ChatMessage{}, err
 	}
-	// Authorize read on the parent chat.
-	_, err = q.GetChatByID(ctx, msg.ChatID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, msg.ChatID); err != nil {
 		return database.ChatMessage{}, err
 	}
 	return msg, nil
@@ -3834,9 +3849,7 @@ func (q *querier) GetChatMessageByIDForStream(ctx context.Context, id int64) (da
 	if err != nil {
 		return database.ChatMessage{}, err
 	}
-	// Authorize read on the parent chat.
-	_, err = q.GetChatByID(ctx, msg.ChatID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, msg.ChatID); err != nil {
 		return database.ChatMessage{}, err
 	}
 	return msg, nil
@@ -4094,16 +4107,14 @@ func (q *querier) GetChatQueuedForCapacity(ctx context.Context, arg database.Get
 }
 
 func (q *querier) GetChatQueuedMessageByID(ctx context.Context, arg database.GetChatQueuedMessageByIDParams) (database.ChatQueuedMessage, error) {
-	_, err := q.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, arg.ChatID); err != nil {
 		return database.ChatQueuedMessage{}, err
 	}
 	return q.db.GetChatQueuedMessageByID(ctx, arg)
 }
 
 func (q *querier) GetChatQueuedMessageHead(ctx context.Context, chatID uuid.UUID) (database.ChatQueuedMessage, error) {
-	_, err := q.GetChatByID(ctx, chatID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, chatID); err != nil {
 		return database.ChatQueuedMessage{}, err
 	}
 	return q.db.GetChatQueuedMessageHead(ctx, chatID)
@@ -4164,11 +4175,7 @@ func (q *querier) GetChatTurnStartID(ctx context.Context, arg database.GetChatTu
 }
 
 func (q *querier) GetChatUserModelOverride(ctx context.Context, arg database.GetChatUserModelOverrideParams) (database.ChatUserModelOverride, error) {
-	u, err := q.db.GetUserByID(ctx, arg.UserID)
-	if err != nil {
-		return database.ChatUserModelOverride{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, u); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(arg.UserID)); err != nil {
 		return database.ChatUserModelOverride{}, err
 	}
 	return q.db.GetChatUserModelOverride(ctx, arg)
@@ -4629,9 +4636,7 @@ func (q *querier) GetInboxNotificationsByUserID(ctx context.Context, userID data
 }
 
 func (q *querier) GetLastChatMessageByRole(ctx context.Context, arg database.GetLastChatMessageByRoleParams) (database.ChatMessage, error) {
-	// Authorize read on the parent chat.
-	_, err := q.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, arg.ChatID); err != nil {
 		return database.ChatMessage{}, err
 	}
 	return q.db.GetLastChatMessageByRole(ctx, arg)
@@ -5740,11 +5745,7 @@ func (q *querier) GetUserAIBudgetOverrideWithOrganization(ctx context.Context, a
 }
 
 func (q *querier) GetUserAIProviderKeyByProviderID(ctx context.Context, arg database.GetUserAIProviderKeyByProviderIDParams) (database.UserAIProviderKey, error) {
-	u, err := q.db.GetUserByID(ctx, arg.UserID)
-	if err != nil {
-		return database.UserAIProviderKey{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, u); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(arg.UserID)); err != nil {
 		return database.UserAIProviderKey{}, err
 	}
 	return q.db.GetUserAIProviderKeyByProviderID(ctx, arg)
@@ -5853,33 +5854,21 @@ func (q *querier) GetUserByID(ctx context.Context, id uuid.UUID) (database.User,
 }
 
 func (q *querier) GetUserChatCompactionThreshold(ctx context.Context, arg database.GetUserChatCompactionThresholdParams) (string, error) {
-	u, err := q.db.GetUserByID(ctx, arg.UserID)
-	if err != nil {
-		return "", err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, u); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(arg.UserID)); err != nil {
 		return "", err
 	}
 	return q.db.GetUserChatCompactionThreshold(ctx, arg)
 }
 
 func (q *querier) GetUserChatCustomPrompt(ctx context.Context, userID uuid.UUID) (string, error) {
-	u, err := q.db.GetUserByID(ctx, userID)
-	if err != nil {
-		return "", err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, u); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(userID)); err != nil {
 		return "", err
 	}
 	return q.db.GetUserChatCustomPrompt(ctx, userID)
 }
 
 func (q *querier) GetUserChatDebugLoggingEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
-	u, err := q.db.GetUserByID(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, u); err != nil {
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(userID)); err != nil {
 		return false, err
 	}
 	return q.db.GetUserChatDebugLoggingEnabled(ctx, userID)
@@ -6696,14 +6685,9 @@ func (q *querier) HydrateAgentChatsContext(ctx context.Context, arg database.Hyd
 }
 
 func (q *querier) IncrementChatGenerationAttempt(ctx context.Context, id uuid.UUID) (int64, error) {
-	chat, err := q.db.GetChatByID(ctx, id)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, id); err != nil {
 		return 0, err
 	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
-		return 0, err
-	}
-	_ = chat
 	return q.db.IncrementChatGenerationAttempt(ctx, id)
 }
 
@@ -6922,11 +6906,7 @@ func (q *querier) InsertChatDebugRun(ctx context.Context, arg database.InsertCha
 // or the chat_id doesn't match, the INSERT produces 0 rows and SQLC
 // returns sql.ErrNoRows.
 func (q *querier) InsertChatDebugStep(ctx context.Context, arg database.InsertChatDebugStepParams) (database.ChatDebugStep, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
-		return database.ChatDebugStep{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ChatID); err != nil {
 		return database.ChatDebugStep{}, err
 	}
 	return q.db.InsertChatDebugStep(ctx, arg)
@@ -7649,8 +7629,7 @@ func (q *querier) InsertWorkspaceSecret(ctx context.Context, arg database.Insert
 }
 
 func (q *querier) IsChatHeartbeatStale(ctx context.Context, arg database.IsChatHeartbeatStaleParams) (bool, error) {
-	_, err := q.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionRead, arg.ChatID); err != nil {
 		return false, err
 	}
 	return q.db.IsChatHeartbeatStale(ctx, arg)
@@ -7896,14 +7875,9 @@ func (q *querier) ListWorkspaceAgentPortShares(ctx context.Context, workspaceID 
 }
 
 func (q *querier) LockChatAndBumpSnapshotVersion(ctx context.Context, id uuid.UUID) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, id)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, id); err != nil {
 		return database.Chat{}, err
 	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
-		return database.Chat{}, err
-	}
-	_ = chat
 	return q.db.LockChatAndBumpSnapshotVersion(ctx, id)
 }
 
@@ -8350,34 +8324,21 @@ func (q *querier) UpdateChatAutomationWebhookGrant(ctx context.Context, arg data
 }
 
 func (q *querier) UpdateChatBuildAgentBinding(ctx context.Context, arg database.UpdateChatBuildAgentBindingParams) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
-		return database.Chat{}, err
-	}
-
 	return q.db.UpdateChatBuildAgentBinding(ctx, arg)
 }
 
 func (q *querier) UpdateChatDebugRun(ctx context.Context, arg database.UpdateChatDebugRunParams) (database.ChatDebugRun, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
-		return database.ChatDebugRun{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ChatID); err != nil {
 		return database.ChatDebugRun{}, err
 	}
 	return q.db.UpdateChatDebugRun(ctx, arg)
 }
 
 func (q *querier) UpdateChatDebugStep(ctx context.Context, arg database.UpdateChatDebugStepParams) (database.ChatDebugStep, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
-		return database.ChatDebugStep{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ChatID); err != nil {
 		return database.ChatDebugStep{}, err
 	}
 	return q.db.UpdateChatDebugStep(ctx, arg)
@@ -8395,14 +8356,9 @@ func (q *querier) UpdateChatDiffStatusReferenceURL(ctx context.Context, arg data
 }
 
 func (q *querier) UpdateChatExecutionState(ctx context.Context, arg database.UpdateChatExecutionStateParams) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
-		return database.Chat{}, err
-	}
-	_ = chat
 	return q.db.UpdateChatExecutionState(ctx, arg)
 }
 
@@ -8418,22 +8374,14 @@ func (q *querier) UpdateChatHeartbeats(ctx context.Context, arg database.UpdateC
 }
 
 func (q *querier) UpdateChatLabelsByID(ctx context.Context, arg database.UpdateChatLabelsByIDParams) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
-		return database.Chat{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
 	return q.db.UpdateChatLabelsByID(ctx, arg)
 }
 
 func (q *querier) UpdateChatLastModelConfigByID(ctx context.Context, arg database.UpdateChatLastModelConfigByIDParams) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
-		return database.Chat{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
 	return q.db.UpdateChatLastModelConfigByID(ctx, arg)
@@ -8462,11 +8410,7 @@ func (q *querier) UpdateChatLastTurnSummary(ctx context.Context, arg database.Up
 }
 
 func (q *querier) UpdateChatMCPServerIDs(ctx context.Context, arg database.UpdateChatMCPServerIDsParams) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
-		return database.Chat{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
 	return q.db.UpdateChatMCPServerIDs(ctx, arg)
@@ -8516,11 +8460,7 @@ func (q *querier) UpdateChatPinOrder(ctx context.Context, arg database.UpdateCha
 }
 
 func (q *querier) UpdateChatPlanModeByID(ctx context.Context, arg database.UpdateChatPlanModeByIDParams) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
-		return database.Chat{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
 	return q.db.UpdateChatPlanModeByID(ctx, arg)
@@ -8554,48 +8494,28 @@ func (q *querier) UpdateChatProjectIDByID(ctx context.Context, arg database.Upda
 }
 
 func (q *querier) UpdateChatQueuedMessageContent(ctx context.Context, arg database.UpdateChatQueuedMessageContentParams) (database.ChatQueuedMessage, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
-		return database.ChatQueuedMessage{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ChatID); err != nil {
 		return database.ChatQueuedMessage{}, err
 	}
 	return q.db.UpdateChatQueuedMessageContent(ctx, arg)
 }
 
 func (q *querier) UpdateChatQueuedMessageEditing(ctx context.Context, arg database.UpdateChatQueuedMessageEditingParams) (database.ChatQueuedMessage, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ChatID)
-	if err != nil {
-		return database.ChatQueuedMessage{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ChatID); err != nil {
 		return database.ChatQueuedMessage{}, err
 	}
 	return q.db.UpdateChatQueuedMessageEditing(ctx, arg)
 }
 
 func (q *querier) UpdateChatRetryState(ctx context.Context, arg database.UpdateChatRetryStateParams) (database.Chat, error) {
-	// UpdateChatRetryState is used by the chat processor to publish
-	// transient retry state. It should be called with system context.
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
-		return database.Chat{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
 	return q.db.UpdateChatRetryState(ctx, arg)
 }
 
 func (q *querier) UpdateChatStatus(ctx context.Context, arg database.UpdateChatStatusParams) (database.Chat, error) {
-	// UpdateChatStatus is used by the chat processor to change chat status.
-	// It should be called with system context.
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
-		return database.Chat{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
 	return q.db.UpdateChatStatus(ctx, arg)
@@ -8613,25 +8533,16 @@ func (q *querier) UpdateChatSummary(ctx context.Context, arg database.UpdateChat
 }
 
 func (q *querier) UpdateChatTitleByID(ctx context.Context, arg database.UpdateChatTitleByIDParams) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
-		return database.Chat{}, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
 	return q.db.UpdateChatTitleByID(ctx, arg)
 }
 
 func (q *querier) UpdateChatWorkspaceBinding(ctx context.Context, arg database.UpdateChatWorkspaceBindingParams) (database.Chat, error) {
-	chat, err := q.db.GetChatByID(ctx, arg.ID)
-	if err != nil {
+	if err := q.authorizeChatAction(ctx, policy.ActionUpdate, arg.ID); err != nil {
 		return database.Chat{}, err
 	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
-		return database.Chat{}, err
-	}
-
 	return q.db.UpdateChatWorkspaceBinding(ctx, arg)
 }
 

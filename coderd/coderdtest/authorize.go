@@ -148,7 +148,10 @@ type PrepareCall struct {
 	ObjectType string
 }
 
-var _ rbac.Authorizer = (*RecordingAuthorizer)(nil)
+var (
+	_ rbac.Authorizer              = (*RecordingAuthorizer)(nil)
+	_ rbac.UnconditionalAuthorizer = (*RecordingAuthorizer)(nil)
+)
 
 // RecordingAuthorizer wraps any rbac.Authorizer and records all Authorize()
 // calls made. This is useful for testing as these calls can later be asserted.
@@ -334,6 +337,20 @@ func (r *RecordingAuthorizer) Prepare(ctx context.Context, subject rbac.Subject,
 		subject: subject,
 		action:  action,
 	}, nil
+}
+
+// AlwaysAllowed delegates to the wrapped Authorizer when it implements
+// rbac.UnconditionalAuthorizer, returning (false, nil) otherwise.
+func (r *RecordingAuthorizer) AlwaysAllowed(ctx context.Context, subject rbac.Subject, action policy.Action, objectType string) (bool, error) {
+	if r.Wrapped == nil {
+		panic("Developer error: RecordingAuthorizer.Wrapped is nil")
+	}
+	uncond, ok := r.Wrapped.(rbac.UnconditionalAuthorizer)
+	if !ok {
+		return false, nil
+	}
+	r.recordPrepare(subject, action, objectType)
+	return uncond.AlwaysAllowed(ctx, subject, action, objectType)
 }
 
 // recordPrepare is the internal method that records the Prepare() call.
