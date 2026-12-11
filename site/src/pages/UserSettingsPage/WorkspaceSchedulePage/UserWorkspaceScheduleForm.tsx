@@ -22,7 +22,6 @@ import {
 import type { WorkspaceScheduleFormValues } from "#/pages/WorkspaceSettingsPage/WorkspaceSchedulePage/WorkspaceScheduleForm";
 import { scheduleToFormValues } from "./userWorkspaceSchedule";
 
-/** How long the form waits after the last edit before it saves. */
 const SAVE_DELAY_MS = 1000;
 
 type UserWorkspaceScheduleFormProps = {
