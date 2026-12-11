@@ -3386,6 +3386,28 @@ describe("FilterCombobox", () => {
 			);
 		});
 
+		it("scrolls the field to the top of the viewport on open and after the keyboard resizes it", async () => {
+			const visualViewport = new EventTarget();
+			vi.stubGlobal("visualViewport", visualViewport);
+			const { user, filtersButton } = setup([ownerCategory, statusCategory]);
+			const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+			const field = screen.getByRole("group");
+			const fieldScrolls = () =>
+				scrollIntoView.mock.calls.filter(
+					(_, index) => scrollIntoView.mock.contexts[index] === field,
+				);
+
+			await user.click(filtersButton);
+			await screen.findByRole("option", { name: "Owner" });
+			expect(fieldScrolls()).toEqual([[{ block: "start" }]]);
+
+			visualViewport.dispatchEvent(new Event("resize"));
+			expect(fieldScrolls()).toEqual([
+				[{ block: "start" }],
+				[{ block: "start" }],
+			]);
+		});
+
 		it("drills into a category and selects an option", async () => {
 			const { user, onChange, input, filtersButton } = setup([
 				ownerCategory,
