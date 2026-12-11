@@ -3,10 +3,13 @@
 package terraform_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -51,6 +54,43 @@ func foundationInit(t *testing.T, sess proto.DRPCProvisioner_SessionClient, file
 	return msg.GetInit()
 }
 
+// foundationInitWithModules is foundationInit for an Apply: it asks for no
+// module files, and sends the module archive that the Init of the Plan
+// returned, if it returned one, the way provisionerd does. It returns the
+// log with the answer.
+func foundationInitWithModules(t *testing.T, sess proto.DRPCProvisioner_SessionClient, files map[string]string, state, moduleFiles []byte) (string, *proto.InitComplete) {
+	t.Helper()
+
+	upload, chunks, err := proto.BytesToDataUpload(proto.DataUploadType_UPLOAD_TYPE_MODULE_FILES, moduleFiles)
+	require.NoError(t, err)
+	hash := []byte{}
+	if len(moduleFiles) > 0 {
+		hash = upload.DataHash
+	}
+	err = sess.Send(&proto.Request{Type: &proto.Request_Init{Init: &proto.InitRequest{
+		TemplateSourceArchive: testutil.CreateTar(t, files),
+		State:                 state,
+		OmitModuleFiles:       true,
+		InitialModuleTarHash:  hash,
+	}}})
+	require.NoError(t, err)
+	if len(moduleFiles) > 0 {
+		err = sess.Send(&proto.Request{Type: &proto.Request_File{File: &proto.FileUpload{
+			Type: &proto.FileUpload_DataUpload{DataUpload: upload},
+		}}})
+		require.NoError(t, err)
+	}
+	for _, chunk := range chunks {
+		err = sess.Send(&proto.Request{Type: &proto.Request_File{File: &proto.FileUpload{
+			Type: &proto.FileUpload_ChunkPiece{ChunkPiece: chunk},
+		}}})
+		require.NoError(t, err)
+	}
+	log, msg := readProvisionLog(t, sess)
+	require.NotNil(t, msg.GetInit(), "got %T", msg.Type)
+	return log, msg.GetInit()
+}
+
 // foundationPlan plans the files on the state in a foundation session of
 // its own.
 func foundationPlan(t *testing.T, api proto.DRPCProvisionerClient, files map[string]string, state []byte, request *proto.PlanRequest) *proto.PlanComplete {
@@ -72,27 +112,64 @@ func planRequest(transition proto.WorkspaceTransition) *proto.PlanRequest {
 	return &proto.PlanRequest{Metadata: &proto.Metadata{WorkspaceTransition: transition}}
 }
 
-// appliedState applies the files with no state before them and returns the
-// state.
-func appliedState(t *testing.T, api proto.DRPCProvisionerClient, files map[string]string) []byte {
+// foundationApply applies the plan file on the state in a foundation
+// session of its own, and returns the answer with the log.
+func foundationApply(t *testing.T, api proto.DRPCProvisionerClient, files map[string]string, state, planFile []byte) (*proto.ApplyComplete, string) {
 	t.Helper()
 
 	ctx := testutil.Context(t, testutil.WaitLong)
-	sess := configure(ctx, t, api, &proto.Config{})
+	sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
 	defer sess.Close()
-	require.Empty(t, sendInitAndGetResp(t, sess, testutil.CreateTar(t, files)).GetError())
+	_, init := foundationInitWithModules(t, sess, files, state, nil)
+	require.Empty(t, init.GetError())
 
-	require.NoError(t, sendPlan(sess, proto.WorkspaceTransition_START))
-	_, msg := readProvisionLog(t, sess)
-	require.NotNil(t, msg.GetPlan(), "got %T", msg.Type)
-	require.Empty(t, msg.GetPlan().GetError())
-
-	require.NoError(t, sendApply(sess, proto.WorkspaceTransition_START))
-	_, msg = readProvisionLog(t, sess)
+	err := sess.Send(&proto.Request{Type: &proto.Request_Apply{Apply: &proto.ApplyRequest{FoundationPlanFile: planFile}}})
+	require.NoError(t, err)
+	log, msg := readProvisionLog(t, sess)
 	require.NotNil(t, msg.GetApply(), "got %T", msg.Type)
-	require.Empty(t, msg.GetApply().GetError())
-	require.NotEmpty(t, msg.GetApply().GetState())
-	return msg.GetApply().GetState()
+	return msg.GetApply(), log
+}
+
+// appliedState plans the files with no state before them, applies the plan
+// and returns the state.
+func appliedState(t *testing.T, api proto.DRPCProvisionerClient, files map[string]string) []byte {
+	t.Helper()
+
+	plan := foundationPlan(t, api, files, nil, planRequest(proto.WorkspaceTransition_START))
+	require.Empty(t, plan.GetError())
+	applied, _ := foundationApply(t, api, files, nil, plan.GetFoundationPlanFile())
+	require.Empty(t, applied.GetError())
+	require.NotEmpty(t, applied.GetState())
+	return applied.GetState()
+}
+
+// stateResources returns the names of the resources in a state.
+func stateResources(t *testing.T, state []byte) []string {
+	t.Helper()
+
+	var parsed struct {
+		Resources []struct {
+			Name string `json:"name"`
+		} `json:"resources"`
+	}
+	require.NoError(t, json.Unmarshal(state, &parsed))
+	names := make([]string, 0, len(parsed.Resources))
+	for _, resource := range parsed.Resources {
+		names = append(names, resource.Name)
+	}
+	return names
+}
+
+func requireOutputs(t *testing.T, want, got []*proto.FoundationOutput) {
+	t.Helper()
+	require.Equal(t,
+		prototext.Format(&proto.ApplyComplete{FoundationOutputs: want}),
+		prototext.Format(&proto.ApplyComplete{FoundationOutputs: got}),
+	)
+}
+
+func foundationOutput(name, outputType, value string) *proto.FoundationOutput {
+	return &proto.FoundationOutput{Name: name, Type: []byte(outputType), Value: []byte(value)}
 }
 
 func requireSummary(t *testing.T, want, got *proto.FoundationPlanSummary) {
@@ -482,6 +559,20 @@ terraform {
 		require.NotContains(t, log, "Successfully configured the backend")
 	})
 
+	// The Init of an Apply refuses such a block as the Init of a Plan does.
+	t.Run("Apply", func(t *testing.T) {
+		t.Parallel()
+		_, api := setupProvisioner(t, nil)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+
+		log, complete := foundationInitWithModules(t, sess, map[string]string{"main.tf": network + backend}, nil, nil)
+
+		require.Equal(t, `main.tf, line 4: a foundation cannot have a "backend" block, Coder stores its state`, complete.GetError())
+		require.NotContains(t, log, "Initializing")
+	})
+
 	t.Run("Template", func(t *testing.T) {
 		t.Parallel()
 		log, complete := initialize(t, &proto.Config{}, map[string]string{"main.tf": network + backend})
@@ -707,6 +798,23 @@ func fakeFoundationTerraform(t *testing.T, mode, arg string) string {
 	return binPath
 }
 
+// setupWaitingProvisioner is setupProvisioner with a fake Terraform in a
+// mode whose command waits. It returns the path of the file that lets the
+// command go on. The file is written when the test ends, so a command that
+// still waits then does not keep the provisioner from closing.
+func setupWaitingProvisioner(t *testing.T, mode string, exitTimeout time.Duration) (proto.DRPCProvisionerClient, string) {
+	t.Helper()
+
+	releasePath := filepath.Join(t.TempDir(), "release")
+	_, api := setupProvisioner(t, &provisionerServeOptions{
+		binaryPath:  fakeFoundationTerraform(t, mode, releasePath),
+		exitTimeout: exitTimeout,
+	})
+	// Cleanups run last in, first out: this one before the provisioner's.
+	t.Cleanup(func() { _ = os.WriteFile(releasePath, nil, 0o600) })
+	return api, releasePath
+}
+
 // requireLog reads the session up to the log line.
 func requireLog(t *testing.T, sess proto.DRPCProvisioner_SessionClient, output string) {
 	t.Helper()
@@ -726,15 +834,9 @@ func requireLog(t *testing.T, sess proto.DRPCProvisioner_SessionClient, output s
 //
 //nolint:paralleltest // Two processes that exec fake_foundation.sh at once can cause "text file busy".
 func TestFoundationPlan_Cancel(t *testing.T) {
-	// The fake goes on once this file exists.
-	releasePath := filepath.Join(t.TempDir(), "release")
-	binPath := fakeFoundationTerraform(t, "wait", releasePath)
-	// Outside a foundation session Terraform is killed once this time has
-	// passed after the cancel.
-	_, api := setupProvisioner(t, &provisionerServeOptions{
-		binaryPath:  binPath,
-		exitTimeout: time.Nanosecond,
-	})
+	// Outside a foundation session Terraform is killed once the exit timeout
+	// has passed after the cancel.
+	api, releasePath := setupWaitingProvisioner(t, "wait", time.Nanosecond)
 	ctx := testutil.Context(t, testutil.WaitLong)
 	sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
 	defer sess.Close()
@@ -781,5 +883,764 @@ func TestFoundationPlan_Size(t *testing.T) {
 		require.Empty(t, plan.GetFoundationPlanFile())
 		require.Empty(t, plan.GetFoundationPlanDiff())
 		require.Nil(t, plan.GetFoundationPlanSummary())
+	})
+}
+
+func TestFoundationApply(t *testing.T) {
+	t.Parallel()
+
+	// The plan file of one session is applied in another, which has a
+	// directory of its own.
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		_, api := setupProvisioner(t, nil)
+		files := map[string]string{"main.tf": `
+resource "terraform_data" "network" {
+  input = "10.0.0.0/16"
+}
+
+output "cidr" {
+  value = terraform_data.network.output
+}
+
+output "zones" {
+  value = ["a", "b"]
+}
+
+output "tags" {
+  value = {
+    team = "platform"
+    cost = 3
+  }
+}
+
+output "token" {
+  value     = "the-value-of-the-token"
+  sensitive = true
+}
+`}
+		plan := foundationPlan(t, api, files, nil, planRequest(proto.WorkspaceTransition_START))
+		require.Empty(t, plan.GetError())
+
+		applied, _ := foundationApply(t, api, files, nil, plan.GetFoundationPlanFile())
+
+		require.Empty(t, applied.GetError())
+		require.Equal(t, []string{"network"}, stateResources(t, applied.GetState()))
+		token := foundationOutput("token", `"string"`, `"the-value-of-the-token"`)
+		token.Sensitive = true
+		requireOutputs(t, []*proto.FoundationOutput{
+			foundationOutput("cidr", `"string"`, `"10.0.0.0/16"`),
+			foundationOutput("tags", `["object",{"cost":"number","team":"string"}]`, `{"cost":3,"team":"platform"}`),
+			token,
+			foundationOutput("zones", `["tuple",["string","string"]]`, `["a","b"]`),
+		}, applied.GetFoundationOutputs())
+		require.NotEmpty(t, applied.GetTimings())
+
+		// The state is the one a later Plan reads.
+		plan = foundationPlan(t, api, files, applied.GetState(), planRequest(proto.WorkspaceTransition_START))
+		require.Empty(t, plan.GetError())
+		require.Equal(t, []string{"no-op"}, plan.GetFoundationPlanSummary().GetResourceChanges()[0].GetActions())
+	})
+
+	t.Run("Destroy", func(t *testing.T) {
+		t.Parallel()
+		_, api := setupProvisioner(t, nil)
+		files := foundationNetwork("10.0.0.0/16")
+		state := appliedState(t, api, files)
+		plan := foundationPlan(t, api, files, state, planRequest(proto.WorkspaceTransition_DESTROY))
+		require.Empty(t, plan.GetError())
+
+		applied, _ := foundationApply(t, api, files, state, plan.GetFoundationPlanFile())
+
+		require.Empty(t, applied.GetError())
+		require.Empty(t, stateResources(t, applied.GetState()))
+		require.Empty(t, applied.GetFoundationOutputs())
+	})
+
+	// The state changed after the Plan read it.
+	t.Run("PlanOfAnotherState", func(t *testing.T) {
+		t.Parallel()
+		_, api := setupProvisioner(t, nil)
+		state := appliedState(t, api, foundationNetwork("10.0.0.0/16"))
+		stalePlan := foundationPlan(t, api, foundationNetwork("10.1.0.0/16"), state, planRequest(proto.WorkspaceTransition_START))
+		require.Empty(t, stalePlan.GetError())
+		plan := foundationPlan(t, api, foundationNetwork("10.2.0.0/16"), state, planRequest(proto.WorkspaceTransition_START))
+		require.Empty(t, plan.GetError())
+		applied, _ := foundationApply(t, api, foundationNetwork("10.2.0.0/16"), state, plan.GetFoundationPlanFile())
+		require.Empty(t, applied.GetError())
+		newState := applied.GetState()
+
+		applied, log := foundationApply(t, api, foundationNetwork("10.1.0.0/16"), newState, stalePlan.GetFoundationPlanFile())
+
+		require.Contains(t, applied.GetError(), "terraform apply")
+		require.Contains(t, log, "Saved plan is stale")
+		require.Equal(t, string(newState), string(applied.GetState()))
+		require.Empty(t, applied.GetFoundationOutputs())
+	})
+
+	// Terraform fails after it created the first resource.
+	t.Run("Fails", func(t *testing.T) {
+		t.Parallel()
+		_, api := setupProvisioner(t, nil)
+		files := map[string]string{"main.tf": `
+resource "terraform_data" "network" {
+  input = "10.0.0.0/16"
+}
+
+resource "terraform_data" "broken" {
+  depends_on = [terraform_data.network]
+
+  provisioner "local-exec" {
+    command = "exit 1"
+  }
+}
+
+output "cidr" {
+  value = terraform_data.network.output
+}
+`}
+		plan := foundationPlan(t, api, files, nil, planRequest(proto.WorkspaceTransition_START))
+		require.Empty(t, plan.GetError())
+
+		applied, _ := foundationApply(t, api, files, nil, plan.GetFoundationPlanFile())
+
+		require.Contains(t, applied.GetError(), "terraform apply")
+		require.Contains(t, stateResources(t, applied.GetState()), "network")
+		require.Empty(t, applied.GetFoundationOutputs())
+	})
+
+	t.Run("NoPlanFile", func(t *testing.T) {
+		t.Parallel()
+		_, api := setupProvisioner(t, nil)
+		files := foundationNetwork("10.0.0.0/16")
+		state := appliedState(t, api, files)
+
+		applied, _ := foundationApply(t, api, files, state, nil)
+
+		require.Equal(t, "the request has no plan file", applied.GetError())
+		require.Empty(t, applied.GetState())
+	})
+
+	// The daemon cancels with a kill while Terraform creates the second
+	// resource.
+	t.Run("Kill", func(t *testing.T) {
+		t.Parallel()
+		_, api := setupProvisioner(t, nil)
+		// The command of the second resource runs for as long as this file
+		// exists, and holds the pipe open for as long as it runs.
+		holdPath := filepath.Join(t.TempDir(), "hold")
+		require.NoError(t, os.WriteFile(holdPath, nil, 0o600))
+		pipePath := filepath.Join(t.TempDir(), "pipe")
+		require.NoError(t, unix.Mkfifo(pipePath, 0o600))
+		commandGone := make(chan struct{})
+		go func() {
+			defer close(commandGone)
+			// Open returns when the command has the pipe, and Read when
+			// nothing has it any more.
+			pipe, err := os.Open(pipePath)
+			if err != nil {
+				return
+			}
+			defer pipe.Close()
+			_, _ = pipe.Read(make([]byte, 1))
+		}()
+		t.Cleanup(func() {
+			// For a command that still runs, and for one that never opened
+			// the pipe.
+			_ = os.Remove(holdPath)
+			pipe, err := os.OpenFile(pipePath, os.O_WRONLY|unix.O_NONBLOCK, 0)
+			if err == nil {
+				_ = pipe.Close()
+			}
+			<-commandGone
+		})
+		files := map[string]string{"main.tf": fmt.Sprintf(`
+resource "terraform_data" "network" {
+  input = "10.0.0.0/16"
+}
+
+resource "terraform_data" "slow" {
+  depends_on = [terraform_data.network]
+
+  provisioner "local-exec" {
+    command = "exec 3>'%s'; echo the-command-'runs'; while [ -e '%s' ]; do sleep 0.1; done"
+  }
+}
+`, pipePath, holdPath)}
+		plan := foundationPlan(t, api, files, nil, planRequest(proto.WorkspaceTransition_START))
+		require.Empty(t, plan.GetError())
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+		require.Empty(t, foundationInit(t, sess, files, nil).GetError())
+		err := sess.Send(&proto.Request{Type: &proto.Request_Apply{Apply: &proto.ApplyRequest{FoundationPlanFile: plan.GetFoundationPlanFile()}}})
+		require.NoError(t, err)
+		// Terraform logs the command before it starts it, so the text to
+		// wait for is one that only the command's output holds.
+		requireLogContains(t, sess, "the-command-runs")
+		err = sess.Send(&proto.Request{Type: &proto.Request_Cancel{Cancel: &proto.CancelRequest{Kill: true}}})
+		require.NoError(t, err)
+
+		log, msg := readProvisionLog(t, sess)
+		require.NotNil(t, msg.GetApply(), "got %T", msg.Type)
+		require.Contains(t, msg.GetApply().GetError(), "killed on request")
+		require.NotContains(t, log, "Interrupt received")
+		require.Equal(t, []string{"network"}, stateResources(t, msg.GetApply().GetState()))
+		require.Empty(t, msg.GetApply().GetFoundationOutputs())
+		// The kill ended the command with Terraform.
+		testutil.TryReceive(ctx, t, commandGone)
+	})
+}
+
+// requireLogContains reads the session up to a log line that holds the text.
+func requireLogContains(t *testing.T, sess proto.DRPCProvisioner_SessionClient, text string) {
+	t.Helper()
+
+	for {
+		msg, err := sess.Recv()
+		require.NoError(t, err)
+		log := msg.GetLog()
+		require.NotNil(t, log, "got %T before a log line with %q", msg.Type, text)
+		if strings.Contains(log.GetOutput(), text) {
+			return
+		}
+	}
+}
+
+// Terraform applied the plan, and its outputs cannot be read. The answer
+// holds the state.
+//
+//nolint:paralleltest // See TestFoundationPlan_Cancel.
+func TestFoundationApply_OutputsFail(t *testing.T) {
+	binPath := fakeFoundationTerraform(t, "outputfails", "")
+	_, api := setupProvisioner(t, &provisionerServeOptions{binaryPath: binPath})
+
+	applied, _ := foundationApply(t, api, nil, nil, []byte("plan file"))
+
+	require.Contains(t, applied.GetError(), "terraform output")
+	require.JSONEq(t, `{"version": 4, "serial": 1}`, string(applied.GetState()))
+	require.Empty(t, applied.GetFoundationOutputs())
+}
+
+// Terraform failed and left a directory where the state file is. The answer
+// holds both errors, and no state.
+//
+//nolint:paralleltest // See TestFoundationPlan_Cancel.
+func TestFoundationApply_StateNotRead(t *testing.T) {
+	binPath := fakeFoundationTerraform(t, "statedirectory", "")
+	_, api := setupProvisioner(t, &provisionerServeOptions{binaryPath: binPath})
+
+	applied, _ := foundationApply(t, api, nil, nil, []byte("plan file"))
+
+	require.Equal(t, "terraform apply: exit status 1\nread statefile: the state file is not a regular file", applied.GetError())
+	require.Empty(t, applied.GetState())
+}
+
+// The plan file of a foundation Apply is the provisioner's own, also when
+// the version's files hold a file of that name.
+//
+//nolint:paralleltest // It sets the umask of the process.
+func TestFoundationApply_PlanFile(t *testing.T) {
+	// See TestFoundationInit_StateFile.
+	umask := unix.Umask(0o022)
+	t.Cleanup(func() { unix.Umask(umask) })
+
+	//nolint:paralleltest // See above.
+	t.Run("FileOfTheVersion", func(t *testing.T) {
+		workDir := t.TempDir()
+		_, api := setupProvisioner(t, &provisionerServeOptions{workDir: workDir})
+		plan := foundationPlan(t, api, foundationNetwork("10.0.0.0/16"), nil, planRequest(proto.WorkspaceTransition_START))
+		require.Empty(t, plan.GetError())
+		files := foundationNetwork("10.0.0.0/16")
+		files["terraform.tfplan"] = "the plan file of the version"
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+		_, init := foundationInitWithModules(t, sess, files, nil, nil)
+		require.Empty(t, init.GetError())
+
+		err := sess.Send(&proto.Request{Type: &proto.Request_Apply{Apply: &proto.ApplyRequest{FoundationPlanFile: plan.GetFoundationPlanFile()}}})
+		require.NoError(t, err)
+		_, msg := readProvisionLog(t, sess)
+		require.Empty(t, msg.GetApply().GetError())
+
+		path := sessionFile(t, workDir, "terraform.tfplan")
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		written, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, plan.GetFoundationPlanFile(), written)
+	})
+
+	// The error names the file and no directory of the host.
+	//nolint:paralleltest // See above.
+	t.Run("DirectoryOfTheVersion", func(t *testing.T) {
+		_, api := setupProvisioner(t, nil)
+		files := foundationNetwork("10.0.0.0/16")
+		files["terraform.tfplan/keep"] = "a file in a directory with the name of the plan file"
+
+		applied, _ := foundationApply(t, api, files, nil, []byte("plan file"))
+
+		require.Equal(t, `remove plan file "terraform.tfplan": remove terraform.tfplan: directory not empty`, applied.GetError())
+		require.Empty(t, applied.GetState())
+	})
+}
+
+// A foundation session runs in the workspace "default": the state that an
+// Apply returns is the one it made, whatever the version's files or the
+// environment of the provisioner select.
+//
+//nolint:paralleltest // One case sets a variable in the environment of the process.
+func TestFoundationApply_Workspace(t *testing.T) {
+	const otherState = `{
+  "version": 4,
+  "terraform_version": "1.9.0",
+  "serial": 7,
+  "lineage": "5f1c9a1e-36c2-4f8e-9d0b-2a6c1f0e7b55",
+  "outputs": {},
+  "resources": []
+}`
+	for _, tc := range []struct {
+		name string
+		// files are added to the files of the version.
+		files map[string]string
+		// workspace is TF_WORKSPACE in the environment of the provisioner.
+		workspace string
+		// firstBuild is true when the daemon sends no state.
+		firstBuild bool
+	}{
+		{
+			name:  "FileOfTheVersion",
+			files: map[string]string{".terraform/environment": "other"},
+		},
+		{
+			name:       "FileOfTheVersionFirstBuild",
+			files:      map[string]string{".terraform/environment": "other"},
+			firstBuild: true,
+		},
+		{
+			name: "StateOfTheVersion",
+			files: map[string]string{
+				".terraform/environment":                      "other",
+				"terraform.tfstate.d/other/terraform.tfstate": otherState,
+			},
+		},
+		{
+			name:      "EnvironmentOfTheProvisioner",
+			workspace: "other",
+		},
+	} {
+		//nolint:paralleltest // See above.
+		t.Run(tc.name, func(t *testing.T) {
+			_, api := setupProvisioner(t, nil)
+			if tc.workspace != "" {
+				t.Setenv("TF_WORKSPACE", tc.workspace)
+			}
+			// The log names the other variables of Terraform.
+			t.Setenv("TF_INPUT", "0")
+			var state []byte
+			if !tc.firstBuild {
+				state = appliedState(t, api, foundationNetwork("10.0.0.0/8"))
+			}
+			files := foundationNetwork("192.168.0.0/16")
+			for name, content := range tc.files {
+				files[name] = content
+			}
+			plan := foundationPlan(t, api, files, state, planRequest(proto.WorkspaceTransition_START))
+			require.Empty(t, plan.GetError())
+
+			applied, log := foundationApply(t, api, files, state, plan.GetFoundationPlanFile())
+
+			require.Empty(t, applied.GetError())
+			// The log does not name the workspace that the environment of
+			// the provisioner selects.
+			require.NotContains(t, log, "TF_WORKSPACE")
+			require.Contains(t, log, "terraform environment variable: TF_INPUT=0")
+			require.Contains(t, string(applied.GetState()), "192.168.0.0/16")
+			require.NotContains(t, string(applied.GetState()), "10.0.0.0/8")
+			requireOutputs(t, []*proto.FoundationOutput{
+				foundationOutput("cidr", `"string"`, `"192.168.0.0/16"`),
+			}, applied.GetFoundationOutputs())
+		})
+	}
+}
+
+// warningSession is a session that keeps the output of each log line it
+// receives at warning level.
+type warningSession struct {
+	proto.DRPCProvisioner_SessionClient
+	warnings []string
+}
+
+func (s *warningSession) Recv() (*proto.Response, error) {
+	msg, err := s.DRPCProvisioner_SessionClient.Recv()
+	if log := msg.GetLog(); log.GetLevel() == proto.LogLevel_WARN {
+		s.warnings = append(s.warnings, log.GetOutput())
+	}
+	return msg, err
+}
+
+// An Apply runs with the provider versions of its Plan.
+func TestFoundationInit_LockFile(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{"main.tf": `terraform {
+  required_providers {
+    fake = { source = "example.com/coder/fake" }
+  }
+}`}
+	// The provisioner of the Plan offers one version of the provider.
+	_, planAPI := setupProvisioner(t, &provisionerServeOptions{
+		cliConfigPath: writeFakeProviderMirror(t, "fake/1.0.0"),
+	})
+	planInit := func(t *testing.T) []byte {
+		t.Helper()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, planAPI, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+		init := foundationInit(t, sess, files, nil)
+		require.Empty(t, init.GetError())
+		require.Contains(t, string(importedLockFile(t, init.GetModuleFiles())), `version = "1.0.0"`)
+		return init.GetModuleFiles()
+	}
+	applyInit := func(t *testing.T, moduleFiles []byte, packages ...string) (string, *proto.InitComplete) {
+		t.Helper()
+		_, api := setupProvisioner(t, &provisionerServeOptions{
+			cliConfigPath: writeFakeProviderMirror(t, packages...),
+		})
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+		return foundationInitWithModules(t, sess, files, nil, moduleFiles)
+	}
+	// namedLockFileArchive is a module archive that holds the lock file
+	// under the name.
+	namedLockFileArchive := func(t *testing.T, name, lockFile string) []byte {
+		t.Helper()
+		return testutil.CreateTar(t, map[string]string{".terraform/coder/lockfiles/" + name + ".lock.hcl": lockFile})
+	}
+	// lockFileArchive is a module archive that holds the lock file, named
+	// for a platform that is not this one.
+	lockFileArchive := func(t *testing.T, lockFile string) []byte {
+		t.Helper()
+		return namedLockFileArchive(t, "plan9_mips", lockFile)
+	}
+	hash := regexp.MustCompile(`h1:[A-Za-z0-9+/=]+`)
+	// applyInitWarnings is applyInit with the files of another version. It
+	// returns the lock file of the session after the Init, or "" if it has
+	// none, and the lines of the log that are warnings.
+	applyInitWarnings := func(t *testing.T, versionFiles map[string]string, moduleFiles []byte) (string, *proto.InitComplete, string, string) {
+		t.Helper()
+		workDir := t.TempDir()
+		_, api := setupProvisioner(t, &provisionerServeOptions{
+			cliConfigPath: writeFakeProviderMirror(t, "fake/1.0.0", "fake/1.1.0"),
+			workDir:       workDir,
+		})
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := &warningSession{DRPCProvisioner_SessionClient: configure(ctx, t, api, &proto.Config{FoundationBuild: true})}
+		defer sess.Close()
+		log, init := foundationInitWithModules(t, sess, versionFiles, nil, moduleFiles)
+		lockFile, err := os.ReadFile(sessionFile(t, workDir, ".terraform.lock.hcl"))
+		if !os.IsNotExist(err) {
+			require.NoError(t, err)
+		}
+		return log, init, string(lockFile), strings.Join(sess.warnings, "\n")
+	}
+	// applyInitLockFile is applyInitWarnings without the warnings.
+	applyInitLockFile := func(t *testing.T, versionFiles map[string]string, moduleFiles []byte) (string, *proto.InitComplete, string) {
+		t.Helper()
+		log, init, lockFile, _ := applyInitWarnings(t, versionFiles, moduleFiles)
+		return log, init, lockFile
+	}
+
+	t.Run("Installed", func(t *testing.T) {
+		t.Parallel()
+		log, init := applyInit(t, planInit(t), "fake/1.0.0", "fake/1.1.0")
+		require.Empty(t, init.GetError())
+		require.Contains(t, log, "example.com/coder/fake v1.0.0")
+		require.NotContains(t, log, "example.com/coder/fake v1.1.0")
+		// The Plan was made on this platform.
+		require.NotContains(t, log, "The plan was made on")
+	})
+
+	// The provisioner of the Apply cannot install the version of the Plan.
+	t.Run("NotOffered", func(t *testing.T) {
+		t.Parallel()
+		log, init := applyInit(t, planInit(t), "fake/1.1.0")
+		require.Contains(t, init.GetError(), "initialize terraform")
+		require.NotContains(t, log, "example.com/coder/fake v1.1.0")
+		require.NotContains(t, log, "Retrying terraform init")
+	})
+
+	// The lock file of the archive is restored whatever platform it is
+	// named for, and a warning says that the Plan was made on that platform.
+	// The file here is the one this platform made, under another name: the
+	// test does not show an Apply with the lock file of another platform.
+	t.Run("NameOfAnotherPlatform", func(t *testing.T) {
+		t.Parallel()
+		planLockFile := string(importedLockFile(t, planInit(t)))
+
+		log, init, lockFile, warnings := applyInitWarnings(t, files, lockFileArchive(t, planLockFile))
+
+		require.Empty(t, init.GetError())
+		require.Contains(t, log, "example.com/coder/fake v1.0.0")
+		require.Equal(t, planLockFile, lockFile)
+		require.Regexp(t, regexp.MustCompile(`The plan was made on plan9_mips and this provisioner daemon runs on ([a-z0-9]+_[a-z0-9]+)\. `+
+			`The build goes through only if the lock file of the version holds the provider checksums of both platforms\. `+
+			`To add them, run: terraform providers lock -platform=plan9_mips -platform=[a-z0-9]+_[a-z0-9]+`), warnings)
+	})
+
+	// A name that has not the form of a platform is in no line of the log.
+	// The lock file is restored all the same.
+	for _, tc := range []struct {
+		name         string
+		lockFileName string
+	}{
+		// The name starts with the name of a platform.
+		{name: "NameWithASpaceAndASemicolon", lockFileName: "plan9_mips; reboot"},
+		{name: "NameInCapitals", lockFileName: "LINUX_AMD64"},
+		{name: "NameOfMoreThan32Bytes", lockFileName: strings.Repeat("a", 20) + "_" + strings.Repeat("b", 20)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			planLockFile := string(importedLockFile(t, planInit(t)))
+
+			log, init, lockFile, warnings := applyInitWarnings(t, files, namedLockFileArchive(t, tc.lockFileName, planLockFile))
+
+			require.Empty(t, init.GetError())
+			require.Equal(t, planLockFile, lockFile)
+			// The session may hold other warnings, one for each TF_ variable
+			// of the environment.
+			require.Regexp(t, regexp.MustCompile(`(?m)^The lock file of the plan's archive is named for no platform\. `+
+				`This provisioner daemon runs on [a-z0-9]+_[a-z0-9]+\.$`), warnings)
+			for _, part := range []string{"plan9", "reboot", tc.lockFileName, "terraform providers lock"} {
+				// The lock file itself is not named in a line either.
+				require.NotContains(t, log, part)
+			}
+		})
+	}
+
+	// Terraform would add a hash to the lock file, and leaves it as it is.
+	t.Run("HashNotAdded", func(t *testing.T) {
+		t.Parallel()
+		planLockFile := hash.ReplaceAllString(string(importedLockFile(t, planInit(t))), "zh:"+strings.Repeat("0", 64))
+
+		log, init, lockFile := applyInitLockFile(t, files, lockFileArchive(t, planLockFile))
+
+		require.Empty(t, init.GetError())
+		require.Contains(t, log, "Provider lock file not updated")
+		require.Equal(t, planLockFile, lockFile)
+	})
+
+	t.Run("HashDoesNotMatch", func(t *testing.T) {
+		t.Parallel()
+		planLockFile := hash.ReplaceAllString(string(importedLockFile(t, planInit(t))), "h1:"+strings.Repeat("A", 43)+"=")
+
+		log, init, lockFile := applyInitLockFile(t, files, lockFileArchive(t, planLockFile))
+
+		require.Contains(t, init.GetError(), "initialize terraform")
+		require.Contains(t, log, "doesn't match any of the checksums")
+		require.Equal(t, planLockFile, lockFile)
+	})
+
+	// The Plan left no lock file, so the Apply has none: the lock file of
+	// the version's files is removed. Terraform needs one for the provider.
+	t.Run("NoLockFile", func(t *testing.T) {
+		t.Parallel()
+		versionFiles := map[string]string{
+			"main.tf":             files["main.tf"],
+			".terraform.lock.hcl": string(importedLockFile(t, planInit(t))),
+		}
+
+		log, init, lockFile := applyInitLockFile(t, versionFiles, nil)
+
+		require.Contains(t, init.GetError(), "initialize terraform")
+		require.Contains(t, log, "Provider dependency changes detected")
+		require.Empty(t, lockFile)
+	})
+
+	// With no provider to install there is nothing to lock.
+	t.Run("NoProvider", func(t *testing.T) {
+		t.Parallel()
+
+		log, init, lockFile := applyInitLockFile(t, foundationNetwork("10.0.0.0/16"), nil)
+
+		require.Empty(t, init.GetError())
+		require.Empty(t, lockFile)
+		// The archive holds no lock file, so the log names no platform.
+		require.NotContains(t, log, "The plan was made on")
+		require.NotContains(t, log, "is named for no platform")
+	})
+
+	// The error names the lock file and no directory of the host.
+	t.Run("DirectoryOfTheVersion", func(t *testing.T) {
+		t.Parallel()
+		_, api := setupProvisioner(t, nil)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+		versionFiles := map[string]string{
+			"main.tf":                  files["main.tf"],
+			".terraform.lock.hcl/keep": "a file in a directory with the name of the lock file",
+		}
+
+		_, init := foundationInitWithModules(t, sess, versionFiles, nil, nil)
+
+		require.Equal(t, "remove lock file: remove .terraform.lock.hcl: directory not empty", init.GetError())
+	})
+
+	t.Run("TwoLockFiles", func(t *testing.T) {
+		t.Parallel()
+		planLockFile := string(importedLockFile(t, planInit(t)))
+		moduleFiles := testutil.CreateTar(t, map[string]string{
+			".terraform/coder/lockfiles/plan9_mips.lock.hcl":  planLockFile,
+			".terraform/coder/lockfiles/plan9_amd64.lock.hcl": planLockFile,
+		})
+
+		_, init, _ := applyInitLockFile(t, files, moduleFiles)
+
+		require.Equal(t, "the module archive of the plan holds 2 lock files", init.GetError())
+	})
+}
+
+// A canceled apply of a foundation is interrupted and waited for, and its
+// result is whole when Terraform ends well.
+//
+//nolint:paralleltest // See TestFoundationPlan_Cancel.
+func TestFoundationApply_Cancel(t *testing.T) {
+	api, releasePath := setupWaitingProvisioner(t, "wait", time.Nanosecond)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+	defer sess.Close()
+	require.Empty(t, foundationInit(t, sess, nil, nil).GetError())
+
+	err := sess.Send(&proto.Request{Type: &proto.Request_Apply{Apply: &proto.ApplyRequest{FoundationPlanFile: []byte("plan file")}}})
+	require.NoError(t, err)
+	requireLog(t, sess, "apply_start")
+	err = sess.Send(&proto.Request{Type: &proto.Request_Cancel{Cancel: &proto.CancelRequest{}}})
+	require.NoError(t, err)
+	requireLog(t, sess, "interrupt")
+
+	// Terraform still runs, and ends when it chooses to.
+	require.NoError(t, os.WriteFile(releasePath, nil, 0o600))
+	requireLog(t, sess, "apply_end")
+	_, msg := readProvisionLog(t, sess)
+	require.NotNil(t, msg.GetApply(), "got %T", msg.Type)
+	require.Empty(t, msg.GetApply().GetError())
+	require.JSONEq(t, `{"version": 4, "serial": 1}`, string(msg.GetApply().GetState()))
+	requireOutputs(t, []*proto.FoundationOutput{
+		foundationOutput("region", `"string"`, `"eu-north-1"`),
+	}, msg.GetApply().GetFoundationOutputs())
+}
+
+// The daemon cancels an apply that it has canceled once more, to kill it.
+//
+//nolint:paralleltest // See TestFoundationPlan_Cancel.
+func TestFoundationApply_KillAfterCancel(t *testing.T) {
+	api, _ := setupWaitingProvisioner(t, "wait", 0)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+	defer sess.Close()
+	require.Empty(t, foundationInit(t, sess, nil, nil).GetError())
+
+	err := sess.Send(&proto.Request{Type: &proto.Request_Apply{Apply: &proto.ApplyRequest{FoundationPlanFile: []byte("plan file")}}})
+	require.NoError(t, err)
+	requireLog(t, sess, "apply_start")
+	err = sess.Send(&proto.Request{Type: &proto.Request_Cancel{Cancel: &proto.CancelRequest{}}})
+	require.NoError(t, err)
+	requireLog(t, sess, "interrupt")
+	err = sess.Send(&proto.Request{Type: &proto.Request_Cancel{Cancel: &proto.CancelRequest{Kill: true}}})
+	require.NoError(t, err)
+
+	_, msg := readProvisionLog(t, sess)
+	require.NotNil(t, msg.GetApply(), "got %T", msg.Type)
+	require.Contains(t, msg.GetApply().GetError(), "killed on request")
+	require.JSONEq(t, `{"version": 4, "serial": 1}`, string(msg.GetApply().GetState()))
+	require.Empty(t, msg.GetApply().GetFoundationOutputs())
+}
+
+// The result of an apply is as large as the connection to the daemon
+// carries, and no larger.
+//
+//nolint:paralleltest // See TestFoundationPlan_Cancel.
+func TestFoundationApply_Size(t *testing.T) {
+	t.Run("OverFourMiB", func(t *testing.T) {
+		size := drpcsdk.MaxMessageSize + 1
+		binPath := fakeFoundationTerraform(t, "statefile", strconv.Itoa(size))
+		_, api := setupProvisioner(t, &provisionerServeOptions{binaryPath: binPath})
+
+		applied, _ := foundationApply(t, api, nil, nil, []byte("plan file"))
+
+		require.Empty(t, applied.GetError())
+		require.Len(t, applied.GetState(), size)
+	})
+
+	t.Run("TooLarge", func(t *testing.T) {
+		binPath := fakeFoundationTerraform(t, "statefile", strconv.Itoa(drpcsdk.MaxProvisionerMessageSize))
+		_, api := setupProvisioner(t, &provisionerServeOptions{binaryPath: binPath})
+
+		applied, _ := foundationApply(t, api, nil, nil, []byte("plan file"))
+
+		require.Regexp(t, `^apply result is \d+ bytes, above the `+strconv.Itoa(drpcsdk.MaxProvisionerMessageSize)+` byte message limit$`, applied.GetError())
+		require.Empty(t, applied.GetState())
+		require.Empty(t, applied.GetFoundationOutputs())
+	})
+}
+
+// A cancel that asks for a kill ends the running command of a foundation
+// build at once, whichever it is.
+//
+//nolint:paralleltest // See TestFoundationPlan_Cancel.
+func TestFoundation_Kill(t *testing.T) {
+	kill := &proto.Request{Type: &proto.Request_Cancel{Cancel: &proto.CancelRequest{Kill: true}}}
+
+	t.Run("Init", func(t *testing.T) {
+		api, _ := setupWaitingProvisioner(t, "initwait", 0)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+
+		require.NoError(t, sendInit(sess, testutil.CreateTar(t, nil)))
+		requireLog(t, sess, "init_start")
+		require.NoError(t, sess.Send(kill))
+
+		_, msg := readProvisionLog(t, sess)
+		require.NotNil(t, msg.GetInit(), "got %T", msg.Type)
+		require.Contains(t, msg.GetInit().GetError(), "killed on request")
+	})
+
+	t.Run("Plan", func(t *testing.T) {
+		api, _ := setupWaitingProvisioner(t, "wait", 0)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{FoundationBuild: true})
+		defer sess.Close()
+		require.Empty(t, foundationInit(t, sess, nil, nil).GetError())
+
+		require.NoError(t, sendPlan(sess, proto.WorkspaceTransition_START))
+		requireLog(t, sess, "plan_start")
+		require.NoError(t, sess.Send(kill))
+
+		_, msg := readProvisionLog(t, sess)
+		require.NotNil(t, msg.GetPlan(), "got %T", msg.Type)
+		require.Contains(t, msg.GetPlan().GetError(), "killed on request")
+	})
+
+	// Outside a foundation build a canceled command is interrupted, and
+	// killed by the exit timer.
+	t.Run("NotAFoundationBuild", func(t *testing.T) {
+		api, _ := setupWaitingProvisioner(t, "initwait", time.Nanosecond)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		sess := configure(ctx, t, api, &proto.Config{})
+		defer sess.Close()
+
+		require.NoError(t, sendInit(sess, testutil.CreateTar(t, nil)))
+		requireLog(t, sess, "init_start")
+		require.NoError(t, sess.Send(kill))
+
+		_, msg := readProvisionLog(t, sess)
+		require.NotNil(t, msg.GetInit(), "got %T", msg.Type)
+		require.Contains(t, msg.GetInit().GetError(), "did not exit within the exit timeout")
 	})
 }

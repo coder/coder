@@ -51,6 +51,16 @@ type executor struct {
 	// It is replaced (never mutated) by plan, which holds mut, and read by the
 	// command logging helpers; the values of these variables are redacted.
 	sensitiveVars map[string]bool
+	// killNow makes a command die as soon as its kill context ends, with no
+	// interrupt before the kill. Where process groups exist, the command runs
+	// in a group of its own and the kill ends the whole group. It is set in a
+	// foundation build, where the kill context ends only when the daemon asks
+	// for a kill.
+	killNow bool
+	// stateKill is set while the command runs that writes the state file of
+	// a foundation session. Where process groups exist, the kill of that
+	// command waits for the file to be whole.
+	stateKill *stateFileKill
 }
 
 func (e *executor) basicEnv() []string {
@@ -81,7 +91,7 @@ const forceExitTimeout = 10 * time.Second
 func (e *executor) command(killCtx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(killCtx, e.binaryPath, args...) // #nosec
 	cmd.Dir = e.files.WorkDirectory()
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" && !e.killNow {
 		cmd.Cancel = func() error {
 			// A short exit timeout also shortens the wait after the second
 			// interrupt. Do not use cmd.WaitDelay: its timer also starts when
@@ -93,6 +103,9 @@ func (e *executor) command(killCtx context.Context, args ...string) *exec.Cmd {
 			})
 			return cmd.Process.Signal(os.Interrupt)
 		}
+	}
+	if e.killNow {
+		killProcessGroup(cmd, e.stateKill)
 	}
 	return cmd
 }
@@ -163,7 +176,7 @@ func (e *executor) execWriteOutput(ctx, killCtx context.Context, args, env []str
 	}
 	interruptCommandOnCancel(ctx, killCtx, e.logger, e.sensitiveVars, cmd)
 
-	err = waitCommand(killCtx, cmd)
+	err = e.waitCommand(killCtx, cmd)
 	e.logger.Debug(ctx, "command done", slog.F("args", logArgs), slog.Error(err))
 	return err
 }
@@ -196,7 +209,7 @@ func (e *executor) execParseJSON(ctx, killCtx context.Context, args, env []strin
 	}
 	interruptCommandOnCancel(ctx, killCtx, e.logger, e.sensitiveVars, cmd)
 
-	err = waitCommand(killCtx, cmd)
+	err = e.waitCommand(killCtx, cmd)
 	if err != nil {
 		errString, _ := io.ReadAll(stdErr)
 		return xerrors.Errorf("%s: %w", errString, err)
@@ -266,7 +279,7 @@ func (e *textFileBusyError) Error() string {
 	return "text file busy: " + e.exitErr.String()
 }
 
-func (e *executor) init(ctx, killCtx context.Context, logr logSink) error {
+func (e *executor) init(ctx, killCtx context.Context, logr logSink, extraArgs ...string) error {
 	ctx, span := e.server.startTrace(ctx, tracing.FuncName())
 	defer span.End()
 
@@ -306,6 +319,7 @@ func (e *executor) init(ctx, killCtx context.Context, logr logSink) error {
 		// Added in v1.9.0:
 		args = append(args, "-json")
 	}
+	args = append(args, extraArgs...)
 
 	err = e.execWriteOutput(ctx, killCtx, args, e.basicEnv(), outBuf, errBuf)
 	var exitErr *exec.ExitError
@@ -563,7 +577,7 @@ func (e *executor) graph(ctx, killCtx context.Context) (string, error) {
 	}
 	interruptCommandOnCancel(ctx, killCtx, e.logger, e.sensitiveVars, cmd)
 
-	err = waitCommand(killCtx, cmd)
+	err = e.waitCommand(killCtx, cmd)
 	if err != nil {
 		return "", xerrors.Errorf("graph: %w", err)
 	}
@@ -587,8 +601,16 @@ func (e *executor) apply(
 		"-auto-approve",
 		"-input=false",
 		"-json",
-		e.files.PlanFilePath(),
 	}
+	if e.stateKill != nil {
+		// With the state lock, Terraform creates the state file with no
+		// bytes when the apply starts. Without it, the file is absent
+		// until Terraform first writes it. The lock is that of the file
+		// in the session's own directory: checkFoundationStateBlocks
+		// refuses a version with a block that keeps the state elsewhere.
+		args = append(args, "-lock=false")
+	}
+	args = append(args, e.files.PlanFilePath())
 
 	outWriter, doneOut := e.provisionLogWriter(logr)
 	errWriter, doneErr := logWriter(logr, proto.LogLevel_ERROR)
@@ -606,7 +628,12 @@ func (e *executor) apply(
 	}
 
 	statefilePath := e.files.StateFilePath()
-	stateContent, err := os.ReadFile(statefilePath)
+	var stateContent []byte
+	if e.stateKill != nil {
+		stateContent, err = readFoundationStateFile(statefilePath, e.stateKill.limit)
+	} else {
+		stateContent, err = os.ReadFile(statefilePath)
+	}
 	if err != nil {
 		return nil, xerrors.Errorf("read statefile %q: %w", statefilePath, err)
 	}
@@ -650,9 +677,12 @@ func interruptCommandOnCancel(ctx, killCtx context.Context, logger slog.Logger, 
 	}()
 }
 
-func waitCommand(killCtx context.Context, cmd *exec.Cmd) error {
+func (e *executor) waitCommand(killCtx context.Context, cmd *exec.Cmd) error {
 	err := cmd.Wait()
 	if err != nil && killCtx.Err() != nil {
+		if e.killNow {
+			return xerrors.Errorf("killed on request: %w", err)
+		}
 		return xerrors.Errorf("did not exit within the exit timeout after an interrupt: %w", err)
 	}
 	return err

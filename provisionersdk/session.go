@@ -19,6 +19,10 @@ import (
 	"github.com/coder/coder/v2/provisionersdk/tfpath"
 )
 
+// KillWaitTimeout is how long a provisioner holds back the kill of a command
+// at the most, to leave what the command writes whole.
+const KillWaitTimeout = 10 * time.Second
+
 // protoServer is a wrapper that translates the dRPC protocol into a Session with method calls into the Server.
 type protoServer struct {
 	server Server
@@ -146,7 +150,12 @@ func (s *Session) handleRequests() error {
 			resp.Type = &proto.Response_Plan{Plan: planResp}
 		}
 		if apply := req.GetApply(); apply != nil {
-			if !planned {
+			// In a foundation build the plan arrives with the request.
+			if s.Config.GetFoundationBuild() {
+				if !s.initialized {
+					return xerrors.New("cannot apply before successful init")
+				}
+			} else if !planned {
 				return xerrors.New("cannot apply before successful plan")
 			}
 			r := &request[*proto.ApplyRequest, *proto.ApplyComplete]{
@@ -300,10 +309,23 @@ type Session struct {
 	server   Server
 	stream   proto.DRPCProvisioner_SessionStream
 	logLevel int32
+
+	// killed is closed when the daemon asks to kill the request that is
+	// running. Each request has its own.
+	killed chan struct{}
 }
 
 func (s *Session) Context() context.Context {
 	return s.stream.Context()
+}
+
+// Killed is closed when the daemon asks to kill the request that is
+// running, which it only does in a foundation build. When the daemon's
+// first cancel of the request asks for the kill, Killed is closed before
+// canceledOrComplete. A Server calls Killed before its method starts
+// another goroutine, because the next request replaces the channel.
+func (s *Session) Killed() <-chan struct{} {
+	return s.killed
 }
 
 func (s *Session) ProvisionLog(level proto.LogLevel, output string) {
@@ -341,6 +363,8 @@ type request[R pRequest, C pComplete] struct {
 
 func (r *request[R, C]) do() (C, error) {
 	canceledOrComplete := make(chan struct{})
+	killed := make(chan struct{})
+	r.session.killed = killed
 	result := make(chan C)
 	go func() {
 		c := r.serverFn(r.session, r.req, canceledOrComplete)
@@ -348,7 +372,29 @@ func (r *request[R, C]) do() (C, error) {
 	}()
 	select {
 	case req := <-r.cancels:
+		foundationBuild := r.session.Config.GetFoundationBuild()
+		killedAtOnce := foundationBuild && req.GetCancel().GetKill()
+		if killedAtOnce {
+			// Closed first, so that a Server that sees the cancel sees the
+			// kill with it.
+			close(killed)
+		}
 		close(canceledOrComplete)
+		if foundationBuild && !killedAtOnce {
+			// The daemon may cancel a request of a foundation build again,
+			// to kill it.
+			for req.GetCancel() != nil && !req.GetCancel().GetKill() {
+				select {
+				case req = <-r.cancels:
+					continue
+				case c := <-result:
+					return c, nil
+				}
+			}
+			if req.GetCancel().GetKill() {
+				close(killed)
+			}
+		}
 		// wait for server to complete the request, even though we have canceled,
 		// so that we can't start a new request, and so that if the job was close
 		// to completion and the cancel was ignored, we return to complete.

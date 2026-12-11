@@ -1,12 +1,18 @@
 package terraform
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -147,6 +153,7 @@ func (s *server) planFoundation(
 	defer kill()
 
 	e := s.executor(sess.Files, database.ProvisionerJobTimingStagePlan)
+	e.killNow = true
 	if err := e.checkMinVersion(ctx); err != nil {
 		return provisionersdk.PlanErrorf("%s", err.Error())
 	}
@@ -240,6 +247,228 @@ func (e *executor) planFoundation(ctx, killCtx context.Context, env []string, lo
 		return &proto.PlanComplete{}, xerrors.Errorf("read plan file %q: %w", planfilePath, err)
 	}
 	return review, nil
+}
+
+// isFoundationApplyInit reports whether the Init is the one of an Apply or
+// a Destroy of a foundation. The daemon asks that Init for no module files,
+// because it sends the module files of the Plan.
+func isFoundationApplyInit(config *proto.Config, request *proto.InitRequest) bool {
+	return config.GetFoundationBuild() && request.GetOmitModuleFiles()
+}
+
+// restoreFoundationPlanLockFile makes the lock file of the session the one
+// in the module archive of the Plan, whatever it is named for. It returns
+// that name and true. With no lock file in the archive the session has
+// none, and it returns false: a lock file that the version's files brought
+// is removed.
+func restoreFoundationPlanLockFile(files tfpath.Layout, moduleArchive []byte) (string, bool, error) {
+	// The name of a lock file in the archive is the platform that made it
+	// and this suffix.
+	const suffix = ".lock.hcl"
+	var names []string
+	reader := tar.NewReader(bytes.NewReader(moduleArchive))
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", false, xerrors.Errorf("read module archive: %w", err)
+		}
+		name := path.Clean(header.Name)
+		if header.Typeflag == tar.TypeReg && path.Dir(name) == importedLockFileDir && strings.HasSuffix(name, suffix) {
+			names = append(names, name)
+		}
+	}
+	if len(names) > 1 {
+		return "", false, xerrors.Errorf("the module archive of the plan holds %d lock files", len(names))
+	}
+
+	err := os.Remove(files.TerraformLockFile())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", false, xerrors.Errorf("remove lock file: %w", err)
+	}
+	if len(names) == 0 {
+		return "", false, nil
+	}
+	err = os.Rename(filepath.Join(files.WorkDirectory(), filepath.FromSlash(names[0])), files.TerraformLockFile())
+	if err != nil {
+		return "", false, xerrors.Errorf("restore the lock file of the plan: %w", err)
+	}
+	return strings.TrimSuffix(path.Base(names[0]), suffix), true, nil
+}
+
+// platformName matches the name of a platform as Terraform writes it:
+// <os>_<arch>.
+var platformName = regexp.MustCompile(`^[a-z0-9]+_[a-z0-9]+$`)
+
+// isPlatformName reports whether the name has the form of a platform and
+// at most 32 bytes.
+func isPlatformName(name string) bool {
+	return len(name) <= 32 && platformName.MatchString(name)
+}
+
+// otherPlatformWarning is the line in the log of an Apply or a Destroy
+// whose Plan left a lock file that is not named for the platform of this
+// daemon. The line holds the name only when it has the form of a platform.
+func otherPlatformWarning(lockFileName, daemonPlatform string) string {
+	if !isPlatformName(lockFileName) {
+		return "The lock file of the plan's archive is named for no platform. " +
+			"This provisioner daemon runs on " + daemonPlatform + "."
+	}
+	return "The plan was made on " + lockFileName + " and this provisioner daemon runs on " + daemonPlatform + ". " +
+		"The build goes through only if the lock file of the version holds the provider checksums of both platforms. " +
+		"To add them, run: terraform providers lock -platform=" + lockFileName + " -platform=" + daemonPlatform
+}
+
+// writeFoundationPlanFile makes the plan file of the session hold the plan
+// file of the request. A plan file that the version's files brought is
+// removed first.
+func writeFoundationPlanFile(files tfpath.Layout, planFile []byte) error {
+	planfilePath := files.PlanFilePath()
+	err := os.Remove(planfilePath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return xerrors.Errorf("remove plan file %q: %w", planfilePath, err)
+	}
+	err = os.WriteFile(planfilePath, planFile, 0o600)
+	if err != nil {
+		return xerrors.Errorf("write plan file %q: %w", planfilePath, err)
+	}
+	return nil
+}
+
+// applyFoundation applies the plan file of the request. Init wrote the
+// state and restored the lock file and the modules of the Plan. Nothing is
+// planned again.
+func (s *server) applyFoundation(
+	ctx context.Context, sess *provisionersdk.Session, request *proto.ApplyRequest, canceledOrComplete <-chan struct{},
+) *proto.ApplyComplete {
+	ctx, cancel, killCtx, kill := s.setupContexts(ctx, sess, canceledOrComplete)
+	defer cancel()
+	defer kill()
+
+	e := s.executor(sess.Files, database.ProvisionerJobTimingStageApply)
+	e.killNow = true
+	if err := e.checkMinVersion(ctx); err != nil {
+		return provisionersdk.ApplyErrorf("%s", err.Error())
+	}
+	logTerraformEnvVars(sess, workspaceEnvVar)
+	e.workspace = foundationWorkspace
+
+	if len(request.GetFoundationPlanFile()) == 0 {
+		return provisionersdk.ApplyErrorf("the request has no plan file")
+	}
+	err := writeFoundationPlanFile(sess.Files, request.GetFoundationPlanFile())
+	if err != nil {
+		return provisionersdk.ApplyErrorf("%s", foundationError(sess.Files, err))
+	}
+
+	env, err := provisionEnv(sess.Config, request.Metadata, nil, nil, nil)
+	if err != nil {
+		return provisionersdk.ApplyErrorf("provision env: %s", err)
+	}
+	env = otelEnvInject(ctx, env)
+
+	// From here on Terraform may have changed the state, so every answer
+	// holds the state file.
+	endStage := e.timings.startStage(database.ProvisionerJobTimingStageApply)
+	stateKill := &stateFileKill{
+		path:    sess.Files.StateFilePath(),
+		limit:   drpcsdk.MaxProvisionerMessageSize,
+		timeout: provisionersdk.KillWaitTimeout,
+	}
+	e.stateKill = stateKill
+	resp, err := e.apply(ctx, killCtx, env, sess)
+	e.stateKill = nil
+	if err == nil {
+		resp.FoundationOutputs, err = e.foundationOutputs(ctx, killCtx)
+	}
+	endStage(err)
+	if err != nil {
+		var state []byte
+		// The error of a state file that the apply could not return says
+		// all there is to say of the file.
+		if !isStateFileError(err) {
+			var readErr error
+			state, readErr = readFoundationStateFile(stateKill.path, stateKill.limit)
+			switch {
+			case readErr != nil && !errors.Is(readErr, fs.ErrNotExist):
+				state = nil
+				err = errors.Join(err, xerrors.Errorf("read statefile: %w", readErr))
+			case readErr == nil && stateKill.entered.Load() && !stateAfterKill(state):
+				// The wait of a kill can end with the file cut or
+				// partly written: at the timeout, and when Terraform
+				// is gone. The bytes that are read after the kill
+				// decide.
+				state = nil
+				err = errors.Join(err, errStateFileIncomplete)
+			}
+		}
+		resp = &proto.ApplyComplete{
+			State: state,
+			Error: foundationError(sess.Files, err),
+		}
+	}
+	resp.Timings = e.timings.aggregate()
+
+	err = checkFoundationResponseSize(&proto.Response{Type: &proto.Response_Apply{Apply: resp}})
+	if err != nil {
+		return &proto.ApplyComplete{
+			Error:   "apply " + err.Error(),
+			Timings: resp.Timings,
+		}
+	}
+	return resp
+}
+
+// foundationOutputs returns the outputs in the state, in the order of their
+// names.
+func (e *executor) foundationOutputs(ctx, killCtx context.Context) ([]*proto.FoundationOutput, error) {
+	e.mut.Lock()
+	defer e.mut.Unlock()
+
+	var inState map[string]struct {
+		Sensitive bool            `json:"sensitive"`
+		Type      json.RawMessage `json:"type"`
+		Value     json.RawMessage `json:"value"`
+	}
+	// The apply is done. A cancel that came too late for it does not stop
+	// the read of what it produced.
+	ctx = context.WithoutCancel(ctx)
+	err := e.execParseJSON(ctx, killCtx, []string{"output", "-json", "-no-color"}, e.basicEnv(), &inState)
+	if err != nil {
+		return nil, xerrors.Errorf("terraform output: %w", err)
+	}
+
+	outputs := make([]*proto.FoundationOutput, 0, len(inState))
+	for _, name := range slices.Sorted(maps.Keys(inState)) {
+		output := inState[name]
+		value, err := compactJSON(output.Value)
+		if err != nil {
+			return nil, xerrors.Errorf("value of output %q: %w", name, err)
+		}
+		outputType, err := compactJSON(output.Type)
+		if err != nil {
+			return nil, xerrors.Errorf("type of output %q: %w", name, err)
+		}
+		outputs = append(outputs, &proto.FoundationOutput{
+			Name:      name,
+			Value:     value,
+			Type:      outputType,
+			Sensitive: output.Sensitive,
+		})
+	}
+	return outputs, nil
+}
+
+// compactJSON returns the JSON with no insignificant white space.
+func compactJSON(indented json.RawMessage) ([]byte, error) {
+	var compact bytes.Buffer
+	err := json.Compact(&compact, indented)
+	if err != nil {
+		return nil, err
+	}
+	return compact.Bytes(), nil
 }
 
 // foundationPlanReview returns the summary and the rendering of a plan

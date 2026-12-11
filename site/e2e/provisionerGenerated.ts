@@ -453,7 +453,7 @@ export interface FoundationPlanSummary_OutputChange {
   sensitive: boolean;
 }
 
-/** Metadata is information about a workspace used in the execution of a build */
+/** Metadata is information about a workspace, or about a foundation, used in the execution of a build */
 export interface Metadata {
   coderUrl: string;
   workspaceTransition: WorkspaceTransition;
@@ -523,6 +523,9 @@ export interface InitRequest {
    * module files downloaded by the `terraform init` command.
    * Ideally this boolean would be flipped in its truthy value, however since
    * this is costly, the zero value omitting the module files is preferred.
+   * In a foundation session it also marks the Init of an Apply or a Destroy,
+   * which restores the lock file of the Plan's module archive and leaves it
+   * as it is.
    */
   omitModuleFiles: boolean;
   /** initial_module_tar is the hash of the tar of the terraform module files located in .terraform/modules */
@@ -574,6 +577,9 @@ export interface PlanComplete {
 /**
  * ApplyRequest asks the provisioner to apply the changes.  Apply MUST be preceded by a successful plan request/response
  * in the same Session.  The plan data is not transmitted over the wire and is cached by the provisioner in the Session.
+ *
+ * In a foundation build there is no plan in the Session.  Apply MUST be preceded by a successful init request/response,
+ * and the plan data is foundation_plan_file.
  */
 export interface ApplyRequest {
   metadata:
@@ -617,9 +623,16 @@ export interface Timing {
   state: TimingState;
 }
 
-/** CancelRequest requests that the previous request be canceled gracefully. */
+/**
+ * CancelRequest requests that the previous request be canceled gracefully.  In a foundation build a CancelRequest with
+ * kill set has the running command killed, and the daemon may send it for a request it has already canceled.
+ */
 export interface CancelRequest {
-  /** Kill the running command now and still answer with what it left behind. */
+  /**
+   * Kill the running command and still answer with what it left behind. The kill of the apply of a foundation build may
+   * wait up to 10 seconds for the state file to be whole, and a state file that is empty or is no JSON object is not
+   * returned.
+   */
   kill: boolean;
 }
 
@@ -1912,10 +1925,16 @@ export interface Provisioner {
    * 2. Init -> Plan -> Graph
    * 3. Init -> Plan -> Apply -> Graph
    *
+   * A Session whose Config sets foundation_build runs a foundation build.  The apply data arrives with the
+   * ApplyRequest, so the order of requests is one of the following:
+   * 1. Init -> Plan
+   * 2. Init -> Apply
+   *
    * The daemon may send a CancelRequest, asynchronously to ask the provisioner to cancel the previous InitRequest,
    * ParseRequest, PlanRequest, ApplyRequest, or GraphRequest.  The provisioner MUST reply with a complete message
    * corresponding to the request that was canceled.  If the provisioner has already completed the request,
-   * it may ignore the CancelRequest.
+   * it may ignore the CancelRequest.  In a foundation build a CancelRequest with kill set has the provisioner kill the
+   * running command and still reply.  The daemon may send it for a request it has already canceled.
    */
   Session(request: Observable<Request>): Observable<Response>;
 }

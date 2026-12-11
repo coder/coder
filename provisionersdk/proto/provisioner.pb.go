@@ -3168,7 +3168,7 @@ func (x *FoundationPlanSummary) GetOutputChanges() []*FoundationPlanSummary_Outp
 	return nil
 }
 
-// Metadata is information about a workspace used in the execution of a build
+// Metadata is information about a workspace, or about a foundation, used in the execution of a build
 type Metadata struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -3605,6 +3605,9 @@ type InitRequest struct {
 	// module files downloaded by the `terraform init` command.
 	// Ideally this boolean would be flipped in its truthy value, however since
 	// this is costly, the zero value omitting the module files is preferred.
+	// In a foundation session it also marks the Init of an Apply or a Destroy,
+	// which restores the lock file of the Plan's module archive and leaves it
+	// as it is.
 	OmitModuleFiles bool `protobuf:"varint,3,opt,name=omit_module_files,json=omitModuleFiles,proto3" json:"omit_module_files,omitempty"`
 	// initial_module_tar is the hash of the tar of the terraform module files located in .terraform/modules
 	InitialModuleTarHash []byte `protobuf:"bytes,4,opt,name=initial_module_tar_hash,json=initialModuleTarHash,proto3" json:"initial_module_tar_hash,omitempty"`
@@ -3958,6 +3961,9 @@ func (x *PlanComplete) GetFoundationPlanDiff() string {
 
 // ApplyRequest asks the provisioner to apply the changes.  Apply MUST be preceded by a successful plan request/response
 // in the same Session.  The plan data is not transmitted over the wire and is cached by the provisioner in the Session.
+//
+// In a foundation build there is no plan in the Session.  Apply MUST be preceded by a successful init request/response,
+// and the plan data is foundation_plan_file.
 type ApplyRequest struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -4332,13 +4338,16 @@ func (x *Timing) GetState() TimingState {
 	return TimingState_STARTED
 }
 
-// CancelRequest requests that the previous request be canceled gracefully.
+// CancelRequest requests that the previous request be canceled gracefully.  In a foundation build a CancelRequest with
+// kill set has the running command killed, and the daemon may send it for a request it has already canceled.
 type CancelRequest struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	// Kill the running command now and still answer with what it left behind.
+	// Kill the running command and still answer with what it left behind. The kill of the apply of a foundation build may
+	// wait up to 10 seconds for the state file to be whole, and a state file that is empty or is no JSON object is not
+	// returned.
 	Kill bool `protobuf:"varint,1,opt,name=kill,proto3" json:"kill,omitempty"`
 }
 

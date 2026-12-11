@@ -69,10 +69,31 @@ func (s *server) setupContexts(parent context.Context, sess *provisionersdk.Sess
 		}
 	}()
 
+	// A foundation build is killed when the daemon asks for it.
+	var killed <-chan struct{}
+	if sess.Config.GetFoundationBuild() {
+		killed = sess.Killed()
+		go func() {
+			select {
+			case <-killed:
+				s.logger.Debug(ctx, "kill requested")
+				kill()
+			case <-killCtx.Done():
+			}
+		}()
+	}
+
 	// Process cancel
 	go func() {
 		<-canceledOrComplete
 		s.logger.Debug(ctx, "canceledOrComplete closed")
+		select {
+		case <-killed:
+			// The kill came with the cancel. Terraform is killed and not
+			// interrupted first.
+			return
+		default:
+		}
 		cancel()
 	}()
 	return ctx, cancel, killCtx, kill
@@ -88,6 +109,7 @@ func (s *server) Init(
 	defer kill()
 
 	e := s.executor(sess.Files, database.ProvisionerJobTimingStageInit)
+	e.killNow = sess.Config.GetFoundationBuild()
 	if err := e.checkMinVersion(ctx); err != nil {
 		return provisionersdk.InitErrorf("%s", err.Error())
 	}
@@ -118,13 +140,27 @@ func (s *server) Init(
 		}
 	}
 
-	// The captured lock file only speeds up init, so failing to restore it
-	// isn't fatal.
-	restored, err := restoreImportedLockFile(sess.Files, request.ModuleArchive)
-	if err != nil {
-		s.logger.Warn(ctx, "failed to restore lock file captured during template import", slog.Error(err))
-	} else if restored {
-		s.logger.Debug(ctx, "using lock file captured during template import", slog.F("platform", terraformPlatform()))
+	restored := false
+	var initArgs []string
+	if isFoundationApplyInit(sess.Config, request.InitRequest) {
+		// The lock file is the one of the Plan, and init leaves it as it is.
+		lockFileName, restored, err := restoreFoundationPlanLockFile(sess.Files, request.ModuleArchive)
+		if err != nil {
+			return provisionersdk.InitErrorf("%s", foundationError(sess.Files, err))
+		}
+		if restored && lockFileName != terraformPlatform() {
+			sess.ProvisionLog(proto.LogLevel_WARN, otherPlatformWarning(lockFileName, terraformPlatform()))
+		}
+		initArgs = append(initArgs, "-lockfile=readonly")
+	} else {
+		// The captured lock file only speeds up init, so failing to restore it
+		// isn't fatal.
+		restored, err = restoreImportedLockFile(sess.Files, request.ModuleArchive)
+		if err != nil {
+			s.logger.Warn(ctx, "failed to restore lock file captured during template import", slog.Error(err))
+		} else if restored {
+			s.logger.Debug(ctx, "using lock file captured during template import", slog.F("platform", terraformPlatform()))
+		}
 	}
 
 	err = CleanStaleTerraformPlugins(sess.Context(), s.cachePath, afero.NewOsFs(), time.Now(), s.logger)
@@ -134,8 +170,9 @@ func (s *server) Init(
 
 	s.logger.Debug(ctx, "running terraform initialization")
 	endStage := e.timings.startStage(database.ProvisionerJobTimingStageInit)
-	err = e.init(ctx, killCtx, sess)
-	if err != nil && restored && ctx.Err() == nil {
+	err = e.init(ctx, killCtx, sess, initArgs...)
+	// A foundation build runs with the lock file of its Plan or not at all.
+	if err != nil && restored && ctx.Err() == nil && !sess.Config.GetFoundationBuild() {
 		err = s.initWithTemplateLockFile(ctx, killCtx, e, sess, err)
 	}
 	endStage(err)
@@ -484,6 +521,9 @@ func (s *server) Apply(
 ) *proto.ApplyComplete {
 	ctx, span := s.startTrace(sess.Context(), tracing.FuncName())
 	defer span.End()
+	if sess.Config.GetFoundationBuild() {
+		return s.applyFoundation(ctx, sess, request, canceledOrComplete)
+	}
 	ctx, cancel, killCtx, kill := s.setupContexts(ctx, sess, canceledOrComplete)
 	defer cancel()
 	defer kill()
