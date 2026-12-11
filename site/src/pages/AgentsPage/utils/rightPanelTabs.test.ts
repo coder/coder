@@ -13,10 +13,12 @@ import {
 import {
 	clearPersistedRightPanelState,
 	getPersistedDefaultTerminalHidden,
+	getPersistedDefaultTerminalReconnectionToken,
 	getPersistedRightPanelTabs,
 	getPersistedVisibleSingletonTabs,
 	rightPanelTabStorageKeyPrefix,
 	savePersistedDefaultTerminalHidden,
+	savePersistedDefaultTerminalReconnectionToken,
 	savePersistedRightPanelTabs,
 	savePersistedVisibleSingletonTabs,
 	visibleSingletonTabsStorageKeyPrefix,
@@ -278,18 +280,24 @@ describe("right-panel tab storage", () => {
 		savePersistedRightPanelTabs("chat-1", tabs);
 		savePersistedDefaultTerminalHidden("chat-1", true);
 		savePersistedVisibleSingletonTabs("chat-1", ["browser"]);
+		savePersistedDefaultTerminalReconnectionToken("chat-1", "token-1");
 		savePersistedRightPanelTabs("chat-2", tabs);
 		savePersistedDefaultTerminalHidden("chat-2", true);
 		savePersistedVisibleSingletonTabs("chat-2", ["debug"]);
+		savePersistedDefaultTerminalReconnectionToken("chat-2", "token-2");
 
 		clearPersistedRightPanelState("chat-1");
 
 		expect(getPersistedRightPanelTabs("chat-1")).toEqual([]);
 		expect(getPersistedDefaultTerminalHidden("chat-1")).toBe(false);
 		expect(getPersistedVisibleSingletonTabs("chat-1")).toEqual([]);
+		expect(getPersistedDefaultTerminalReconnectionToken("chat-1")).toBeNull();
 		expect(getPersistedRightPanelTabs("chat-2")).toEqual(tabs);
 		expect(getPersistedDefaultTerminalHidden("chat-2")).toBe(true);
 		expect(getPersistedVisibleSingletonTabs("chat-2")).toEqual(["debug"]);
+		expect(getPersistedDefaultTerminalReconnectionToken("chat-2")).toBe(
+			"token-2",
+		);
 	});
 
 	it("persists workspace_app tabs", () => {

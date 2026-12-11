@@ -319,7 +319,12 @@ CREATE TYPE api_key_scope AS ENUM (
     'chat_automation:read',
     'chat_automation:update',
     'chat_automation:delete',
-    'chat_automation:run'
+    'chat_automation:run',
+    'ai_model_config:*',
+    'ai_model_config:create',
+    'ai_model_config:read',
+    'ai_model_config:update',
+    'ai_model_config:delete'
 );
 
 CREATE TYPE app_sharing_level AS ENUM (

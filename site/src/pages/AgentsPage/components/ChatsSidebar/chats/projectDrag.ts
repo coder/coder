@@ -332,24 +332,6 @@ export const moveKeyboardChatDrag = (
 	});
 };
 
-/**
- * dnd-kit sorts the pins by moving the dragged pin's element once the drag
- * renders, which takes the focus from a keyboard drag, so the handle takes it
- * back after that move.
- */
-export const refocusKeyboardPinDrag = (manager: DragDropManager): void => {
-	const { source, activatorEvent } = manager.dragOperation;
-	const handle = source?.handle;
-	if (
-		!(activatorEvent instanceof KeyboardEvent) ||
-		!isSortable(source) ||
-		!(handle instanceof HTMLElement)
-	) {
-		return;
-	}
-	void manager.renderer.rendering.then(() => setTimeout(() => handle.focus()));
-};
-
 export const applyLocalPinOrder = <T>(
 	pins: readonly T[],
 	localOrder: readonly string[] | null,

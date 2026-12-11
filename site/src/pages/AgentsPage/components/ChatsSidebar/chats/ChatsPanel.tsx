@@ -11,7 +11,6 @@ import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
 	FoldersIcon,
-	PanelLeftCloseIcon,
 	SearchIcon,
 	SettingsIcon,
 	SquarePenIcon,
@@ -48,9 +47,11 @@ import {
 } from "../../../utils/agentSidebarFilters";
 import { focusFirstVisible } from "../../../utils/focus";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
+import { refocusKeyboardSortableDrag } from "../../../utils/sortableDrag";
 import { canManageChat } from "../../ChatActionsMenuItems";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
 import { FilterPopover } from "../filters/FilterPopover";
+import { LeftSidebarToggle } from "../LeftSidebarToggle";
 import { normalizeLocationSearch } from "../locationSearch";
 import { SettingsNavItem } from "../settings/SettingsNavItem";
 import {
@@ -91,7 +92,6 @@ import {
 	movePinnedId,
 	pinnedProjectOf,
 	projectIdForDrop,
-	refocusKeyboardPinDrag,
 	SyncDragTargetOnScroll,
 } from "./projectDrag";
 import { getOrganizationLabels, groupChatsByProject } from "./projectGrouping";
@@ -565,16 +565,16 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		>
 			<nav
 				aria-label="Sidebar"
-				className="hidden px-2 py-1.5 sm:flex sm:flex-col sm:gap-0.5"
+				className="hidden px-2 pt-1 pb-1.5 sm:flex sm:flex-col sm:gap-0.5"
 			>
-				<div className="flex items-center justify-between mb-2.5 ml-2.5">
+				<div className="flex items-center justify-between mb-2 ml-2.5">
 					<div className="flex items-center gap-2">
 						<NavLink to="/workspaces" className="inline-flex">
 							<ProductLogo className="size-6" />
 						</NavLink>
 						<SectionSwitcher />
 					</div>
-					<div className="flex items-center gap-0.5 -mr-1.5">
+					<div className="flex items-center gap-1">
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button
@@ -603,17 +603,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 								</KbdGroup>
 							</TooltipContent>
 						</Tooltip>
-						{onCollapse && (
-							<Button
-								variant="subtle"
-								size="icon"
-								onClick={onCollapse}
-								aria-label="Collapse sidebar"
-								className="size-7 min-w-0 text-content-secondary hover:text-content-primary"
-							>
-								<PanelLeftCloseIcon />
-							</Button>
-						)}
+						{onCollapse && <LeftSidebarToggle isOpen onToggle={onCollapse} />}
 					</div>
 				</div>
 				<SettingsNavItem
@@ -680,7 +670,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						]}
 						modifiers={[RestrictToVerticalAxis]}
 						onDragStart={() => setIsDraggingChat(true)}
-						onDragOver={(_event, manager) => refocusKeyboardPinDrag(manager)}
+						onDragOver={(_event, manager) =>
+							refocusKeyboardSortableDrag(manager)
+						}
 						onDragMove={moveKeyboardChatDrag}
 						onDragEnd={handleDragEnd}
 					>
