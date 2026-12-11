@@ -22,6 +22,7 @@ import {
 	ChatOverviewCardView,
 	type OverviewTarget,
 } from "./ChatOverviewCardView";
+import { viewIdFor } from "./GitPanel/gitViews";
 
 const mockChatOverview: ChatOverview = {
 	cost: { total_cost_micros: 1_250_000, unpriced_request_count: 0 },
@@ -39,6 +40,7 @@ const mockChatOverview: ChatOverview = {
 		{
 			number: "123",
 			status: { ...MockChatDiffStatus, pull_request_title: "Queue jobs" },
+			isSelectable: true,
 		},
 	],
 	subagents: [{ id: "child-1", title: "Find the flake", status: "running" }],
@@ -158,18 +160,33 @@ describe("ChatOverviewCardView live section order", () => {
 });
 
 describe("ChatOverviewCardView", () => {
-	it.each<{ name: RegExp; tab: OverviewTarget["tabId"] }>([
-		{ name: /^coder/, tab: "git" },
-		{ name: /#123 Queue jobs/, tab: "git" },
-		{ name: /plan\.html/, tab: "summary" },
-	])("opens the $tab tab from the row named $name", async ({ name, tab }) => {
-		const user = userEvent.setup();
-		const { onOpenTarget } = renderCard();
+	it.each<{ name: RegExp; target: OverviewTarget }>([
+		{
+			name: /^coder/,
+			target: {
+				tabId: "git",
+				view: { type: "local", repoRoot: "/home/coder/coder" },
+			},
+		},
+		{
+			name: /#123 Queue jobs/,
+			target: {
+				tabId: "git",
+				view: { type: "remote", refId: viewIdFor(MockChatDiffStatus) },
+			},
+		},
+		{ name: /plan\.html/, target: { tabId: "summary" } },
+	])(
+		"opens $target.tabId from the row named $name",
+		async ({ name, target }) => {
+			const user = userEvent.setup();
+			const { onOpenTarget } = renderCard();
 
-		await user.click(screen.getByRole("button", { name }));
+			await user.click(screen.getByRole("button", { name }));
 
-		expect(onOpenTarget).toHaveBeenCalledExactlyOnceWith({ tabId: tab });
-	});
+			expect(onOpenTarget).toHaveBeenCalledExactlyOnceWith(target);
+		},
+	);
 
 	it.each<{ name: string | RegExp; section: OverviewSectionId }>([
 		{ name: "Repositories", section: "repositories" },

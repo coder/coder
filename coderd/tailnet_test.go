@@ -381,6 +381,95 @@ func TestServerTailnet_ReverseProxy_TCPDialFailure(t *testing.T) {
 	}
 }
 
+func TestServerTailnet_ReverseProxy_PreviewTCPDialFailure(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ExperimentEnabled", func(t *testing.T) {
+		t.Parallel()
+
+		agents, serverTailnet := setupServerTailnetAgentWithExperiments(t, 1, codersdk.Experiments{codersdk.ExperimentOpenPreview})
+		a := agents[0]
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		port := closedPort(ctx, t)
+		u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
+		require.NoError(t, err)
+
+		t.Run("PortPreview", func(t *testing.T) {
+			t.Parallel()
+
+			rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
+				AppSlugOrPort: fmt.Sprintf("preview--%d", port),
+			}, "")
+
+			rw := httptest.NewRecorder()
+			ctx := testutil.Context(t, testutil.WaitMedium)
+			req := httptest.NewRequest(http.MethodGet, u.String(), nil).WithContext(ctx)
+
+			rp.ServeHTTP(rw, req)
+			res := rw.Result()
+			defer res.Body.Close()
+
+			require.Equal(t, http.StatusBadGateway, res.StatusCode)
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			assert.Contains(t, string(body), fmt.Sprintf("Could not connect to port %d in the workspace.", port))
+			assert.NotContains(t, string(body), "Back to site")
+		})
+
+		t.Run("FilePreview", func(t *testing.T) {
+			t.Parallel()
+
+			rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
+				AppSlugOrPort: "preview--0123abcd",
+			}, "")
+
+			rw := httptest.NewRecorder()
+			ctx := testutil.Context(t, testutil.WaitMedium)
+			req := httptest.NewRequest(http.MethodGet, u.String(), nil).WithContext(ctx)
+
+			rp.ServeHTTP(rw, req)
+			res := rw.Result()
+			defer res.Body.Close()
+
+			require.Equal(t, http.StatusBadGateway, res.StatusCode)
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			assert.NotContains(t, string(body), "Could not connect to port")
+			assert.NotContains(t, string(body), "Back to site")
+		})
+	})
+
+	t.Run("ExperimentDisabled", func(t *testing.T) {
+		t.Parallel()
+
+		agents, serverTailnet := setupServerTailnetAgent(t, 1)
+		a := agents[0]
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		port := closedPort(ctx, t)
+		u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
+		require.NoError(t, err)
+
+		rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
+			AppSlugOrPort: fmt.Sprintf("preview--%d", port),
+		}, "")
+
+		rw := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, u.String(), nil).WithContext(ctx)
+
+		rp.ServeHTTP(rw, req)
+		res := rw.Result()
+		defer res.Body.Close()
+
+		require.Equal(t, http.StatusBadGateway, res.StatusCode)
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), "Could not connect to port")
+		assert.Contains(t, string(body), "Back to site")
+	})
+}
+
 func TestServerTailnet_ReverseProxy(t *testing.T) {
 	t.Parallel()
 
@@ -737,6 +826,10 @@ type agentWithID struct {
 }
 
 func setupServerTailnetAgent(t *testing.T, agentNum int, opts ...tailnettest.DERPAndStunOption) ([]agentWithID, *coderd.ServerTailnet) {
+	return setupServerTailnetAgentWithExperiments(t, agentNum, nil, opts...)
+}
+
+func setupServerTailnetAgentWithExperiments(t *testing.T, agentNum int, experiments codersdk.Experiments, opts ...tailnettest.DERPAndStunOption) ([]agentWithID, *coderd.ServerTailnet) {
 	logger := testutil.Logger(t)
 	derpMap, derpServer := tailnettest.RunDERPAndSTUN(t, opts...)
 
@@ -791,6 +884,7 @@ func setupServerTailnetAgent(t *testing.T, agentNum int, opts ...tailnettest.DER
 		false,
 		!derpMap.HasSTUN(),
 		trace.NewNoopTracerProvider(),
+		experiments,
 	)
 	require.NoError(t, err)
 
