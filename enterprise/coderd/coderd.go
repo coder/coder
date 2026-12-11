@@ -206,6 +206,7 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 			Entitlements: options.Entitlements,
 		},
 		quotaLocks:   newQuotaLocks(),
+		quotaSlots:   newQuotaCommitSlots(quotaCommitSlotCount(options.DeploymentValues.PostgresConnMaxOpen.Value())),
 		quotaMetrics: quotaMetrics,
 	}
 	// This must happen before coderd initialization!
@@ -960,9 +961,10 @@ type API struct {
 	aibridgeproxydHandler http.Handler
 	aiSeatTracker         *aiseats.SeatTracker
 
-	// quotaLocks and quotaMetrics are shared by every quota committer, which
-	// is rebuilt when entitlements change.
+	// quotaLocks, quotaSlots and quotaMetrics are shared by every quota
+	// committer, which is rebuilt when entitlements change.
 	quotaLocks   *quotaLocks
+	quotaSlots   *quotaCommitSlots
 	quotaMetrics *quotaCommitMetrics
 }
 

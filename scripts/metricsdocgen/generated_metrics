@@ -646,9 +646,12 @@ coderd_workspace_last_used_timestamp_seconds{organization_name="",template_name=
 # HELP coderd_workspace_latest_build_status The current workspace statuses by template, transition, and owner for all non-deleted workspaces.
 # TYPE coderd_workspace_latest_build_status gauge
 coderd_workspace_latest_build_status{status="",template_name="",template_version="",workspace_owner="",workspace_transition=""} 0
-# HELP coderd_workspace_quota_lock_wait_seconds Time a workspace quota commit waited for the quota lock of its owner and organization, on this replica and in the database.
+# HELP coderd_workspace_quota_lock_wait_seconds Time a workspace quota commit waited for the quota lock of its owner and organization, on this replica and in the database, by the isolation level the commit ran at. Each commit is observed once, when it first holds the lock.
 # TYPE coderd_workspace_quota_lock_wait_seconds histogram
-coderd_workspace_quota_lock_wait_seconds 0
+coderd_workspace_quota_lock_wait_seconds{isolation=""} 0
 # HELP coderd_workspace_quota_lock_wait_timeouts_total Workspace quota commits that failed because they waited too long for the quota lock.
 # TYPE coderd_workspace_quota_lock_wait_timeouts_total counter
 coderd_workspace_quota_lock_wait_timeouts_total 0
+# HELP coderd_workspace_quota_lock_waiters Workspace quota commits on this replica that are waiting for the quota lock of their owner and organization, by where they wait: in the database, holding a database connection, or polling for the lock without one.
+# TYPE coderd_workspace_quota_lock_waiters gauge
+coderd_workspace_quota_lock_waiters{wait=""} 0
