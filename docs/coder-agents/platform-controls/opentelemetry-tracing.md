@@ -86,7 +86,7 @@ Token counts come from the model client Coder Agents uses, which drops some of w
 - **OpenAI-compatible providers, such as OpenRouter:** the client does not read the cache writes these providers report, so `gen_ai.usage.cache_creation.input_tokens` is absent.
   The input token total still includes them.
 
-[AI Governance cost control](../../ai-governance/ai-gateway/cost-controls.md) has the same Anthropic gap, so its spend for those responses is also low.
+[AI Governance cost control](../../ai-governance/control/cost-controls.md) has the same Anthropic gap, so its spend for those responses is also low.
 
 The `execute_tool` span carries `gen_ai.tool.name`, `gen_ai.tool.call.id`, and `gen_ai.tool.type`.
 The tool type is `function` for built-in Coder Agents tools and `extension` for other tools, such as tools from MCP servers.

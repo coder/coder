@@ -156,11 +156,13 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	return interceptor, nil
 }
 
-// CreateExtractor serves the chat completions route. The responses route has
-// no extractor yet.
-func (p *OpenAI) CreateExtractor(path string) extractors.Extractor {
-	if path == p.RoutePrefix()+routeChatCompletions {
+// CreateExtractor serves the chat completions and responses routes.
+func (p *OpenAI) CreateExtractor(path string, logger slog.Logger) extractors.Extractor {
+	switch path {
+	case p.RoutePrefix() + routeChatCompletions:
 		return extractors.NewChatCompletions()
+	case p.RoutePrefix() + routeResponses:
+		return extractors.NewResponses(logger)
 	}
 	return nil
 }
@@ -220,6 +222,14 @@ func (*OpenAI) CategorizeError(err error) *recorder.ErrorType {
 	return categorizeOpenAIError(err)
 }
 
+// OpenAI stream errors report an error type rather than an HTTP status.
+var openAIStreamErrorCategories = map[string]recorder.ErrorType{
+	intercept.OpenAIErrTypeInvalidRequest: recorder.ErrorTypeBadRequest,
+	intercept.OpenAIErrTypeRateLimit:      recorder.ErrorTypeRateLimited,
+	intercept.OpenAIErrTypeAPI:            recorder.ErrorTypeServerError,
+	intercept.OpenAIErrTypeServer:         recorder.ErrorTypeServerError,
+}
+
 // categorizeOpenAIError categorizes a terminal error from an OpenAI-compatible
 // provider using the OpenAI response envelope and SDK error shapes. It returns
 // nil when err is not an OpenAI-shaped error.
@@ -229,6 +239,11 @@ func categorizeOpenAIError(err error) *recorder.ErrorType {
 	switch {
 	case errors.As(err, &envErr):
 		status = envErr.StatusCode
+		if status == 0 && envErr.ErrorObject != nil {
+			if category, ok := openAIStreamErrorCategories[envErr.ErrorObject.Type]; ok {
+				return &category
+			}
+		}
 	default:
 		apiErr := intercept.ResponseErrorFromAPIError(err)
 		if apiErr == nil {

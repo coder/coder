@@ -169,7 +169,7 @@
   },
   {
     "source": "ai-coder/ai-bridge/client-config",
-    "destination": "ai-governance/ai-gateway/clients"
+    "destination": "ai-governance/connect/clients"
   },
   {
     "source": "templates/tutorial",
@@ -497,11 +497,11 @@
   },
   {
     "source": "ai-coder/agent-boundary",
-    "destination": "ai-governance/agent-firewall"
+    "destination": "ai-governance/control/agent-firewall"
   },
   {
     "source": "ai-coder/boundary/agent-boundary",
-    "destination": "ai-governance/agent-firewall"
+    "destination": "ai-governance/control/agent-firewall"
   },
   {
     "source": "ai-coder/agents/chat-retention",
@@ -509,11 +509,11 @@
   },
   {
     "source": "ai-coder/ai-bridge",
-    "destination": "ai-governance/ai-gateway"
+    "destination": "ai-governance/connect/ai-gateway"
   },
   {
     "source": "ai-coder/agent-boundaries",
-    "destination": "ai-governance/agent-firewall"
+    "destination": "ai-governance/control/agent-firewall"
   },
   {
     "source": "ai-coder/agents/chats-api",
@@ -545,7 +545,7 @@
   },
   {
     "source": "ai-coder/ai-gateway/clients/mux",
-    "destination": "ai-governance/ai-gateway/clients/xum"
+    "destination": "ai-governance/connect/clients/xum"
   },
   {
     "source": "about/contributing",
@@ -1360,23 +1360,75 @@
   },
   {
     "source": "ai-coder/ai-bridge/ai-bridge-proxy/*",
-    "destination": "ai-governance/ai-gateway/ai-gateway-proxy/*"
+    "destination": "ai-governance/connect/ai-gateway-proxy/*"
   },
   {
     "source": "ai-coder/agent-boundaries/*",
-    "destination": "ai-governance/agent-firewall/*"
+    "destination": "ai-governance/control/agent-firewall/*"
   },
   {
     "source": "tutorials/ai-agents/*",
     "destination": "coder-agents"
   },
   {
+    "source": "ai-coder/ai-bridge/audit",
+    "destination": "ai-governance/capture/ai-sessions"
+  },
+  {
+    "source": "ai-coder/ai-bridge/auth",
+    "destination": "ai-governance/connect/auth"
+  },
+  {
+    "source": "ai-coder/ai-bridge/cost-controls",
+    "destination": "ai-governance/control/cost-controls"
+  },
+  {
+    "source": "ai-coder/ai-bridge/mcp",
+    "destination": "ai-governance/reference/mcp"
+  },
+  {
+    "source": "ai-coder/ai-bridge/monitoring",
+    "destination": "ai-governance/capture/monitoring"
+  },
+  {
+    "source": "ai-coder/ai-bridge/providers",
+    "destination": "ai-governance/connect/providers"
+  },
+  {
+    "source": "ai-coder/ai-bridge/rebranding-migration",
+    "destination": "ai-governance/reference/rebranding-migration"
+  },
+  {
+    "source": "ai-coder/ai-bridge/reference",
+    "destination": "ai-governance/reference"
+  },
+  {
+    "source": "ai-coder/ai-bridge/request-organization",
+    "destination": "ai-governance/control/request-organization"
+  },
+  {
+    "source": "ai-coder/ai-bridge/setup",
+    "destination": "ai-governance/connect/setup"
+  },
+  {
+    "source": "ai-coder/ai-bridge/standalone",
+    "destination": "ai-governance/connect/standalone"
+  },
+  {
+    "source": "ai-coder/ai-bridge/clients/*",
+    "destination": "ai-governance/connect/clients/*"
+  },
+  {
+    "source": "ai-coder/ai-bridge/ai-gateway-proxy/*",
+    "destination": "ai-governance/connect/ai-gateway-proxy/*"
+  },
+  {
     "source": "ai-coder/ai-bridge/*",
-    "destination": "ai-governance/ai-gateway/*"
+    "destination": "ai-governance/connect/ai-gateway"
   },
   {
     "source": "ai-coder/boundary/*",
-    "destination": "ai-governance/agent-firewall/*"
+    "destination": "ai-governance/control/agent-firewall/*"
   },
   {
     "source": "contributing/*",
@@ -1417,11 +1469,63 @@
   },
   {
     "source": "ai-coder/agent-firewall/*",
-    "destination": "ai-governance/agent-firewall/*"
+    "destination": "ai-governance/control/agent-firewall/*"
+  },
+  {
+    "source": "ai-coder/ai-gateway/audit",
+    "destination": "ai-governance/capture/ai-sessions"
+  },
+  {
+    "source": "ai-coder/ai-gateway/auth",
+    "destination": "ai-governance/connect/auth"
+  },
+  {
+    "source": "ai-coder/ai-gateway/cost-controls",
+    "destination": "ai-governance/control/cost-controls"
+  },
+  {
+    "source": "ai-coder/ai-gateway/mcp",
+    "destination": "ai-governance/reference/mcp"
+  },
+  {
+    "source": "ai-coder/ai-gateway/monitoring",
+    "destination": "ai-governance/capture/monitoring"
+  },
+  {
+    "source": "ai-coder/ai-gateway/providers",
+    "destination": "ai-governance/connect/providers"
+  },
+  {
+    "source": "ai-coder/ai-gateway/rebranding-migration",
+    "destination": "ai-governance/reference/rebranding-migration"
+  },
+  {
+    "source": "ai-coder/ai-gateway/reference",
+    "destination": "ai-governance/reference"
+  },
+  {
+    "source": "ai-coder/ai-gateway/request-organization",
+    "destination": "ai-governance/control/request-organization"
+  },
+  {
+    "source": "ai-coder/ai-gateway/setup",
+    "destination": "ai-governance/connect/setup"
+  },
+  {
+    "source": "ai-coder/ai-gateway/standalone",
+    "destination": "ai-governance/connect/standalone"
+  },
+  {
+    "source": "ai-coder/ai-gateway/clients/*",
+    "destination": "ai-governance/connect/clients/*"
+  },
+  {
+    "source": "ai-coder/ai-gateway/ai-gateway-proxy/*",
+    "destination": "ai-governance/connect/ai-gateway-proxy/*"
   },
   {
     "source": "ai-coder/ai-gateway/*",
-    "destination": "ai-governance/ai-gateway/*"
+    "destination": "ai-governance/connect/ai-gateway"
   },
   {
     "source": "ai-coder/agent-relay/*",
@@ -1554,5 +1658,73 @@
   {
     "source": "install/plan/sizing/10k-users",
     "destination": "install/plan/sizing/6000-workspaces"
+  },
+  {
+    "source": "ai-governance/ai-gateway",
+    "destination": "ai-governance/connect/ai-gateway"
+  },
+  {
+    "source": "ai-governance/ai-gateway/audit",
+    "destination": "ai-governance/capture/ai-sessions"
+  },
+  {
+    "source": "ai-governance/ai-gateway/auth",
+    "destination": "ai-governance/connect/auth"
+  },
+  {
+    "source": "ai-governance/ai-gateway/cost-controls",
+    "destination": "ai-governance/control/cost-controls"
+  },
+  {
+    "source": "ai-governance/ai-gateway/mcp",
+    "destination": "ai-governance/reference/mcp"
+  },
+  {
+    "source": "ai-governance/ai-gateway/monitoring",
+    "destination": "ai-governance/capture/monitoring"
+  },
+  {
+    "source": "ai-governance/ai-gateway/providers",
+    "destination": "ai-governance/connect/providers"
+  },
+  {
+    "source": "ai-governance/ai-gateway/rebranding-migration",
+    "destination": "ai-governance/reference/rebranding-migration"
+  },
+  {
+    "source": "ai-governance/ai-gateway/reference",
+    "destination": "ai-governance/reference"
+  },
+  {
+    "source": "ai-governance/ai-gateway/request-organization",
+    "destination": "ai-governance/control/request-organization"
+  },
+  {
+    "source": "ai-governance/ai-gateway/setup",
+    "destination": "ai-governance/connect/setup"
+  },
+  {
+    "source": "ai-governance/ai-gateway/standalone",
+    "destination": "ai-governance/connect/standalone"
+  },
+  {
+    "source": "ai-governance/ai-gateway/clients/*",
+    "destination": "ai-governance/connect/clients/*"
+  },
+  {
+    "source": "ai-governance/ai-gateway/ai-gateway-proxy/*",
+    "destination": "ai-governance/connect/ai-gateway-proxy/*"
+  },
+  {
+    "source": "ai-governance/agent-firewall/*",
+    "destination": "ai-governance/control/agent-firewall/*"
+  },
+  {
+    "source": "ai-governance/ai-gateway/*",
+    "destination": "ai-governance/connect/ai-gateway"
+  },
+  {
+    "source": "templates/extending-templates/sandbox-agents",
+    "destination": "ai-governance/control/sandbox-agents"
   }
 ]

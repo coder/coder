@@ -32,6 +32,8 @@ const (
 	ActionShare Action = "share"
 
 	ActionReadSecret Action = "read_secret"
+
+	ActionRun Action = "run"
 )
 
 type PermissionDefinition struct {
@@ -78,6 +80,14 @@ var chatActions = map[Action]ActionDefinition{
 	ActionUpdate: "update chat title or settings",
 	ActionDelete: "delete a chat",
 	ActionShare:  "share a chat with other users or groups",
+}
+
+var chatAutomationActions = map[Action]ActionDefinition{
+	ActionCreate: "create a new chat automation",
+	ActionRead:   "read chat automations",
+	ActionUpdate: "update, enable or disable a chat automation",
+	ActionDelete: "delete a chat automation",
+	ActionRun:    "run a chat automation now",
 }
 
 var chatProjectActions = map[Action]ActionDefinition{
@@ -143,6 +153,9 @@ var RBACPermissions = map[string]PermissionDefinition{
 	},
 	"chat": {
 		Actions: chatActions,
+	},
+	"chat_automation": {
+		Actions: chatAutomationActions,
 	},
 	"chat_project": {
 		Actions: chatProjectActions,
@@ -471,6 +484,15 @@ var RBACPermissions = map[string]PermissionDefinition{
 		Actions: map[Action]ActionDefinition{
 			ActionRead:   "read AI model prices",
 			ActionUpdate: "update AI model prices",
+		},
+	},
+	"ai_model_config": {
+		Name: "AIModelConfig",
+		Actions: map[Action]ActionDefinition{
+			ActionCreate: "create an AI Governance model",
+			ActionRead:   "read AI Governance models and their configuration",
+			ActionUpdate: "update an AI Governance model and its configuration",
+			ActionDelete: "delete an AI Governance model",
 		},
 	},
 	"ai_provider": {

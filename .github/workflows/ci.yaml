@@ -49,11 +49,6 @@ jobs:
       offlinedocs: ${{ steps.filter.outputs.offlinedocs }}
       tailnet-integration: ${{ steps.filter.outputs.tailnet-integration }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,6 +130,7 @@ jobs:
               - "scripts/Dockerfile.base"
               - "scripts/helm.sh"
             ci:
+              - ".github/scripts/start-postgres.sh"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -155,11 +151,6 @@ jobs:
     if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -338,11 +329,6 @@ jobs:
     if: needs.changes.outputs.offlinedocs-only == 'false' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -437,11 +423,6 @@ jobs:
     if: needs.changes.outputs.ci == 'true'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -468,11 +449,6 @@ jobs:
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     if: needs.changes.outputs.docs-only == 'false' || needs.changes.outputs.docs-gen == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -493,14 +469,21 @@ jobs:
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-      - name: Start PostgreSQL container
-        run: make test-postgres-docker
+      - name: Start PostgreSQL for schema generation
+        env:
+          PGPASSWORD: postgres
+          TEST_POSTGRES_LOG_STATEMENT: all
+        run: |
+          ./.github/scripts/start-postgres.sh 13
+          createdb -h 127.0.0.1 -U postgres schema_dump
 
       # Reject an outdated input record before make gen could invoke Terraform.
       - name: Check Terraform fixture record
         run: ./provisioner/terraform/testdata/generate.sh --check
 
       - name: make gen
+        env:
+          DB_DUMP_CONNECTION_URL: postgresql://postgres:postgres@127.0.0.1:5432/schema_dump?sslmode=disable
         timeout-minutes: 8
         run: |
           # Remove golden files to detect discrepancy in generated files.
@@ -513,16 +496,12 @@ jobs:
       - name: Check for unstaged files
         run: ./scripts/check_unstaged.sh
 
-      - name: Collect PostgreSQL logs
-        if: always()
-        run: make test-postgres-docker-logs > postgres.log 2>&1
-
       - name: Upload PostgreSQL logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gen-postgres-logs
-          path: postgres.log
+          path: ${{ runner.temp }}/postgres.log
 
   fmt:
     needs: changes
@@ -530,11 +509,6 @@ jobs:
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -579,11 +553,6 @@ jobs:
     # Go timeout is shortened below because setup is slow on macOS.
     timeout-minutes: 30
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       # macOS indexes all new files in the background. Our Postgres tests
       # create and destroy thousands of databases on disk, and Spotlight
       # tries to index all of them, seriously slowing down the tests.
@@ -746,25 +715,11 @@ jobs:
           - ubuntu-latest
           - windows-2022
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
-
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background (Linux)
-        if: runner.os == 'Linux'
-        env:
-          POSTGRES_VERSION: "13"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
 
       - name: Setup RAM Disks (Windows)
         uses: ./.github/actions/setup-ramdisk
@@ -898,7 +853,7 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   test-go-pg-17:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     needs:
       - changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
@@ -907,25 +862,14 @@ jobs:
     # Setting this to the timeout +5m should work quite well even if
     # some of the preceding steps are slow.
     timeout-minutes: 30
+    env:
+      PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
-
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background
-        env:
-          POSTGRES_VERSION: "17"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -969,6 +913,8 @@ jobs:
 
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
+        env:
+          PG_SOCKETS: ${{ runner.temp }}/pg-sockets
         with:
           postgres-version: "17"
           # Our Linux runners have 16 cores. Other repository owners run on
@@ -1009,24 +955,11 @@ jobs:
     # some of the preceding steps are slow.
     timeout-minutes: 30
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
-
-      # Overlaps the PostgreSQL start with the setup steps below. The test
-      # action waits for it and fails if its settings differ from these.
-      - name: Start PostgreSQL in the background
-        env:
-          POSTGRES_VERSION: "17"
-          TEST_POSTGRES_LOG_STATEMENT: none
-        run: ./.github/scripts/postgres-background.sh start
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -1117,11 +1050,6 @@ jobs:
     # Same timeout as test-go-race-pg, for the same reason.
     timeout-minutes: 30
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1191,11 +1119,6 @@ jobs:
     if: needs.changes.outputs.tailnet-integration == 'true' || needs.changes.outputs.ci == 'true'
     timeout-minutes: 20
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1219,11 +1142,6 @@ jobs:
     if: needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     timeout-minutes: 20
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1257,11 +1175,6 @@ jobs:
     timeout-minutes: 20
     name: ${{ matrix.variant.name }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1433,11 +1346,6 @@ jobs:
     if: needs.changes.outputs.offlinedocs == 'true' || needs.changes.outputs.ci == 'true' || needs.changes.outputs.docs == 'true'
 
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1502,11 +1410,6 @@ jobs:
     # cancelled.
     if: always()
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Ensure required checks
         run: | # zizmor: ignore[template-injection] We're just reading needs.x.result here, no risk of injection
           echo "Checking required checks"
@@ -1543,11 +1446,6 @@ jobs:
     if: (needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true') && github.ref != 'refs/heads/main'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1563,7 +1461,7 @@ jobs:
         with:
           targets: build-slim
 
-  # sqlc-vet runs a postgres docker container, runs Coder migrations, and then
+  # sqlc-vet starts PostgreSQL, runs Coder migrations, and then
   # runs sqlc-vet to ensure all queries are valid. This catches any mistakes
   # in migrations or sqlc queries that makes a query unable to be prepared.
   sqlc-vet:
@@ -1571,21 +1469,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.db == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
-
-      # Overlaps the PostgreSQL start with the setup steps below. See the
-      # script for why it starts before them.
-      - name: Start PostgreSQL in the background
-        run: ./.github/scripts/postgres-background.sh start
 
       - name: Set up mise tools
         uses: ./.github/actions/setup-mise
@@ -1598,9 +1486,8 @@ jobs:
       - name: Download Go modules
         run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
-      - name: Wait for PostgreSQL
-        run: ./.github/scripts/postgres-background.sh wait
-
       - name: Setup and run sqlc vet
         run: |
-          make sqlc-vet
+          ./.github/scripts/start-postgres.sh 17
+          # The Make target normally provisions Docker for local development.
+          make --old-file=test-postgres-docker sqlc-vet

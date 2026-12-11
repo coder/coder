@@ -2,15 +2,19 @@ package chatcompletions
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/sjson"
 	"go.opentelemetry.io/otel"
 
 	"cdr.dev/slog/v3"
@@ -19,6 +23,7 @@ import (
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/internal/testutil"
+	"github.com/coder/coder/v2/aibridge/mcp"
 	"github.com/coder/coder/v2/aibridge/recorder"
 )
 
@@ -119,6 +124,327 @@ func TestStreamProcessorUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamProcessorToolCallIndices(t *testing.T) {
+	t.Parallel()
+
+	type toolCall struct {
+		ID   string
+		Name string
+		Args string
+	}
+
+	tests := []struct {
+		name   string
+		chunks []string
+		want   []toolCall
+	}{
+		{
+			name: "index-less whole calls",
+			chunks: []string{
+				`{"id":"chatcmpl-whole","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}}]}`,
+				`{"id":"chatcmpl-whole","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Tokyo\"}"}}]}}]}`,
+				`{"id":"chatcmpl-whole","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_3","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Lima\"}"}}]}}]}`,
+				`{"id":"chatcmpl-whole","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "get_weather", Args: `{"city":"Paris"}`},
+				{ID: "call_2", Name: "get_weather", Args: `{"city":"Tokyo"}`},
+				{ID: "call_3", Name: "get_weather", Args: `{"city":"Lima"}`},
+			},
+		},
+		{
+			name: "two index-less calls in one delta",
+			chunks: []string{
+				`{"id":"chatcmpl-pair","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-pair","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+				{ID: "call_2", Name: "read_file", Args: `{"path":"b"}`},
+			},
+		},
+		{
+			name: "index-less fragments repeating the id",
+			chunks: []string{
+				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}`,
+				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","function":{"arguments":"th\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-repeat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+			},
+		},
+		{
+			name: "index-less fragments after an indexed opener",
+			chunks: []string{
+				`{"id":"chatcmpl-indexed-opener","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}`,
+				`{"id":"chatcmpl-indexed-opener","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"th\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-indexed-opener","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+			},
+		},
+		{
+			name: "nameless delta with a different id continues the latest call",
+			chunks: []string{
+				`{"id":"chatcmpl-nameless-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-nameless-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"frag1","function":{"arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-nameless-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "frag1", Name: "read_file", Args: `{"path":"a"}`},
+			},
+		},
+		{
+			name: "named delta with the same id continues a nameless opener",
+			chunks: []string{
+				`{"id":"chatcmpl-named-same-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-named-same-id","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","function":{"name":"read_file","arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-named-same-id","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_1", Name: "read_file", Args: `{"path":"a"}`},
+			},
+		},
+		{
+			name: "id-only delta for a lower slot does not move the latest call",
+			chunks: []string{
+				`{"id":"chatcmpl-id-only-lower","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_a","type":"function","function":{"name":"list_files","arguments":"{\"path\":"}}]}}]}`,
+				`{"id":"chatcmpl-id-only-lower","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-id-only-lower","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-id-only-lower","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			},
+			want: []toolCall{
+				{ID: "call_b"},
+				{ID: "call_a", Name: "list_files", Args: `{"path":"a"}`},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: false}).Leveled(slog.LevelDebug)
+			interceptor := NewStreamingInterceptor(uuid.New(), nil, intercept.Config{}, nil, nil, otel.Tracer("test"))
+			processor := newStreamProcessor(t.Context(), logger, func(string) *mcp.Tool { return nil })
+
+			for _, rawChunk := range tt.chunks {
+				var chunk openai.ChatCompletionChunk
+				require.NoError(t, json.Unmarshal([]byte(rawChunk), &chunk))
+				require.True(t, processor.process(chunk))
+
+				relayed, err := interceptor.marshalChunk(&chunk, interceptor.ID(), processor, openai.CompletionUsage{})
+				require.NoError(t, err)
+				wantRelayed, err := sjson.Set(rawChunk, "id", interceptor.ID().String())
+				require.NoError(t, err)
+				assert.Equal(t, "data: "+wantRelayed+"\n\n", string(relayed))
+			}
+
+			var got []toolCall
+			for _, tc := range processor.recordedToolCalls() {
+				got = append(got, toolCall{ID: tc.ID, Name: tc.Function.Name, Args: tc.Function.Arguments})
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
+	t.Parallel()
+
+	type toolUsage struct {
+		ID   string
+		Name string
+		Args recorder.ToolArgs
+	}
+
+	tests := []struct {
+		name   string
+		chunks []string
+		want   []toolUsage
+	}{
+		{
+			name: "indexed parallel calls",
+			chunks: []string{
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"read_file","arguments":""}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"call_3","type":"function","function":{"name":"list_files","arguments":"{}"}}]}}]}`,
+				`{"id":"chatcmpl-parallel","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+				`[DONE]`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
+				{ID: "call_2", Name: "read_file", Args: map[string]any{"path": "b"}},
+				{ID: "call_3", Name: "list_files", Args: map[string]any{}},
+			},
+		},
+		{
+			name: "indices starting at 1",
+			chunks: []string{
+				`{"id":"chatcmpl-offset","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":1,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-offset","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"b\"}"}}]}}]}`,
+				`{"id":"chatcmpl-offset","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+				`[DONE]`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
+				{ID: "call_2", Name: "read_file", Args: map[string]any{"path": "b"}},
+			},
+		},
+		{
+			name: "negative index",
+			chunks: []string{
+				`{"id":"chatcmpl-negative","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":-1,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-negative","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+				`[DONE]`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
+			},
+		},
+		{
+			// Mid-call interruption policy: every accumulated call is recorded,
+			// with cut-off arguments preserved as the raw string received.
+			name: "stream interrupted mid-call",
+			chunks: []string{
+				`{"id":"chatcmpl-interrupted","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}}]}}]}`,
+				`{"id":"chatcmpl-interrupted","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: map[string]any{"path": "a"}},
+				{ID: "call_2", Name: "read_file", Args: `{"pa`},
+			},
+		},
+		{
+			name: "stream interrupted after a whitespace-only argument fragment",
+			chunks: []string{
+				`{"id":"chatcmpl-interrupted-space","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":" "}}]}}]}`,
+			},
+			want: []toolUsage{
+				{ID: "call_1", Name: "read_file", Args: " "},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, chunk := range tt.chunks {
+					_, _ = w.Write([]byte("data: " + chunk + "\n\n"))
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			req := &ChatCompletionNewParamsWrapper{
+				ChatCompletionNewParams: openai.ChatCompletionNewParams{
+					Model: "gpt-4",
+					Messages: []openai.ChatCompletionMessageParamUnion{
+						openai.UserMessage("hello"),
+					},
+				},
+				Stream: true,
+			}
+			httpReq := httptest.NewRequest(http.MethodPost, "/chat/completions", nil)
+			interceptor := NewStreamingInterceptor(
+				uuid.New(),
+				req,
+				intercept.Config{BaseURL: upstream.URL},
+				credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization},
+				httpReq.Header,
+				otel.Tracer("test"),
+			)
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: false}).Leveled(slog.LevelDebug)
+			rec := &testutil.MockRecorder{}
+			interceptor.Setup(logger, rec, nil)
+
+			require.NoError(t, interceptor.ProcessRequest(httptest.NewRecorder(), httpReq))
+
+			var got []toolUsage
+			for _, usage := range rec.RecordedToolUsages() {
+				assert.False(t, usage.Injected)
+				got = append(got, toolUsage{ID: usage.ToolCallID, Name: usage.Tool, Args: usage.Args})
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect
+// verifies that a client disconnect on the first downstream write still records
+// the relayed call as received, with truncated arguments kept as a raw string.
+func TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitShort)
+	t.Cleanup(cancel)
+	disconnect := sync.OnceFunc(cancel)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(`data: {"id":"chatcmpl-disconnect","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}` + "\n\n"))
+		w.(http.Flusher).Flush()
+
+		// Send nothing after the disconnect so the call ends mid-arguments.
+		<-r.Context().Done()
+	}))
+	t.Cleanup(upstream.Close)
+
+	req := &ChatCompletionNewParamsWrapper{
+		ChatCompletionNewParams: openai.ChatCompletionNewParams{
+			Model: "gpt-4",
+			Messages: []openai.ChatCompletionMessageParamUnion{
+				openai.UserMessage("hello"),
+			},
+		},
+		Stream: true,
+	}
+	httpReq := httptest.NewRequest(http.MethodPost, "/chat/completions", nil).WithContext(ctx)
+	interceptor := NewStreamingInterceptor(
+		uuid.New(),
+		req,
+		intercept.Config{BaseURL: upstream.URL},
+		credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization},
+		httpReq.Header,
+		otel.Tracer("test"),
+	)
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: false}).Leveled(slog.LevelDebug)
+	rec := &testutil.MockRecorder{}
+	interceptor.Setup(logger, rec, nil)
+
+	_ = interceptor.ProcessRequest(&disconnectingWriter{header: http.Header{}, disconnect: disconnect}, httpReq)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+
+	usages := rec.RecordedToolUsages()
+	require.Len(t, usages, 1)
+	assert.Equal(t, "call_1", usages[0].ToolCallID)
+	assert.Equal(t, "read_file", usages[0].Tool)
+	assert.Equal(t, recorder.ToolArgs(`{"pa`), usages[0].Args)
+	assert.False(t, usages[0].Injected)
+}
+
+type disconnectingWriter struct {
+	header     http.Header
+	disconnect func()
+}
+
+func (w *disconnectingWriter) Header() http.Header { return w.header }
+
+func (*disconnectingWriter) WriteHeader(int) {}
+
+func (w *disconnectingWriter) Write([]byte) (int, error) {
+	w.disconnect()
+	return 0, syscall.EPIPE
+}
+
+func (*disconnectingWriter) Flush() {}
 
 func TestStreamingInterceptionRecordsLatestUsageWithZeroCompletionTokens(t *testing.T) {
 	t.Parallel()
