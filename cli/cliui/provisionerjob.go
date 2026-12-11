@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/pretty"
+	"github.com/coder/quartz"
 )
 
 func WorkspaceBuild(ctx context.Context, writer io.Writer, client *codersdk.Client, build uuid.UUID) error {
@@ -36,6 +37,7 @@ type ProvisionerJobOptions struct {
 	Logs   func() (<-chan codersdk.ProvisionerJobLog, io.Closer, error)
 
 	FetchInterval time.Duration
+	Clock         quartz.Clock
 	// Verbose determines whether debug and trace logs will be shown.
 	Verbose bool
 	// Silent determines whether log output will be shown unless there is an
@@ -64,12 +66,15 @@ func ProvisionerJob(ctx context.Context, wr io.Writer, opts ProvisionerJobOption
 	if opts.FetchInterval == 0 {
 		opts.FetchInterval = time.Second
 	}
+	if opts.Clock == nil {
+		opts.Clock = quartz.NewReal()
+	}
 	ctx, cancelFunc := context.WithCancel(ctx)
 	defer cancelFunc()
 
 	var (
 		currentStage          = ProvisioningStateQueued
-		currentStageStartedAt = time.Now().UTC()
+		currentStageStartedAt = opts.Clock.Now().UTC()
 		currentQueuePos       = -1
 
 		errChan  = make(chan error, 1)
@@ -113,6 +118,9 @@ func ProvisionerJob(ctx context.Context, wr io.Writer, opts ProvisionerJobOption
 		printStage()
 	}
 
+	ticker := opts.Clock.NewTicker(opts.FetchInterval)
+	defer ticker.Stop()
+
 	updateJob := func() {
 		var err error
 		jobMutex.Lock()
@@ -121,6 +129,11 @@ func ProvisionerJob(ctx context.Context, wr io.Writer, opts ProvisionerJobOption
 		if err != nil {
 			errChan <- xerrors.Errorf("fetch: %w", err)
 			return
+		}
+		if job.Status != codersdk.ProvisionerJobPending {
+			// Polling only shows the queue position and the start of the
+			// job. The logs report everything after that.
+			ticker.Stop()
 		}
 		if job.QueuePosition != currentQueuePos {
 			initialState := currentQueuePos == -1
@@ -182,15 +195,13 @@ func ProvisionerJob(ctx context.Context, wr io.Writer, opts ProvisionerJobOption
 	}
 	defer closer.Close()
 
-	ticker := time.NewTicker(opts.FetchInterval)
-	defer ticker.Stop()
 	for {
 		select {
 		case err = <-errChan:
-			sw.Fail(currentStage, time.Since(currentStageStartedAt))
+			sw.Fail(currentStage, opts.Clock.Since(currentStageStartedAt))
 			return err
 		case <-ctx.Done():
-			sw.Fail(currentStage, time.Since(currentStageStartedAt))
+			sw.Fail(currentStage, opts.Clock.Since(currentStageStartedAt))
 			return ctx.Err()
 		case <-ticker.C:
 			updateJob()
@@ -214,7 +225,7 @@ func ProvisionerJob(ctx context.Context, wr io.Writer, opts ProvisionerJobOption
 					Message: job.Error,
 					Code:    job.ErrorCode,
 				}
-				sw.Fail(currentStage, time.Since(currentStageStartedAt))
+				sw.Fail(currentStage, opts.Clock.Since(currentStageStartedAt))
 				jobMutex.Unlock()
 				return err
 			}
