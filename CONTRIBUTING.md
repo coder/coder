@@ -250,6 +250,77 @@ the existing tag.
 
 To test the workflow without publishing, select dry-run.
 
+### Release channel ledgers
+
+The release job records every release that is not an RC in one ledger per
+channel, `mainline.json`, `stable.json` and `esr.json`, so that external clients
+can follow a channel and find its latest release. All ledgers have the same
+format. Each lists the lines of its channel (for example `2.40`), newest first,
+the latest release of every line, and for every release the SHA-256 of the
+`coder` binary of each platform. The binary is the one in the release archive.
+Archive hashes stay in the signed `coder_<version>_checksums.txt` of the GitHub
+release.
+
+A line is active from its first release that is not an RC. It does not have to
+be the `.0` release.
+
+| Ledger     | Lines                                                                                                            | A release is added when                   |
+|------------|------------------------------------------------------------------------------------------------------------------|-------------------------------------------|
+| `mainline` | The newest line                                                                                                  | Its line is the newest                    |
+| `stable`   | The two newest lines older than the newest line that have a release published as stable                          | It is published with the `stable` channel |
+| `esr`      | The lines in [`esr_versions.txt`](./scripts/release_channels/esr_versions.txt), read from `main` at release time | Its line is listed in `esr_versions.txt`  |
+
+A release can be in several ledgers. For example, `2.40.0` is in `mainline` and
+`esr`. Releases are only ever added. A line that leaves a channel is listed
+under `retired_lines` and its releases stay. Ledgers change only when a release
+runs, so an edit of `esr_versions.txt` takes effect at the next release.
+
+The `release_channel` input that you choose for a release is the only signal
+that moves `stable`. The release job fails to update the ledgers when a release
+is published as stable on the newest line, or on a line that is not one of the
+two stable lines, because `stable` would then not describe the release that
+GitHub marks as the latest.
+
+The ledgers are updated by the last steps of the release job, which never fail
+the job. They run when the repository variable
+`RELEASE_CHANNEL_LEDGER_LOCATION` is set to `gs://BUCKET/PATH`. When they fail,
+the job reports the command to run again. Run it from a machine that can write
+to the location:
+
+```sh
+go run ./scripts/releaser ledger --from-github-release \
+  --release X.Y.Z[:stable] --location gs://BUCKET/PATH
+```
+
+The command reads the ESR lines from `origin/main`, so fetch it first.
+Updating the ledgers is safe to repeat. Two releases that write at the same time
+do not overwrite each other: the later one fails and must be run again.
+
+The steps are part of `release.yaml`, which a release runs from its own branch.
+A release from a release branch is only recorded after the change is backported
+to that branch.
+
+#### Creating the ledgers
+
+A release never creates a missing ledger, because a ledger that holds one
+release would show it as the latest of its channel. Create the ledgers once,
+before you set `RELEASE_CHANNEL_LEDGER_LOCATION`. List the current releases in
+the order they happened. A release is only added to `mainline` while its line is
+the newest, and to `stable` while its line is older than the newest line, so the
+stable mark of a line comes after the first release of the next line. Check
+`gh release list` for which release is marked as the latest. Review the dry run
+before you run the command again without `--dry-run`:
+
+```sh
+go run ./scripts/releaser ledger --dry-run --create --from-github-release \
+  --release 2.39.5 --release 2.38.11:stable --release 2.40.0 \
+  --release 2.39.5:stable --release 2.34.21 \
+  --location gs://BUCKET/PATH
+```
+
+The command downloads the archives of every release and checks each one against
+the checksums file of the release before it hashes the binary inside.
+
 ### Commit messages
 
 Commit messages should follow the
