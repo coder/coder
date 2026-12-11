@@ -463,6 +463,81 @@ func TestWorkspaceAgentLogs(t *testing.T) {
 			}
 		}
 	})
+	t.Run("PostBootstrapLogsRegistersSourceAndNotifies", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		client, db := coderdtest.NewWithDatabase(t, nil)
+		user := coderdtest.CreateFirstUser(t, client)
+		r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OrganizationID: user.OrganizationID,
+			OwnerID:        user.UserID,
+		}).WithAgent().Do()
+
+		agentClient := agentsdk.New(client.URL, agentsdk.WithFixedToken(r.AgentToken))
+		// Seed an initial external log so LogsLength > 0 before the bootstrap log
+		// arrives (mirroring deployments where coder-logstream-kube emits pod
+		// events prior to a bootstrap script failure).
+		require.NoError(t, agentClient.PatchLogs(ctx, agentsdk.PatchLogs{
+			Logs: []agentsdk.Log{{
+				CreatedAt: dbtime.Now(),
+				Output:    "pod scheduled",
+			}},
+		}))
+
+		updates, err := client.WatchWorkspace(ctx, r.Workspace.ID)
+		require.NoError(t, err)
+
+		postBootstrapLog := func(msg string) {
+			res, err := agentClient.SDK.Request(ctx, http.MethodPost, "/api/v2/workspaceagents/me/logs", agentsdk.PatchLogs{
+				LogSourceID: agentsdk.BootstrapLogSourceID,
+				Logs: []agentsdk.Log{{
+					Level:  codersdk.LogLevelError,
+					Output: msg,
+				}},
+			})
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, http.StatusOK, res.StatusCode)
+		}
+
+		postBootstrapLog("ERROR: OS or CPU architecture mismatch")
+		// A second POST with the same BootstrapLogSourceID must succeed
+		// idempotently when the log source row already exists.
+		postBootstrapLog("Configured agent binary is linux/amd64, host is arm64")
+
+		for {
+			var update codersdk.Workspace
+			select {
+			case <-ctx.Done():
+				require.FailNow(t, "timed out waiting for workspace update with bootstrap log source")
+			case update = <-updates:
+			}
+			sources := update.LatestBuild.Resources[0].Agents[0].LogSources
+			hasBootstrapSource := slices.ContainsFunc(sources, func(s codersdk.WorkspaceAgentLogSource) bool {
+				return s.ID == agentsdk.BootstrapLogSourceID && s.DisplayName == "Bootstrap script"
+			})
+			if hasBootstrapSource {
+				break
+			}
+		}
+
+		agentID := r.Agents[0].ID
+		logs, closer, err := client.WorkspaceAgentLogsAfter(ctx, agentID, 0, false)
+		require.NoError(t, err)
+		defer func() {
+			_ = closer.Close()
+		}()
+
+		var allLogs []codersdk.WorkspaceAgentLog
+		for chunk := range logs {
+			allLogs = append(allLogs, chunk...)
+		}
+		require.Len(t, allLogs, 3)
+		require.Equal(t, agentsdk.BootstrapLogSourceID, allLogs[1].SourceID)
+		require.Equal(t, codersdk.LogLevelError, allLogs[1].Level)
+		require.Equal(t, "ERROR: OS or CPU architecture mismatch", allLogs[1].Output)
+		require.Equal(t, "Configured agent binary is linux/amd64, host is arm64", allLogs[2].Output)
+	})
 }
 
 func TestWorkspaceAgentLogsFormat(t *testing.T) {

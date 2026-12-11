@@ -1890,6 +1890,7 @@ func New(options *Options) *API {
 					r.Get("/rpc", api.workspaceAgentRPC)
 				})
 				r.Patch("/logs", api.patchWorkspaceAgentLogs)
+				r.Post("/logs", api.postWorkspaceAgentLogs)
 				r.Patch("/app-status", api.patchWorkspaceAgentAppStatus)
 				// Deprecated: Required to support legacy agents
 				r.Get("/gitauth", api.workspaceAgentsGitAuth)

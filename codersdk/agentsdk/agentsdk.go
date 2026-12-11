@@ -36,6 +36,11 @@ import (
 // log-source. This should be removed in the future.
 var ExternalLogSourceID = uuid.MustParse("3b579bf4-1ed8-4b99-87a8-e9a1e3410410")
 
+// BootstrapLogSourceID is the statically-defined ID of the log source used by
+// agent bootstrap scripts to report pre-connection diagnostics before the agent
+// binary starts.
+var BootstrapLogSourceID = uuid.MustParse("9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10")
+
 // SessionTokenSetup is a function that creates the token provider while setting up the workspace agent. We do it this
 // way because cloud instance identity (AWS, Azure, Google, etc.) requires interacting with coderd to exchange tokens.
 // This means that the token providers need a codersdk.Client. However, the SessionTokenProvider is itself used by

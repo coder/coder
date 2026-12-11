@@ -7,6 +7,7 @@
 package provisionersdk_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,11 +18,14 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -125,6 +129,98 @@ func TestAgentScript(t *testing.T) {
 
 		output.RequireWaitFor(ctx, t, "ERROR: Downloaded agent binary returned unexpected version output")
 	})
+
+	for _, targetOS := range []string{"linux", "darwin"} {
+		t.Run("ReportsBootstrapErrorsAfterUnauthorizedRetry/"+targetOS, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			const expectedToken = "5c14f3c2-2d1a-4b77-9e2e-7b9d6c01a234"
+			var logAttempts atomic.Int32
+			uploadedCh := make(chan agentsdk.PatchLogs, 1)
+
+			// Choose a configured architecture that mismatches the current host so
+			// the failing binary exercises the OS/architecture mismatch diagnostic.
+			mismatchedArch := "arm64"
+			if runtime.GOARCH == "arm64" {
+				mismatchedArch = "amd64"
+			}
+
+			srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/bin/") {
+					rw.WriteHeader(http.StatusOK)
+					_, _ = rw.Write([]byte("#!/usr/bin/env sh\necho \"cannot execute binary file: Exec format error\" >&2\nexit 126\n"))
+					return
+				}
+				if r.URL.Path == "/api/v2/workspaceagents/me/logs" {
+					if r.Header.Get(codersdk.SessionTokenHeader) != expectedToken {
+						rw.WriteHeader(http.StatusForbidden)
+						return
+					}
+					// Reject the first attempt with 401 to simulate the bootstrap script
+					// failing before terraform finishes committing the agent token.
+					if logAttempts.Add(1) == 1 {
+						rw.WriteHeader(http.StatusUnauthorized)
+						return
+					}
+					var payload agentsdk.PatchLogs
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+						rw.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					rw.WriteHeader(http.StatusOK)
+					select {
+					case uploadedCh <- payload:
+					default:
+					}
+					return
+				}
+				rw.WriteHeader(http.StatusNotFound)
+			}))
+			t.Cleanup(srv.Close)
+
+			scriptKey := fmt.Sprintf("CODER_AGENT_SCRIPT_%s_%s", targetOS, mismatchedArch)
+			script, exists := provisionersdk.AgentScriptEnv()[scriptKey]
+			require.True(t, exists, "missing script %s", scriptKey)
+			script = strings.ReplaceAll(script, "${ACCESS_URL}", srv.URL+"/")
+			script = strings.ReplaceAll(script, "${AUTH_TYPE}", "token")
+
+			output := testutil.NewWaitBuffer()
+			// nolint:gosec
+			cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
+			cmd.Env = append(os.Environ(), "CODER_AGENT_TOKEN="+expectedToken)
+			cmd.WaitDelay = time.Second
+			cmd.Stdout = output
+			cmd.Stderr = output
+			require.NoError(t, cmd.Start())
+
+			var uploaded agentsdk.PatchLogs
+			select {
+			case <-ctx.Done():
+				_ = cmd.Cancel()
+				t.Fatalf("timed out waiting for bootstrap log upload, logs:\n%s", output.String())
+			case uploaded = <-uploadedCh:
+			}
+
+			err := cmd.Cancel()
+			if err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Fatalf("unable to cancel the command: %v", err)
+			}
+			_ = cmd.Wait()
+
+			require.GreaterOrEqual(t, logAttempts.Load(), int32(2))
+			require.Equal(t, agentsdk.BootstrapLogSourceID, uploaded.LogSourceID)
+			require.NotEmpty(t, uploaded.Logs)
+			var combined strings.Builder
+			for _, entry := range uploaded.Logs {
+				require.Equal(t, codersdk.LogLevelError, entry.Level)
+				combined.WriteString(entry.Output)
+				combined.WriteByte('\n')
+			}
+			require.Contains(t, combined.String(), "OS or CPU architecture mismatch")
+			require.Contains(t, combined.String(), fmt.Sprintf("%s/%s", targetOS, mismatchedArch))
+		})
+	}
 }
 
 // serveScript creates a fake HTTP server which serves a requested "agent binary" (which is actually the given input string)

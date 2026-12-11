@@ -168,11 +168,12 @@ func (api *API) patchWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
-	// This is to support the legacy API where the log source ID was
-	// not provided in the request body. We default to the external
-	// log source in this case.
-	if req.LogSourceID == uuid.Nil {
-		// Use the external log source
+	var createdLogSource bool
+	switch req.LogSourceID {
+	case uuid.Nil:
+		// This is to support the legacy API where the log source ID was
+		// not provided in the request body. We default to the external
+		// log source in this case.
 		externalSources, err := api.Database.InsertWorkspaceAgentLogSources(ctx, database.InsertWorkspaceAgentLogSourcesParams{
 			WorkspaceAgentID: workspaceAgent.ID,
 			CreatedAt:        dbtime.Now(),
@@ -193,6 +194,28 @@ func (api *API) patchWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request)
 		}
 		if len(externalSources) == 1 {
 			req.LogSourceID = externalSources[0].ID
+			createdLogSource = true
+		}
+	case agentsdk.BootstrapLogSourceID:
+		bootstrapSources, err := api.Database.InsertWorkspaceAgentLogSources(ctx, database.InsertWorkspaceAgentLogSourcesParams{
+			WorkspaceAgentID: workspaceAgent.ID,
+			CreatedAt:        dbtime.Now(),
+			ID:               []uuid.UUID{agentsdk.BootstrapLogSourceID},
+			DisplayName:      []string{"Bootstrap script"},
+			Icon:             []string{""},
+		})
+		if database.IsUniqueViolation(err, database.UniqueWorkspaceAgentLogSourcesPkey) {
+			err = nil
+		}
+		if err != nil {
+			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+				Message: "Failed to create bootstrap log source.",
+				Detail:  err.Error(),
+			})
+			return
+		}
+		if len(bootstrapSources) == 1 {
+			createdLogSource = true
 		}
 	}
 	output := make([]string, 0)
@@ -281,9 +304,9 @@ func (api *API) patchWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request)
 		CreatedAfter: lowestLogID - 1,
 	})
 
-	if workspaceAgent.LogsLength == 0 {
-		// If these are the first logs being appended, we publish a UI update
-		// to notify the UI that logs are now available.
+	if workspaceAgent.LogsLength == 0 || createdLogSource {
+		// If these are the first logs being appended or a new built-in log source
+		// was registered, publish a UI update so logs and log source tabs appear.
 		workspace, err := api.Database.GetWorkspaceByAgentID(ctx, workspaceAgent.ID)
 		if err != nil {
 			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
@@ -301,6 +324,24 @@ func (api *API) patchWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request)
 	}
 
 	httpapi.Write(ctx, rw, http.StatusOK, nil)
+}
+
+// @Summary Post workspace agent logs
+// @Description Appends log lines from the workspace agent or its bootstrap script to the agent's logs, under the log source `log_source_id`.
+// @Description Accepts `POST` in addition to `PATCH` so minimal HTTP clients such as BusyBox `wget` can upload bootstrap diagnostics before the agent connects.
+// @Description Each agent can store up to 1 MiB of log output, and the route returns `413` once the agent exceeds that limit.
+// @Description Authenticates with the workspace agent token instead of a session token.
+// @ID post-workspace-agent-logs
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags Agents
+// @Param request body agentsdk.PatchLogs true "Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `created_at`, `output`, and `level`, which defaults to `info`."
+// @Success 200 {object} codersdk.Response
+// @Failure 413 {object} codersdk.Response "Agent log storage limit exceeded"
+// @Router /api/v2/workspaceagents/me/logs [post]
+func (api *API) postWorkspaceAgentLogs(rw http.ResponseWriter, r *http.Request) {
+	api.patchWorkspaceAgentLogs(rw, r)
 }
 
 // @Summary Patch workspace agent app status

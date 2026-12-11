@@ -49,11 +49,12 @@ func (a *LogsAPI) BatchCreateLogs(ctx context.Context, req *agentproto.BatchCrea
 		return nil, xerrors.Errorf("parse log source ID %q: %w", req.LogSourceId, err)
 	}
 
-	// This is to support the legacy API where the log source ID was
-	// not provided in the request body. We default to the external
-	// log source in this case.
-	if logSourceID == uuid.Nil {
-		// Use the external log source
+	var createdLogSource bool
+	switch logSourceID {
+	case uuid.Nil:
+		// This is to support the legacy API where the log source ID was
+		// not provided in the request body. We default to the external
+		// log source in this case.
 		externalSources, err := a.Database.InsertWorkspaceAgentLogSources(ctx, database.InsertWorkspaceAgentLogSourcesParams{
 			WorkspaceAgentID: workspaceAgent.ID,
 			CreatedAt:        a.now(),
@@ -70,6 +71,24 @@ func (a *LogsAPI) BatchCreateLogs(ctx context.Context, req *agentproto.BatchCrea
 		}
 		if len(externalSources) == 1 {
 			logSourceID = externalSources[0].ID
+			createdLogSource = true
+		}
+	case agentsdk.BootstrapLogSourceID:
+		bootstrapSources, err := a.Database.InsertWorkspaceAgentLogSources(ctx, database.InsertWorkspaceAgentLogSourcesParams{
+			WorkspaceAgentID: workspaceAgent.ID,
+			CreatedAt:        a.now(),
+			ID:               []uuid.UUID{agentsdk.BootstrapLogSourceID},
+			DisplayName:      []string{"Bootstrap script"},
+			Icon:             []string{""},
+		})
+		if database.IsUniqueViolation(err, database.UniqueWorkspaceAgentLogSourcesPkey) {
+			err = nil
+		}
+		if err != nil {
+			return nil, xerrors.Errorf("insert bootstrap workspace agent log source: %w", err)
+		}
+		if len(bootstrapSources) == 1 {
+			createdLogSource = true
 		}
 	}
 
@@ -143,7 +162,7 @@ func (a *LogsAPI) BatchCreateLogs(ctx context.Context, req *agentproto.BatchCrea
 		})
 	}
 
-	if workspaceAgent.LogsLength == 0 && a.PublishWorkspaceUpdateFn != nil {
+	if (workspaceAgent.LogsLength == 0 || createdLogSource) && a.PublishWorkspaceUpdateFn != nil {
 		// If these are the first logs being appended, we publish a UI update
 		// to notify the UI that logs are now available.
 		err = a.PublishWorkspaceUpdateFn(ctx, workspaceAgent.ID, wspubsub.WorkspaceEventKindAgentFirstLogs)
