@@ -851,8 +851,9 @@ describe("invalidateChatListsMissingChat", () => {
 	);
 
 	it.each([
-		// The loaded unpinned rows start at ...000001Z. One microsecond is
-		// below the millisecond that Date.parse keeps.
+		// The loaded unpinned rows run from ...000009Z down to ...000001Z, so
+		// this chat sorts below the top row and above the last one. One
+		// microsecond is below the millisecond that Date.parse keeps.
 		{
 			turnStartedAt: "2025-01-01T00:00:00.000002Z",
 			pinOrder: 0,
@@ -886,7 +887,10 @@ describe("invalidateChatListsMissingChat", () => {
 					pin_order: 1,
 					turn_started_at: "2024-01-01T00:00:00.000000Z",
 				}),
-				...Array.from({ length: 49 }, (_, i) =>
+				makeChat("newest", {
+					turn_started_at: "2025-01-01T00:00:00.000009Z",
+				}),
+				...Array.from({ length: 48 }, (_, i) =>
 					makeChat(`chat-${i}`, {
 						turn_started_at: "2025-01-01T00:00:00.000001Z",
 					}),
