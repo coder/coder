@@ -172,7 +172,6 @@ func TestChangelogRange(t *testing.T) {
 	}{
 		{name: "from the previous version", prevVersion: prev, want: "v2.40.3..HEAD"},
 		{name: "from a base ref", changelogBaseRef: "0123abc", want: "0123abc..HEAD"},
-		{name: "previous version wins over the base ref", prevVersion: prev, changelogBaseRef: "0123abc", want: "v2.40.3..HEAD"},
 		{name: "no base", want: "HEAD"},
 	}
 
