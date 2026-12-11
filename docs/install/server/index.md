@@ -36,7 +36,7 @@ They suit a proof of concept or a small team.
 | Guide                                              | Use it when                                                                                                                  |
 |----------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------|
 | [Linux](./linux.md)                                | You run Coder as a service on Ubuntu, Debian, openSUSE, SUSE Linux Enterprise Server (SLES), Alpine, or another distribution |
-| [Red Hat Enterprise Linux (RHEL) family](./rpm.md) | You run Coder from the RPM on RHEL, Rocky Linux, AlmaLinux, or Amazon Linux                                                  |
+| [Red Hat Enterprise Linux (RHEL) family](./rpm.md) | You run Coder from the RPM on RHEL, Rocky Linux, AlmaLinux, CentOS Stream, Fedora, or Amazon Linux                           |
 | [Docker](./docker.md)                              | You already run containers with Docker or Docker Compose                                                                     |
 | [Cloud providers](./cloud/index.md)                | You want a marketplace listing or a guide for AWS, Google Cloud, or Azure                                                    |
 

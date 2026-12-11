@@ -19,14 +19,14 @@ To install the CLI on a client machine that connects to an existing deployment, 
 Each release publishes a deb, an RPM, an apk, and a standalone `tar.gz` archive for `amd64`, `arm64`, and `armv7`.
 The install script reads `/etc/os-release` and selects the package format from `ID_LIKE`, or from `ID` when `ID_LIKE` names no family it knows.
 
-| Distribution family | Examples                                                                                            | Package    | Matched `ID` or `ID_LIKE` |
-|---------------------|-----------------------------------------------------------------------------------------------------|------------|---------------------------|
-| Debian              | Ubuntu, Debian, Linux Mint                                                                          | deb        | `debian`                  |
-| Red Hat             | RHEL 8 to 10, Rocky Linux, AlmaLinux, CentOS Stream, Fedora, refer to [RHEL-family Linux](./rpm.md) | RPM        | `fedora`                  |
-| Amazon Linux        | Amazon Linux 2, Amazon Linux 2023, refer to [RHEL-family Linux](./rpm.md)                           | RPM        | `fedora`                  |
-| openSUSE            | openSUSE Leap, openSUSE Tumbleweed                                                                  | RPM        | `opensuse`                |
-| Alpine              | Alpine Linux                                                                                        | apk        | `alpine`                  |
-| Other               | Any other distribution                                                                              | Standalone | Anything else             |
+| Distribution family | Examples                                                                                             | Package    | Matched `ID` or `ID_LIKE` |
+|---------------------|------------------------------------------------------------------------------------------------------|------------|---------------------------|
+| Debian              | Ubuntu, Debian, Linux Mint                                                                           | deb        | `debian`                  |
+| Red Hat             | RHEL 8 to 10, Rocky Linux, AlmaLinux, CentOS Stream, Fedora (refer to [RHEL-family Linux](./rpm.md)) | RPM        | `fedora`                  |
+| Amazon Linux        | Amazon Linux 2, Amazon Linux 2023 (refer to [RHEL-family Linux](./rpm.md))                           | RPM        | `fedora`                  |
+| openSUSE            | openSUSE Leap, openSUSE Tumbleweed                                                                   | RPM        | `opensuse`                |
+| Alpine              | Alpine Linux                                                                                         | apk        | `alpine`                  |
+| Other               | Any other distribution                                                                               | Standalone | Anything else             |
 
 A distribution that isn't listed gets its family's package when its `ID_LIKE` includes a matched value, such as Oracle Linux, which sets `ID_LIKE="fedora"`.
 SUSE Linux Enterprise Server (SLES) sets `ID_LIKE="suse"`, which the script doesn't match, so the script installs the standalone binary there.
@@ -88,7 +88,7 @@ Write an OpenRC service that runs `coder server`, or run it under another proces
 Extract the `coder` binary from the `tar.gz` archive to a directory on your `PATH`.
 
 ```sh
-sudo tar -C /usr/local/bin -xzf coder_<version>_linux_amd64.tar.gz coder
+sudo tar -C /usr/local/bin -xzf coder_<version>_linux_amd64.tar.gz ./coder
 ```
 
 A standalone install has no `systemd` units, configuration file, or `coder` user.
@@ -123,7 +123,8 @@ For every server option, refer to the [configuration reference](../../admin/setu
 
 > [!NOTE]
 > If the file has a `CODER_HTTP_ADDRESS=` line with no value, add a `#` at the start of the line.
-> Otherwise the service does not start, unless TLS is enabled. For the cause, refer to the note in [Reinstall Coder to upgrade](../operate/upgrade.md#reinstall-coder-to-upgrade).
+> Otherwise the service does not start, unless TLS is enabled.
+> For the cause, refer to the note in [Reinstall Coder to upgrade](../operate/upgrade.md#reinstall-coder-to-upgrade).
 > With the line commented out, Coder listens on `127.0.0.1:3000`.
 > To accept direct connections from other hosts, set `CODER_HTTP_ADDRESS` to an address such as `0.0.0.0:3000`, or put a reverse proxy in front of Coder.
 
