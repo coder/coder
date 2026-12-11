@@ -8042,6 +8042,18 @@ func (s *MethodTestSuite) TestAIBridge() {
 		}).Asserts(model, policy.ActionUpdate).Returns(price)
 	}))
 
+	s.Run("InsertActiveAIModelOrgPrice", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		price := database.AIModelOrgPrice{ID: uuid.New(), AIModelID: model.ID, InputPrice: sql.NullInt64{Int64: 1, Valid: true}}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().InsertActiveAIModelOrgPrice(gomock.Any(), gomock.Any()).Return(price, nil).AnyTimes()
+		check.Args(database.InsertActiveAIModelOrgPriceParams{
+			AIModelID:      model.ID,
+			OrganizationID: model.OrganizationID,
+			InputPrice:     price.InputPrice,
+		}).Asserts(model, policy.ActionUpdate).Returns(price)
+	}))
+
 	s.Run("GetAIModelPrices", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		db.EXPECT().GetAIModelPrices(gomock.Any(), gomock.Any()).Return([]database.AIModelPrice{}, nil).AnyTimes()
 		check.Args(database.GetAIModelPricesParams{}).Asserts(rbac.ResourceAiModelPrice, policy.ActionRead)

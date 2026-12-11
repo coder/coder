@@ -224,6 +224,31 @@ INSERT INTO ai_model_org_prices (
 )
 RETURNING *;
 
+-- name: InsertActiveAIModelOrgPrice :one
+-- Sets the organization price of an active model in the organization whose
+-- provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
+-- otherwise. The model and provider rows are locked so that a concurrent
+-- retirement or provider deletion either waits for this insert or is seen by
+-- it.
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+)
+SELECT
+	ai_models.id,
+	sqlc.narg('input_price')::bigint,
+	sqlc.narg('output_price')::bigint,
+	sqlc.narg('cache_read_price')::bigint,
+	sqlc.narg('cache_write_price')::bigint,
+	sqlc.narg('created_by')::uuid
+FROM ai_models
+JOIN ai_providers ON ai_providers.id = ai_models.provider_id
+WHERE ai_models.id = @ai_model_id::uuid
+	AND ai_models.organization_id = @organization_id::uuid
+	AND ai_models.state = 'active'
+	AND NOT ai_providers.deleted
+FOR SHARE OF ai_models, ai_providers
+RETURNING *;
+
 -- name: GetAIModelPrices :many
 -- Returns the price in effect for each model, preferring a custom price over
 -- the price book. Filtering by source narrows the rows considered first, so a
