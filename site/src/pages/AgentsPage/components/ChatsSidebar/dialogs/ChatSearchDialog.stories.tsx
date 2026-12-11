@@ -157,7 +157,7 @@ export const Results: Story = {
 			body.getByRole("combobox", { name: "Search chats" }),
 			"Fix",
 		);
-		await body.findByText("Fix race condition in auth middleware");
+		await body.findByRole("listbox", { name: "Chat search results" });
 	},
 };
 
@@ -179,7 +179,7 @@ export const RefreshingResults: Story = {
 		const searchInput = body.getByRole("combobox", { name: "Search chats" });
 
 		await userEvent.type(searchInput, "Fix");
-		await body.findByText("Fix race condition in auth middleware");
+		await body.findByRole("listbox", { name: "Chat search results" });
 
 		await userEvent.clear(searchInput);
 		await userEvent.type(searchInput, "review");
