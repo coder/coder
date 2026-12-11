@@ -174,7 +174,9 @@ export const UserWorkspaceScheduleForm: React.FC<
 							</p>
 						</div>
 					</div>
-					{values.applyToExistingWorkspaces && workspaces && (
+					{/* Shown before the option is on, so exclusions can be picked before
+					    the first save copies the default onto every workspace. */}
+					{workspaces && (
 						<ExcludeWorkspacesField
 							workspaces={workspaces}
 							excludedIds={values.excludedIds}
