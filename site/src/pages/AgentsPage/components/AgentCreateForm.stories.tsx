@@ -39,6 +39,7 @@ import {
 	MockDefaultOrganization,
 	MockFailedWorkspace,
 	MockOrganization2,
+	MockSharedWorkspace,
 	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceBuildLogs,
@@ -990,6 +991,23 @@ export const SearchWorkspaces: Story = {
 			"Search workspaces...",
 		);
 		await userEvent.type(searchInput, "backend");
+	},
+};
+
+export const SharedWorkspacePicker: Story = {
+	args: {
+		workspaceOptions: [MockWorkspace, MockSharedWorkspace],
+		workspaceCount: 2,
+	},
+	beforeEach: () => {
+		localStorage.clear();
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Attach workspace" }),
+		);
 	},
 };
 
