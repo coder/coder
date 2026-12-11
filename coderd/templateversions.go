@@ -1734,7 +1734,8 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 }
 
 // insertTemplateVersion creates a template version and its import job in a
-// transaction. It fills in the request's name when none is provided.
+// transaction. It tries up to three transactions on generated-name collisions,
+// updating the request's name for each attempt.
 func insertTemplateVersion(
 	ctx context.Context,
 	db database.Store,
@@ -1746,7 +1747,7 @@ func insertTemplateVersion(
 	var templateVersion database.TemplateVersion
 	var provisionerJob database.ProvisionerJob
 	var matchedProvisioners codersdk.MatchedProvisioners
-	err := db.InTx(func(tx database.Store) error {
+	insert := func(tx database.Store) error {
 		jobID := uuid.New()
 		templateVersionID := uuid.New()
 
@@ -1826,10 +1827,6 @@ func insertTemplateVersion(
 			}
 		}
 
-		if req.Name == "" {
-			req.Name = namesgenerator.NameDigitWith("_")
-		}
-
 		err = tx.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
 			ID:             templateVersionID,
 			TemplateID:     templateID,
@@ -1856,7 +1853,19 @@ func insertTemplateVersion(
 		}
 
 		return nil
-	}, nil)
+	}
+
+	generateName := req.Name == ""
+	var err error
+	for range 3 {
+		if generateName {
+			req.Name = namesgenerator.NameDigitWith("_")
+		}
+		err = db.InTx(insert, nil)
+		if !generateName || !database.IsUniqueViolation(err, database.UniqueTemplateVersionsTemplateIDNameKey) {
+			break
+		}
+	}
 	return templateVersion, provisionerJob, matchedProvisioners, err
 }
 
