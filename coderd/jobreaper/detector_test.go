@@ -22,9 +22,11 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/jobreaper"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -581,6 +583,133 @@ func TestDetectorPendingOtherJobTypes(t *testing.T) {
 	requireTerminatedJob(ctx, t, env.DB, templateImportJob.ID, now, jobreaper.Pending)
 	requireTerminatedJob(ctx, t, env.DB, templateDryRunJob.ID, now, jobreaper.Pending)
 	requireTerminatedJob(ctx, t, env.DB, foundationBuildJob.ID, now, jobreaper.Pending)
+}
+
+// TestDetectorFoundationBuilds checks which jobs of foundation builds the
+// detector ends: every job that no provisioner picked up, and of the
+// picked-up ones the job of a Plan.
+func TestDetectorFoundationBuilds(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	env := newDetectorTestEnv(ctx, t)
+	defer env.close()
+
+	var (
+		now              = time.Now()
+		tenMinAgo        = now.Add(-time.Minute * 10)
+		sixMinAgo        = now.Add(-time.Minute * 6)
+		thirtyFiveMinAgo = now.Add(-time.Minute * 35)
+		org              = dbgen.Organization(t, env.DB, database.Organization{})
+		user             = dbgen.User(t, env.DB, database.User{})
+		file             = dbgen.File(t, env.DB, database.File{})
+	)
+	newFoundation := func() (database.Foundation, database.FoundationVersion) {
+		foundation := dbgen.Foundation(t, env.DB, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+		version := dbgen.FoundationVersion(t, env.DB, database.FoundationVersion{
+			FoundationID: foundation.ID,
+			FileID:       file.ID,
+			CreatedBy:    user.ID,
+		})
+		return foundation, version
+	}
+	// build inserts a build of the version with the given job.
+	build := func(version database.FoundationVersion, seed database.FoundationBuildTable, job database.ProvisionerJob) database.FoundationBuild {
+		job.OrganizationID = org.ID
+		job.InitiatorID = user.ID
+		job.Provisioner = database.ProvisionerTypeEcho
+		job.StorageMethod = database.ProvisionerStorageMethodFile
+		job.FileID = file.ID
+		job.Type = database.ProvisionerJobTypeFoundationBuild
+		job.Input = []byte("{}")
+		seed.FoundationID = version.FoundationID
+		seed.FoundationVersionID = version.ID
+		seed.InitiatorID = user.ID
+		seed.JobID = dbgen.ProvisionerJob(t, env.DB, env.Pubsub, job).ID
+		return dbgen.FoundationBuild(t, env.DB, seed)
+	}
+	// quiet is a job that a provisioner picked up ten minutes ago and last
+	// updated six minutes ago, and queued one that waits for a provisioner
+	// since 35 minutes.
+	quiet := func() database.ProvisionerJob {
+		return database.ProvisionerJob{
+			CreatedAt: tenMinAgo,
+			UpdatedAt: sixMinAgo,
+			StartedAt: sql.NullTime{Time: tenMinAgo, Valid: true},
+			WorkerID:  uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		}
+	}
+	queued := database.ProvisionerJob{CreatedAt: thirtyFiveMinAgo, UpdatedAt: thirtyFiveMinAgo}
+
+	// The picked-up jobs come first: a job that waits for a provisioner can
+	// be picked up by the insert of a later one.
+	_, applyVersion := newFoundation()
+	quietApply := build(applyVersion, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, quiet())
+	_, destroyVersion := newFoundation()
+	quietDestroy := build(destroyVersion, database.FoundationBuildTable{Action: database.FoundationBuildActionDestroy}, quiet())
+	_, planVersion := newFoundation()
+	quietPlan := build(planVersion, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, quiet())
+
+	// A foundation that was applied an hour ago, with an Apply that no
+	// provisioner picked up.
+	applied, appliedVersion := newFoundation()
+	hourAgo := sql.NullTime{Time: now.Add(-time.Hour), Valid: true}
+	firstApply := build(appliedVersion, database.FoundationBuildTable{
+		Action:           database.FoundationBuildActionApply,
+		ProvisionerState: []byte("state"),
+	}, database.ProvisionerJob{
+		CreatedAt:   hourAgo.Time,
+		UpdatedAt:   hourAgo.Time,
+		StartedAt:   hourAgo,
+		CompletedAt: hourAgo,
+		WorkerID:    uuid.NullUUID{UUID: uuid.New(), Valid: true},
+	})
+	queuedApply := build(appliedVersion, database.FoundationBuildTable{Action: database.FoundationBuildActionApply}, queued)
+
+	// A Plan that no provisioner picked up, of a foundation that was deleted
+	// since.
+	deleted, deletedVersion := newFoundation()
+	queuedPlan := build(deletedVersion, database.FoundationBuildTable{Action: database.FoundationBuildActionPlan}, queued)
+	require.NoError(t, env.DB.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+		UpdatedAt: now,
+		ID:        deleted.ID,
+	}))
+
+	// The picked-up Apply and Destroy are not among the jobs to be reaped.
+	candidates, err := env.DB.GetProvisionerJobsToBeReaped(ctx, database.GetProvisionerJobsToBeReapedParams{
+		PendingSince:             now.Add(-jobreaper.PendingJobDuration),
+		ProvisionerSeenSince:     now.Add(-jobreaper.ProvisionerStaleInterval),
+		ProvisionerProgressSince: now.Add(-jobreaper.ProvisionerProgressWindow),
+		HungSince:                now.Add(-jobreaper.HungJobDuration),
+		MaxJobs:                  jobreaper.MaxJobsPerRun,
+	})
+	require.NoError(t, err)
+	candidateIDs := make([]uuid.UUID, 0, len(candidates))
+	for _, candidate := range candidates {
+		candidateIDs = append(candidateIDs, candidate.ID)
+	}
+	wantReaped := []uuid.UUID{quietPlan.JobID, queuedApply.JobID, queuedPlan.JobID}
+	require.ElementsMatch(t, wantReaped, candidateIDs)
+
+	stats := env.tick(ctx, now)
+	require.NoError(t, stats.Error)
+	require.ElementsMatch(t, wantReaped, stats.TerminatedJobIDs)
+	requireTerminatedJob(ctx, t, env.DB, quietPlan.JobID, now, jobreaper.Hung)
+	requireTerminatedJob(ctx, t, env.DB, queuedApply.JobID, now, jobreaper.Pending)
+	requireTerminatedJob(ctx, t, env.DB, queuedPlan.JobID, now, jobreaper.Pending)
+	for _, left := range []database.FoundationBuild{quietApply, quietDestroy} {
+		job, err := env.DB.GetProvisionerJobByID(ctx, left.JobID)
+		require.NoError(t, err)
+		require.Equal(t, database.ProvisionerJobStatusRunning, job.JobStatus, left.Action)
+	}
+
+	// The Apply that no provisioner picked up does not count: the
+	// foundation is as its first Apply left it.
+	summary, err := foundations.SummaryByID(ctx, env.DB, applied.ID)
+	require.NoError(t, err)
+	require.Equal(t, codersdk.FoundationStatusApplied, summary.Status())
+	require.Nil(t, summary.InProgress)
+	require.Equal(t, uuid.NullUUID{UUID: firstApply.ID, Valid: true}, summary.AppliedBuildID)
 }
 
 func TestDetectorHungCanceledJob(t *testing.T) {

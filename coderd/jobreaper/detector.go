@@ -253,6 +253,27 @@ func (d *Detector) run(t time.Time) Stats {
 	return stats
 }
 
+// leftToProvisioner reports whether the job is the job of an Apply or a
+// Destroy of a foundation. Once a provisioner picked such a job up, the
+// reaper does not end it, however long ago the provisioner last updated it.
+// Keep it aligned with the hung leg of GetProvisionerJobsToBeReaped in
+// coderd/database/queries/provisionerjobs.sql.
+func leftToProvisioner(ctx context.Context, db database.Store, job database.ProvisionerJob) (bool, error) {
+	if job.Type != database.ProvisionerJobTypeFoundationBuild {
+		return false, nil
+	}
+	build, err := db.GetFoundationBuildByJobID(ctx, job.ID)
+	if err != nil {
+		return false, xerrors.Errorf("get foundation build of job: %w", err)
+	}
+	switch build.Action {
+	case database.FoundationBuildActionApply, database.FoundationBuildActionDestroy:
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
 func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub.Pubsub, jobToReap *jobToReap) error {
 	var lowestLogID int64
 
@@ -279,6 +300,17 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 		if job.UpdatedAt.After(time.Now().Add(-jobToReap.Threshold)) {
 			return jobIneligibleError{
 				Err: xerrors.New("job has been updated recently"),
+			}
+		}
+		if jobToReap.Type == Hung {
+			left, err := leftToProvisioner(ctx, db, job)
+			if err != nil {
+				return err
+			}
+			if left {
+				return jobIneligibleError{
+					Err: xerrors.New("the job of an apply or a destroy of a foundation is left to its provisioner"),
+				}
 			}
 		}
 		// A healthy provisioner pool can have a long queue. Preserve pending

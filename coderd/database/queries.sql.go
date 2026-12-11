@@ -29696,6 +29696,18 @@ WHERE
 		pj.updated_at < $2
 		AND pj.started_at IS NOT NULL
 		AND pj.completed_at IS NULL
+		-- Unless it is the job of an Apply or a Destroy of a foundation,
+		-- which is left to its provisioner. Keep in sync with
+		-- leftToProvisioner in coderd/jobreaper/detector.go.
+		AND NOT (
+			pj.type = 'foundation_build'::provisioner_job_type
+			AND EXISTS (
+				SELECT 1
+				FROM foundation_builds fb
+				WHERE fb.job_id = pj.id
+					AND fb.action IN ('apply'::foundation_build_action, 'destroy'::foundation_build_action)
+			)
+		)
 	)
 ORDER BY random()
 LIMIT $3

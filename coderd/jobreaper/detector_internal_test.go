@@ -135,3 +135,71 @@ func TestReapPendingJobProvisionerProgress(t *testing.T) {
 		})
 	}
 }
+
+// TestReapHungFoundationBuildRecheck verifies that the locked recheck leaves
+// the job of an Apply or a Destroy of a foundation to its provisioner, and
+// ends the job of a Plan.
+func TestReapHungFoundationBuildRecheck(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	now := dbtime.Now()
+	org := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	file := dbgen.File(t, db, database.File{CreatedBy: user.ID})
+	for _, tc := range []struct {
+		name   string
+		action database.FoundationBuildAction
+		reaped bool
+	}{
+		{name: "Apply", action: database.FoundationBuildActionApply},
+		{name: "Destroy", action: database.FoundationBuildActionDestroy},
+		{name: "Plan", action: database.FoundationBuildActionPlan, reaped: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+			version := dbgen.FoundationVersion(t, db, database.FoundationVersion{
+				FoundationID: foundation.ID,
+				FileID:       file.ID,
+				CreatedBy:    user.ID,
+			})
+			// A provisioner picked the job up and last updated it longer
+			// ago than a hung job is given.
+			quietSince := now.Add(-HungJobDuration - 5*time.Minute)
+			job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+				OrganizationID: org.ID,
+				InitiatorID:    user.ID,
+				FileID:         file.ID,
+				Type:           database.ProvisionerJobTypeFoundationBuild,
+				CreatedAt:      quietSince,
+				UpdatedAt:      quietSince,
+				StartedAt:      sql.NullTime{Time: quietSince, Valid: true},
+				WorkerID:       uuid.NullUUID{UUID: uuid.New(), Valid: true},
+			})
+			dbgen.FoundationBuild(t, db, database.FoundationBuildTable{
+				FoundationID:        foundation.ID,
+				FoundationVersionID: version.ID,
+				InitiatorID:         user.ID,
+				JobID:               job.ID,
+				Action:              tc.action,
+			})
+
+			err := reapJob(ctx, testutil.Logger(t), db, ps, &jobToReap{ID: job.ID, Type: Hung, Threshold: HungJobDuration})
+			job, readErr := db.GetProvisionerJobByID(ctx, job.ID)
+			require.NoError(t, readErr)
+			if tc.reaped {
+				require.NoError(t, err)
+				require.Equal(t, database.ProvisionerJobStatusFailed, job.JobStatus)
+				return
+			}
+			var ineligible jobIneligibleError
+			require.ErrorAs(t, err, &ineligible)
+			require.ErrorContains(t, err, "left to its provisioner")
+			require.Equal(t, database.ProvisionerJobStatusRunning, job.JobStatus)
+			require.Equal(t, quietSince.UTC(), job.UpdatedAt.UTC())
+		})
+	}
+}
