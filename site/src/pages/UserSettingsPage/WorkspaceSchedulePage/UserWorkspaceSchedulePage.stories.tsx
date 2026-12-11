@@ -51,6 +51,18 @@ export const NoSchedule: Story = {
 	},
 };
 
+/** Auto-start on and auto-stop off, so one section is dimmed. */
+export const AutostartOnly: Story = {
+	parameters: {
+		queries: [
+			{
+				key: userDefaultWorkspaceScheduleKey(MockUserOwner.id),
+				data: { ...MockUserDefaultWorkspaceSchedule, ttl_ms: undefined },
+			},
+		],
+	},
+};
+
 export const SaveError: Story = {
 	parameters: {
 		queries: [
