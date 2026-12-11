@@ -139,13 +139,12 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 									wasMenuOpenAtPress.current = isMenuOpen;
 									event.preventDefault();
 								}}
-								// A screen reader clicks with no press first. Space never
-								// clicks here: dnd-kit cancels its keydown to pick up or drop
-								// a keyboard drag, and browsers then skip the click.
-								onClick={() => {
-									const pressClosedMenu = wasMenuOpenAtPress.current;
-									wasMenuOpenAtPress.current = false;
-									if (!pressClosedMenu) {
+								// A click count of 0 means no pointer press came first, as
+								// from a screen reader. Space never clicks here: dnd-kit
+								// cancels its keydown to pick up or drop a keyboard drag, and
+								// browsers then skip the click.
+								onClick={(event) => {
+									if (event.detail === 0 || !wasMenuOpenAtPress.current) {
 										changeMenuOpen(true);
 									}
 								}}
