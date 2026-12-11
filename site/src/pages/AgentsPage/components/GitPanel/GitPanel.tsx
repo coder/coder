@@ -117,8 +117,9 @@ type GitPanelProps = {
 	 */
 	viewRequest?: GitViewRequest;
 	/**
-	 * Called once the panel shows `viewRequest`, so the owner can drop it and
-	 * a remounted panel does not show it again.
+	 * Called once the panel consumes `viewRequest`, whether it shows that view
+	 * or falls back from a stale one, so the owner can drop the request and a
+	 * remounted panel does not apply it again.
 	 */
 	onViewRequestApplied?: (id: number) => void;
 };
