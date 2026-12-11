@@ -3495,7 +3495,7 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		}{
 			{
 				name:            "RemoveAutostopRemovesDeadline",
-				fromTTL:         ptr.Ref((8 * time.Hour).Milliseconds()),
+				fromTTL:         new((8 * time.Hour).Milliseconds()),
 				initialDeadline: now.Add(8 * time.Hour),
 				toTTL:           nil,
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
@@ -3507,7 +3507,7 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 			{
 				name:    "AddAutostopSetsDeadline",
 				fromTTL: nil,
-				toTTL:   ptr.Ref((8 * time.Hour).Milliseconds()),
+				toTTL:   new((8 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
 					require.False(t, before.Valid)
 					require.True(t, after.Valid)
@@ -3516,9 +3516,9 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 			},
 			{
 				name:            "IncreaseAutostopUpdatesDeadline",
-				fromTTL:         ptr.Ref((4 * time.Hour).Milliseconds()),
+				fromTTL:         new((4 * time.Hour).Milliseconds()),
 				initialDeadline: now.Add(4 * time.Hour),
-				toTTL:           ptr.Ref((8 * time.Hour).Milliseconds()),
+				toTTL:           new((8 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
 					require.True(t, before.Valid)
 					require.Equal(t, now.Add(4*time.Hour), before.Time.UTC())
@@ -3528,9 +3528,9 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 			},
 			{
 				name:            "DecreaseAutostopShortensDeadline",
-				fromTTL:         ptr.Ref((8 * time.Hour).Milliseconds()),
+				fromTTL:         new((8 * time.Hour).Milliseconds()),
 				initialDeadline: now.Add(7 * time.Hour),
-				toTTL:           ptr.Ref((4 * time.Hour).Milliseconds()),
+				toTTL:           new((4 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
 					require.True(t, before.Valid)
 					require.Equal(t, now.Add(7*time.Hour), before.Time.UTC())
@@ -3540,9 +3540,9 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 			},
 			{
 				name:            "DecreaseAutostopPreservesSoonerDeadline",
-				fromTTL:         ptr.Ref((8 * time.Hour).Milliseconds()),
+				fromTTL:         new((8 * time.Hour).Milliseconds()),
 				initialDeadline: now.Add(time.Hour),
-				toTTL:           ptr.Ref((4 * time.Hour).Milliseconds()),
+				toTTL:           new((4 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
 					require.True(t, before.Valid)
 					require.Equal(t, now.Add(time.Hour), before.Time.UTC())
@@ -3552,9 +3552,9 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 			},
 			{
 				name:            "DecreaseAutostopEnforcesGraceFloor",
-				fromTTL:         ptr.Ref((8 * time.Hour).Milliseconds()),
+				fromTTL:         new((8 * time.Hour).Milliseconds()),
 				initialDeadline: now.Add(7 * time.Hour),
-				toTTL:           ptr.Ref((5 * time.Minute).Milliseconds()),
+				toTTL:           new((5 * time.Minute).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
 					require.True(t, before.Valid)
 					require.Equal(t, now.Add(7*time.Hour), before.Time.UTC())
@@ -3567,7 +3567,7 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 				fromTTL:         nil,
 				initialDeadline: now.Add(6 * time.Hour),
 				maxDeadline:     now.Add(6 * time.Hour),
-				toTTL:           ptr.Ref((8 * time.Hour).Milliseconds()),
+				toTTL:           new((8 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
 					require.True(t, before.Valid)
 					require.Equal(t, now.Add(6*time.Hour), before.Time.UTC())
@@ -3579,7 +3579,7 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 				name:              "AutostartCrossoverExtendsDeadline",
 				fromTTL:           nil,
 				autostartSchedule: &autostartSched,
-				toTTL:             ptr.Ref((8 * time.Hour).Milliseconds()),
+				toTTL:             new((8 * time.Hour).Milliseconds()),
 				afterUpdate: func(t *testing.T, before, after codersdk.NullTime) {
 					require.False(t, before.Valid)
 					require.True(t, after.Valid)
@@ -3667,7 +3667,7 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 
 		newTTL := 8 * time.Hour
 		err := client.UpdateWorkspaceTTL(ctx, workspace.ID, codersdk.UpdateWorkspaceTTLRequest{
-			TTLMillis: ptr.Ref(newTTL.Milliseconds()),
+			TTLMillis: new(newTTL.Milliseconds()),
 		})
 		require.NoError(t, err)
 

@@ -91,8 +91,9 @@ export const autostopDisplay = (
 
 	if (isWorkspaceOn(workspace) && workspace.latest_build.deadline) {
 		// Workspace is on: derive from latest_build.deadline as the source of
-		// truth, since activity bumps, grace floors, and manual extensions
-		// may differ from workspace.ttl_ms.
+		// truth. Updating workspace.ttl_ms updates latest_build.deadline live,
+		// and it also reflects activity bumps, grace floors, and manual
+		// extensions.
 
 		const deadline = dayjs(workspace.latest_build.deadline).tz(
 			dayjs.tz.guess(),
