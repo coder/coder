@@ -22,4 +22,4 @@
 #
 # After a rebase finishes, run fix_migration_numbers.sh once and commit
 # the result.
-000657_mcp_oauth2_connect_account
+000658_external_auth_connect_account

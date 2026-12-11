@@ -132,6 +132,34 @@ type ExternalAuthDeviceExchange struct {
 	DeviceCode string `json:"device_code"`
 }
 
+type ExternalAuthConnectRequest struct {
+	// Redirect is the dashboard path the callback redirects to, "/" by default.
+	Redirect string `json:"redirect,omitempty"`
+}
+
+type ExternalAuthConnectResponse struct {
+	// URL starts the flow. The browser that visits it must hold the cookie
+	// set by this response.
+	URL string `json:"url"`
+}
+
+// UserExternalAuthConnect starts the OAuth2 flow that connects an external
+// auth provider for the user, who must be the caller or a service account.
+// The callback needs the cookie that the response sets, so the HTTP client
+// must have a cookie jar.
+func (c *Client) UserExternalAuthConnect(ctx context.Context, user, provider string, req ExternalAuthConnectRequest) (ExternalAuthConnectResponse, error) {
+	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/connect", user, provider), req)
+	if err != nil {
+		return ExternalAuthConnectResponse{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ExternalAuthConnectResponse{}, ReadBodyAsError(res)
+	}
+	var resp ExternalAuthConnectResponse
+	return resp, ReadBodyAsJSON(res, &resp)
+}
+
 func (c *Client) ExternalAuthDeviceByID(ctx context.Context, provider string) (ExternalAuthDevice, error) {
 	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/external-auth/%s/device", provider), nil)
 	if err != nil {
@@ -148,6 +176,20 @@ func (c *Client) ExternalAuthDeviceByID(ctx context.Context, provider string) (E
 // ExchangeGitAuth exchanges a device code for an external auth token.
 func (c *Client) ExternalAuthDeviceExchange(ctx context.Context, provider string, req ExternalAuthDeviceExchange) error {
 	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/external-auth/%s/device", provider), req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return ReadBodyAsError(res)
+	}
+	return nil
+}
+
+// UserExternalAuthDeviceExchange exchanges a device code for an external auth
+// token of the user, who must be the caller or a service account.
+func (c *Client) UserExternalAuthDeviceExchange(ctx context.Context, user, provider string, req ExternalAuthDeviceExchange) error {
+	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/users/%s/external-auth/%s/device", user, provider), req)
 	if err != nil {
 		return err
 	}
@@ -190,6 +232,21 @@ func (c *Client) UnlinkExternalAuthByID(ctx context.Context, provider string) (D
 		return noRevoke, err
 	}
 	return resp, nil
+}
+
+// UnlinkUserExternalAuthByID deletes the external auth link of the user for
+// the given provider.
+func (c *Client) UnlinkUserExternalAuthByID(ctx context.Context, user, provider string) (DeleteExternalAuthByIDResponse, error) {
+	res, err := c.Request(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/users/%s/external-auth/%s", user, provider), nil)
+	if err != nil {
+		return DeleteExternalAuthByIDResponse{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return DeleteExternalAuthByIDResponse{}, ReadBodyAsError(res)
+	}
+	var resp DeleteExternalAuthByIDResponse
+	return resp, ReadBodyAsJSON(res, &resp)
 }
 
 // ListExternalAuths returns the available external auth providers and the user's

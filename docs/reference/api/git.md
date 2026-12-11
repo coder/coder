@@ -227,3 +227,133 @@ Returns `400` if the provider rejects the code, for example because authorizatio
 | 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Delete external auth link for user
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X DELETE http://coder-server:8080/api/v2/users/{user}/external-auth/{externalauth} \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`DELETE /api/v2/users/{user}/external-auth/{externalauth}`
+
+Deletes the user's link to the external authentication provider and, when the provider supports it, revokes the token at the provider. The response reports whether the token was revoked. Use it to disconnect a provider for another user, such as a service account.
+
+### Parameters
+
+| Name           | In   | Type           | Required | Description          |
+|----------------|------|----------------|----------|----------------------|
+| `user`         | path | string         | true     | User ID, name, or me |
+| `externalauth` | path | string(string) | true     | Git Provider ID      |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "token_revocation_error": "string",
+  "token_revoked": true
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                       |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.DeleteExternalAuthByIDResponse](schemas.md#codersdkdeleteexternalauthbyidresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Connect external auth for user
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/users/{user}/external-auth/{externalauth}/connect \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/users/{user}/external-auth/{externalauth}/connect`
+
+Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser. The user must be you or a service account. A service account cannot log in to the dashboard, so you connect the provider for the service account. The response sets a cookie that the callback needs. For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
+
+> Body parameter
+
+```json
+{
+  "redirect": "string"
+}
+```
+
+### Parameters
+
+| Name           | In   | Type                                                                                 | Required | Description          |
+|----------------|------|--------------------------------------------------------------------------------------|----------|----------------------|
+| `user`         | path | string                                                                               | true     | User ID, name, or me |
+| `externalauth` | path | string(string)                                                                       | true     | Git Provider ID      |
+| `body`         | body | [codersdk.ExternalAuthConnectRequest](schemas.md#codersdkexternalauthconnectrequest) | true     | Connect request      |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "url": "string"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                 |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ExternalAuthConnectResponse](schemas.md#codersdkexternalauthconnectresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Post external auth device for user
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/users/{user}/external-auth/{externalauth}/device \
+  -H 'Content-Type: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/users/{user}/external-auth/{externalauth}/device`
+
+Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider. The user must be you or a service account. Use this route to finish a device flow for a service account after you enter the user code at the provider. For a provider that does not use the device flow, the route returns a 400 status code.
+
+> Body parameter
+
+```json
+{
+  "device_code": "string"
+}
+```
+
+### Parameters
+
+| Name           | In   | Type                                                                                 | Required | Description             |
+|----------------|------|--------------------------------------------------------------------------------------|----------|-------------------------|
+| `user`         | path | string                                                                               | true     | User ID, name, or me    |
+| `externalauth` | path | string(string)                                                                       | true     | Git Provider ID         |
+| `body`         | body | [codersdk.ExternalAuthDeviceExchange](schemas.md#codersdkexternalauthdeviceexchange) | true     | Device exchange request |
+
+### Responses
+
+| Status | Meaning                                                         | Description | Schema |
+|--------|-----------------------------------------------------------------|-------------|--------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
