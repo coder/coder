@@ -1,11 +1,17 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { UserDefaultWorkspaceSchedule } from "#/api/typesGenerated";
+import type { Mock } from "vitest";
+import type {
+	UpdateUserDefaultWorkspaceScheduleRequest,
+	UserDefaultWorkspaceSchedule,
+} from "#/api/typesGenerated";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { getPreferredTimezone } from "#/utils/timeZones";
 import { UserWorkspaceScheduleForm } from "./UserWorkspaceScheduleForm";
 
 const eightHours = 8 * 60 * 60 * 1000;
+
+type OnSave = (request: UpdateUserDefaultWorkspaceScheduleRequest) => void;
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -16,7 +22,7 @@ afterEach(() => {
 });
 
 const renderForm = (schedule: Partial<UserDefaultWorkspaceSchedule> = {}) => {
-	const onSave = vi.fn();
+	const onSave = vi.fn<OnSave>();
 	renderComponent(
 		<UserWorkspaceScheduleForm
 			initialSchedule={{ autostart_schedule: "", ...schedule }}
@@ -32,7 +38,7 @@ const renderForm = (schedule: Partial<UserDefaultWorkspaceSchedule> = {}) => {
 };
 
 /** Waits out the autosave delay and returns the only request it sent. */
-const savedRequest = async (onSave: ReturnType<typeof vi.fn>) => {
+const savedRequest = async (onSave: Mock<OnSave>) => {
 	await vi.runAllTimersAsync();
 	expect(onSave).toHaveBeenCalledOnce();
 	return onSave.mock.calls[0][0];

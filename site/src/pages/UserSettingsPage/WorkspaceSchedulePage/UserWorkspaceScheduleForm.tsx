@@ -39,7 +39,9 @@ export const UserWorkspaceScheduleForm: React.FC<
 	UserWorkspaceScheduleFormProps
 > = ({ initialSchedule, now, saveError, onSave }) => {
 	// Seeded once, so the refetch after a save keeps edits made since.
-	const [values, setValues] = useState(() => scheduleToFormValues(initialSchedule));
+	const [values, setValues] = useState(() =>
+		scheduleToFormValues(initialSchedule),
+	);
 	const { debounced: saveLater } = useDebouncedFunction(
 		(next: WorkspaceScheduleFormValues) => {
 			if (isMissingAutostartDays(next)) {
@@ -96,7 +98,11 @@ export const UserWorkspaceScheduleForm: React.FC<
 					<DaysOfWeekToggle
 						value={values}
 						onToggle={(day, pressed) => editAutostart({ [day]: pressed })}
-						error={isMissingAutostartDays(values) ? "Select at least one day." : undefined}
+						error={
+							isMissingAutostartDays(values)
+								? "Select at least one day."
+								: undefined
+						}
 					/>
 				</div>
 			</ScheduleSection>
