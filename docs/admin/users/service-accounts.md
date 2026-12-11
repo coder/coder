@@ -1,13 +1,13 @@
 ---
-title: Headless authentication
-description: Create and manage headless service accounts for automated systems and API integrations.
+title: Service accounts
+description: Create and manage service accounts for automated systems and API integrations.
 state: [premium]
 ---
 
 > [!NOTE]
 > Creating service accounts requires a [Premium license](https://coder.com/pricing).
 
-Service accounts are headless user accounts that cannot use the web UI to log in to Coder.
+Service accounts are non-human user accounts that cannot use the web UI to log in to Coder.
 This is useful for creating accounts for automated systems, such as continuous integration and continuous delivery (CI/CD) pipelines or for users who only consume Coder via another client/API.
 Service accounts do not have passwords or associated email addresses.
 
@@ -37,4 +37,4 @@ Navigate to **Deployment** > **Users** > **New user**, then select **Service acc
 
 ## Authenticate as a service account
 
-To make API or CLI requests on behalf of the headless user, learn how to [generate API tokens on behalf of a user](./sessions-tokens.md#generate-a-long-lived-api-token-on-behalf-of-another-user).
+To make API or CLI requests on behalf of the service account, learn how to [generate API tokens on behalf of a user](./sessions-tokens.md#generate-a-long-lived-api-token-on-behalf-of-another-user).

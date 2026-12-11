@@ -329,11 +329,6 @@ Refer to [Groups and roles](../admin/users/groups-roles.md).
 
 ## H
 
-### Headless authentication
-
-Authentication for automated users and service accounts that cannot complete an interactive browser login.
-Refer to [Headless authentication](../admin/users/headless-auth.md).
-
 ### High availability
 
 Running multiple `coderd` replicas behind a load balancer for redundancy and scale.
@@ -520,8 +515,10 @@ Refer to [IdP sync](../admin/users/idp-sync.md).
 ### Service account
 
 A non-human user intended for automation.
+Service accounts cannot complete an interactive browser login.
+Previously documented as headless authentication.
 You can filter for one in the users list with the `service_account:true` query.
-Refer to [Users](../admin/users/index.md).
+Refer to [Service accounts](../admin/users/service-accounts.md).
 
 ### Sessions and tokens
 

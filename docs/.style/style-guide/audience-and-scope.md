@@ -118,7 +118,7 @@ Pick the provider that matches your identity source:
 
 - [OpenID Connect (OIDC)](./oidc.md), for Okta, Auth0, Azure AD, Google Workspace, and other OIDC providers.
 - [GitHub OAuth](./github-oauth.md), for GitHub-hosted teams.
-- [Headless authentication](./headless-auth.md), for service accounts and automation.
+- [Service accounts](./service-accounts.md), for automation and API integrations.
 - [Password authentication](./password.md), for self-hosted local accounts.
 ```
 
