@@ -33,7 +33,7 @@ const SchedulePage: React.FC = () => {
 		isPending: mutationLoading,
 	} = useMutation(updateUserQuietHoursSchedule(me.id, queryClient));
 
-	const title = <title>{pageTitle("Schedule", "Settings")}</title>;
+	const title = <title>{pageTitle("Quiet hours", "Settings")}</title>;
 
 	if (isLoading) {
 		return (
