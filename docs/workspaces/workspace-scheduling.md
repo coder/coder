@@ -21,6 +21,52 @@ Then open the **Schedule** tab to see your workspace scheduling options.
 
 ![Workspace schedule settings](../images/user-guides/schedule-settings-workspace.png)
 
+## Default workspace schedule
+
+A default schedule gives your new workspaces the same autostart and autostop settings, so you don't set them one workspace at a time.
+Template rules still apply: if a template doesn't let users change autostart or autostop, its workspaces keep the template's setting.
+
+To set your default schedule:
+
+1. In the Coder dashboard, select your avatar, then select **Account** > **Workspace schedule**.
+1. Turn on **Auto-start**.
+1. Select a **Start time**.
+1. Select a **Timezone**.
+1. Under **Days of week**, select the days your workspaces start.
+1. Turn on **Auto-stop**.
+1. In **Stop after**, select how many hours a workspace runs after it starts.
+
+Coder saves your changes about a second after your last edit and confirms the save with a message.
+It doesn't save while no day is selected, or while **Apply to my existing workspaces is selected** and every workspace is [excluded](#apply-your-default-to-existing-workspaces).
+If you close the tab right after an edit, that edit can be lost.
+
+If you leave **Auto-stop** off, your workspaces use their template's default autostop time.
+
+Workspaces you create from the dashboard get your default schedule.
+If you set a start or stop time when you create a workspace, for example with `coder create --start-at` or `--stop-after`, Coder doesn't use any part of your default.
+This includes `--stop-after 0s`, which uses the template's default autostop time.
+Workspaces that [Coder Agents](../coder-agents/index.md) creates don't get your default either.
+Once a workspace exists, it keeps its own copy: changing your default later doesn't change it, unless you [apply your default to existing workspaces](#apply-your-default-to-existing-workspaces).
+
+### Apply your default to existing workspaces
+
+You can also keep the workspaces you already have on your default schedule.
+The **Scope** section of the **Workspace schedule** page appears once you own at least one workspace.
+
+1. Optional: to keep some workspaces on their own schedule, add them under **Exclude workspaces**.
+1. Select **Apply to my existing workspaces**.
+
+Add exclusions before you select the option, because selecting it copies your default to every workspace that isn't excluded.
+
+While the option is selected, every change to your default is copied to your existing workspaces, except the excluded ones.
+This also replaces a schedule that you set on one of those workspaces after your last change to the default.
+Clear the option to stop copying. Workspaces keep the schedule they have.
+
+Each workspace gets both parts of your default.
+If **Auto-start** is off in your default, autostart turns off on those workspaces.
+If **Auto-stop** is off, those workspaces use their template's default autostop time, which replaces any stop time you set on them.
+A new autostop time takes effect the next time each workspace starts.
+
 ## Autostart
 
 Autostart must be enabled in the template settings by your administrator.
@@ -255,10 +301,10 @@ Admins: See the template schedule settings for more information on configuring A
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-User quiet hours can be configured in the user's schedule settings page.
+To set your quiet hours, select your avatar, then select **Account** > **Quiet hours**.
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the **start** of the user's quiet hours.
 
-![User schedule settings](../images/admin/templates/schedule/user-quiet-hours.png)
+![Quiet hours settings](../images/admin/templates/schedule/user-quiet-hours.png)
 
 ## Scheduling configuration examples
 
