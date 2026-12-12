@@ -2633,6 +2633,38 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
+/** Reads the new side only when it can be verified against the diff's blob ID. */
+export const chatDiffLocalFile = (
+	chatId: string,
+	{
+		workspaceId,
+		repoRoot,
+		path,
+		objectId,
+	}: {
+		workspaceId: string;
+		repoRoot: string;
+		path: string;
+		objectId: string;
+	},
+) =>
+	queryOptions<TypesGen.ChatDiffFileContents>({
+		queryKey: [
+			...chatEntityKey(chatId),
+			"diff-local-file",
+			workspaceId,
+			repoRoot,
+			path,
+			objectId,
+		],
+		queryFn: ({ signal }) =>
+			API.experimental.getChatDiffLocalFile(
+				chatId,
+				{ repoRoot, path, objectId },
+				signal,
+			),
+	});
+
 const chatSystemPromptKey = [...chatConfigKey, "system-prompt"] as const;
 
 export const chatSystemPrompt = () => ({

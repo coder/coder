@@ -88,6 +88,7 @@ const GIT_STATUS_LOADING_BODY = "Checking the workspace for Git repositories.";
 type GitPanelProps = {
 	/** The chat whose remote diff is displayed. */
 	chatId: string;
+	workspaceId?: string;
 	/** Repository data from git watcher. */
 	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
 	/**
@@ -257,6 +258,7 @@ const refSelectorFor = (
 
 export const GitPanel: React.FC<GitPanelProps> = ({
 	chatId,
+	workspaceId,
 	repositories,
 	onRefresh,
 	isGitStatusLoading,
@@ -533,6 +535,8 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 					/>
 				) : (
 					<LocalRepoContent
+						chatId={chatId}
+						workspaceId={workspaceId}
 						repoRoot={effectiveView.repoRoot}
 						repo={repositories.get(effectiveView.repoRoot)}
 						diffStats={
@@ -752,6 +756,8 @@ const RemoteContent: React.FC<{
 // ---------------------------------------------------------------
 
 const LocalRepoContent: React.FC<{
+	chatId: string;
+	workspaceId: string | undefined;
 	repoRoot: string;
 	repo: WorkspaceAgentRepoChanges | undefined;
 	diffStats: DiffStats;
@@ -760,6 +766,8 @@ const LocalRepoContent: React.FC<{
 	diffStyle: DiffStyle;
 	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 }> = ({
+	chatId,
+	workspaceId,
 	repoRoot,
 	repo,
 	diffStats,
@@ -781,6 +789,8 @@ const LocalRepoContent: React.FC<{
 				onCommit={() => onCommit(repoRoot)}
 			/>
 			<LocalDiffPanel
+				chatId={chatId}
+				workspaceId={workspaceId}
 				repo={repo}
 				isExpanded={isExpanded}
 				diffStyle={diffStyle}

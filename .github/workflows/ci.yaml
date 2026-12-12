@@ -1320,6 +1320,10 @@ jobs:
         working-directory: site/
         name: Install Chromium
 
+      - run: pnpm exec vitest run --project=browser
+        working-directory: site/
+        name: Run frontend browser tests
+
       - run: pnpm storybook:build
         working-directory: site/
         name: Build

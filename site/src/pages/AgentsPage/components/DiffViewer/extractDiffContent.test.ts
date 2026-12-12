@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { hydratePartialDiff } from "@pierre/diffs";
+import { assert, describe, expect, it } from "vitest";
 import { extractDiffContent } from "../DiffViewer/CommentableDiffViewer";
 import { parseDiffString as parse } from "../DiffViewer/parseDiff";
+import { restoreDiffFiles } from "../DiffViewer/restoreDiffFiles";
 
 /** Filter blank strings that arise from trailing newlines in parsed lines. */
 function contentLines(text: string): string[] {
@@ -164,5 +166,36 @@ describe("extractDiffContent", () => {
 		expect(lines[0]).toContain("xxx;");
 		expect(lines[1]).toContain("YYY;");
 		expect(lines[2]).toContain("zzz;");
+	});
+
+	it("reads lines outside the hunks once expanding context loaded the file", () => {
+		const [file] = parse(multiHunkDiff);
+		const newContents = [
+			"aaa;",
+			"BBB;",
+			"ccc;",
+			"line 4;",
+			"line 5;",
+			"line 6;",
+			"line 7;",
+			"line 8;",
+			"line 9;",
+			"xxx;",
+			"YYY;",
+			"zzz;",
+		].join("\n");
+		const loaded = restoreDiffFiles(file, newContents);
+		assert(loaded);
+		const hydrated = hydratePartialDiff("clone", file, loaded);
+
+		const result = extractDiffContent(
+			[hydrated],
+			"multi.ts",
+			5,
+			6,
+			"additions",
+		);
+
+		expect(result).toBe("line 5;\nline 6;\n");
 	});
 });

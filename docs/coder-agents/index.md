@@ -210,6 +210,13 @@ Select the up or down arrow to move the section one place, or drag the handle to
 With the keyboard, move focus from the heading to the handle, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
 Coder saves the order to your account and uses it for every chat.
 
+### Git panel
+
+In the Git panel, open a file in the **Working** diff and select an expand control between changes to show unchanged lines.
+To expand context, you need SSH access to the workspace, and the file must be 1&nbsp;MiB or smaller.
+The diff renderer's expand controls currently require a pointer.
+Expansion is unavailable for non-UTF-8 files or when a Git clean filter changes the contents beyond CRLF-to-LF conversion.
+
 ## Security benefits of the control plane architecture
 
 Running the agent loop in the control plane rather than inside the developer workspace is an architectural decision that directly addresses the primary concerns regulated organizations have with AI coding tools: how do you give developers access to coding agents without introducing unnecessary risk?
