@@ -26,9 +26,9 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 		...saveSchedule,
 		// Set here rather than in mutate(), so the toast still shows when the
 		// user leaves the page before a delayed save finishes.
-		onSuccess: async () => {
+		onSuccess: async (schedule, request) => {
 			toast.success("Workspace schedule saved.");
-			await saveSchedule.onSuccess();
+			await saveSchedule.onSuccess(schedule, request);
 		},
 	});
 

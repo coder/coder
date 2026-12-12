@@ -1,10 +1,12 @@
 import { cn } from "cn";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
 	UpdateUserDefaultWorkspaceScheduleRequest,
 	UserDefaultWorkspaceSchedule,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import { Checkbox } from "#/components/Checkbox/Checkbox";
+import { Label } from "#/components/Label/Label";
 import { useDebouncedFunction } from "#/hooks/debounce";
 import {
 	DaysOfWeekToggle,
@@ -24,6 +26,10 @@ import { scheduleToFormValues } from "./userWorkspaceSchedule";
 
 const SAVE_DELAY_MS = 1000;
 
+type FormValues = WorkspaceScheduleFormValues & {
+	applyToExisting: boolean;
+};
+
 type UserWorkspaceScheduleFormProps = {
 	initialSchedule: UserDefaultWorkspaceSchedule;
 	/** The time whose UTC offset the timezone field shows. */
@@ -38,24 +44,24 @@ const isMissingAutostartDays = (values: WorkspaceScheduleFormValues) =>
 export const UserWorkspaceScheduleForm: React.FC<
 	UserWorkspaceScheduleFormProps
 > = ({ initialSchedule, now, saveError, onSave }) => {
+	const applyId = useId();
 	// Seeded once, so the refetch after a save keeps edits made since.
-	const [values, setValues] = useState(() =>
-		scheduleToFormValues(initialSchedule),
-	);
-	const { debounced: saveLater } = useDebouncedFunction(
-		(next: WorkspaceScheduleFormValues) => {
-			if (isMissingAutostartDays(next)) {
-				return;
-			}
-			onSave({
-				autostart_schedule: formValuesToAutostartRequest(next).schedule ?? "",
-				ttl_ms: formValuesToTTLRequest(next).ttl_ms ?? undefined,
-			});
-		},
-		SAVE_DELAY_MS,
-	);
+	const [values, setValues] = useState<FormValues>(() => ({
+		...scheduleToFormValues(initialSchedule),
+		applyToExisting: initialSchedule.apply_to_existing_workspaces ?? false,
+	}));
+	const { debounced: saveLater } = useDebouncedFunction((next: FormValues) => {
+		if (isMissingAutostartDays(next)) {
+			return;
+		}
+		onSave({
+			autostart_schedule: formValuesToAutostartRequest(next).schedule ?? "",
+			ttl_ms: formValuesToTTLRequest(next).ttl_ms ?? undefined,
+			...(next.applyToExisting && { apply_to_existing_workspaces: true }),
+		});
+	}, SAVE_DELAY_MS);
 
-	const edit = (patch: Partial<WorkspaceScheduleFormValues>) => {
+	const edit = (patch: Partial<FormValues>) => {
 		const next = { ...values, ...patch };
 		setValues(next);
 		saveLater(next);
@@ -122,6 +128,31 @@ export const UserWorkspaceScheduleForm: React.FC<
 						value={values.ttl}
 						onValueChange={(ttl) => edit({ ttl, autostopEnabled: true })}
 					/>
+				</div>
+			</ScheduleSection>
+
+			<ScheduleSection title="Scope">
+				<div className="flex items-start gap-2">
+					<Checkbox
+						id={applyId}
+						aria-describedby={`${applyId}-help`}
+						checked={values.applyToExisting}
+						onCheckedChange={(checked) =>
+							edit({ applyToExisting: checked === true })
+						}
+					/>
+					<div className="flex flex-col">
+						<Label htmlFor={applyId} className="leading-6">
+							Apply to my existing workspaces
+						</Label>
+						<p
+							id={`${applyId}-help`}
+							className="m-0 text-sm text-content-secondary"
+						>
+							Existing workspaces switch to this schedule the next time they
+							restart.
+						</p>
+					</div>
 				</div>
 			</ScheduleSection>
 		</div>
