@@ -19,7 +19,7 @@ function Send-BootstrapLogs {
 	$logsUrl = "${BASE_URL}/api/v2/workspaceagents/me/logs"
 	$body = @{
 		log_source_id = $BOOTSTRAP_LOG_SOURCE_ID
-		logs          = $script:BootstrapLogs
+		logs          = @($script:BootstrapLogs)
 	} | ConvertTo-Json -Compress -Depth 4
 
 	$headers = @{
@@ -29,7 +29,7 @@ function Send-BootstrapLogs {
 
 	for ($attempt = 1; $attempt -le 12; $attempt++) {
 		try {
-			Invoke-RestMethod -Uri $logsUrl -Method Patch -Headers $headers -Body $body -ErrorAction Stop | Out-Null
+			Invoke-RestMethod -Uri $logsUrl -Method Post -Headers $headers -Body $body -ErrorAction Stop | Out-Null
 			return
 		} catch {
 			$statusCode = 0
