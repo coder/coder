@@ -1732,11 +1732,18 @@ endif
 TEST_PACKAGES ?= ./...
 
 test:
+ifdef TEST_PG_SHARDS
+	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
+		go run ./.github/scripts/pg-test-shards \
+		-p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS) \
+		-timeout=$(GOTEST_TIMEOUT) $(if $(TEST_COUNT),-count=$(TEST_COUNT)) $(TEST_PACKAGES)
+else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \
 		$(GOTESTSUM_RETRY_FLAGS) \
 		--packages="$(TEST_PACKAGES)" \
 		-- \
 		$(GOTEST_FLAGS)
+endif
 .PHONY: test
 
 test-race: TEST_PARALLEL_PACKAGES := $(RACE_PARALLEL_PACKAGES)
