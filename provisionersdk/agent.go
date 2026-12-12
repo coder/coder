@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 )
 
@@ -47,6 +48,7 @@ func AgentScriptEnv() map[string]string {
 	for operatingSystem, scripts := range agentScripts {
 		for architecture, script := range scripts {
 			script := strings.ReplaceAll(script, "${ARCH}", architecture)
+			script = strings.ReplaceAll(script, "${BOOTSTRAP_LOG_SOURCE_ID}", agentsdk.BootstrapLogSourceID.String())
 			env[fmt.Sprintf("CODER_AGENT_SCRIPT_%s_%s", operatingSystem, architecture)] = script
 		}
 	}

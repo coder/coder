@@ -1,4 +1,10 @@
-import type { WorkspaceAgent } from "#/api/typesGenerated";
+import type { WorkspaceAgent, WorkspaceAgentLog } from "#/api/typesGenerated";
+
+/**
+ * Matches `agentsdk.BootstrapLogSourceID` on the server, identifying
+ * pre-connection diagnostics reported by the agent bootstrap script.
+ */
+export const BOOTSTRAP_LOG_SOURCE_ID = "9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10";
 
 /**
  * Canonical messages for startup and shutdown script issues.
@@ -51,6 +57,11 @@ export const agentConnectionMessages = {
 	},
 } as const;
 
+type AgentAlertDocsLink = {
+	label: string;
+	path: string;
+};
+
 type AgentHealthIssue = {
 	title: string;
 	detail: string;
@@ -59,7 +70,98 @@ type AgentHealthIssue = {
 	// warnings, but connection timeout and startup timeout are
 	// exceptions (warning severity without prominent styling).
 	prominent: boolean;
+	secondaryDocsLink?: AgentAlertDocsLink;
 };
+
+function getBootstrapErrorOutputs(
+	agent: WorkspaceAgent,
+	logs: readonly WorkspaceAgentLog[],
+): string[] {
+	if (agent.status !== "connecting" && agent.status !== "timeout") {
+		return [];
+	}
+	return logs
+		.filter(
+			(log) =>
+				log.source_id === BOOTSTRAP_LOG_SOURCE_ID && log.level === "error",
+		)
+		.map((log) => log.output);
+}
+
+/**
+ * Reports whether an agent that has not yet connected has recorded
+ * bootstrap error logs under `BOOTSTRAP_LOG_SOURCE_ID`.
+ */
+export function hasAgentBootstrapFailure(
+	agent: WorkspaceAgent,
+	logs: readonly WorkspaceAgentLog[],
+): boolean {
+	return getBootstrapErrorOutputs(agent, logs).length > 0;
+}
+
+function classifyBootstrapIssue(
+	agent: WorkspaceAgent,
+	logs: readonly WorkspaceAgentLog[],
+): AgentHealthIssue | undefined {
+	const errorOutputs = getBootstrapErrorOutputs(agent, logs);
+	if (errorOutputs.length === 0) {
+		return undefined;
+	}
+
+	const combined = errorOutputs.join("\n");
+	if (combined.includes("CODER_BOOTSTRAP_ARCH_MISMATCH")) {
+		return {
+			title: "Unsupported OS or architecture",
+			detail:
+				"The downloaded agent binary could not run on this workspace host. Check the bootstrap script logs below and verify the OS and architecture settings in your template.",
+			severity: "warning",
+			prominent: true,
+			secondaryDocsLink: {
+				label: "View supported platforms",
+				path: "/install/server/requirements",
+			},
+		};
+	}
+	if (combined.includes("CODER_BOOTSTRAP_DOWNLOAD_HTTP_ERROR")) {
+		return {
+			title: "Failed to download agent binary",
+			detail:
+				"The Coder server returned an HTTP error when downloading the agent binary. Check the bootstrap script logs below, verify the configured OS and architecture, and inspect any reverse proxy in front of Coder.",
+			severity: "warning",
+			prominent: true,
+			secondaryDocsLink: {
+				label: "View supported platforms",
+				path: "/install/server/requirements",
+			},
+		};
+	}
+	if (combined.includes("CODER_BOOTSTRAP_EXEC_BLOCKED")) {
+		return {
+			title: "Agent binary cannot be executed",
+			detail:
+				"The workspace blocked executing the downloaded agent binary. Check the bootstrap script logs below and set BINARY_DIR to a writable, executable directory.",
+			severity: "warning",
+			prominent: true,
+		};
+	}
+	if (combined.includes("CODER_BOOTSTRAP_INVALID_BINARY")) {
+		return {
+			title: "Downloaded agent binary is invalid",
+			detail:
+				"The downloaded agent binary returned unexpected output. Verify that a reverse proxy or authentication gateway is not intercepting agent binary downloads.",
+			severity: "warning",
+			prominent: true,
+		};
+	}
+
+	return {
+		title: "Agent bootstrap script failed",
+		detail:
+			"The agent bootstrap script exited with an error before the agent could connect. Check the bootstrap script logs below for details.",
+		severity: "warning",
+		prominent: true,
+	};
+}
 
 /**
  * Classifies connectivity-related health issues for an individual agent.
@@ -69,8 +171,10 @@ type AgentHealthIssue = {
  */
 export function getAgentConnectivityIssues(
 	agent: WorkspaceAgent,
+	logs: readonly WorkspaceAgentLog[] = [],
 ): AgentHealthIssue[] {
 	const issues: AgentHealthIssue[] = [];
+	const bootstrapIssue = classifyBootstrapIssue(agent, logs);
 
 	if (agent.status === "disconnected") {
 		issues.push({
@@ -81,12 +185,23 @@ export function getAgentConnectivityIssues(
 		});
 	}
 
-	if (agent.status === "timeout") {
+	if (bootstrapIssue) {
+		issues.push(bootstrapIssue);
+	} else if (agent.status === "timeout") {
+		const hasReceivedLogs = agent.logs_length > 0 || logs.length > 0;
 		issues.push({
 			title: agentConnectionMessages.timeout.title,
-			detail: agentConnectionMessages.timeout.detail,
+			detail: hasReceivedLogs
+				? agentConnectionMessages.timeout.detail
+				: "No logs have been received from the workspace agent. Verify that the workspace can resolve and reach the Coder access URL (check DNS and firewall rules), has curl or wget installed, and matches the configured OS and architecture.",
 			severity: "warning",
 			prominent: false,
+			secondaryDocsLink: hasReceivedLogs
+				? undefined
+				: {
+						label: "View workspace logs docs",
+						path: "/admin/monitoring/logs#workspace-logs",
+					},
 		});
 	}
 
@@ -107,7 +222,7 @@ export function getAgentConnectivityIssues(
 		});
 	}
 
-	if (agent.status === "connecting") {
+	if (agent.status === "connecting" && !bootstrapIssue) {
 		issues.push({
 			title: agentConnectionMessages.connecting.title,
 			detail: agentConnectionMessages.connecting.detail,
@@ -168,14 +283,4 @@ export function getAgentScriptIssues(
 	}
 
 	return issues;
-}
-
-/**
- * Classifies all health issues for an individual agent, combining both
- * connectivity and script issues.
- */
-export function getAgentHealthIssues(
-	agent: WorkspaceAgent,
-): AgentHealthIssue[] {
-	return [...getAgentConnectivityIssues(agent), ...getAgentScriptIssues(agent)];
 }

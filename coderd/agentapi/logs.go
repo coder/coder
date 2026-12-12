@@ -2,6 +2,7 @@ package agentapi
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,6 +33,51 @@ func (a *LogsAPI) now() time.Time {
 	return dbtime.Now()
 }
 
+// EnsureBuiltInLogSource inserts the built-in log source row when logSourceID
+// is uuid.Nil (External) or agentsdk.BootstrapLogSourceID (Bootstrap script).
+// It returns the resolved log source ID and whether a new row was created.
+func EnsureBuiltInLogSource(
+	ctx context.Context,
+	db database.Store,
+	now time.Time,
+	agentID uuid.UUID,
+	logSourceID uuid.UUID,
+) (uuid.UUID, bool, error) {
+	var (
+		targetID    uuid.UUID
+		displayName string
+		icon        string
+	)
+	switch logSourceID {
+	case uuid.Nil:
+		// Support legacy API consumers that omit log_source_id.
+		targetID = agentsdk.ExternalLogSourceID
+		displayName = "External"
+		icon = "/emojis/1f310.png"
+	case agentsdk.BootstrapLogSourceID:
+		targetID = agentsdk.BootstrapLogSourceID
+		displayName = "Bootstrap script"
+		icon = ""
+	default:
+		return logSourceID, false, nil
+	}
+
+	sources, err := db.InsertWorkspaceAgentLogSources(ctx, database.InsertWorkspaceAgentLogSourcesParams{
+		WorkspaceAgentID: agentID,
+		CreatedAt:        now,
+		ID:               []uuid.UUID{targetID},
+		DisplayName:      []string{displayName},
+		Icon:             []string{icon},
+	})
+	if database.IsUniqueViolation(err, database.UniqueWorkspaceAgentLogSourcesPkey) {
+		return targetID, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, xerrors.Errorf("insert %s workspace agent log source: %w", strings.ToLower(displayName), err)
+	}
+	return targetID, len(sources) == 1, nil
+}
+
 func (a *LogsAPI) BatchCreateLogs(ctx context.Context, req *agentproto.BatchCreateLogsRequest) (*agentproto.BatchCreateLogsResponse, error) {
 	workspaceAgent, err := a.AgentFn(ctx)
 	if err != nil {
@@ -49,28 +95,9 @@ func (a *LogsAPI) BatchCreateLogs(ctx context.Context, req *agentproto.BatchCrea
 		return nil, xerrors.Errorf("parse log source ID %q: %w", req.LogSourceId, err)
 	}
 
-	// This is to support the legacy API where the log source ID was
-	// not provided in the request body. We default to the external
-	// log source in this case.
-	if logSourceID == uuid.Nil {
-		// Use the external log source
-		externalSources, err := a.Database.InsertWorkspaceAgentLogSources(ctx, database.InsertWorkspaceAgentLogSourcesParams{
-			WorkspaceAgentID: workspaceAgent.ID,
-			CreatedAt:        a.now(),
-			ID:               []uuid.UUID{agentsdk.ExternalLogSourceID},
-			DisplayName:      []string{"External"},
-			Icon:             []string{"/emojis/1f310.png"},
-		})
-		if database.IsUniqueViolation(err, database.UniqueWorkspaceAgentLogSourcesPkey) {
-			err = nil
-			logSourceID = agentsdk.ExternalLogSourceID
-		}
-		if err != nil {
-			return nil, xerrors.Errorf("insert external workspace agent log source: %w", err)
-		}
-		if len(externalSources) == 1 {
-			logSourceID = externalSources[0].ID
-		}
+	logSourceID, createdLogSource, err := EnsureBuiltInLogSource(ctx, a.Database, a.now(), workspaceAgent.ID, logSourceID)
+	if err != nil {
+		return nil, err
 	}
 
 	output := make([]string, 0)
@@ -143,7 +170,7 @@ func (a *LogsAPI) BatchCreateLogs(ctx context.Context, req *agentproto.BatchCrea
 		})
 	}
 
-	if workspaceAgent.LogsLength == 0 && a.PublishWorkspaceUpdateFn != nil {
+	if (workspaceAgent.LogsLength == 0 || createdLogSource) && a.PublishWorkspaceUpdateFn != nil {
 		// If these are the first logs being appended, we publish a UI update
 		// to notify the UI that logs are now available.
 		err = a.PublishWorkspaceUpdateFn(ctx, workspaceAgent.ID, wspubsub.WorkspaceEventKindAgentFirstLogs)

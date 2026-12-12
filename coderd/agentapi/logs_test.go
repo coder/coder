@@ -427,6 +427,116 @@ func TestBatchCreateLogs(t *testing.T) {
 		})
 	})
 
+	t.Run("UseBootstrapLogSourceID", func(t *testing.T) {
+		t.Parallel()
+
+		now := dbtime.Now()
+		agentWithExistingLogs := database.WorkspaceAgent{
+			ID:         agent.ID,
+			LogsLength: 42,
+		}
+		req := &agentproto.BatchCreateLogsRequest{
+			LogSourceId: agentsdk.BootstrapLogSourceID[:],
+			Logs: []*agentproto.Log{
+				{
+					CreatedAt: timestamppb.New(now),
+					Level:     agentproto.Log_ERROR,
+					Output:    "OS or CPU architecture mismatch",
+				},
+			},
+		}
+		dbInsertParams := database.InsertWorkspaceAgentLogsParams{
+			AgentID:      agent.ID,
+			LogSourceID:  agentsdk.BootstrapLogSourceID,
+			CreatedAt:    now,
+			Output:       []string{"OS or CPU architecture mismatch"},
+			Level:        []database.LogLevel{database.LogLevelError},
+			OutputLength: int32(len(req.Logs[0].Output)), //nolint:gosec // Test log line is short and fits in int32.
+		}
+		dbInsertRes := []database.WorkspaceAgentLog{
+			{
+				AgentID:     agent.ID,
+				CreatedAt:   now,
+				ID:          2,
+				Output:      "OS or CPU architecture mismatch",
+				Level:       database.LogLevelError,
+				LogSourceID: agentsdk.BootstrapLogSourceID,
+			},
+		}
+
+		t.Run("CreatesSourceAndPublishesEvenWhenLogsAlreadyExist", func(t *testing.T) {
+			t.Parallel()
+
+			dbM := dbmock.NewMockStore(gomock.NewController(t))
+			publishWorkspaceUpdateCalled := false
+			api := &agentapi.LogsAPI{
+				AgentFn: func(context.Context) (database.WorkspaceAgent, error) {
+					return agentWithExistingLogs, nil
+				},
+				Database: dbM,
+				Log:      testutil.Logger(t),
+				PublishWorkspaceUpdateFn: func(_ context.Context, _ uuid.UUID, kind wspubsub.WorkspaceEventKind) error {
+					require.Equal(t, wspubsub.WorkspaceEventKindAgentFirstLogs, kind)
+					publishWorkspaceUpdateCalled = true
+					return nil
+				},
+				TimeNowFn: func() time.Time { return now },
+			}
+
+			dbM.EXPECT().InsertWorkspaceAgentLogSources(gomock.Any(), database.InsertWorkspaceAgentLogSourcesParams{
+				WorkspaceAgentID: agent.ID,
+				CreatedAt:        now,
+				ID:               []uuid.UUID{agentsdk.BootstrapLogSourceID},
+				DisplayName:      []string{"Bootstrap script"},
+				Icon:             []string{""},
+			}).Return([]database.WorkspaceAgentLogSource{
+				{ID: agentsdk.BootstrapLogSourceID},
+			}, nil)
+			dbM.EXPECT().InsertWorkspaceAgentLogs(gomock.Any(), dbInsertParams).Return(dbInsertRes, nil)
+
+			resp, err := api.BatchCreateLogs(context.Background(), req)
+			require.NoError(t, err)
+			require.Equal(t, &agentproto.BatchCreateLogsResponse{}, resp)
+			require.True(t, publishWorkspaceUpdateCalled)
+		})
+
+		t.Run("AlreadyExistsSkipsDuplicateWorkspaceNotification", func(t *testing.T) {
+			t.Parallel()
+
+			dbM := dbmock.NewMockStore(gomock.NewController(t))
+			publishWorkspaceUpdateCalled := false
+			api := &agentapi.LogsAPI{
+				AgentFn: func(context.Context) (database.WorkspaceAgent, error) {
+					return agentWithExistingLogs, nil
+				},
+				Database: dbM,
+				Log:      testutil.Logger(t),
+				PublishWorkspaceUpdateFn: func(context.Context, uuid.UUID, wspubsub.WorkspaceEventKind) error {
+					publishWorkspaceUpdateCalled = true
+					return nil
+				},
+				TimeNowFn: func() time.Time { return now },
+			}
+
+			dbM.EXPECT().InsertWorkspaceAgentLogSources(gomock.Any(), database.InsertWorkspaceAgentLogSourcesParams{
+				WorkspaceAgentID: agent.ID,
+				CreatedAt:        now,
+				ID:               []uuid.UUID{agentsdk.BootstrapLogSourceID},
+				DisplayName:      []string{"Bootstrap script"},
+				Icon:             []string{""},
+			}).Return([]database.WorkspaceAgentLogSource{}, &pq.Error{
+				Code:       pq.ErrorCode("23505"),
+				Constraint: string(database.UniqueWorkspaceAgentLogSourcesPkey),
+			})
+			dbM.EXPECT().InsertWorkspaceAgentLogs(gomock.Any(), dbInsertParams).Return(dbInsertRes, nil)
+
+			resp, err := api.BatchCreateLogs(context.Background(), req)
+			require.NoError(t, err)
+			require.Equal(t, &agentproto.BatchCreateLogsResponse{}, resp)
+			require.False(t, publishWorkspaceUpdateCalled)
+		})
+	})
+
 	t.Run("Overflow", func(t *testing.T) {
 		t.Parallel()
 

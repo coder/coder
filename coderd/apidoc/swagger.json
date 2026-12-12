@@ -15643,6 +15643,44 @@
 			}
 		},
 		"/api/v2/workspaceagents/me/logs": {
+			"post": {
+				"description": "Appends log lines from the workspace agent or its bootstrap script to the agent's logs, under the log source `log_source_id`.\nAccepts `POST` in addition to `PATCH` so minimal HTTP clients such as BusyBox `wget` can upload bootstrap diagnostics before the agent connects.\nEach agent can store up to 1 MiB of log output, and the route returns `413` once the agent exceeds that limit.\nAuthenticates with the workspace agent token instead of a session token.",
+				"consumes": ["application/json"],
+				"produces": ["application/json"],
+				"tags": ["Agents"],
+				"summary": "Post workspace agent logs",
+				"operationId": "post-workspace-agent-logs",
+				"parameters": [
+					{
+						"description": "Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `created_at`, `output`, and `level`, which defaults to `info`.",
+						"name": "request",
+						"in": "body",
+						"required": true,
+						"schema": {
+							"$ref": "#/definitions/agentsdk.PatchLogs"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"413": {
+						"description": "Agent log storage limit exceeded",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			},
 			"patch": {
 				"description": "Appends log lines from the workspace agent to the agent's logs, under the log source `log_source_id`.\nEach agent can store up to 1 MiB of log output, and the route returns `413` once the agent exceeds that limit.\nAuthenticates with the workspace agent token instead of a session token.",
 				"consumes": ["application/json"],
