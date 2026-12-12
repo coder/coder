@@ -28,7 +28,7 @@ const (
 
 const (
 	maxInstructionFileBytes = 64 * 1024
-	maxSkillMetaBytes       = workspacesdk.MaxSkillMetaBytes
+	maxSkillMetaBytes       = codersdk.MaxSkillContentBytes
 )
 
 // markdownCommentPattern strips HTML comments from instruction
@@ -343,7 +343,7 @@ func discoverSkills(skillsDirs []string, metaFile string) []codersdk.ChatMessage
 				raw = raw[:maxSkillMetaBytes]
 			}
 
-			name, description, _, err := workspacesdk.ParseSkillFrontmatter(string(raw))
+			name, description, _, err := codersdk.ParseSkillFrontmatter(string(raw))
 			if err != nil {
 				continue
 			}
@@ -352,7 +352,7 @@ func discoverSkills(skillsDirs []string, metaFile string) []codersdk.ChatMessage
 			if name != entry.Name() {
 				continue
 			}
-			if !workspacesdk.SkillNamePattern.MatchString(name) {
+			if !codersdk.SkillNamePattern.MatchString(name) {
 				continue
 			}
 

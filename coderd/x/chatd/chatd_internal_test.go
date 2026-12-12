@@ -2195,10 +2195,7 @@ func TestLoadPersonalSkillBody(t *testing.T) {
 
 		got, err := server.loadPersonalSkillBody(context.Background(), userID, "personal-review", skillLoaderModel)
 		require.NoError(t, err)
-		require.Equal(t, "personal-review", got.Name)
-		require.Equal(t, "Personal review process", got.Description)
-		require.Equal(t, skillspkg.SourcePersonal, got.Source)
-		require.Contains(t, got.Body, "Updated instructions.")
+		require.Contains(t, got, "Updated instructions.")
 	})
 
 	t.Run("DeletedSkill", func(t *testing.T) {
@@ -2306,7 +2303,7 @@ func TestLoadPersonalSkillBody(t *testing.T) {
 		_, err := server.loadPersonalSkillBody(context.Background(), userID, "broken-skill", skillLoaderModel)
 
 		require.ErrorContains(t, err, "parse personal skill body")
-		require.ErrorIs(t, err, skillspkg.ErrSkillBodyRequired)
+		require.ErrorIs(t, err, codersdk.ErrSkillBodyRequired)
 		entries := sink.Entries(func(e slog.SinkEntry) bool {
 			return e.Level == slog.LevelError && e.Message == "parse personal skill body failed"
 		})
@@ -2387,8 +2384,7 @@ func TestLoadOrganizationSkillBody(t *testing.T) {
 
 	got, err := server.loadOrganizationSkillBody(ctx, subject(member.ID), member.ID, org.ID, "team-review", skillLoaderModel)
 	require.NoError(t, err)
-	require.Equal(t, skillspkg.SourceOrganization, got.Source)
-	require.Equal(t, "Team instructions.", got.Body)
+	require.Equal(t, "Team instructions.", got)
 	_, err = server.loadOrganizationSkillBody(ctx, subject(outsider.ID), outsider.ID, org.ID, "opted-out-review", skillLoaderModel)
 	require.NoError(t, err)
 
@@ -2445,15 +2441,14 @@ func TestLoadProjectSkillBody(t *testing.T) {
 	chatdCtx := dbauthz.AsChatd(ctx)
 	got, err := server.loadProjectSkillBody(chatdCtx, project.ID, "project-review", skillLoaderModel)
 	require.NoError(t, err)
-	require.Equal(t, skillspkg.SourceProject, got.Source)
-	require.Equal(t, "Project instructions.", got.Body)
+	require.Equal(t, "Project instructions.", got)
 
 	// A skill that is not model-invocable loads only for user invocations.
 	_, err = server.loadProjectSkillBody(chatdCtx, project.ID, "manual-review", skillLoaderModel)
 	require.ErrorIs(t, err, skillspkg.ErrSkillNotFound)
 	got, err = server.loadProjectSkillBody(chatdCtx, project.ID, "manual-review", skillLoaderUser)
 	require.NoError(t, err)
-	require.Equal(t, "Project instructions.", got.Body)
+	require.Equal(t, "Project instructions.", got)
 
 	for _, tc := range []struct {
 		name      string
