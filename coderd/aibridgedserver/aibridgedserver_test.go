@@ -3364,15 +3364,18 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 
 	// The organization's price overrides the site-wide one, so reading it
 	// needs the organization-scoped price permission.
-	require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
-		OrganizationID:  org.ID,
-		ProviderID:      aiProvider.ID,
-		Model:           model,
+	orgModel := dbgen.AIModel(t, rawDB, database.AIModel{
+		OrganizationID: org.ID,
+		ProviderID:     aiProvider.ID,
+		Model:          model,
+	})
+	dbgen.AIModelOrgPrice(t, rawDB, database.AIModelOrgPrice{
+		AIModelID:       orgModel.ID,
 		InputPrice:      sql.NullInt64{Int64: 5_000_000, Valid: true},
 		OutputPrice:     sql.NullInt64{Int64: 10_000_000, Valid: true},
 		CacheReadPrice:  sql.NullInt64{Int64: 500_000, Valid: true},
 		CacheWritePrice: sql.NullInt64{Int64: 2_000_000, Valid: true},
-	}), "set organization model price")
+	})
 
 	intc := dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
 		InitiatorID:    user.ID,
@@ -3690,7 +3693,7 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 		storedOrg bool
 		// orgPrices are live prices of the organization for the provider.
 		orgPrices []modelPrice
-		// deletedOrgPrices are organization prices that were soft-deleted.
+		// deletedOrgPrices are organization prices that were retired with their model.
 		deletedOrgPrices []modelPrice
 		want             *modelPrice
 	}{
@@ -3876,26 +3879,24 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 				Type: database.AIProviderTypeAnthropic,
 			})
 
-			setOrgPrice := func(p modelPrice) {
-				require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
-					OrganizationID:  org.ID,
-					ProviderID:      aiProvider.ID,
-					Model:           p.model,
-					InputPrice:      sql.NullInt64{Int64: p.input, Valid: true},
-					OutputPrice:     sql.NullInt64{Int64: p.output, Valid: true},
-					CacheReadPrice:  sql.NullInt64{Int64: p.cacheRead, Valid: true},
-					CacheWritePrice: sql.NullInt64{Int64: p.cacheWrite, Valid: true},
-				}), "set organization model price")
-			}
-			for _, p := range tt.deletedOrgPrices {
-				setOrgPrice(p)
-				deleted, err := rawDB.DeleteOrganizationAIProviderModelConfig(ctx, database.DeleteOrganizationAIProviderModelConfigParams{
+			setOrgPrice := func(p modelPrice) database.AIModel {
+				orgModel := dbgen.AIModel(t, rawDB, database.AIModel{
 					OrganizationID: org.ID,
 					ProviderID:     aiProvider.ID,
 					Model:          p.model,
 				})
-				require.NoError(t, err, "delete organization model price")
-				require.EqualValues(t, 1, deleted, "deleted organization model prices")
+				dbgen.AIModelOrgPrice(t, rawDB, database.AIModelOrgPrice{
+					AIModelID:       orgModel.ID,
+					InputPrice:      sql.NullInt64{Int64: p.input, Valid: true},
+					OutputPrice:     sql.NullInt64{Int64: p.output, Valid: true},
+					CacheReadPrice:  sql.NullInt64{Int64: p.cacheRead, Valid: true},
+					CacheWritePrice: sql.NullInt64{Int64: p.cacheWrite, Valid: true},
+				})
+				return orgModel
+			}
+			for _, p := range tt.deletedOrgPrices {
+				_, err := rawDB.RetireAIModel(ctx, setOrgPrice(p).ID)
+				require.NoError(t, err, "retire organization model")
 			}
 			for _, p := range tt.orgPrices {
 				setOrgPrice(p)

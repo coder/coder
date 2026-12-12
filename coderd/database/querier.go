@@ -281,9 +281,6 @@ type sqlcQuerier interface {
 	DeleteOldWorkspaceAgentLogs(ctx context.Context, threshold time.Time) (int64, error)
 	DeleteOldWorkspaceAgentStats(ctx context.Context) error
 	DeleteOldWorkspaceBuildOrchestrations(ctx context.Context, arg DeleteOldWorkspaceBuildOrchestrationsParams) (int64, error)
-	// Soft deletes the organization's live config for one model on one configured
-	// provider. Returns zero rows when there is no live config.
-	DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg DeleteOrganizationAIProviderModelConfigParams) (int64, error)
 	DeleteOrganizationMember(ctx context.Context, arg DeleteOrganizationMemberParams) error
 	DeleteOrganizationMemberDisabledSkill(ctx context.Context, arg DeleteOrganizationMemberDisabledSkillParams) error
 	DeleteOrganizationSkillByOrganizationIDAndName(ctx context.Context, arg DeleteOrganizationSkillByOrganizationIDAndNameParams) (Skill, error)
@@ -326,6 +323,11 @@ type sqlcQuerier interface {
 	// of the test-only in-memory database. Do not use this in new code.
 	DisableForeignKeysAndTriggers(ctx context.Context) error
 	EnqueueNotificationMessage(ctx context.Context, arg EnqueueNotificationMessageParams) error
+	// Returns the active model for the key, creating it when there is none.
+	// Coder Agents configuration writes use it to find or create their model.
+	// The no-op update makes RETURNING yield the existing row on conflict, and
+	// the unique index makes concurrent callers agree on one row.
+	EnsureActiveAIModel(ctx context.Context, arg EnsureActiveAIModelParams) (AIModel, error)
 	// Firstly, collect api_keys owned by the prebuilds user that correlate
 	// to workspaces no longer owned by the prebuilds user.
 	// Next, collect api_keys that belong to the prebuilds user but have no token name.
@@ -385,6 +387,8 @@ type sqlcQuerier interface {
 	// returning the matched key. The lookup is an exact match on a unique index,
 	// so a returned row is itself proof the secret is valid.
 	GetAIGatewayKeyByHashedSecret(ctx context.Context, hashedSecret []byte) (AIGatewayKey, error)
+	// Returns one AI Governance model in any state.
+	GetAIModelByID(ctx context.Context, id uuid.UUID) (AIModel, error)
 	// Returns the price in effect for the model served by the configured provider.
 	// The requested model is preferred over the model reported by the provider,
 	// whatever the kind of price. For each model, the lookup order is:
@@ -392,10 +396,10 @@ type sqlcQuerier interface {
 	//   2. A site-wide custom price.
 	//   3. The price book price.
 	// A NULL organization_id matches no organization price, so only site-wide
-	// prices apply. Soft-deleted organization configs, and those that set no
+	// prices apply. The organization price is the latest ai_model_org_prices row
+	// of the active model. Retired models, and models whose latest row sets no
 	// price, are ignored. A matched price is used as a whole: its NULL prices are
-	// not filled in from a less specific price. Each branch is a unique index
-	// lookup.
+	// not filled in from a less specific price. Each branch is an index lookup.
 	GetAIModelPriceForProvider(ctx context.Context, arg GetAIModelPriceForProviderParams) (GetAIModelPriceForProviderRow, error)
 	// Returns the price in effect for each model, preferring a custom price over
 	// the price book. Filtering by source narrows the rows considered first, so a
@@ -404,6 +408,10 @@ type sqlcQuerier interface {
 	// each source forms its own group and nothing collapses. Every other source
 	// contributes the same constant, leaving the key as (provider, model).
 	GetAIModelPrices(ctx context.Context, arg GetAIModelPricesParams) ([]AIModelPrice, error)
+	// Lists the organization's models in the given states, each with its latest
+	// organization price. The price columns are NULL when the model has no price
+	// row, and org_price_id tells that apart from a row that clears the price.
+	GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error)
 	GetAIProviderByID(ctx context.Context, id uuid.UUID) (AIProvider, error)
 	GetAIProviderByName(ctx context.Context, name string) (AIProvider, error)
 	GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (AIProviderKey, error)
@@ -436,6 +444,9 @@ type sqlcQuerier interface {
 	GetAPIKeysByLoginType(ctx context.Context, arg GetAPIKeysByLoginTypeParams) ([]APIKey, error)
 	GetAPIKeysByUserID(ctx context.Context, arg GetAPIKeysByUserIDParams) ([]APIKey, error)
 	GetAPIKeysLastUsedAfter(ctx context.Context, lastUsed time.Time) ([]APIKey, error)
+	// Returns the organization's active model for one model on one configured
+	// provider.
+	GetActiveAIModelByKey(ctx context.Context, arg GetActiveAIModelByKeyParams) (AIModel, error)
 	GetActiveAISeatCount(ctx context.Context) (int64, error)
 	GetActiveChatsByAgentID(ctx context.Context, agentID uuid.UUID) ([]Chat, error)
 	GetActivePresetPrebuildSchedules(ctx context.Context) ([]TemplateVersionPresetPrebuildSchedule, error)
@@ -575,6 +586,9 @@ type sqlcQuerier interface {
 	GetChatMessagesWithFilePartsByChatID(ctx context.Context, arg GetChatMessagesWithFilePartsByChatIDParams) ([]ChatMessage, error)
 	GetChatModelConfigByID(ctx context.Context, id uuid.UUID) (ChatModelConfig, error)
 	GetChatModelConfigs(ctx context.Context, organizationID uuid.UUID) ([]ChatModelConfig, error)
+	// Live configs that serve one AI Governance model: its Coder Agents
+	// configurations.
+	GetChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID) ([]ChatModelConfig, error)
 	// All live configs in one organization, unfiltered. Consumed ONLY by
 	// ensureDefaultChatModelConfig's default-election read inside the write
 	// transaction; authorization is the caller's update-in-org check that every
@@ -849,9 +863,6 @@ type sqlcQuerier interface {
 	GetOAuth2ProviderAppsByUserID(ctx context.Context, userID uuid.UUID) ([]GetOAuth2ProviderAppsByUserIDRow, error)
 	// Locks candidate rows against foreign-key inserts for the transaction.
 	GetOldUnlinkedChatFileIDs(ctx context.Context, arg GetOldUnlinkedChatFileIDsParams) ([]uuid.UUID, error)
-	// Returns the organization's live config for one model on one configured
-	// provider. Soft-deleted rows are ignored.
-	GetOrganizationAIProviderModelConfig(ctx context.Context, arg GetOrganizationAIProviderModelConfigParams) (AIModelConfig, error)
 	// Returns the AI spend in @organization_id for every UTC day in the
 	// [period_start, period_end) window, including days without spend. Both
 	// bounds are normalized to their UTC calendar day, matching
@@ -1316,6 +1327,14 @@ type sqlcQuerier interface {
 	InsertAIBridgeToolUsage(ctx context.Context, arg InsertAIBridgeToolUsageParams) (AIBridgeToolUsage, error)
 	InsertAIBridgeUserPrompt(ctx context.Context, arg InsertAIBridgeUserPromptParams) (AIBridgeUserPrompt, error)
 	InsertAIGatewayKey(ctx context.Context, arg InsertAIGatewayKeyParams) (InsertAIGatewayKeyRow, error)
+	// Creates an active model. Fails on ai_models_active_key when the
+	// organization already has an active model for the provider and model.
+	// Retired models do not block it.
+	InsertAIModel(ctx context.Context, arg InsertAIModelParams) (AIModel, error)
+	// Sets a model's organization price by inserting a new row, which becomes the
+	// latest. A NULL price is unknown, and a row with every price NULL clears the
+	// organization price.
+	InsertAIModelOrgPrice(ctx context.Context, arg InsertAIModelOrgPriceParams) (AIModelOrgPrice, error)
 	InsertAIProvider(ctx context.Context, arg InsertAIProviderParams) (AIProvider, error)
 	InsertAIProviderKey(ctx context.Context, arg InsertAIProviderKeyParams) (AIProviderKey, error)
 	InsertAPIKey(ctx context.Context, arg InsertAPIKeyParams) (APIKey, error)
@@ -1364,6 +1383,9 @@ type sqlcQuerier interface {
 	// insert and the k-th smallest is assigned to input index k, so callers may
 	// index the result positionally.
 	InsertChatMessages(ctx context.Context, arg InsertChatMessagesParams) ([]InsertChatMessagesRow, error)
+	// ai_model_id must name a model with the config's organization, provider and
+	// model, which chat_model_configs_ai_model_fkey enforces. See
+	// EnsureActiveAIModel.
 	InsertChatModelConfig(ctx context.Context, arg InsertChatModelConfigParams) (ChatModelConfig, error)
 	InsertChatProject(ctx context.Context, arg InsertChatProjectParams) (ChatProject, error)
 	InsertChatProjectMemory(ctx context.Context, arg InsertChatProjectMemoryParams) (ChatProjectMemory, error)
@@ -1649,6 +1671,8 @@ type sqlcQuerier interface {
 	// ends, so the receiver refuses the old server and the next tick subscribes
 	// again. Rows lock in automation_id order.
 	ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpServerConfigID uuid.UUID) error
+	// Retires an active model. Returns no rows when the model is not active.
+	RetireAIModel(ctx context.Context, id uuid.UUID) (AIModel, error)
 	RevokeDBCryptKey(ctx context.Context, activeKeyDigest string) error
 	// Note that this selects from the CTE, not the original table. The CTE is named
 	// the same as the original table to trick sqlc into reusing the existing struct
@@ -1802,6 +1826,8 @@ type sqlcQuerier interface {
 	// Two summary workers using the same freshness marker are last-write-wins.
 	UpdateChatLastTurnSummary(ctx context.Context, arg UpdateChatLastTurnSummaryParams) (int64, error)
 	UpdateChatMCPServerIDs(ctx context.Context, arg UpdateChatMCPServerIDsParams) (Chat, error)
+	// Changing the provider or model needs the matching ai_model_id, see
+	// InsertChatModelConfig.
 	UpdateChatModelConfig(ctx context.Context, arg UpdateChatModelConfigParams) (ChatModelConfig, error)
 	UpdateChatModelConfigACLByID(ctx context.Context, arg UpdateChatModelConfigACLByIDParams) (ChatModelConfig, error)
 	UpdateChatPinOrder(ctx context.Context, arg UpdateChatPinOrderParams) error
@@ -2033,11 +2059,6 @@ type sqlcQuerier interface {
 	UpsertNotificationsSettings(ctx context.Context, value string) error
 	UpsertOAuth2DCREnabled(ctx context.Context, enabled bool) error
 	UpsertOAuth2GithubDefaultEligible(ctx context.Context, eligible bool) error
-	// Sets the organization's config for one model on one configured provider. A
-	// NULL price is unknown. An existing live row is only rewritten when a price
-	// differs, so updated_at records when a price last changed. Soft-deleted rows
-	// are left untouched, and a new live row is inserted beside them.
-	UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg UpsertOrganizationAIProviderModelConfigParams) error
 	UpsertOrganizationMemberSkillSettings(ctx context.Context, arg UpsertOrganizationMemberSkillSettingsParams) error
 	UpsertPrebuildsSettings(ctx context.Context, value string) error
 	UpsertProvisionerDaemon(ctx context.Context, arg UpsertProvisionerDaemonParams) (ProvisionerDaemon, error)

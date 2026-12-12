@@ -1074,6 +1074,10 @@ func (s AIBridgeInterception) RBACObject() rbac.Object {
 	return rbac.ResourceAibridgeInterception.WithOwner(s.InitiatorID.String())
 }
 
+func (m AIModel) RBACObject() rbac.Object {
+	return rbac.ResourceAIModelConfig.WithID(m.ID).InOrg(m.OrganizationID)
+}
+
 // WorkspaceIdentity contains the minimal workspace fields needed for agent API metadata/stats reporting
 // and RBAC checks, without requiring a full database.Workspace object.
 type WorkspaceIdentity struct {

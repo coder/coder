@@ -35,6 +35,22 @@ ORDER BY
     cmc.updated_at DESC,
     cmc.id DESC;
 
+-- name: GetChatModelConfigsByAIModelID :many
+-- Live configs that serve one AI Governance model: its Coder Agents
+-- configurations.
+SELECT
+    cmc.*
+FROM
+    chat_model_configs cmc
+WHERE
+    cmc.deleted = FALSE
+    AND cmc.ai_model_id = @ai_model_id::uuid
+    -- Authorize Filter clause will be injected below in GetAuthorizedChatModelConfigsByAIModelID
+    -- @authorize_filter
+ORDER BY
+    cmc.updated_at DESC,
+    cmc.id DESC;
+
 -- name: GetChatModelConfigsByOrganization :many
 -- All live configs in one organization, unfiltered. Consumed ONLY by
 -- ensureDefaultChatModelConfig's default-election read inside the write
@@ -89,6 +105,9 @@ WHERE
     AND ap.deleted = FALSE;
 
 -- name: InsertChatModelConfig :one
+-- ai_model_id must name a model with the config's organization, provider and
+-- model, which chat_model_configs_ai_model_fkey enforces. See
+-- EnsureActiveAIModel.
 INSERT INTO chat_model_configs (
     model,
     display_name,
@@ -100,6 +119,7 @@ INSERT INTO chat_model_configs (
     compression_threshold,
     options,
     ai_provider_id,
+    ai_model_id,
     organization_id,
     group_acl,
     user_acl
@@ -114,6 +134,7 @@ INSERT INTO chat_model_configs (
     @compression_threshold::integer,
     @options::jsonb,
     sqlc.narg('ai_provider_id')::uuid,
+    sqlc.narg('ai_model_id')::uuid,
     @organization_id::uuid,
     @group_acl,
     @user_acl
@@ -122,6 +143,8 @@ RETURNING
     *;
 
 -- name: UpdateChatModelConfig :one
+-- Changing the provider or model needs the matching ai_model_id, see
+-- InsertChatModelConfig.
 UPDATE
     chat_model_configs
 SET
@@ -134,6 +157,7 @@ SET
     compression_threshold = @compression_threshold::integer,
     options = @options::jsonb,
     ai_provider_id = sqlc.narg('ai_provider_id')::uuid,
+    ai_model_id = sqlc.narg('ai_model_id')::uuid,
     updated_at = NOW()
 WHERE
     id = @id::uuid

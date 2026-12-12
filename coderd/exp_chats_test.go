@@ -570,6 +570,17 @@ func (s *chatModelConfigHookStore) GetChatModelConfigByID(
 				return row, err
 			}
 			row.Model = mutation.model
+			// A concurrent writer that changes the model also links the
+			// configuration to that model's AI Governance model.
+			aiModel, err := s.EnsureActiveAIModel(ctx, database.EnsureActiveAIModelParams{
+				OrganizationID: row.OrganizationID,
+				ProviderID:     row.AIProviderID.UUID,
+				Model:          row.Model,
+			})
+			if err != nil {
+				return row, err
+			}
+			row.AIModelID = uuid.NullUUID{UUID: aiModel.ID, Valid: true}
 			return row, nil
 		}
 	}
@@ -4482,6 +4493,41 @@ func TestCreateChatModelConfig(t *testing.T) {
 		configs, err := client.ChatModels(ctx, firstUser.OrganizationID)
 		require.NoError(t, err)
 		require.Len(t, configs.Models, 1)
+	})
+
+	// Every configuration serves an AI Governance model, and configurations
+	// with one provider and model share it.
+	t.Run("LinksAIGovernanceModel", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client, db := newChatClientWithDatabase(t)
+		firstUser := coderdtest.CreateFirstUser(t, client.Client)
+		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
+
+		contextLimit := int64(4096)
+		create := func() database.ChatModelConfig {
+			t.Helper()
+			created, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+				AIProviderID: &aiProvider.ID,
+				Model:        "gpt-4o-mini",
+				ContextLimit: &contextLimit,
+			})
+			require.NoError(t, err)
+			stored, err := db.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+			require.NoError(t, err)
+			return stored
+		}
+		first, second := create(), create()
+		require.True(t, first.AIModelID.Valid)
+		require.Equal(t, first.AIModelID, second.AIModelID)
+
+		aiModel, err := db.GetAIModelByID(dbauthz.AsSystemRestricted(ctx), first.AIModelID.UUID)
+		require.NoError(t, err)
+		require.Equal(t, firstUser.OrganizationID, aiModel.OrganizationID)
+		require.Equal(t, aiProvider.ID, aiModel.ProviderID)
+		require.Equal(t, "gpt-4o-mini", aiModel.Model)
+		require.Equal(t, "active", aiModel.State)
 	})
 
 	t.Run("ProviderReferenceLockFailureUsesCreateErrorText", func(t *testing.T) {
