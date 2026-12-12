@@ -190,7 +190,7 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 						OwnerID:        user.ID,
 						OrganizationID: org.ID,
 						TemplateID:     template.ID,
-						Ttl:            sql.NullInt64{Valid: true, Int64: int64(tt.workspaceTTL)},
+						TTL:            sql.NullInt64{Valid: true, Int64: int64(tt.workspaceTTL)},
 					})
 					job = dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
 						OrganizationID: org.ID,
@@ -258,7 +258,7 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 				require.Equal(t, tt.jobCompletedAt.Time.UTC(), job.CompletedAt.Time.UTC(), "unexpected job completed at before bump")
 				require.Equal(t, buildDeadline.UTC(), bld.Deadline.UTC(), "unexpected build deadline before bump")
 				require.Equal(t, maxDeadline.UTC(), bld.MaxDeadline.UTC(), "unexpected max deadline before bump")
-				require.Equal(t, tt.workspaceTTL, time.Duration(ws.Ttl.Int64), "unexpected workspace TTL before bump")
+				require.Equal(t, tt.workspaceTTL, time.Duration(ws.TTL.Int64), "unexpected workspace TTL before bump")
 
 				// Wait a bit before bumping as dbtime is rounded to the nearest millisecond.
 				// This should also hopefully be enough for Windows time resolution to register

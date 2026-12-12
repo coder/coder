@@ -1,0 +1,67 @@
+{
+	"$schema": "./node_modules/fallow/schema.json",
+	"ignoreFindings": [
+		"**/*Generated.ts",
+		// Vendored upstream code keeps its upstream exports.
+		"src/vendor/**"
+	],
+	"ignoreBinaries": ["protoc", "terraform"],
+	"ignoreDependencies": [
+		"@babel/plugin-syntax-typescript",
+		"@shadcn/lint",
+		"@tailwindcss/typography",
+		"ts-proto"
+	],
+	"health": {
+		"ignore": ["**/*Generated.ts", "src/vendor/**"]
+	},
+	"duplicates": {
+		// Stories intentionally repeat user-interaction play setups across variants.
+		"ignore": ["**/*Generated.ts", "src/vendor/**", "**/*.stories.*"]
+	},
+	"typeAware": {
+		"enabled": true
+	},
+	"rules": {
+		// Exporting every type a public signature references widens module
+		// surface without a consumer.
+		"private-type-leaks": "off",
+
+		// Promoted from warn to error for changed-code gating.
+		"unused-dev-dependencies": "error",
+		"unused-optional-dependencies": "error",
+		"type-only-dependencies": "error",
+		"test-only-dependencies": "error",
+		"dev-dependencies-in-production": "error",
+		"unlisted-binaries": "error",
+		"unused-dependency-overrides": "error",
+		"unused-namespace-members": "error",
+		"duplicate-export-aliases": "error",
+		"re-export-cycle": "error",
+		"package-cycle": "error",
+		"unused-component-props": "error",
+		"unused-load-data-keys": "error",
+		"stale-suppressions": "error",
+		"css-duplicate-block": "error",
+		"css-selector-complexity": "error",
+		"css-dead-surface": "error",
+		"introduced-clone-group": "error",
+		"test-only-branch": "error",
+
+		// Opt-in rules enabled (default: off).
+		"unused-protected-class-members": "error",
+		"namespace-escapes": "error",
+		"prop-drilling": "error",
+		"thin-wrapper": "error",
+		"require-suppression-reason": "error",
+		"deprecated-exports-in-use": "warn",
+		"absent-component-props": "warn",
+		"constant-parameters": "warn",
+		"duplicate-prop-shape": "warn",
+		"diverged-clone-sibling": "warn"
+	},
+	"audit": {
+		// Growing a function that is already over a threshold fails like a new one.
+		"worsened": "error"
+	}
+}

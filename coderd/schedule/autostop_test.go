@@ -729,7 +729,7 @@ func TestCalculateAutoStop(t *testing.T) {
 				TemplateID:        template.ID,
 				OrganizationID:    org.ID,
 				OwnerID:           user.ID,
-				Ttl:               workspaceTTL,
+				TTL:               workspaceTTL,
 				AutostartSchedule: autostart,
 			})
 

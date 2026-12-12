@@ -2508,7 +2508,7 @@ func TestCompleteJob(t *testing.T) {
 				}
 				workspaceTable := dbgen.Workspace(t, db, database.WorkspaceTable{
 					TemplateID:     template.ID,
-					Ttl:            workspaceTTL,
+					TTL:            workspaceTTL,
 					OwnerID:        user.ID,
 					OrganizationID: pd.OrganizationID,
 				})
