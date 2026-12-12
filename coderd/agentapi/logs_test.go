@@ -451,7 +451,7 @@ func TestBatchCreateLogs(t *testing.T) {
 			CreatedAt:    now,
 			Output:       []string{"OS or CPU architecture mismatch"},
 			Level:        []database.LogLevel{database.LogLevelError},
-			OutputLength: int32(len(req.Logs[0].Output)), // nolint:gosec
+			OutputLength: int32(len(req.Logs[0].Output)), //nolint:gosec // Test log line is short and fits in int32.
 		}
 		dbInsertRes := []database.WorkspaceAgentLog{
 			{
