@@ -10,6 +10,7 @@ import (
 	"storj.io/drpc/drpcserver"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/aibridge"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	aibridgedproto "github.com/coder/coder/v2/coderd/aibridged/proto"
@@ -35,16 +36,33 @@ func (api *API) AIGatewayHandler() http.Handler {
 // the HTTP route. No license entitlement gate is applied at the factory layer:
 // the entitlement check stays on the HTTP route for external callers, while
 // in-process coder-agent traffic is the explicit carve-out.
+//
+// Requests on the HTTP route are counted so that
+// [API.DrainAIGatewayRequests] can wait for them. Their contexts end with the
+// HTTP server, unlike the contexts of in-process requests, which are neither
+// counted nor refused during a drain.
 func (api *API) RegisterInMemoryAIBridgedHTTPHandler(srv http.Handler) {
 	if srv == nil {
 		panic("aibridged cannot be nil")
 	}
 
-	api.aiGatewayHandler = srv
+	api.aiGatewayInflight = aibridge.NewInflightGate(api.Logger.Named("ai-gateway"))
+	api.aiGatewayHandler = api.aiGatewayInflight.Middleware(srv)
 
 	factory := aibridged.NewTransportFactory(http.StripPrefix(agplaibridge.AIGatewayRootPath, srv))
 	asInterface := factory
 	api.AIBridgeTransportFactory.Store(&asInterface)
+}
+
+// DrainAIGatewayRequests stops admitting requests to [API.AIGatewayHandler]
+// and waits for the admitted ones to finish. If ctx ends first, it returns
+// ctx.Err() and leaves the remaining requests running. Call it before the
+// HTTP server cancels its request contexts, or there is nothing to wait for.
+func (api *API) DrainAIGatewayRequests(ctx context.Context) error {
+	if api.aiGatewayInflight == nil {
+		return nil
+	}
+	return api.aiGatewayInflight.Shutdown(ctx)
 }
 
 // CreateInMemoryAIBridgeServer creates a [aibridged.DRPCServer] and returns a

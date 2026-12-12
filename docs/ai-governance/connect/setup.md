@@ -242,3 +242,24 @@ Each log line includes a `record_type` field that indicates the kind of event ca
 | `prompt_usage`       | The last user prompt in a request.      | `interception_id`, `prompt`, `created_at`                                      |
 | `tool_usage`         | A tool/function call made by the model. | `interception_id`, `tool`, `input`, `server_url`, `injected`, `created_at`     |
 | `model_thought`      | Model reasoning or thinking content.    | `interception_id`, `content`, `created_at`                                     |
+
+## Requests in progress at shutdown
+
+When `coderd` receives `SIGTERM` or `SIGHUP`, it stops accepting new connections.
+It then waits up to 30&nbsp;seconds for AI Gateway requests that are in progress to complete.
+If requests remain after 30&nbsp;seconds, `coderd` cancels them and continues to shut down.
+You can't change the wait time.
+The wait doesn't cover requests from Coder Agents.
+`coderd` prints `Waiting for AI Gateway requests to complete...` when the wait starts.
+
+When `coderd` receives `SIGINT` (for example, when you press <kbd>Ctrl</kbd>+<kbd>C</kbd>), it doesn't wait for the requests and cancels them after 3&nbsp;seconds.
+
+The signal depends on how you run `coderd`:
+
+- **Kubernetes:** Kubernetes stops a pod with `SIGTERM`, so `coderd` waits.
+  During a rollout, a pod that has requests in progress takes up to 30&nbsp;seconds longer to terminate.
+  The wait fits in the 60&nbsp;seconds that the `coder` Helm chart gives a pod to terminate.
+- **Docker:** `docker stop` stops the container with `SIGTERM`, so `coderd` waits.
+  By default, Docker forces the container to stop after a [timeout](https://docs.docker.com/reference/cli/docker/container/stop/#timeout) of 10&nbsp;seconds.
+  To give the requests more time, set a longer timeout, such as `docker stop --timeout 60` or `stop_grace_period: 1m` in a Compose file.
+- **systemd:** The `coder.service` unit in the Coder Linux packages stops `coderd` with `SIGINT`, so `coderd` doesn't wait when you run `systemctl stop` or `systemctl restart`.
