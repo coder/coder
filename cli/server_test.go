@@ -2426,6 +2426,63 @@ func TestServer_GracefulShutdown(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestServer_ShutdownDrainPeriod(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		// Sending interrupt signal isn't supported on Windows!
+		t.SkipNow()
+	}
+	ctx, cancelFunc := context.WithCancel(context.Background())
+	defer cancelFunc()
+
+	const drainPeriod = 3 * time.Second
+	root, cfg := clitest.New(t,
+		"server",
+		dbArg(t),
+		"--http-address", "127.0.0.1:0",
+		"--access-url", "http://example.com",
+		"--provisioner-daemons", "1",
+		"--cache-dir", t.TempDir(),
+		"--shutdown-drain-period", drainPeriod.String(),
+	)
+	var stopFunc context.CancelFunc
+	root = root.WithTestSignalNotifyContext(t, func(parent context.Context, signals ...os.Signal) (context.Context, context.CancelFunc) {
+		if !reflect.DeepEqual(cli.StopSignalsNoInterrupt, signals) {
+			return context.WithCancel(ctx)
+		}
+		var ctx context.Context
+		ctx, stopFunc = context.WithCancel(parent)
+		return ctx, stopFunc
+	})
+	serverErr := make(chan error, 1)
+	stdout := expecter.NewAttachedToInvocation(t, root)
+	go func() {
+		serverErr <- root.WithContext(ctx).Run()
+	}()
+	localURL := waitAccessURL(t, cfg)
+
+	healthz := func() int {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, localURL.String()+"/healthz", nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+	require.Equal(t, http.StatusOK, healthz())
+
+	stopped := time.Now()
+	stopFunc()
+	stdout.ExpectMatch(ctx, "Draining")
+	// The server keeps serving while it drains, and reports itself not ready.
+	require.Equal(t, http.StatusServiceUnavailable, healthz())
+
+	require.NoError(t, <-serverErr)
+	require.GreaterOrEqual(t, time.Since(stopped), drainPeriod, "server exited before the drain period ended")
+}
+
 func BenchmarkServerHelp(b *testing.B) {
 	// server --help is a good proxy for measuring the
 	// constant overhead of each command.

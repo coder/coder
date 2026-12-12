@@ -209,6 +209,21 @@ autobuildPollInterval: 1m0s
 # Interval to poll for hung and pending jobs and automatically terminate them.
 # (default: 1m0s, type: duration)
 jobHangDetectorInterval: 1m0s
+# How long to keep serving after a stop signal before the server shuts down.
+# Readiness (/healthz) fails immediately, and agents and clients are disconnected
+# at random times in the second half of the period so that they reconnect to other
+# replicas spread out over time. Only agent RPC, client coordinate, tailnet RPC,
+# and DERP map websockets are drained. Other long-lived connections, such as
+# embedded DERP and workspace app websockets, close when the shutdown ends. A load
+# balancer that closes established connections to unhealthy targets, such as an
+# AWS NLB with default settings, can close all connections at once when it marks
+# the replica unhealthy. This removes the spread. Disable that behavior, or set a
+# period shorter than the health check takes to mark the target unhealthy. Set the
+# termination grace period of the process above this value plus the time the
+# shutdown takes. The Helm chart sets terminationGracePeriodSeconds to 60 and does
+# not expose it. Zero disables the drain.
+# (default: 0s, type: duration)
+shutdownDrainPeriod: 0s
 introspection:
   statsCollection:
     usageStats:

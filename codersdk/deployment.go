@@ -723,6 +723,7 @@ type DeploymentValues struct {
 	HTTPAddress                             serpent.String                       `json:"http_address,omitempty" typescript:",notnull"`
 	AutobuildPollInterval                   serpent.Duration                     `json:"autobuild_poll_interval,omitempty"`
 	JobReaperDetectorInterval               serpent.Duration                     `json:"job_hang_detector_interval,omitempty"`
+	ShutdownDrainPeriod                     serpent.Duration                     `json:"shutdown_drain_period,omitempty"`
 	Cluster                                 ClusterConfig                        `json:"cluster,omitempty" typescript:",notnull"`
 	DERP                                    DERP                                 `json:"derp,omitempty" typescript:",notnull"`
 	Prometheus                              PrometheusConfig                     `json:"prometheus,omitempty" typescript:",notnull"`
@@ -2556,6 +2557,16 @@ communicating directly.`,
 			Default:     time.Minute.String(),
 			Value:       &c.JobReaperDetectorInterval,
 			YAML:        "jobHangDetectorInterval",
+			Annotations: serpent.Annotations{}.Mark(annotationFormatDuration, "true"),
+		},
+		{
+			Name:        "Shutdown Drain Period",
+			Description: "How long to keep serving after a stop signal before the server shuts down. Readiness (/healthz) fails immediately, and agents and clients are disconnected at random times in the second half of the period so that they reconnect to other replicas spread out over time. Only agent RPC, client coordinate, tailnet RPC, and DERP map websockets are drained. Other long-lived connections, such as embedded DERP and workspace app websockets, close when the shutdown ends. A load balancer that closes established connections to unhealthy targets, such as an AWS NLB with default settings, can close all connections at once when it marks the replica unhealthy. This removes the spread. Disable that behavior, or set a period shorter than the health check takes to mark the target unhealthy. Set the termination grace period of the process above this value plus the time the shutdown takes. The Helm chart sets terminationGracePeriodSeconds to 60 and does not expose it. Zero disables the drain.",
+			Flag:        "shutdown-drain-period",
+			Env:         "CODER_SHUTDOWN_DRAIN_PERIOD",
+			Default:     time.Duration(0).String(),
+			Value:       &c.ShutdownDrainPeriod,
+			YAML:        "shutdownDrainPeriod",
 			Annotations: serpent.Annotations{}.Mark(annotationFormatDuration, "true"),
 		},
 		httpAddress,
