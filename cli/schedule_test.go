@@ -303,9 +303,14 @@ func TestScheduleModify(t *testing.T) {
 		require.NoError(t, inv.Run())
 
 		// Then: the updated schedule should be shown
+		updated, err := ownerClient.Workspace(ctx, ws[2].ID)
+		require.NoError(t, err)
+		require.True(t, updated.LatestBuild.Deadline.Valid)
+		require.WithinDuration(t, now.Add(8*time.Hour+30*time.Minute), updated.LatestBuild.Deadline.Time, 5*time.Minute)
+
 		stdout.ExpectMatch(ctx, ws[2].OwnerName+"/"+ws[2].Name)
 		stdout.ExpectMatch(ctx, "8h30m")
-		stdout.ExpectMatch(ctx, ws[2].LatestBuild.Deadline.Time.In(loc).Format(time.RFC3339))
+		stdout.ExpectMatch(ctx, updated.LatestBuild.Deadline.Time.In(loc).Format(time.RFC3339))
 	})
 
 	t.Run("UnsetStart", func(t *testing.T) {
