@@ -1978,6 +1978,75 @@ func TestTemplateDoesNotAllowUserAutostop(t *testing.T) {
 		require.Equal(t, templateTTL, template.DefaultTTLMillis)
 		require.Equal(t, templateTTL, *workspace.TTLMillis)
 	})
+
+	t.Run("UserDefaultScheduleIgnored", func(t *testing.T) {
+		t.Parallel()
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
+		client := coderdtest.New(t, &coderdtest.Options{
+			IncludeProvisionerDaemon: true,
+			TemplateScheduleStore:    schedule.NewEnterpriseTemplateScheduleStore(agplUserQuietHoursScheduleStore(), notifications.NewNoopEnqueuer(), logger, nil),
+		})
+		user := coderdtest.CreateFirstUser(t, client)
+		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		templateTTL := 24 * time.Hour.Milliseconds()
+		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
+			ctr.DefaultTTLMillis = ptr.Ref(templateTTL)
+			ctr.AllowUserAutostart = ptr.Ref(false)
+			ctr.AllowUserAutostop = ptr.Ref(false)
+		})
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		_, err := client.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+			AutostartSchedule: "CRON_TZ=UTC 0 9 * * 1-5",
+			TTLMillis:         ptr.Ref(time.Hour.Milliseconds()),
+		})
+		require.NoError(t, err)
+
+		// No schedule in the request, so the default would apply.
+		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+			cwr.AutostartSchedule, cwr.TTLMillis = nil, nil
+		})
+		require.Nil(t, workspace.AutostartSchedule)
+		require.Equal(t, templateTTL, *workspace.TTLMillis)
+	})
+}
+
+func TestCreateWorkspaceDefaultScheduleOutsideAllowedDays(t *testing.T) {
+	t.Parallel()
+
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
+	client, user := coderdenttest.New(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{
+			IncludeProvisionerDaemon: true,
+			TemplateScheduleStore:    schedule.NewEnterpriseTemplateScheduleStore(agplUserQuietHoursScheduleStore(), notifications.NewNoopEnqueuer(), logger, nil),
+		},
+		LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{codersdk.FeatureAdvancedTemplateScheduling: 1},
+		},
+	})
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	templateTTL := 3 * time.Hour.Milliseconds()
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID, func(ctr *codersdk.CreateTemplateRequest) {
+		ctr.AutostartRequirement = &codersdk.TemplateAutostartRequirement{DaysOfWeek: []string{"saturday", "sunday"}}
+		ctr.DefaultTTLMillis = ptr.Ref(templateTTL)
+	})
+	ctx := testutil.Context(t, testutil.WaitShort)
+	member, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+	const weekdays = "CRON_TZ=UTC 0 9 * * 1-5"
+	_, err := member.UpdateUserDefaultWorkspaceSchedule(ctx, codersdk.Me, codersdk.UpdateUserDefaultWorkspaceScheduleRequest{
+		AutostartSchedule: weekdays,
+	})
+	require.NoError(t, err)
+
+	// The default keeps its schedule but never starts, like an explicit one.
+	// It has no TTL, so the template's default TTL applies.
+	workspace := coderdtest.CreateWorkspace(t, member, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+		cwr.AutostartSchedule, cwr.TTLMillis = nil, nil
+	})
+	require.Equal(t, weekdays, *workspace.AutostartSchedule)
+	require.Nil(t, workspace.NextStartAt)
+	require.Equal(t, templateTTL, *workspace.TTLMillis)
 }
 
 func TestPrebuildsAutobuild(t *testing.T) {
