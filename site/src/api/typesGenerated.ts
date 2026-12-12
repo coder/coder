@@ -12455,12 +12455,10 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 // From codersdk/userworkspaceschedule.go
 /**
  * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
- * schedule. Both fields follow UserDefaultWorkspaceSchedule.
+ * schedule.
  */
-export interface UpdateUserDefaultWorkspaceScheduleRequest {
-	readonly autostart_schedule: string;
-	readonly ttl_ms?: number;
-}
+export interface UpdateUserDefaultWorkspaceScheduleRequest
+	extends UserDefaultWorkspaceSchedule {}
 
 // From codersdk/users.go
 /**
@@ -12977,6 +12975,14 @@ export interface UserDefaultWorkspaceSchedule {
 	 * means the workspace uses the template's default TTL.
 	 */
 	readonly ttl_ms?: number;
+	/**
+	 * ApplyToExistingWorkspaces, while true, makes each save of the default
+	 * also copy it onto the user's existing workspaces, except those in
+	 * ExcludedWorkspaceIDs. A workspace's own schedule can still change between
+	 * saves.
+	 */
+	readonly apply_to_existing_workspaces?: boolean;
+	readonly excluded_workspace_ids?: readonly string[];
 }
 
 // From codersdk/insights.go

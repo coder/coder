@@ -18726,17 +18726,23 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 
 ```json
 {
+  "apply_to_existing_workspaces": true,
   "autostart_schedule": "string",
+  "excluded_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
   "ttl_ms": 0
 }
 ```
 
 ### Properties
 
-| Name                 | Type    | Required | Restrictions | Description |
-|----------------------|---------|----------|--------------|-------------|
-| `autostart_schedule` | string  | false    |              |             |
-| `ttl_ms`             | integer | false    |              |             |
+| Name                           | Type            | Required | Restrictions | Description                                                                                                                                                                                                                |
+|--------------------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apply_to_existing_workspaces` | boolean         | false    |              | Apply to existing workspaces while true, makes each save of the default also copy it onto the user's existing workspaces, except those in ExcludedWorkspaceIDs. A workspace's own schedule can still change between saves. |
+| `autostart_schedule`           | string          | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                                                                                                                        |
+| `excluded_workspace_ids`       | array of string | false    |              |                                                                                                                                                                                                                            |
+| `ttl_ms`                       | integer         | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL.                                                                                                      |
 
 ## codersdk.UpdateUserEmailRequest
 
@@ -19512,17 +19518,23 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ```json
 {
+  "apply_to_existing_workspaces": true,
   "autostart_schedule": "string",
+  "excluded_workspace_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ],
   "ttl_ms": 0
 }
 ```
 
 ### Properties
 
-| Name                 | Type    | Required | Restrictions | Description                                                                                                           |
-|----------------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------|
-| `autostart_schedule` | string  | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                   |
-| `ttl_ms`             | integer | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL. |
+| Name                           | Type            | Required | Restrictions | Description                                                                                                                                                                                                                |
+|--------------------------------|-----------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `apply_to_existing_workspaces` | boolean         | false    |              | Apply to existing workspaces while true, makes each save of the default also copy it onto the user's existing workspaces, except those in ExcludedWorkspaceIDs. A workspace's own schedule can still change between saves. |
+| `autostart_schedule`           | string          | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                                                                                                                        |
+| `excluded_workspace_ids`       | array of string | false    |              |                                                                                                                                                                                                                            |
+| `ttl_ms`                       | integer         | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL.                                                                                                      |
 
 ## codersdk.UserLatency
 

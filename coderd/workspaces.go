@@ -1422,17 +1422,13 @@ func (api *API) putWorkspaceAutostart(rw http.ResponseWriter, r *http.Request) {
 	// Use injected Clock to allow time mocking in tests
 	now := api.Clock.Now()
 
-	nextStartAt := sql.NullTime{}
-	if dbSched.Valid {
-		next, err := schedule.NextAllowedAutostart(now, dbSched.String, templateSchedule)
-		if err != nil {
-			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-				Message: "Internal error calculating workspace autostart schedule.",
-				Detail:  err.Error(),
-			})
-			return
-		}
-		nextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
+	nextStartAt, err := nextWorkspaceStartAt(now, dbSched, templateSchedule)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error calculating workspace autostart schedule.",
+			Detail:  err.Error(),
+		})
+		return
 	}
 
 	err = api.Database.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
