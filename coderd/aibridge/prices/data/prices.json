@@ -65,6 +65,14 @@
   },
   {
     "provider": "anthropic",
+    "model": "claude-mythos-5-2",
+    "input_price": 8000000,
+    "output_price": 40000000,
+    "cache_read_price": 200000,
+    "cache_write_price": 10000000
+  },
+  {
+    "provider": "anthropic",
     "model": "claude-opus-4-5",
     "input_price": 5000000,
     "output_price": 25000000,
@@ -230,14 +238,6 @@
     "output_price": 20000000,
     "cache_read_price": 200000,
     "cache_write_price": 5000000
-  },
-  {
-    "provider": "azure",
-    "model": "claude-sonnet-4-5",
-    "input_price": 3000000,
-    "output_price": 15000000,
-    "cache_read_price": 300000,
-    "cache_write_price": 3750000
   },
   {
     "provider": "azure",
@@ -820,22 +820,6 @@
     "model": "llama-4-scout-17b-16e-instruct",
     "input_price": 200000,
     "output_price": 780000,
-    "cache_read_price": null,
-    "cache_write_price": null
-  },
-  {
-    "provider": "azure",
-    "model": "ministral-3b",
-    "input_price": 40000,
-    "output_price": 40000,
-    "cache_read_price": null,
-    "cache_write_price": null
-  },
-  {
-    "provider": "azure",
-    "model": "mistral-medium-2505",
-    "input_price": 400000,
-    "output_price": 2000000,
     "cache_read_price": null,
     "cache_write_price": null
   },
@@ -1609,6 +1593,14 @@
   },
   {
     "provider": "bedrock",
+    "model": "global.openai.gpt-6.3-astra",
+    "input_price": 8000000,
+    "output_price": 40000000,
+    "cache_read_price": 400000,
+    "cache_write_price": 10000000
+  },
+  {
+    "provider": "bedrock",
     "model": "global.xai.grok-4.6",
     "input_price": 2000000,
     "output_price": 6000000,
@@ -2097,6 +2089,14 @@
   },
   {
     "provider": "bedrock",
+    "model": "openai.gpt-6.3-astra",
+    "input_price": 8800000,
+    "output_price": 44000000,
+    "cache_read_price": 440000,
+    "cache_write_price": 11000000
+  },
+  {
+    "provider": "bedrock",
     "model": "openai.gpt-oss-120b",
     "input_price": 150000,
     "output_price": 600000,
@@ -2553,6 +2553,14 @@
   },
   {
     "provider": "bedrock",
+    "model": "us.openai.gpt-6.3-astra",
+    "input_price": 8800000,
+    "output_price": 44000000,
+    "cache_read_price": 440000,
+    "cache_write_price": 11000000
+  },
+  {
+    "provider": "bedrock",
     "model": "us.writer.palmyra-x4-v1:0",
     "input_price": 2500000,
     "output_price": 10000000,
@@ -2894,6 +2902,14 @@
     "output_price": 10000000,
     "cache_read_price": 100000,
     "cache_write_price": 2500000
+  },
+  {
+    "provider": "copilot",
+    "model": "gpt-6.3-astra",
+    "input_price": 8000000,
+    "output_price": 40000000,
+    "cache_read_price": 400000,
+    "cache_write_price": 10000000
   },
   {
     "provider": "copilot",
@@ -3273,38 +3289,6 @@
   },
   {
     "provider": "openai",
-    "model": "gpt-5",
-    "input_price": 1250000,
-    "output_price": 10000000,
-    "cache_read_price": 125000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openai",
-    "model": "gpt-5-mini",
-    "input_price": 250000,
-    "output_price": 2000000,
-    "cache_read_price": 25000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openai",
-    "model": "gpt-5-nano",
-    "input_price": 50000,
-    "output_price": 400000,
-    "cache_read_price": 5000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openai",
-    "model": "gpt-5-pro",
-    "input_price": 15000000,
-    "output_price": 120000000,
-    "cache_read_price": null,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openai",
     "model": "gpt-5.1",
     "input_price": 1250000,
     "output_price": 10000000,
@@ -3441,6 +3425,14 @@
   },
   {
     "provider": "openai",
+    "model": "gpt-6-luna-healthcare",
+    "input_price": 100000,
+    "output_price": 500000,
+    "cache_read_price": 10000,
+    "cache_write_price": 125000
+  },
+  {
+    "provider": "openai",
     "model": "gpt-6-sol",
     "input_price": 2000000,
     "output_price": 10000000,
@@ -3466,6 +3458,14 @@
   {
     "provider": "openai",
     "model": "gpt-6.1-terra",
+    "input_price": 1000000,
+    "output_price": 5000000,
+    "cache_read_price": 50000,
+    "cache_write_price": 1250000
+  },
+  {
+    "provider": "openai",
+    "model": "gpt-6.1-terra-healthcare",
     "input_price": 1000000,
     "output_price": 5000000,
     "cache_read_price": 50000,
@@ -3505,6 +3505,22 @@
   },
   {
     "provider": "openai",
+    "model": "gpt-6.3-astra",
+    "input_price": 8000000,
+    "output_price": 40000000,
+    "cache_read_price": 400000,
+    "cache_write_price": 10000000
+  },
+  {
+    "provider": "openai",
+    "model": "gpt-6.3-astra-healthcare",
+    "input_price": 8000000,
+    "output_price": 40000000,
+    "cache_read_price": 400000,
+    "cache_write_price": 10000000
+  },
+  {
+    "provider": "openai",
     "model": "gpt-daybreak-blue-latest",
     "input_price": 5000000,
     "output_price": 30000000,
@@ -3518,22 +3534,6 @@
     "output_price": 75000000,
     "cache_read_price": 1250000,
     "cache_write_price": 15625000
-  },
-  {
-    "provider": "openai",
-    "model": "o3",
-    "input_price": 2000000,
-    "output_price": 8000000,
-    "cache_read_price": 500000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openai",
-    "model": "o3-pro",
-    "input_price": 20000000,
-    "output_price": 80000000,
-    "cache_read_price": null,
-    "cache_write_price": null
   },
   {
     "provider": "openai",
@@ -3618,9 +3618,9 @@
   {
     "provider": "openrouter",
     "model": "amazon/ergo-1.0:tee",
-    "input_price": 765000,
-    "output_price": 2385000,
-    "cache_read_price": 29453,
+    "input_price": 637500,
+    "output_price": 1987500,
+    "cache_read_price": 21356,
     "cache_write_price": null
   },
   {
@@ -3962,33 +3962,33 @@
   {
     "provider": "openrouter",
     "model": "deepseek/deepseek-v4-pro",
-    "input_price": 432780,
-    "output_price": 1535600,
-    "cache_read_price": 230000,
+    "input_price": 890000,
+    "output_price": 1506900,
+    "cache_read_price": 200000,
     "cache_write_price": null
   },
   {
     "provider": "openrouter",
     "model": "deepseek/deepseek-v4-pro-0813",
-    "input_price": 129400,
-    "output_price": 4400000,
-    "cache_read_price": 130000,
+    "input_price": 550000,
+    "output_price": 2000000,
+    "cache_read_price": 300000,
     "cache_write_price": null
   },
   {
     "provider": "openrouter",
     "model": "deepseek/deepseek-v4.1-flash",
-    "input_price": 120000,
-    "output_price": 480000,
-    "cache_read_price": 2400,
+    "input_price": 140000,
+    "output_price": 420000,
+    "cache_read_price": 4200,
     "cache_write_price": null
   },
   {
     "provider": "openrouter",
     "model": "deepseek/deepseek-v4.1-flash-1017",
-    "input_price": 45000,
-    "output_price": 250000,
-    "cache_read_price": 2500,
+    "input_price": 150000,
+    "output_price": 600000,
+    "cache_read_price": 3000,
     "cache_write_price": null
   },
   {
@@ -4258,9 +4258,9 @@
   {
     "provider": "openrouter",
     "model": "google/gemma-4-26b-a4b-it",
-    "input_price": 90000,
-    "output_price": 270000,
-    "cache_read_price": 45000,
+    "input_price": 67500,
+    "output_price": 202500,
+    "cache_read_price": 33750,
     "cache_write_price": null
   },
   {
@@ -4274,9 +4274,9 @@
   {
     "provider": "openrouter",
     "model": "google/gemma-4-26b-a4b-it:tee",
-    "input_price": 43300,
-    "output_price": 159000,
-    "cache_read_price": 11691,
+    "input_price": 32000,
+    "output_price": 117000,
+    "cache_read_price": 8640,
     "cache_write_price": null
   },
   {
@@ -4738,9 +4738,9 @@
   {
     "provider": "openrouter",
     "model": "moonshotai/kimi-k2.6",
-    "input_price": 950000,
-    "output_price": 4000000,
-    "cache_read_price": 160000,
+    "input_price": 650000,
+    "output_price": 3410000,
+    "cache_read_price": 150000,
     "cache_write_price": null
   },
   {
@@ -4754,9 +4754,9 @@
   {
     "provider": "openrouter",
     "model": "moonshotai/kimi-k3",
-    "input_price": 192000,
-    "output_price": 15900000,
-    "cache_read_price": 182000,
+    "input_price": 1500000,
+    "output_price": 7500000,
+    "cache_read_price": 150000,
     "cache_write_price": null
   },
   {
@@ -4842,9 +4842,9 @@
   {
     "provider": "openrouter",
     "model": "nvidia/nemotron-3.5-lightning",
-    "input_price": 25000,
-    "output_price": 100000,
-    "cache_read_price": 5000,
+    "input_price": 50000,
+    "output_price": 160000,
+    "cache_read_price": 10000,
     "cache_write_price": null
   },
   {
@@ -4953,18 +4953,10 @@
   },
   {
     "provider": "openrouter",
-    "model": "openai/gpt-5-image",
-    "input_price": 10000000,
-    "output_price": 10000000,
-    "cache_read_price": 1250000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openrouter",
     "model": "openai/gpt-5-mini",
     "input_price": 250000,
     "output_price": 2000000,
-    "cache_read_price": 25000,
+    "cache_read_price": 30000,
     "cache_write_price": null
   },
   {
@@ -4972,15 +4964,7 @@
     "model": "openai/gpt-5-nano",
     "input_price": 50000,
     "output_price": 400000,
-    "cache_read_price": 5000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openrouter",
-    "model": "openai/gpt-5-pro",
-    "input_price": 15000000,
-    "output_price": 120000000,
-    "cache_read_price": null,
+    "cache_read_price": 10000,
     "cache_write_price": null
   },
   {
@@ -5265,6 +5249,14 @@
   },
   {
     "provider": "openrouter",
+    "model": "openai/gpt-6.3-astra",
+    "input_price": 8000000,
+    "output_price": 40000000,
+    "cache_read_price": 400000,
+    "cache_write_price": 10000000
+  },
+  {
+    "provider": "openrouter",
     "model": "openai/gpt-audio",
     "input_price": 2500000,
     "output_price": 10000000,
@@ -5309,22 +5301,6 @@
     "input_price": 170000,
     "output_price": 360000,
     "cache_read_price": 90000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openrouter",
-    "model": "openai/o3",
-    "input_price": 2000000,
-    "output_price": 8000000,
-    "cache_read_price": 500000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openrouter",
-    "model": "openai/o3-pro",
-    "input_price": 20000000,
-    "output_price": 80000000,
-    "cache_read_price": null,
     "cache_write_price": null
   },
   {
@@ -5522,9 +5498,9 @@
   {
     "provider": "openrouter",
     "model": "qwen/qwen3-next-80b-a3b-instruct",
-    "input_price": 100000,
+    "input_price": 90000,
     "output_price": 1100000,
-    "cache_read_price": 70000,
+    "cache_read_price": null,
     "cache_write_price": null
   },
   {
@@ -5571,8 +5547,8 @@
     "provider": "openrouter",
     "model": "qwen/qwen3.5-27b:tee",
     "input_price": 180000,
-    "output_price": 1725000,
-    "cache_read_price": 18000,
+    "output_price": 1500000,
+    "cache_read_price": 45000,
     "cache_write_price": null
   },
   {
@@ -5586,9 +5562,9 @@
   {
     "provider": "openrouter",
     "model": "qwen/qwen3.5-397b-a17b",
-    "input_price": 500000,
-    "output_price": 3600000,
-    "cache_read_price": 300000,
+    "input_price": 450000,
+    "output_price": 3000000,
+    "cache_read_price": 220000,
     "cache_write_price": null
   },
   {
@@ -5706,18 +5682,18 @@
   {
     "provider": "openrouter",
     "model": "qwen/qwen3.8-27b:tee",
-    "input_price": 34000,
-    "output_price": 1440000,
+    "input_price": 60000,
+    "output_price": 1250000,
     "cache_read_price": 16320,
     "cache_write_price": null
   },
   {
     "provider": "openrouter",
     "model": "qwen/qwen3.8-flash",
-    "input_price": 113000,
-    "output_price": 382000,
-    "cache_read_price": 14000,
-    "cache_write_price": 177000
+    "input_price": 150000,
+    "output_price": 470000,
+    "cache_read_price": 16000,
+    "cache_write_price": 200000
   },
   {
     "provider": "openrouter",
@@ -5725,7 +5701,7 @@
     "input_price": 2000000,
     "output_price": 6000000,
     "cache_read_price": 250000,
-    "cache_write_price": null
+    "cache_write_price": 2500000
   },
   {
     "provider": "openrouter",
@@ -5937,18 +5913,10 @@
   },
   {
     "provider": "openrouter",
-    "model": "tencent/hy3",
-    "input_price": 132000,
-    "output_price": 528000,
-    "cache_read_price": 33000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "openrouter",
     "model": "tencent/hy4",
-    "input_price": 834000,
-    "output_price": 2501000,
-    "cache_read_price": 42000,
+    "input_price": 417000,
+    "output_price": 1250500,
+    "cache_read_price": 21000,
     "cache_write_price": null
   },
   {
@@ -5986,9 +5954,9 @@
   {
     "provider": "openrouter",
     "model": "thinkingmachines/inkling",
-    "input_price": 1250000,
-    "output_price": 5062500,
-    "cache_read_price": 212500,
+    "input_price": 1200000,
+    "output_price": 5000000,
+    "cache_read_price": 270000,
     "cache_write_price": null
   },
   {
@@ -6004,14 +5972,14 @@
     "model": "thinkingmachines/inkling-2-mini:tee",
     "input_price": 24100,
     "output_price": 96500,
-    "cache_read_price": 6989,
+    "cache_read_price": 11399,
     "cache_write_price": null
   },
   {
     "provider": "openrouter",
     "model": "thinkingmachines/inkling-2-small",
-    "input_price": 150000,
-    "output_price": 500000,
+    "input_price": 300000,
+    "output_price": 1000000,
     "cache_read_price": 30000,
     "cache_write_price": null
   },
@@ -6228,7 +6196,7 @@
     "model": "z-ai/glm-5.1:tee",
     "input_price": 940000,
     "output_price": 2950000,
-    "cache_read_price": 141000,
+    "cache_read_price": 170140,
     "cache_write_price": null
   },
   {
@@ -6250,8 +6218,8 @@
   {
     "provider": "openrouter",
     "model": "z-ai/glm-5.3-flash",
-    "input_price": 105000,
-    "output_price": 340000,
+    "input_price": 74000,
+    "output_price": 240000,
     "cache_read_price": 20000,
     "cache_write_price": null
   },
@@ -6338,9 +6306,9 @@
   {
     "provider": "openrouter",
     "model": "~deepseek/deepseek-flash-latest",
-    "input_price": 20000,
-    "output_price": 200000,
-    "cache_read_price": 1000,
+    "input_price": 26000,
+    "output_price": 260000,
+    "cache_read_price": 1300,
     "cache_write_price": null
   },
   {
@@ -6354,9 +6322,9 @@
   {
     "provider": "openrouter",
     "model": "~deepseek/deepseek-pro-latest",
-    "input_price": 129400,
-    "output_price": 4400000,
-    "cache_read_price": 130000,
+    "input_price": 549120,
+    "output_price": 1647360,
+    "cache_read_price": 17472,
     "cache_write_price": null
   },
   {
@@ -6410,9 +6378,9 @@
   {
     "provider": "openrouter",
     "model": "~moonshotai/kimi-latest",
-    "input_price": 145300,
-    "output_price": 12289400,
-    "cache_read_price": 140000,
+    "input_price": 192000,
+    "output_price": 15900000,
+    "cache_read_price": 182000,
     "cache_write_price": null
   },
   {
@@ -7409,6 +7377,14 @@
   },
   {
     "provider": "vercel",
+    "model": "meta/llama-guard-4-12b",
+    "input_price": 180000,
+    "output_price": 180000,
+    "cache_read_price": null,
+    "cache_write_price": null
+  },
+  {
+    "provider": "vercel",
     "model": "meta/muse-ember",
     "input_price": 100000,
     "output_price": 500000,
@@ -7852,7 +7828,7 @@
     "model": "openai/gpt-5",
     "input_price": 1250000,
     "output_price": 10000000,
-    "cache_read_price": 125000,
+    "cache_read_price": 130000,
     "cache_write_price": null
   },
   {
@@ -7865,26 +7841,10 @@
   },
   {
     "provider": "vercel",
-    "model": "openai/gpt-5-fast",
-    "input_price": 2500000,
-    "output_price": 20000000,
-    "cache_read_price": 250000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "vercel",
     "model": "openai/gpt-5-mini",
     "input_price": 250000,
     "output_price": 2000000,
-    "cache_read_price": 25000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "vercel",
-    "model": "openai/gpt-5-mini-fast",
-    "input_price": 450000,
-    "output_price": 3600000,
-    "cache_read_price": 45000,
+    "cache_read_price": 30000,
     "cache_write_price": null
   },
   {
@@ -7892,15 +7852,7 @@
     "model": "openai/gpt-5-nano",
     "input_price": 50000,
     "output_price": 400000,
-    "cache_read_price": 5000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "vercel",
-    "model": "openai/gpt-5-pro",
-    "input_price": 15000000,
-    "output_price": 120000000,
-    "cache_read_price": null,
+    "cache_read_price": 10000,
     "cache_write_price": null
   },
   {
@@ -8225,6 +8177,22 @@
   },
   {
     "provider": "vercel",
+    "model": "openai/gpt-6.3-astra",
+    "input_price": 8000000,
+    "output_price": 40000000,
+    "cache_read_price": 400000,
+    "cache_write_price": 10000000
+  },
+  {
+    "provider": "vercel",
+    "model": "openai/gpt-6.3-astra-fast",
+    "input_price": 16000000,
+    "output_price": 80000000,
+    "cache_read_price": 800000,
+    "cache_write_price": 20000000
+  },
+  {
+    "provider": "vercel",
     "model": "openai/gpt-oss-120b",
     "input_price": 100000,
     "output_price": 500000,
@@ -8297,34 +8265,10 @@
   },
   {
     "provider": "vercel",
-    "model": "openai/o3",
-    "input_price": 2000000,
-    "output_price": 8000000,
-    "cache_read_price": 500000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "vercel",
-    "model": "openai/o3-fast",
-    "input_price": 3500000,
-    "output_price": 14000000,
-    "cache_read_price": 875000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "vercel",
     "model": "openai/o3-mini",
     "input_price": 1100000,
     "output_price": 4400000,
     "cache_read_price": 550000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "vercel",
-    "model": "openai/o3-pro",
-    "input_price": 20000000,
-    "output_price": 80000000,
-    "cache_read_price": null,
     "cache_write_price": null
   },
   {
@@ -8346,9 +8290,9 @@
   {
     "provider": "vercel",
     "model": "particle/particle-1",
-    "input_price": 125000,
+    "input_price": 70000,
     "output_price": 500000,
-    "cache_read_price": 15000,
+    "cache_read_price": 30000,
     "cache_write_price": null
   },
   {

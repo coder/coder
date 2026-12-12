@@ -24,6 +24,8 @@ describe("knownModelsGenerated", () => {
 			}),
 		);
 		expect(thinkingMode).toEqual({
+			"claude-fable-5-2": "reasoningEffort",
+			"claude-mythos-5-2": "reasoningEffort",
 			"claude-fable-5-1": "reasoningEffort",
 			"claude-mythos-5-1": "reasoningEffort",
 			"claude-fable-5": "reasoningEffort",

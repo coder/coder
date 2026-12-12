@@ -140,6 +140,7 @@ var openAILowFloorPrefixes = []string{
 	"gpt-6.1-sol",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
+	"gpt-6.3-astra",
 }
 
 // openAIReasoningEffort maps the global reasoning effort scale onto what an
