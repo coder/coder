@@ -6346,11 +6346,13 @@ func TestGetChatUserPrompts(t *testing.T) {
 func TestGetChatAttachments(t *testing.T) {
 	t.Parallel()
 
-	insertMessage := func(
+	// uuid.Nil as createdBy stores a message without an author.
+	insertMessageBy := func(
 		t *testing.T,
 		ctx context.Context,
 		db database.Store,
 		chat database.Chat,
+		createdBy uuid.UUID,
 		role database.ChatMessageRole,
 		parts []codersdk.ChatMessagePart,
 		visibility database.ChatMessageVisibility,
@@ -6361,7 +6363,7 @@ func TestGetChatAttachments(t *testing.T) {
 		require.NoError(t, err)
 		msgs, err := db.InsertChatMessages(dbauthz.AsSystemRestricted(ctx), database.InsertChatMessagesParams{
 			ChatID:              chat.ID,
-			CreatedBy:           []uuid.UUID{chat.OwnerID},
+			CreatedBy:           []uuid.UUID{createdBy},
 			ModelConfigID:       []uuid.UUID{chat.LastModelConfigID},
 			Role:                []database.ChatMessageRole{role},
 			ContentVersion:      []int16{chatprompt.CurrentContentVersion},
@@ -6386,6 +6388,20 @@ func TestGetChatAttachments(t *testing.T) {
 			}))
 		}
 		return database.ChatMessage(msgs[0])
+	}
+
+	insertMessage := func(
+		t *testing.T,
+		ctx context.Context,
+		db database.Store,
+		chat database.Chat,
+		role database.ChatMessageRole,
+		parts []codersdk.ChatMessagePart,
+		visibility database.ChatMessageVisibility,
+		deleted bool,
+	) database.ChatMessage {
+		t.Helper()
+		return insertMessageBy(t, ctx, db, chat, chat.OwnerID, role, parts, visibility, deleted)
 	}
 
 	insertChat := func(t *testing.T, ctx context.Context, db database.Store, user codersdk.CreateFirstUserResponse, modelConfigID uuid.UUID) database.Chat {
@@ -6502,6 +6518,32 @@ func TestGetChatAttachments(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, none.Attachments, "attachments must be [] not nil")
 		require.Empty(t, none.Attachments)
+	})
+
+	t.Run("MessageAuthor", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client, db := newChatClientWithDatabase(t)
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		modelConfig := createChatModel(t, client)
+		chat := insertChat(t, ctx, db, user, modelConfig.ID)
+		// The author is not the chat's owner, so the response cannot pass
+		// by reporting the owner.
+		_, author := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
+
+		insertMessageBy(t, ctx, db, chat, author.ID, database.ChatMessageRoleUser,
+			[]codersdk.ChatMessagePart{codersdk.ChatMessageFile(uuid.New(), "text/plain", "upload.txt")},
+			database.ChatMessageVisibilityBoth, false)
+		insertMessageBy(t, ctx, db, chat, uuid.Nil, database.ChatMessageRoleAssistant,
+			[]codersdk.ChatMessagePart{codersdk.ChatMessageFile(uuid.New(), "text/plain", "report.txt")},
+			database.ChatMessageVisibilityBoth, false)
+
+		resp, err := client.GetChatAttachments(ctx, chat.ID, nil)
+		require.NoError(t, err)
+		require.Len(t, resp.Attachments, 2)
+		require.Nil(t, resp.Attachments[0].CreatedBy, "a message without an author must omit created_by")
+		require.Equal(t, &author.ID, resp.Attachments[1].CreatedBy)
 	})
 
 	t.Run("InlineFileWireFormat", func(t *testing.T) {

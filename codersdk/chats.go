@@ -1214,6 +1214,9 @@ type ChatAttachment struct {
 	// returns.
 	PartIndex int                `json:"part_index"`
 	Role      ChatAttachmentRole `json:"role"`
+	// The user who posted the message. Absent when the message has no
+	// author, such as one the agent wrote.
+	CreatedBy *uuid.UUID         `json:"created_by,omitempty" format:"uuid"`
 	File      ChatAttachmentFile `json:"file"`
 }
 

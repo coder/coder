@@ -2252,6 +2252,7 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 				MessageID: msg.ID,
 				PartIndex: i,
 				Role:      codersdk.ChatAttachmentRole(msg.Role),
+				CreatedBy: msg.CreatedBy,
 				File: codersdk.ChatAttachmentFile{
 					Type:      codersdk.ChatAttachmentFileTypeFile,
 					MediaType: part.MediaType,

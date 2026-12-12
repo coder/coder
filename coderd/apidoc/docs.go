@@ -23449,6 +23449,11 @@ const docTemplate = `{
         "codersdk.ChatAttachment": {
             "type": "object",
             "properties": {
+                "created_by": {
+                    "description": "The user who posted the message. Absent when the message has no\nauthor, such as one the agent wrote.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "file": {
                     "$ref": "#/definitions/codersdk.ChatAttachmentFile"
                 },
