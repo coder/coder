@@ -88,6 +88,13 @@ func Test_Levenshtein_Matches(t *testing.T) {
 			Expected:    []string{"boo", "boof"},
 		},
 		{
+			Name:        "longer string exceeds max distance",
+			Needle:      "a",
+			MaxDistance: 1,
+			Haystack:    []string{"abc"},
+			Expected:    []string{},
+		},
+		{
 			Name:        "longer input",
 			Needle:      "kuberenetes",
 			MaxDistance: 5,
@@ -169,6 +176,20 @@ func Test_Levenshtein_Distance(t *testing.T) {
 			B:        "bar",
 			MaxDist:  -1,
 			Expected: 3,
+		},
+		{
+			Name:     "shorter string counts the remaining target",
+			A:        "a",
+			B:        "abc",
+			MaxDist:  -1,
+			Expected: 2,
+		},
+		{
+			Name:     "max distance is not exceeded by a later match",
+			A:        "ab",
+			B:        "bab",
+			MaxDist:  1,
+			Expected: 1,
 		},
 		{
 			Name:    "different strings, max distance 2",
