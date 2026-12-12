@@ -3,6 +3,7 @@ import {
 	updateUserDefaultWorkspaceSchedule,
 	userDefaultWorkspaceSchedule,
 } from "#/api/queries/settings";
+import { workspaces } from "#/api/queries/workspaces";
 import { Alert } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
@@ -21,6 +22,8 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 	const { user: me } = useAuthenticated();
 	const queryClient = useQueryClient();
 	const scheduleQuery = useQuery(userDefaultWorkspaceSchedule(me.id));
+	const workspacesQuery = useQuery(workspaces({ q: "owner:me" }));
+	const error = scheduleQuery.error ?? workspacesQuery.error;
 	const saveSchedule = updateUserDefaultWorkspaceSchedule(me.id, queryClient);
 	const updateMutation = useMutation({
 		...saveSchedule,
@@ -43,9 +46,7 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 				</SettingsHeaderDescription>
 			</SettingsHeader>
 
-			{scheduleQuery.error && (
-				<ErrorAlert error={scheduleQuery.error} className="mb-4" />
-			)}
+			{error && <ErrorAlert error={error} className="mb-4" />}
 			{scheduleQuery.isLoading && <Loader />}
 			{scheduleQuery.data && (
 				<>
@@ -54,6 +55,7 @@ const UserWorkspaceSchedulePage: React.FC = () => {
 					</Alert>
 					<UserWorkspaceScheduleForm
 						initialSchedule={scheduleQuery.data}
+						workspaces={workspacesQuery.data?.workspaces}
 						now={new Date()}
 						saveError={updateMutation.error}
 						onSave={(request) => updateMutation.mutate(request)}
