@@ -1,6 +1,14 @@
 {
 	"anthropic": [
 		{
+			"modelIdentifier": "claude-fable-5-2",
+			"reasoningEffort": "high"
+		},
+		{
+			"modelIdentifier": "claude-mythos-5-2",
+			"reasoningEffort": "high"
+		},
+		{
 			"modelIdentifier": "claude-fable-5-1",
 			"reasoningEffort": "high"
 		},
@@ -57,6 +65,9 @@
 	],
 	"azure": [
 		{
+			"modelIdentifier": "claude-fable-5-2"
+		},
+		{
 			"modelIdentifier": "claude-fable-5-1"
 		},
 		{
@@ -87,7 +98,13 @@
 			"modelIdentifier": "claude-haiku-4-5"
 		},
 		{
+			"modelIdentifier": "gpt-6.2-astra"
+		},
+		{
 			"modelIdentifier": "gpt-6-astra"
+		},
+		{
+			"modelIdentifier": "gpt-6.2-sol"
 		},
 		{
 			"modelIdentifier": "gpt-6.1-sol"
@@ -142,6 +159,10 @@
 		{
 			"modelIdentifier": "anthropic.claude-opus-5",
 			"aliases": ["global.anthropic.claude-opus-5"]
+		},
+		{
+			"modelIdentifier": "anthropic.claude-fable-5-2",
+			"aliases": ["global.anthropic.claude-fable-5-2"]
 		},
 		{
 			"modelIdentifier": "anthropic.claude-fable-5-1",
@@ -200,6 +221,10 @@
 		}
 	],
 	"openai": [
+		{
+			"modelIdentifier": "gpt-6.3-astra",
+			"reasoningEffort": "medium"
+		},
 		{
 			"modelIdentifier": "gpt-6.2-astra",
 			"reasoningEffort": "medium"
@@ -262,6 +287,9 @@
 	],
 	"openrouter": [
 		{
+			"modelIdentifier": "openai/gpt-6.3-astra"
+		},
+		{
 			"modelIdentifier": "openai/gpt-6.2-astra"
 		},
 		{
@@ -304,6 +332,9 @@
 			"modelIdentifier": "moonshotai/kimi-k2.7-code"
 		},
 		{
+			"modelIdentifier": "z-ai/glm-5.4"
+		},
+		{
 			"modelIdentifier": "z-ai/glm-5.3"
 		},
 		{
@@ -311,6 +342,9 @@
 		},
 		{
 			"modelIdentifier": "z-ai/glm-5.2"
+		},
+		{
+			"modelIdentifier": "anthropic/claude-fable-5.2"
 		},
 		{
 			"modelIdentifier": "anthropic/claude-fable-5.1"
@@ -371,6 +405,9 @@
 		},
 		{
 			"modelIdentifier": "deepseek/deepseek-v4-pro"
+		},
+		{
+			"modelIdentifier": "qwen/qwen4-max"
 		},
 		{
 			"modelIdentifier": "qwen/qwen3.8-max-0902",
@@ -389,10 +426,16 @@
 			"modelIdentifier": "x-ai/grok-4.6"
 		},
 		{
+			"modelIdentifier": "minimax/minimax-m4"
+		},
+		{
 			"modelIdentifier": "minimax/minimax-m3"
 		}
 	],
 	"vercel": [
+		{
+			"modelIdentifier": "openai/gpt-6.3-astra"
+		},
 		{
 			"modelIdentifier": "openai/gpt-6.2-astra"
 		},
@@ -436,6 +479,9 @@
 			"modelIdentifier": "moonshotai/kimi-k2.7-code"
 		},
 		{
+			"modelIdentifier": "zai/glm-5.4"
+		},
+		{
 			"modelIdentifier": "zai/glm-5.3"
 		},
 		{
@@ -443,6 +489,9 @@
 		},
 		{
 			"modelIdentifier": "zai/glm-5.2"
+		},
+		{
+			"modelIdentifier": "anthropic/claude-fable-5.2"
 		},
 		{
 			"modelIdentifier": "anthropic/claude-fable-5.1"
@@ -505,6 +554,9 @@
 			"modelIdentifier": "deepseek/deepseek-v4-pro"
 		},
 		{
+			"modelIdentifier": "alibaba/qwen4-max"
+		},
+		{
 			"modelIdentifier": "alibaba/qwen3.8-max-0902",
 			"displayName": "Qwen3.8 Max"
 		},
@@ -516,6 +568,9 @@
 		},
 		{
 			"modelIdentifier": "spacexai/grok-4.6"
+		},
+		{
+			"modelIdentifier": "minimax/minimax-m4"
 		},
 		{
 			"modelIdentifier": "minimax/minimax-m3"
