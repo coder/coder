@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/codersdk"
@@ -135,7 +136,7 @@ func TestAgentScript(t *testing.T) {
 			t.Parallel()
 
 			ctx := testutil.Context(t, testutil.WaitLong)
-			const expectedToken = "5c14f3c2-2d1a-4b77-9e2e-7b9d6c01a234"
+			expectedToken := uuid.NewString()
 			var logAttempts atomic.Int32
 			uploadedCh := make(chan agentsdk.PatchLogs, 1)
 
@@ -186,7 +187,7 @@ func TestAgentScript(t *testing.T) {
 			script = strings.ReplaceAll(script, "${AUTH_TYPE}", "token")
 
 			output := testutil.NewWaitBuffer()
-			// nolint:gosec
+			//nolint:gosec // Executes embedded bootstrap script against a local httptest server.
 			cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
 			cmd.Env = append(os.Environ(), "CODER_AGENT_TOKEN="+expectedToken)
 			cmd.WaitDelay = time.Second
@@ -226,7 +227,7 @@ func TestAgentScript(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		const expectedToken = "6d25f4d3-3e2b-4c88-af3f-8c0e7d12b345"
+		expectedToken := uuid.NewString()
 		uploadedCh := make(chan agentsdk.PatchLogs, 1)
 
 		srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
@@ -264,7 +265,7 @@ func TestAgentScript(t *testing.T) {
 		script = strings.ReplaceAll(script, "${AUTH_TYPE}", "token")
 
 		output := testutil.NewWaitBuffer()
-		// nolint:gosec
+		//nolint:gosec // Executes embedded bootstrap script against a local httptest server.
 		cmd := exec.CommandContext(ctx, "sh", "-c", "sh -c '"+script+"'")
 		cmd.Env = append(os.Environ(), "CODER_AGENT_TOKEN="+expectedToken)
 		cmd.WaitDelay = time.Second
