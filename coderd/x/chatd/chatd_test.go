@@ -9832,6 +9832,90 @@ func TestChatRechecksWorkspaceAccess(t *testing.T) {
 	}
 }
 
+// TestChatDoesNotDialAgentOfAnotherWorkspace verifies that a turn never dials
+// a bound agent that belongs to a workspace other than the chat's, which a
+// racing workspace switch can leave on the chat row. The turn resolves the
+// chat workspace's own agent instead.
+func TestChatDoesNotDialAgentOfAnotherWorkspace(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, ps := dbtestutil.NewDB(t)
+	var streamCalls atomic.Int32
+	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		if !req.Stream {
+			return chattest.OpenAINonStreamingResponse("title")
+		}
+		if streamCalls.Add(1)%2 == 1 {
+			return chattest.OpenAIStreamingResponse(
+				chattest.OpenAIToolCallChunk("read_file", `{"path":"/tmp/file.txt"}`),
+			)
+		}
+		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
+	})
+	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+	boundWS, boundAgent := seedWorkspaceWithAgent(t, db, user.ID)
+	otherWS, otherAgent := seedWorkspaceWithAgent(t, db, user.ID)
+	require.NotEqual(t, boundWS.ID, otherWS.ID)
+
+	ctrl := gomock.NewController(t)
+	mockConn := agentconnmock.NewMockAgentConn(ctrl)
+	setupToolExecutionAgentConn(t, mockConn)
+	mockConn.EXPECT().ReadFileLines(gomock.Any(), "/tmp/file.txt", gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(workspacesdk.ReadFileLinesResponse{
+			Success: true, FileSize: 4, TotalLines: 1, LinesRead: 1, Content: "data",
+		}, nil).
+		Times(2)
+	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+		cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			if agentID == otherAgent.ID {
+				t.Error("chat dialed an agent that belongs to another workspace")
+				return nil, nil, xerrors.New("unexpected dial")
+			}
+			require.Equal(t, boundAgent.ID, agentID)
+			return mockConn, func() {}, nil
+		}
+	})
+
+	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+		OrganizationID: org.ID,
+		OwnerID:        user.ID,
+		WorkspaceID:    uuid.NullUUID{UUID: boundWS.ID, Valid: true},
+		AgentID:        uuid.NullUUID{UUID: boundAgent.ID, Valid: true},
+		Title:          "agent-workspace-mismatch",
+		ModelConfigID:  model.ID,
+		InitialUserContent: []codersdk.ChatMessagePart{
+			codersdk.ChatMessageText("read the file"),
+		},
+	})
+	require.NoError(t, err)
+	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+	// Leave the other workspace's agent on the chat row, as a stale
+	// UpdateChatBuildAgentBinding write after a workspace switch would.
+	_, err = db.UpdateChatBuildAgentBinding(ctx, database.UpdateChatBuildAgentBindingParams{
+		ID:      chat.ID,
+		AgentID: uuid.NullUUID{UUID: otherAgent.ID, Valid: true},
+	})
+	require.NoError(t, err)
+
+	_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
+		ChatID:        chat.ID,
+		CreatedBy:     user.ID,
+		ModelConfigID: model.ID,
+		Content:       []codersdk.ChatMessagePart{codersdk.ChatMessageText("read it again")},
+	})
+	require.NoError(t, err)
+	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+	require.Equal(t, int32(4), streamCalls.Load())
+
+	rebound, err := db.GetChatByID(ctx, chat.ID)
+	require.NoError(t, err)
+	require.Equal(t, uuid.NullUUID{UUID: boundAgent.ID, Valid: true}, rebound.AgentID,
+		"the chat should be rebound to its own workspace's agent")
+}
+
 func setOpenAIProviderBaseURL(
 	ctx context.Context,
 	t *testing.T,

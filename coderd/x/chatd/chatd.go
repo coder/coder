@@ -870,7 +870,7 @@ func callerModelConfigContext(
 func (p *Server) authorizeChatWorkspace(
 	ctx context.Context,
 	ownerID uuid.UUID,
-	workspace database.Workspace,
+	workspace database.WorkspaceTable,
 ) error {
 	if p.authorizer == nil {
 		return xerrors.New("chat workspace authorizer is not configured")

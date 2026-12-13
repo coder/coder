@@ -51,7 +51,7 @@ func (p *Server) awaitSubagent(
 	// Recording a computer_use child is best-effort and never blocks the wait.
 	var recordingID string
 	var agentConn workspacesdk.AgentConn
-	if target := p.subagentTargetChatInfo(ctx, targetChatID, "recording"); target != nil && target.Mode.Valid && target.Mode.ChatMode == database.ChatModeComputerUse && target.AgentID.Valid && p.agentConnFn != nil && p.chatOwnerCanUseWorkspace(ctx, parent.OwnerID, target.WorkspaceID, "desktop recording") {
+	if target := p.subagentTargetChatInfo(ctx, targetChatID, "recording"); target != nil && target.Mode.Valid && target.Mode.ChatMode == database.ChatModeComputerUse && target.AgentID.Valid && p.agentConnFn != nil && p.chatOwnerCanUseWorkspaceAgent(ctx, parent.OwnerID, target.WorkspaceID, target.AgentID, "desktop recording") {
 		conn, closeFn, connErr := p.agentConnFn(ctx, target.AgentID.UUID)
 		if connErr == nil {
 			agentConn = conn
@@ -183,24 +183,43 @@ func (p *Server) listSubagents(ctx context.Context, parentChatID uuid.UUID) ([]d
 	return children, nil
 }
 
-// chatOwnerCanUseWorkspace reports whether ownerID may still use
-// workspaceID. Paths that dial a chat's agent outside turn preparation call
-// it first, so they stop once the chat owner loses access. purpose names the
-// skipped operation in logs.
-func (p *Server) chatOwnerCanUseWorkspace(ctx context.Context, ownerID uuid.UUID, workspaceID uuid.NullUUID, purpose string) bool {
-	if !workspaceID.Valid {
+// chatOwnerCanUseWorkspaceAgent reports whether ownerID may still use the
+// agent agentID of workspaceID. Paths that dial a chat's agent outside turn
+// preparation call it first, so they stop once the chat owner loses access.
+// It authorizes the workspace that owns the agent and requires it to be the
+// chat's workspace, so a stale agent binding from another workspace is never
+// dialed. purpose names the skipped operation in logs.
+func (p *Server) chatOwnerCanUseWorkspaceAgent(
+	ctx context.Context,
+	ownerID uuid.UUID,
+	workspaceID uuid.NullUUID,
+	agentID uuid.NullUUID,
+	purpose string,
+) bool {
+	if !workspaceID.Valid || !agentID.Valid {
 		return false
 	}
-	logger := p.logger.With(slog.F("owner_id", ownerID), slog.F("workspace_id", workspaceID.UUID))
-	workspace, err := p.db.GetWorkspaceByID(ctx, workspaceID.UUID)
+	logger := p.logger.With(
+		slog.F("owner_id", ownerID),
+		slog.F("workspace_id", workspaceID.UUID),
+		slog.F("agent_id", agentID.UUID),
+	)
+	row, err := p.db.GetWorkspaceAgentAndWorkspaceByID(ctx, agentID.UUID)
 	if err != nil {
-		logger.Warn(ctx, "skipping "+purpose+": failed to load workspace", slog.Error(err))
+		if !xerrors.Is(err, sql.ErrNoRows) {
+			logger.Warn(ctx, "skipping "+purpose+": failed to load agent and workspace", slog.Error(err))
+		}
 		return false
 	}
-	if workspace.Deleted {
+	if row.WorkspaceTable.ID != workspaceID.UUID {
+		logger.Warn(ctx, "skipping "+purpose+": agent belongs to another workspace",
+			slog.F("agent_workspace_id", row.WorkspaceTable.ID))
 		return false
 	}
-	if err := p.authorizeChatWorkspace(ctx, ownerID, workspace); err != nil {
+	if row.WorkspaceTable.Deleted {
+		return false
+	}
+	if err := p.authorizeChatWorkspace(ctx, ownerID, row.WorkspaceTable); err != nil {
 		logger.Warn(ctx, "skipping "+purpose+": chat owner cannot use workspace", slog.Error(err))
 		return false
 	}
