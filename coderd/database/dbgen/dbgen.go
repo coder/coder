@@ -1879,6 +1879,23 @@ func FoundationBuild(t testing.TB, db database.Store, seed database.FoundationBu
 	return build
 }
 
+// WorkspaceBuildFoundationBuild pins a foundation build to a workspace build.
+// The foundation build is an apply of the foundation of the template of the
+// build's workspace.
+func WorkspaceBuildFoundationBuild(t testing.TB, db database.Store, workspaceBuildID uuid.UUID, foundationBuild database.FoundationBuild) database.WorkspaceBuildFoundationBuild {
+	rows, err := db.InsertWorkspaceBuildFoundationBuild(genCtx, database.InsertWorkspaceBuildFoundationBuildParams{
+		WorkspaceBuildID:  workspaceBuildID,
+		FoundationBuildID: foundationBuild.ID,
+	})
+	require.NoError(t, err, "insert workspace build foundation build")
+	require.EqualValues(t, 1, rows, "the foundation build is an apply of the template's foundation")
+	return database.WorkspaceBuildFoundationBuild{
+		WorkspaceBuildID:  workspaceBuildID,
+		FoundationID:      foundationBuild.FoundationID,
+		FoundationBuildID: foundationBuild.ID,
+	}
+}
+
 func TemplateVersionVariable(t testing.TB, db database.Store, orig database.TemplateVersionVariable) database.TemplateVersionVariable {
 	version, err := db.InsertTemplateVersionVariable(genCtx, database.InsertTemplateVersionVariableParams{
 		TemplateVersionID: takeFirst(orig.TemplateVersionID, uuid.New()),

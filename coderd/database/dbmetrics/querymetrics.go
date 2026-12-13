@@ -344,6 +344,14 @@ func (m queryMetricsStore) ClearWorkspaceSecretsByWorkspaceID(ctx context.Contex
 	return r0
 }
 
+func (m queryMetricsStore) CopyWorkspaceBuildFoundationBuilds(ctx context.Context, arg uuid.UUID) ([]database.WorkspaceBuildFoundationBuild, error) {
+	start := time.Now()
+	r0, r1 := m.s.CopyWorkspaceBuildFoundationBuilds(ctx, arg)
+	m.queryLatencies.WithLabelValues("CopyWorkspaceBuildFoundationBuilds").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "CopyWorkspaceBuildFoundationBuilds").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.CountAIBridgeSessions(ctx, arg)
@@ -2480,6 +2488,14 @@ func (m queryMetricsStore) GetFoundationByID(ctx context.Context, id uuid.UUID) 
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetFoundationByIDForShare(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetFoundationByIDForShare(ctx, id)
+	m.queryLatencies.WithLabelValues("GetFoundationByIDForShare").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetFoundationByIDForShare").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetFoundationByIDForUpdate(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetFoundationByIDForUpdate(ctx, id)
@@ -4296,6 +4312,14 @@ func (m queryMetricsStore) GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx cont
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx context.Context, workspaceBuildIds []uuid.UUID) ([]database.WorkspaceBuildFoundationBuild, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, workspaceBuildIds)
+	m.queryLatencies.WithLabelValues("GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetWorkspaceBuildMetricsByResourceID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceBuildMetricsByResourceIDRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetWorkspaceBuildMetricsByResourceID(ctx, id)
@@ -5310,6 +5334,14 @@ func (m queryMetricsStore) InsertWorkspaceBuild(ctx context.Context, arg databas
 	m.queryLatencies.WithLabelValues("InsertWorkspaceBuild").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertWorkspaceBuild").Inc()
 	return r0
+}
+
+func (m queryMetricsStore) InsertWorkspaceBuildFoundationBuild(ctx context.Context, arg database.InsertWorkspaceBuildFoundationBuildParams) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertWorkspaceBuildFoundationBuild(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertWorkspaceBuildFoundationBuild").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertWorkspaceBuildFoundationBuild").Inc()
+	return r0, r1
 }
 
 func (m queryMetricsStore) InsertWorkspaceBuildOrchestration(ctx context.Context, arg database.InsertWorkspaceBuildOrchestrationParams) (database.WorkspaceBuildOrchestration, error) {
@@ -7007,6 +7039,14 @@ func (m queryMetricsStore) UpdateWorkspaceBuildFlagsByID(ctx context.Context, ar
 	m.queryLatencies.WithLabelValues("UpdateWorkspaceBuildFlagsByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateWorkspaceBuildFlagsByID").Inc()
 	return r0
+}
+
+func (m queryMetricsStore) UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx context.Context, workspaceBuildID database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams) (database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx, workspaceBuildID)
+	m.queryLatencies.WithLabelValues("UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild").Inc()
+	return r0, r1
 }
 
 func (m queryMetricsStore) UpdateWorkspaceBuildNotifiedAutostopDeadline(ctx context.Context, arg database.UpdateWorkspaceBuildNotifiedAutostopDeadlineParams) error {

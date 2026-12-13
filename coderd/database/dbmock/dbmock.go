@@ -480,6 +480,21 @@ func (mr *MockStoreMockRecorder) ClearWorkspaceSecretsByWorkspaceID(ctx, workspa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearWorkspaceSecretsByWorkspaceID", reflect.TypeOf((*MockStore)(nil).ClearWorkspaceSecretsByWorkspaceID), ctx, workspaceID)
 }
 
+// CopyWorkspaceBuildFoundationBuilds mocks base method.
+func (m *MockStore) CopyWorkspaceBuildFoundationBuilds(ctx context.Context, workspaceBuildID uuid.UUID) ([]database.WorkspaceBuildFoundationBuild, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CopyWorkspaceBuildFoundationBuilds", ctx, workspaceBuildID)
+	ret0, _ := ret[0].([]database.WorkspaceBuildFoundationBuild)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CopyWorkspaceBuildFoundationBuilds indicates an expected call of CopyWorkspaceBuildFoundationBuilds.
+func (mr *MockStoreMockRecorder) CopyWorkspaceBuildFoundationBuilds(ctx, workspaceBuildID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CopyWorkspaceBuildFoundationBuilds", reflect.TypeOf((*MockStore)(nil).CopyWorkspaceBuildFoundationBuilds), ctx, workspaceBuildID)
+}
+
 // CountAIBridgeSessions mocks base method.
 func (m *MockStore) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -4660,6 +4675,21 @@ func (mr *MockStoreMockRecorder) GetFoundationByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationByID", reflect.TypeOf((*MockStore)(nil).GetFoundationByID), ctx, id)
 }
 
+// GetFoundationByIDForShare mocks base method.
+func (m *MockStore) GetFoundationByIDForShare(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetFoundationByIDForShare", ctx, id)
+	ret0, _ := ret[0].(database.Foundation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetFoundationByIDForShare indicates an expected call of GetFoundationByIDForShare.
+func (mr *MockStoreMockRecorder) GetFoundationByIDForShare(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetFoundationByIDForShare", reflect.TypeOf((*MockStore)(nil).GetFoundationByIDForShare), ctx, id)
+}
+
 // GetFoundationByIDForUpdate mocks base method.
 func (m *MockStore) GetFoundationByIDForUpdate(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	m.ctrl.T.Helper()
@@ -8095,6 +8125,21 @@ func (mr *MockStoreMockRecorder) GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ct
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceBuildByWorkspaceIDAndBuildNumber", reflect.TypeOf((*MockStore)(nil).GetWorkspaceBuildByWorkspaceIDAndBuildNumber), ctx, arg)
 }
 
+// GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs mocks base method.
+func (m *MockStore) GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx context.Context, workspaceBuildIds []uuid.UUID) ([]database.WorkspaceBuildFoundationBuild, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs", ctx, workspaceBuildIds)
+	ret0, _ := ret[0].([]database.WorkspaceBuildFoundationBuild)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs indicates an expected call of GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs.
+func (mr *MockStoreMockRecorder) GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, workspaceBuildIds any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs", reflect.TypeOf((*MockStore)(nil).GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs), ctx, workspaceBuildIds)
+}
+
 // GetWorkspaceBuildMetricsByResourceID mocks base method.
 func (m *MockStore) GetWorkspaceBuildMetricsByResourceID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceBuildMetricsByResourceIDRow, error) {
 	m.ctrl.T.Helper()
@@ -9995,6 +10040,21 @@ func (m *MockStore) InsertWorkspaceBuild(ctx context.Context, arg database.Inser
 func (mr *MockStoreMockRecorder) InsertWorkspaceBuild(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertWorkspaceBuild", reflect.TypeOf((*MockStore)(nil).InsertWorkspaceBuild), ctx, arg)
+}
+
+// InsertWorkspaceBuildFoundationBuild mocks base method.
+func (m *MockStore) InsertWorkspaceBuildFoundationBuild(ctx context.Context, arg database.InsertWorkspaceBuildFoundationBuildParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertWorkspaceBuildFoundationBuild", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertWorkspaceBuildFoundationBuild indicates an expected call of InsertWorkspaceBuildFoundationBuild.
+func (mr *MockStoreMockRecorder) InsertWorkspaceBuildFoundationBuild(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertWorkspaceBuildFoundationBuild", reflect.TypeOf((*MockStore)(nil).InsertWorkspaceBuildFoundationBuild), ctx, arg)
 }
 
 // InsertWorkspaceBuildOrchestration mocks base method.
@@ -13205,6 +13265,21 @@ func (m *MockStore) UpdateWorkspaceBuildFlagsByID(ctx context.Context, arg datab
 func (mr *MockStoreMockRecorder) UpdateWorkspaceBuildFlagsByID(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateWorkspaceBuildFlagsByID", reflect.TypeOf((*MockStore)(nil).UpdateWorkspaceBuildFlagsByID), ctx, arg)
+}
+
+// UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild mocks base method.
+func (m *MockStore) UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx context.Context, arg database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams) (database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild", ctx, arg)
+	ret0, _ := ret[0].(database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild indicates an expected call of UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild.
+func (mr *MockStoreMockRecorder) UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild", reflect.TypeOf((*MockStore)(nil).UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild), ctx, arg)
 }
 
 // UpdateWorkspaceBuildNotifiedAutostopDeadline mocks base method.

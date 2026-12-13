@@ -115,6 +115,9 @@ type sqlcQuerier interface {
 	// Drops the values of every live row of the workspace, keeping the rows as
 	// history. Used when the workspace is deleted.
 	ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) error
+	// Copies every pin of the previous build, the build of the same workspace
+	// with the build number one lower, to the workspace build.
+	CopyWorkspaceBuildFoundationBuilds(ctx context.Context, workspaceBuildID uuid.UUID) ([]WorkspaceBuildFoundationBuild, error)
 	CountAIBridgeSessions(ctx context.Context, arg CountAIBridgeSessionsParams) (int64, error)
 	CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error)
 	// Excluding the candidate keeps ownership takeover capacity-neutral.
@@ -740,6 +743,7 @@ type sqlcQuerier interface {
 	GetFoundationBuildProvisionerStateByID(ctx context.Context, id uuid.UUID) (GetFoundationBuildProvisionerStateByIDRow, error)
 	GetFoundationBuildsByFoundationID(ctx context.Context, arg GetFoundationBuildsByFoundationIDParams) ([]FoundationBuild, error)
 	GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error)
+	GetFoundationByIDForShare(ctx context.Context, id uuid.UUID) (Foundation, error)
 	GetFoundationByIDForUpdate(ctx context.Context, id uuid.UUID) (Foundation, error)
 	// A deleted foundation frees its name, so only foundations that are not
 	// deleted are matched.
@@ -1247,6 +1251,7 @@ type sqlcQuerier interface {
 	GetWorkspaceBuildByID(ctx context.Context, id uuid.UUID) (WorkspaceBuild, error)
 	GetWorkspaceBuildByJobID(ctx context.Context, jobID uuid.UUID) (WorkspaceBuild, error)
 	GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx context.Context, arg GetWorkspaceBuildByWorkspaceIDAndBuildNumberParams) (WorkspaceBuild, error)
+	GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx context.Context, workspaceBuildIds []uuid.UUID) ([]WorkspaceBuildFoundationBuild, error)
 	// Returns build metadata for e2e workspace build duration metrics.
 	// Also checks if all agents are ready and returns the worst status.
 	GetWorkspaceBuildMetricsByResourceID(ctx context.Context, id uuid.UUID) (GetWorkspaceBuildMetricsByResourceIDRow, error)
@@ -1421,6 +1426,9 @@ type sqlcQuerier interface {
 	// inserts for one foundation cannot read the same number. A caller without
 	// the lock waits for it in the update, and then fails on the unique
 	// build_number if the holder inserted a build.
+	// A workspace start in a repeatable read transaction depends on the update:
+	// its share lock on the foundation's row (GetFoundationByIDForShare) fails
+	// when the row changed after the transaction's snapshot.
 	// An empty provisioner_state is stored as NULL, with a NULL key ID.
 	InsertFoundationBuild(ctx context.Context, arg InsertFoundationBuildParams) error
 	// The version takes the next version_number of its foundation. Callers hold
@@ -1497,6 +1505,10 @@ type sqlcQuerier interface {
 	InsertWorkspaceAppStats(ctx context.Context, arg InsertWorkspaceAppStatsParams) error
 	InsertWorkspaceAppStatus(ctx context.Context, arg InsertWorkspaceAppStatusParams) (WorkspaceAppStatus, error)
 	InsertWorkspaceBuild(ctx context.Context, arg InsertWorkspaceBuildParams) error
+	// Pins the foundation build to the workspace build when the foundation build
+	// is an apply of the foundation of the template of the build's workspace.
+	// It writes nothing otherwise, and returns the number of rows it wrote.
+	InsertWorkspaceBuildFoundationBuild(ctx context.Context, arg InsertWorkspaceBuildFoundationBuildParams) (int64, error)
 	InsertWorkspaceBuildOrchestration(ctx context.Context, arg InsertWorkspaceBuildOrchestrationParams) (WorkspaceBuildOrchestration, error)
 	InsertWorkspaceBuildParameters(ctx context.Context, arg InsertWorkspaceBuildParametersParams) error
 	InsertWorkspaceModule(ctx context.Context, arg InsertWorkspaceModuleParams) (WorkspaceModule, error)
@@ -1975,6 +1987,18 @@ type sqlcQuerier interface {
 	UpdateWorkspaceBuildCostByID(ctx context.Context, arg UpdateWorkspaceBuildCostByIDParams) error
 	UpdateWorkspaceBuildDeadlineByID(ctx context.Context, arg UpdateWorkspaceBuildDeadlineByIDParams) error
 	UpdateWorkspaceBuildFlagsByID(ctx context.Context, arg UpdateWorkspaceBuildFlagsByIDParams) error
+	// Gives a start whose job completed failed or canceled the pins of the
+	// previous build, the build of the same workspace with the build number one
+	// lower, when that build has a pin, the two builds' pins differ, and either
+	// the start has no pin, or it has the previous build's template version and
+	// an unchanged state. The state is unchanged when the two builds store the
+	// same bytes, where NULL and zero bytes are both the empty state, or when
+	// managed_resources_equal is true. The bytes are compared only when
+	// managed_resources_equal is false. The previous build's pins are upserted
+	// onto the build, and the build's pins of other foundations are removed.
+	// It returns how many pins it removed and wrote, and whether every test but
+	// the one of the state held.
+	UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx context.Context, arg UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams) (UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow, error)
 	// Stamps the deadline value that an autostop reminder was last sent for. Once
 	// this equals the build's deadline the reminder is considered handled and the
 	// lifecycle executor will not send another for this deadline, which makes the

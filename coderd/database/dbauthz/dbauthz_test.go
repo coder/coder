@@ -3482,6 +3482,11 @@ func (s *MethodTestSuite) TestFoundation() {
 		dbm.EXPECT().GetFoundationByIDForUpdate(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
 		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(f)
 	}))
+	s.Run("GetFoundationByIDForShare", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		f := testutil.Fake(s.T(), faker, database.Foundation{})
+		dbm.EXPECT().GetFoundationByIDForShare(gomock.Any(), f.ID).Return(f, nil).AnyTimes()
+		check.Args(f.ID).Asserts(f, policy.ActionRead).Returns(f)
+	}))
 	s.Run("GetFoundationByOrganizationAndName", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		f := testutil.Fake(s.T(), faker, database.Foundation{})
 		arg := database.GetFoundationByOrganizationAndNameParams{OrganizationID: f.OrganizationID, Name: f.Name}
@@ -5097,6 +5102,56 @@ func (s *MethodTestSuite) TestWorkspace() {
 		dbm.EXPECT().InsertWorkspaceBuildParameters(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionDelete)
 	}))
+	s.Run("Start/InsertWorkspaceBuildFoundationBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		w := testutil.Fake(s.T(), faker, database.Workspace{})
+		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{
+			WorkspaceID: w.ID,
+			Transition:  database.WorkspaceTransitionStart,
+		})
+		arg := database.InsertWorkspaceBuildFoundationBuildParams{
+			WorkspaceBuildID:  b.ID,
+			FoundationBuildID: uuid.New(),
+		}
+		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().InsertWorkspaceBuildFoundationBuild(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
+		check.Args(arg).Asserts(w, policy.ActionWorkspaceStart).Returns(int64(1))
+	}))
+	s.Run("Stop/CopyWorkspaceBuildFoundationBuilds", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		w := testutil.Fake(s.T(), faker, database.Workspace{})
+		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{
+			WorkspaceID: w.ID,
+			Transition:  database.WorkspaceTransitionStop,
+		})
+		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().CopyWorkspaceBuildFoundationBuilds(gomock.Any(), b.ID).Return([]database.WorkspaceBuildFoundationBuild{}, nil).AnyTimes()
+		check.Args(b.ID).Asserts(w, policy.ActionWorkspaceStop).Returns([]database.WorkspaceBuildFoundationBuild{})
+	}))
+	s.Run("Delete/CopyWorkspaceBuildFoundationBuilds", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		w := testutil.Fake(s.T(), faker, database.Workspace{})
+		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{
+			WorkspaceID: w.ID,
+			Transition:  database.WorkspaceTransitionDelete,
+		})
+		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().CopyWorkspaceBuildFoundationBuilds(gomock.Any(), b.ID).Return([]database.WorkspaceBuildFoundationBuild{}, nil).AnyTimes()
+		check.Args(b.ID).Asserts(w, policy.ActionDelete).Returns([]database.WorkspaceBuildFoundationBuild{})
+	}))
+	s.Run("UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		w := testutil.Fake(s.T(), faker, database.Workspace{})
+		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{
+			WorkspaceID: w.ID,
+			Transition:  database.WorkspaceTransitionStart,
+		})
+		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		arg := database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams{WorkspaceBuildID: b.ID, ManagedResourcesEqual: true}
+		row := database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow{Removed: 0, Written: 1, AllButStateHeld: true}
+		dbm.EXPECT().UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(gomock.Any(), arg).Return(row, nil).AnyTimes()
+		check.Args(arg).Asserts(w, policy.ActionUpdate).Returns(row)
+	}))
 	s.Run("UpdateWorkspace", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		expected := testutil.Fake(s.T(), faker, database.WorkspaceTable{ID: w.ID})
@@ -5908,6 +5963,13 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		check.Args(ids).
 			Asserts(rbac.ResourceSystem, policy.ActionRead).
 			Returns([]database.WorkspaceResource{})
+	}))
+	s.Run("GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		ids := []uuid.UUID{uuid.New(), uuid.New()}
+		dbm.EXPECT().GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(gomock.Any(), ids).Return([]database.WorkspaceBuildFoundationBuild{}, nil).AnyTimes()
+		check.Args(ids).
+			Asserts(rbac.ResourceSystem, policy.ActionRead).
+			Returns([]database.WorkspaceBuildFoundationBuild{})
 	}))
 	s.Run("GetWorkspaceResourceMetadataByResourceIDs", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		ids := []uuid.UUID{uuid.New(), uuid.New()}
@@ -7322,6 +7384,56 @@ func (s *MethodTestSuite) TestAuthorizePrebuiltWorkspace() {
 				}
 				return nil
 			}).Asserts(w, policy.ActionDelete, w.AsPrebuild(), policy.ActionDelete)
+	}))
+	// prebuiltWorkspaceBuild inserts a build of a prebuilt workspace with the
+	// given transition.
+	prebuiltWorkspaceBuild := func(db database.Store, transition database.WorkspaceTransition) (database.WorkspaceTable, database.WorkspaceBuild) {
+		u := dbgen.User(s.T(), db, database.User{})
+		o := dbgen.Organization(s.T(), db, database.Organization{})
+		tpl := dbgen.Template(s.T(), db, database.Template{
+			OrganizationID: o.ID,
+			CreatedBy:      u.ID,
+		})
+		w := dbgen.Workspace(s.T(), db, database.WorkspaceTable{
+			TemplateID:     tpl.ID,
+			OrganizationID: o.ID,
+			OwnerID:        database.PrebuildsSystemUserID,
+		})
+		pj := dbgen.ProvisionerJob(s.T(), db, nil, database.ProvisionerJob{
+			OrganizationID: o.ID,
+		})
+		tv := dbgen.TemplateVersion(s.T(), db, database.TemplateVersion{
+			TemplateID:     uuid.NullUUID{UUID: tpl.ID, Valid: true},
+			OrganizationID: o.ID,
+			CreatedBy:      u.ID,
+		})
+		wb := dbgen.WorkspaceBuild(s.T(), db, database.WorkspaceBuild{
+			JobID:             pj.ID,
+			Transition:        transition,
+			WorkspaceID:       w.ID,
+			TemplateVersionID: tv.ID,
+		})
+		return w, wb
+	}
+	// The authorization of the workspace fails, and the one of the prebuilt
+	// workspace is then asked.
+	workspaceTypeRefused := func(_ context.Context, _ rbac.Subject, _ policy.Action, obj rbac.Object) error {
+		if obj.Type == rbac.ResourceWorkspace.Type {
+			return xerrors.Errorf("not authorized for workspace type")
+		}
+		return nil
+	}
+	s.Run("PrebuildDelete/CopyWorkspaceBuildFoundationBuilds", s.Subtest(func(db database.Store, check *expects) {
+		w, wb := prebuiltWorkspaceBuild(db, database.WorkspaceTransitionDelete)
+		check.Args(wb.ID).
+			WithSuccessAuthorizer(workspaceTypeRefused).
+			Asserts(w, policy.ActionDelete, w.AsPrebuild(), policy.ActionDelete)
+	}))
+	s.Run("PrebuildUpdate/UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild", s.Subtest(func(db database.Store, check *expects) {
+		w, wb := prebuiltWorkspaceBuild(db, database.WorkspaceTransitionStart)
+		check.Args(database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams{WorkspaceBuildID: wb.ID}).
+			WithSuccessAuthorizer(workspaceTypeRefused).
+			Asserts(w, policy.ActionUpdate, w.AsPrebuild(), policy.ActionUpdate)
 	}))
 }
 
@@ -8880,6 +8992,164 @@ func TestAsProvisionerd(t *testing.T) {
 			}
 			require.Error(t, err, "foundations should deny %s", action)
 		}
+	})
+}
+
+// TestWorkspaceBuildFoundationBuildsSubjects holds which subjects may write
+// and set back the foundation builds a workspace build pins, and read the
+// foundation with a share lock.
+func TestWorkspaceBuildFoundationBuildsSubjects(t *testing.T) {
+	t.Parallel()
+
+	rawDB, _ := dbtestutil.NewDB(t)
+	authz := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+	db := dbauthz.New(rawDB, authz, slogtest.Make(t, nil), coderdtest.AccessControlStorePointer())
+
+	org := dbgen.Organization(t, rawDB, database.Organization{})
+	owner := dbgen.User(t, rawDB, database.User{})
+	dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: owner.ID})
+	other := dbgen.User(t, rawDB, database.User{})
+	dbgen.OrganizationMember(t, rawDB, database.OrganizationMember{OrganizationID: org.ID, UserID: other.ID})
+	memberRole, err := rbac.RoleByName(rbac.RoleMember())
+	require.NoError(t, err)
+	workspaceAccessRole, err := rbac.RoleByName(rbac.ScopedRoleOrgWorkspaceAccess(org.ID))
+	require.NoError(t, err)
+	member := func(user database.User) context.Context {
+		return dbauthz.As(context.Background(), rbac.Subject{
+			ID:     user.ID.String(),
+			Roles:  rbac.Roles{memberRole, workspaceAccessRole},
+			Groups: []string{},
+			Scope:  rbac.ExpandableScope(rbac.ScopeAll),
+		})
+	}
+
+	file := dbgen.File(t, rawDB, database.File{CreatedBy: owner.ID})
+	foundation := dbgen.Foundation(t, rawDB, database.Foundation{OrganizationID: org.ID, CreatedBy: owner.ID})
+	foundationVersion := dbgen.FoundationVersion(t, rawDB, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		FileID:       file.ID,
+		CreatedBy:    owner.ID,
+	})
+	apply := func() database.FoundationBuild {
+		return dbgen.FoundationBuild(t, rawDB, database.FoundationBuildTable{
+			FoundationID:        foundation.ID,
+			OrganizationID:      org.ID,
+			FoundationVersionID: foundationVersion.ID,
+			Action:              database.FoundationBuildActionApply,
+			InitiatorID:         owner.ID,
+			JobID: dbgen.ProvisionerJob(t, rawDB, nil, database.ProvisionerJob{
+				OrganizationID: org.ID,
+				InitiatorID:    owner.ID,
+				Type:           database.ProvisionerJobTypeFoundationBuild,
+			}).ID,
+		})
+	}
+	older, newer := apply(), apply()
+
+	template := dbgen.Template(t, rawDB, database.Template{OrganizationID: org.ID, CreatedBy: owner.ID})
+	attached, err := rawDB.UpdateTemplateFoundationIDByID(context.Background(), database.UpdateTemplateFoundationIDByIDParams{
+		FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
+		UpdatedAt:           dbtime.Now(),
+		ID:                  template.ID,
+		CurrentFoundationID: uuid.NullUUID{},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, attached)
+	templateVersion := dbgen.TemplateVersion(t, rawDB, database.TemplateVersion{
+		TemplateID:     uuid.NullUUID{UUID: template.ID, Valid: true},
+		OrganizationID: org.ID,
+		CreatedBy:      owner.ID,
+	})
+	build := func(workspace database.WorkspaceTable, number int32, status database.ProvisionerJobStatus) database.WorkspaceBuild {
+		now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+		job := database.ProvisionerJob{
+			OrganizationID: org.ID,
+			InitiatorID:    owner.ID,
+			Type:           database.ProvisionerJobTypeWorkspaceBuild,
+			StartedAt:      now,
+			CompletedAt:    now,
+		}
+		if status == database.ProvisionerJobStatusFailed {
+			job.Error = sql.NullString{String: "failed", Valid: true}
+		}
+		return dbgen.WorkspaceBuild(t, rawDB, database.WorkspaceBuild{
+			WorkspaceID:       workspace.ID,
+			TemplateVersionID: templateVersion.ID,
+			BuildNumber:       number,
+			Transition:        database.WorkspaceTransitionStart,
+			InitiatorID:       owner.ID,
+			JobID:             dbgen.ProvisionerJob(t, rawDB, nil, job).ID,
+		})
+	}
+	// failedStart is a workspace of the owner whose second start failed with
+	// the state of the first, and pins another build than the first.
+	failedStart := func(ownerID uuid.UUID) database.WorkspaceBuild {
+		workspace := dbgen.Workspace(t, rawDB, database.WorkspaceTable{
+			OwnerID:        ownerID,
+			OrganizationID: org.ID,
+			TemplateID:     template.ID,
+		})
+		first := build(workspace, 1, database.ProvisionerJobStatusSucceeded)
+		dbgen.WorkspaceBuildFoundationBuild(t, rawDB, first.ID, older)
+		second := build(workspace, 2, database.ProvisionerJobStatusFailed)
+		dbgen.WorkspaceBuildFoundationBuild(t, rawDB, second.ID, newer)
+		return second
+	}
+
+	t.Run("InsertWorkspaceBuildFoundationBuild", func(t *testing.T) {
+		t.Parallel()
+
+		workspace := dbgen.Workspace(t, rawDB, database.WorkspaceTable{
+			OwnerID:        owner.ID,
+			OrganizationID: org.ID,
+			TemplateID:     template.ID,
+		})
+		start := build(workspace, 1, database.ProvisionerJobStatusSucceeded)
+		arg := database.InsertWorkspaceBuildFoundationBuildParams{
+			WorkspaceBuildID:  start.ID,
+			FoundationBuildID: newer.ID,
+		}
+
+		_, err := db.InsertWorkspaceBuildFoundationBuild(member(other), arg)
+		require.True(t, dbauthz.IsNotAuthorizedError(err), "another member: %v", err)
+		rows, err := db.InsertWorkspaceBuildFoundationBuild(member(owner), arg)
+		require.NoError(t, err, "the workspace's owner")
+		require.EqualValues(t, 1, rows)
+	})
+
+	t.Run("UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild", func(t *testing.T) {
+		t.Parallel()
+
+		setBack := func(buildID uuid.UUID) database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams {
+			return database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams{WorkspaceBuildID: buildID}
+		}
+		_, err := db.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(member(other), setBack(failedStart(owner.ID).ID))
+		require.True(t, dbauthz.IsNotAuthorizedError(err), "another member: %v", err)
+
+		for name, ctx := range map[string]context.Context{
+			"owner":       member(owner),
+			"provisioner": dbauthz.AsProvisionerd(context.Background()),
+			"reaper":      dbauthz.AsJobReaper(context.Background()),
+		} {
+			got, err := db.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx, setBack(failedStart(owner.ID).ID))
+			require.NoError(t, err, name)
+			require.EqualValues(t, 1, got.Written, name)
+		}
+
+		// A prebuilt workspace is set back by the provisioner too.
+		got, err := db.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(
+			dbauthz.AsProvisionerd(context.Background()), setBack(failedStart(database.PrebuildsSystemUserID).ID))
+		require.NoError(t, err)
+		require.EqualValues(t, 1, got.Written)
+	})
+
+	t.Run("GetFoundationByIDForShare", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := db.GetFoundationByIDForShare(member(owner), foundation.ID)
+		require.True(t, dbauthz.IsNotAuthorizedError(err), "a member: %v", err)
+		_, err = db.GetFoundationByIDForShare(dbauthz.AsProvisionerd(context.Background()), foundation.ID)
+		require.NoError(t, err, "the provisioner")
 	})
 }
 

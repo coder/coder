@@ -49,6 +49,15 @@ WHERE
 	id = @id :: uuid
 FOR NO KEY UPDATE;
 
+-- name: GetFoundationByIDForShare :one
+SELECT
+	*
+FROM
+	foundations
+WHERE
+	id = @id :: uuid
+FOR SHARE;
+
 -- name: GetFoundationByOrganizationAndName :one
 -- A deleted foundation frees its name, so only foundations that are not
 -- deleted are matched.

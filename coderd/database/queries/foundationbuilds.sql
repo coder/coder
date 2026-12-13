@@ -5,6 +5,9 @@
 -- inserts for one foundation cannot read the same number. A caller without
 -- the lock waits for it in the update, and then fails on the unique
 -- build_number if the holder inserted a build.
+-- A workspace start in a repeatable read transaction depends on the update:
+-- its share lock on the foundation's row (GetFoundationByIDForShare) fails
+-- when the row changed after the transaction's snapshot.
 -- An empty provisioner_state is stored as NULL, with a NULL key ID.
 WITH touched_foundation AS (
 	UPDATE

@@ -213,6 +213,25 @@ func (q *querier) authorizeAIProviderMetadata(ctx context.Context) error {
 	return err
 }
 
+// authorizeWorkspaceBuildTransition authorizes the action of the build's
+// transition on the build's workspace, with the handling of a prebuilt
+// workspace.
+func (q *querier) authorizeWorkspaceBuildTransition(ctx context.Context, workspaceBuildID uuid.UUID) error {
+	build, err := q.db.GetWorkspaceBuildByID(ctx, workspaceBuildID)
+	if err != nil {
+		return err
+	}
+	workspace, err := q.db.GetWorkspaceByID(ctx, build.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	action, err := workspaceTransitionAction(build.Transition)
+	if err != nil {
+		return err
+	}
+	return q.authorizePrebuiltWorkspace(ctx, action, workspace)
+}
+
 func workspaceTransitionAction(transition database.WorkspaceTransition) (policy.Action, error) {
 	switch transition {
 	case database.WorkspaceTransitionStart:
@@ -2134,6 +2153,13 @@ func (q *querier) ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, worksp
 		return err
 	}
 	return q.db.ClearWorkspaceSecretsByWorkspaceID(ctx, workspaceID)
+}
+
+func (q *querier) CopyWorkspaceBuildFoundationBuilds(ctx context.Context, workspaceBuildID uuid.UUID) ([]database.WorkspaceBuildFoundationBuild, error) {
+	if err := q.authorizeWorkspaceBuildTransition(ctx, workspaceBuildID); err != nil {
+		return nil, err
+	}
+	return q.db.CopyWorkspaceBuildFoundationBuilds(ctx, workspaceBuildID)
 }
 
 func (q *querier) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
@@ -4443,6 +4469,10 @@ func (q *querier) GetFoundationByID(ctx context.Context, id uuid.UUID) (database
 	return fetch(q.log, q.auth, q.db.GetFoundationByID)(ctx, id)
 }
 
+func (q *querier) GetFoundationByIDForShare(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
+	return fetch(q.log, q.auth, q.db.GetFoundationByIDForShare)(ctx, id)
+}
+
 func (q *querier) GetFoundationByIDForUpdate(ctx context.Context, id uuid.UUID) (database.Foundation, error) {
 	return fetch(q.log, q.auth, q.db.GetFoundationByIDForUpdate)(ctx, id)
 }
@@ -6343,6 +6373,15 @@ func (q *querier) GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx context.Conte
 	return q.db.GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx, arg)
 }
 
+// GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs asks read on the
+// system for the pins of any list of workspace builds.
+func (q *querier) GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx context.Context, workspaceBuildIDs []uuid.UUID) ([]database.WorkspaceBuildFoundationBuild, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, workspaceBuildIDs)
+}
+
 func (q *querier) GetWorkspaceBuildMetricsByResourceID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceBuildMetricsByResourceIDRow, error) {
 	// Verify access to the resource first.
 	if _, err := q.GetWorkspaceResourceByID(ctx, id); err != nil {
@@ -7448,6 +7487,13 @@ func (q *querier) InsertWorkspaceBuild(ctx context.Context, arg database.InsertW
 	}
 
 	return q.db.InsertWorkspaceBuild(ctx, arg)
+}
+
+func (q *querier) InsertWorkspaceBuildFoundationBuild(ctx context.Context, arg database.InsertWorkspaceBuildFoundationBuildParams) (int64, error) {
+	if err := q.authorizeWorkspaceBuildTransition(ctx, arg.WorkspaceBuildID); err != nil {
+		return 0, err
+	}
+	return q.db.InsertWorkspaceBuildFoundationBuild(ctx, arg)
 }
 
 func (q *querier) InsertWorkspaceBuildOrchestration(ctx context.Context, arg database.InsertWorkspaceBuildOrchestrationParams) (database.WorkspaceBuildOrchestration, error) {
@@ -9806,6 +9852,21 @@ func (q *querier) UpdateWorkspaceBuildFlagsByID(ctx context.Context, arg databas
 		return err
 	}
 	return q.db.UpdateWorkspaceBuildFlagsByID(ctx, arg)
+}
+
+func (q *querier) UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx context.Context, arg database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams) (database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow, error) {
+	build, err := q.db.GetWorkspaceBuildByID(ctx, arg.WorkspaceBuildID)
+	if err != nil {
+		return database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow{}, err
+	}
+	workspace, err := q.db.GetWorkspaceByID(ctx, build.WorkspaceID)
+	if err != nil {
+		return database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow{}, err
+	}
+	if err := q.authorizePrebuiltWorkspace(ctx, policy.ActionUpdate, workspace); err != nil {
+		return database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow{}, err
+	}
+	return q.db.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx, arg)
 }
 
 func (q *querier) UpdateWorkspaceBuildNotifiedAutostopDeadline(ctx context.Context, arg database.UpdateWorkspaceBuildNotifiedAutostopDeadlineParams) error {

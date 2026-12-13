@@ -23421,15 +23421,25 @@ func (f foundationDependentsFixture) workspaceBuild(
 		JobID:             job.ID,
 	})
 	if foundationBuildID != uuid.Nil {
-		// No query writes the table yet.
-		pinned, err := f.sqlDB.ExecContext(ctx, `
-			INSERT INTO workspace_build_foundation_builds (workspace_build_id, foundation_id, foundation_build_id)
-			SELECT $1, foundation_id, id FROM foundation_builds WHERE id = $2`, build.ID, foundationBuildID)
-		require.NoError(t, err)
-		rows, err := pinned.RowsAffected()
-		require.NoError(t, err)
-		require.EqualValues(t, 1, rows, "pinned foundation builds")
+		f.pin(ctx, t, build.ID, foundationBuildID)
 	}
+}
+
+// pin pins the foundation build to the workspace build, whatever the
+// template of the build's workspace is attached to.
+// InsertWorkspaceBuildFoundationBuild writes only a pin of an apply of the
+// template's foundation, and the tests need pins that a later detach or
+// switch leaves behind.
+func (f foundationDependentsFixture) pin(ctx context.Context, t *testing.T, workspaceBuildID, foundationBuildID uuid.UUID) {
+	t.Helper()
+
+	pinned, err := f.sqlDB.ExecContext(ctx, `
+		INSERT INTO workspace_build_foundation_builds (workspace_build_id, foundation_id, foundation_build_id)
+		SELECT $1, foundation_id, id FROM foundation_builds WHERE id = $2`, workspaceBuildID, foundationBuildID)
+	require.NoError(t, err)
+	rows, err := pinned.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, rows, "pinned foundation builds")
 }
 
 // requireDependents reads both queries for the foundation. The rows must equal
@@ -23825,6 +23835,501 @@ func (f foundationBuildFixture) build(t *testing.T, seed database.FoundationBuil
 	seed.InitiatorID = f.user.ID
 	seed.JobID = f.job(t, state).ID
 	return dbgen.FoundationBuild(t, f.db, seed)
+}
+
+// newFoundationBuild inserts a successful Apply of the foundation.
+func (f foundationDependentsFixture) newFoundationBuild(t *testing.T, foundation database.Foundation) database.FoundationBuild {
+	t.Helper()
+
+	version := dbgen.FoundationVersion(t, f.db, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		FileID:       f.file.ID,
+		CreatedBy:    f.user.ID,
+	})
+	job := dbgen.ProvisionerJob(t, f.db, nil, database.ProvisionerJob{
+		OrganizationID: f.org.ID,
+		InitiatorID:    f.user.ID,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+	})
+	return dbgen.FoundationBuild(t, f.db, database.FoundationBuildTable{
+		FoundationID:        foundation.ID,
+		OrganizationID:      foundation.OrganizationID,
+		FoundationVersionID: version.ID,
+		Action:              database.FoundationBuildActionApply,
+		InitiatorID:         f.user.ID,
+		JobID:               job.ID,
+	})
+}
+
+// pinnedBuild inserts a build of the workspace whose job has the given status
+// and which stores the given state. It pins the given foundation builds.
+func (f foundationDependentsFixture) pinnedBuild(
+	t *testing.T, workspace database.WorkspaceTable, number int32, transition database.WorkspaceTransition,
+	status database.ProvisionerJobStatus, state []byte, pins ...database.FoundationBuild,
+) database.WorkspaceBuild {
+	t.Helper()
+
+	return f.pinnedBuildWithJob(t, workspace, f.templateVersion.ID, number, transition, jobWithStatus(t, status), state, pins...)
+}
+
+// jobWithStatus returns a job that has the given status once it is inserted.
+func jobWithStatus(t *testing.T, status database.ProvisionerJobStatus) database.ProvisionerJob {
+	t.Helper()
+
+	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+	job := database.ProvisionerJob{StartedAt: now}
+	switch status {
+	case database.ProvisionerJobStatusRunning:
+	case database.ProvisionerJobStatusSucceeded:
+		job.CompletedAt = now
+	case database.ProvisionerJobStatusFailed:
+		job.CompletedAt = now
+		job.Error = sql.NullString{String: "terraform failed", Valid: true}
+	case database.ProvisionerJobStatusCanceling:
+		job.CanceledAt = now
+	case database.ProvisionerJobStatusCanceled:
+		job.CanceledAt = now
+		job.CompletedAt = now
+	default:
+		t.Fatalf("unsupported job status %q", status)
+	}
+	return job
+}
+
+// pinnedBuildWithJob is pinnedBuild with the given template version and job.
+func (f foundationDependentsFixture) pinnedBuildWithJob(
+	t *testing.T, workspace database.WorkspaceTable, templateVersionID uuid.UUID, number int32,
+	transition database.WorkspaceTransition, job database.ProvisionerJob, state []byte, pins ...database.FoundationBuild,
+) database.WorkspaceBuild {
+	t.Helper()
+
+	job.OrganizationID = f.org.ID
+	job.InitiatorID = f.user.ID
+	job.Type = database.ProvisionerJobTypeWorkspaceBuild
+	build := dbgen.WorkspaceBuild(t, f.db, database.WorkspaceBuild{
+		WorkspaceID:       workspace.ID,
+		TemplateVersionID: templateVersionID,
+		BuildNumber:       number,
+		Transition:        transition,
+		InitiatorID:       f.user.ID,
+		JobID:             dbgen.ProvisionerJob(t, f.db, nil, job).ID,
+	})
+	if state == nil {
+		// The update query stores a nil state as zero bytes.
+		_, err := f.sqlDB.ExecContext(context.Background(), `UPDATE workspace_builds SET provisioner_state = NULL WHERE id = $1`, build.ID)
+		require.NoError(t, err)
+	} else {
+		err := f.db.UpdateWorkspaceBuildProvisionerStateByID(context.Background(), database.UpdateWorkspaceBuildProvisionerStateByIDParams{
+			ID:               build.ID,
+			ProvisionerState: state,
+			UpdatedAt:        dbtime.Now(),
+		})
+		require.NoError(t, err)
+	}
+	for _, pin := range pins {
+		f.pin(context.Background(), t, build.ID, pin.ID)
+	}
+	return build
+}
+
+func (f foundationDependentsFixture) pins(ctx context.Context, t *testing.T, buildIDs ...uuid.UUID) []database.WorkspaceBuildFoundationBuild {
+	t.Helper()
+
+	pins, err := f.db.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, buildIDs)
+	require.NoError(t, err)
+	return pins
+}
+
+func pinOf(buildID uuid.UUID, foundationBuild database.FoundationBuild) database.WorkspaceBuildFoundationBuild {
+	return database.WorkspaceBuildFoundationBuild{
+		WorkspaceBuildID:  buildID,
+		FoundationID:      foundationBuild.FoundationID,
+		FoundationBuildID: foundationBuild.ID,
+	}
+}
+
+func TestWorkspaceBuildFoundationBuilds(t *testing.T) {
+	t.Parallel()
+
+	f := newFoundationDependentsFixture(t)
+	setupCtx := testutil.Context(t, testutil.WaitShort)
+	attached := f.template(setupCtx, t, "attached", f.foundation.ID)
+	detached := f.template(setupCtx, t, "detached", uuid.Nil)
+
+	t.Run("Insert", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		start := f.pinnedBuild(t, f.workspace(t, attached), 1, database.WorkspaceTransitionStart, database.ProvisionerJobStatusRunning, nil)
+		insert := func(buildID, foundationBuildID uuid.UUID) int64 {
+			rows, err := f.db.InsertWorkspaceBuildFoundationBuild(ctx, database.InsertWorkspaceBuildFoundationBuildParams{
+				WorkspaceBuildID:  buildID,
+				FoundationBuildID: foundationBuildID,
+			})
+			require.NoError(t, err)
+			return rows
+		}
+
+		// Only an apply of the foundation of the template of the build's
+		// workspace is written.
+		plan := dbgen.FoundationBuild(t, f.db, database.FoundationBuildTable{
+			FoundationID:        f.foundation.ID,
+			OrganizationID:      f.org.ID,
+			FoundationVersionID: f.build.FoundationVersionID,
+			Action:              database.FoundationBuildActionPlan,
+			InitiatorID:         f.user.ID,
+			JobID: dbgen.ProvisionerJob(t, f.db, nil, database.ProvisionerJob{
+				OrganizationID: f.org.ID,
+				InitiatorID:    f.user.ID,
+				Type:           database.ProvisionerJobTypeFoundationBuild,
+			}).ID,
+		})
+		require.EqualValues(t, 0, insert(start.ID, plan.ID), "a plan of the template's foundation")
+		require.EqualValues(t, 0, insert(start.ID, f.otherBuild.ID), "an apply of another foundation")
+		unattached := f.pinnedBuild(t, f.workspace(t, detached), 1, database.WorkspaceTransitionStart, database.ProvisionerJobStatusRunning, nil)
+		require.EqualValues(t, 0, insert(unattached.ID, f.build.ID), "a template attached to no foundation")
+		require.Empty(t, f.pins(ctx, t, start.ID, unattached.ID))
+
+		require.EqualValues(t, 1, insert(start.ID, f.build.ID))
+		require.Equal(t, []database.WorkspaceBuildFoundationBuild{pinOf(start.ID, f.build)}, f.pins(ctx, t, start.ID))
+
+		// A build pins at most one build of each foundation.
+		_, err := f.db.InsertWorkspaceBuildFoundationBuild(ctx, database.InsertWorkspaceBuildFoundationBuildParams{
+			WorkspaceBuildID:  start.ID,
+			FoundationBuildID: f.newFoundationBuild(t, f.foundation).ID,
+		})
+		require.True(t, database.IsUniqueViolation(err, database.UniqueWorkspaceBuildFoundationBuildsPkey), "got %v", err)
+	})
+
+	t.Run("Get", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		workspace := f.workspace(t, attached)
+		first := f.pinnedBuild(t, workspace, 1, database.WorkspaceTransitionStart, database.ProvisionerJobStatusSucceeded, nil, f.build, f.otherBuild)
+		second := f.pinnedBuild(t, workspace, 2, database.WorkspaceTransitionStop, database.ProvisionerJobStatusSucceeded, nil, f.build)
+		unlisted := f.pinnedBuild(t, workspace, 3, database.WorkspaceTransitionStart, database.ProvisionerJobStatusSucceeded, nil, f.build)
+
+		want := []database.WorkspaceBuildFoundationBuild{
+			pinOf(first.ID, f.build),
+			pinOf(first.ID, f.otherBuild),
+			pinOf(second.ID, f.build),
+		}
+		slices.SortFunc(want, func(a, b database.WorkspaceBuildFoundationBuild) int {
+			if c := bytes.Compare(a.WorkspaceBuildID[:], b.WorkspaceBuildID[:]); c != 0 {
+				return c
+			}
+			return bytes.Compare(a.FoundationID[:], b.FoundationID[:])
+		})
+		require.Equal(t, want, f.pins(ctx, t, second.ID, first.ID))
+		require.Equal(t, []database.WorkspaceBuildFoundationBuild{pinOf(unlisted.ID, f.build)}, f.pins(ctx, t, unlisted.ID))
+	})
+
+	// The copy finds the previous build: the build of the same workspace
+	// with the build number one lower.
+	t.Run("Copy", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		copyPins := func(build database.WorkspaceBuild) []database.WorkspaceBuildFoundationBuild {
+			copied, err := f.db.CopyWorkspaceBuildFoundationBuilds(ctx, build.ID)
+			require.NoError(t, err)
+			return copied
+		}
+		workspace := f.workspace(t, attached)
+		first := f.pinnedBuild(t, workspace, 1, database.WorkspaceTransitionStart, database.ProvisionerJobStatusSucceeded, nil, f.build, f.otherBuild)
+		require.Empty(t, copyPins(first), "a first build")
+
+		second := f.pinnedBuild(t, workspace, 2, database.WorkspaceTransitionStop, database.ProvisionerJobStatusRunning, nil)
+		want := []database.WorkspaceBuildFoundationBuild{pinOf(second.ID, f.build), pinOf(second.ID, f.otherBuild)}
+		require.ElementsMatch(t, want, copyPins(second))
+		require.ElementsMatch(t, want, f.pins(ctx, t, second.ID))
+		require.Len(t, f.pins(ctx, t, first.ID), 2, "the copy leaves the previous build as it is")
+
+		// The build two lower is not read: the previous build here pins
+		// nothing.
+		third := f.pinnedBuild(t, workspace, 3, database.WorkspaceTransitionStart, database.ProvisionerJobStatusSucceeded, nil)
+		fourth := f.pinnedBuild(t, workspace, 4, database.WorkspaceTransitionStop, database.ProvisionerJobStatusRunning, nil)
+		require.Empty(t, copyPins(fourth))
+		require.Empty(t, f.pins(ctx, t, third.ID, fourth.ID))
+
+		// A build of another workspace copies from its own previous build.
+		other := f.workspace(t, attached)
+		f.pinnedBuild(t, other, 1, database.WorkspaceTransitionStart, database.ProvisionerJobStatusSucceeded, nil)
+		otherSecond := f.pinnedBuild(t, other, 2, database.WorkspaceTransitionStop, database.ProvisionerJobStatusRunning, nil)
+		require.Empty(t, copyPins(otherSecond))
+	})
+}
+
+func TestGetFoundationByIDForShare(t *testing.T) {
+	t.Parallel()
+
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+
+	const (
+		shareLock       = "SELECT id FROM foundations WHERE id = $1 FOR SHARE NOWAIT"
+		noKeyUpdateLock = "SELECT id FROM foundations WHERE id = $1 FOR NO KEY UPDATE NOWAIT"
+	)
+	// tryLock runs one of the queries above, which take a row lock on the
+	// foundation and wait for none, in a transaction of its own.
+	tryLock := func(ctx context.Context, query string) error {
+		tx, err := sqlDB.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		_, err = tx.ExecContext(ctx, query, foundation.ID)
+		return err
+	}
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	err := db.InTx(func(tx database.Store) error {
+		got, err := tx.GetFoundationByIDForShare(ctx, foundation.ID)
+		require.NoError(t, err)
+		require.Equal(t, foundation.ID, got.ID)
+
+		// Another share lock is granted, and an update lock is not.
+		require.NoError(t, tryLock(ctx, shareLock))
+		var pqErr *pq.Error
+		err = tryLock(ctx, noKeyUpdateLock)
+		require.ErrorAs(t, err, &pqErr)
+		require.Equal(t, "lock_not_available", pqErr.Code.Name())
+		return nil
+	}, nil)
+	require.NoError(t, err)
+
+	// The lock ends with the transaction.
+	require.NoError(t, tryLock(ctx, noKeyUpdateLock))
+}
+
+func TestUpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(t *testing.T) {
+	t.Parallel()
+
+	f := newFoundationDependentsFixture(t)
+	template := f.template(testutil.Context(t, testutil.WaitShort), t, "set-back", f.foundation.ID)
+	newer := f.newFoundationBuild(t, f.foundation)
+	otherVersion := dbgen.TemplateVersion(t, f.db, database.TemplateVersion{
+		OrganizationID: f.org.ID,
+		CreatedBy:      f.user.ID,
+	})
+	state := []byte("state")
+	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+
+	type build struct {
+		transition database.WorkspaceTransition
+		status     database.ProvisionerJobStatus
+		// job, when set, is the build's job in place of one with status.
+		job *database.ProvisionerJob
+		// otherVersion gives the build another template version than the
+		// previous build's.
+		otherVersion bool
+		state        []byte
+		pins         []database.FoundationBuild
+	}
+	succeeded := func(state []byte, pins ...database.FoundationBuild) *build {
+		return &build{transition: database.WorkspaceTransitionStart, status: database.ProvisionerJobStatusSucceeded, state: state, pins: pins}
+	}
+	start := func(status database.ProvisionerJobStatus, state []byte, pins ...database.FoundationBuild) build {
+		return build{transition: database.WorkspaceTransitionStart, status: status, state: state, pins: pins}
+	}
+	type result = database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow
+
+	for _, tc := range []struct {
+		name string
+		// beforePrevious, when set, is the build before the previous build.
+		beforePrevious *build
+		previous       *build
+		build          build
+		// managedResourcesEqual is the statement's argument.
+		managedResourcesEqual bool
+		// want is what the statement returns. The build has the previous
+		// build's pins after it when it wrote any, and its own otherwise.
+		want result
+	}{
+		{
+			name:     "Failed",
+			previous: succeeded(state, f.build),
+			build:    start(database.ProvisionerJobStatusFailed, state, newer),
+			want:     result{Written: 1, AllButStateHeld: true},
+		},
+		{
+			name:     "Canceled",
+			previous: succeeded(state, f.build),
+			build:    start(database.ProvisionerJobStatusCanceled, state, newer),
+			want:     result{Written: 1, AllButStateHeld: true},
+		},
+		{
+			name:     "StateChanged",
+			previous: succeeded(state, f.build),
+			build:    start(database.ProvisionerJobStatusFailed, []byte("other state"), newer),
+			want:     result{AllButStateHeld: true},
+		},
+		{
+			name:                  "ManagedResourcesEqual",
+			previous:              succeeded(state, f.build),
+			build:                 start(database.ProvisionerJobStatusFailed, []byte("other state"), newer),
+			managedResourcesEqual: true,
+			want:                  result{Written: 1, AllButStateHeld: true},
+		},
+		{
+			name:     "PreviousBuildWithoutPin",
+			previous: succeeded(state),
+			build:    start(database.ProvisionerJobStatusFailed, state, newer),
+		},
+		{
+			// A start with no pin takes the previous build's pins whatever
+			// its state and its template version.
+			name:     "BuildWithoutPin",
+			previous: succeeded(state, f.build),
+			build: build{
+				transition:   database.WorkspaceTransitionStart,
+				status:       database.ProvisionerJobStatusFailed,
+				otherVersion: true,
+				state:        []byte("other state"),
+			},
+			want: result{Written: 1, AllButStateHeld: true},
+		},
+		{
+			name:     "OtherFoundation",
+			previous: succeeded(state, f.build),
+			build:    start(database.ProvisionerJobStatusFailed, state, f.otherBuild),
+			want:     result{Removed: 1, Written: 1, AllButStateHeld: true},
+		},
+		{
+			name:     "OtherTemplateVersion",
+			previous: succeeded(state, f.build),
+			build: build{
+				transition:   database.WorkspaceTransitionStart,
+				status:       database.ProvisionerJobStatusFailed,
+				otherVersion: true,
+				state:        state,
+				pins:         []database.FoundationBuild{newer},
+			},
+			managedResourcesEqual: true,
+		},
+		{
+			name:     "SamePins",
+			previous: succeeded(state, f.build),
+			build:    start(database.ProvisionerJobStatusFailed, state, f.build),
+		},
+		{
+			name:     "Succeeded",
+			previous: succeeded(state, f.build),
+			build:    start(database.ProvisionerJobStatusSucceeded, state, newer),
+		},
+		{
+			name:     "Canceling",
+			previous: succeeded(state, f.build),
+			build:    start(database.ProvisionerJobStatusCanceling, state, newer),
+		},
+		{
+			name:     "Stop",
+			previous: succeeded(state, f.build),
+			build: build{
+				transition: database.WorkspaceTransitionStop,
+				status:     database.ProvisionerJobStatusFailed,
+				state:      state,
+				pins:       []database.FoundationBuild{newer},
+			},
+		},
+		{
+			name:  "NoPreviousBuild",
+			build: start(database.ProvisionerJobStatusFailed, state, newer),
+		},
+		{
+			name:     "NullStateEqualsEmptyState",
+			previous: succeeded(nil, f.build),
+			build:    start(database.ProvisionerJobStatusFailed, []byte{}, newer),
+			want:     result{Written: 1, AllButStateHeld: true},
+		},
+		{
+			name:     "EmptyStateEqualsNullState",
+			previous: succeeded([]byte{}, f.build),
+			build:    start(database.ProvisionerJobStatusFailed, nil, newer),
+			want:     result{Written: 1, AllButStateHeld: true},
+		},
+		{
+			name:     "NullStateEqualsNullState",
+			previous: succeeded(nil, f.build),
+			build:    start(database.ProvisionerJobStatusFailed, nil, newer),
+			want:     result{Written: 1, AllButStateHeld: true},
+		},
+		{
+			// The build two lower is not read: the previous build here pins
+			// nothing.
+			name:           "BuildBeforePreviousNotRead",
+			beforePrevious: succeeded(state, f.build),
+			previous:       succeeded(state),
+			build:          start(database.ProvisionerJobStatusFailed, state, newer),
+		},
+		{
+			name:     "Running",
+			previous: succeeded(state, f.build),
+			build:    start(database.ProvisionerJobStatusRunning, state, newer),
+		},
+		{
+			// A job with an error is failed before it completes.
+			name:     "FailedNotCompleted",
+			previous: succeeded(state, f.build),
+			build: build{
+				transition: database.WorkspaceTransitionStart,
+				job: &database.ProvisionerJob{
+					StartedAt: now,
+					Error:     sql.NullString{String: "terraform failed", Valid: true},
+				},
+				state: state,
+				pins:  []database.FoundationBuild{newer},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			workspace := f.workspace(t, template)
+			number := int32(1)
+			for _, earlier := range []*build{tc.beforePrevious, tc.previous} {
+				if earlier == nil {
+					continue
+				}
+				f.pinnedBuild(t, workspace, number, earlier.transition, earlier.status, earlier.state, earlier.pins...)
+				number++
+			}
+			job := tc.build.job
+			if job == nil {
+				job = new(jobWithStatus(t, tc.build.status))
+			}
+			versionID := f.templateVersion.ID
+			if tc.build.otherVersion {
+				versionID = otherVersion.ID
+			}
+			build := f.pinnedBuildWithJob(t, workspace, versionID, number, tc.build.transition, *job, tc.build.state, tc.build.pins...)
+			before := f.pins(ctx, t, build.ID)
+
+			arg := database.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams{
+				WorkspaceBuildID:      build.ID,
+				ManagedResourcesEqual: tc.managedResourcesEqual,
+			}
+			got, err := f.db.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx, arg)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+			if tc.want.Written == 0 {
+				require.Equal(t, before, f.pins(ctx, t, build.ID))
+				return
+			}
+			want := make([]database.WorkspaceBuildFoundationBuild, 0, len(tc.previous.pins))
+			for _, pin := range tc.previous.pins {
+				want = append(want, pinOf(build.ID, pin))
+			}
+			require.ElementsMatch(t, want, f.pins(ctx, t, build.ID))
+
+			// A second call finds the pins equal and changes nothing.
+			got, err = f.db.UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx, arg)
+			require.NoError(t, err)
+			require.Zero(t, got)
+		})
+	}
 }
 
 func TestInsertFoundationBuild(t *testing.T) {

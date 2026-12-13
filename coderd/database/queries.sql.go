@@ -18603,6 +18603,9 @@ type InsertFoundationBuildParams struct {
 // inserts for one foundation cannot read the same number. A caller without
 // the lock waits for it in the update, and then fails on the unique
 // build_number if the holder inserted a build.
+// A workspace start in a repeatable read transaction depends on the update:
+// its share lock on the foundation's row (GetFoundationByIDForShare) fails
+// when the row changed after the transaction's snapshot.
 // An empty provisioner_state is stored as NULL, with a NULL key ID.
 func (q *sqlQuerier) InsertFoundationBuild(ctx context.Context, arg InsertFoundationBuildParams) error {
 	_, err := q.db.ExecContext(ctx, insertFoundationBuild,
@@ -18944,6 +18947,37 @@ WHERE
 
 func (q *sqlQuerier) GetFoundationByID(ctx context.Context, id uuid.UUID) (Foundation, error) {
 	row := q.db.QueryRowContext(ctx, getFoundationByID, id)
+	var i Foundation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Icon,
+		&i.Provisioner,
+		&i.ProvisionerTags,
+		&i.PreventDestroyWithWorkspaces,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const getFoundationByIDForShare = `-- name: GetFoundationByIDForShare :one
+SELECT
+	id, organization_id, name, display_name, description, icon, provisioner, provisioner_tags, prevent_destroy_with_workspaces, created_by, created_at, updated_at, deleted
+FROM
+	foundations
+WHERE
+	id = $1 :: uuid
+FOR SHARE
+`
+
+func (q *sqlQuerier) GetFoundationByIDForShare(ctx context.Context, id uuid.UUID) (Foundation, error) {
+	row := q.db.QueryRowContext(ctx, getFoundationByIDForShare, id)
 	var i Foundation
 	err := row.Scan(
 		&i.ID,
@@ -43352,6 +43386,327 @@ func (q *sqlQuerier) InsertWorkspaceAppStats(ctx context.Context, arg InsertWork
 		pq.Array(arg.Requests),
 	)
 	return err
+}
+
+const copyWorkspaceBuildFoundationBuilds = `-- name: CopyWorkspaceBuildFoundationBuilds :many
+INSERT INTO
+	workspace_build_foundation_builds (
+		workspace_build_id,
+		foundation_id,
+		foundation_build_id
+	)
+SELECT
+	wb.id,
+	pins.foundation_id,
+	pins.foundation_build_id
+FROM
+	workspace_builds AS wb
+	JOIN workspace_builds AS previous ON previous.workspace_id = wb.workspace_id
+	AND previous.build_number = wb.build_number - 1
+	JOIN workspace_build_foundation_builds AS pins ON pins.workspace_build_id = previous.id
+WHERE
+	wb.id = $1 :: uuid
+RETURNING
+	workspace_build_id, foundation_id, foundation_build_id
+`
+
+// Copies every pin of the previous build, the build of the same workspace
+// with the build number one lower, to the workspace build.
+func (q *sqlQuerier) CopyWorkspaceBuildFoundationBuilds(ctx context.Context, workspaceBuildID uuid.UUID) ([]WorkspaceBuildFoundationBuild, error) {
+	rows, err := q.db.QueryContext(ctx, copyWorkspaceBuildFoundationBuilds, workspaceBuildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceBuildFoundationBuild
+	for rows.Next() {
+		var i WorkspaceBuildFoundationBuild
+		if err := rows.Scan(&i.WorkspaceBuildID, &i.FoundationID, &i.FoundationBuildID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs = `-- name: GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs :many
+SELECT
+	workspace_build_id, foundation_id, foundation_build_id
+FROM
+	workspace_build_foundation_builds
+WHERE
+	workspace_build_id = ANY($1 :: uuid [])
+ORDER BY
+	workspace_build_id ASC,
+	foundation_id ASC
+`
+
+func (q *sqlQuerier) GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx context.Context, workspaceBuildIds []uuid.UUID) ([]WorkspaceBuildFoundationBuild, error) {
+	rows, err := q.db.QueryContext(ctx, getWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs, pq.Array(workspaceBuildIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceBuildFoundationBuild
+	for rows.Next() {
+		var i WorkspaceBuildFoundationBuild
+		if err := rows.Scan(&i.WorkspaceBuildID, &i.FoundationID, &i.FoundationBuildID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertWorkspaceBuildFoundationBuild = `-- name: InsertWorkspaceBuildFoundationBuild :execrows
+INSERT INTO
+	workspace_build_foundation_builds (
+		workspace_build_id,
+		foundation_id,
+		foundation_build_id
+	)
+SELECT
+	wb.id,
+	fb.foundation_id,
+	fb.id
+FROM
+	workspace_builds AS wb
+	JOIN workspaces AS w ON w.id = wb.workspace_id
+	JOIN templates AS t ON t.id = w.template_id
+	JOIN foundation_builds AS fb ON fb.foundation_id = t.foundation_id
+WHERE
+	wb.id = $1 :: uuid
+	AND fb.id = $2 :: uuid
+	AND fb.action = 'apply' :: foundation_build_action
+`
+
+type InsertWorkspaceBuildFoundationBuildParams struct {
+	WorkspaceBuildID  uuid.UUID `db:"workspace_build_id" json:"workspace_build_id"`
+	FoundationBuildID uuid.UUID `db:"foundation_build_id" json:"foundation_build_id"`
+}
+
+// Pins the foundation build to the workspace build when the foundation build
+// is an apply of the foundation of the template of the build's workspace.
+// It writes nothing otherwise, and returns the number of rows it wrote.
+func (q *sqlQuerier) InsertWorkspaceBuildFoundationBuild(ctx context.Context, arg InsertWorkspaceBuildFoundationBuildParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertWorkspaceBuildFoundationBuild, arg.WorkspaceBuildID, arg.FoundationBuildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateWorkspaceBuildFoundationBuildsFromPreviousBuild = `-- name: UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild :one
+WITH candidate AS (
+	SELECT
+		wb.id AS build_id,
+		previous.id AS previous_build_id,
+		tests.has_pin,
+		tests.same_version,
+		tests.pins_differ,
+		CASE
+			WHEN tests.has_pin
+			AND tests.same_version
+			AND tests.pins_differ
+			AND NOT $1 :: boolean THEN COALESCE(wb.provisioner_state, '' :: bytea) = COALESCE(previous.provisioner_state, '' :: bytea)
+			ELSE false
+		END AS same_state_bytes
+	FROM
+		workspace_builds AS wb
+		JOIN provisioner_jobs AS pj ON pj.id = wb.job_id
+		JOIN workspace_builds AS previous ON previous.workspace_id = wb.workspace_id
+		AND previous.build_number = wb.build_number - 1
+		CROSS JOIN LATERAL (
+			SELECT
+				EXISTS (
+					SELECT
+						1
+					FROM
+						workspace_build_foundation_builds AS pin
+					WHERE
+						pin.workspace_build_id = wb.id
+				) AS has_pin,
+				wb.template_version_id = previous.template_version_id AS same_version,
+				(
+					EXISTS (
+						SELECT
+							foundation_id,
+							foundation_build_id
+						FROM
+							workspace_build_foundation_builds
+						WHERE
+							workspace_build_id = previous.id
+						EXCEPT
+						SELECT
+							foundation_id,
+							foundation_build_id
+						FROM
+							workspace_build_foundation_builds
+						WHERE
+							workspace_build_id = wb.id
+					)
+					OR EXISTS (
+						SELECT
+							foundation_id,
+							foundation_build_id
+						FROM
+							workspace_build_foundation_builds
+						WHERE
+							workspace_build_id = wb.id
+						EXCEPT
+						SELECT
+							foundation_id,
+							foundation_build_id
+						FROM
+							workspace_build_foundation_builds
+						WHERE
+							workspace_build_id = previous.id
+					)
+				) AS pins_differ
+		) AS tests
+	WHERE
+		wb.id = $2 :: uuid
+		AND wb.transition = 'start' :: workspace_transition
+		AND pj.completed_at IS NOT NULL
+		AND pj.job_status IN (
+			'failed' :: provisioner_job_status,
+			'canceled' :: provisioner_job_status
+		)
+		AND EXISTS (
+			SELECT
+				1
+			FROM
+				workspace_build_foundation_builds AS previous_pin
+			WHERE
+				previous_pin.workspace_build_id = previous.id
+		)
+),
+target AS (
+	SELECT
+		build_id,
+		previous_build_id
+	FROM
+		candidate
+	WHERE
+		pins_differ
+		AND (
+			NOT has_pin
+			OR (
+				same_version
+				AND (
+					$1 :: boolean
+					OR same_state_bytes
+				)
+			)
+		)
+),
+removed AS (
+	DELETE FROM
+		workspace_build_foundation_builds AS pin
+	USING
+		target
+	WHERE
+		pin.workspace_build_id = target.build_id
+		AND NOT EXISTS (
+			SELECT
+				1
+			FROM
+				workspace_build_foundation_builds AS previous_pin
+			WHERE
+				previous_pin.workspace_build_id = target.previous_build_id
+				AND previous_pin.foundation_id = pin.foundation_id
+		)
+	RETURNING
+		pin.foundation_id
+),
+written AS (
+	INSERT INTO
+		workspace_build_foundation_builds (
+			workspace_build_id,
+			foundation_id,
+			foundation_build_id
+		)
+	SELECT
+		target.build_id,
+		previous_pin.foundation_id,
+		previous_pin.foundation_build_id
+	FROM
+		target
+		JOIN workspace_build_foundation_builds AS previous_pin ON previous_pin.workspace_build_id = target.previous_build_id
+	ON CONFLICT (workspace_build_id, foundation_id) DO UPDATE
+	SET
+		foundation_build_id = EXCLUDED.foundation_build_id
+	WHERE
+		workspace_build_foundation_builds.foundation_build_id IS DISTINCT FROM EXCLUDED.foundation_build_id
+	RETURNING
+		foundation_id
+)
+SELECT
+	(
+		SELECT
+			COUNT(*)
+		FROM
+			removed
+	) :: integer AS removed,
+	(
+		SELECT
+			COUNT(*)
+		FROM
+			written
+	) :: integer AS written,
+	EXISTS (
+		SELECT
+			1
+		FROM
+			candidate
+		WHERE
+			pins_differ
+			AND (
+				NOT has_pin
+				OR same_version
+			)
+	) AS all_but_state_held
+`
+
+type UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams struct {
+	ManagedResourcesEqual bool      `db:"managed_resources_equal" json:"managed_resources_equal"`
+	WorkspaceBuildID      uuid.UUID `db:"workspace_build_id" json:"workspace_build_id"`
+}
+
+type UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow struct {
+	Removed         int32 `db:"removed" json:"removed"`
+	Written         int32 `db:"written" json:"written"`
+	AllButStateHeld bool  `db:"all_but_state_held" json:"all_but_state_held"`
+}
+
+// Gives a start whose job completed failed or canceled the pins of the
+// previous build, the build of the same workspace with the build number one
+// lower, when that build has a pin, the two builds' pins differ, and either
+// the start has no pin, or it has the previous build's template version and
+// an unchanged state. The state is unchanged when the two builds store the
+// same bytes, where NULL and zero bytes are both the empty state, or when
+// managed_resources_equal is true. The bytes are compared only when
+// managed_resources_equal is false. The previous build's pins are upserted
+// onto the build, and the build's pins of other foundations are removed.
+// It returns how many pins it removed and wrote, and whether every test but
+// the one of the state held.
+func (q *sqlQuerier) UpdateWorkspaceBuildFoundationBuildsFromPreviousBuild(ctx context.Context, arg UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildParams) (UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow, error) {
+	row := q.db.QueryRowContext(ctx, updateWorkspaceBuildFoundationBuildsFromPreviousBuild, arg.ManagedResourcesEqual, arg.WorkspaceBuildID)
+	var i UpdateWorkspaceBuildFoundationBuildsFromPreviousBuildRow
+	err := row.Scan(&i.Removed, &i.Written, &i.AllButStateHeld)
+	return i, err
 }
 
 const deleteOldWorkspaceBuildOrchestrations = `-- name: DeleteOldWorkspaceBuildOrchestrations :execrows
