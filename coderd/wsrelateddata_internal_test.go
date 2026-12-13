@@ -73,14 +73,24 @@ func TestWorkspaceBuildsDataQueryGating(t *testing.T) {
 	}
 
 	cases := []struct {
-		name  string
-		cfg   wsrelated.LatestBuild
-		setup func(*dbmock.MockStore)
+		name        string
+		cfg         wsrelated.LatestBuild
+		experiments codersdk.Experiments
+		setup       func(*dbmock.MockStore)
 	}{
 		{
 			name:  "BuildOnly",
 			cfg:   wsrelated.LatestBuild{},
 			setup: func(*dbmock.MockStore) {},
+		},
+		{
+			name:        "FoundationBuilds",
+			cfg:         wsrelated.LatestBuild{},
+			experiments: codersdk.Experiments{codersdk.ExperimentFoundations},
+			setup: func(db *dbmock.MockStore) {
+				db.EXPECT().GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(gomock.Any(), []uuid.UUID{build.ID}).
+					Return([]database.WorkspaceBuildFoundationBuild{}, nil)
+			},
 		},
 		{
 			name:  "Job",
@@ -188,7 +198,7 @@ func TestWorkspaceBuildsDataQueryGating(t *testing.T) {
 			db := dbmock.NewMockStore(ctrl)
 			tc.setup(db)
 
-			api := &API{Options: &Options{Database: db}}
+			api := &API{Options: &Options{Database: db}, Experiments: tc.experiments}
 			_, err := api.workspaceBuildsData(ctx, []database.WorkspaceBuild{build}, tc.cfg)
 			require.NoError(t, err)
 		})
@@ -418,6 +428,7 @@ type wsrelatedFixture struct {
 	appStatus database.WorkspaceAppStatus
 	script    database.GetWorkspaceAgentScriptsByAgentIDsRow
 	logSource database.WorkspaceAgentLogSource
+	pin       database.WorkspaceBuildFoundationBuild
 }
 
 // newWSRelatedFixture builds the rows. Some SDK fields are mutually exclusive
@@ -624,6 +635,11 @@ func newWSRelatedFixture() wsrelatedFixture {
 		ExitCode:         sql.NullInt32{Int32: 1, Valid: true},
 		Status:           database.NullWorkspaceAgentScriptTimingStatus{WorkspaceAgentScriptTimingStatus: database.WorkspaceAgentScriptTimingStatusOk, Valid: true},
 	}
+	f.pin = database.WorkspaceBuildFoundationBuild{
+		WorkspaceBuildID:  f.build.ID,
+		FoundationID:      uuid.New(),
+		FoundationBuildID: uuid.New(),
+	}
 	return f
 }
 
@@ -670,6 +686,8 @@ func (f wsrelatedFixture) newAPI(t *testing.T) *API {
 		Return([]database.GetWorkspaceAgentScriptsByAgentIDsRow{f.script}, nil).AnyTimes()
 	db.EXPECT().GetWorkspaceAgentLogSourcesByAgentIDs(gomock.Any(), gomock.Any()).
 		Return([]database.WorkspaceAgentLogSource{f.logSource}, nil).AnyTimes()
+	db.EXPECT().GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(gomock.Any(), gomock.Any()).
+		Return([]database.WorkspaceBuildFoundationBuild{f.pin}, nil).AnyTimes()
 
 	coordinator := tailnettest.NewMockCoordinator(ctrl)
 	coordinator.EXPECT().Node(gomock.Any()).Return(&tailnet.Node{
@@ -685,7 +703,7 @@ func (f wsrelatedFixture) newAPI(t *testing.T) *API {
 		BaseDERPMap: &tailcfg.DERPMap{Regions: map[int]*tailcfg.DERPRegion{
 			1: {RegionID: 1, RegionName: "region"},
 		}},
-	}}
+	}, Experiments: codersdk.Experiments{codersdk.ExperimentFoundations}}
 	var coord tailnet.Coordinator = coordinator
 	api.TailnetCoordinator.Store(&coord)
 	return api

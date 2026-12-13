@@ -94,6 +94,7 @@ func (api *API) workspaceBuild(rw http.ResponseWriter, r *http.Request) {
 			data.scripts,
 			data.logSources,
 			nil,
+			data.foundationBuilds,
 		),
 		data.templateVersions[0],
 	)
@@ -216,6 +217,7 @@ func (api *API) workspaceBuilds(rw http.ResponseWriter, r *http.Request) {
 		data.logSources,
 		data.templateVersions,
 		data.provisionerDaemons,
+		data.foundationBuilds,
 	)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -307,6 +309,7 @@ func (api *API) workspaceBuildByBuildNumber(rw http.ResponseWriter, r *http.Requ
 			data.scripts,
 			data.logSources,
 			data.provisionerDaemons,
+			data.foundationBuilds,
 		),
 		data.templateVersions[0],
 	)
@@ -623,11 +626,21 @@ func (api *API) postWorkspaceBuildsInternal(
 		}
 	}
 
+	foundationBuilds, err := api.workspaceBuildFoundationBuilds(ctx, []uuid.UUID{workspaceBuild.ID})
+	if err != nil {
+		return codersdk.WorkspaceBuild{}, httperror.NewResponseError(
+			http.StatusInternalServerError,
+			codersdk.Response{
+				Message: "Internal error getting the foundation builds of the workspace build.",
+				Detail:  err.Error(),
+			},
+		)
+	}
 	apiBuild, err := api.convertWorkspaceBuild(
 		*workspaceBuild,
 		workspace,
 		queuePos,
-		newWorkspaceBuildIndex(nil, nil, nil, nil, nil, nil, nil, provisionerDaemons),
+		newWorkspaceBuildIndex(nil, nil, nil, nil, nil, nil, nil, provisionerDaemons, foundationBuilds),
 		database.TemplateVersion{},
 	)
 	if err != nil {
@@ -1187,6 +1200,21 @@ type workspaceBuildsData struct {
 	scripts            []database.GetWorkspaceAgentScriptsByAgentIDsRow
 	logSources         []database.WorkspaceAgentLogSource
 	provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow
+	foundationBuilds   []database.WorkspaceBuildFoundationBuild
+}
+
+// workspaceBuildFoundationBuilds returns the foundation builds that the
+// workspace builds pin, or none while the foundations experiment is off.
+func (api *API) workspaceBuildFoundationBuilds(ctx context.Context, workspaceBuildIDs []uuid.UUID) ([]database.WorkspaceBuildFoundationBuild, error) {
+	if !api.Experiments.Enabled(codersdk.ExperimentFoundations) {
+		return nil, nil
+	}
+	//nolint:gocritic // Getting the foundation builds that workspace builds pin is a system function.
+	pins, err := api.Database.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(dbauthz.AsSystemRestricted(ctx), workspaceBuildIDs)
+	if err != nil {
+		return nil, xerrors.Errorf("get foundation builds of workspace builds: %w", err)
+	}
+	return pins, nil
 }
 
 // provisionerJobsByIDs fetches provisioner jobs by ID, shaped as
@@ -1221,8 +1249,15 @@ func (api *API) provisionerJobsByIDs(ctx context.Context, jobIDs []uuid.UUID, cf
 
 func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []database.WorkspaceBuild, cfg wsrelated.LatestBuild) (workspaceBuildsData, error) {
 	jobIDs := make([]uuid.UUID, 0, len(workspaceBuilds))
+	buildIDs := make([]uuid.UUID, 0, len(workspaceBuilds))
 	for _, build := range workspaceBuilds {
 		jobIDs = append(jobIDs, build.JobID)
+		buildIDs = append(buildIDs, build.ID)
+	}
+
+	foundationBuilds, err := api.workspaceBuildFoundationBuilds(ctx, buildIDs)
+	if err != nil {
+		return workspaceBuildsData{}, err
 	}
 
 	var (
@@ -1268,6 +1303,7 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 			jobs:               jobs,
 			templateVersions:   templateVersions,
 			provisionerDaemons: pendingJobProvisioners,
+			foundationBuilds:   foundationBuilds,
 		}, nil
 	}
 
@@ -1282,6 +1318,7 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 			jobs:               jobs,
 			templateVersions:   templateVersions,
 			provisionerDaemons: pendingJobProvisioners,
+			foundationBuilds:   foundationBuilds,
 		}, nil
 	}
 
@@ -1326,6 +1363,7 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 			resources:          resources,
 			metadata:           metadata,
 			provisionerDaemons: pendingJobProvisioners,
+			foundationBuilds:   foundationBuilds,
 		}, nil
 	}
 	agentsCfg := cfg.Resources.Agents
@@ -1393,6 +1431,7 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 		scripts:            scripts,
 		logSources:         logSources,
 		provisionerDaemons: pendingJobProvisioners,
+		foundationBuilds:   foundationBuilds,
 	}, nil
 }
 
@@ -1408,6 +1447,7 @@ type workspaceBuildIndex struct {
 	scriptsByAgentID     map[uuid.UUID][]database.GetWorkspaceAgentScriptsByAgentIDsRow
 	logSourcesByAgentID  map[uuid.UUID][]database.WorkspaceAgentLogSource
 	daemonsByJobID       map[uuid.UUID][]database.ProvisionerDaemon
+	pinsByBuildID        map[uuid.UUID][]database.WorkspaceBuildFoundationBuild
 }
 
 // newWorkspaceBuildIndex makes one pass over each slice, copying rows into
@@ -1421,6 +1461,7 @@ func newWorkspaceBuildIndex(
 	agentScripts []database.GetWorkspaceAgentScriptsByAgentIDsRow,
 	agentLogSources []database.WorkspaceAgentLogSource,
 	provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow,
+	foundationBuilds []database.WorkspaceBuildFoundationBuild,
 ) *workspaceBuildIndex {
 	index := &workspaceBuildIndex{
 		resourcesByJobID:     make(map[uuid.UUID][]database.WorkspaceResource),
@@ -1431,6 +1472,7 @@ func newWorkspaceBuildIndex(
 		scriptsByAgentID:     make(map[uuid.UUID][]database.GetWorkspaceAgentScriptsByAgentIDsRow),
 		logSourcesByAgentID:  make(map[uuid.UUID][]database.WorkspaceAgentLogSource),
 		daemonsByJobID:       make(map[uuid.UUID][]database.ProvisionerDaemon),
+		pinsByBuildID:        make(map[uuid.UUID][]database.WorkspaceBuildFoundationBuild),
 	}
 	for _, resource := range workspaceResources {
 		index.resourcesByJobID[resource.JobID] = append(index.resourcesByJobID[resource.JobID], resource)
@@ -1455,6 +1497,9 @@ func newWorkspaceBuildIndex(
 	}
 	for _, daemon := range provisionerDaemons {
 		index.daemonsByJobID[daemon.JobID] = append(index.daemonsByJobID[daemon.JobID], daemon.ProvisionerDaemon)
+	}
+	for _, pin := range foundationBuilds {
+		index.pinsByBuildID[pin.WorkspaceBuildID] = append(index.pinsByBuildID[pin.WorkspaceBuildID], pin)
 	}
 	// Agents within a resource are ordered by display order, then name.
 	for _, agents := range index.agentsByResourceID {
@@ -1482,6 +1527,7 @@ func (api *API) convertWorkspaceBuilds(
 	agentLogSources []database.WorkspaceAgentLogSource,
 	templateVersions []database.TemplateVersion,
 	provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow,
+	foundationBuilds []database.WorkspaceBuildFoundationBuild,
 ) ([]codersdk.WorkspaceBuild, error) {
 	workspaceByID := map[uuid.UUID]database.Workspace{}
 	for _, workspace := range workspaces {
@@ -1505,6 +1551,7 @@ func (api *API) convertWorkspaceBuilds(
 		agentScripts,
 		agentLogSources,
 		provisionerDaemons,
+		foundationBuilds,
 	)
 
 	// Should never be nil for API consistency
@@ -1626,6 +1673,7 @@ func (api *API) convertWorkspaceBuild(
 		MatchedProvisioners:     &matchedProvisioners,
 		TemplateVersionPresetID: presetID,
 		HasExternalAgent:        hasExternalAgent,
+		FoundationBuilds:        db2sdk.WorkspaceBuildFoundationBuilds(index.pinsByBuildID[build.ID]),
 	}, nil
 }
 

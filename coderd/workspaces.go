@@ -904,6 +904,13 @@ func createWorkspace(
 		WorkspaceBuilds: []telemetry.WorkspaceBuild{telemetry.ConvertWorkspaceBuild(*workspaceBuild, storedParameters)},
 	})
 
+	foundationBuilds, err := api.workspaceBuildFoundationBuilds(ctx, []uuid.UUID{workspaceBuild.ID})
+	if err != nil {
+		return codersdk.Workspace{}, httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error getting the foundation builds of the workspace build.",
+			Detail:  err.Error(),
+		})
+	}
 	apiBuild, err := api.convertWorkspaceBuild(
 		*workspaceBuild,
 		workspace,
@@ -911,7 +918,7 @@ func createWorkspace(
 			ProvisionerJob: *provisionerJob,
 			QueuePosition:  0,
 		},
-		newWorkspaceBuildIndex(nil, nil, nil, nil, nil, nil, nil, provisionerDaemons),
+		newWorkspaceBuildIndex(nil, nil, nil, nil, nil, nil, nil, provisionerDaemons, foundationBuilds),
 		database.TemplateVersion{},
 	)
 	if err != nil {
@@ -2850,6 +2857,7 @@ func (api *API) workspaceData(ctx context.Context, workspaces []database.Workspa
 		data.logSources,
 		data.templateVersions,
 		data.provisionerDaemons,
+		data.foundationBuilds,
 	)
 	if err != nil {
 		return workspaceData{}, xerrors.Errorf("convert workspace builds: %w", err)

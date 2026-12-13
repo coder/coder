@@ -2515,12 +2515,14 @@ func TestWorkspaceBuildFoundationPinOnStart(t *testing.T) {
 
 		workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
 		require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+		require.Empty(t, workspace.LatestBuild.FoundationBuilds, "without the experiment the field is absent")
 		coderdtest.AwaitWorkspaceBuildJobCompleted(t, ft.member, workspace.LatestBuild.ID)
 
 		// A later Apply is pinned by the next start.
 		next := ft.apply(t, foundation)
 		build := coderdtest.CreateWorkspaceBuild(t, ft.member, workspace, database.WorkspaceTransitionStart)
 		require.Equal(t, []uuid.UUID{next.ID}, ft.pinned(ctx, t, build.ID))
+		require.Empty(t, build.FoundationBuilds, "without the experiment the field is absent")
 	})
 
 	t.Run("NoAppliedBuild", func(t *testing.T) {
@@ -2827,4 +2829,114 @@ func TestWorkspaceBuildFoundationPinSetBackOnCancel(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, codersdk.ProvisionerJobCanceled, canceled.Job.Status)
 	require.Equal(t, []uuid.UUID{first.ID}, ft.pinned(ctx, t, start.ID))
+}
+
+// TestWorkspaceBuildFoundationBuildsField holds that every route that
+// returns a workspace build, alone or as the latest build of a workspace,
+// returns the foundation builds that it pins when the foundations
+// experiment is on.
+func TestWorkspaceBuildFoundationBuildsField(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	dv := coderdtest.DeploymentValues(t)
+	dv.Experiments = []string{string(codersdk.ExperimentFoundations)}
+	client := coderdtest.New(t, &coderdtest.Options{
+		Database:                 db,
+		Pubsub:                   ps,
+		IncludeProvisionerDaemon: true,
+		DeploymentValues:         dv,
+	})
+	first := coderdtest.CreateFirstUser(t, client)
+	member, memberUser := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+	ft := &foundationPinsTest{
+		db:      db,
+		owner:   client,
+		ownerID: first.UserID,
+		orgID:   first.OrganizationID,
+		member:  member,
+		file:    dbgen.File(t, db, database.File{CreatedBy: first.UserID}),
+	}
+	ctx := testutil.Context(t, testutil.WaitLong)
+	foundation := ft.foundation(t)
+	apply := ft.apply(t, foundation)
+	template := ft.template(ctx, t, foundation.ID)
+	want := []codersdk.WorkspaceBuildFoundationBuild{{FoundationID: foundation.ID, FoundationBuildID: apply.ID}}
+
+	// POST /api/v2/users/{user}/workspaces
+	workspace := coderdtest.CreateWorkspace(t, member, template.ID)
+	require.Equal(t, want, workspace.LatestBuild.FoundationBuilds)
+	build := coderdtest.AwaitWorkspaceBuildJobCompleted(t, member, workspace.LatestBuild.ID)
+
+	// POST /api/v2/organizations/{organization}/members/{user}/workspaces
+	res, err := member.Request(ctx, http.MethodPost, fmt.Sprintf("/api/v2/organizations/%s/members/%s/workspaces", first.OrganizationID, memberUser.ID), codersdk.CreateWorkspaceRequest{
+		TemplateID: template.ID,
+		Name:       "second",
+	})
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Equal(t, http.StatusCreated, res.StatusCode)
+	var second codersdk.Workspace
+	require.NoError(t, codersdk.ReadBodyAsJSON(res, &second))
+	require.Equal(t, want, second.LatestBuild.FoundationBuilds)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, member, second.LatestBuild.ID)
+
+	// GET /api/v2/workspaces/{workspace}
+	got, err := member.Workspace(ctx, workspace.ID)
+	require.NoError(t, err)
+	require.Equal(t, want, got.LatestBuild.FoundationBuilds)
+
+	// GET /api/v2/workspaces
+	list, err := member.Workspaces(ctx, codersdk.WorkspaceFilter{Name: workspace.Name})
+	require.NoError(t, err)
+	require.Len(t, list.Workspaces, 1)
+	require.Equal(t, want, list.Workspaces[0].LatestBuild.FoundationBuilds)
+
+	// GET /api/v2/users/{user}/workspace/{workspacename}
+	got, err = member.WorkspaceByOwnerAndName(ctx, codersdk.Me, workspace.Name)
+	require.NoError(t, err)
+	require.Equal(t, want, got.LatestBuild.FoundationBuilds)
+
+	// GET /api/v2/workspacebuilds/{workspacebuild}
+	gotBuild, err := member.WorkspaceBuild(ctx, build.ID)
+	require.NoError(t, err)
+	require.Equal(t, want, gotBuild.FoundationBuilds)
+
+	// GET /api/v2/workspaces/{workspace}/builds
+	builds, err := member.WorkspaceBuilds(ctx, codersdk.WorkspaceBuildsRequest{WorkspaceID: workspace.ID})
+	require.NoError(t, err)
+	require.Len(t, builds, 1)
+	require.Equal(t, want, builds[0].FoundationBuilds)
+
+	// GET /api/v2/users/{user}/workspace/{workspacename}/builds/{buildnumber}
+	gotBuild, err = member.WorkspaceBuildByUsernameAndWorkspaceNameAndBuildNumber(ctx, codersdk.Me, workspace.Name, "1")
+	require.NoError(t, err)
+	require.Equal(t, want, gotBuild.FoundationBuilds)
+
+	// GET /api/v2/workspaces/{workspace}/watch. The route /watch-ws sends
+	// what the same function reads.
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+	events, err := member.WatchWorkspace(watchCtx, workspace.ID)
+	require.NoError(t, err)
+	event := testutil.RequireReceive(ctx, t, events)
+	require.Equal(t, want, event.LatestBuild.FoundationBuilds)
+	cancelWatch()
+
+	// POST /api/v2/workspaces/{workspace}/builds
+	stop, err := member.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+		Transition: codersdk.WorkspaceTransitionStop,
+	})
+	require.NoError(t, err)
+	require.Equal(t, want, stop.FoundationBuilds)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, member, stop.ID)
+
+	// PUT /api/v2/workspaces/{workspace}/dormant
+	res, err = member.Request(ctx, http.MethodPut, fmt.Sprintf("/api/v2/workspaces/%s/dormant", workspace.ID), codersdk.UpdateWorkspaceDormancy{Dormant: true})
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	var dormant codersdk.Workspace
+	require.NoError(t, codersdk.ReadBodyAsJSON(res, &dormant))
+	require.Equal(t, want, dormant.LatestBuild.FoundationBuilds)
 }

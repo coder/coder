@@ -1017,6 +1017,17 @@ func CryptoKey(key database.CryptoKey) codersdk.CryptoKey {
 	}
 }
 
+// WorkspaceBuildFoundationBuilds converts the foundation builds that a
+// workspace build pins.
+func WorkspaceBuildFoundationBuilds(pins []database.WorkspaceBuildFoundationBuild) []codersdk.WorkspaceBuildFoundationBuild {
+	return slice.List(pins, func(pin database.WorkspaceBuildFoundationBuild) codersdk.WorkspaceBuildFoundationBuild {
+		return codersdk.WorkspaceBuildFoundationBuild{
+			FoundationID:      pin.FoundationID,
+			FoundationBuildID: pin.FoundationBuildID,
+		}
+	})
+}
+
 func MatchedProvisioners(provisionerDaemons []database.ProvisionerDaemon, now time.Time, staleInterval time.Duration) codersdk.MatchedProvisioners {
 	minLastSeenAt := now.Add(-staleInterval)
 	mostRecentlySeen := codersdk.NullTime{}

@@ -36,6 +36,12 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/workspace/{workspacenam
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation_builds": [
+    {
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+    }
+  ],
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -302,6 +308,12 @@ curl -X GET http://coder-server:8080/api/v2/workspacebuilds/{workspacebuild} \
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation_builds": [
+    {
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+    }
+  ],
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1154,6 +1166,12 @@ curl -X GET http://coder-server:8080/api/v2/workspacebuilds/{workspacebuild}/sta
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation_builds": [
+    {
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+    }
+  ],
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1529,6 +1547,12 @@ curl -X GET http://coder-server:8080/api/v2/workspaces/{workspace}/builds \
     "created_at": "2019-08-24T14:15:22Z",
     "daily_cost": 0,
     "deadline": "2019-08-24T14:15:22Z",
+    "foundation_builds": [
+      {
+        "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+        "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+      }
+    ],
     "has_external_agent": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1776,6 +1800,9 @@ Status Code **200**
 | `» created_at`                        | string(date-time)                                                                                                  | false    |              |                                                                                                                                                                                                                                                                        |
 | `» daily_cost`                        | integer                                                                                                            | false    |              |                                                                                                                                                                                                                                                                        |
 | `» deadline`                          | string(date-time)                                                                                                  | false    |              |                                                                                                                                                                                                                                                                        |
+| `» foundation_builds`                 | array                                                                                                              | false    |              | Foundation builds are the foundation builds that the build pins. It is absent unless the foundations experiment is on. A build that pins none has none.                                                                                                                |
+| `»» foundation_build_id`              | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                                        |
+| `»» foundation_id`                    | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                                        |
 | `» has_external_agent`                | boolean                                                                                                            | false    |              |                                                                                                                                                                                                                                                                        |
 | `» id`                                | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                                        |
 | `» initiator_id`                      | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                                        |
@@ -2045,6 +2072,12 @@ curl -X POST http://coder-server:8080/api/v2/workspaces/{workspace}/builds \
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation_builds": [
+    {
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+    }
+  ],
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",

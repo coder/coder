@@ -94,6 +94,18 @@ type WorkspaceBuild struct {
 	MatchedProvisioners     *MatchedProvisioners `json:"matched_provisioners,omitempty" wsrelated:"latest_build.job"`
 	TemplateVersionPresetID *uuid.UUID           `json:"template_version_preset_id" format:"uuid" wsrelated:"latest_build"`
 	HasExternalAgent        *bool                `json:"has_external_agent,omitempty" wsrelated:"latest_build"`
+
+	// FoundationBuilds are the foundation builds that the build pins. It is
+	// absent unless the foundations experiment is on. A build that pins none
+	// has none.
+	FoundationBuilds []WorkspaceBuildFoundationBuild `json:"foundation_builds,omitempty" wsrelated:"latest_build"`
+}
+
+// WorkspaceBuildFoundationBuild is a build of a foundation that a workspace
+// build pins. The workspace build gets the outputs of that build.
+type WorkspaceBuildFoundationBuild struct {
+	FoundationID      uuid.UUID `json:"foundation_id" format:"uuid"`
+	FoundationBuildID uuid.UUID `json:"foundation_build_id" format:"uuid"`
 }
 
 // WorkspaceResource describes resources used to create a workspace, for instance:

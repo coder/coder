@@ -14209,6 +14209,12 @@ export interface WorkspaceBuild {
 	readonly matched_provisioners?: MatchedProvisioners;
 	readonly template_version_preset_id: string | null;
 	readonly has_external_agent?: boolean;
+	/**
+	 * FoundationBuilds are the foundation builds that the build pins. It is
+	 * absent unless the foundations experiment is on. A build that pins none
+	 * has none.
+	 */
+	readonly foundation_builds?: readonly WorkspaceBuildFoundationBuild[];
 }
 
 // From codersdk/workspacebuilds.go
@@ -14222,6 +14228,16 @@ export interface WorkspaceBuildDebugEventRequest {
 	 * attributed to it.
 	 */
 	readonly id: string;
+}
+
+// From codersdk/workspacebuilds.go
+/**
+ * WorkspaceBuildFoundationBuild is a build of a foundation that a workspace
+ * build pins. The workspace build gets the outputs of that build.
+ */
+export interface WorkspaceBuildFoundationBuild {
+	readonly foundation_id: string;
+	readonly foundation_build_id: string;
 }
 
 // From codersdk/workspacebuilds.go

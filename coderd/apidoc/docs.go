@@ -38251,6 +38251,13 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "foundation_builds": {
+                    "description": "FoundationBuilds are the foundation builds that the build pins. It is\nabsent unless the foundations experiment is on. A build that pins none\nhas none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.WorkspaceBuildFoundationBuild"
+                    }
+                },
                 "has_external_agent": {
                     "type": "boolean"
                 },
@@ -38333,6 +38340,19 @@ const docTemplate = `{
             "properties": {
                 "id": {
                     "description": "ID identifies this click so a later step of the funnel can be\nattributed to it.",
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.WorkspaceBuildFoundationBuild": {
+            "type": "object",
+            "properties": {
+                "foundation_build_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "foundation_id": {
                     "type": "string",
                     "format": "uuid"
                 }

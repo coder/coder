@@ -20177,6 +20177,12 @@ If the schedule is empty, the user will be updated to use the default schedule.|
     "created_at": "2019-08-24T14:15:22Z",
     "daily_cost": 0,
     "deadline": "2019-08-24T14:15:22Z",
+    "foundation_builds": [
+      {
+        "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+        "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+      }
+    ],
     "has_external_agent": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -21545,6 +21551,12 @@ If the schedule is empty, the user will be updated to use the default schedule.|
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "foundation_builds": [
+    {
+      "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+      "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+    }
+  ],
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -21776,32 +21788,33 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 
 ### Properties
 
-| Name                         | Type                                                              | Required | Restrictions | Description                                                         |
-|------------------------------|-------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------|
-| `build_number`               | integer                                                           | false    |              |                                                                     |
-| `created_at`                 | string                                                            | false    |              |                                                                     |
-| `daily_cost`                 | integer                                                           | false    |              |                                                                     |
-| `deadline`                   | string                                                            | false    |              |                                                                     |
-| `has_external_agent`         | boolean                                                           | false    |              |                                                                     |
-| `id`                         | string                                                            | false    |              |                                                                     |
-| `initiator_id`               | string                                                            | false    |              |                                                                     |
-| `initiator_name`             | string                                                            | false    |              |                                                                     |
-| `job`                        | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                | false    |              |                                                                     |
-| `matched_provisioners`       | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)      | false    |              |                                                                     |
-| `max_deadline`               | string                                                            | false    |              |                                                                     |
-| `reason`                     | [codersdk.BuildReason](#codersdkbuildreason)                      | false    |              |                                                                     |
-| `resources`                  | array of [codersdk.WorkspaceResource](#codersdkworkspaceresource) | false    |              |                                                                     |
-| `status`                     | [codersdk.WorkspaceStatus](#codersdkworkspacestatus)              | false    |              |                                                                     |
-| `template_version_id`        | string                                                            | false    |              |                                                                     |
-| `template_version_name`      | string                                                            | false    |              |                                                                     |
-| `template_version_preset_id` | string                                                            | false    |              |                                                                     |
-| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)      | false    |              |                                                                     |
-| `updated_at`                 | string                                                            | false    |              |                                                                     |
-| `workspace_id`               | string                                                            | false    |              |                                                                     |
-| `workspace_name`             | string                                                            | false    |              |                                                                     |
-| `workspace_owner_avatar_url` | string                                                            | false    |              |                                                                     |
-| `workspace_owner_id`         | string                                                            | false    |              |                                                                     |
-| `workspace_owner_name`       | string                                                            | false    |              | Workspace owner name is the username of the owner of the workspace. |
+| Name                         | Type                                                                                      | Required | Restrictions | Description                                                                                                                                             |
+|------------------------------|-------------------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `build_number`               | integer                                                                                   | false    |              |                                                                                                                                                         |
+| `created_at`                 | string                                                                                    | false    |              |                                                                                                                                                         |
+| `daily_cost`                 | integer                                                                                   | false    |              |                                                                                                                                                         |
+| `deadline`                   | string                                                                                    | false    |              |                                                                                                                                                         |
+| `foundation_builds`          | array of [codersdk.WorkspaceBuildFoundationBuild](#codersdkworkspacebuildfoundationbuild) | false    |              | Foundation builds are the foundation builds that the build pins. It is absent unless the foundations experiment is on. A build that pins none has none. |
+| `has_external_agent`         | boolean                                                                                   | false    |              |                                                                                                                                                         |
+| `id`                         | string                                                                                    | false    |              |                                                                                                                                                         |
+| `initiator_id`               | string                                                                                    | false    |              |                                                                                                                                                         |
+| `initiator_name`             | string                                                                                    | false    |              |                                                                                                                                                         |
+| `job`                        | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                                        | false    |              |                                                                                                                                                         |
+| `matched_provisioners`       | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)                              | false    |              |                                                                                                                                                         |
+| `max_deadline`               | string                                                                                    | false    |              |                                                                                                                                                         |
+| `reason`                     | [codersdk.BuildReason](#codersdkbuildreason)                                              | false    |              |                                                                                                                                                         |
+| `resources`                  | array of [codersdk.WorkspaceResource](#codersdkworkspaceresource)                         | false    |              |                                                                                                                                                         |
+| `status`                     | [codersdk.WorkspaceStatus](#codersdkworkspacestatus)                                      | false    |              |                                                                                                                                                         |
+| `template_version_id`        | string                                                                                    | false    |              |                                                                                                                                                         |
+| `template_version_name`      | string                                                                                    | false    |              |                                                                                                                                                         |
+| `template_version_preset_id` | string                                                                                    | false    |              |                                                                                                                                                         |
+| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)                              | false    |              |                                                                                                                                                         |
+| `updated_at`                 | string                                                                                    | false    |              |                                                                                                                                                         |
+| `workspace_id`               | string                                                                                    | false    |              |                                                                                                                                                         |
+| `workspace_name`             | string                                                                                    | false    |              |                                                                                                                                                         |
+| `workspace_owner_avatar_url` | string                                                                                    | false    |              |                                                                                                                                                         |
+| `workspace_owner_id`         | string                                                                                    | false    |              |                                                                                                                                                         |
+| `workspace_owner_name`       | string                                                                                    | false    |              | Workspace owner name is the username of the owner of the workspace.                                                                                     |
 
 ## codersdk.WorkspaceBuildDebugEventRequest
 
@@ -21816,6 +21829,22 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 | Name | Type   | Required | Restrictions | Description                                                                     |
 |------|--------|----------|--------------|---------------------------------------------------------------------------------|
 | `id` | string | true     |              | ID identifies this click so a later step of the funnel can be attributed to it. |
+
+## codersdk.WorkspaceBuildFoundationBuild
+
+```json
+{
+  "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+  "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+}
+```
+
+### Properties
+
+| Name                  | Type   | Required | Restrictions | Description |
+|-----------------------|--------|----------|--------------|-------------|
+| `foundation_build_id` | string | false    |              |             |
+| `foundation_id`       | string | false    |              |             |
 
 ## codersdk.WorkspaceBuildParameter
 
@@ -22479,6 +22508,12 @@ If the schedule is empty, the user will be updated to use the default schedule.|
         "created_at": "2019-08-24T14:15:22Z",
         "daily_cost": 0,
         "deadline": "2019-08-24T14:15:22Z",
+        "foundation_builds": [
+          {
+            "foundation_build_id": "d5deea20-8837-4721-9a12-9b9ed6d5d772",
+            "foundation_id": "e2b70a1f-64bb-4ad9-84e3-399e2ce56bf1"
+          }
+        ],
         "has_external_agent": true,
         "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
         "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
