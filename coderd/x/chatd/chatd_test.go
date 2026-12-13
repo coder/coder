@@ -9696,10 +9696,43 @@ func TestChatRechecksWorkspaceAccess(t *testing.T) {
 			GroupACL: database.WorkspaceACL{},
 		}))
 	}
+	// Group shares go through a group named sharedGroupName in the
+	// workspace's organization, which the user joins when the share is set
+	// up.
+	const sharedGroupName = "chat-workspace-users"
+	sharedGroup := func(ctx context.Context, t *testing.T, db database.Store, ws database.WorkspaceTable) database.Group {
+		t.Helper()
+		group, err := db.GetGroupByOrgAndName(ctx, database.GetGroupByOrgAndNameParams{
+			OrganizationID: ws.OrganizationID,
+			Name:           sharedGroupName,
+		})
+		require.NoError(t, err)
+		return group
+	}
+	setGroupACL := func(ctx context.Context, t *testing.T, db database.Store, workspaceID uuid.UUID, acl database.WorkspaceACL) {
+		t.Helper()
+		require.NoError(t, db.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
+			ID:       workspaceID,
+			UserACL:  database.WorkspaceACL{},
+			GroupACL: acl,
+		}))
+	}
+	shareWithGroup := func(ctx context.Context, t *testing.T, db database.Store, ws database.WorkspaceTable, userID uuid.UUID) {
+		t.Helper()
+		group := dbgen.Group(t, db, database.Group{
+			Name:           sharedGroupName,
+			OrganizationID: ws.OrganizationID,
+		})
+		dbgen.GroupMember(t, db, database.GroupMemberTable{UserID: userID, GroupID: group.ID})
+		setGroupACL(ctx, t, db, ws.ID, shareUse(group.ID))
+	}
 
 	type accessChange func(ctx context.Context, t *testing.T, db database.Store, ws database.WorkspaceTable, userID uuid.UUID)
 	tests := []struct {
-		name        string
+		name string
+		// share gives the user access before the first turn. Nil shares the
+		// workspace with the user directly.
+		share       accessChange
 		revoke      accessChange
 		restore     accessChange
 		wantMessage string
@@ -9712,6 +9745,31 @@ func TestChatRechecksWorkspaceAccess(t *testing.T) {
 			},
 			restore: func(ctx context.Context, t *testing.T, db database.Store, ws database.WorkspaceTable, userID uuid.UUID) {
 				setUserACL(ctx, t, db, ws.ID, shareUse(userID))
+			},
+		},
+		{
+			name:        "GroupShareRevoked",
+			share:       shareWithGroup,
+			wantMessage: accessDeniedMessage,
+			revoke: func(ctx context.Context, t *testing.T, db database.Store, ws database.WorkspaceTable, _ uuid.UUID) {
+				setGroupACL(ctx, t, db, ws.ID, database.WorkspaceACL{})
+			},
+			restore: func(ctx context.Context, t *testing.T, db database.Store, ws database.WorkspaceTable, _ uuid.UUID) {
+				setGroupACL(ctx, t, db, ws.ID, shareUse(sharedGroup(ctx, t, db, ws).ID))
+			},
+		},
+		{
+			name:        "RemovedFromSharedGroup",
+			share:       shareWithGroup,
+			wantMessage: accessDeniedMessage,
+			revoke: func(ctx context.Context, t *testing.T, db database.Store, ws database.WorkspaceTable, userID uuid.UUID) {
+				require.NoError(t, db.DeleteGroupMemberFromGroup(ctx, database.DeleteGroupMemberFromGroupParams{
+					UserID:  userID,
+					GroupID: sharedGroup(ctx, t, db, ws).ID,
+				}))
+			},
+			restore: func(ctx context.Context, t *testing.T, db database.Store, ws database.WorkspaceTable, userID uuid.UUID) {
+				dbgen.GroupMember(t, db, database.GroupMemberTable{UserID: userID, GroupID: sharedGroup(ctx, t, db, ws).ID})
 			},
 		},
 		{
@@ -9768,7 +9826,11 @@ func TestChatRechecksWorkspaceAccess(t *testing.T) {
 				UserID:         user.ID,
 				OrganizationID: ws.OrganizationID,
 			})
-			setUserACL(ctx, t, db, ws.ID, shareUse(user.ID))
+			if tt.share != nil {
+				tt.share(ctx, t, db, ws, user.ID)
+			} else {
+				setUserACL(ctx, t, db, ws.ID, shareUse(user.ID))
+			}
 
 			ctrl := gomock.NewController(t)
 			mockConn := agentconnmock.NewMockAgentConn(ctrl)
