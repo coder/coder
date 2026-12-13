@@ -591,9 +591,10 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 }
 
 // failAcquiredJob marks a job that was claimed but never delivered to the
-// daemon as failed. It uses a fresh context so the update succeeds even when
-// the session context is canceled. The job of a foundation build is failed
-// by failFoundationBuildHandOver, which failure is for.
+// daemon as failed, and sets the foundation pins of a workspace start back.
+// It uses a fresh context so the update succeeds even when the session
+// context is canceled. The job of a foundation build is failed by
+// failFoundationBuildHandOver, which failure is for.
 func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob, message string, failure handOverFailure) {
 	if job.Type == database.ProvisionerJobTypeFoundationBuild {
 		if err := s.failFoundationBuildHandOver(job.ID, message, failure); err != nil {
@@ -620,15 +621,19 @@ func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob
 		})
 	if err != nil {
 		logger.Error(s.lifecycleCtx, "error updating failed job", slog.Error(err))
+		return
 	}
+	//nolint:gocritic // Provisionerd has specific authz rules.
+	s.setBackFoundationPins(dbauthz.AsProvisionerd(context.Background()), job)
 }
 
 func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJob) (*proto.AcquiredJob, error) {
-	// Marks the acquired job as failed with the error message provided. The
-	// update runs on a fresh context so it succeeds even when the session
-	// context is canceled; otherwise the claimed job would stay assigned to
-	// this worker until the job reaper. The job of a foundation build is
-	// failed by failFoundationBuildHandOver.
+	// Marks the acquired job as failed with the error message provided, and
+	// sets the foundation pins of a workspace start back. The update runs on
+	// a fresh context so it succeeds even when the session context is
+	// canceled; otherwise the claimed job would stay assigned to this worker
+	// until the job reaper. The job of a foundation build is failed by
+	// failFoundationBuildHandOver.
 	failJob := func(errorMessage string) error {
 		if job.Type == database.ProvisionerJobTypeFoundationBuild {
 			if err := s.failFoundationBuildHandOver(job.ID, errorMessage, handOverNotSent); err != nil {
@@ -655,6 +660,8 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		if err != nil {
 			return xerrors.Errorf("update provisioner job: %w", err)
 		}
+		//nolint:gocritic // Provisionerd has specific authz rules.
+		s.setBackFoundationPins(dbauthz.AsProvisionerd(context.Background()), job)
 		return xerrors.Errorf("request job was invalidated: %s", errorMessage)
 	}
 
@@ -1488,6 +1495,11 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 	if err != nil {
 		return nil, xerrors.Errorf("update provisioner job: %w", err)
 	}
+	// A failure with the type of a workspace build sets the pins back once
+	// its state is stored, below.
+	if _, ok := failJob.Type.(*proto.FailedJob_WorkspaceBuild_); !ok {
+		s.setBackFoundationPins(ctx, job)
+	}
 	s.Telemetry.Report(&telemetry.Snapshot{
 		ProvisionerJobs: []telemetry.ProvisionerJob{telemetry.ConvertProvisionerJob(job)},
 	})
@@ -1545,6 +1557,7 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 		if err != nil {
 			return nil, err
 		}
+		s.setBackFoundationPins(ctx, job)
 
 		s.notifyWorkspaceBuildFailed(ctx, workspace, build)
 
@@ -2327,6 +2340,13 @@ func (s *server) completeWorkspaceBuildJob(ctx context.Context, job database.Pro
 	workspaceBuild, err := s.Database.GetWorkspaceBuildByID(ctx, input.WorkspaceBuildID)
 	if err != nil {
 		return xerrors.Errorf("get workspace build: %w", err)
+	}
+	jobEndedWithoutSuccess := job.JobStatus == database.ProvisionerJobStatusFailed || job.JobStatus == database.ProvisionerJobStatusCanceled
+	if jobEndedWithoutSuccess && workspaceBuild.Transition == database.WorkspaceTransitionStart {
+		s.Logger.Warn(ctx, "result of a workspace start whose job had ended leaves its foundation pins as they are",
+			slog.F("job_id", jobID),
+			slog.F("workspace_build_id", workspaceBuild.ID),
+		)
 	}
 
 	var workspace database.Workspace

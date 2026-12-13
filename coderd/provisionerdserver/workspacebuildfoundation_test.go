@@ -573,3 +573,211 @@ func TestAcquireJob_WorkspaceBuildFoundation(t *testing.T) {
 		f.requireFoundationLine(ctx, t, build.JobID, published, usingOutputs(f.foundation, applied))
 	})
 }
+
+// startAfterStart is a start of a workspace whose previous build, a start
+// that succeeded, pins an Apply of the fixture's foundation, while the start
+// pins a later Apply. The two builds have the same template version and no
+// state.
+type startAfterStart struct {
+	start         database.WorkspaceBuild
+	previousApply database.FoundationBuild
+	startApply    database.FoundationBuild
+}
+
+// newStartAfterStart inserts the two builds. job is the start's job.
+func (f pickUpFixture) newStartAfterStart(ctx context.Context, t *testing.T, job database.ProvisionerJob) startAfterStart {
+	t.Helper()
+
+	builds := startAfterStart{
+		previousApply: f.applied(t, foundationStateFile("a", 1), nil),
+		startApply:    f.applied(t, foundationStateFile("a", 2), nil),
+	}
+	f.setTemplateFoundation(ctx, t, uuid.NullUUID{}, nullID(f.foundation.ID))
+	workspace := f.workspace(t)
+	at := sql.NullTime{Time: dbtime.Now().Add(-time.Minute), Valid: true}
+	previous := f.workspaceBuild(t, workspace, 1, database.WorkspaceTransitionStart, database.ProvisionerJob{StartedAt: at, CompletedAt: at})
+	dbgen.WorkspaceBuildFoundationBuild(t, f.db, previous.ID, builds.previousApply)
+	builds.start = f.workspaceBuild(t, workspace, 2, database.WorkspaceTransitionStart, job)
+	dbgen.WorkspaceBuildFoundationBuild(t, f.db, builds.start.ID, builds.startApply)
+	return builds
+}
+
+// runningJob is the job of a workspace build that the fixture's daemon
+// picked up.
+func (f pickUpFixture) runningJob() database.ProvisionerJob {
+	return database.ProvisionerJob{
+		StartedAt: sql.NullTime{Time: dbtime.Now(), Valid: true},
+		WorkerID:  nullID(f.daemon.ID),
+	}
+}
+
+// requirePinned requires that the workspace build pins the foundation build.
+func (f pickUpFixture) requirePinned(ctx context.Context, t *testing.T, build database.WorkspaceBuild, foundationBuild database.FoundationBuild) {
+	t.Helper()
+
+	pins, err := f.db.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, []uuid.UUID{build.ID})
+	require.NoError(t, err)
+	require.Len(t, pins, 1)
+	require.Equal(t, foundationBuild.ID, pins[0].FoundationBuildID)
+}
+
+// TestWorkspaceBuildFoundationPinsSetBack covers the paths of the
+// provisioner daemon's server that end the job of a start without success,
+// and set the start's pins back to the previous build's.
+func TestWorkspaceBuildFoundationPinsSetBack(t *testing.T) {
+	t.Parallel()
+
+	failedBuild := func(state []byte) *proto.FailedJob_WorkspaceBuild_ {
+		return &proto.FailedJob_WorkspaceBuild_{WorkspaceBuild: &proto.FailedJob_WorkspaceBuild{State: state}}
+	}
+
+	// The failure has the type of a workspace build and no state, as a
+	// failure at plan.
+	t.Run("FailJobWithNoState", func(t *testing.T) {
+		t.Parallel()
+		f := newPickUpFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		builds := f.newStartAfterStart(ctx, t, f.runningJob())
+
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{JobId: builds.start.JobID.String(), Error: "plan failed", Type: failedBuild(nil)})
+		require.NoError(t, err)
+		f.requirePinned(ctx, t, builds.start, builds.previousApply)
+	})
+
+	t.Run("FailJobWithNoType", func(t *testing.T) {
+		t.Parallel()
+		f := newPickUpFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		builds := f.newStartAfterStart(ctx, t, f.runningJob())
+
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{JobId: builds.start.JobID.String(), Error: "the runner failed"})
+		require.NoError(t, err)
+		f.requirePinned(ctx, t, builds.start, builds.previousApply)
+	})
+
+	// A failure in apply returns another state, and keeps the start's pin.
+	t.Run("FailJobWithOtherState", func(t *testing.T) {
+		t.Parallel()
+		f := newPickUpFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		builds := f.newStartAfterStart(ctx, t, f.runningJob())
+
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{JobId: builds.start.JobID.String(), Error: "apply failed", Type: failedBuild([]byte("the state of the apply"))})
+		require.NoError(t, err)
+		f.requirePinned(ctx, t, builds.start, builds.startApply)
+	})
+
+	t.Run("FailJobOfFirstBuild", func(t *testing.T) {
+		t.Parallel()
+		f := newPickUpFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		applied := f.applied(t, foundationStateFile("a", 1), nil)
+		f.setTemplateFoundation(ctx, t, uuid.NullUUID{}, nullID(f.foundation.ID))
+		start := f.workspaceBuild(t, f.workspace(t), 1, database.WorkspaceTransitionStart, f.runningJob())
+		dbgen.WorkspaceBuildFoundationBuild(t, f.db, start.ID, applied)
+
+		_, err := f.srv.FailJob(ctx, &proto.FailedJob{JobId: start.JobID.String(), Error: "plan failed", Type: failedBuild(nil)})
+		require.NoError(t, err)
+		f.requirePinned(ctx, t, start, applied)
+	})
+
+	t.Run("RefusedAtPickUp", func(t *testing.T) {
+		t.Parallel()
+		f := newPickUpFixture(t, &overrides{
+			wrapStore: func(store database.Store) database.Store {
+				return outputsReadFails{Store: store, err: xerrors.New("the outputs cannot be read")}
+			},
+		})
+		ctx := testutil.Context(t, testutil.WaitShort)
+		builds := f.newStartAfterStart(ctx, t, database.ProvisionerJob{})
+
+		f.requireRefused(ctx, t, builds.start.JobID, "get the outputs of the foundation build that the workspace build pins")
+		f.requirePinned(ctx, t, builds.start, builds.previousApply)
+	})
+
+	t.Run("HandOverBreaks", func(t *testing.T) {
+		t.Parallel()
+		f := newPickUpFixture(t, nil)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		builds := f.newStartAfterStart(ctx, t, database.ProvisionerJob{})
+
+		sendErr := xerrors.New("the connection broke")
+		stream := sendFails{fakeStream: newFakeStream(ctx), err: sendErr}
+		t.Cleanup(func() { _ = stream.Close() })
+		require.ErrorIs(t, f.srv.AcquireJobWithCancel(stream), sendErr)
+		f.requirePinned(ctx, t, builds.start, builds.previousApply)
+	})
+
+	// The job ended as failed or as canceled, and the pins were set back.
+	// The daemon's result that arrives afterwards leaves them as they are.
+	for name, end := range map[string]func(ctx context.Context, f pickUpFixture, jobID uuid.UUID) error{
+		"ResultAfterJobEnded": func(ctx context.Context, f pickUpFixture, jobID uuid.UUID) error {
+			now := dbtime.Now()
+			return f.db.UpdateProvisionerJobWithCompleteWithStartedAtByID(ctx, database.UpdateProvisionerJobWithCompleteWithStartedAtByIDParams{
+				ID:          jobID,
+				UpdatedAt:   now,
+				CompletedAt: sql.NullTime{Time: now, Valid: true},
+				Error:       sql.NullString{String: "terminated by the reaper", Valid: true},
+				ErrorCode:   sql.NullString{},
+				StartedAt:   sql.NullTime{Time: now, Valid: true},
+			})
+		},
+		"ResultAfterJobCanceled": func(ctx context.Context, f pickUpFixture, jobID uuid.UUID) error {
+			now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+			return f.db.UpdateProvisionerJobWithCancelByID(ctx, database.UpdateProvisionerJobWithCancelByIDParams{
+				ID:          jobID,
+				CanceledAt:  now,
+				CompletedAt: now,
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			logSink := &recordingSlogSink{}
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(logSink)
+			f := newPickUpFixture(t, &overrides{provisionerdLogger: &logger})
+			ctx := testutil.Context(t, testutil.WaitShort)
+			builds := f.newStartAfterStart(ctx, t, f.runningJob())
+			require.NoError(t, end(ctx, f, builds.start.JobID))
+			require.NoError(t, foundations.SetBackPins(ctx, f.db, builds.start.JobID))
+			f.requirePinned(ctx, t, builds.start, builds.previousApply)
+
+			_, err := f.srv.CompleteJob(ctx, &proto.CompletedJob{
+				JobId: builds.start.JobID.String(),
+				Type: &proto.CompletedJob_WorkspaceBuild_{WorkspaceBuild: &proto.CompletedJob_WorkspaceBuild{
+					State: []byte("the state of the apply"),
+				}},
+			})
+			require.NoError(t, err)
+			f.requirePinned(ctx, t, builds.start, builds.previousApply)
+			requireLogged(t, logSink, slog.LevelWarn, "result of a workspace start whose job had ended leaves its foundation pins as they are", map[string]any{
+				"job_id":             builds.start.JobID,
+				"workspace_build_id": builds.start.ID,
+			})
+		})
+	}
+
+	// A result that the daemon sends again after its first was taken is
+	// not logged.
+	t.Run("ResultSentAgain", func(t *testing.T) {
+		t.Parallel()
+		logSink := &recordingSlogSink{}
+		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).AppendSinks(logSink)
+		f := newPickUpFixture(t, &overrides{provisionerdLogger: &logger})
+		ctx := testutil.Context(t, testutil.WaitShort)
+		builds := f.newStartAfterStart(ctx, t, f.runningJob())
+
+		result := &proto.CompletedJob{
+			JobId: builds.start.JobID.String(),
+			Type: &proto.CompletedJob_WorkspaceBuild_{WorkspaceBuild: &proto.CompletedJob_WorkspaceBuild{
+				State: []byte("the state of the apply"),
+			}},
+		}
+		for range 2 {
+			_, err := f.srv.CompleteJob(ctx, result)
+			require.NoError(t, err)
+		}
+		f.requirePinned(ctx, t, builds.start, builds.startApply)
+		requireLoggedEach(t, logSink, slog.LevelWarn, "result of a workspace start whose job had ended leaves its foundation pins as they are", nil)
+	})
+}

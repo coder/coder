@@ -2800,3 +2800,31 @@ func TestWorkspaceBuildFoundationPinCopy(t *testing.T) {
 		require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, build.ID))
 	})
 }
+
+// TestWorkspaceBuildFoundationPinSetBackOnCancel holds that a start that the
+// cancel route ends while it waits for a provisioner gets the pins of the
+// previous build back, with the user's permissions.
+func TestWorkspaceBuildFoundationPinSetBackOnCancel(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationPinsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	foundation := ft.foundation(t)
+	first := ft.apply(t, foundation)
+	template := ft.template(ctx, t, foundation.ID)
+	_, err := ft.owner.UpdateTemplateMeta(ctx, template.ID, codersdk.UpdateTemplateMeta{AllowUserCancelWorkspaceJobs: new(true)})
+	require.NoError(t, err)
+	workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, ft.member, workspace.LatestBuild.ID)
+	second := ft.apply(t, foundation)
+	require.NoError(t, ft.provisionerCloser.Close())
+
+	start := coderdtest.CreateWorkspaceBuild(t, ft.member, workspace, database.WorkspaceTransitionStart)
+	require.Equal(t, []uuid.UUID{second.ID}, ft.pinned(ctx, t, start.ID))
+	require.NoError(t, ft.member.CancelWorkspaceBuild(ctx, start.ID, codersdk.CancelWorkspaceBuildParams{}))
+
+	canceled, err := ft.member.WorkspaceBuild(ctx, start.ID)
+	require.NoError(t, err)
+	require.Equal(t, codersdk.ProvisionerJobCanceled, canceled.Job.Status)
+	require.Equal(t, []uuid.UUID{first.ID}, ft.pinned(ctx, t, start.ID))
+}

@@ -131,3 +131,19 @@ func (s *server) writeWorkspaceBuildFoundationLog(ctx context.Context, jobID uui
 	}
 	s.publishFoundationRunLogs(ctx, jobID, inserted[0].ID-1)
 }
+
+// setBackFoundationPins sets the foundation pins of a start whose job ended
+// without success back to the previous build's, in a transaction of its own.
+// It does nothing for the job of anything but a workspace build. An error is
+// logged, and the caller goes on.
+func (s *server) setBackFoundationPins(ctx context.Context, job database.ProvisionerJob) {
+	if job.Type != database.ProvisionerJobTypeWorkspaceBuild {
+		return
+	}
+	err := s.Database.InTx(func(tx database.Store) error {
+		return foundations.SetBackPins(ctx, tx, job.ID)
+	}, nil)
+	if err != nil {
+		s.Logger.Warn(ctx, "set back the foundation pins of a workspace build", slog.F("job_id", job.ID), slog.Error(err))
+	}
+}

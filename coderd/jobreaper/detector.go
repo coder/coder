@@ -15,6 +15,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/provisionersdk"
 )
 
@@ -276,6 +277,7 @@ func leftToProvisioner(ctx context.Context, db database.Store, job database.Prov
 
 func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub.Pubsub, jobToReap *jobToReap) error {
 	var lowestLogID int64
+	var workspaceBuildJob bool
 
 	err := db.InTx(func(db database.Store) error {
 		// Refetch the job while we hold the lock.
@@ -434,6 +436,7 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 		// provisioner state from the previous build to this workspace
 		// build.
 		if job.Type == database.ProvisionerJobTypeWorkspaceBuild {
+			workspaceBuildJob = true
 			build, err := db.GetWorkspaceBuildByJobID(ctx, job.ID)
 			if err != nil {
 				return xerrors.Errorf("get workspace build for workspace build job by job id: %w", err)
@@ -475,6 +478,14 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 	}, nil)
 	if err != nil {
 		return xerrors.Errorf("in tx: %w", err)
+	}
+	if workspaceBuildJob {
+		err = db.InTx(func(tx database.Store) error {
+			return foundations.SetBackPins(ctx, tx, jobToReap.ID)
+		}, nil)
+		if err != nil {
+			log.Warn(ctx, "set back the foundation pins of a workspace build", slog.Error(err))
+		}
 	}
 
 	// Publish the new log notification to pubsub. Use the lowest log ID

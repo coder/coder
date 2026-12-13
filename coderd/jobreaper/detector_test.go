@@ -203,6 +203,79 @@ func TestDetectorHungWorkspaceBuild(t *testing.T) {
 	require.Equal(t, expectedWorkspaceBuildState, provisionerStateRow.ProvisionerState)
 }
 
+// TestDetectorHungWorkspaceBuildFoundationPins holds that the reaper sets the
+// pins of a start that it ends back to the previous build's.
+func TestDetectorHungWorkspaceBuildFoundationPins(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	env := newDetectorTestEnv(ctx, t)
+	defer env.close()
+
+	var (
+		now          = time.Now()
+		twentyMinAgo = now.Add(-time.Minute * 20)
+		tenMinAgo    = now.Add(-time.Minute * 10)
+		sixMinAgo    = now.Add(-time.Minute * 6)
+		org          = dbgen.Organization(t, env.DB, database.Organization{})
+		user         = dbgen.User(t, env.DB, database.User{})
+		file         = dbgen.File(t, env.DB, database.File{})
+	)
+	foundation := dbgen.Foundation(t, env.DB, database.Foundation{OrganizationID: org.ID, CreatedBy: user.ID})
+	version := dbgen.FoundationVersion(t, env.DB, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		FileID:       file.ID,
+		CreatedBy:    user.ID,
+	})
+	apply := func() database.FoundationBuild {
+		at := sql.NullTime{Time: twentyMinAgo, Valid: true}
+		return dbgen.FoundationBuild(t, env.DB, database.FoundationBuildTable{
+			FoundationID:        foundation.ID,
+			FoundationVersionID: version.ID,
+			Action:              database.FoundationBuildActionApply,
+			InitiatorID:         user.ID,
+			JobID: dbgen.ProvisionerJob(t, env.DB, env.Pubsub, database.ProvisionerJob{
+				OrganizationID: org.ID,
+				InitiatorID:    user.ID,
+				Type:           database.ProvisionerJobTypeFoundationBuild,
+				StartedAt:      at,
+				CompletedAt:    at,
+			}).ID,
+		})
+	}
+	first := apply()
+	second := apply()
+
+	previousBuild := dbfake.WorkspaceBuild(t, env.DB, database.WorkspaceTable{
+		OrganizationID: org.ID,
+		OwnerID:        user.ID,
+	}).Pubsub(env.Pubsub).Succeeded(dbfake.WithJobCompletedAt(twentyMinAgo)).Do()
+	attached, err := env.DB.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
+		FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
+		UpdatedAt:           now,
+		ID:                  previousBuild.Workspace.TemplateID,
+		CurrentFoundationID: uuid.NullUUID{},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, attached)
+	dbgen.WorkspaceBuildFoundationBuild(t, env.DB, previousBuild.Build.ID, first)
+	currentBuild := dbfake.WorkspaceBuild(t, env.DB, previousBuild.Workspace).
+		Pubsub(env.Pubsub).
+		Seed(database.WorkspaceBuild{BuildNumber: 2}).
+		Starting(dbfake.WithJobStartedAt(tenMinAgo), dbfake.WithJobUpdatedAt(sixMinAgo)).
+		Do()
+	dbgen.WorkspaceBuildFoundationBuild(t, env.DB, currentBuild.Build.ID, second)
+
+	stats := env.tick(ctx, now)
+	require.NoError(t, stats.Error)
+	require.Equal(t, []uuid.UUID{currentBuild.Build.JobID}, stats.TerminatedJobIDs)
+
+	pins, err := env.DB.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, []uuid.UUID{currentBuild.Build.ID})
+	require.NoError(t, err)
+	require.Len(t, pins, 1)
+	require.Equal(t, first.ID, pins[0].FoundationBuildID)
+}
+
 func TestDetectorHungWorkspaceBuildNoOverrideState(t *testing.T) {
 	t.Parallel()
 

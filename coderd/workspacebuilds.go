@@ -26,6 +26,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/provisionerjobs"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/httpmw"
@@ -938,6 +939,17 @@ func (api *API) patchCancelWorkspaceBuild(rw http.ResponseWriter, r *http.Reques
 			resp.Detail = err.Error()
 
 			return xerrors.Errorf("update provisioner job: %w", err)
+		}
+		// A job that no worker has ends here.
+		if !job.WorkerID.Valid {
+			err = foundations.SetBackPins(ctx, db, job.ID)
+			if err != nil {
+				code = http.StatusInternalServerError
+				resp.Message = "Internal error setting back the foundation pins of the workspace build."
+				resp.Detail = err.Error()
+
+				return xerrors.Errorf("set back foundation pins: %w", err)
+			}
 		}
 
 		return nil
