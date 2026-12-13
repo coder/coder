@@ -437,6 +437,8 @@ func TestWorkspaceBuildClassicParameterContinuity(t *testing.T) {
 				func(store *dbmock.MockStore) {
 					if transition == database.WorkspaceTransitionStart {
 						withParameterSchemas(inactiveJobID, nil)(store)
+					} else {
+						expectCopyFoundationPins(store)
 					}
 				},
 				withWorkspaceTags(inactiveVersionID, nil),
@@ -995,6 +997,7 @@ func TestWorkspaceBuildDeleteOrphan(t *testing.T) {
 				asrt.Equal(buildID, bld.ID)
 			}),
 			withBuild,
+			expectCopyFoundationPins,
 			expectBuildParameters(func(params database.InsertWorkspaceBuildParametersParams) {
 				asrt.Equal(buildID, params.WorkspaceBuildID)
 				asrt.Empty(params.Name)
@@ -1058,6 +1061,7 @@ func TestWorkspaceBuildDeleteOrphan(t *testing.T) {
 				asrt.Equal(buildID, bld.ID)
 			}),
 			withBuild,
+			expectCopyFoundationPins,
 			expectBuildParameters(func(params database.InsertWorkspaceBuildParametersParams) {
 				asrt.Equal(buildID, params.WorkspaceBuildID)
 				asrt.Empty(params.Name)
@@ -1543,6 +1547,12 @@ func withBuild(mTx *dbmock.MockStore) {
 	// secrets; with none present there is nothing to insert. Older builds'
 	// rows are cleared when the job completes, not here.
 	mTx.EXPECT().ListActiveWorkspaceSecrets(gomock.Any(), gomock.Any()).MaxTimes(1).Return(nil, nil)
+}
+
+// expectCopyFoundationPins expects the copy of the previous build's foundation
+// pins to a stop or a delete.
+func expectCopyFoundationPins(mTx *dbmock.MockStore) {
+	mTx.EXPECT().CopyWorkspaceBuildFoundationBuilds(gomock.Any(), gomock.Any()).Times(1).Return(nil, nil)
 }
 
 // expectBuild captures a call to InsertWorkspaceBuild and runs the provided assertions

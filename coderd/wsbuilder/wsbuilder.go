@@ -616,7 +616,10 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 			}
 		}
 
-		return b.pinFoundationBuild(store, workspaceBuildID)
+		if b.trans == database.WorkspaceTransitionStart {
+			return b.pinFoundationBuild(store, workspaceBuildID)
+		}
+		return b.copyFoundationPins(store, workspaceBuildID)
 	}, nil)
 	if err != nil {
 		return nil, nil, nil, err
@@ -632,9 +635,6 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 // template was detached after it was read, the start pins nothing; when it
 // was attached to another foundation, the build fails with status 409.
 func (b *Builder) pinFoundationBuild(store database.Store, workspaceBuildID uuid.UUID) error {
-	if b.trans != database.WorkspaceTransitionStart {
-		return nil
-	}
 	template, err := b.getTemplate()
 	if err != nil {
 		return BuildError{http.StatusInternalServerError, "get template", err}
@@ -675,6 +675,16 @@ func (b *Builder) pinFoundationBuild(store database.Store, workspaceBuildID uuid
 			"the template's foundation changed while the workspace build was created",
 			xerrors.Errorf("template %s is attached to foundation %s, not %s", template.ID, current.FoundationID.UUID, template.FoundationID.UUID),
 		}
+	}
+	return nil
+}
+
+// copyFoundationPins copies each pin of the previous build to a stop or a
+// delete. It takes no lock on the foundations.
+func (b *Builder) copyFoundationPins(store database.Store, workspaceBuildID uuid.UUID) error {
+	_, err := store.CopyWorkspaceBuildFoundationBuilds(b.ctx, workspaceBuildID)
+	if err != nil {
+		return BuildError{http.StatusInternalServerError, "copy the foundation pins of the previous build", err}
 	}
 	return nil
 }

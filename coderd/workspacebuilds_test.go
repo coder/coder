@@ -2705,3 +2705,98 @@ func TestWorkspaceBuildFoundationPinQueued(t *testing.T) {
 	require.Len(t, counts, 1)
 	require.EqualValues(t, 1, counts[0].ActiveBuilds, "the queued start pins a build of the foundation")
 }
+
+// TestWorkspaceBuildFoundationPinCopy holds that a stop and a delete copy
+// the pins of the previous build, whatever the template is attached to.
+func TestWorkspaceBuildFoundationPinCopy(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationPinsTest(t)
+
+	// started returns a workspace of the member whose first start pinned an
+	// Apply of the template's foundation and completed, with the template
+	// and the Apply.
+	started := func(ctx context.Context, t *testing.T, ft *foundationPinsTest) (codersdk.Workspace, codersdk.Template, database.Foundation, database.FoundationBuild) {
+		t.Helper()
+
+		foundation := ft.foundation(t)
+		apply := ft.apply(t, foundation)
+		template := ft.template(ctx, t, foundation.ID)
+		workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, ft.member, workspace.LatestBuild.ID)
+		require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+		return workspace, template, foundation, apply
+	}
+
+	t.Run("StopAfterDetach", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		workspace, template, foundation, apply := started(ctx, t, ft)
+		ft.attach(ctx, t, template.ID, uuid.NullUUID{UUID: foundation.ID, Valid: true}, uuid.NullUUID{})
+
+		build := coderdtest.CreateWorkspaceBuild(t, ft.member, workspace, database.WorkspaceTransitionStop)
+		require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, build.ID))
+	})
+
+	t.Run("Delete", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		workspace, _, _, apply := started(ctx, t, ft)
+
+		build := coderdtest.CreateWorkspaceBuild(t, ft.member, workspace, database.WorkspaceTransitionDelete)
+		require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, build.ID))
+	})
+
+	// The start pinned nothing because the foundation had no applied build.
+	t.Run("StopWithNoPin", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		foundation := ft.foundation(t)
+		template := ft.template(ctx, t, foundation.ID)
+		workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, ft.member, workspace.LatestBuild.ID)
+		require.Empty(t, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+		ft.apply(t, foundation)
+
+		build := coderdtest.CreateWorkspaceBuild(t, ft.member, workspace, database.WorkspaceTransitionStop)
+		require.Empty(t, ft.pinned(ctx, t, build.ID))
+	})
+
+	// With no provisioner, an orphan delete is completed in the
+	// transaction that creates it, and its workspace is deleted there.
+	t.Run("OrphanDeleteWithNoProvisioner", func(t *testing.T) {
+		t.Parallel()
+
+		db, ps := dbtestutil.NewDB(t)
+		client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: ps})
+		first := coderdtest.CreateFirstUser(t, client)
+		templateAdmin, templateAdminUser := coderdtest.CreateAnotherUser(t, client, first.OrganizationID, rbac.RoleTemplateAdmin())
+		ft := &foundationPinsTest{
+			db:      db,
+			ownerID: first.UserID,
+			orgID:   first.OrganizationID,
+			file:    dbgen.File(t, db, database.File{CreatedBy: first.UserID}),
+		}
+		ctx := testutil.Context(t, testutil.WaitLong)
+		foundation := ft.foundation(t)
+		apply := ft.apply(t, foundation)
+		r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OwnerID:        templateAdminUser.ID,
+			OrganizationID: first.OrganizationID,
+		}).Do()
+		ft.attach(ctx, t, r.Workspace.TemplateID, uuid.NullUUID{}, uuid.NullUUID{UUID: foundation.ID, Valid: true})
+		dbgen.WorkspaceBuildFoundationBuild(t, db, r.Build.ID, apply)
+
+		build, err := templateAdmin.CreateWorkspaceBuild(ctx, r.Workspace.ID, codersdk.CreateWorkspaceBuildRequest{
+			TemplateVersionID: r.TemplateVersion.ID,
+			Transition:        codersdk.WorkspaceTransitionDelete,
+			Orphan:            true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, codersdk.ProvisionerJobSucceeded, build.Job.Status)
+		require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, build.ID))
+	})
+}
