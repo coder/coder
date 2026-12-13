@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"strings"
 )
 
 // State is what coderd reads from a Terraform state file.
@@ -103,4 +105,87 @@ func CheckStateContinues(previous *State, next State) error {
 		return StateSerialError{Previous: previous.Serial, Next: next.Serial}
 	}
 	return nil
+}
+
+// coderResourceTypePrefix begins the type of every resource of the Coder
+// provider.
+const coderResourceTypePrefix = "coder_"
+
+// managedResourcesEqual reports whether two Terraform state files hold the
+// same managed resources: their resources whose mode is managed, whose type
+// does not begin with coderResourceTypePrefix and that have an instance are
+// the same JSON values in the same order, where numbers compare by their
+// text. A state that is no Terraform state file equals none.
+func managedResourcesEqual(a, b []byte) bool {
+	resourcesA, ok := managedResources(a)
+	if !ok {
+		return false
+	}
+	resourcesB, ok := managedResources(b)
+	if !ok {
+		return false
+	}
+	if len(resourcesA) != len(resourcesB) {
+		return false
+	}
+	for i := range resourcesA {
+		if !sameJSONWithNumbersAsText(resourcesA[i], resourcesB[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameJSONWithNumbersAsText reports whether a and b are the same JSON value,
+// where two numbers are the same when their text is.
+func sameJSONWithNumbersAsText(a, b json.RawMessage) bool {
+	decodedA, errA := decodeJSONWithNumbersAsText(a)
+	decodedB, errB := decodeJSONWithNumbersAsText(b)
+	if errA != nil || errB != nil {
+		return bytes.Equal(a, b)
+	}
+	return reflect.DeepEqual(decodedA, decodedB)
+}
+
+// decodeJSONWithNumbersAsText decodes a JSON value, with each number as its
+// text.
+func decodeJSONWithNumbersAsText(raw json.RawMessage) (any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var decoded any
+	if err := decoder.Decode(&decoded); err != nil {
+		return nil, err
+	}
+	return decoded, nil
+}
+
+// managedResources returns the resources of a Terraform state file whose
+// mode is managed, whose type does not begin with coderResourceTypePrefix and
+// that have an instance, in order, and false when raw is no Terraform state
+// file.
+func managedResources(raw []byte) ([]json.RawMessage, bool) {
+	if _, err := ParseState(raw); err != nil {
+		return nil, false
+	}
+	var parsed struct {
+		Resources []json.RawMessage `json:"resources"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, false
+	}
+	managed := make([]json.RawMessage, 0, len(parsed.Resources))
+	for _, resource := range parsed.Resources {
+		var header struct {
+			Mode      string            `json:"mode"`
+			Type      string            `json:"type"`
+			Instances []json.RawMessage `json:"instances"`
+		}
+		if err := json.Unmarshal(resource, &header); err != nil {
+			return nil, false
+		}
+		if header.Mode == terraformResourceModeManaged && !strings.HasPrefix(header.Type, coderResourceTypePrefix) && len(header.Instances) > 0 {
+			managed = append(managed, resource)
+		}
+	}
+	return managed, true
 }

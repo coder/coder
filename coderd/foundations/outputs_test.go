@@ -1,6 +1,7 @@
 package foundations_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -9,9 +10,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/foundations"
+	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -323,4 +328,60 @@ func TestCheckOutputsKept(t *testing.T) {
 		err = foundations.CheckOutputsKept(f.asAdmin(ctx), f.db, nullUUID(network.ID), nullUUID(uuid.New()))
 		require.ErrorIs(t, err, sql.ErrNoRows)
 	})
+}
+
+func TestJobOutputs(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	foundation := f.foundation(t, database.Foundation{})
+	apply := foundation.build(t, database.FoundationBuildTable{
+		Action: actionApply,
+		Outputs: []byte(`{
+			"vpc_id": {"type": "string", "sensitive": false, "value": "vpc-1"},
+			"token": {"type": "string", "sensitive": true, "value": "hunter2"},
+			"subnets": {"type": ["list", "string"], "sensitive": false, "value": ["a", "b"]}
+		}`),
+	}, succeededJob(minute(0), minute(1)))
+	ctx := testutil.Context(t, testutil.WaitShort)
+	want := []*sdkproto.FoundationOutput{
+		{Name: "subnets", Type: []byte(`["list", "string"]`), Sensitive: false, Value: []byte(`["a", "b"]`)},
+		{Name: "token", Type: []byte(`"string"`), Sensitive: true, Value: []byte(`"hunter2"`)},
+		{Name: "vpc_id", Type: []byte(`"string"`), Sensitive: false, Value: []byte(`"vpc-1"`)},
+	}
+
+	// The provisioner and a template admin may apply the foundation.
+	for name, subject := range map[string]context.Context{
+		"Provisioner": dbauthz.AsProvisionerd(ctx),
+		"Admin":       f.asAdmin(ctx),
+	} {
+		outputs, err := foundations.JobOutputs(subject, f.db, f.auth, foundation.Foundation, apply.ID)
+		require.NoError(t, err, name)
+		require.Len(t, outputs, len(want), name)
+		for i := range want {
+			require.True(t, proto.Equal(want[i], outputs[i]), "%s: got %v", name, outputs[i])
+		}
+	}
+
+	// A subject that may read the foundation and not apply it is refused.
+	_, err := foundations.JobOutputs(f.as(ctx, policy.ActionRead), f.db, f.auth, foundation.Foundation, apply.ID)
+	require.True(t, httpapi.IsUnauthorizedError(err), "got %v", err)
+
+	// What the API returns still has no sensitive value.
+	published, err := foundations.PublishedOutputs(f.asAdmin(ctx), f.db, foundation.ID)
+	require.NoError(t, err)
+	require.Len(t, published, 3)
+	require.Equal(t, "token", published[1].Name)
+	require.Nil(t, published[1].Value)
+
+	// A build that stores no outputs gives none.
+	none := foundation.build(t, database.FoundationBuildTable{Action: actionApply}, succeededJob(minute(2), minute(3)))
+	outputs, err := foundations.JobOutputs(f.asAdmin(ctx), f.db, f.auth, foundation.Foundation, none.ID)
+	require.NoError(t, err)
+	require.Empty(t, outputs)
+
+	// A build of another foundation is refused.
+	other := f.foundation(t, database.Foundation{})
+	_, err = foundations.JobOutputs(f.asAdmin(ctx), f.db, f.auth, other.Foundation, apply.ID)
+	require.Error(t, err)
 }

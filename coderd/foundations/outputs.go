@@ -14,6 +14,8 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	sdkproto "github.com/coder/coder/v2/provisionersdk/proto"
 )
 
@@ -65,6 +67,45 @@ func ParseOutputs(raw []byte) ([]Output, error) {
 	}
 	slices.SortFunc(outputs, func(a, b Output) int {
 		return strings.Compare(a.Name, b.Name)
+	})
+	return outputs, nil
+}
+
+// JobOutputs returns the outputs that a build of the foundation stores, as a
+// workspace build's job carries them: ordered by name, each with its type and
+// its value, sensitive ones included. A build that stores none has none.
+//
+// It first asks auth whether the subject of ctx may apply the foundation. The
+// error says that the caller is not authorized when it may not.
+func JobOutputs(ctx context.Context, db database.Store, auth rbac.Authorizer, foundation database.Foundation, foundationBuildID uuid.UUID) ([]*sdkproto.FoundationOutput, error) {
+	if err := authorize(ctx, auth, policy.ActionApply, foundation); err != nil {
+		return nil, xerrors.Errorf("apply foundation %s: %w", foundation.ID, err)
+	}
+	row, err := db.GetFoundationBuildOutputsByID(ctx, foundationBuildID)
+	if err != nil {
+		return nil, xerrors.Errorf("get outputs of build %s: %w", foundationBuildID, err)
+	}
+	if row.FoundationID != foundation.ID {
+		return nil, xerrors.Errorf("build %s is not a build of foundation %s", foundationBuildID, foundation.ID)
+	}
+	if len(row.Outputs) == 0 {
+		return nil, nil
+	}
+	var stored map[string]storedOutput
+	if err := json.Unmarshal(row.Outputs, &stored); err != nil {
+		return nil, xerrors.Errorf("unmarshal outputs of build %s: %w", foundationBuildID, err)
+	}
+	outputs := make([]*sdkproto.FoundationOutput, 0, len(stored))
+	for name, output := range stored {
+		outputs = append(outputs, &sdkproto.FoundationOutput{
+			Name:      name,
+			Type:      output.Type,
+			Sensitive: output.Sensitive,
+			Value:     output.Value,
+		})
+	}
+	slices.SortFunc(outputs, func(a, b *sdkproto.FoundationOutput) int {
+		return strings.Compare(a.GetName(), b.GetName())
 	})
 	return outputs, nil
 }
@@ -169,10 +210,9 @@ func PublishedOutputs(ctx context.Context, db database.Store, foundationID uuid.
 	return summary.PublishedOutputs(ctx, db)
 }
 
-// PublishedOutputs returns the outputs that new workspace builds get from the
-// foundation: those of its applied build, ordered by name, without the
-// values of sensitive outputs. A foundation with no applied build publishes
-// none.
+// PublishedOutputs returns the outputs that the API returns for the
+// foundation: those of its applied build, ordered by name, without the values
+// of sensitive outputs. A foundation with no applied build publishes none.
 func (s Summary) PublishedOutputs(ctx context.Context, db database.Store) ([]Output, error) {
 	if !s.AppliedBuildID.Valid {
 		return nil, nil

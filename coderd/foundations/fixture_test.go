@@ -233,6 +233,12 @@ func (tf testFoundation) build(t *testing.T, seed database.FoundationBuildTable,
 // insertApply inserts an Apply of the foundation with a job that waits for a
 // provisioner, through the given store.
 func (tf testFoundation) insertApply(ctx context.Context, store database.Store) error {
+	return tf.insertBuild(ctx, store, actionApply)
+}
+
+// insertBuild inserts a build of the foundation with the given action and a
+// job that waits for a provisioner, through the given store.
+func (tf testFoundation) insertBuild(ctx context.Context, store database.Store, action database.FoundationBuildAction) error {
 	now := dbtime.Now()
 	job, err := store.InsertProvisionerJob(ctx, database.InsertProvisionerJobParams{
 		ID:             uuid.New(),
@@ -259,7 +265,7 @@ func (tf testFoundation) insertApply(ctx context.Context, store database.Store) 
 		FoundationID:          tf.ID,
 		OrganizationID:        tf.OrganizationID,
 		FoundationVersionID:   tf.version.ID,
-		Action:                actionApply,
+		Action:                action,
 		PlanMode:              database.NullFoundationPlanMode{},
 		InitiatorID:           tf.f.admin.ID,
 		JobID:                 job.ID,
