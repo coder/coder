@@ -5,9 +5,7 @@ import {
 	ChevronRightIcon,
 	EllipsisVerticalIcon,
 	GitPullRequestArrowIcon,
-	PanelLeftIcon,
-	PanelRightCloseIcon,
-	PanelRightOpenIcon,
+	ListIcon,
 	Share2Icon,
 	UsersIcon,
 } from "lucide-react";
@@ -39,6 +37,11 @@ import {
 } from "#/components/DropdownMenu/DropdownMenu";
 import { Popover, PopoverTrigger } from "#/components/Popover/Popover";
 import { toast } from "#/components/Toaster/toast";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { prNumber } from "../utils/pullRequest";
@@ -50,23 +53,34 @@ import {
 	getArchiveBlockedReason,
 } from "./ChatActionsMenuItems";
 import { getParentChatID } from "./ChatConversation/chatHelpers";
-import {
-	ChatOverviewToggle,
-	type ChatOverviewToggleProps,
-} from "./ChatOverviewCard";
 import { ChatSharingPopoverContent } from "./ChatSharingPopover";
+import { LeftSidebarToggle } from "./ChatsSidebar/LeftSidebarToggle";
 import { useEmbedContext } from "./EmbedContext";
 import { PrStateIcon } from "./GitPanel/GitPanel";
 import { PRMenuLinks, prMenuContentClassName } from "./PRMenuLinks";
+import { RightPanelToggle } from "./RightPanel/RightPanel";
+import { TopBarActionButton } from "./TopBarActionButton";
 
 type SidebarPanelState = {
 	showSidebarPanel: boolean;
 	onToggleSidebar: () => void;
+	/** Pass the ref the open panel's toggle shares. See `RightPanelToggle`. */
+	toggleFocusHandoffRef?: React.RefObject<HTMLButtonElement | null>;
 };
 
 type ChatSharingTopBarButtonProps = {
 	chatId: string;
 	organizationId: string;
+};
+
+/** State and wiring for the button that shows and hides the overview card. */
+export type ChatOverviewToggleProps = {
+	/** True while the card shows, beside the transcript or on top of it. */
+	isOpen: boolean;
+	/** The card's `id`, named in `aria-controls` while the card shows. */
+	cardId: string;
+	buttonRef: React.Ref<HTMLButtonElement>;
+	onToggle: () => void;
 };
 
 type ChatTopBarProps = {
@@ -76,6 +90,29 @@ type ChatTopBarProps = {
 	/** Leave it out to hide the overview toggle. */
 	overviewToggle?: ChatOverviewToggleProps;
 };
+
+const ChatOverviewToggle: React.FC<ChatOverviewToggleProps> = ({
+	isOpen,
+	cardId,
+	buttonRef,
+	onToggle,
+}) => (
+	<Tooltip>
+		<TooltipTrigger asChild>
+			<TopBarActionButton
+				ref={buttonRef}
+				onClick={onToggle}
+				aria-label="Toggle overview"
+				aria-expanded={isOpen}
+				aria-controls={isOpen ? cardId : undefined}
+				className={cn(isOpen && "bg-surface-secondary text-content-primary")}
+			>
+				<ListIcon />
+			</TopBarActionButton>
+		</TooltipTrigger>
+		<TooltipContent side="bottom">Toggle overview</TooltipContent>
+	</Tooltip>
+);
 
 const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
 	chatId,
@@ -95,14 +132,9 @@ const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
 	return (
 		<Popover open={isChatSharingOpen} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
-				<Button
-					variant="subtle"
-					size="icon"
-					className="size-7 text-content-secondary hover:text-content-primary"
-					aria-label="Share chat"
-				>
-					<Share2Icon className="size-4" />
-				</Button>
+				<TopBarActionButton aria-label="Share chat">
+					<Share2Icon />
+				</TopBarActionButton>
 			</PopoverTrigger>
 			<ChatSharingPopoverContent
 				key={contentGeneration}
@@ -222,7 +254,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 	const hasMultiplePRs = prStatuses.length > 1;
 
 	return (
-		<div className="flex shrink-0 items-center gap-2 px-4 py-1.5">
+		<div className="flex shrink-0 items-center gap-2 px-4 py-1">
 			{/* Mobile back button */}
 			{!isEmbedded && (
 				<Button
@@ -240,16 +272,12 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 				</Button>
 			)}
 			{/* Desktop expand button: visible when sidebar is manually collapsed. */}
-			{isSidebarCollapsed && (
-				<Button
-					variant="subtle"
-					size="icon"
-					onClick={onToggleSidebarCollapsed}
-					aria-label="Expand sidebar"
-					className="hidden size-7 min-w-0 shrink-0 sm:inline-flex"
-				>
-					<PanelLeftIcon />
-				</Button>
+			{isSidebarCollapsed && onToggleSidebarCollapsed && (
+				<LeftSidebarToggle
+					isOpen={false}
+					onToggle={onToggleSidebarCollapsed}
+					className="hidden sm:inline-flex"
+				/>
 			)}
 			{/* Title area */}
 			<div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -338,19 +366,20 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 			{hasMultiplePRs ? (
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<button
-							type="button"
+						<Button
+							variant="outline"
+							size="xs"
 							className={cn(
-								"inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium text-content-secondary no-underline transition-colors hover:bg-surface-secondary hover:text-content-primary",
+								"gap-1.5 py-0.5 text-xs text-content-secondary hover:text-content-primary [&>svg]:p-0",
 								panel.showSidebarPanel && "lg:hidden",
 							)}
 						>
 							<GitPullRequestArrowIcon className="size-3.5 shrink-0" />
 							<span className="tabular-nums">{prStatuses.length} PRs</span>
 							<ChevronDownIcon className="size-3 shrink-0 opacity-70" />
-						</button>
+						</Button>
 					</DropdownMenuTrigger>
-					<DropdownMenuContent align="start" className={prMenuContentClassName}>
+					<DropdownMenuContent align="end" className={prMenuContentClassName}>
 						<PRMenuLinks prStatuses={prStatuses} Item={DropdownMenuItem} />
 					</DropdownMenuContent>
 				</DropdownMenu>
@@ -371,21 +400,13 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 					/>
 				)}
 				{overviewToggle && <ChatOverviewToggle {...overviewToggle} />}
-				{!isEmbedded && (
-					<Button
-						variant="subtle"
-						size="icon"
-						onClick={panel.onToggleSidebar}
-						className="size-7 text-content-secondary hover:text-content-primary"
-						aria-label="Toggle panel"
-						aria-expanded={panel.showSidebarPanel}
-					>
-						{panel.showSidebarPanel ? (
-							<PanelRightCloseIcon className="size-4" />
-						) : (
-							<PanelRightOpenIcon className="size-4" />
-						)}
-					</Button>
+				{/* The open panel shows the toggle in its own tab bar. */}
+				{!panel.showSidebarPanel && (
+					<RightPanelToggle
+						isOpen={false}
+						onToggle={panel.onToggleSidebar}
+						focusHandoffRef={panel.toggleFocusHandoffRef}
+					/>
 				)}
 			</div>
 		</div>

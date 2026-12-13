@@ -34,6 +34,7 @@ import (
 	"github.com/coder/coder/v2/coderd/healthcheck"
 	"github.com/coder/coder/v2/coderd/healthcheck/derphealth"
 	"github.com/coder/coder/v2/coderd/healthcheck/health"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
@@ -63,6 +64,8 @@ func TestSupportBundle(t *testing.T) {
 	// sufficient.
 	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		DeploymentValues: dc.Values,
+		// Enable rate limiting, which rejects the bypass header from non-owners.
+		APIRateLimit: 100000,
 		HealthcheckFunc: func(_ context.Context, _ string, _ *healthcheck.Progress) *healthsdk.HealthcheckReport {
 			return &healthsdk.HealthcheckReport{
 				Time:     time.Now(),
@@ -75,6 +78,7 @@ func TestSupportBundle(t *testing.T) {
 	t.Cleanup(func() { closer.Close() })
 	owner := coderdtest.CreateFirstUser(t, client)
 	memberClient, member := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	auditorClient, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleAuditor())
 
 	// Set up test fixtures
 	setupCtx := testutil.Context(t, testutil.WaitLong)
@@ -293,6 +297,18 @@ func TestSupportBundle(t *testing.T) {
 		} {
 			require.Contains(t, fileNames, name)
 		}
+	})
+
+	// Auditors can read deployment config but are not owners.
+	t.Run("AuditorCanGenerateBundle", func(t *testing.T) {
+		t.Parallel()
+
+		d := t.TempDir()
+		path := filepath.Join(d, "bundle.zip")
+		inv, root := clitest.New(t, "support", "bundle", "--output-file", path, "--yes")
+		clitest.SetupConfig(t, auditorClient, root)
+		err := inv.Run()
+		require.NoError(t, err)
 	})
 
 	// This ensures that the CLI does not panic when trying to generate a support bundle

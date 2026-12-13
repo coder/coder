@@ -8,7 +8,7 @@ import {
 
 type SampleProps = Omit<PaginationWidgetBaseProps, "onPageChange">;
 
-describe(PaginationWidgetBase.name, () => {
+describe("PaginationWidgetBase", () => {
 	it("Should have its previous button be disabled while on page 1", async () => {
 		const sampleProps: SampleProps[] = [
 			{ currentPage: 1, pageSize: 5, totalRecords: 6 },

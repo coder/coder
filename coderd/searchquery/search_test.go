@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,16 +41,16 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "Owner/Name",
 			Query: "Foo/Bar",
 			Expected: database.GetWorkspacesParams{
-				OwnerUsername: "foo",
-				Name:          "bar",
+				OwnerUsernames: []string{"foo"},
+				Name:           "bar",
 			},
 		},
 		{
 			Name:  "Owner/NameWithSpaces",
 			Query: "     Foo/Bar     ",
 			Expected: database.GetWorkspacesParams{
-				OwnerUsername: "foo",
-				Name:          "bar",
+				OwnerUsernames: []string{"foo"},
+				Name:           "bar",
 			},
 		},
 		{
@@ -62,35 +64,73 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "Name+Param",
 			Query: "workspace-name TEMPLATE:docker",
 			Expected: database.GetWorkspacesParams{
-				Name:         "workspace-name",
-				TemplateName: "docker",
+				Name:          "workspace-name",
+				TemplateNames: []string{"docker"},
 			},
 		},
 		{
 			Name:  "OnlyParams",
 			Query: "name:workspace-name template:docker OWNER:Alice",
 			Expected: database.GetWorkspacesParams{
-				Name:          "workspace-name",
-				TemplateName:  "docker",
-				OwnerUsername: "alice",
+				Name:           "workspace-name",
+				TemplateNames:  []string{"docker"},
+				OwnerUsernames: []string{"alice"},
 			},
 		},
 		{
 			Name:  "QuotedParam",
 			Query: `name:workspace-name template:"docker template" owner:alice`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "workspace-name",
-				TemplateName:  "docker template",
-				OwnerUsername: "alice",
+				Name:           "workspace-name",
+				TemplateNames:  []string{"docker template"},
+				OwnerUsernames: []string{"alice"},
 			},
 		},
 		{
 			Name:  "QuotedKey",
 			Query: `"name":baz "template":foo "owner":bar`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "baz",
-				TemplateName:  "foo",
-				OwnerUsername: "bar",
+				Name:           "baz",
+				TemplateNames:  []string{"foo"},
+				OwnerUsernames: []string{"bar"},
+			},
+		},
+		{
+			Name:  "MultipleTemplates",
+			Query: "template:docker template:K8s",
+			Expected: database.GetWorkspacesParams{
+				TemplateNames: []string{"docker", "k8s"},
+			},
+		},
+		{
+			Name:  "MultipleValuesCSV",
+			Query: "template:docker,k8s status:running,stopped owner:alice,me",
+			Expected: database.GetWorkspacesParams{
+				TemplateNames:  []string{"docker", "k8s"},
+				Statuses:       []string{"running", "stopped"},
+				OwnerUsernames: []string{"alice", "me"},
+			},
+		},
+		{
+			Name:  "MultipleOwners",
+			Query: "owner:alice owner:Bob",
+			Expected: database.GetWorkspacesParams{
+				OwnerUsernames: []string{"alice", "bob"},
+			},
+		},
+		{
+			Name:  "OwnerShorthandWithOwner",
+			Query: "owner:bob alice/ws",
+			Expected: database.GetWorkspacesParams{
+				Name:           "ws",
+				OwnerUsernames: []string{"bob", "alice"},
+			},
+		},
+		{
+			Name:  "MultipleStatuses",
+			Query: "status:Running status:stopped",
+			Expected: database.GetWorkspacesParams{
+				Statuses: []string{"running", "stopped"},
 			},
 		},
 		{
@@ -119,8 +159,8 @@ func TestSearchWorkspace(t *testing.T) {
 			Name:  "QuotedOwner/Name",
 			Query: `"foo"/"bar"`,
 			Expected: database.GetWorkspacesParams{
-				Name:          "bar",
-				OwnerUsername: "foo",
+				Name:           "bar",
+				OwnerUsernames: []string{"foo"},
 			},
 		},
 		{
@@ -480,6 +520,11 @@ func TestSearchWorkspace(t *testing.T) {
 			ExpectedErrorContains: "provided more than once",
 		},
 		{
+			Name:                  "InvalidStatusInList",
+			Query:                 `status:running,bogus`,
+			ExpectedErrorContains: `"bogus" is not a valid value`,
+		},
+		{
 			Name:                  "ExtraSlashes",
 			Query:                 `foo/bar/baz`,
 			ExpectedErrorContains: "can only contain 1 '/'",
@@ -533,24 +578,9 @@ func TestSearchWorkspace(t *testing.T) {
 				}
 				assert.Contains(t, s.String(), c.ExpectedErrorContains)
 			} else {
-				if len(c.Expected.WorkspaceIds) == len(values.WorkspaceIds) {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.WorkspaceIds = values.WorkspaceIds
-				}
-				if len(c.Expected.HasParam) == len(values.HasParam) {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.HasParam = values.HasParam
-				}
-				if len(c.Expected.HasAgentStatuses) == len(values.HasAgentStatuses) {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.HasAgentStatuses = values.HasAgentStatuses
-				}
-				if len(c.Expected.IncludeAgentMetadata) == len(values.IncludeAgentMetadata) {
-					// nil slice vs 0 len slice is equivalent for our purposes.
-					c.Expected.IncludeAgentMetadata = values.IncludeAgentMetadata
-				}
 				assert.Len(t, errs, 0, "expected no error")
-				assert.Equal(t, c.Expected, values, "expected values")
+				// nil slice vs 0 len slice is equivalent for our purposes.
+				assert.Empty(t, cmp.Diff(c.Expected, values, cmpopts.EquateEmpty()), "expected values")
 			}
 		})
 	}

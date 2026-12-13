@@ -19,7 +19,7 @@ import {
 	it,
 	vi,
 } from "vitest";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import { API } from "#/api/api";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
 import { chatProjectsKey } from "#/api/queries/chatProjects";

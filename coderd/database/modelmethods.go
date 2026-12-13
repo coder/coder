@@ -221,6 +221,18 @@ func (p ChatProject) RBACObject() rbac.Object {
 		WithGroupACL(p.GroupACL.RBACACL())
 }
 
+// RBACObject authorizes a summary through its project, which the row
+// carries only the authorization columns of.
+func (r GetChatProjectSummariesByUserIDRow) RBACObject() rbac.Object {
+	return ChatProject{
+		ID:             r.ProjectID,
+		OrganizationID: r.OrganizationID,
+		OwnerID:        r.OwnerID,
+		UserACL:        r.UserACL,
+		GroupACL:       r.GroupACL,
+	}.RBACObject()
+}
+
 // RBACObject authorizes an attachment through its project. Access to the
 // attached template is a separate check, because an attachment never grants
 // access to its template.
@@ -259,6 +271,13 @@ func ChatProjectMemoryRBACObject(project ChatProject) rbac.Object {
 	return obj.
 		WithACLUserList(chatProjectMemoryACL(project.UserACL)).
 		WithGroupACL(chatProjectMemoryACL(project.GroupACL))
+}
+
+func (a ChatAutomation) RBACObject() rbac.Object {
+	return rbac.ResourceChatAutomation.
+		WithID(a.ID).
+		InOrg(a.OrganizationID).
+		WithOwner(a.OwnerID.String())
 }
 
 func (c Chat) RBACObject() rbac.Object {
@@ -561,7 +580,7 @@ func (w Workspace) WorkspaceTable() WorkspaceTable {
 		Deleted:           w.Deleted,
 		Name:              w.Name,
 		AutostartSchedule: w.AutostartSchedule,
-		Ttl:               w.Ttl,
+		TTL:               w.TTL,
 		LastUsedAt:        w.LastUsedAt,
 		DormantAt:         w.DormantAt,
 		DeletingAt:        w.DeletingAt,
@@ -867,7 +886,7 @@ func ConvertWorkspaceRows(rows []GetWorkspacesRow) ([]Workspace, error) {
 			Deleted:                 r.Deleted,
 			Name:                    r.Name,
 			AutostartSchedule:       r.AutostartSchedule,
-			Ttl:                     r.Ttl,
+			TTL:                     r.TTL,
 			LastUsedAt:              r.LastUsedAt,
 			DormantAt:               r.DormantAt,
 			DeletingAt:              r.DeletingAt,

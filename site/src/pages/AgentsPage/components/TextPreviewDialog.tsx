@@ -69,7 +69,7 @@ export const TextPreviewDialog: React.FC<TextPreviewDialogProps> = ({
 							<Response className="max-w-3xl">{content}</Response>
 						</LightboxHost>
 					) : (
-						<pre className="whitespace-pre-wrap wrap-break-word text-sm text-content-primary font-mono m-0">
+						<pre className="whitespace-pre-wrap wrap-break-word text-sm text-content-primary font-mono">
 							{content}
 						</pre>
 					)}

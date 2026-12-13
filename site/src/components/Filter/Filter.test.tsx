@@ -1,8 +1,13 @@
-import { screen } from "@testing-library/react";
+import {
+	screen,
+	render as testingLibraryRender,
+	waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useSearchParams } from "react-router";
 import { mockApiError } from "#/testHelpers/entities";
-import { render } from "#/testHelpers/renderHelpers";
-import { Filter, type UseFilterResult } from "./Filter";
+import { render, renderWithAuth } from "#/testHelpers/renderHelpers";
+import { Filter, type UseFilterResult, useFilter } from "./Filter";
 
 const mockFilter: UseFilterResult = {
 	query: "",
@@ -13,7 +18,24 @@ const mockFilter: UseFilterResult = {
 	cancelDebounce: () => {},
 };
 
-describe(Filter.name, () => {
+const FilterWithSearchParams: React.FC = () => {
+	const [searchParams, setSearchParams] = useSearchParams();
+	const filter = useFilter({
+		searchParams,
+		onSearchParamsChange: setSearchParams,
+	});
+
+	return (
+		<Filter
+			filter={filter}
+			isLoading={false}
+			optionsSkeleton={null}
+			presets={[{ name: "Running", query: "status:running" }]}
+		/>
+	);
+};
+
+describe("Filter", () => {
 	it("announces that the preset menu docs links open in a new tab", async () => {
 		const user = userEvent.setup();
 		render(
@@ -38,9 +60,19 @@ describe(Filter.name, () => {
 		).toHaveAccessibleName(/^User status\s*\(opens in new tab\)$/);
 	});
 
-	it("describes the search box with the validation error", () => {
+	it("announces a validation error that arrives after a refetch and describes the search box with it", () => {
 		const detail = 'Query param "resource_type" has invalid value';
-		render(
+		const { rerender } = testingLibraryRender(
+			<Filter
+				filter={mockFilter}
+				isLoading={false}
+				optionsSkeleton={null}
+				presets={[]}
+			/>,
+		);
+		const status = screen.getByRole("status");
+
+		rerender(
 			<Filter
 				filter={mockFilter}
 				isLoading={false}
@@ -53,8 +85,38 @@ describe(Filter.name, () => {
 			/>,
 		);
 
-		expect(
-			screen.getByRole("textbox", { name: "Search" }),
-		).toHaveAccessibleDescription(detail);
+		// The live region must be the node that existed before the error.
+		expect(screen.getByRole("status")).toBe(status);
+		expect(status).toHaveTextContent(detail);
+		const searchBox = screen.getByRole("textbox", { name: "Search" });
+		expect(searchBox).toBeInvalid();
+		expect(searchBox).toHaveAccessibleDescription(detail);
+	});
+
+	it("shows a preset picked after clearing the search", async () => {
+		const user = userEvent.setup();
+		renderWithAuth(<FilterWithSearchParams />, { route: "/?filter=owner:me" });
+		const search = await screen.findByRole("textbox", { name: "Search" });
+
+		await user.click(screen.getByRole("button", { name: "Clear search" }));
+		expect(search).toHaveValue("");
+
+		await user.click(screen.getByRole("button", { name: "Filters" }));
+		await user.click(
+			await screen.findByRole("menuitemradio", { name: "Running" }),
+		);
+
+		await waitFor(() => expect(search).toHaveValue("status:running"));
+	});
+
+	it("applies the typed search when the box loses focus", async () => {
+		const user = userEvent.setup();
+		const { router } = renderWithAuth(<FilterWithSearchParams />);
+		const search = await screen.findByRole("textbox", { name: "Search" });
+
+		await user.type(search, "owner:me");
+		await user.tab();
+
+		expect(router.state.location.search).toBe("?filter=owner%3Ame");
 	});
 });

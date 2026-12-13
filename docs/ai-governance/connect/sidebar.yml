@@ -1,0 +1,15 @@
+title: Connect
+path: ./index.md
+children:
+  - title: AI Gateway
+    path: ./ai-gateway.md
+  - title: Set up AI Gateway
+    path: ./setup.md
+  - title: Standalone deployment
+    path: ./standalone.md
+  - title: Authentication
+    path: ./auth.md
+  - folder: clients
+  - title: Model providers
+    path: ./providers.md
+  - folder: ai-gateway-proxy

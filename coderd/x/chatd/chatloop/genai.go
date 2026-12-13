@@ -133,9 +133,6 @@ func stageSpanStart(ctx context.Context, stage Stage, model StageModel, toolName
 // TestGenAIProviderNameCoversEveryProviderType fails when a provider type
 // is added, so this mapping is revisited.
 func genAIProviderName(model StageModel) string {
-	if model.Bedrock {
-		return semconv.GenAIProviderNameAWSBedrock.Value.AsString()
-	}
 	switch database.AIProviderType(model.ProviderType) {
 	case database.AIProviderTypeOpenai:
 		return semconv.GenAIProviderNameOpenAI.Value.AsString()

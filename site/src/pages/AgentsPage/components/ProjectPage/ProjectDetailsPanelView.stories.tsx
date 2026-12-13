@@ -348,7 +348,10 @@ export const MembersFullRow: Story = {
 	},
 };
 
-/** Groups follow users and count separately in the heading. */
+/**
+ * Groups follow users. The heading names the Everyone group first and counts
+ * the other groups.
+ */
 export const MembersWithGroups: Story = {
 	args: {
 		members: {

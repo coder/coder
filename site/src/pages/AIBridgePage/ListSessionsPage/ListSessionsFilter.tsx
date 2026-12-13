@@ -19,11 +19,11 @@ import type { FilterCategory } from "#/components/Filter/FilterCombobox/types";
 import { getOrganizationFilterOptions } from "#/components/Filter/organizationOptions";
 import { getUserFilterOptions } from "#/components/Filter/userOptions";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { getProviderFilterOptions } from "#/modules/aiModels/providerFilterOptions";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import {
 	getClientFilterOptions,
 	getModelFilterOptions,
-	getProviderFilterOptions,
 } from "./categoryOptions";
 import { queryWithSearch, withoutTimeRange } from "./timeRange";
 
@@ -117,7 +117,7 @@ export const ListSessionsFilter: React.FC<ListSessionsFilterProps> = ({
 				onChange={onTimeRangeChange}
 				minDate={minDate}
 				label="Active"
-				valuePrefix="Active:"
+				showLabel
 				align="start"
 				size="lg"
 			/>

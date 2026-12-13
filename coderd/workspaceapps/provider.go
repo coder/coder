@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -36,6 +37,9 @@ type ResolveRequestOptions struct {
 	AppPath string
 	// AppQuery is the raw query of the request.
 	AppQuery string
+	// PreviewSessionCookie is the name of the only cookie a preview accepts
+	// a session from.
+	PreviewSessionCookie string
 }
 
 func ResolveRequest(rw http.ResponseWriter, r *http.Request, opts ResolveRequestOptions) (*SignedToken, bool) {
@@ -55,11 +59,21 @@ func ResolveRequest(rw http.ResponseWriter, r *http.Request, opts ResolveRequest
 		return token, true
 	}
 
+	sessionToken := opts.Cookies.TokenFromRequest(r, appReq.AccessMethod)
+	if _, isPreview := appurl.ParsePreviewSlug(appReq.AppSlugOrPort); isPreview {
+		// A preview accepts only the cookie its own sign-in set, never the
+		// app wildcard cookie, a header, or a query parameter.
+		sessionToken = ""
+		if cookie, err := r.Cookie(opts.PreviewSessionCookie); err == nil {
+			sessionToken = cookie.Value
+		}
+	}
+
 	issueReq := IssueTokenRequest{
 		AppRequest:     appReq,
 		PathAppBaseURL: opts.PathAppBaseURL.String(),
 		AppHostname:    opts.AppHostname,
-		SessionToken:   opts.Cookies.TokenFromRequest(r, appReq.AccessMethod),
+		SessionToken:   sessionToken,
 		AppPath:        opts.AppPath,
 		AppQuery:       opts.AppQuery,
 	}

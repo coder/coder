@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -738,77 +740,202 @@ func TestForwardingReusesUpstreamConnection(t *testing.T) {
 }
 
 // Centralized requests move to the next key after a key failure. The retry
-// replays the whole captured body even when the first attempt read only part
+// replays the whole rewritten body even when the first attempt read only part
 // of it. The rejected response is drained and closed without reaching the
 // client.
 func TestForwardingFailoverRetry(t *testing.T) {
 	t.Parallel()
-	const prefix = `{"metadata":{"user_id":`
-	const suffix = `"foobar"}}`
-	input := strings.NewReader(prefix + suffix)
-	h := newTestForwardingHandler(t, provider.NewOpenAI(config.OpenAI{BaseURL: "https://upstream.example.test", KeyPool: newTestPool(t, "first-key", "second-key")}), nil)
+	const prefix = `{"model":"gpt-test","stream":true,"stream_options":{"include_usage":true},`
+	const suffix = `"messages":[{"role":"user","content":"hi"}]}`
+	const requestBody = `{"model":"gpt-test","stream":true,"stream_options":{"include_usage":false},` + suffix
+	const responseBody = "data: [DONE]\n\n"
+	prov := provider.NewOpenAI(config.OpenAI{BaseURL: "https://upstream.example.test", KeyPool: newTestPool(t, "first-key", "second-key")})
+	h := newTestForwardingHandler(t, prov, nil)
 	rejected := &trackedBody{Reader: strings.NewReader("rejected key")}
 	var auth []string
 	h.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		defer r.Body.Close()
 		auth = append(auth, r.Header.Get("Authorization"))
+		assert.EqualValues(t, len(prefix+suffix), r.ContentLength)
 		if len(auth) == 1 {
 			chunk := make([]byte, len(prefix))
 			_, err := io.ReadFull(r.Body, chunk)
 			assert.NoError(t, err)
-			assert.Equal(t, prefix, string(chunk))
+			assert.Equal(t, prefix, string(chunk), "the first attempt must send the rewritten body")
 			return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: rejected}, nil
 		}
 		payload, err := io.ReadAll(r.Body)
 		assert.NoError(t, err)
-		assert.Equal(t, prefix+suffix, string(payload), "the retry must replay the whole body")
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+		assert.Equal(t, prefix+suffix, string(payload), "the retry must replay the whole rewritten body")
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(responseBody))}, nil
 	})
-	req := requestWithAuth(t, input)
-	req.Header.Del("Authorization")
+	req := newRequest(t, prov, "/chat/completions", strings.NewReader(requestBody))
 	response := httptest.NewRecorder()
-	prepareAndProxy(t, h, response, req)
+	h.ServeHTTP(response, req)
 
 	require.Equal(t, []string{"Bearer first-key", "Bearer second-key"}, auth)
 	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, "ok", response.Body.String())
+	require.Equal(t, responseBody, response.Body.String())
 	require.EqualValues(t, 1, rejected.eofs.Load(), "rejected responses must be drained")
 	require.EqualValues(t, 1, rejected.closes.Load(), "rejected responses must be closed")
 }
 
-// newMessagesRequest returns a centralized-key Anthropic Messages request,
-// which the provider routes to its extractor.
-func newMessagesRequest(t *testing.T, prov provider.Provider, body io.Reader) *http.Request {
+// newRequest returns a request to given route without BYOK auth.
+func newRequest(t *testing.T, prov provider.Provider, route string, body io.Reader) *http.Request {
 	t.Helper()
 	req := requestWithAuth(t, body)
-	req.URL.Path = prov.RoutePrefix() + "/v1/messages"
+	req.URL.Path = prov.RoutePrefix() + route
 	req.Header.Del("Authorization")
 	return req
 }
 
 // Routes with an extractor read the request before recording its start, then
-// forward the same bytes. Extraction failures only lose facts.
-func TestForwardingExtractsRequest(t *testing.T) {
+// forward the bytes the extractor returns. Response facts are recorded with the
+// interception ID and end time, and a decoded error response classifies the
+// end. Extraction failures only lose facts.
+func TestForwardingExtraction(t *testing.T) {
 	t.Parallel()
+	const blockingRequest = `{"model":"claude-test","messages":[{"role":"user","content":"hi"}]}`
+	anthropicProvider := func(t *testing.T) provider.Provider {
+		prov, err := provider.NewAnthropic(t.Context(), config.Anthropic{BaseURL: "https://upstream.example.test", KeyPool: newTestPool(t, "centralized-key")}, nil, nil)
+		require.NoError(t, err)
+		return prov
+	}
+	openAIProvider := func(t *testing.T) provider.Provider {
+		return provider.NewOpenAI(config.OpenAI{BaseURL: "https://upstream.example.test", KeyPool: newTestPool(t, "centralized-key")})
+	}
 	for _, tc := range []struct {
-		name      string
-		body      string
-		wantModel string
+		name     string
+		provider func(t *testing.T) provider.Provider
+		route    string
+		body     string
+		// wantForwarded is the body forwarded upstream. Empty means body.
+		wantForwarded string
+		// status, contentType, and response describe the upstream response.
+		// upstreamErr, when set, fails the upstream body after response.
+		status      int
+		contentType string
+		response    string
+		upstreamErr error
+		wantModel   string
+		wantPrompts []recorder.PromptUsageRecord
+		wantTokens  []recorder.TokenUsageRecord
+		wantError   recorder.ErrorType
+		wantMessage string
 	}{
 		{
-			name:      "Messages",
+			name:      "MessagesRequest",
+			provider:  anthropicProvider,
+			route:     "/v1/messages",
 			body:      `{"model":"claude-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`,
+			status:    http.StatusOK,
 			wantModel: "claude-test",
 		},
 		{
-			name: "InvalidJSON",
-			body: `not JSON`,
+			name:      "ChatCompletionsRequest",
+			provider:  openAIProvider,
+			route:     "/chat/completions",
+			body:      `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`,
+			status:    http.StatusOK,
+			wantModel: "gpt-test",
+		},
+		{
+			name:          "StreamingChatCompletionsRequest",
+			provider:      openAIProvider,
+			route:         "/chat/completions",
+			body:          `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`,
+			wantForwarded: `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}],"stream_options":{"include_usage":true}}`,
+			status:        http.StatusOK,
+			wantModel:     "gpt-test",
+		},
+		{
+			name:      "ResponsesRequest",
+			provider:  openAIProvider,
+			route:     "/responses",
+			body:      `{"model":"gpt-test","stream":true,"input":"hi"}`,
+			status:    http.StatusOK,
+			wantModel: "gpt-test",
+		},
+		{
+			name:     "InvalidJSON",
+			provider: anthropicProvider,
+			route:    "/v1/messages",
+			body:     `not JSON`,
+			status:   http.StatusOK,
+		},
+		{
+			name:        "BlockingResponse",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
+			body:        blockingRequest,
+			status:      http.StatusOK,
+			contentType: "application/json",
+			response:    `{"id":"msg_1","model":"claude-test-1","usage":{"input_tokens":3,"output_tokens":5}}`,
+			wantModel:   "claude-test",
+			wantPrompts: []recorder.PromptUsageRecord{{MsgID: "msg_1", Prompt: "hi"}},
+			wantTokens:  []recorder.TokenUsageRecord{{MsgID: "msg_1", ProviderModel: "claude-test-1", Input: 3, Output: 5}},
+		},
+		{
+			name:        "RetainsFactsOnExtractionError",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
+			body:        blockingRequest,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			response: "event: message_start\n" +
+				`data: {"type":"message_start","message":{"id":"msg_1","model":"claude-test","usage":{"output_tokens":1}}}` + "\n\n" +
+				"event: message_delta\n" + `data: {"type":"message_delta","usage":{"output_tokens":5}}` + "\n\n" +
+				strings.Repeat("event: message_stop\n"+`data: {"type":"message_stop"}`+"\n\n", 2),
+			wantModel:   "claude-test",
+			wantPrompts: []recorder.PromptUsageRecord{{MsgID: "msg_1", Prompt: "hi"}},
+			wantTokens:  []recorder.TokenUsageRecord{{MsgID: "msg_1", ProviderModel: "claude-test", Output: 5}},
+		},
+		{
+			name:        "Overloaded",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
+			body:        blockingRequest,
+			status:      529,
+			contentType: "application/json",
+			response:    `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`,
+			wantModel:   "claude-test",
+			wantError:   recorder.ErrorTypeOverloaded,
+			wantMessage: "Overloaded",
+		},
+		{
+			// JSON without the Messages error envelope is classified by status
+			// and recorded raw.
+			name:        "ErrorWithoutEnvelope",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
+			body:        blockingRequest,
+			status:      http.StatusBadGateway,
+			contentType: "application/json",
+			response:    `{"detail":"bad gateway"}`,
+			wantModel:   "claude-test",
+			wantError:   recorder.ErrorTypeServerError,
+			wantMessage: `{"detail":"bad gateway"}`,
+		},
+		{
+			// An upstream failure partway through the body leaves a partial
+			// capture: no facts are recorded and the end keeps the forward
+			// error.
+			name:        "PartialResponse",
+			provider:    anthropicProvider,
+			route:       "/v1/messages",
+			body:        blockingRequest,
+			status:      http.StatusOK,
+			contentType: "application/json",
+			response:    `{"id":"msg_1","model":"claude-test-1","usage":{"input_tokens":3`,
+			upstreamErr: io.ErrUnexpectedEOF,
+			wantModel:   "claude-test",
+			wantError:   recorder.ErrorTypeUnknown,
+			wantMessage: io.ErrUnexpectedEOF.Error(),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			prov, err := provider.NewAnthropic(t.Context(), config.Anthropic{BaseURL: "https://upstream.example.test", KeyPool: newTestPool(t, "centralized-key")}, nil, nil)
-			require.NoError(t, err)
+			prov := tc.provider(t)
 			h := newTestForwardingHandler(t, prov, nil)
 			rec := &testutil.MockRecorder{}
 			h.recorder = rec
@@ -817,22 +944,135 @@ func TestForwardingExtractsRequest(t *testing.T) {
 				assert.Len(t, rec.RecordedInterceptions(), 1, "the start must be recorded before contacting upstream")
 				payload, err := io.ReadAll(r.Body)
 				assert.NoError(t, err)
+				assert.EqualValues(t, len(payload), r.ContentLength)
 				forwarded = append(forwarded, string(payload))
-				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody}, nil
+				header := http.Header{}
+				if tc.contentType != "" {
+					header.Set("Content-Type", tc.contentType)
+				}
+				var upstream io.Reader = strings.NewReader(tc.response)
+				if tc.upstreamErr != nil {
+					upstream = io.MultiReader(upstream, readerFunc(func([]byte) (int, error) { return 0, tc.upstreamErr }))
+				}
+				return &http.Response{StatusCode: tc.status, Header: header, Body: io.NopCloser(upstream)}, nil
 			})
-			req := newMessagesRequest(t, prov, strings.NewReader(tc.body))
+			req := newRequest(t, prov, tc.route, strings.NewReader(tc.body))
 			response := httptest.NewRecorder()
 			h.ServeHTTP(response, req)
 			require.NoError(t, h.inflight.Shutdown(codertestutil.Context(t, codertestutil.WaitLong)))
 
-			require.Equal(t, http.StatusOK, response.Code)
-			require.Equal(t, []string{tc.body}, forwarded, "extraction must not alter the forwarded bytes")
+			require.Equal(t, tc.status, response.Code)
+			require.Equal(t, tc.response, response.Body.String(), "extraction must not alter the forwarded response")
+			require.Equal(t, []string{cmp.Or(tc.wantForwarded, tc.body)}, forwarded, "extraction must not alter the forwarded bytes beyond the rewrite")
 			starts := rec.RecordedInterceptions()
 			require.Len(t, starts, 1)
 			require.Equal(t, tc.wantModel, starts[0].Model)
 			end := rec.RecordedInterceptionEnd(starts[0].ID)
 			require.NotNil(t, end)
-			require.Empty(t, end.ErrorType)
+			require.Equal(t, tc.wantError, end.ErrorType)
+			require.Equal(t, tc.wantMessage, end.ErrorMessage)
+
+			// Response records are stamped with the interception and its end.
+			var prompts []recorder.PromptUsageRecord
+			for _, prompt := range rec.RecordedPromptUsages() {
+				require.Equal(t, starts[0].ID, prompt.InterceptionID)
+				require.Equal(t, end.EndedAt, prompt.CreatedAt)
+				prompt.InterceptionID = ""
+				prompt.CreatedAt = time.Time{}
+				prompts = append(prompts, *prompt)
+			}
+			require.Equal(t, tc.wantPrompts, prompts)
+			var tokens []recorder.TokenUsageRecord
+			for _, usage := range rec.RecordedTokenUsages() {
+				require.Equal(t, starts[0].ID, usage.InterceptionID)
+				require.Equal(t, end.EndedAt, usage.CreatedAt)
+				usage.InterceptionID = ""
+				usage.CreatedAt = time.Time{}
+				tokens = append(tokens, *usage)
+			}
+			require.Equal(t, tc.wantTokens, tokens)
+		})
+	}
+}
+
+// Extractors get the request scoped logger and context, not the
+// provider's logger, for both the request and response processing.
+// Fragile, but checking logs is simplest to verify that.
+func TestForwardingExtractionUsesRequestLoggerAndContext(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		provider    func(t *testing.T) provider.Provider
+		route       string
+		body        string
+		contentType string
+		wantMessage string
+	}{
+		{
+			name: "Request",
+			provider: func(*testing.T) provider.Provider {
+				return provider.NewOpenAI(config.OpenAI{BaseURL: "https://upstream.example.test"})
+			},
+			route:       "/responses",
+			body:        `{"model":"gpt-test","input":[{"role":"user","content":[{"type":"input_text","text":42}]}]}`,
+			contentType: "application/json",
+			wantMessage: "unexpected input content array element text type: Number",
+		},
+		{
+			name: "Response",
+			provider: func(t *testing.T) provider.Provider {
+				prov, err := provider.NewAnthropic(t.Context(), config.Anthropic{BaseURL: "https://upstream.example.test"}, nil, nil)
+				require.NoError(t, err)
+				return prov
+			},
+			route:       "/v1/messages",
+			body:        `{"model":"claude-test","messages":[{"role":"user","content":"hi"}]}`,
+			wantMessage: "failed to determine response format; using request stream flag",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			prov := tc.provider(t)
+			h := newTestForwardingHandler(t, prov, nil)
+			sink := codertestutil.NewFakeSink(t)
+			h.logger = sink.Logger()
+			rec := &testutil.MockRecorder{}
+			h.recorder = rec
+			h.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				_, err := io.Copy(io.Discard, r.Body)
+				header := http.Header{}
+				if tc.contentType != "" {
+					header.Set("Content-Type", tc.contentType)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(`{}`))}, err
+			})
+			req := requestWithAuth(t, strings.NewReader(tc.body))
+			req.URL.Path = prov.RoutePrefix() + tc.route
+			h.ServeHTTP(httptest.NewRecorder(), req)
+			require.NoError(t, h.inflight.Shutdown(codertestutil.Context(t, codertestutil.WaitLong)))
+
+			starts := rec.RecordedInterceptions()
+			require.Len(t, starts, 1)
+			// path and initiator_id come from the request's logger,
+			// interception_id from its context.
+			wantFields := []slog.Field{
+				slog.F("path", req.URL.Path),
+				slog.F("initiator_id", aibcontext.ActorIDFromContext(req.Context())),
+				slog.F("interception_id", starts[0].ID),
+			}
+			entries := sink.Entries()
+			matches := func(e slog.SinkEntry) bool {
+				if e.Message != tc.wantMessage {
+					return false
+				}
+				for _, field := range wantFields {
+					if !slices.Contains(e.Fields, field) {
+						return false
+					}
+				}
+				return true
+			}
+			require.True(t, slices.ContainsFunc(entries, matches), "no %q entry with fields %v in %v", tc.wantMessage, wantFields, entries)
 		})
 	}
 }
@@ -914,7 +1154,7 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			body:        `{"error":{"message":"invalid model"}}`,
 			wantStatus:  http.StatusBadRequest,
 			wantError:   recorder.ErrorTypeBadRequest,
-			wantMessage: `{"error":{"message":"invalid model"}}`,
+			wantMessage: "invalid model",
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
@@ -923,7 +1163,7 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			body:        `{"error":{"message":"invalid api key"}}`,
 			wantStatus:  http.StatusUnauthorized,
 			wantError:   recorder.ErrorTypeUnauthorized,
-			wantMessage: `{"error":{"message":"invalid api key"}}`,
+			wantMessage: "invalid api key",
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
@@ -932,7 +1172,7 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			body:        `{"error":{"message":"rate limited"}}`,
 			wantStatus:  http.StatusTooManyRequests,
 			wantError:   recorder.ErrorTypeRateLimited,
-			wantMessage: `{"error":{"message":"rate limited"}}`,
+			wantMessage: "rate limited",
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
@@ -945,14 +1185,12 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
-			name:       "UpstreamOverloaded",
-			statuses:   []int{http.StatusServiceUnavailable},
-			body:       `{"error":{"message":"engine overloaded"}}`,
-			wantStatus: http.StatusServiceUnavailable,
-			// TODO: Interception mode records ErrorTypeOverloaded for OpenAI.
-			// https://linear.app/codercom/issue/AIGOV-811
-			wantError:   recorder.ErrorTypeServerError,
-			wantMessage: `{"error":{"message":"engine overloaded"}}`,
+			name:        "UpstreamOverloaded",
+			statuses:    []int{http.StatusServiceUnavailable},
+			body:        `{"error":{"message":"engine overloaded"}}`,
+			wantStatus:  http.StatusServiceUnavailable,
+			wantError:   recorder.ErrorTypeOverloaded,
+			wantMessage: "engine overloaded",
 			wantHint:    utils.MaskSecret(userSecretKey),
 		},
 		{
@@ -1085,9 +1323,11 @@ func TestForwardingRecordsInterception(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEqual(t, uuid.Nil, id)
 			require.WithinRange(t, start.StartedAt, before, time.Now())
-			wantKind, wantStartHint := credential.KindBYOK, utils.MaskSecret(userSecretKey)
+			wantKind := credential.KindBYOK
+			wantStartHint := utils.MaskSecret(userSecretKey)
 			if tc.pooled {
-				wantKind, wantStartHint = credential.KindCentralized, credential.HintFailoverKey
+				wantKind = credential.KindCentralized
+				wantStartHint = credential.HintFailoverKey
 			}
 			require.Equal(t, &recorder.InterceptionRecord{
 				ID:                          start.ID,

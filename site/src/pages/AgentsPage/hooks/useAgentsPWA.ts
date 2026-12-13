@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isStandaloneDisplayMode } from "#/utils/platform";
 
 // Static files are served with immutable caching (ShouldCacheFile in
 // site/site.go), so a browser that has fetched a URL never refetches it.
@@ -8,8 +9,10 @@ const pwaAssetVersion = "5";
 
 /**
  * Injects PWA-related <head> tags while the Agents page is mounted
- * (manifest, apple-touch-icon, mobile-web-app metas). Everything is
- * cleaned up on unmount.
+ * (manifest, apple-touch-icon, mobile-web-app metas). In standalone display
+ * mode it also locks the viewport scale so the installed app does not
+ * pinch-zoom or zoom in on focused inputs. Everything is cleaned up on
+ * unmount.
  */
 export function useAgentsPWA() {
 	useEffect(() => {
@@ -46,10 +49,23 @@ export function useAgentsPWA() {
 			document.head.appendChild(el);
 		}
 
+		// -- Installed app viewport ---------------------------------------------
+		const viewport = isStandaloneDisplayMode()
+			? document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
+			: null;
+		const prevViewportContent = viewport?.content ?? "";
+		if (viewport) {
+			viewport.content =
+				"width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no";
+		}
+
 		// -- Cleanup ------------------------------------------------------------
 		return () => {
 			for (const el of injected) {
 				el.remove();
+			}
+			if (viewport) {
+				viewport.content = prevViewportContent;
 			}
 		};
 	}, []);
