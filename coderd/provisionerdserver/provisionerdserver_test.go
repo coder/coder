@@ -5523,6 +5523,9 @@ type overrides struct {
 	wrapStore func(database.Store) database.Store
 	// accessURL is the server's access URL. It defaults to an empty URL.
 	accessURL *url.URL
+	// apiVersion is the daemon's provisionerd API version. It defaults to
+	// proto.CurrentVersion.
+	apiVersion string
 }
 
 func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisionerDaemonServer, database.Store, pubsub.Pubsub, database.ProvisionerDaemon) {
@@ -5621,6 +5624,10 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 	if ov.jobTypes != nil {
 		jobTypes = ov.jobTypes
 	}
+	apiVersion := proto.CurrentVersion.String()
+	if ov.apiVersion != "" {
+		apiVersion = ov.apiVersion
+	}
 	daemon, err := db.UpsertProvisionerDaemon(ov.ctx, database.UpsertProvisionerDaemonParams{
 		Name:           "test",
 		CreatedAt:      dbtime.Now(),
@@ -5629,7 +5636,7 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 		Tags:           database.StringMap{},
 		LastSeenAt:     sql.NullTime{},
 		Version:        buildinfo.Version(),
-		APIVersion:     proto.CurrentVersion.String(),
+		APIVersion:     apiVersion,
 		OrganizationID: defOrg.ID,
 		KeyID:          keyID,
 	})
@@ -5656,7 +5663,7 @@ func setup(t *testing.T, ignoreLogErrors bool, ov *overrides) (proto.DRPCProvisi
 	}
 	srv, err := provisionerdserver.NewServer(
 		ov.ctx,
-		proto.CurrentVersion.String(),
+		apiVersion,
 		accessURL,
 		daemon.ID,
 		defOrg.ID,

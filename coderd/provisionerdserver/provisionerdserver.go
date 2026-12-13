@@ -682,6 +682,9 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 	// jobTransition and jobBuildReason are used for metrics; only set for workspace builds.
 	var jobTransition string
 	var jobBuildReason string
+	// foundationLogLine is the line about the foundation that the log of a
+	// workspace build gets once the job is ready to be handed over.
+	var foundationLogLine string
 
 	switch job.Type {
 	case database.ProvisionerJobTypeWorkspaceBuild:
@@ -927,6 +930,12 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		if err != nil {
 			return nil, failJob(fmt.Sprintf("get workspace build provisioner state: %s", err))
 		}
+		buildFoundation, jobError, err := s.workspaceBuildFoundation(ctx, workspace, workspaceBuild, template)
+		if err != nil {
+			s.Logger.Error(ctx, "read the foundation of a workspace build", slog.F("job_id", job.ID), slog.Error(err))
+			return nil, failJob(jobError)
+		}
+		foundationLogLine = buildFoundation.logLine
 
 		protoJob.Type = &proto.AcquiredJob_WorkspaceBuild_{
 			WorkspaceBuild: &proto.AcquiredJob_WorkspaceBuild{
@@ -937,6 +946,7 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 				PreviousParameterValues: convertRichParameterValues(lastWorkspaceBuildParameters),
 				VariableValues:          asVariableValues(templateVariables),
 				ExternalAuthProviders:   externalAuthProviders,
+				FoundationOutputs:       buildFoundation.outputs,
 				Metadata: &sdkproto.Metadata{
 					CoderUrl:                      s.AccessURL.String(),
 					WorkspaceTransition:           transition,
@@ -961,6 +971,8 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 					RunningAgentAuthTokens:        runningAgentAuthTokens,
 					PrebuiltWorkspaceBuildStage:   input.PrebuiltWorkspaceBuildStage,
 					TemplateVersionModulesFile:    versionModulesFile,
+					FoundationId:                  buildFoundation.id,
+					FoundationName:                buildFoundation.name,
 				},
 				LogLevel: input.LogLevel,
 			},
@@ -1065,6 +1077,11 @@ func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJo
 		// delta while acknowledging there's a non-zero queue time.
 		queueWaitSeconds := max(job.StartedAt.Time.Sub(job.CreatedAt).Seconds(), 0.001)
 		s.metrics.ObserveJobQueueWait(string(job.Provisioner), string(job.Type), jobTransition, jobBuildReason, queueWaitSeconds)
+	}
+
+	// Written after the last refusal, right before the job is handed over.
+	if foundationLogLine != "" {
+		s.writeWorkspaceBuildFoundationLog(ctx, job.ID, foundationLogLine)
 	}
 
 	return protoJob, err
