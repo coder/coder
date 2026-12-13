@@ -166,6 +166,10 @@ func handleRPTY(inv *serpent.Invocation, client *codersdk.Client, args handleRPT
 		return xerrors.Errorf("open reconnecting PTY: %w", err)
 	}
 	defer conn.Close()
+	// The conn does not honor ctx, so close it when ctx is done to unblock
+	// the reads and writes below.
+	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopClose()
 
 	closeUsage := client.UpdateWorkspaceUsageWithBodyContext(ctx, ws.ID, codersdk.PostWorkspaceUsageRequest{
 		AgentID: agt.ID,
