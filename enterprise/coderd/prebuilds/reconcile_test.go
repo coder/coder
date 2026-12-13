@@ -28,6 +28,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/files"
+	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -4003,4 +4004,112 @@ func BenchmarkReconcileAll_Mix(b *testing.B) {
 			}
 		})
 	}
+}
+
+// TestFoundationChangedSkipsPrebuild holds that a prebuild whose foundation's
+// row changed while its build was created is skipped without an error and
+// without marking its preset, and created at the next run.
+func TestFoundationChangedSkipsPrebuild(t *testing.T) {
+	t.Parallel()
+
+	clock := quartz.NewMock(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	logger := slogtest.Make(t, nil).Leveled(slog.LevelDebug)
+	db, pubSub := dbtestutil.NewDB(t)
+	cache := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+
+	ownerID := uuid.New()
+	dbgen.User(t, db, database.User{ID: ownerID})
+	org := dbgen.Organization(t, db, database.Organization{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: org.ID, UserID: ownerID})
+
+	template := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: ownerID})
+	job := dbgen.ProvisionerJob(t, db, pubSub, database.ProvisionerJob{
+		OrganizationID: org.ID,
+		CompletedAt:    sql.NullTime{Time: clock.Now().Add(earlier), Valid: true},
+		InitiatorID:    ownerID,
+	})
+	version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		TemplateID:     uuid.NullUUID{UUID: template.ID, Valid: true},
+		OrganizationID: org.ID,
+		JobID:          job.ID,
+		CreatedBy:      ownerID,
+	})
+	require.NoError(t, db.UpdateTemplateActiveVersionByID(ctx, database.UpdateTemplateActiveVersionByIDParams{
+		ID:              template.ID,
+		ActiveVersionID: version.ID,
+	}))
+	preset := dbgen.Preset(t, db, database.InsertPresetParams{
+		TemplateVersionID: version.ID,
+		Name:              "preset",
+		DesiredInstances:  sql.NullInt32{Int32: 1, Valid: true},
+	})
+
+	// The template is attached to a foundation that has an applied build.
+	foundation := dbgen.Foundation(t, db, database.Foundation{OrganizationID: org.ID, CreatedBy: ownerID})
+	foundationVersion := dbgen.FoundationVersion(t, db, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		FileID:       dbgen.File(t, db, database.File{CreatedBy: ownerID}).ID,
+		CreatedBy:    ownerID,
+	})
+	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+	apply := dbgen.FoundationBuild(t, db, database.FoundationBuildTable{
+		FoundationID:        foundation.ID,
+		OrganizationID:      org.ID,
+		FoundationVersionID: foundationVersion.ID,
+		Action:              database.FoundationBuildActionApply,
+		InitiatorID:         ownerID,
+		JobID: dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			InitiatorID:    ownerID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			StartedAt:      now,
+			CompletedAt:    now,
+		}).ID,
+	})
+	attached, err := db.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
+		FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
+		UpdatedAt:           dbtime.Now(),
+		ID:                  template.ID,
+		CurrentFoundationID: uuid.NullUUID{},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, attached)
+
+	wrappedDB := foundationstest.NewRowChangedStore(db)
+	controller := prebuilds.NewStoreReconciler(
+		wrappedDB, pubSub, cache, codersdk.PrebuildsConfig{}, logger,
+		clock,
+		prometheus.NewRegistry(),
+		newNoopEnqueuer(),
+		newNoopUsageCheckerPtr(),
+		noop.NewTracerProvider(),
+		10,
+		nil,
+	)
+
+	// The foundation's row changes while the prebuild is created.
+	wrappedDB.Arm()
+	_, err = controller.ReconcileAll(ctx)
+	require.NoError(t, err)
+	require.False(t, wrappedDB.Armed(), "the prebuild's start locked the foundation's row")
+	workspaces, err := db.GetWorkspacesByTemplateID(ctx, template.ID)
+	require.NoError(t, err)
+	require.Empty(t, workspaces)
+	stored, err := db.GetPresetByID(ctx, preset.ID)
+	require.NoError(t, err)
+	require.Equal(t, database.PrebuildStatusHealthy, stored.PrebuildStatus)
+
+	// The next run creates it.
+	_, err = controller.ReconcileAll(ctx)
+	require.NoError(t, err)
+	workspaces, err = db.GetWorkspacesByTemplateID(ctx, template.ID)
+	require.NoError(t, err)
+	require.Len(t, workspaces, 1)
+	build, err := db.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspaces[0].ID)
+	require.NoError(t, err)
+	pins, err := db.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, []uuid.UUID{build.ID})
+	require.NoError(t, err)
+	require.Len(t, pins, 1)
+	require.Equal(t, apply.ID, pins[0].FoundationBuildID)
 }

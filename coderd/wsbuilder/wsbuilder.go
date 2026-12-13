@@ -25,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/dynamicparameters"
 	"github.com/coder/coder/v2/coderd/files"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/prebuilds"
@@ -615,13 +616,67 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 			}
 		}
 
-		return nil
+		return b.pinFoundationBuild(store, workspaceBuildID)
 	}, nil)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 
 	return &workspaceBuild, &provisionerJob, provisionerDaemons, nil
+}
+
+// pinFoundationBuild pins the applied build of the template's foundation to a
+// start of a workspace whose template is attached to one. It first locks the
+// foundation's row with a share lock, which is held until the transaction
+// ends. A start whose foundation has no applied build pins nothing. When the
+// template was detached after it was read, the start pins nothing; when it
+// was attached to another foundation, the build fails with status 409.
+func (b *Builder) pinFoundationBuild(store database.Store, workspaceBuildID uuid.UUID) error {
+	if b.trans != database.WorkspaceTransitionStart {
+		return nil
+	}
+	template, err := b.getTemplate()
+	if err != nil {
+		return BuildError{http.StatusInternalServerError, "get template", err}
+	}
+	if !template.FoundationID.Valid {
+		return nil
+	}
+	//nolint:gocritic // The workspace builder reads the template's foundation for the new build.
+	applied, err := foundations.AppliedBuildForWorkspaceStart(dbauthz.AsWorkspaceBuilder(b.ctx), store, template.FoundationID.UUID)
+	if err != nil {
+		if errors.Is(err, foundations.ErrFoundationRowChanged) {
+			return BuildError{http.StatusConflict, "foundation changed while the workspace build was created", err}
+		}
+		return BuildError{http.StatusInternalServerError, "read the applied build of the template's foundation", err}
+	}
+	if !applied.Valid {
+		return nil
+	}
+	written, err := store.InsertWorkspaceBuildFoundationBuild(b.ctx, database.InsertWorkspaceBuildFoundationBuildParams{
+		WorkspaceBuildID:  workspaceBuildID,
+		FoundationBuildID: applied.UUID,
+	})
+	if err != nil {
+		return BuildError{http.StatusInternalServerError, "pin the applied foundation build", err}
+	}
+	if written > 0 {
+		return nil
+	}
+	// The insert writes nothing when the template is no longer attached to
+	// the foundation of the applied build.
+	current, err := store.GetTemplateByID(b.ctx, template.ID)
+	if err != nil {
+		return BuildError{http.StatusInternalServerError, "get template", err}
+	}
+	if current.FoundationID.Valid {
+		return BuildError{
+			http.StatusConflict,
+			"the template's foundation changed while the workspace build was created",
+			xerrors.Errorf("template %s is attached to foundation %s, not %s", template.ID, current.FoundationID.UUID, template.FoundationID.UUID),
+		}
+	}
+	return nil
 }
 
 // persistSecrets links workspace secrets to the new build inside the build

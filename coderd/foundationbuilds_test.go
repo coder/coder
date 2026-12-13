@@ -148,7 +148,8 @@ func (ft *foundationsTest) workspaceWithBuild(ctx context.Context, t *testing.T,
 		JobID:             dbgen.ProvisionerJob(t, ft.db, nil, job).ID,
 	})
 	if pinned != uuid.Nil {
-		// No query writes the table yet.
+		// InsertWorkspaceBuildFoundationBuild writes only a pin of the
+		// template's foundation, and these tests need any pin.
 		inserted, err := ft.sqlDB.ExecContext(ctx, `
 			INSERT INTO workspace_build_foundation_builds (workspace_build_id, foundation_id, foundation_build_id)
 			SELECT $1, foundation_id, id FROM foundation_builds WHERE id = $2`, build.ID, pinned)

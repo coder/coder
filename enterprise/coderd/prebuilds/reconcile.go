@@ -29,6 +29,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/provisionerjobs"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/files"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/prebuilds"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -833,6 +834,13 @@ func (c *StoreReconciler) executeReconciliationAction(ctx context.Context, logge
 		var multiErr multierror.Error
 		for range action.Create {
 			if err := c.createPrebuiltWorkspace(prebuildsCtx, uuid.New(), ps.Preset.TemplateID, ps.Preset.ID); err != nil {
+				// The row of the template's foundation changed after the
+				// transaction's snapshot. The prebuild is created at the
+				// next run.
+				if errors.Is(err, foundations.ErrFoundationRowChanged) {
+					logger.Info(ctx, "skipping prebuild: its foundation changed while it was created", slog.Error(err))
+					continue
+				}
 				logger.Error(ctx, "failed to create prebuild", slog.Error(err))
 				multiErr.Errors = append(multiErr.Errors, err)
 

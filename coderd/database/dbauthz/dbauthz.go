@@ -831,6 +831,9 @@ var (
 					// Reading provisioner state requires template update
 					// permission.
 					rbac.ResourceTemplate.Type: {policy.ActionUpdate},
+					// GetFoundationByIDForShare and GetFoundationSummariesByIDs
+					// for a workspace start.
+					rbac.ResourceFoundation.Type: {policy.ActionRead},
 				}),
 				User:    []rbac.Permission{},
 				ByOrgID: map[string]rbac.OrgPermissions{},

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2381,4 +2382,326 @@ func TestWorkspaceBuildTimings(t *testing.T) {
 		// Then: return a response with the expected timings
 		require.Len(t, res.AgentConnectionTimings, 5)
 	})
+}
+
+// foundationPinsTest is a deployment with a provisioner daemon and without
+// the foundations experiment, and a member of its organization with no
+// permission on its foundations. Rows are seeded and read through db, which
+// is the store without the authorization that the deployment wraps it in.
+type foundationPinsTest struct {
+	db                database.Store
+	owner             *codersdk.Client
+	ownerID           uuid.UUID
+	orgID             uuid.UUID
+	member            *codersdk.Client
+	file              database.File
+	provisionerCloser io.Closer
+}
+
+func newFoundationPinsTest(t *testing.T) *foundationPinsTest {
+	t.Helper()
+
+	db, ps := dbtestutil.NewDB(t)
+	client, closer := coderdtest.NewWithProvisionerCloser(t, &coderdtest.Options{
+		Database:                 db,
+		Pubsub:                   ps,
+		IncludeProvisionerDaemon: true,
+	})
+	owner := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	return &foundationPinsTest{
+		db:                db,
+		owner:             client,
+		ownerID:           owner.UserID,
+		orgID:             owner.OrganizationID,
+		member:            member,
+		file:              dbgen.File(t, db, database.File{CreatedBy: owner.UserID}),
+		provisionerCloser: closer,
+	}
+}
+
+// foundation inserts a foundation of the organization.
+func (ft *foundationPinsTest) foundation(t *testing.T) database.Foundation {
+	t.Helper()
+
+	return dbgen.Foundation(t, ft.db, database.Foundation{OrganizationID: ft.orgID, CreatedBy: ft.ownerID})
+}
+
+// apply inserts a successful Apply of the foundation.
+func (ft *foundationPinsTest) apply(t *testing.T, foundation database.Foundation) database.FoundationBuild {
+	t.Helper()
+
+	version := dbgen.FoundationVersion(t, ft.db, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		FileID:       ft.file.ID,
+		CreatedBy:    ft.ownerID,
+	})
+	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+	job := dbgen.ProvisionerJob(t, ft.db, nil, database.ProvisionerJob{
+		OrganizationID: ft.orgID,
+		InitiatorID:    ft.ownerID,
+		Type:           database.ProvisionerJobTypeFoundationBuild,
+		StartedAt:      now,
+		CompletedAt:    now,
+	})
+	return dbgen.FoundationBuild(t, ft.db, database.FoundationBuildTable{
+		FoundationID:        foundation.ID,
+		OrganizationID:      ft.orgID,
+		FoundationVersionID: version.ID,
+		Action:              database.FoundationBuildActionApply,
+		InitiatorID:         ft.ownerID,
+		JobID:               job.ID,
+	})
+}
+
+// template creates a template, and attaches it to the foundation unless that
+// is uuid.Nil.
+func (ft *foundationPinsTest) template(ctx context.Context, t *testing.T, foundationID uuid.UUID) codersdk.Template {
+	t.Helper()
+
+	version := coderdtest.CreateTemplateVersion(t, ft.owner, ft.orgID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, ft.owner, version.ID)
+	template := coderdtest.CreateTemplate(t, ft.owner, ft.orgID, version.ID)
+	if foundationID != uuid.Nil {
+		ft.attach(ctx, t, template.ID, uuid.NullUUID{}, uuid.NullUUID{UUID: foundationID, Valid: true})
+	}
+	return template
+}
+
+// attach moves the template from one foundation to another. The route that
+// does it needs the foundations experiment, which the deployment does not
+// have.
+func (ft *foundationPinsTest) attach(ctx context.Context, t *testing.T, templateID uuid.UUID, from, to uuid.NullUUID) {
+	t.Helper()
+
+	moved, err := ft.db.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
+		FoundationID:        to,
+		UpdatedAt:           dbtime.Now(),
+		ID:                  templateID,
+		CurrentFoundationID: from,
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, moved)
+}
+
+// pinned returns the foundation builds that the workspace build pins.
+func (ft *foundationPinsTest) pinned(ctx context.Context, t *testing.T, buildID uuid.UUID) []uuid.UUID {
+	t.Helper()
+
+	pins, err := ft.db.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, []uuid.UUID{buildID})
+	require.NoError(t, err)
+	ids := make([]uuid.UUID, 0, len(pins))
+	for _, pin := range pins {
+		ids = append(ids, pin.FoundationBuildID)
+	}
+	return ids
+}
+
+// TestWorkspaceBuildFoundationPinOnStart holds the rows of what a start
+// pins. Every start is made by a member with no permission on the
+// foundation, in a deployment without the foundations experiment.
+func TestWorkspaceBuildFoundationPinOnStart(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationPinsTest(t)
+
+	t.Run("AppliedBuild", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		foundation := ft.foundation(t)
+		apply := ft.apply(t, foundation)
+		template := ft.template(ctx, t, foundation.ID)
+
+		workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+		require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, ft.member, workspace.LatestBuild.ID)
+
+		// A later Apply is pinned by the next start.
+		next := ft.apply(t, foundation)
+		build := coderdtest.CreateWorkspaceBuild(t, ft.member, workspace, database.WorkspaceTransitionStart)
+		require.Equal(t, []uuid.UUID{next.ID}, ft.pinned(ctx, t, build.ID))
+	})
+
+	t.Run("NoAppliedBuild", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		foundation := ft.foundation(t)
+		template := ft.template(ctx, t, foundation.ID)
+
+		workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+		require.Empty(t, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+		build := coderdtest.AwaitWorkspaceBuildJobCompleted(t, ft.member, workspace.LatestBuild.ID)
+		require.Equal(t, codersdk.ProvisionerJobSucceeded, build.Job.Status, "a start is not refused for want of an applied build")
+	})
+
+	t.Run("NotAttached", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		foundation := ft.foundation(t)
+		apply := ft.apply(t, foundation)
+		template := ft.template(ctx, t, foundation.ID)
+		workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+		require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+		coderdtest.AwaitWorkspaceBuildJobCompleted(t, ft.member, workspace.LatestBuild.ID)
+
+		// After a detach, a start pins nothing, whatever the previous
+		// build pins.
+		ft.attach(ctx, t, template.ID, uuid.NullUUID{UUID: foundation.ID, Valid: true}, uuid.NullUUID{})
+		build := coderdtest.CreateWorkspaceBuild(t, ft.member, workspace, database.WorkspaceTransitionStart)
+		require.Empty(t, ft.pinned(ctx, t, build.ID))
+	})
+
+	t.Run("DeletedFoundation", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		foundation := ft.foundation(t)
+		ft.apply(t, foundation)
+		template := ft.template(ctx, t, foundation.ID)
+		require.NoError(t, ft.db.UpdateFoundationDeletedByID(ctx, database.UpdateFoundationDeletedByIDParams{
+			ID:        foundation.ID,
+			UpdatedAt: dbtime.Now(),
+		}))
+
+		workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+		require.Empty(t, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+	})
+}
+
+// templateMovedAtPinStore runs the function in move once, outside the
+// transaction, right before the first insert of a pin after move is set.
+type templateMovedAtPinStore struct {
+	database.Store
+	move *atomic.Pointer[func() error]
+}
+
+func (s *templateMovedAtPinStore) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
+	return s.Store.InTx(func(tx database.Store) error {
+		return fn(&templateMovedAtPinStore{Store: tx, move: s.move})
+	}, opts)
+}
+
+func (s *templateMovedAtPinStore) InsertWorkspaceBuildFoundationBuild(ctx context.Context, arg database.InsertWorkspaceBuildFoundationBuildParams) (int64, error) {
+	if move := s.move.Swap(nil); move != nil {
+		if err := (*move)(); err != nil {
+			return 0, err
+		}
+	}
+	return s.Store.InsertWorkspaceBuildFoundationBuild(ctx, arg)
+}
+
+// TestWorkspaceBuildFoundationPinTemplateMoved holds what a start pins when
+// its template is detached, or attached to another foundation, after the
+// builder read the applied build.
+func TestWorkspaceBuildFoundationPinTemplateMoved(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T) (*foundationPinsTest, *atomic.Pointer[func() error]) {
+		t.Helper()
+
+		db, ps := dbtestutil.NewDB(t)
+		move := &atomic.Pointer[func() error]{}
+		client := coderdtest.New(t, &coderdtest.Options{
+			Database:                 &templateMovedAtPinStore{Store: db, move: move},
+			Pubsub:                   ps,
+			IncludeProvisionerDaemon: true,
+		})
+		first := coderdtest.CreateFirstUser(t, client)
+		member, _ := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+		return &foundationPinsTest{
+			db:      db,
+			owner:   client,
+			ownerID: first.UserID,
+			orgID:   first.OrganizationID,
+			member:  member,
+			file:    dbgen.File(t, db, database.File{CreatedBy: first.UserID}),
+		}, move
+	}
+	// moveTemplate returns a function that moves the template from one
+	// foundation to another.
+	moveTemplate := func(ft *foundationPinsTest, templateID uuid.UUID, from, to uuid.NullUUID) *func() error {
+		fn := func() error {
+			moved, err := ft.db.UpdateTemplateFoundationIDByID(context.Background(), database.UpdateTemplateFoundationIDByIDParams{
+				FoundationID:        to,
+				UpdatedAt:           dbtime.Now(),
+				ID:                  templateID,
+				CurrentFoundationID: from,
+			})
+			if err != nil {
+				return err
+			}
+			if moved != 1 {
+				return xerrors.Errorf("moved %d templates", moved)
+			}
+			return nil
+		}
+		return &fn
+	}
+
+	t.Run("Detached", func(t *testing.T) {
+		t.Parallel()
+
+		ft, move := setup(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		foundation := ft.foundation(t)
+		ft.apply(t, foundation)
+		template := ft.template(ctx, t, foundation.ID)
+		move.Store(moveTemplate(ft, template.ID, uuid.NullUUID{UUID: foundation.ID, Valid: true}, uuid.NullUUID{}))
+
+		workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+		require.Nil(t, move.Load(), "the start inserted a pin")
+		require.Empty(t, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+	})
+
+	t.Run("AttachedToAnotherFoundation", func(t *testing.T) {
+		t.Parallel()
+
+		ft, move := setup(t)
+		ctx := testutil.Context(t, testutil.WaitLong)
+		foundation := ft.foundation(t)
+		ft.apply(t, foundation)
+		other := ft.foundation(t)
+		ft.apply(t, other)
+		template := ft.template(ctx, t, foundation.ID)
+		move.Store(moveTemplate(ft, template.ID, uuid.NullUUID{UUID: foundation.ID, Valid: true}, uuid.NullUUID{UUID: other.ID, Valid: true}))
+
+		_, err := ft.member.CreateUserWorkspace(ctx, codersdk.Me, codersdk.CreateWorkspaceRequest{
+			TemplateID: template.ID,
+			Name:       "moved",
+		})
+		require.Nil(t, move.Load(), "the start inserted a pin")
+		require.Equal(t, http.StatusConflict, coderdtest.SDKError(t, err).StatusCode())
+	})
+}
+
+// TestWorkspaceBuildFoundationPinQueued holds that a start pins in the
+// transaction that creates it: its workspace counts for the foundation while
+// its job waits for a provisioner.
+func TestWorkspaceBuildFoundationPinQueued(t *testing.T) {
+	t.Parallel()
+
+	ft := newFoundationPinsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	foundation := ft.foundation(t)
+	apply := ft.apply(t, foundation)
+	template := ft.template(ctx, t, foundation.ID)
+	require.NoError(t, ft.provisionerCloser.Close())
+
+	workspace := coderdtest.CreateWorkspace(t, ft.member, template.ID)
+	require.Equal(t, codersdk.ProvisionerJobPending, workspace.LatestBuild.Job.Status)
+	require.Equal(t, []uuid.UUID{apply.ID}, ft.pinned(ctx, t, workspace.LatestBuild.ID))
+
+	// With its template detached, the workspace depends on the foundation
+	// through the pin of its queued start alone.
+	ft.attach(ctx, t, template.ID, uuid.NullUUID{UUID: foundation.ID, Valid: true}, uuid.NullUUID{})
+	hasDependents, err := ft.db.HasFoundationDependentWorkspaces(ctx, foundation.ID)
+	require.NoError(t, err)
+	require.True(t, hasDependents)
+	counts, err := ft.db.GetFoundationDependentWorkspaceCountsByTemplate(ctx, foundation.ID)
+	require.NoError(t, err)
+	require.Len(t, counts, 1)
+	require.EqualValues(t, 1, counts[0].ActiveBuilds, "the queued start pins a build of the foundation")
 }

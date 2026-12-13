@@ -3,6 +3,7 @@ package autobuild
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -26,6 +27,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/provisionerjobs"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/files"
+	"github.com/coder/coder/v2/coderd/foundations"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/pproflabel"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
@@ -456,6 +458,14 @@ func (e *Executor) runOnce(t time.Time) Stats {
 					// both the build and any notifications. Without these
 					// resets, downstream code would send duplicate or
 					// incorrect notifications.
+					didAutoUpdate = false
+				}
+				// The row of the template's foundation changed after the
+				// transaction's snapshot. The start is created at the next
+				// run.
+				if errors.Is(err, foundations.ErrFoundationRowChanged) {
+					log.Info(e.ctx, "skipping workspace: its foundation changed while the build was created", slog.Error(err))
+					err = nil
 					didAutoUpdate = false
 				}
 				if auditLog != nil {

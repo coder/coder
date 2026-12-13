@@ -24,8 +24,8 @@ import (
 // CheckDestroyProtection and CheckDelete also read the templates attached to
 // the foundation and the workspaces that depend on it. What they read of
 // those holds only against a writer that takes this lock too: the route that
-// attaches a template has to, and a workspace start has to lock the row,
-// which nothing does yet.
+// attaches a template does, and a workspace start takes a share lock on the
+// row (AppliedBuildForWorkspaceStart).
 //
 // A Locked comes from WithLock and is not used after it returns.
 type Locked struct {

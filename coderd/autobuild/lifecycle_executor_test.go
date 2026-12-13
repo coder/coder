@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,7 +25,9 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/foundations/foundationstest"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
@@ -2359,4 +2362,95 @@ func TestExecutorAutostartSkipsWhenNoProvisionersAvailable(t *testing.T) {
 	stats = <-statsCh
 
 	assert.Len(t, stats.Transitions, 1, "should create builds when provisioners are available")
+}
+
+// TestExecutorFoundationChangedIsSkipped holds that an autostart whose
+// foundation's row changed while its build was created is skipped without
+// an error, and made at the next run.
+func TestExecutorFoundationChangedIsSkipped(t *testing.T) {
+	t.Parallel()
+
+	realDB, ps := dbtestutil.NewDB(t)
+	wrappedDB := foundationstest.NewRowChangedStore(realDB)
+	// An error line of the executor fails the test.
+	logger := slogtest.Make(t, &slogtest.Options{
+		IgnoreErrorFn: func(entry slog.SinkEntry) bool {
+			return !slices.Contains(entry.LoggerNames, "autobuild")
+		},
+	}).Leveled(slog.LevelDebug)
+
+	var (
+		sched, _ = cron.Weekly("CRON_TZ=UTC 0 * * * *")
+		tickCh   = make(chan time.Time)
+		statsCh  = make(chan autobuild.Stats)
+		client   = coderdtest.New(t, &coderdtest.Options{
+			IncludeProvisionerDaemon: true,
+			AutobuildTicker:          tickCh,
+			AutobuildStats:           statsCh,
+			Database:                 wrappedDB,
+			Pubsub:                   ps,
+			Logger:                   &logger,
+		})
+		workspace = mustProvisionWorkspace(t, client, func(cwr *codersdk.CreateWorkspaceRequest) {
+			cwr.AutostartSchedule = new(sched.String())
+		})
+		ctx = testutil.Context(t, testutil.WaitLong)
+	)
+
+	// The template is attached to a foundation that has an applied build.
+	foundation := dbgen.Foundation(t, realDB, database.Foundation{OrganizationID: workspace.OrganizationID, CreatedBy: workspace.OwnerID})
+	foundationVersion := dbgen.FoundationVersion(t, realDB, database.FoundationVersion{
+		FoundationID: foundation.ID,
+		FileID:       dbgen.File(t, realDB, database.File{CreatedBy: workspace.OwnerID}).ID,
+		CreatedBy:    workspace.OwnerID,
+	})
+	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+	apply := dbgen.FoundationBuild(t, realDB, database.FoundationBuildTable{
+		FoundationID:        foundation.ID,
+		OrganizationID:      workspace.OrganizationID,
+		FoundationVersionID: foundationVersion.ID,
+		Action:              database.FoundationBuildActionApply,
+		InitiatorID:         workspace.OwnerID,
+		JobID: dbgen.ProvisionerJob(t, realDB, nil, database.ProvisionerJob{
+			OrganizationID: workspace.OrganizationID,
+			InitiatorID:    workspace.OwnerID,
+			Type:           database.ProvisionerJobTypeFoundationBuild,
+			StartedAt:      now,
+			CompletedAt:    now,
+		}).ID,
+	})
+	attached, err := realDB.UpdateTemplateFoundationIDByID(ctx, database.UpdateTemplateFoundationIDByIDParams{
+		FoundationID:        uuid.NullUUID{UUID: foundation.ID, Valid: true},
+		UpdatedAt:           dbtime.Now(),
+		ID:                  workspace.TemplateID,
+		CurrentFoundationID: uuid.NullUUID{},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, attached)
+
+	workspace = coderdtest.MustTransitionWorkspace(t, client, workspace.ID, codersdk.WorkspaceTransitionStart, codersdk.WorkspaceTransitionStop)
+	p, err := coderdtest.GetProvisionerForTags(realDB, time.Now(), workspace.OrganizationID, nil)
+	require.NoError(t, err)
+	next := coderdtest.NextAutostartTick(t, workspace)
+	coderdtest.UpdateProvisionerLastSeenAt(t, realDB, p.ID, next)
+
+	// The foundation's row changes while the autostart is created.
+	wrappedDB.Arm()
+	tickCh <- next
+	stats := <-statsCh
+	require.False(t, wrappedDB.Armed(), "the autostart locked the foundation's row")
+	assert.Empty(t, stats.Errors)
+	assert.NotContains(t, stats.Transitions, workspace.ID)
+	require.Equal(t, codersdk.WorkspaceTransitionStop, coderdtest.MustWorkspace(t, client, workspace.ID).LatestBuild.Transition)
+
+	// The next run creates it.
+	tickCh <- next
+	stats = <-statsCh
+	assert.Empty(t, stats.Errors)
+	require.Equal(t, database.WorkspaceTransitionStart, stats.Transitions[workspace.ID])
+	latest := coderdtest.MustWorkspace(t, client, workspace.ID).LatestBuild
+	pins, err := realDB.GetWorkspaceBuildFoundationBuildsByWorkspaceBuildIDs(ctx, []uuid.UUID{latest.ID})
+	require.NoError(t, err)
+	require.Len(t, pins, 1)
+	require.Equal(t, apply.ID, pins[0].FoundationBuildID)
 }

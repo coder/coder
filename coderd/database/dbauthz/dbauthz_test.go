@@ -9150,6 +9150,14 @@ func TestWorkspaceBuildFoundationBuildsSubjects(t *testing.T) {
 		require.True(t, dbauthz.IsNotAuthorizedError(err), "a member: %v", err)
 		_, err = db.GetFoundationByIDForShare(dbauthz.AsProvisionerd(context.Background()), foundation.ID)
 		require.NoError(t, err, "the provisioner")
+
+		// The workspace builder reads the row and the summary for a start.
+		builder := dbauthz.AsWorkspaceBuilder(context.Background())
+		_, err = db.GetFoundationByIDForShare(builder, foundation.ID)
+		require.NoError(t, err, "the workspace builder")
+		summaries, err := db.GetFoundationSummariesByIDs(builder, []uuid.UUID{foundation.ID})
+		require.NoError(t, err)
+		require.Len(t, summaries, 1, "the workspace builder reads the summary")
 	})
 }
 
