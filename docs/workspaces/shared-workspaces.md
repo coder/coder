@@ -51,9 +51,8 @@ To remove sharing from a workspace:
   - Workspace is no longer shared with the group `contractor`.
 
 > [!IMPORTANT]
-> The workspace must be restarted for the user or group removal to take effect
-> on existing connections. Coder Agents chats lose access to the workspace on
-> their next turn, without a restart.
+> The workspace must be restarted for the user or group removal to take effect on existing connections.
+> Coder Agents chats lose access to the workspace on their next turn, without a restart.
 
 To show who a workspace is shared with:
 
@@ -92,7 +91,8 @@ For full command details, see [`coder sharing`](../reference/cli/sharing/index.m
 - `use` allows for connection via SSH and apps, the ability to start and stop the workspace, view logs and stats, and update on start when required.
 - `admin` allows for all of the above, as well as the ability to rename the workspace, update at any time, and invite others with the `use` role.
 - Neither role allows for the user to delete the workspace.
-- After removing a user/group, a workspace restart is required for the removal to take effect on existing connections. Coder Agents chats lose access on their next turn without a restart.
+- After removing a user/group, a workspace restart is required for the removal to take effect on existing connections.
+  Coder Agents chats lose access on their next turn without a restart.
 
 <a id="using-a-shared-workspace"></a>
 
