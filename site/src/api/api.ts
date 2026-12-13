@@ -46,6 +46,18 @@ import * as TypesGen from "./typesGenerated";
 export const SessionTokenCookie = "coder_session_token";
 
 /**
+ * Encodes one URL path segment.
+ * @throws {Error} on `.` and `..`, which browsers resolve even when percent-encoded.
+ */
+export const encodePathSegment = (value: string | number): string => {
+	const segment = String(value);
+	if (segment === "." || segment === "..") {
+		throw new Error(`Invalid URL path segment: ${segment}`);
+	}
+	return encodeURIComponent(segment);
+};
+
+/**
  * @param agentId
  * @returns {OneWayWebSocket} A OneWayWebSocket that emits Server-Sent Events.
  */
@@ -53,7 +65,7 @@ export const watchAgentMetadata = (
 	agentId: string,
 ): OneWayWebSocket<TypesGen.ServerSentEvent> => {
 	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaceagents/${agentId}/watch-metadata-ws`,
+		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/watch-metadata-ws`,
 	});
 };
 
@@ -64,7 +76,7 @@ export const watchWorkspace = (
 	workspaceId: string,
 ): OneWayWebSocket<TypesGen.ServerSentEvent> => {
 	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaces/${workspaceId}/watch-ws`,
+		apiRoute: `/api/v2/workspaces/${encodePathSegment(workspaceId)}/watch-ws`,
 	});
 };
 
@@ -81,7 +93,7 @@ export const watchChat = (
 		params.set(SessionTokenCookie, token);
 	}
 	const query = params.toString();
-	const route = `/api/v2/chats/${chatId}/stream${query ? `?${query}` : ""}`;
+	const route = `/api/v2/chats/${encodePathSegment(chatId)}/stream${query ? `?${query}` : ""}`;
 	return new OneWayWebSocket({
 		apiRoute: route,
 	});
@@ -100,12 +112,14 @@ export const watchChats = (): OneWayWebSocket<TypesGen.ChatWatchEvent> => {
 };
 
 export const watchChatGit = (chatId: string): WebSocket => {
-	return createWebSocket(`/api/v2/chats/${chatId}/stream/git`);
+	return createWebSocket(
+		`/api/v2/chats/${encodePathSegment(chatId)}/stream/git`,
+	);
 };
 
 export const watchChatDesktop = (chatId: string): WebSocket => {
 	const socket = createWebSocket(
-		`/api/experimental/chats/${chatId}/stream/desktop`,
+		`/api/experimental/chats/${encodePathSegment(chatId)}/stream/desktop`,
 	);
 	// RFB is a binary protocol — noVNC expects arraybuffer, not blob.
 	socket.binaryType = "arraybuffer";
@@ -116,7 +130,7 @@ export const watchAgentContainers = (
 	agentId: string,
 ): OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse> => {
 	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaceagents/${agentId}/containers/watch`,
+		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/containers/watch`,
 	});
 };
 
@@ -194,7 +208,7 @@ export const watchBuildLogsByTemplateVersionId = (
 	}
 
 	const socket = createWebSocket(
-		`/api/v2/templateversions/${versionId}/logs`,
+		`/api/v2/templateversions/${encodePathSegment(versionId)}/logs`,
 		searchParams,
 	);
 
@@ -234,7 +248,7 @@ export const watchWorkspaceAgentLogs = (
 	}
 
 	return new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>({
-		apiRoute: `/api/v2/workspaceagents/${agentId}/logs`,
+		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/logs`,
 		searchParams,
 	});
 };
@@ -259,7 +273,7 @@ export const watchBuildLogsByBuildId = (
 	}
 
 	const socket = createWebSocket(
-		`/api/v2/workspacebuilds/${buildId}/logs`,
+		`/api/v2/workspacebuilds/${encodePathSegment(buildId)}/logs`,
 		searchParams,
 	);
 
@@ -353,43 +367,43 @@ const aiSpendBatchSize = 100;
 const aiProviderConfigsPath = "/api/v2/ai/providers";
 const aiGatewayPath = "/api/v2/ai-gateway";
 const chatModelsPath = (organizationId: string) =>
-	`/api/v2/organizations/${encodeURIComponent(organizationId)}/chats/models`;
+	`/api/v2/organizations/${encodePathSegment(organizationId)}/chats/models`;
 const chatModelPath = (organizationId: string, modelId: string) =>
-	`${chatModelsPath(organizationId)}/${encodeURIComponent(modelId)}`;
+	`${chatModelsPath(organizationId)}/${encodePathSegment(modelId)}`;
 const chatModelACLPath = (organizationId: string, modelId: string) =>
 	`${chatModelPath(organizationId, modelId)}/acl`;
 const userSkillsPath = (user: string) =>
-	`/api/experimental/users/${encodeURIComponent(user)}/skills`;
+	`/api/experimental/users/${encodePathSegment(user)}/skills`;
 const userSkillPath = (user: string, name: string) =>
-	`${userSkillsPath(user)}/${encodeURIComponent(name)}`;
+	`${userSkillsPath(user)}/${encodePathSegment(name)}`;
 const organizationSkillsPath = (organizationId: string) =>
-	`/api/experimental/organizations/${encodeURIComponent(organizationId)}/skills`;
+	`/api/experimental/organizations/${encodePathSegment(organizationId)}/skills`;
 const organizationSkillPath = (organizationId: string, name: string) =>
-	`${organizationSkillsPath(organizationId)}/${encodeURIComponent(name)}`;
+	`${organizationSkillsPath(organizationId)}/${encodePathSegment(name)}`;
 const organizationSkillACLPath = (organizationId: string, name: string) =>
 	`${organizationSkillPath(organizationId, name)}/acl`;
 const chatProjectSkillsPath = (organizationId: string, projectId: string) =>
-	`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}/skills`;
+	`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/projects/${encodePathSegment(projectId)}/skills`;
 const chatProjectSkillPath = (
 	organizationId: string,
 	projectId: string,
 	name: string,
 ) =>
-	`${chatProjectSkillsPath(organizationId, projectId)}/${encodeURIComponent(name)}`;
+	`${chatProjectSkillsPath(organizationId, projectId)}/${encodePathSegment(name)}`;
 const userAIProviderKeysPath = (user = "me") =>
-	`/api/v2/users/${encodeURIComponent(user)}/ai-provider-keys`;
+	`/api/v2/users/${encodePathSegment(user)}/ai-provider-keys`;
 const mcpServerConfigsPath = (organization: string) =>
-	`/api/v2/organizations/${encodeURIComponent(organization)}/mcp-servers`;
+	`/api/v2/organizations/${encodePathSegment(organization)}/mcp-servers`;
 const mcpServerConfigPath = (organization: string, id: string) =>
-	`${mcpServerConfigsPath(organization)}/${encodeURIComponent(id)}`;
+	`${mcpServerConfigsPath(organization)}/${encodePathSegment(id)}`;
 const mcpServerConfigACLPath = (organization: string, id: string) =>
 	`${mcpServerConfigPath(organization, id)}/acl`;
 const mcpServerConfigACLAvailablePath = (organization: string, id: string) =>
-	`/api/v2/organizations/${encodeURIComponent(organization)}/mcp-servers/${encodeURIComponent(id)}/acl/available`;
+	`/api/v2/organizations/${encodePathSegment(organization)}/mcp-servers/${encodePathSegment(id)}/acl/available`;
 export const mcpServerOAuth2ConnectPath = (organization: string, id: string) =>
 	`${mcpServerConfigPath(organization, id)}/oauth2/connect`;
 const mcpServerOAuth2DisconnectPath = (id: string) =>
-	`/api/v2/mcp/servers/${encodeURIComponent(id)}/oauth2/disconnect`;
+	`/api/v2/mcp/servers/${encodePathSegment(id)}/oauth2/disconnect`;
 
 // Headers for chat file upload endpoints that stream the raw File as
 // the request body. The filename travels in Content-Disposition using
@@ -528,7 +542,7 @@ class ApiMethods {
 
 	getUser = async (usernameOrId: string) => {
 		const response = await this.axios.get<TypesGen.User>(
-			`/api/v2/users/${encodeURIComponent(usernameOrId)}`,
+			`/api/v2/users/${encodePathSegment(usernameOrId)}`,
 		);
 		return response.data;
 	};
@@ -589,7 +603,9 @@ class ApiMethods {
 	};
 
 	deleteToken = async (keyId: string): Promise<void> => {
-		await this.axios.delete(`/api/v2/users/me/keys/${keyId}`);
+		await this.axios.delete(
+			`/api/v2/users/me/keys/${encodePathSegment(keyId)}`,
+		);
 	};
 
 	createToken = async (
@@ -636,7 +652,7 @@ class ApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.MinimalUser[]> => {
 		const url = getURLWithSearchParams(
-			`/api/v2/organizations/${organizationId}/members/me/workspaces/available-users`,
+			`/api/v2/organizations/${encodePathSegment(organizationId)}/members/me/workspaces/available-users`,
 			options,
 		);
 		const response = await this.axios.get<TypesGen.MinimalUser[]>(
@@ -662,7 +678,7 @@ class ApiMethods {
 		params: TypesGen.UpdateOrganizationRequest,
 	) => {
 		const response = await this.axios.patch<TypesGen.Organization>(
-			`/api/v2/organizations/${organization}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}`,
 			params,
 		);
 		return response.data;
@@ -673,7 +689,7 @@ class ApiMethods {
 	 */
 	deleteOrganization = async (organization: string) => {
 		await this.axios.delete<TypesGen.Organization>(
-			`/api/v2/organizations/${organization}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}`,
 		);
 	};
 
@@ -684,7 +700,7 @@ class ApiMethods {
 		organization: string,
 	): Promise<TypesGen.Organization> => {
 		const response = await this.axios.get<TypesGen.Organization>(
-			`/api/v2/organizations/${organization}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}`,
 		);
 
 		return response.data;
@@ -696,7 +712,7 @@ class ApiMethods {
 	getOrganizationMembers = async (organization: string) => {
 		const response = await this.axios.get<
 			TypesGen.OrganizationMemberWithUserData[]
-		>(`/api/v2/organizations/${organization}/members`);
+		>(`/api/v2/organizations/${encodePathSegment(organization)}/members`);
 
 		return response.data;
 	};
@@ -710,7 +726,7 @@ class ApiMethods {
 		options?: TypesGen.UsersRequest,
 	) => {
 		const url = getURLWithSearchParams(
-			`/api/v2/organizations/${organization}/paginated-members`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/paginated-members`,
 			options,
 		);
 		const response =
@@ -724,7 +740,7 @@ class ApiMethods {
 	 */
 	getOrganizationRoles = async (organization: string) => {
 		const response = await this.axios.get<TypesGen.AssignableRoles[]>(
-			`/api/v2/organizations/${organization}/members/roles`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/members/roles`,
 		);
 
 		return response.data;
@@ -739,7 +755,7 @@ class ApiMethods {
 		roles: TypesGen.SlimRole["name"][],
 	): Promise<TypesGen.User> => {
 		const response = await this.axios.put<TypesGen.User>(
-			`/api/v2/organizations/${organization}/members/${userId}/roles`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/members/${encodePathSegment(userId)}/roles`,
 			{ roles },
 		);
 
@@ -754,7 +770,7 @@ class ApiMethods {
 		role: TypesGen.Role,
 	): Promise<TypesGen.Role> => {
 		const response = await this.axios.post<TypesGen.Role>(
-			`/api/v2/organizations/${organization}/members/roles`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/members/roles`,
 			role,
 		);
 
@@ -769,7 +785,7 @@ class ApiMethods {
 		role: TypesGen.Role,
 	): Promise<TypesGen.Role> => {
 		const response = await this.axios.put<TypesGen.Role>(
-			`/api/v2/organizations/${organization}/members/roles`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/members/roles`,
 			role,
 		);
 
@@ -781,7 +797,7 @@ class ApiMethods {
 	 */
 	deleteOrganizationRole = async (organization: string, roleName: string) => {
 		await this.axios.delete(
-			`/api/v2/organizations/${organization}/members/roles/${roleName}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/members/roles/${encodePathSegment(roleName)}`,
 		);
 	};
 
@@ -790,7 +806,7 @@ class ApiMethods {
 	 */
 	addOrganizationMember = async (organization: string, userId: string) => {
 		const response = await this.axios.post<TypesGen.OrganizationMember>(
-			`/api/v2/organizations/${organization}/members/${userId}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/members/${encodePathSegment(userId)}`,
 		);
 
 		return response.data;
@@ -801,7 +817,7 @@ class ApiMethods {
 	 */
 	removeOrganizationMember = async (organization: string, userId: string) => {
 		await this.axios.delete(
-			`/api/v2/organizations/${organization}/members/${userId}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/members/${encodePathSegment(userId)}`,
 		);
 	};
 
@@ -826,7 +842,7 @@ class ApiMethods {
 		organization: string,
 	): Promise<TypesGen.WorkspaceSharingSettings> => {
 		const response = await this.axios.get<TypesGen.WorkspaceSharingSettings>(
-			`/api/v2/organizations/${organization}/settings/workspace-sharing`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/settings/workspace-sharing`,
 		);
 		return response.data;
 	};
@@ -839,7 +855,7 @@ class ApiMethods {
 		data: TypesGen.UpdateWorkspaceSharingSettingsRequest,
 	): Promise<TypesGen.WorkspaceSharingSettings> => {
 		const response = await this.axios.patch<TypesGen.WorkspaceSharingSettings>(
-			`/api/v2/organizations/${organization}/settings/workspace-sharing`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/settings/workspace-sharing`,
 			data,
 		);
 		return response.data;
@@ -850,7 +866,7 @@ class ApiMethods {
 		params?: GetProvisionerDaemonsParams,
 	): Promise<TypesGen.ProvisionerDaemon[]> => {
 		const response = await this.axios.get<TypesGen.ProvisionerDaemon[]>(
-			`/api/v2/organizations/${organization}/provisionerdaemons`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/provisionerdaemons`,
 			{ params },
 		);
 		return response.data;
@@ -863,7 +879,7 @@ class ApiMethods {
 		organization: string,
 	): Promise<TypesGen.ProvisionerKeyDaemons[]> => {
 		const response = await this.axios.get<TypesGen.ProvisionerKeyDaemons[]>(
-			`/api/v2/organizations/${organization}/provisionerkeys/daemons`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/provisionerkeys/daemons`,
 		);
 		return response.data;
 	};
@@ -895,7 +911,7 @@ class ApiMethods {
 		organization: string,
 	) => {
 		const response = await this.axios.patch<TypesGen.Response>(
-			`/api/v2/organizations/${organization}/settings/idpsync/groups`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/settings/idpsync/groups`,
 			data,
 		);
 		return response.data;
@@ -910,7 +926,7 @@ class ApiMethods {
 		organization: string,
 	) => {
 		const response = await this.axios.patch<TypesGen.Response>(
-			`/api/v2/organizations/${organization}/settings/idpsync/roles`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/settings/idpsync/roles`,
 			data,
 		);
 		return response.data;
@@ -923,7 +939,7 @@ class ApiMethods {
 		organization: string,
 	): Promise<TypesGen.GroupSyncSettings> => {
 		const response = await this.axios.get<TypesGen.GroupSyncSettings>(
-			`/api/v2/organizations/${organization}/settings/idpsync/groups`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/settings/idpsync/groups`,
 		);
 		return response.data;
 	};
@@ -935,7 +951,7 @@ class ApiMethods {
 		organization: string,
 	): Promise<TypesGen.RoleSyncSettings> => {
 		const response = await this.axios.get<TypesGen.RoleSyncSettings>(
-			`/api/v2/organizations/${organization}/settings/idpsync/roles`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/settings/idpsync/roles`,
 		);
 		return response.data;
 	};
@@ -958,14 +974,14 @@ class ApiMethods {
 		const params = new URLSearchParams();
 		params.set("claimField", field);
 		const response = await this.axios.get<readonly string[]>(
-			`/api/v2/organizations/${organization}/settings/idpsync/field-values?${params}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/settings/idpsync/field-values?${params}`,
 		);
 		return response.data;
 	};
 
 	getTemplate = async (templateId: string): Promise<TypesGen.Template> => {
 		const response = await this.axios.get<TypesGen.Template>(
-			`/api/v2/templates/${templateId}`,
+			`/api/v2/templates/${encodePathSegment(templateId)}`,
 		);
 
 		return response.data;
@@ -992,7 +1008,7 @@ class ApiMethods {
 	): Promise<TypesGen.Template[]> => {
 		const params = normalizeGetTemplatesOptions(options);
 		const response = await this.axios.get<TypesGen.Template[]>(
-			`/api/v2/organizations/${organization}/templates`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/templates`,
 			{ params },
 		);
 
@@ -1007,7 +1023,7 @@ class ApiMethods {
 		name: string,
 	): Promise<TypesGen.Template> => {
 		const response = await this.axios.get<TypesGen.Template>(
-			`/api/v2/organizations/${organization}/templates/${name}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/templates/${encodePathSegment(name)}`,
 		);
 
 		return response.data;
@@ -1017,7 +1033,7 @@ class ApiMethods {
 		versionId: string,
 	): Promise<TypesGen.TemplateVersion> => {
 		const response = await this.axios.get<TypesGen.TemplateVersion>(
-			`/api/v2/templateversions/${versionId}`,
+			`/api/v2/templateversions/${encodePathSegment(versionId)}`,
 		);
 
 		return response.data;
@@ -1027,7 +1043,7 @@ class ApiMethods {
 		versionId: string,
 	): Promise<TypesGen.WorkspaceResource[]> => {
 		const response = await this.axios.get<TypesGen.WorkspaceResource[]>(
-			`/api/v2/templateversions/${versionId}/resources`,
+			`/api/v2/templateversions/${encodePathSegment(versionId)}/resources`,
 		);
 
 		return response.data;
@@ -1041,7 +1057,7 @@ class ApiMethods {
 		type VerArray = TypesGen.TemplateVersionVariable[];
 
 		const response = await this.axios.get<VerArray>(
-			`/api/v2/templateversions/${versionId}/variables`,
+			`/api/v2/templateversions/${encodePathSegment(versionId)}/variables`,
 		);
 
 		return response.data;
@@ -1051,7 +1067,7 @@ class ApiMethods {
 		templateId: string,
 	): Promise<TypesGen.TemplateVersion[]> => {
 		const response = await this.axios.get<TypesGen.TemplateVersion[]>(
-			`/api/v2/templates/${templateId}/versions`,
+			`/api/v2/templates/${encodePathSegment(templateId)}/versions`,
 		);
 		return response.data;
 	};
@@ -1065,7 +1081,7 @@ class ApiMethods {
 		versionName: string,
 	): Promise<TypesGen.TemplateVersion> => {
 		const response = await this.axios.get<TypesGen.TemplateVersion>(
-			`/api/v2/organizations/${organization}/templates/${templateName}/versions/${versionName}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/templates/${encodePathSegment(templateName)}/versions/${encodePathSegment(versionName)}`,
 		);
 
 		return response.data;
@@ -1080,7 +1096,7 @@ class ApiMethods {
 		versionName: string,
 	) => {
 		const response = await this.axios.get<TypesGen.TemplateVersion>(
-			`/api/v2/organizations/${organization}/templates/${templateName}/versions/${versionName}/previous`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/templates/${encodePathSegment(templateName)}/versions/${encodePathSegment(versionName)}/previous`,
 		);
 
 		// The API returns 204 No Content when there is no previous version
@@ -1100,7 +1116,7 @@ class ApiMethods {
 		data: TypesGen.CreateTemplateVersionRequest,
 	): Promise<TypesGen.TemplateVersion> => {
 		const response = await this.axios.post<TypesGen.TemplateVersion>(
-			`/api/v2/organizations/${organization}/templateversions`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/templateversions`,
 			data,
 		);
 
@@ -1112,7 +1128,7 @@ class ApiMethods {
 		userId = "me",
 	): Promise<TypesGen.TemplateVersionExternalAuth[]> => {
 		const response = await this.axios.get(
-			`/api/v2/templateversions/${versionId}/external-auth?user_id=${userId}`,
+			`/api/v2/templateversions/${encodePathSegment(versionId)}/external-auth?user_id=${encodeURIComponent(userId)}`,
 		);
 
 		return response.data;
@@ -1123,7 +1139,7 @@ class ApiMethods {
 		data: TypesGen.DynamicParametersRequest,
 	): Promise<TypesGen.DynamicParametersResponse> => {
 		const response = await this.axios.post(
-			`/api/v2/templateversions/${versionId}/dynamic-parameters/evaluate`,
+			`/api/v2/templateversions/${encodePathSegment(versionId)}/dynamic-parameters/evaluate`,
 			data,
 		);
 		return response.data;
@@ -1133,7 +1149,7 @@ class ApiMethods {
 		versionId: string,
 	): Promise<TypesGen.TemplateVersionParameter[]> => {
 		const response = await this.axios.get(
-			`/api/v2/templateversions/${versionId}/rich-parameters`,
+			`/api/v2/templateversions/${encodePathSegment(versionId)}/rich-parameters`,
 		);
 		return response.data;
 	};
@@ -1154,7 +1170,7 @@ class ApiMethods {
 		},
 	): WebSocket => {
 		const socket = createWebSocket(
-			`/api/v2/templateversions/${versionId}/dynamic-parameters`,
+			`/api/v2/templateversions/${encodePathSegment(versionId)}/dynamic-parameters`,
 			new URLSearchParams({ user_id: userId }),
 		);
 
@@ -1186,7 +1202,7 @@ class ApiMethods {
 		data: TypesGen.CreateTemplateRequest,
 	): Promise<TypesGen.Template> => {
 		const response = await this.axios.post(
-			`/api/v2/organizations/${organization}/templates`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/templates`,
 			data,
 		);
 
@@ -1198,7 +1214,7 @@ class ApiMethods {
 		data: TypesGen.UpdateActiveTemplateVersion,
 	) => {
 		const response = await this.axios.patch<TypesGen.Response>(
-			`/api/v2/templates/${templateId}/versions`,
+			`/api/v2/templates/${encodePathSegment(templateId)}/versions`,
 			data,
 		);
 		return response.data;
@@ -1209,7 +1225,7 @@ class ApiMethods {
 		data: TypesGen.PatchTemplateVersionRequest,
 	) => {
 		const response = await this.axios.patch<TypesGen.TemplateVersion>(
-			`/api/v2/templateversions/${templateVersionId}`,
+			`/api/v2/templateversions/${encodePathSegment(templateVersionId)}`,
 			data,
 		);
 
@@ -1218,7 +1234,7 @@ class ApiMethods {
 
 	archiveTemplateVersion = async (templateVersionId: string): Promise<void> => {
 		await this.axios.post(
-			`/api/v2/templateversions/${templateVersionId}/archive`,
+			`/api/v2/templateversions/${encodePathSegment(templateVersionId)}/archive`,
 		);
 	};
 
@@ -1226,7 +1242,7 @@ class ApiMethods {
 		templateVersionId: string,
 	): Promise<void> => {
 		await this.axios.post(
-			`/api/v2/templateversions/${templateVersionId}/unarchive`,
+			`/api/v2/templateversions/${encodePathSegment(templateVersionId)}/unarchive`,
 		);
 	};
 
@@ -1246,7 +1262,7 @@ class ApiMethods {
 		}
 
 		const response = await this.axios.get(
-			`/api/v2/files/${fileId}?${params.toString()}`,
+			`/api/v2/files/${encodePathSegment(fileId)}?${params.toString()}`,
 			{
 				responseType: "blob",
 			},
@@ -1260,7 +1276,7 @@ class ApiMethods {
 		data: TypesGen.UpdateTemplateMeta,
 	): Promise<TypesGen.Template | null> => {
 		const response = await this.axios.patch<TypesGen.Template>(
-			`/api/v2/templates/${templateId}`,
+			`/api/v2/templates/${encodePathSegment(templateId)}`,
 			data,
 		);
 
@@ -1274,7 +1290,7 @@ class ApiMethods {
 
 	deleteTemplate = async (templateId: string): Promise<TypesGen.Template> => {
 		const response = await this.axios.delete<TypesGen.Template>(
-			`/api/v2/templates/${templateId}`,
+			`/api/v2/templates/${encodePathSegment(templateId)}`,
 		);
 
 		return response.data;
@@ -1284,7 +1300,7 @@ class ApiMethods {
 		templateId: string,
 	): Promise<TypesGen.InvalidatePresetsResponse> => {
 		const response = await this.axios.post<TypesGen.InvalidatePresetsResponse>(
-			`/api/v2/templates/${templateId}/prebuilds/invalidate`,
+			`/api/v2/templates/${encodePathSegment(templateId)}/prebuilds/invalidate`,
 		);
 		return response.data;
 	};
@@ -1294,7 +1310,7 @@ class ApiMethods {
 		params?: TypesGen.WorkspaceOptions,
 	): Promise<TypesGen.Workspace> => {
 		const response = await this.axios.get<TypesGen.Workspace>(
-			`/api/v2/workspaces/${workspaceId}`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}`,
 			{ params },
 		);
 
@@ -1315,7 +1331,7 @@ class ApiMethods {
 		params?: TypesGen.WorkspaceOptions,
 	): Promise<TypesGen.Workspace> => {
 		const response = await this.axios.get<TypesGen.Workspace>(
-			`/api/v2/users/${username}/workspace/${workspaceName}`,
+			`/api/v2/users/${encodePathSegment(username)}/workspace/${encodePathSegment(workspaceName)}`,
 			{ params },
 		);
 
@@ -1328,7 +1344,7 @@ class ApiMethods {
 		buildNumber: number,
 	): Promise<TypesGen.WorkspaceBuild> => {
 		const response = await this.axios.get<TypesGen.WorkspaceBuild>(
-			`/api/v2/users/${username}/workspace/${workspaceName}/builds/${buildNumber}`,
+			`/api/v2/users/${encodePathSegment(username)}/workspace/${encodePathSegment(workspaceName)}/builds/${encodePathSegment(buildNumber)}`,
 		);
 
 		return response.data;
@@ -1338,7 +1354,7 @@ class ApiMethods {
 		buildId: string,
 	): Promise<TypesGen.WorkspaceBuild> => {
 		const response = await this.axios.get<TypesGen.WorkspaceBuild>(
-			`/api/v2/workspacebuilds/${buildId}`,
+			`/api/v2/workspacebuilds/${encodePathSegment(buildId)}`,
 		);
 
 		return response.data;
@@ -1349,7 +1365,7 @@ class ApiMethods {
 		req: TypesGen.WorkspaceBuildDebugEventRequest,
 	): Promise<void> => {
 		await this.axios.post(
-			`/api/v2/workspacebuilds/${buildId}/debug-events`,
+			`/api/v2/workspacebuilds/${encodePathSegment(buildId)}/debug-events`,
 			req,
 		);
 	};
@@ -1388,7 +1404,7 @@ class ApiMethods {
 		data: TypesGen.CreateWorkspaceBuildRequest,
 	): Promise<TypesGen.WorkspaceBuild> => {
 		const response = await this.axios.post(
-			`/api/v2/workspaces/${workspaceId}/builds`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}/builds`,
 			data,
 		);
 		return response.data;
@@ -1398,7 +1414,7 @@ class ApiMethods {
 		templateVersionId: string,
 	): Promise<TypesGen.Preset[] | null> => {
 		const response = await this.axios.get<TypesGen.Preset[]>(
-			`/api/v2/templateversions/${templateVersionId}/presets`,
+			`/api/v2/templateversions/${encodePathSegment(templateVersionId)}/presets`,
 		);
 		return response.data;
 	};
@@ -1440,7 +1456,7 @@ class ApiMethods {
 		params?: TypesGen.CancelWorkspaceBuildParams,
 	): Promise<TypesGen.Response> => {
 		const response = await this.axios.patch(
-			`/api/v2/workspacebuilds/${workspaceBuildId}/cancel`,
+			`/api/v2/workspacebuilds/${encodePathSegment(workspaceBuildId)}/cancel`,
 			null,
 			{ params },
 		);
@@ -1454,7 +1470,7 @@ class ApiMethods {
 	): Promise<TypesGen.Workspace> => {
 		const data: TypesGen.UpdateWorkspaceDormancy = { dormant };
 		const response = await this.axios.put(
-			`/api/v2/workspaces/${workspaceId}/dormant`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}/dormant`,
 			data,
 		);
 
@@ -1470,7 +1486,7 @@ class ApiMethods {
 		};
 
 		const response = await this.axios.put(
-			`/api/v2/workspaces/${workspaceId}/autoupdates`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}/autoupdates`,
 			req,
 		);
 
@@ -1532,7 +1548,7 @@ class ApiMethods {
 		templateVersionId: string,
 	): Promise<TypesGen.Response> => {
 		const response = await this.axios.patch(
-			`/api/v2/templateversions/${templateVersionId}/cancel`,
+			`/api/v2/templateversions/${encodePathSegment(templateVersionId)}/cancel`,
 		);
 
 		return response.data;
@@ -1543,7 +1559,7 @@ class ApiMethods {
 		jobId: string,
 	): Promise<TypesGen.Response> => {
 		const response = await this.axios.patch(
-			`/api/v2/templateversions/${templateVersionId}/dry-run/${jobId}/cancel`,
+			`/api/v2/templateversions/${encodePathSegment(templateVersionId)}/dry-run/${encodePathSegment(jobId)}/cancel`,
 		);
 
 		return response.data;
@@ -1565,7 +1581,7 @@ class ApiMethods {
 		workspace: TypesGen.CreateWorkspaceRequest,
 	): Promise<TypesGen.Workspace> => {
 		const response = await this.axios.post<TypesGen.Workspace>(
-			`/api/v2/users/${userId}/workspaces`,
+			`/api/v2/users/${encodePathSegment(userId)}/workspaces`,
 			workspace,
 		);
 
@@ -1576,7 +1592,10 @@ class ApiMethods {
 		workspaceId: string,
 		data: TypesGen.UpdateWorkspaceRequest,
 	): Promise<void> => {
-		await this.axios.patch(`/api/v2/workspaces/${workspaceId}`, data);
+		await this.axios.patch(
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}`,
+			data,
+		);
 	};
 
 	getBuildInfo = async (): Promise<TypesGen.BuildInfoResponse> => {
@@ -1595,7 +1614,7 @@ class ApiMethods {
 	): Promise<void> => {
 		const payload = JSON.stringify(autostart);
 		await this.axios.put(
-			`/api/v2/workspaces/${workspaceID}/autostart`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/autostart`,
 			payload,
 			{ headers: { ...BASE_CONTENT_TYPE_JSON } },
 		);
@@ -1606,9 +1625,13 @@ class ApiMethods {
 		ttl: TypesGen.UpdateWorkspaceTTLRequest,
 	): Promise<void> => {
 		const payload = JSON.stringify(ttl);
-		await this.axios.put(`/api/v2/workspaces/${workspaceID}/ttl`, payload, {
-			headers: { ...BASE_CONTENT_TYPE_JSON },
-		});
+		await this.axios.put(
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/ttl`,
+			payload,
+			{
+				headers: { ...BASE_CONTENT_TYPE_JSON },
+			},
+		);
 	};
 
 	updateProfile = async (
@@ -1616,7 +1639,7 @@ class ApiMethods {
 		data: TypesGen.UpdateUserProfileRequest,
 	): Promise<TypesGen.User> => {
 		const response = await this.axios.put(
-			`/api/v2/users/${userId}/profile`,
+			`/api/v2/users/${encodePathSegment(userId)}/profile`,
 			data,
 		);
 		return response.data;
@@ -1652,7 +1675,7 @@ class ApiMethods {
 		userId: TypesGen.User["id"],
 	): Promise<TypesGen.UserQuietHoursScheduleResponse> => {
 		const response = await this.axios.get(
-			`/api/v2/users/${userId}/quiet-hours`,
+			`/api/v2/users/${encodePathSegment(userId)}/quiet-hours`,
 		);
 		return response.data;
 	};
@@ -1662,7 +1685,7 @@ class ApiMethods {
 		data: TypesGen.UpdateUserQuietHoursScheduleRequest,
 	): Promise<TypesGen.UserQuietHoursScheduleResponse> => {
 		const response = await this.axios.put(
-			`/api/v2/users/${userId}/quiet-hours`,
+			`/api/v2/users/${encodePathSegment(userId)}/quiet-hours`,
 			data,
 		);
 
@@ -1673,7 +1696,7 @@ class ApiMethods {
 		userId: TypesGen.User["id"],
 	): Promise<TypesGen.UserAIBudgetOverride> => {
 		const response = await this.axios.get<TypesGen.UserAIBudgetOverride>(
-			`/api/v2/users/${encodeURIComponent(userId)}/ai/budget/override`,
+			`/api/v2/users/${encodePathSegment(userId)}/ai/budget/override`,
 		);
 
 		return response.data;
@@ -1684,7 +1707,7 @@ class ApiMethods {
 		data: TypesGen.UpsertUserAIBudgetOverrideRequest,
 	): Promise<TypesGen.UserAIBudgetOverride> => {
 		const response = await this.axios.put<TypesGen.UserAIBudgetOverride>(
-			`/api/v2/users/${encodeURIComponent(userId)}/ai/budget/override`,
+			`/api/v2/users/${encodePathSegment(userId)}/ai/budget/override`,
 			data,
 		);
 
@@ -1695,7 +1718,7 @@ class ApiMethods {
 		userId: TypesGen.User["id"],
 	): Promise<void> => {
 		await this.axios.delete(
-			`/api/v2/users/${encodeURIComponent(userId)}/ai/budget/override`,
+			`/api/v2/users/${encodePathSegment(userId)}/ai/budget/override`,
 		);
 	};
 
@@ -1703,21 +1726,21 @@ class ApiMethods {
 		userId: TypesGen.User["id"],
 	): Promise<TypesGen.User> => {
 		const response = await this.axios.put<TypesGen.User>(
-			`/api/v2/users/${userId}/status/activate`,
+			`/api/v2/users/${encodePathSegment(userId)}/status/activate`,
 		);
 		return response.data;
 	};
 
 	suspendUser = async (userId: TypesGen.User["id"]): Promise<TypesGen.User> => {
 		const response = await this.axios.put<TypesGen.User>(
-			`/api/v2/users/${userId}/status/suspend`,
+			`/api/v2/users/${encodePathSegment(userId)}/status/suspend`,
 		);
 
 		return response.data;
 	};
 
 	deleteUser = async (userId: TypesGen.User["id"]): Promise<void> => {
-		await this.axios.delete(`/api/v2/users/${userId}`);
+		await this.axios.delete(`/api/v2/users/${encodePathSegment(userId)}`);
 	};
 
 	// API definition:
@@ -1748,7 +1771,10 @@ class ApiMethods {
 		userId: TypesGen.User["id"],
 		updatePassword: TypesGen.UpdateUserPasswordRequest,
 	): Promise<void> => {
-		await this.axios.put(`/api/v2/users/${userId}/password`, updatePassword);
+		await this.axios.put(
+			`/api/v2/users/${encodePathSegment(userId)}/password`,
+			updatePassword,
+		);
 	};
 
 	validateUserPassword = async (
@@ -1773,7 +1799,7 @@ class ApiMethods {
 		userId: TypesGen.User["id"],
 	): Promise<TypesGen.User> => {
 		const response = await this.axios.put<TypesGen.User>(
-			`/api/v2/users/${userId}/roles`,
+			`/api/v2/users/${encodePathSegment(userId)}/roles`,
 			{ roles },
 		);
 
@@ -1782,7 +1808,7 @@ class ApiMethods {
 
 	getUserSSHKey = async (userId = "me"): Promise<TypesGen.GitSSHKey> => {
 		const response = await this.axios.get<TypesGen.GitSSHKey>(
-			`/api/v2/users/${userId}/gitsshkey`,
+			`/api/v2/users/${encodePathSegment(userId)}/gitsshkey`,
 		);
 
 		return response.data;
@@ -1790,7 +1816,7 @@ class ApiMethods {
 
 	regenerateUserSSHKey = async (userId = "me"): Promise<TypesGen.GitSSHKey> => {
 		const response = await this.axios.put<TypesGen.GitSSHKey>(
-			`/api/v2/users/${userId}/gitsshkey`,
+			`/api/v2/users/${encodePathSegment(userId)}/gitsshkey`,
 		);
 
 		return response.data;
@@ -1798,7 +1824,7 @@ class ApiMethods {
 
 	getUserSecrets = async (userId: string): Promise<TypesGen.UserSecret[]> => {
 		const response = await this.axios.get<TypesGen.UserSecret[]>(
-			`/api/v2/users/${encodeURIComponent(userId)}/secrets`,
+			`/api/v2/users/${encodePathSegment(userId)}/secrets`,
 		);
 
 		return response.data;
@@ -1809,7 +1835,7 @@ class ApiMethods {
 		name: string,
 	): Promise<TypesGen.UserSecret> => {
 		const response = await this.axios.get<TypesGen.UserSecret>(
-			`/api/v2/users/${encodeURIComponent(userId)}/secrets/${encodeURIComponent(name)}`,
+			`/api/v2/users/${encodePathSegment(userId)}/secrets/${encodePathSegment(name)}`,
 		);
 
 		return response.data;
@@ -1820,7 +1846,7 @@ class ApiMethods {
 		request: TypesGen.CreateUserSecretRequest,
 	): Promise<TypesGen.UserSecret> => {
 		const response = await this.axios.post<TypesGen.UserSecret>(
-			`/api/v2/users/${encodeURIComponent(userId)}/secrets`,
+			`/api/v2/users/${encodePathSegment(userId)}/secrets`,
 			request,
 		);
 
@@ -1833,7 +1859,7 @@ class ApiMethods {
 		request: TypesGen.UpdateUserSecretRequest,
 	): Promise<TypesGen.UserSecret> => {
 		const response = await this.axios.patch<TypesGen.UserSecret>(
-			`/api/v2/users/${encodeURIComponent(userId)}/secrets/${encodeURIComponent(name)}`,
+			`/api/v2/users/${encodePathSegment(userId)}/secrets/${encodePathSegment(name)}`,
 			request,
 		);
 
@@ -1842,7 +1868,7 @@ class ApiMethods {
 
 	deleteUserSecret = async (userId: string, name: string): Promise<void> => {
 		await this.axios.delete(
-			`/api/v2/users/${encodeURIComponent(userId)}/secrets/${encodeURIComponent(name)}`,
+			`/api/v2/users/${encodePathSegment(userId)}/secrets/${encodePathSegment(name)}`,
 		);
 	};
 
@@ -1851,7 +1877,7 @@ class ApiMethods {
 		request: TypesGen.ImportUserSecretsRequest,
 	): Promise<TypesGen.UserSecret[]> => {
 		const response = await this.axios.post<TypesGen.UserSecret[]>(
-			`/api/v2/users/${encodeURIComponent(userId)}/secrets/batch`,
+			`/api/v2/users/${encodePathSegment(userId)}/secrets/batch`,
 			request,
 		);
 
@@ -1863,7 +1889,10 @@ class ApiMethods {
 		req?: TypesGen.WorkspaceBuildsRequest,
 	) => {
 		const response = await this.axios.get<TypesGen.WorkspaceBuild[]>(
-			getURLWithSearchParams(`/api/v2/workspaces/${workspaceId}/builds`, req),
+			getURLWithSearchParams(
+				`/api/v2/workspaces/${encodePathSegment(workspaceId)}/builds`,
+				req,
+			),
 		);
 
 		return response.data;
@@ -1873,7 +1902,7 @@ class ApiMethods {
 		buildId: string,
 	): Promise<TypesGen.ProvisionerJobLog[]> => {
 		const response = await this.axios.get<TypesGen.ProvisionerJobLog[]>(
-			`/api/v2/workspacebuilds/${buildId}/logs`,
+			`/api/v2/workspacebuilds/${encodePathSegment(buildId)}/logs`,
 		);
 
 		return response.data;
@@ -1883,7 +1912,7 @@ class ApiMethods {
 		agentID: string,
 	): Promise<TypesGen.WorkspaceAgentLog[]> => {
 		const response = await this.axios.get<TypesGen.WorkspaceAgentLog[]>(
-			`/api/v2/workspaceagents/${agentID}/logs`,
+			`/api/v2/workspaceagents/${encodePathSegment(agentID)}/logs`,
 		);
 
 		return response.data;
@@ -1893,9 +1922,12 @@ class ApiMethods {
 		workspaceId: string,
 		newDeadline: dayjs.Dayjs,
 	): Promise<void> => {
-		await this.axios.put(`/api/v2/workspaces/${workspaceId}/extend`, {
-			deadline: newDeadline,
-		});
+		await this.axios.put(
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}/extend`,
+			{
+				deadline: newDeadline,
+			},
+		);
 	};
 
 	refreshEntitlements = async (): Promise<void> => {
@@ -1958,7 +1990,9 @@ class ApiMethods {
 	getExternalAuthProvider = async (
 		provider: string,
 	): Promise<TypesGen.ExternalAuth> => {
-		const res = await this.axios.get(`/api/v2/external-auth/${provider}`);
+		const res = await this.axios.get(
+			`/api/v2/external-auth/${encodePathSegment(provider)}`,
+		);
 		return res.data;
 	};
 
@@ -1966,7 +2000,7 @@ class ApiMethods {
 		provider: string,
 	): Promise<TypesGen.ExternalAuthDevice> => {
 		const resp = await this.axios.get(
-			`/api/v2/external-auth/${provider}/device`,
+			`/api/v2/external-auth/${encodePathSegment(provider)}/device`,
 		);
 		return resp.data;
 	};
@@ -1976,7 +2010,7 @@ class ApiMethods {
 		req: TypesGen.ExternalAuthDeviceExchange,
 	): Promise<void> => {
 		const resp = await this.axios.post(
-			`/api/v2/external-auth/${provider}/device`,
+			`/api/v2/external-auth/${encodePathSegment(provider)}/device`,
 			req,
 		);
 
@@ -1992,7 +2026,9 @@ class ApiMethods {
 	unlinkExternalAuthProvider = async (
 		provider: string,
 	): Promise<DeleteExternalAuthByIDResponse> => {
-		const resp = await this.axios.delete(`/api/v2/external-auth/${provider}`);
+		const resp = await this.axios.delete(
+			`/api/v2/external-auth/${encodePathSegment(provider)}`,
+		);
 		return resp.data;
 	};
 
@@ -2001,7 +2037,7 @@ class ApiMethods {
 		state: string,
 	): Promise<TypesGen.OAuth2DeviceFlowCallbackResponse> => {
 		const resp = await this.axios.get(
-			`/api/v2/users/oauth2/github/callback?code=${code}&state=${state}`,
+			`/api/v2/users/oauth2/github/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
 		);
 		// sanity check
 		if (
@@ -2033,7 +2069,9 @@ class ApiMethods {
 	getOAuth2ProviderApp = async (
 		id: string,
 	): Promise<TypesGen.OAuth2ProviderApp> => {
-		const resp = await this.axios.get(`/api/v2/oauth2-provider/apps/${id}`);
+		const resp = await this.axios.get(
+			`/api/v2/oauth2-provider/apps/${encodePathSegment(id)}`,
+		);
 		return resp.data;
 	};
 
@@ -2052,21 +2090,23 @@ class ApiMethods {
 		data: TypesGen.PutOAuth2ProviderAppRequest,
 	): Promise<TypesGen.OAuth2ProviderApp> => {
 		const response = await this.axios.put(
-			`/api/v2/oauth2-provider/apps/${id}`,
+			`/api/v2/oauth2-provider/apps/${encodePathSegment(id)}`,
 			data,
 		);
 		return response.data;
 	};
 
 	deleteOAuth2ProviderApp = async (id: string): Promise<void> => {
-		await this.axios.delete(`/api/v2/oauth2-provider/apps/${id}`);
+		await this.axios.delete(
+			`/api/v2/oauth2-provider/apps/${encodePathSegment(id)}`,
+		);
 	};
 
 	getOAuth2ProviderAppSecrets = async (
 		id: string,
 	): Promise<TypesGen.OAuth2ProviderAppSecret[]> => {
 		const resp = await this.axios.get(
-			`/api/v2/oauth2-provider/apps/${id}/secrets`,
+			`/api/v2/oauth2-provider/apps/${encodePathSegment(id)}/secrets`,
 		);
 		return resp.data;
 	};
@@ -2075,7 +2115,7 @@ class ApiMethods {
 		id: string,
 	): Promise<TypesGen.OAuth2ProviderAppSecretFull> => {
 		const resp = await this.axios.post(
-			`/api/v2/oauth2-provider/apps/${id}/secrets`,
+			`/api/v2/oauth2-provider/apps/${encodePathSegment(id)}/secrets`,
 		);
 		return resp.data;
 	};
@@ -2085,12 +2125,14 @@ class ApiMethods {
 		secretId: string,
 	): Promise<void> => {
 		await this.axios.delete(
-			`/api/v2/oauth2-provider/apps/${appId}/secrets/${secretId}`,
+			`/api/v2/oauth2-provider/apps/${encodePathSegment(appId)}/secrets/${encodePathSegment(secretId)}`,
 		);
 	};
 
 	revokeOAuth2ProviderApp = async (appId: string): Promise<void> => {
-		await this.axios.delete(`/oauth2/tokens?client_id=${appId}`);
+		await this.axios.delete(
+			`/oauth2/tokens?client_id=${encodeURIComponent(appId)}`,
+		);
 	};
 
 	getOAuth2ProviderSettings =
@@ -2131,7 +2173,7 @@ class ApiMethods {
 		templateId: string,
 	): Promise<TypesGen.DAUsResponse> => {
 		const response = await this.axios.get(
-			`/api/v2/templates/${templateId}/daus`,
+			`/api/v2/templates/${encodePathSegment(templateId)}/daus`,
 		);
 
 		return response.data;
@@ -2144,7 +2186,7 @@ class ApiMethods {
 		offset = Math.trunc(new Date().getTimezoneOffset() / 60),
 	): Promise<TypesGen.DAUsResponse> => {
 		const response = await this.axios.get(
-			`/api/v2/insights/daus?tz_offset=${offset}`,
+			`/api/v2/insights/daus?tz_offset=${encodeURIComponent(offset)}`,
 		);
 
 		return response.data;
@@ -2155,7 +2197,7 @@ class ApiMethods {
 		options: TypesGen.UsersRequest,
 	): Promise<TypesGen.ACLAvailable> => {
 		const url = getURLWithSearchParams(
-			`/api/v2/templates/${templateId}/acl/available`,
+			`/api/v2/templates/${encodePathSegment(templateId)}/acl/available`,
 			options,
 		).toString();
 
@@ -2167,7 +2209,7 @@ class ApiMethods {
 		templateId: string,
 	): Promise<TypesGen.TemplateACL> => {
 		const response = await this.axios.get(
-			`/api/v2/templates/${templateId}/acl`,
+			`/api/v2/templates/${encodePathSegment(templateId)}/acl`,
 		);
 
 		return response.data;
@@ -2178,7 +2220,7 @@ class ApiMethods {
 		data: TypesGen.UpdateTemplateACL,
 	): Promise<{ message: string }> => {
 		const response = await this.axios.patch(
-			`/api/v2/templates/${templateId}/acl`,
+			`/api/v2/templates/${encodePathSegment(templateId)}/acl`,
 			data,
 		);
 
@@ -2189,7 +2231,7 @@ class ApiMethods {
 		workspaceId: string,
 	): Promise<TypesGen.WorkspaceACL> => {
 		const response = await this.axios.get(
-			`/api/v2/workspaces/${workspaceId}/acl`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}/acl`,
 		);
 
 		return response.data;
@@ -2199,7 +2241,10 @@ class ApiMethods {
 		workspaceId: string,
 		data: TypesGen.UpdateWorkspaceACL,
 	): Promise<void> => {
-		await this.axios.patch(`/api/v2/workspaces/${workspaceId}/acl`, data);
+		await this.axios.patch(
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}/acl`,
+			data,
+		);
 	};
 
 	getApplicationsHost = async (): Promise<TypesGen.AppHostResponse> => {
@@ -2229,7 +2274,7 @@ class ApiMethods {
 		organization: string,
 	): Promise<TypesGen.Group[]> => {
 		const response = await this.axios.get<TypesGen.Group[]>(
-			`/api/v2/organizations/${organization}/groups`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/groups`,
 		);
 		return response.data;
 	};
@@ -2253,7 +2298,7 @@ class ApiMethods {
 			aiSpendBatchSize,
 			async (ids) => {
 				const url = getURLWithSearchParams(
-					`/api/v2/organizations/${organization}/groups/ai/spend`,
+					`/api/v2/organizations/${encodePathSegment(organization)}/groups/ai/spend`,
 					{ group_ids: ids.join(",") },
 				);
 				const response =
@@ -2286,7 +2331,7 @@ class ApiMethods {
 			aiSpendBatchSize,
 			async (ids) => {
 				const url = getURLWithSearchParams(
-					`/api/v2/groups/${groupId}/members/ai/spend`,
+					`/api/v2/groups/${encodePathSegment(groupId)}/members/ai/spend`,
 					{ user_ids: ids.join(",") },
 				);
 				const response =
@@ -2309,7 +2354,7 @@ class ApiMethods {
 		options?: TypesGen.PaginatedGroupsRequest,
 	): Promise<TypesGen.PaginatedGroupsResponse> => {
 		const url = getURLWithSearchParams(
-			`/api/v2/organizations/${organization}/paginated-groups`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/paginated-groups`,
 			options,
 		);
 		const response = await this.axios.get(url);
@@ -2324,7 +2369,7 @@ class ApiMethods {
 		data: TypesGen.CreateGroupRequest,
 	): Promise<TypesGen.Group> => {
 		const response = await this.axios.post(
-			`/api/v2/organizations/${organization}/groups`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/groups`,
 			data,
 		);
 		return response.data;
@@ -2335,7 +2380,10 @@ class ApiMethods {
 		req: TypesGen.GroupRequest,
 		signal?: AbortSignal,
 	): Promise<TypesGen.Group> => {
-		const url = getURLWithSearchParams(`/api/v2/groups/${groupId}`, req);
+		const url = getURLWithSearchParams(
+			`/api/v2/groups/${encodePathSegment(groupId)}`,
+			req,
+		);
 		const response = await this.axios.get(url, { signal });
 		return response.data;
 	};
@@ -2350,7 +2398,7 @@ class ApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.Group> => {
 		const url = getURLWithSearchParams(
-			`/api/v2/organizations/${organization}/groups/${groupName}`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/groups/${encodePathSegment(groupName)}`,
 			req,
 		);
 		const response = await this.axios.get(url, { signal });
@@ -2364,7 +2412,7 @@ class ApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.GroupMembersResponse> => {
 		const url = getURLWithSearchParams(
-			`/api/v2/organizations/${organization}/groups/${groupName}/members`,
+			`/api/v2/organizations/${encodePathSegment(organization)}/groups/${encodePathSegment(groupName)}/members`,
 			filter,
 		);
 		const response = await this.axios.get<TypesGen.GroupMembersResponse>(
@@ -2378,7 +2426,10 @@ class ApiMethods {
 		groupId: string,
 		data: TypesGen.PatchGroupRequest,
 	): Promise<TypesGen.Group> => {
-		const response = await this.axios.patch(`/api/v2/groups/${groupId}`, data);
+		const response = await this.axios.patch(
+			`/api/v2/groups/${encodePathSegment(groupId)}`,
+			data,
+		);
 		return response.data;
 	};
 
@@ -2416,14 +2467,14 @@ class ApiMethods {
 	};
 
 	deleteGroup = async (groupId: string): Promise<void> => {
-		await this.axios.delete(`/api/v2/groups/${groupId}`);
+		await this.axios.delete(`/api/v2/groups/${encodePathSegment(groupId)}`);
 	};
 
 	getGroupAIBudget = async (
 		groupId: string,
 	): Promise<TypesGen.GroupAIBudget> => {
 		const response = await this.axios.get(
-			`/api/v2/groups/${groupId}/ai/budget`,
+			`/api/v2/groups/${encodePathSegment(groupId)}/ai/budget`,
 		);
 		return response.data;
 	};
@@ -2433,14 +2484,16 @@ class ApiMethods {
 		data: TypesGen.UpsertGroupAIBudgetRequest,
 	): Promise<TypesGen.GroupAIBudget> => {
 		const response = await this.axios.put(
-			`/api/v2/groups/${groupId}/ai/budget`,
+			`/api/v2/groups/${encodePathSegment(groupId)}/ai/budget`,
 			data,
 		);
 		return response.data;
 	};
 
 	deleteGroupAIBudget = async (groupId: string): Promise<void> => {
-		await this.axios.delete(`/api/v2/groups/${groupId}/ai/budget`);
+		await this.axios.delete(
+			`/api/v2/groups/${encodePathSegment(groupId)}/ai/budget`,
+		);
 	};
 
 	getWorkspaceQuota = async (
@@ -2448,7 +2501,7 @@ class ApiMethods {
 		username: string,
 	): Promise<TypesGen.WorkspaceQuota> => {
 		const response = await this.axios.get(
-			`/api/v2/organizations/${encodeURIComponent(organizationName)}/members/${encodeURIComponent(username)}/workspace-quota`,
+			`/api/v2/organizations/${encodePathSegment(organizationName)}/members/${encodePathSegment(username)}/workspace-quota`,
 		);
 
 		return response.data;
@@ -2458,7 +2511,7 @@ class ApiMethods {
 		agentID: string,
 	): Promise<TypesGen.WorkspaceAgentListeningPortsResponse> => {
 		const response = await this.axios.get(
-			`/api/v2/workspaceagents/${agentID}/listening-ports`,
+			`/api/v2/workspaceagents/${encodePathSegment(agentID)}/listening-ports`,
 		);
 		return response.data;
 	};
@@ -2467,7 +2520,7 @@ class ApiMethods {
 		workspaceID: string,
 	): Promise<TypesGen.WorkspaceAgentPortShares> => {
 		const response = await this.axios.get(
-			`/api/v2/workspaces/${workspaceID}/port-share`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/port-share`,
 		);
 		return response.data;
 	};
@@ -2477,7 +2530,7 @@ class ApiMethods {
 		agentName: string,
 	): Promise<TypesGen.ExternalAgentCredentials> => {
 		const response = await this.axios.get(
-			`/api/v2/workspaces/${workspaceID}/external-agent/${agentName}/credentials`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/external-agent/${encodePathSegment(agentName)}/credentials`,
 		);
 		return response.data;
 	};
@@ -2487,7 +2540,7 @@ class ApiMethods {
 		req: TypesGen.UpsertWorkspaceAgentPortShareRequest,
 	): Promise<TypesGen.WorkspaceAgentPortShares> => {
 		const response = await this.axios.post(
-			`/api/v2/workspaces/${workspaceID}/port-share`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/port-share`,
 			req,
 		);
 		return response.data;
@@ -2498,7 +2551,7 @@ class ApiMethods {
 		req: TypesGen.DeleteWorkspaceAgentPortShareRequest,
 	): Promise<TypesGen.WorkspaceAgentPortShares> => {
 		const response = await this.axios.delete(
-			`/api/v2/workspaces/${workspaceID}/port-share`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/port-share`,
 			{ data: req },
 		);
 
@@ -2534,7 +2587,7 @@ class ApiMethods {
 
 	getFile = async (fileId: string): Promise<ArrayBuffer> => {
 		const response = await this.axios.get<ArrayBuffer>(
-			`/api/v2/files/${fileId}`,
+			`/api/v2/files/${encodePathSegment(fileId)}`,
 			{ responseType: "arraybuffer" },
 		);
 
@@ -2651,7 +2704,7 @@ class ApiMethods {
 		versionId: string,
 	): Promise<TypesGen.ProvisionerJobLog[]> => {
 		const response = await this.axios.get<TypesGen.ProvisionerJobLog[]>(
-			`/api/v2/templateversions/${versionId}/logs`,
+			`/api/v2/templateversions/${encodePathSegment(versionId)}/logs`,
 		);
 		return response.data;
 	};
@@ -2667,7 +2720,7 @@ class ApiMethods {
 		workspaceBuildId: TypesGen.WorkspaceBuild["id"],
 	): Promise<TypesGen.WorkspaceBuildParameter[]> => {
 		const response = await this.axios.get<TypesGen.WorkspaceBuildParameter[]>(
-			`/api/v2/workspacebuilds/${workspaceBuildId}/parameters`,
+			`/api/v2/workspacebuilds/${encodePathSegment(workspaceBuildId)}/parameters`,
 		);
 
 		return response.data;
@@ -2693,7 +2746,7 @@ class ApiMethods {
 	};
 
 	removeLicense = async (licenseId: number): Promise<void> => {
-		await this.axios.delete(`/api/v2/licenses/${licenseId}`);
+		await this.axios.delete(`/api/v2/licenses/${encodePathSegment(licenseId)}`);
 	};
 
 	getDynamicParameters = async (
@@ -2795,7 +2848,7 @@ class ApiMethods {
 		workspaceId: string,
 	): Promise<TypesGen.ResolveAutostartResponse> => {
 		const response = await this.axios.get(
-			`/api/v2/workspaces/${workspaceId}/resolve-autostart`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceId)}/resolve-autostart`,
 		);
 		return response.data;
 	};
@@ -2888,11 +2941,15 @@ class ApiMethods {
 	};
 
 	putFavoriteWorkspace = async (workspaceID: string) => {
-		await this.axios.put(`/api/v2/workspaces/${workspaceID}/favorite`);
+		await this.axios.put(
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/favorite`,
+		);
 	};
 
 	deleteFavoriteWorkspace = async (workspaceID: string) => {
-		await this.axios.delete(`/api/v2/workspaces/${workspaceID}/favorite`);
+		await this.axios.delete(
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/favorite`,
+		);
 	};
 
 	postWorkspaceUsage = async (
@@ -2900,7 +2957,7 @@ class ApiMethods {
 		options: PostWorkspaceUsageRequest,
 	) => {
 		const response = await this.axios.post(
-			`/api/v2/workspaces/${workspaceID}/usage`,
+			`/api/v2/workspaces/${encodePathSegment(workspaceID)}/usage`,
 			options,
 		);
 
@@ -2909,7 +2966,7 @@ class ApiMethods {
 
 	getUserNotificationPreferences = async (userId: string) => {
 		const res = await this.axios.get<TypesGen.NotificationPreference[] | null>(
-			`/api/v2/users/${userId}/notifications/preferences`,
+			`/api/v2/users/${encodePathSegment(userId)}/notifications/preferences`,
 		);
 		return res.data ?? [];
 	};
@@ -2919,7 +2976,7 @@ class ApiMethods {
 		req: TypesGen.UpdateUserNotificationPreferences,
 	) => {
 		const res = await this.axios.put<TypesGen.NotificationPreference[]>(
-			`/api/v2/users/${userId}/notifications/preferences`,
+			`/api/v2/users/${encodePathSegment(userId)}/notifications/preferences`,
 			req,
 		);
 		return res.data;
@@ -2951,7 +3008,7 @@ class ApiMethods {
 		req: TypesGen.UpdateNotificationTemplateMethod,
 	) => {
 		await this.axios.put(
-			`/api/v2/notifications/templates/${templateId}/method`,
+			`/api/v2/notifications/templates/${encodePathSegment(templateId)}/method`,
 			req,
 		);
 	};
@@ -2964,16 +3021,22 @@ class ApiMethods {
 		userId: string,
 		req: TypesGen.WebpushSubscription,
 	) => {
-		await this.axios.post(`/api/v2/users/${userId}/webpush/subscription`, req);
+		await this.axios.post(
+			`/api/v2/users/${encodePathSegment(userId)}/webpush/subscription`,
+			req,
+		);
 	};
 
 	deleteWebPushSubscription = async (
 		userId: string,
 		req: TypesGen.DeleteWebpushSubscription,
 	) => {
-		await this.axios.delete(`/api/v2/users/${userId}/webpush/subscription`, {
-			data: req,
-		});
+		await this.axios.delete(
+			`/api/v2/users/${encodePathSegment(userId)}/webpush/subscription`,
+			{
+				data: req,
+			},
+		);
 	};
 
 	requestOneTimePassword = async (
@@ -2990,7 +3053,7 @@ class ApiMethods {
 
 	workspaceBuildTimings = async (workspaceBuildId: string) => {
 		const res = await this.axios.get<TypesGen.WorkspaceBuildTimings>(
-			`/api/v2/workspacebuilds/${workspaceBuildId}/timings`,
+			`/api/v2/workspacebuilds/${encodePathSegment(workspaceBuildId)}/timings`,
 		);
 		return res.data;
 	};
@@ -3000,7 +3063,7 @@ class ApiMethods {
 		params: GetProvisionerJobsParams = {},
 	) => {
 		const res = await this.axios.get<TypesGen.ProvisionerJob[]>(
-			`/api/v2/organizations/${orgId}/provisionerjobs`,
+			`/api/v2/organizations/${encodePathSegment(orgId)}/provisionerjobs`,
 			{ params },
 		);
 		return res.data;
@@ -3039,7 +3102,7 @@ class ApiMethods {
 		devcontainerId: string;
 	}) => {
 		await this.axios.delete(
-			`/api/v2/workspaceagents/${parentAgentId}/containers/devcontainers/${devcontainerId}`,
+			`/api/v2/workspaceagents/${encodePathSegment(parentAgentId)}/containers/devcontainers/${encodePathSegment(devcontainerId)}`,
 		);
 	};
 
@@ -3051,7 +3114,7 @@ class ApiMethods {
 		devcontainerId: string;
 	}) => {
 		const response = await this.axios.post<TypesGen.Response>(
-			`/api/v2/workspaceagents/${parentAgentId}/containers/devcontainers/${devcontainerId}/recreate`,
+			`/api/v2/workspaceagents/${encodePathSegment(parentAgentId)}/containers/devcontainers/${encodePathSegment(devcontainerId)}/recreate`,
 		);
 		return response.data;
 	};
@@ -3062,7 +3125,7 @@ class ApiMethods {
 		);
 		const res =
 			await this.axios.get<TypesGen.WorkspaceAgentListContainersResponse>(
-				`/api/v2/workspaceagents/${agentId}/containers?${params.toString()}`,
+				`/api/v2/workspaceagents/${encodePathSegment(agentId)}/containers?${params.toString()}`,
 			);
 		return res.data;
 	};
@@ -3084,7 +3147,7 @@ class ApiMethods {
 	) => {
 		const res =
 			await this.axios.put<TypesGen.UpdateInboxNotificationReadStatusResponse>(
-				`/api/v2/notifications/inbox/${notificationId}/read-status`,
+				`/api/v2/notifications/inbox/${encodePathSegment(notificationId)}/read-status`,
 				req,
 			);
 		return res.data;
@@ -3129,7 +3192,7 @@ class ApiMethods {
 		options?: { after_id?: string; before_id?: string; limit?: number },
 	) => {
 		const url = getURLWithSearchParams(
-			`${aiGatewayPath}/sessions/${sessionId}`,
+			`${aiGatewayPath}/sessions/${encodePathSegment(sessionId)}`,
 			options,
 		);
 		const response =
@@ -3146,7 +3209,7 @@ class ApiMethods {
 
 	getAIProvider = async (idOrName: string): Promise<TypesGen.AIProvider> => {
 		const response = await this.axios.get<TypesGen.AIProvider>(
-			`/api/v2/ai/providers/${encodeURIComponent(idOrName)}`,
+			`/api/v2/ai/providers/${encodePathSegment(idOrName)}`,
 		);
 		return response.data;
 	};
@@ -3166,7 +3229,7 @@ class ApiMethods {
 		req: TypesGen.UpdateAIProviderRequest,
 	): Promise<TypesGen.AIProvider> => {
 		const response = await this.axios.patch<TypesGen.AIProvider>(
-			`/api/v2/ai/providers/${encodeURIComponent(idOrName)}`,
+			`/api/v2/ai/providers/${encodePathSegment(idOrName)}`,
 			req,
 		);
 		return response.data;
@@ -3174,7 +3237,7 @@ class ApiMethods {
 
 	deleteAIProvider = async (idOrName: string): Promise<void> => {
 		await this.axios.delete(
-			`/api/v2/ai/providers/${encodeURIComponent(idOrName)}`,
+			`/api/v2/ai/providers/${encodePathSegment(idOrName)}`,
 		);
 	};
 
@@ -3196,7 +3259,7 @@ class ApiMethods {
 	};
 
 	deleteAIGatewayKey = async (id: string): Promise<void> => {
-		await this.axios.delete(`${aiGatewayPath}/keys/${encodeURIComponent(id)}`);
+		await this.axios.delete(`${aiGatewayPath}/keys/${encodePathSegment(id)}`);
 	};
 }
 
@@ -3241,7 +3304,7 @@ class ExperimentalApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.UploadChatWorkspaceFileResponse> => {
 		const response = await this.axios.post(
-			`/api/v2/chats/${chatId}/workspace-files`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/workspace-files`,
 			file,
 			{
 				headers: chatFileUploadHeaders(file),
@@ -3256,7 +3319,7 @@ class ExperimentalApiMethods {
 		organizationId: string,
 	): Promise<TypesGen.UploadChatFileResponse> => {
 		const response = await this.axios.post(
-			`/api/v2/chats/files?organization=${organizationId}`,
+			`/api/v2/chats/files?organization=${encodeURIComponent(organizationId)}`,
 			file,
 			{
 				headers: chatFileUploadHeaders(file),
@@ -3266,16 +3329,19 @@ class ExperimentalApiMethods {
 	};
 
 	getChatFileText = async (fileId: string): Promise<string> => {
-		const response = await this.axios.get(`/api/v2/chats/files/${fileId}`, {
-			responseType: "text",
-		});
+		const response = await this.axios.get(
+			`/api/v2/chats/files/${encodePathSegment(fileId)}`,
+			{
+				responseType: "text",
+			},
+		);
 		return response.data as string;
 	};
 
 	// Chat API methods
 	getChatACL = async (chatId: string): Promise<TypesGen.ChatACL> => {
 		const response = await this.axios.get<TypesGen.ChatACL>(
-			`/api/v2/chats/${chatId}/acl`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/acl`,
 		);
 		return response.data;
 	};
@@ -3284,7 +3350,10 @@ class ExperimentalApiMethods {
 		chatId: string,
 		req: TypesGen.UpdateChatACL,
 	): Promise<void> => {
-		await this.axios.patch(`/api/v2/chats/${chatId}/acl`, req);
+		await this.axios.patch(
+			`/api/v2/chats/${encodePathSegment(chatId)}/acl`,
+			req,
+		);
 	};
 
 	getChats = async (
@@ -3315,7 +3384,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.CreateChatProjectRequest,
 	): Promise<TypesGen.ChatProject> => {
 		const response = await this.axios.post<TypesGen.ChatProject>(
-			`/api/experimental/organizations/${organizationId}/chats/projects`,
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/projects`,
 			req,
 		);
 		return response.data;
@@ -3327,7 +3396,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.UpdateChatProjectRequest,
 	): Promise<TypesGen.ChatProject> => {
 		const response = await this.axios.patch<TypesGen.ChatProject>(
-			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}`,
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/projects/${encodePathSegment(projectId)}`,
 			req,
 		);
 		return response.data;
@@ -3338,7 +3407,7 @@ class ExperimentalApiMethods {
 		projectId: string,
 	): Promise<void> => {
 		await this.axios.delete(
-			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}`,
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/projects/${encodePathSegment(projectId)}`,
 		);
 	};
 
@@ -3403,7 +3472,7 @@ class ExperimentalApiMethods {
 		projectId: string,
 	): Promise<TypesGen.ChatProjectInstructions> => {
 		const response = await this.axios.get<TypesGen.ChatProjectInstructions>(
-			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}/instructions`,
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/projects/${encodePathSegment(projectId)}/instructions`,
 		);
 		return response.data;
 	};
@@ -3414,7 +3483,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.UpdateChatProjectInstructionsRequest,
 	): Promise<TypesGen.ChatProjectInstructions> => {
 		const response = await this.axios.put<TypesGen.ChatProjectInstructions>(
-			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}/instructions`,
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/projects/${encodePathSegment(projectId)}/instructions`,
 			req,
 		);
 		return response.data;
@@ -3425,7 +3494,7 @@ class ExperimentalApiMethods {
 		projectId: string,
 	): Promise<void> => {
 		await this.axios.delete(
-			`/api/experimental/organizations/${organizationId}/chats/projects/${projectId}/instructions`,
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/projects/${encodePathSegment(projectId)}/instructions`,
 		);
 	};
 
@@ -3434,7 +3503,7 @@ class ExperimentalApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.Chat> => {
 		const response = await this.axios.get<TypesGen.Chat>(
-			`/api/v2/chats/${chatId}`,
+			`/api/v2/chats/${encodePathSegment(chatId)}`,
 			{ signal },
 		);
 		return response.data;
@@ -3444,7 +3513,7 @@ class ExperimentalApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatCost> => {
 		const response = await this.axios.get<TypesGen.ChatCost>(
-			`/api/v2/chats/${chatId}/cost`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/cost`,
 			{ signal },
 		);
 		return response.data;
@@ -3465,7 +3534,7 @@ class ExperimentalApiMethods {
 			params.set("limit", opts.limit.toString());
 		}
 		const query = params.toString();
-		const url = `/api/v2/chats/${chatId}/messages${query ? `?${query}` : ""}`;
+		const url = `/api/v2/chats/${encodePathSegment(chatId)}/messages${query ? `?${query}` : ""}`;
 		const response = await this.axios.get<TypesGen.ChatMessagesResponse>(url, {
 			signal,
 		});
@@ -3480,7 +3549,10 @@ class ExperimentalApiMethods {
 		chatId: string,
 		opts?: { limit?: number },
 	): Promise<TypesGen.ChatPromptsResponse> => {
-		const url = getURLWithSearchParams(`/api/v2/chats/${chatId}/prompts`, opts);
+		const url = getURLWithSearchParams(
+			`/api/v2/chats/${encodePathSegment(chatId)}/prompts`,
+			opts,
+		);
 		const response = await this.axios.get<TypesGen.ChatPromptsResponse>(url);
 		return response.data;
 	};
@@ -3495,7 +3567,7 @@ class ExperimentalApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatAttachmentsResponse> => {
 		const url = getURLWithSearchParams(
-			`/api/v2/chats/${chatId}/attachments`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/attachments`,
 			opts,
 		);
 		const response = await this.axios.get<TypesGen.ChatAttachmentsResponse>(
@@ -3516,12 +3588,12 @@ class ExperimentalApiMethods {
 		chatId: string,
 		req: UpdateChatRequestWithClearablePlanMode,
 	): Promise<void> => {
-		await this.axios.patch(`/api/v2/chats/${chatId}`, req);
+		await this.axios.patch(`/api/v2/chats/${encodePathSegment(chatId)}`, req);
 	};
 
 	proposeChatTitle = async (chatId: string): Promise<{ title: string }> => {
 		const response = await this.axios.post<{ title: string }>(
-			`/api/v2/chats/${chatId}/title/propose`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/title/propose`,
 		);
 		return response.data;
 	};
@@ -3531,7 +3603,7 @@ class ExperimentalApiMethods {
 		req: CreateChatMessageRequestWithClearablePlanMode,
 	): Promise<TypesGen.CreateChatMessageResponse> => {
 		const response = await this.axios.post<TypesGen.CreateChatMessageResponse>(
-			`/api/v2/chats/${chatId}/messages`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/messages`,
 			req,
 		);
 		return response.data;
@@ -3543,14 +3615,14 @@ class ExperimentalApiMethods {
 		req: TypesGen.EditChatMessageRequest,
 	): Promise<TypesGen.EditChatMessageResponse> => {
 		const response = await this.axios.patch<TypesGen.EditChatMessageResponse>(
-			`/api/v2/chats/${chatId}/messages/${messageId}`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/messages/${encodePathSegment(messageId)}`,
 			req,
 		);
 		return response.data;
 	};
 	interruptChat = async (chatId: string): Promise<TypesGen.Chat> => {
 		const response = await this.axios.post<TypesGen.Chat>(
-			`/api/v2/chats/${chatId}/interrupt`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/interrupt`,
 		);
 		return response.data;
 	};
@@ -3562,14 +3634,14 @@ class ExperimentalApiMethods {
 	 */
 	compactChat = async (chatId: string): Promise<TypesGen.Chat> => {
 		const response = await this.axios.post<TypesGen.Chat>(
-			`/api/v2/chats/${chatId}/compact`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/compact`,
 		);
 		return response.data;
 	};
 
 	clearChat = async (chatId: string): Promise<TypesGen.Chat> => {
 		const response = await this.axios.post<TypesGen.Chat>(
-			`/api/v2/chats/${chatId}/clear`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/clear`,
 		);
 		return response.data;
 	};
@@ -3580,7 +3652,7 @@ class ExperimentalApiMethods {
 	 */
 	refreshChatContext = async (chatId: string): Promise<TypesGen.Chat> => {
 		const response = await this.axios.put<TypesGen.Chat>(
-			`/api/v2/chats/${chatId}/context`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/context`,
 		);
 		return response.data;
 	};
@@ -3589,7 +3661,9 @@ class ExperimentalApiMethods {
 		chatId: string,
 		queuedMessageId: number,
 	): Promise<void> => {
-		await this.axios.delete(`/api/v2/chats/${chatId}/queue/${queuedMessageId}`);
+		await this.axios.delete(
+			`/api/v2/chats/${encodePathSegment(chatId)}/queue/${encodePathSegment(queuedMessageId)}`,
+		);
 	};
 
 	promoteChatQueuedMessage = async (
@@ -3597,7 +3671,7 @@ class ExperimentalApiMethods {
 		queuedMessageId: number,
 	): Promise<void> => {
 		await this.axios.post(
-			`/api/v2/chats/${chatId}/queue/${queuedMessageId}/promote`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/queue/${encodePathSegment(queuedMessageId)}/promote`,
 		);
 	};
 
@@ -3607,7 +3681,7 @@ class ExperimentalApiMethods {
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatDiffContents> => {
 		const response = await this.axios.get<TypesGen.ChatDiffContents>(
-			`/api/v2/chats/${chatId}/diff`,
+			`/api/v2/chats/${encodePathSegment(chatId)}/diff`,
 			{
 				params: ref
 					? { origin: ref.remote_origin, branch: ref.git_branch }
@@ -3625,7 +3699,7 @@ class ExperimentalApiMethods {
 		// Like the Go SDK, a zero page value means the server default; the
 		// endpoint rejects an explicit limit=0.
 		const url = getURLWithSearchParams(
-			`/api/experimental/organizations/${organizationId}/ai/spend/users`,
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/spend/users`,
 			{
 				...filter,
 				limit: limit !== undefined && limit > 0 ? limit : undefined,
@@ -3670,14 +3744,16 @@ class ExperimentalApiMethods {
 		req: TypesGen.UpdateAIProviderRequest,
 	): Promise<TypesGen.AIProvider> => {
 		const response = await this.axios.patch<TypesGen.AIProvider>(
-			`${aiProviderConfigsPath}/${providerId}`,
+			`${aiProviderConfigsPath}/${encodePathSegment(providerId)}`,
 			req,
 		);
 		return response.data;
 	};
 
 	deleteAIProvider = async (providerId: string): Promise<void> => {
-		await this.axios.delete(`${aiProviderConfigsPath}/${providerId}`);
+		await this.axios.delete(
+			`${aiProviderConfigsPath}/${encodePathSegment(providerId)}`,
+		);
 	};
 
 	getUserAIProviderKeyConfigs = async (
@@ -3695,7 +3771,7 @@ class ExperimentalApiMethods {
 		user = "me",
 	): Promise<TypesGen.UserAIProviderKeyConfig> => {
 		const response = await this.axios.put<TypesGen.UserAIProviderKeyConfig>(
-			`${userAIProviderKeysPath(user)}/${providerId}`,
+			`${userAIProviderKeysPath(user)}/${encodePathSegment(providerId)}`,
 			req,
 		);
 		return response.data;
@@ -3705,7 +3781,9 @@ class ExperimentalApiMethods {
 		providerId: string,
 		user = "me",
 	): Promise<void> => {
-		await this.axios.delete(`${userAIProviderKeysPath(user)}/${providerId}`);
+		await this.axios.delete(
+			`${userAIProviderKeysPath(user)}/${encodePathSegment(providerId)}`,
+		);
 	};
 
 	getChatSystemPrompt =
@@ -3741,7 +3819,7 @@ class ExperimentalApiMethods {
 		organizationId: string,
 	): Promise<TypesGen.ChatModelOverridesResponse> => {
 		const response = await this.axios.get<TypesGen.ChatModelOverridesResponse>(
-			`/api/v2/organizations/${encodeURIComponent(organizationId)}/chats/model-overrides`,
+			`/api/v2/organizations/${encodePathSegment(organizationId)}/chats/model-overrides`,
 		);
 		return response.data;
 	};
@@ -3752,7 +3830,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.UpdateChatModelOverrideRequest,
 	): Promise<TypesGen.ChatModelOverrideResponse> => {
 		const response = await this.axios.put<TypesGen.ChatModelOverrideResponse>(
-			`/api/v2/organizations/${encodeURIComponent(organizationId)}/chats/model-overrides/${encodeURIComponent(context)}`,
+			`/api/v2/organizations/${encodePathSegment(organizationId)}/chats/model-overrides/${encodePathSegment(context)}`,
 			req,
 		);
 		return response.data;
@@ -3763,7 +3841,7 @@ class ExperimentalApiMethods {
 	): Promise<TypesGen.OrganizationChatSystemPromptResponse> => {
 		const response =
 			await this.axios.get<TypesGen.OrganizationChatSystemPromptResponse>(
-				`/api/v2/organizations/${encodeURIComponent(organizationId)}/chats/config/system-prompt`,
+				`/api/v2/organizations/${encodePathSegment(organizationId)}/chats/config/system-prompt`,
 			);
 		return response.data;
 	};
@@ -3773,7 +3851,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.UpdateOrganizationChatSystemPromptRequest,
 	): Promise<void> => {
 		await this.axios.put(
-			`/api/v2/organizations/${encodeURIComponent(organizationId)}/chats/config/system-prompt`,
+			`/api/v2/organizations/${encodePathSegment(organizationId)}/chats/config/system-prompt`,
 			req,
 		);
 	};
@@ -3829,7 +3907,7 @@ class ExperimentalApiMethods {
 	): Promise<TypesGen.UserChatPersonalModelOverridesResponse> => {
 		const response =
 			await this.axios.get<TypesGen.UserChatPersonalModelOverridesResponse>(
-				`/api/v2/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(user)}/chats/model-overrides`,
+				`/api/v2/organizations/${encodePathSegment(organizationId)}/members/${encodePathSegment(user)}/chats/model-overrides`,
 			);
 		return response.data;
 	};
@@ -3841,7 +3919,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.UpdateUserChatPersonalModelOverrideRequest,
 	): Promise<void> => {
 		await this.axios.put(
-			`/api/v2/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(user)}/chats/model-overrides/${encodeURIComponent(context)}`,
+			`/api/v2/organizations/${encodePathSegment(organizationId)}/members/${encodePathSegment(user)}/chats/model-overrides/${encodePathSegment(context)}`,
 			req,
 		);
 	};
@@ -3850,7 +3928,7 @@ class ExperimentalApiMethods {
 		chatId: string,
 	): Promise<TypesGen.ChatDebugRunSummary[]> => {
 		const response = await this.axios.get<TypesGen.ChatDebugRunSummary[]>(
-			`/api/experimental/chats/${chatId}/debug/runs`,
+			`/api/experimental/chats/${encodePathSegment(chatId)}/debug/runs`,
 		);
 		return response.data;
 	};
@@ -3860,7 +3938,7 @@ class ExperimentalApiMethods {
 		runId: string,
 	): Promise<TypesGen.ChatDebugRun> => {
 		const response = await this.axios.get<TypesGen.ChatDebugRun>(
-			`/api/experimental/chats/${chatId}/debug/runs/${runId}`,
+			`/api/experimental/chats/${encodePathSegment(chatId)}/debug/runs/${encodePathSegment(runId)}`,
 		);
 		return response.data;
 	};
@@ -4109,7 +4187,7 @@ class ExperimentalApiMethods {
 		req: TypesGen.UpdateUserChatCompactionThresholdRequest,
 	): Promise<TypesGen.UserChatCompactionThreshold> => {
 		const response = await this.axios.put<TypesGen.UserChatCompactionThreshold>(
-			`/api/v2/chats/config/user-compaction-thresholds/${encodeURIComponent(modelId)}`,
+			`/api/v2/chats/config/user-compaction-thresholds/${encodePathSegment(modelId)}`,
 			req,
 		);
 		return response.data;
@@ -4118,7 +4196,7 @@ class ExperimentalApiMethods {
 		modelId: string,
 	): Promise<void> => {
 		await this.axios.delete(
-			`/api/v2/chats/config/user-compaction-thresholds/${encodeURIComponent(modelId)}`,
+			`/api/v2/chats/config/user-compaction-thresholds/${encodePathSegment(modelId)}`,
 		);
 	};
 

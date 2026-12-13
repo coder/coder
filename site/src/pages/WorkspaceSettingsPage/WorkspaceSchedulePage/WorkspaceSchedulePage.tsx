@@ -2,7 +2,7 @@ import dayjs from "dayjs";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useParams } from "react-router";
-import { API } from "#/api/api";
+import { API, encodePathSegment } from "#/api/api";
 import { getErrorDetail } from "#/api/errors";
 import { templateByName } from "#/api/queries/templates";
 import { workspaceByOwnerAndNameKey } from "#/api/queries/workspaces";
@@ -37,6 +37,7 @@ const WorkspaceSchedulePage: React.FC = () => {
 	const navigate = useNavigate();
 	const username = params.username.replace("@", "");
 	const workspaceName = params.workspace;
+	const workspacePath = `/@${encodePathSegment(username)}/${encodePathSegment(workspaceName)}`;
 	const queryClient = useQueryClient();
 	const { permissions, workspace } = useWorkspaceSettings();
 	const { data: template, error: getTemplateError } = useQuery(
@@ -121,7 +122,7 @@ const WorkspaceSchedulePage: React.FC = () => {
 						isLoading={submitScheduleMutation.isPending}
 						defaultTTL={dayjs.duration(template.default_ttl_ms, "ms").asHours()}
 						onCancel={() => {
-							navigate(`/@${username}/${workspaceName}`);
+							navigate(workspacePath);
 						}}
 						onSubmit={async (values) => {
 							const data = {
@@ -170,7 +171,7 @@ const WorkspaceSchedulePage: React.FC = () => {
 				hideCancel={false}
 				onConfirm={() => {
 					restartWorkspace();
-					navigate(`/@${username}/${workspaceName}`);
+					navigate(workspacePath);
 				}}
 				onClose={() => {
 					// Keep the user on the schedule page; the saved value still
