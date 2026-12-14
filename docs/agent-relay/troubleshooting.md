@@ -172,7 +172,7 @@ Add a `sessionStart` hook that checks out the requested ref.
 
 ## Known issues
 
-### Stopping a workspace manually delays chat recovery
+### Manual workspace stop delays chat recovery
 
 If a user or administrator manually stops an Agent Relay workspace in Coder, the provider UI still shows the environment as ready and accepts the next follow-up message.
 The follow-up then stalls until the provider's internal worker timeout expires:
@@ -181,7 +181,7 @@ The follow-up then stalls until the provider's internal worker timeout expires:
   Only after that error clears the stale claim does the next message start a worker again.
 - **Claude Code:** The follow-up hangs for about 10&nbsp;minutes after the stop before Claude Code redelivers the session and Agent Relay starts the workspace again.
 
-Don't stop Agent Relay workspaces manually while a session is active or expecting follow-ups.
+Do not stop Agent Relay workspaces manually while a session is active or expecting follow-ups.
 To end a session early, archive or close it in the provider UI, or delete the workspace instead of stopping it.
 
 ## Learn more
