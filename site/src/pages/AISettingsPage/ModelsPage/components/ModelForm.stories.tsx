@@ -36,6 +36,7 @@ import {
 	mockClaude,
 	mockGPT5,
 	mockGPT5WithAcceptedEfforts,
+	mockGPT5WithSelectableEfforts,
 	mockOpenAICompatModel,
 	mockProviderDisabledModel,
 } from "../testFixtures";
@@ -643,6 +644,19 @@ export const AcceptedReasoningEffortsHiddenWhileReasoningOff: Story = {
 				{ name: "Off" },
 			),
 		);
+	},
+};
+
+export const SavedReasoningEfforts: Story = {
+	args: {
+		editingModel: mockGPT5WithSelectableEfforts,
+	},
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /advanced/i }));
 	},
 };
 

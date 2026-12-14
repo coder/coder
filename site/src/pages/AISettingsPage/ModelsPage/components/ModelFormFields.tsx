@@ -373,6 +373,9 @@ export const ModelFormFields: React.FC<{
 							form={form}
 							fieldErrors={modelConfigFormBuildResult.fieldErrors}
 							disabled={isSaving || isReadOnly}
+							selectableReasoningEfforts={
+								isEditing ? (initialModel?.reasoning_efforts ?? []) : undefined
+							}
 						/>
 						<div className="flex min-w-0 flex-col gap-1.5">
 							<Label

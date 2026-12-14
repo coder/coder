@@ -35,7 +35,10 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { useDebouncedValue } from "#/hooks/debounce";
-import { normalizeProvider } from "#/modules/aiModels/helpers";
+import {
+	formatReasoningEffort,
+	normalizeProvider,
+} from "#/modules/aiModels/helpers";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import { microsToDollars } from "#/utils/currency";
 import {
@@ -83,6 +86,8 @@ export const unitInputAddonClassName =
 /** See unitInputGroupClassName. */
 export const unitSuffixClassName =
 	"text-xs text-content-secondary group-has-[input:disabled]/input-group:text-content-disabled";
+
+const acceptedEffortsField = "capabilities.reasoning_efforts";
 
 const isReasoningEffortField = (jsonName: string): boolean =>
 	jsonName === "reasoning_effort.default" ||
@@ -411,6 +416,7 @@ const MultiSelectField: React.FC<
 		description?: string;
 		options: readonly string[];
 		placeholderLabel?: string;
+		describedBy?: string;
 	}
 > = ({
 	form,
@@ -420,6 +426,7 @@ const MultiSelectField: React.FC<
 	description,
 	options,
 	placeholderLabel = "Default",
+	describedBy,
 }) => {
 	const selected = parseMultiSelectFormValue(
 		getIn(form.values, fieldKey) as string,
@@ -430,7 +437,10 @@ const MultiSelectField: React.FC<
 			<MultiSelectCombobox
 				commandProps={{ label }}
 				className="has-[input:disabled]:[&_svg]:text-content-disabled"
-				inputProps={{ className: disabledControlClassName }}
+				inputProps={{
+					className: disabledControlClassName,
+					"aria-describedby": describedBy,
+				}}
 				// The combobox reads `value` only when it changes, so the stored
 				// selection must also be its initial state.
 				defaultOptions={selected}
@@ -511,6 +521,8 @@ type SchemaFieldProps = FieldRenderContext & {
 	field: FieldSchema;
 	fieldKey: string;
 	errorKey: string;
+	/** ID of the element that describes a multiselect field. */
+	describedBy?: string;
 };
 
 /**
@@ -521,6 +533,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 	field,
 	fieldKey,
 	errorKey,
+	describedBy,
 	form,
 	fieldErrors,
 	disabled,
@@ -581,6 +594,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 					description={field.description}
 					options={field.enum ?? []}
 					placeholderLabel={field.unset_label}
+					describedBy={describedBy}
 				/>
 			);
 		case "json":
@@ -728,19 +742,23 @@ export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
 };
 
 /** See ReasoningEffortConfigFields for reasoning effort fields. */
-export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
-	provider,
-	form,
-	fieldErrors,
-	disabled,
-}) => {
+export const GeneralModelConfigFields: React.FC<
+	ModelConfigFieldsProps & {
+		/**
+		 * The reasoning efforts that users can select for the saved model.
+		 * Leave it unset for a model that is not saved yet.
+		 */
+		selectableReasoningEfforts?: readonly string[];
+	}
+> = ({ provider, form, fieldErrors, disabled, selectableReasoningEfforts }) => {
 	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
+	const selectableEffortsId = useId();
 	const reasoningOff =
 		getIn(form.values, "config.capabilities.reasoning") === "false";
 	const fields = getVisibleGeneralFields(provider).filter(
 		({ json_name }) =>
 			!isReasoningEffortField(json_name) &&
-			!(reasoningOff && json_name === "capabilities.reasoning_efforts"),
+			!(reasoningOff && json_name === acceptedEffortsField),
 	);
 
 	return (
@@ -757,6 +775,10 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 				// one the full row there.
 				const isSegmented =
 					field.input_type === "select" && field.type === "boolean";
+				const selectableEfforts =
+					field.json_name === acceptedEffortsField
+						? selectableReasoningEfforts
+						: undefined;
 				return (
 					<div
 						key={fieldKey}
@@ -774,7 +796,18 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 							field={field}
 							fieldKey={fieldKey}
 							errorKey={camelName}
+							describedBy={selectableEfforts ? selectableEffortsId : undefined}
 						/>
+						{selectableEfforts && (
+							<p
+								id={selectableEffortsId}
+								className="m-0 mt-1.5 text-xs text-content-secondary"
+							>
+								{selectableEfforts.length > 0
+									? `With the saved settings, users can select ${selectableEfforts.map(formatReasoningEffort).join(", ")}.`
+									: "With the saved settings, users can't select a reasoning effort."}
+							</p>
+						)}
 					</div>
 				);
 			})}

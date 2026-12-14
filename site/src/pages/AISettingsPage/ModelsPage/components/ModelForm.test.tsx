@@ -14,17 +14,23 @@ import {
 	MockOpenAIProviderState,
 	mockGPT5,
 	mockGPT5WithAcceptedEfforts,
+	mockGPT5WithSelectableEfforts,
 } from "../testFixtures";
 import { ModelForm } from "./ModelForm";
 
-const renderEditForm = (editingModel: TypesGen.ChatModel) => {
+const renderForm = (
+	models: Pick<
+		React.ComponentProps<typeof ModelForm>,
+		"editingModel" | "duplicateSourceModel"
+	>,
+) => {
 	const onUpdateModel = vi.fn(
 		async (
 			_modelId: string,
 			_req: TypesGen.UpdateChatModelRequest,
 		): Promise<unknown> => undefined,
 	);
-	const path = `/ai/settings/models/${editingModel.id}`;
+	const path = "/ai/settings/models/form";
 	renderWithRouter(
 		createMemoryRouter(
 			[
@@ -40,7 +46,7 @@ const renderEditForm = (editingModel: TypesGen.ChatModel) => {
 							}}
 						>
 							<ModelForm
-								editingModel={editingModel}
+								{...models}
 								providerStates={[
 									MockOpenAIProviderState,
 									MockAnthropicProviderState,
@@ -61,6 +67,9 @@ const renderEditForm = (editingModel: TypesGen.ChatModel) => {
 	);
 	return onUpdateModel;
 };
+
+const renderEditForm = (editingModel: TypesGen.ChatModel) =>
+	renderForm({ editingModel });
 
 describe("ModelForm", () => {
 	it("submits a selected OpenAI reasoning mode", async () => {
@@ -173,4 +182,41 @@ describe("ModelForm", () => {
 			),
 		);
 	});
+
+	it.each([
+		{
+			name: "the levels users can select for the saved model",
+			models: { editingModel: mockGPT5WithSelectableEfforts },
+			description:
+				"With the saved settings, users can select None, Minimal, Low, Medium, High.",
+		},
+		{
+			name: "that users can't select a level for the saved model",
+			models: { editingModel: mockGPT5 },
+			description:
+				"With the saved settings, users can't select a reasoning effort.",
+		},
+		{
+			name: "nothing for a copy that is not saved yet",
+			models: { duplicateSourceModel: mockGPT5WithSelectableEfforts },
+			description: "",
+		},
+		{
+			name: "nothing for a new model",
+			models: {},
+			description: "",
+		},
+	])(
+		"describes the accepted reasoning efforts field with $name",
+		async ({ models, description }) => {
+			renderForm(models);
+			const user = userEvent.setup();
+
+			await user.click(screen.getByRole("button", { name: /advanced/i }));
+
+			expect(
+				screen.getByRole("combobox", { name: /accepted reasoning efforts/i }),
+			).toHaveAccessibleDescription(description);
+		},
+	);
 });
