@@ -51,6 +51,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/searchquery"
 	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/coderd/workspacestats"
@@ -763,19 +764,10 @@ func validateChatPlanMode(mode codersdk.ChatPlanMode) bool {
 	}
 }
 
-func parseChatModelCallConfig(options json.RawMessage) (*codersdk.ChatModelCallConfig, error) {
-	callConfig := &codersdk.ChatModelCallConfig{}
-	if len(options) == 0 {
-		return callConfig, nil
-	}
-	if err := json.Unmarshal(options, callConfig); err != nil {
-		return nil, err
-	}
-	return callConfig, nil
-}
-
+// validateChatModelOverrideEffort accepts the levels the model's
+// reasoning_efforts field offers.
 func validateChatModelOverrideEffort(
-	modelConfig database.ChatModelConfig,
+	model codersdk.ChatModel,
 	effort *string,
 ) (int, *codersdk.Response) {
 	if effort == nil {
@@ -787,14 +779,7 @@ func validateChatModelOverrideEffort(
 			Detail:  "Must be one of none, minimal, low, medium, high, xhigh, max.",
 		}
 	}
-	callConfig, err := parseChatModelCallConfig(modelConfig.Options)
-	if err != nil {
-		return http.StatusInternalServerError, &codersdk.Response{
-			Message: "Internal error validating reasoning effort.",
-			Detail:  err.Error(),
-		}
-	}
-	selectableEfforts := chatprovider.SelectableReasoningEfforts(callConfig.ReasoningEffort)
+	selectableEfforts := model.ReasoningEfforts
 	if len(selectableEfforts) == 0 {
 		return http.StatusBadRequest, &codersdk.Response{
 			Message: "Invalid reasoning_effort value.",
@@ -810,9 +795,8 @@ func validateChatModelOverrideEffort(
 	return 0, nil
 }
 
-func validateChatModelOverride(
+func (api *API) validateChatModelOverride(
 	ctx context.Context,
-	db database.Store,
 	organizationID uuid.UUID,
 	overrideContext codersdk.ChatModelOverrideContext,
 	id *uuid.UUID,
@@ -831,7 +815,7 @@ func validateChatModelOverride(
 			Message: "Invalid model_config_id.",
 		}
 	}
-	modelConfig, err := db.GetEnabledChatModelConfigByID(ctx, *id)
+	modelConfig, err := api.Database.GetEnabledChatModelConfigByID(ctx, *id)
 	if err == nil && modelConfig.OrganizationID != organizationID {
 		err = sql.ErrNoRows
 	}
@@ -847,11 +831,12 @@ func validateChatModelOverride(
 		}
 	}
 	if overrideContext == codersdk.ChatModelOverrideContextComputerUse {
-		if status, resp := validateComputerUseModelProvider(ctx, db, modelConfig); resp != nil {
+		if status, resp := validateComputerUseModelProvider(ctx, api.Database, modelConfig); resp != nil {
 			return status, resp
 		}
 	}
-	return validateChatModelOverrideEffort(modelConfig, effort)
+	model := convertChatModelConfig(modelConfig, api.chatModelConfigProviderType(ctx, modelConfig))
+	return validateChatModelOverrideEffort(model, effort)
 }
 
 // validateComputerUseModelProvider rejects models that cannot run computer
@@ -868,7 +853,8 @@ func validateComputerUseModelProvider(
 		unsupported.Detail = fmt.Sprintf("Model %q has no AI provider.", modelConfig.Model)
 		return http.StatusBadRequest, unsupported
 	}
-	provider, err := db.GetAIProviderByID(ctx, modelConfig.AIProviderID.UUID)
+	//nolint:gocritic // Provider summaries hold no secret.
+	provider, err := db.GetAIProviderSummaryByID(dbauthz.AsAIProviderMetadataReader(ctx), modelConfig.AIProviderID.UUID)
 	if err != nil {
 		return http.StatusInternalServerError, &codersdk.Response{
 			Message: "Internal error validating computer use model provider.",
@@ -1008,10 +994,13 @@ func (api *API) chatPersonalModelOverrideDeploymentDefaults(
 }
 
 type userChatModelAvailability struct {
-	configuredProviders []chatprovider.ConfiguredProvider
-	enabledModels       []database.ChatModelConfig
-	providerStatusByID  map[uuid.UUID]chatprovider.ProviderAvailability
-	enabledProviderIDs  map[uuid.UUID]struct{}
+	// providers holds every AI provider that is not deleted.
+	providers []database.AIProviderSummary
+	// userHasKey is empty unless the deployment allows user keys.
+	userHasKey map[uuid.UUID]bool
+	// statusByProviderID holds the enabled providers of a type that the
+	// Agents harness supports.
+	statusByProviderID map[uuid.UUID]chatprovider.ProviderAvailability
 }
 
 // chatModelConfigUnavailableReason reports why a model config cannot be used.
@@ -1027,75 +1016,37 @@ const (
 	chatModelConfigUnavailableOutsideOrganization     chatModelConfigUnavailableReason = "outside_organization"
 )
 
-// getUserChatProviderAvailability returns the enabled chat providers and models
-// the user can access in one organization. Provider configuration uses Chatd
-// access. Model configs and user keys use the caller's authorization context.
+// getUserChatProviderAvailability returns the AI providers and which of them
+// the user has credentials for.
 func (api *API) getUserChatProviderAvailability(
 	ctx context.Context,
 	userID uuid.UUID,
-	organizationID uuid.UUID,
 ) (userChatModelAvailability, error) {
-	//nolint:gocritic // Chatd context is required to read enabled chat providers.
-	chatdCtx := dbauthz.AsChatd(ctx)
-	enabledProviders, err := api.Database.GetAIProviders(chatdCtx, database.GetAIProvidersParams{})
+	//nolint:gocritic // Provider summaries hold no secret.
+	providers, err := api.Database.GetAIProviderSummaries(dbauthz.AsAIProviderMetadataReader(ctx), false)
 	if err != nil {
 		return userChatModelAvailability{}, err
 	}
-	modelRows, err := api.Database.GetEnabledChatModelConfigsByOrganization(ctx, organizationID)
-	if err != nil {
-		return userChatModelAvailability{}, err
-	}
-	effectiveModels := database.DeriveEffectiveChatModelConfigs(modelRows)
-	enabledModels := make([]database.ChatModelConfig, 0, len(effectiveModels.Configs))
-	for _, row := range effectiveModels.Configs {
-		enabledModels = append(enabledModels, row.ChatModelConfig)
-	}
-
-	configuredProviders, err := api.configuredProvidersFromAIProviders(chatdCtx, enabledProviders)
-	if err != nil {
-		return userChatModelAvailability{}, err
-	}
-	availability := userChatModelAvailability{
-		configuredProviders: configuredProviders,
-		enabledModels:       enabledModels,
-		enabledProviderIDs:  make(map[uuid.UUID]struct{}, len(enabledProviders)),
-		providerStatusByID:  make(map[uuid.UUID]chatprovider.ProviderAvailability, len(enabledProviders)),
-	}
-	for _, configuredProvider := range configuredProviders {
-		if configuredProvider.ProviderID != uuid.Nil {
-			availability.enabledProviderIDs[configuredProvider.ProviderID] = struct{}{}
-		}
-	}
-	userKeys := []chatprovider.UserProviderKey{}
-	if api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value() {
-		userKeyStatus, err := api.userAIProviderKeyStatusByProviderID(ctx, userID)
+	byokEnabled := api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value()
+	userHasKey := map[uuid.UUID]bool{}
+	if byokEnabled {
+		userHasKey, err = api.userAIProviderKeyStatusByProviderID(ctx, userID)
 		if err != nil {
 			return userChatModelAvailability{}, err
 		}
-		userKeys = make([]chatprovider.UserProviderKey, 0, len(userKeyStatus))
-		for providerID, configured := range userKeyStatus {
-			if configured {
-				userKeys = append(userKeys, chatprovider.UserProviderKey{ChatProviderID: providerID, APIKey: "configured"})
-			}
-		}
 	}
-
-	for _, configuredProvider := range configuredProviders {
-		normalizedProvider := chatprovider.NormalizeProvider(configuredProvider.Provider)
-		if normalizedProvider == "" {
+	statusByProviderID := make(map[uuid.UUID]chatprovider.ProviderAvailability, len(providers))
+	for _, provider := range providers {
+		if !provider.Enabled || chatprovider.NormalizeProvider(string(provider.Type)) == "" {
 			continue
 		}
-		_, providerStatus := chatprovider.ResolveUserProviderKeys(
-			chatprovider.ProviderAPIKeys{},
-			[]chatprovider.ConfiguredProvider{configuredProvider},
-			userKeys,
-		)
-		status, ok := providerStatus[normalizedProvider]
-		if ok && configuredProvider.ProviderID != uuid.Nil {
-			availability.providerStatusByID[configuredProvider.ProviderID] = status
-		}
+		statusByProviderID[provider.ID] = chatd.UserProviderAvailability(provider, userHasKey[provider.ID], byokEnabled)
 	}
-	return availability, nil
+	return userChatModelAvailability{
+		providers:          providers,
+		userHasKey:         userHasKey,
+		statusByProviderID: statusByProviderID,
+	}, nil
 }
 
 // userCanUseChatModelConfig returns chatModelConfigAvailable when the user can
@@ -1124,16 +1075,12 @@ func (api *API) userCanUseChatModelConfig(
 		return database.ChatModelConfig{}, chatModelConfigUnavailableModelNotFoundOrDisabled, nil
 	}
 
-	availability, err := api.getUserChatProviderAvailability(ctx, userID, organizationID)
+	availability, err := api.getUserChatProviderAvailability(ctx, userID)
 	if err != nil {
 		return database.ChatModelConfig{}, chatModelConfigAvailable, err
 	}
 	if model.AIProviderID.Valid {
-		providerID := model.AIProviderID.UUID
-		if _, ok := availability.enabledProviderIDs[providerID]; !ok {
-			return database.ChatModelConfig{}, chatModelConfigUnavailableProviderDisabled, nil
-		}
-		providerStatus, ok := availability.providerStatusByID[providerID]
+		providerStatus, ok := availability.statusByProviderID[model.AIProviderID.UUID]
 		if !ok {
 			return database.ChatModelConfig{}, chatModelConfigUnavailableProviderDisabled, nil
 		}
@@ -5859,7 +5806,6 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	response := codersdk.ChatModelOverrideResponse{Context: overrideContext}
 	trimmedModelConfigID := strings.TrimSpace(req.ModelConfigID)
 	if trimmedModelConfigID == "" {
 		if req.ReasoningEffort != nil {
@@ -5868,10 +5814,18 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 			})
 			return
 		}
-		err := api.Database.DeleteChatOrganizationModelOverride(ctx, database.DeleteChatOrganizationModelOverrideParams{
-			OrganizationID: organization.ID,
-			Context:        string(overrideContext),
-		})
+		var deleted database.ChatOrganizationModelOverride
+		err := api.Database.InTx(func(tx database.Store) error {
+			var err error
+			deleted, err = tx.DeleteChatOrganizationModelOverride(ctx, database.DeleteChatOrganizationModelOverrideParams{
+				OrganizationID: organization.ID,
+				Context:        string(overrideContext),
+			})
+			if xerrors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 		if err != nil {
 			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 				Message: fmt.Sprintf("Internal error clearing %s model override.", overrideContext),
@@ -5879,7 +5833,15 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 			})
 			return
 		}
-		httpapi.Write(ctx, rw, http.StatusOK, response)
+		httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatModelOverrideResponse{Context: overrideContext})
+		if deleted.ID != uuid.Nil {
+			aReq, commit := audit.InitRequest[database.ChatOrganizationModelOverride](rw, &audit.RequestParams{
+				Audit: *api.Auditor.Load(), Log: api.Logger, Request: r,
+				OrganizationID: organization.ID, Action: database.AuditActionDelete,
+			})
+			aReq.Old = deleted
+			commit()
+		}
 		return
 	}
 
@@ -5891,14 +5853,11 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		})
 		return
 	}
-	// The explicit ActionUpdate authorization above gates this endpoint. Look
-	// the referenced model up under a system context so a custom role that
-	// grants update without read can still use the endpoint; organization
-	// ownership is enforced inside the validation.
+	// Validation checks the referenced model belongs to this organization
+	// without requiring the caller to have access to that model.
 	//nolint:gocritic // See above.
-	status, validationResponse := validateChatModelOverride(
+	status, validationResponse := api.validateChatModelOverride(
 		dbauthz.AsSystemRestricted(ctx),
-		api.Database,
 		organization.ID,
 		overrideContext,
 		&modelConfigID,
@@ -5909,31 +5868,58 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	row := database.ChatOrganizationModelOverride{
-		OrganizationID:  organization.ID,
-		Context:         string(overrideContext),
-		ModelConfigID:   modelConfigID,
-		ReasoningEffort: sql.NullString{String: derefOrEmpty(req.ReasoningEffort), Valid: req.ReasoningEffort != nil},
-	}
-	err = api.Database.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
-		OrganizationID:  row.OrganizationID,
-		Context:         row.Context,
-		ModelConfigID:   row.ModelConfigID,
-		ReasoningEffort: row.ReasoningEffort,
-	})
+	var old, row database.ChatOrganizationModelOverride
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		old, err = tx.GetChatOrganizationModelOverride(ctx, database.GetChatOrganizationModelOverrideParams{
+			OrganizationID: organization.ID, Context: string(overrideContext),
+		})
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err = tx.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+			OrganizationID:  organization.ID,
+			Context:         string(overrideContext),
+			ModelConfigID:   modelConfigID,
+			ReasoningEffort: sql.NullString{String: derefOrEmpty(req.ReasoningEffort), Valid: req.ReasoningEffort != nil},
+		})
+		return err
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 	if database.IsForeignKeyViolation(err) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "Invalid model_config_id."})
 		return
 	}
 	if err != nil {
+		if httpapi.Is404Error(err) {
+			httpapi.ResourceNotFound(rw)
+			return
+		}
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: fmt.Sprintf("Internal error updating %s model override.", overrideContext),
 			Detail:  err.Error(),
 		})
 		return
 	}
-	response = chatOrganizationModelOverrideResponse(row)
-	httpapi.Write(ctx, rw, http.StatusOK, response)
+	httpapi.Write(ctx, rw, http.StatusOK, chatOrganizationModelOverrideResponse(row))
+	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old, row)
+}
+
+func auditChatModelOverrideUpsert[T interface {
+	database.ChatOrganizationModelOverride | database.AuditableChatUserModelOverride
+}](api *API, rw http.ResponseWriter, r *http.Request, organizationID uuid.UUID, old, row T) {
+	if old == row {
+		return
+	}
+	action := database.AuditActionWrite
+	if audit.ResourceID(old) == uuid.Nil {
+		action = database.AuditActionCreate
+	}
+	aReq, commit := audit.InitRequest[T](rw, &audit.RequestParams{
+		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r,
+		OrganizationID: organizationID, Action: action,
+	})
+	aReq.Old, aReq.New = old, row
+	commit()
 }
 
 func readChatPersonalModelOverrideContext(
@@ -6336,7 +6322,8 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 			httpapi.Write(ctx, rw, status, *validationResponse)
 			return
 		}
-		status, validationResponse = validateChatModelOverrideEffort(modelConfig, reasoningEffort)
+		model := convertChatModelConfig(modelConfig, api.chatModelConfigProviderType(ctx, modelConfig))
+		status, validationResponse = validateChatModelOverrideEffort(model, reasoningEffort)
 		if validationResponse != nil {
 			httpapi.Write(ctx, rw, status, *validationResponse)
 			return
@@ -6347,14 +6334,25 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	err = api.Database.UpsertChatUserModelOverride(ctx, database.UpsertChatUserModelOverrideParams{
-		UserID:          member.UserID,
-		OrganizationID:  organization.ID,
-		Context:         string(overrideContext),
-		Mode:            string(req.Mode),
-		ModelConfigID:   modelConfigID,
-		ReasoningEffort: sql.NullString{String: derefOrEmpty(reasoningEffort), Valid: reasoningEffort != nil},
-	})
+	var old, row database.ChatUserModelOverride
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		old, err = tx.GetChatUserModelOverride(ctx, database.GetChatUserModelOverrideParams{
+			UserID: member.UserID, OrganizationID: organization.ID, Context: string(overrideContext),
+		})
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err = tx.UpsertChatUserModelOverride(ctx, database.UpsertChatUserModelOverrideParams{
+			UserID:          member.UserID,
+			OrganizationID:  organization.ID,
+			Context:         string(overrideContext),
+			Mode:            string(req.Mode),
+			ModelConfigID:   modelConfigID,
+			ReasoningEffort: sql.NullString{String: derefOrEmpty(reasoningEffort), Valid: reasoningEffort != nil},
+		})
+		return err
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 	if database.IsForeignKeyViolation(err) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Invalid model_config_id: model config not found or disabled.",
@@ -6373,6 +6371,7 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 	rw.WriteHeader(http.StatusNoContent)
+	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old.Auditable(member.Username), row.Auditable(member.Username))
 }
 
 func (api *API) deploymentChatDebugLoggingEnabled() bool {
@@ -6585,6 +6584,11 @@ func (api *API) getChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/chats/config/advisor [put]
 func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	aReq, commitAudit := audit.InitRequestWithCancel[database.ChatOperationalSettings](rw, &audit.RequestParams{
+		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r, Action: database.AuditActionWrite,
+	})
+	aReq.New.ID = uuid.New()
+	defer commitAudit(true)
 	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceDeploymentConfig) {
 		httpapi.Forbidden(rw)
 		return
@@ -6620,7 +6624,19 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if err := api.Database.UpsertChatAdvisorConfig(ctx, string(raw)); err != nil {
+	var old codersdk.UpdateAdvisorConfigRequest
+	err = api.Database.InTx(func(tx database.Store) error {
+		oldRaw, err := tx.GetChatAdvisorConfig(ctx)
+		if err != nil {
+			return err
+		}
+		old = codersdk.UpdateAdvisorConfigRequest{}
+		if err := json.Unmarshal([]byte(oldRaw), &old); err != nil {
+			return xerrors.Errorf("decode stored advisor configuration: %w", err)
+		}
+		return tx.UpsertChatAdvisorConfig(ctx, string(raw))
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
+	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating advisor configuration.",
 			Detail:  err.Error(),
@@ -6629,8 +6645,18 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventAdvisorConfig, uuid.Nil)
-
 	rw.WriteHeader(http.StatusNoContent)
+
+	if old == req {
+		commitAudit(false)
+		return
+	}
+	aReq.Old = database.ChatOperationalSettings{
+		AdvisorMaxUsesPerRun:   old.MaxUsesPerRun,
+		AdvisorMaxOutputTokens: old.MaxOutputTokens,
+	}
+	aReq.New.AdvisorMaxUsesPerRun = req.MaxUsesPerRun
+	aReq.New.AdvisorMaxOutputTokens = req.MaxOutputTokens
 }
 
 // @Summary Get chat workspace time to live
@@ -8215,16 +8241,12 @@ func parseUserAIProviderID(r *http.Request) (uuid.UUID, error) {
 	return uuid.Parse(chi.URLParam(r, "aiProvider"))
 }
 
-func convertAIProviderSummary(provider database.GetAIProviderSummariesRow) codersdk.AIProviderSummary {
-	displayName := provider.Name
-	if provider.DisplayName.Valid && provider.DisplayName.String != "" {
-		displayName = provider.DisplayName.String
-	}
+func convertAIProviderSummary(provider database.AIProviderSummary) codersdk.AIProviderSummary {
 	return codersdk.AIProviderSummary{
 		ID:          provider.ID,
 		Type:        codersdk.AIProviderType(provider.Type),
 		Name:        provider.Name,
-		DisplayName: displayName,
+		DisplayName: db2sdk.AIProviderDisplayName(provider.Name, provider.DisplayName),
 		Icon:        provider.Icon,
 		Enabled:     provider.Enabled,
 		Deleted:     provider.Deleted,
@@ -8264,39 +8286,17 @@ func (api *API) listUserAIProviderKeyConfigs(rw http.ResponseWriter, r *http.Req
 		keysByProviderID[key.AIProviderID] = struct{}{}
 	}
 
-	visibleProviders := make([]database.GetAIProviderSummariesRow, 0, len(providers))
-	visibleProviderIDs := make([]uuid.UUID, 0, len(providers))
+	byokEnabled := api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value()
+	configs := make([]codersdk.UserAIProviderKeyConfig, 0, len(providers))
 	for _, provider := range providers {
 		_, hasUserKey := keysByProviderID[provider.ID]
 		if !provider.Enabled && !hasUserKey {
 			continue
 		}
-		visibleProviders = append(visibleProviders, provider)
-		visibleProviderIDs = append(visibleProviderIDs, provider.ID)
-	}
-
-	providerKeysByProviderID := make(map[uuid.UUID]struct{}, len(visibleProviderIDs))
-	if len(visibleProviderIDs) > 0 {
-		providerKeyIDs, err := api.Database.GetAIProviderKeyPresence(metadataCtx, visibleProviderIDs)
-		if err != nil {
-			api.Logger.Error(ctx, "failed to list AI provider key presence", slog.Error(err), slog.F("user_id", targetUser.ID))
-			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{Message: "Failed to list AI provider keys."})
-			return
-		}
-		for _, providerID := range providerKeyIDs {
-			providerKeysByProviderID[providerID] = struct{}{}
-		}
-	}
-
-	byokEnabled := api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value()
-	configs := make([]codersdk.UserAIProviderKeyConfig, 0, len(visibleProviders))
-	for _, provider := range visibleProviders {
-		_, hasUserKey := keysByProviderID[provider.ID]
-		_, hasProviderKey := providerKeysByProviderID[provider.ID]
 		configs = append(configs, codersdk.UserAIProviderKeyConfig{
 			Provider:          convertAIProviderSummary(provider),
 			HasUserAPIKey:     hasUserKey,
-			HasProviderAPIKey: hasProviderKey,
+			HasProviderAPIKey: provider.HasKey,
 			BYOKEnabled:       byokEnabled,
 		})
 	}
@@ -8330,17 +8330,14 @@ func (api *API) upsertUserAIProviderKey(rw http.ResponseWriter, r *http.Request)
 	}
 	//nolint:gocritic // Users can attach their own key to an enabled provider without AI provider admin permissions.
 	metadataCtx := dbauthz.AsAIProviderMetadataReader(ctx)
-	providers, err := api.Database.GetAIProviderSummaries(metadataCtx, false)
+	provider, err := api.Database.GetAIProviderSummaryByID(metadataCtx, providerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "AI provider not found."})
+		return
+	}
 	if err != nil {
 		api.Logger.Error(ctx, "failed to get AI provider", slog.Error(err), slog.F("ai_provider_id", providerID))
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{Message: "Failed to get AI provider."})
-		return
-	}
-	provider, ok := slice.Find(providers, func(p database.GetAIProviderSummariesRow) bool {
-		return p.ID == providerID
-	})
-	if !ok {
-		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: "AI provider not found."})
 		return
 	}
 	if !provider.Enabled {
@@ -8366,12 +8363,6 @@ func (api *API) upsertUserAIProviderKey(rw http.ResponseWriter, r *http.Request)
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "API key must not contain leading or trailing whitespace."})
 		return
 	}
-	providerKeys, err := api.Database.GetAIProviderKeyPresence(metadataCtx, []uuid.UUID{providerID})
-	if err != nil {
-		api.Logger.Error(ctx, "failed to list AI provider key presence", slog.Error(err), slog.F("ai_provider_id", providerID))
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{Message: "Failed to list AI provider keys."})
-		return
-	}
 	now := api.Clock.Now()
 	_, err = api.Database.UpsertUserAIProviderKey(ctx, database.UpsertUserAIProviderKeyParams{
 		ID:           uuid.New(),
@@ -8390,7 +8381,7 @@ func (api *API) upsertUserAIProviderKey(rw http.ResponseWriter, r *http.Request)
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.UserAIProviderKeyConfig{
 		Provider:          convertAIProviderSummary(provider),
 		HasUserAPIKey:     true,
-		HasProviderAPIKey: len(providerKeys) > 0,
+		HasProviderAPIKey: provider.HasKey,
 		BYOKEnabled:       true,
 	})
 }
@@ -8437,55 +8428,6 @@ func (api *API) userAIProviderKeyStatusByProviderID(ctx context.Context, userID 
 	return statusByProviderID, nil
 }
 
-func (api *API) configuredProvidersFromAIProviders(ctx context.Context, providers []database.AIProvider) ([]chatprovider.ConfiguredProvider, error) {
-	if len(providers) == 0 {
-		return nil, nil
-	}
-	providerIDs := make([]uuid.UUID, 0, len(providers))
-	for _, provider := range providers {
-		providerIDs = append(providerIDs, provider.ID)
-	}
-	keys, err := api.Database.GetAIProviderKeysByProviderIDs(ctx, providerIDs)
-	if err != nil {
-		return nil, xerrors.Errorf("get AI provider keys: %w", err)
-	}
-	keysByProviderID := make(map[uuid.UUID][]database.AIProviderKey, len(providers))
-	for _, key := range keys {
-		keysByProviderID[key.ProviderID] = append(keysByProviderID[key.ProviderID], key)
-	}
-	configuredProviders := make([]chatprovider.ConfiguredProvider, 0, len(providers))
-	for _, provider := range providers {
-		configuredProviders = append(configuredProviders, api.configuredProviderFromAIProviderKeys(provider, keysByProviderID[provider.ID]))
-	}
-	return configuredProviders, nil
-}
-
-func (api *API) configuredProviderFromAIProviderKeys(provider database.AIProvider, keys []database.AIProviderKey) chatprovider.ConfiguredProvider {
-	apiKey := ""
-	for _, key := range keys {
-		if key.APIKey != "" {
-			apiKey = key.APIKey
-			break
-		}
-	}
-	supportsAmbientCredentials := false
-	// A corrupt settings blob only costs the ambient-credential capability hint;
-	// the gateway remains responsible for actual authentication.
-	if settings, err := db2sdk.AIProviderSettings(provider.Settings); err == nil {
-		supportsAmbientCredentials = aiProviderSupportsAmbientCredentials(settings)
-	}
-	return chatprovider.ConfiguredProvider{
-		ProviderID:                 provider.ID,
-		Provider:                   string(provider.Type),
-		APIKey:                     apiKey,
-		BaseURL:                    provider.BaseUrl,
-		CentralAPIKeyEnabled:       true,
-		AllowUserAPIKey:            api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value(),
-		AllowCentralAPIKeyFallback: true,
-		SupportsAmbientCredentials: supportsAmbientCredentials,
-	}
-}
-
 // @Summary List AI models and provider descriptors in an organization
 // @Description Lists the chat models in an organization that you can read, and descriptors of the AI providers that show whether each is available to you.
 // @Description Requests that use a scoped API token need the `chat_model_config:read` scope. Provider descriptors never include API keys.
@@ -8517,7 +8459,7 @@ func (api *API) listChatModelConfigsByOrganization(rw http.ResponseWriter, r *ht
 		return
 	}
 
-	availability, err := api.getUserChatProviderAvailability(ctx, apiKey.UserID, organization.ID)
+	availability, err := api.getUserChatProviderAvailability(ctx, apiKey.UserID)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Failed to load chat model availability.",
@@ -8526,32 +8468,34 @@ func (api *API) listChatModelConfigsByOrganization(rw http.ResponseWriter, r *ht
 		return
 	}
 
-	providers, err := api.chatModelProviderDescriptors(ctx, apiKey.UserID)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Failed to list AI providers.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-
-	for i := range providers {
-		if status, ok := availability.providerStatusByID[providers[i].ID]; ok {
-			providers[i].Available = status.Available
-			if !status.Available {
-				providers[i].UnavailableReason = status.UnavailableReason
-			}
-		}
-	}
 	resp := codersdk.OrganizationChatModelsResponse{
-		Models:               make([]codersdk.ChatModel, 0, len(configs)),
-		Providers:            providers,
-		UnsupportedProviders: chatprovider.UnsupportedProviders(availability.configuredProviders),
+		Models:    make([]codersdk.ChatModel, 0, len(configs)),
+		Providers: make([]codersdk.ChatModelProviderDescriptor, 0, len(availability.providers)),
 	}
-	providerTypes := make(map[uuid.UUID]database.AIProviderType, len(providers))
-	for _, provider := range providers {
-		providerTypes[provider.ID] = database.AIProviderType(provider.Type)
+	providerTypes := make(map[uuid.UUID]database.AIProviderType, len(availability.providers))
+	var enabledProviderTypes []database.AIProviderType
+	for _, provider := range availability.providers {
+		providerTypes[provider.ID] = provider.Type
+		if provider.Enabled {
+			enabledProviderTypes = append(enabledProviderTypes, provider.Type)
+		}
+		hasUserKey := availability.userHasKey[provider.ID]
+		status := availability.statusByProviderID[provider.ID]
+		resp.Providers = append(resp.Providers, codersdk.ChatModelProviderDescriptor{
+			ID:                 provider.ID,
+			Type:               string(provider.Type),
+			DisplayName:        db2sdk.AIProviderDisplayName(provider.Name, provider.DisplayName),
+			Icon:               provider.Icon,
+			Enabled:            provider.Enabled,
+			HasAPIKey:          provider.HasKey,
+			HasUserAPIKey:      hasUserKey,
+			HasEffectiveAPIKey: provider.HasKey || hasUserKey || provider.KeylessAuth,
+			AllowUserAPIKey:    api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value(),
+			Available:          status.Available,
+			UnavailableReason:  status.UnavailableReason,
+		})
 	}
+	resp.UnsupportedProviders = chatprovider.UnsupportedProviders(enabledProviderTypes)
 	for _, config := range configs {
 		resp.Models = append(resp.Models, convertChatModelConfig(config, providerTypes[config.AIProviderID.UUID]))
 	}
@@ -8580,81 +8524,6 @@ func chatModelConfigReadScope(scopes database.APIKeyScopes) bool {
 		rbac.ScopeName(database.ApiKeyScopeChatModelConfigRead),
 	)
 	return err == nil && covered
-}
-
-// chatModelProviderDescriptors assembles the redacted provider descriptors
-// for the org model collection. The caller already passed the org's model
-// read gate; providers are deployment-scoped and an org admin cannot read
-// them directly, so the fetch runs under a narrow AsChatd context scoped to
-// exactly these two reads and the result is projected to the fixed redacted
-// fields, which exclude key material, base URLs, and headers.
-func (api *API) chatModelProviderDescriptors(
-	ctx context.Context,
-	userID uuid.UUID,
-) ([]codersdk.ChatModelProviderDescriptor, error) {
-	//nolint:gocritic // Fixed redacted projection under the model read gate; see function doc.
-	providers, err := api.Database.GetAIProviders(dbauthz.AsChatd(ctx), database.GetAIProvidersParams{IncludeDisabled: true})
-	if err != nil {
-		return nil, err
-	}
-
-	//nolint:gocritic // Key presence is boolean metadata, not key material; same redaction as the deployment endpoint.
-	keysByProvider, err := loadAIProviderKeysByProvider(dbauthz.AsChatd(ctx), api.Database)
-	if err != nil {
-		return nil, err
-	}
-
-	userKeyStatus := make(map[uuid.UUID]bool)
-	if api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value() {
-		userKeyStatus, err = api.userAIProviderKeyStatusByProviderID(ctx, userID)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	out := make([]codersdk.ChatModelProviderDescriptor, 0, len(providers))
-	for _, provider := range providers {
-		display := provider.Name
-		if provider.DisplayName.Valid && provider.DisplayName.String != "" {
-			display = provider.DisplayName.String
-		}
-		hasKey := false
-		for _, key := range keysByProvider[provider.ID] {
-			if key.APIKey != "" {
-				hasKey = true
-				break
-			}
-		}
-		hasUserKey := userKeyStatus[provider.ID]
-		// Some provider configurations support ambient credentials rather than a
-		// stored key. Actual credential availability is checked by the gateway.
-		supportsAmbientCredentials := provider.Type == database.AIProviderTypeBedrock
-		if !supportsAmbientCredentials {
-			settings, err := db2sdk.AIProviderSettings(provider.Settings)
-			if err != nil {
-				return nil, xerrors.Errorf("decode AI provider settings: %w", err)
-			}
-			supportsAmbientCredentials = aiProviderSupportsAmbientCredentials(settings)
-		}
-		out = append(out, codersdk.ChatModelProviderDescriptor{
-			ID:                 provider.ID,
-			Type:               string(provider.Type),
-			DisplayName:        display,
-			Icon:               provider.Icon,
-			Enabled:            provider.Enabled,
-			HasAPIKey:          hasKey,
-			HasUserAPIKey:      hasUserKey,
-			HasEffectiveAPIKey: hasKey || hasUserKey || supportsAmbientCredentials,
-			AllowUserAPIKey:    api.DeploymentValues.AI.BridgeConfig.AllowBYOK.Value(),
-		})
-	}
-	return out, nil
-}
-
-// aiProviderSupportsAmbientCredentials reports whether the provider's settings
-// support ambient credentials. It does not verify that credentials are available.
-func aiProviderSupportsAmbientCredentials(settings codersdk.AIProviderSettings) bool {
-	return settings.Bedrock != nil || settings.ClaudePlatformAWS != nil
 }
 
 func chatModelConfigRBACObject(config database.ChatModelConfig) rbac.Object {
@@ -8697,7 +8566,7 @@ func (api *API) chatModelConfigProviderType(ctx context.Context, config database
 		return ""
 	}
 	//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
-	provider, err := api.Database.GetAIProviderByID(dbauthz.AsChatd(ctx), config.AIProviderID.UUID)
+	provider, err := api.Database.GetAIProviderSummaryByID(dbauthz.AsAIProviderMetadataReader(ctx), config.AIProviderID.UUID)
 	if err != nil {
 		if !xerrors.Is(err, sql.ErrNoRows) {
 			api.Logger.Warn(ctx, "get AI provider of chat model",
@@ -8718,7 +8587,7 @@ func (e *chatModelConfigProviderModelError) Error() string {
 	return e.Response.Message
 }
 
-func validateChatModelConfigProviderModel(aiProvider database.AIProvider, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
+func validateChatModelConfigProviderModel(aiProvider database.AIProviderSummary, config *codersdk.ChatModelCallConfig) *chatModelConfigProviderModelError {
 	if err := chatopenai.ValidateReasoningMode(string(aiProvider.Type), config); err != nil {
 		return &chatModelConfigProviderModelError{
 			Response: codersdk.Response{Message: "Invalid model config.", Detail: err.Error()},
@@ -8942,7 +8811,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		inserted = config
 
 		//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
-		lockedAIProvider, err := tx.GetAIProviderByIDForReferenceLock(dbauthz.AsChatd(ctx), insertParams.AIProviderID.UUID)
+		lockedAIProvider, err := tx.GetAIProviderSummaryByIDForReferenceLock(dbauthz.AsAIProviderMetadataReader(ctx), insertParams.AIProviderID.UUID)
 		if err != nil {
 			if xerrors.Is(err, sql.ErrNoRows) {
 				return errChatProviderMissing
@@ -9135,7 +9004,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		revalidateProviderModel := updateParams.AIProviderID.Valid && (req.AIProviderID != nil || strings.TrimSpace(req.Model) != "")
 		if revalidateProviderModel || chatopenai.ReasoningMode(req.ModelConfig) != nil {
 			//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
-			aiProvider, err := tx.GetAIProviderByIDForReferenceLock(dbauthz.AsChatd(ctx), updateParams.AIProviderID.UUID)
+			aiProvider, err := tx.GetAIProviderSummaryByIDForReferenceLock(dbauthz.AsAIProviderMetadataReader(ctx), updateParams.AIProviderID.UUID)
 			if err != nil {
 				if xerrors.Is(err, sql.ErrNoRows) {
 					return errChatProviderMissing
@@ -9145,7 +9014,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			if revalidateProviderModel && !aiProvider.Enabled {
 				return errChatProviderDisabled
 			}
-			if err := validateChatModelConfigProviderModel(aiProvider, unmarshalChatModelCallConfig(modelConfigRaw)); err != nil {
+			if err := validateChatModelConfigProviderModel(aiProvider, unmarshalChatModelCallConfig(modelConfigRaw, aiProvider.Type, updateParams.Model)); err != nil {
 				return err
 			}
 		}
@@ -9391,30 +9260,28 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 }
 
 func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
-	modelConfig := unmarshalChatModelCallConfig(config.Options)
-	var reasoningEffortConfig *codersdk.ChatModelReasoningEffortConfig
-	if modelConfig != nil {
-		reasoningEffortConfig = modelConfig.ReasoningEffort
-	}
+	modelConfig := unmarshalChatModelCallConfig(config.Options, providerType, config.Model)
 	computerUseProvider, _ := chatprovider.ComputerUseProvider(providerType, config.Model)
+	efforts := chatprovider.ReasoningEffortsForModel(providerType, config.Model, ptr.NilToEmpty(modelConfig))
 
 	// Active configs always carry a non-null ai_provider_id (CHECK
 	// chat_model_configs_ai_provider_required_when_active).
 	return codersdk.ChatModel{
-		ID:                   config.ID,
-		OrganizationID:       config.OrganizationID,
-		AIProviderID:         config.AIProviderID.UUID,
-		Model:                config.Model,
-		DisplayName:          config.DisplayName,
-		Enabled:              config.Enabled,
-		IsDefault:            config.IsDefault,
-		ContextLimit:         config.ContextLimit,
-		CompressionThreshold: config.CompressionThreshold,
-		ModelConfig:          modelConfig,
-		ReasoningEfforts:     chatprovider.SelectableReasoningEfforts(reasoningEffortConfig),
-		ComputerUseProvider:  computerUseProvider,
-		CreatedAt:            config.CreatedAt,
-		UpdatedAt:            config.UpdatedAt,
+		ID:                     config.ID,
+		OrganizationID:         config.OrganizationID,
+		AIProviderID:           config.AIProviderID.UUID,
+		Model:                  config.Model,
+		DisplayName:            config.DisplayName,
+		Enabled:                config.Enabled,
+		IsDefault:              config.IsDefault,
+		ContextLimit:           config.ContextLimit,
+		CompressionThreshold:   config.CompressionThreshold,
+		ModelConfig:            modelConfig,
+		ReasoningEfforts:       efforts.Selectable,
+		DefaultReasoningEffort: efforts.Default,
+		ComputerUseProvider:    computerUseProvider,
+		CreatedAt:              config.CreatedAt,
+		UpdatedAt:              config.UpdatedAt,
 	}
 }
 
@@ -9503,6 +9370,8 @@ func validateChatModelProviderOptions(options *codersdk.ChatModelProviderOptions
 
 func unmarshalChatModelCallConfig(
 	raw json.RawMessage,
+	providerType database.AIProviderType,
+	model string,
 ) *codersdk.ChatModelCallConfig {
 	if len(raw) == 0 {
 		return nil
@@ -9512,6 +9381,7 @@ func unmarshalChatModelCallConfig(
 	if err := json.Unmarshal(raw, decoded); err != nil {
 		return nil
 	}
+	*decoded = chatprovider.MoveReasoningModelOverride(*decoded, providerType, model)
 	if isZeroChatModelCallConfig(decoded) {
 		return nil
 	}
@@ -9530,12 +9400,13 @@ func isZeroChatModelCallConfig(config *codersdk.ChatModelCallConfig) bool {
 		config.PresencePenalty == nil &&
 		config.FrequencyPenalty == nil &&
 		config.ReasoningEffort == nil &&
+		config.Capabilities == (codersdk.ChatModelCapabilities{}) &&
 		isZeroChatModelOpenAIConfig(config.OpenAIConfig) &&
 		isZeroChatModelProviderOptions(config.ProviderOptions)
 }
 
 func isZeroChatModelOpenAIConfig(config *codersdk.ChatModelOpenAIConfig) bool {
-	return config == nil || (config.UseResponsesAPI == nil && config.ReasoningModel == nil)
+	return config == nil || *config == (codersdk.ChatModelOpenAIConfig{})
 }
 
 func isZeroChatModelProviderOptions(options *codersdk.ChatModelProviderOptions) bool {

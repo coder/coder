@@ -824,6 +824,11 @@ export type APIKeyScope =
 	| "ai_gateway_key:delete"
 	| "ai_gateway_key:read"
 	| "ai_gateway_key:update"
+	| "ai_model_config:*"
+	| "ai_model_config:create"
+	| "ai_model_config:delete"
+	| "ai_model_config:read"
+	| "ai_model_config:update"
 	| "ai_model_price:*"
 	| "ai_model_price:read"
 	| "ai_model_price:update"
@@ -870,6 +875,12 @@ export type APIKeyScope =
 	| "boundary_usage:read"
 	| "boundary_usage:update"
 	| "chat:*"
+	| "chat_automation:*"
+	| "chat_automation:create"
+	| "chat_automation:delete"
+	| "chat_automation:read"
+	| "chat_automation:run"
+	| "chat_automation:update"
 	| "chat:create"
 	| "chat:delete"
 	| "chat_model_config:*"
@@ -908,6 +919,9 @@ export type APIKeyScope =
 	| "crypto_key:delete"
 	| "crypto_key:read"
 	| "crypto_key:update"
+	| "database_migration_attempt:*"
+	| "database_migration_attempt:read"
+	| "database_migration_attempt:update"
 	| "debug_info:*"
 	| "debug_info:read"
 	| "deployment_config:*"
@@ -1093,6 +1107,11 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"ai_gateway_key:delete",
 	"ai_gateway_key:read",
 	"ai_gateway_key:update",
+	"ai_model_config:*",
+	"ai_model_config:create",
+	"ai_model_config:delete",
+	"ai_model_config:read",
+	"ai_model_config:update",
 	"ai_model_price:*",
 	"ai_model_price:read",
 	"ai_model_price:update",
@@ -1139,6 +1158,12 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"boundary_usage:read",
 	"boundary_usage:update",
 	"chat:*",
+	"chat_automation:*",
+	"chat_automation:create",
+	"chat_automation:delete",
+	"chat_automation:read",
+	"chat_automation:run",
+	"chat_automation:update",
 	"chat:create",
 	"chat:delete",
 	"chat_model_config:*",
@@ -1177,6 +1202,9 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"crypto_key:delete",
 	"crypto_key:read",
 	"crypto_key:update",
+	"database_migration_attempt:*",
+	"database_migration_attempt:read",
+	"database_migration_attempt:update",
 	"debug_info:*",
 	"debug_info:read",
 	"deployment_config:*",
@@ -1932,6 +1960,24 @@ export interface AppPreviewSignInResponse {
 	readonly sandbox: string;
 }
 
+// From codersdk/apppreviews.go
+/**
+ * AppPreviewWatchEvent is sent over the preview watch WebSocket on connect
+ * and after filesystem changes that may affect the preview.
+ */
+export interface AppPreviewWatchEvent {
+	/**
+	 * Compare revisions only for equality. A new watcher starts with a fresh
+	 * revision even if the files have not changed.
+	 */
+	readonly revision: string;
+	/**
+	 * Some served paths may not trigger updates because of exclusions,
+	 * symlinks, directory limits, or watch errors.
+	 */
+	readonly truncated?: boolean;
+}
+
 // From codersdk/deployment.go
 export interface AppearanceConfig {
 	readonly application_name: string;
@@ -2342,6 +2388,10 @@ export interface Chat {
 	readonly agent_id?: string;
 	readonly parent_chat_id?: string;
 	readonly root_chat_id?: string;
+	/**
+	 * AutomationID is the chat automation whose run created this chat.
+	 */
+	readonly automation_id?: string;
 	readonly last_model_config_id: string;
 	readonly last_reasoning_effort?: string;
 	readonly title: string;
@@ -2520,6 +2570,146 @@ export interface ChatAttachmentsResponse {
 export interface ChatAutoArchiveDaysResponse {
 	readonly auto_archive_days: number;
 }
+
+// From codersdk/chatautomations.go
+/**
+ * ChatAutomation sends a saved prompt to a chat as its owner, on a schedule
+ * or when an MCP event arrives.
+ */
+export interface ChatAutomation {
+	readonly id: string;
+	readonly organization_id: string;
+	readonly owner_id: string;
+	readonly owner: MinimalUser;
+	readonly name: string;
+	readonly kind: ChatAutomationKind;
+	readonly enabled: boolean;
+	readonly target_mode: ChatAutomationTargetMode;
+	readonly target_chat_id: string | null;
+	readonly target_chat: ChatAutomationChat | null;
+	readonly created_by_chat_id: string | null;
+	readonly created_by_chat: ChatAutomationChat | null;
+	/**
+	 * NewChatModelConfigID and ProjectID apply to new_chat automations.
+	 */
+	readonly new_chat_model_config_id: string | null;
+	readonly project_id: string | null;
+	readonly prompt: string;
+	readonly schedule_cron: string | null;
+	readonly schedule_time_zone: string | null;
+	/**
+	 * Event is set for mcp_event automations.
+	 */
+	readonly event: ChatAutomationEvent | null;
+	/**
+	 * ScheduleNextRunAt is the occurrence that the scheduler runs next.
+	 */
+	readonly schedule_next_run_at: string | null;
+	/**
+	 * NextRunTimes lists up to five upcoming runs of an enabled schedule.
+	 */
+	readonly next_run_times: readonly string[];
+	/**
+	 * LastRun is null until the first run.
+	 */
+	readonly last_run: ChatAutomationLastRun | null;
+	readonly created_at: string;
+	readonly updated_at: string;
+}
+
+// From codersdk/chatautomations.go
+/**
+ * ChatAutomationChat identifies a chat that an automation refers to. The API
+ * sets it only when the caller can read the chat.
+ */
+export interface ChatAutomationChat {
+	readonly id: string;
+	readonly title: string;
+	readonly archived: boolean;
+}
+
+// From codersdk/chatautomations.go
+/**
+ * ChatAutomationEvent is the MCP event that an mcp_event automation
+ * subscribes to.
+ */
+export interface ChatAutomationEvent {
+	/**
+	 * MCPServerConfigID is null after the MCP server config is deleted.
+	 */
+	readonly mcp_server_config_id: string | null;
+	readonly event_name: string;
+	// empty interface{} type, falling back to unknown
+	readonly arguments: Record<string, unknown>;
+	readonly delivery: string;
+	/**
+	 * State is pending while a webhook subscribe runs, and terminated after
+	 * the server ends the subscription. A terminated subscription receives
+	 * no more events.
+	 */
+	readonly state: string;
+}
+
+// From codersdk/chatautomations.go
+export type ChatAutomationKind = "mcp_event" | "schedule";
+
+export const ChatAutomationKinds: ChatAutomationKind[] = [
+	"mcp_event",
+	"schedule",
+];
+
+// From codersdk/chatautomations.go
+/**
+ * ChatAutomationLastRun is the latest run of an automation. It is one
+ * record, not a history.
+ */
+export interface ChatAutomationLastRun {
+	readonly at: string;
+	readonly outcome: ChatAutomationRunOutcome;
+	/**
+	 * Reason says why a run was skipped or refused. It is empty otherwise.
+	 */
+	readonly reason: string;
+	readonly chat_id: string | null;
+	/**
+	 * UnacceptedCount is how many runs were skipped or refused since the
+	 * last accepted run.
+	 */
+	readonly unaccepted_count: number;
+}
+
+// From codersdk/chatautomations.go
+export type ChatAutomationRunOutcome = "accepted" | "refused" | "skipped";
+
+export const ChatAutomationRunOutcomes: ChatAutomationRunOutcome[] = [
+	"accepted",
+	"refused",
+	"skipped",
+];
+
+// From codersdk/chatautomations.go
+/**
+ * ChatAutomationRunResult is the outcome of a Run now request.
+ */
+export interface ChatAutomationRunResult {
+	readonly outcome: ChatAutomationRunOutcome;
+	/**
+	 * Reason says why the run was skipped or refused. It is empty otherwise.
+	 */
+	readonly reason: string;
+	/**
+	 * ChatID is the target chat, or the chat a new_chat run created.
+	 */
+	readonly chat_id: string | null;
+}
+
+// From codersdk/chatautomations.go
+export type ChatAutomationTargetMode = "existing_chat" | "new_chat";
+
+export const ChatAutomationTargetModes: ChatAutomationTargetMode[] = [
+	"existing_chat",
+	"new_chat",
+];
 
 // From codersdk/chats.go
 export type ChatBusyBehavior = "queue" | "steer";
@@ -3202,6 +3392,10 @@ export interface ChatMessage {
 	 * it.
 	 */
 	readonly queued_message_id?: number;
+	/**
+	 * AutomationID is the chat automation whose run sent this message.
+	 */
+	readonly automation_id?: string;
 }
 
 // From codersdk/chats.go
@@ -3371,10 +3565,16 @@ export interface ChatModel {
 	readonly compression_threshold: number;
 	readonly model_config?: ChatModelCallConfig;
 	/**
-	 * Lists selectable reasoning effort values through the model's configured
-	 * maximum.
+	 * Lists the reasoning effort levels a user can select: the levels the model
+	 * accepts, up to the model's configured maximum. When every accepted level is
+	 * above the maximum, it lists the lowest accepted level alone.
 	 */
 	readonly reasoning_efforts?: readonly string[];
+	/**
+	 * The level a request uses when the user selects no level. It is one of
+	 * `reasoning_efforts`.
+	 */
+	readonly default_reasoning_effort?: string;
 	/**
 	 * Names the computer use tool that Coder sends for this model. It is omitted
 	 * when computer use can't run on the model.
@@ -3430,8 +3630,17 @@ export interface ChatModelCallConfig {
 	readonly presence_penalty?: number;
 	readonly frequency_penalty?: number;
 	readonly reasoning_effort?: ChatModelReasoningEffortConfig;
+	readonly capabilities?: ChatModelCapabilities;
 	readonly openai_config?: ChatModelOpenAIConfig;
 	readonly provider_options?: ChatModelProviderOptions;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatModelCapabilities overrides what Coder detects a model supports.
+ */
+export interface ChatModelCapabilities {
+	readonly reasoning?: boolean;
 }
 
 // From codersdk/chats.go
@@ -3480,6 +3689,9 @@ export interface ChatModelOpenAICompatProviderOptions {
  */
 export interface ChatModelOpenAIConfig {
 	readonly use_responses_api?: boolean;
+	/**
+	 * @deprecated use ChatModelCapabilities.Reasoning.
+	 */
 	readonly reasoning_model?: boolean;
 }
 
@@ -3717,6 +3929,20 @@ export interface ChatModelVercelProviderOptions {
 	// empty interface{} type, falling back to unknown
 	readonly extra_body?: Record<string, unknown>;
 }
+
+// From codersdk/users.go
+/**
+ * ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
+ * ChatOverviewSectionOrder.
+ */
+export const ChatOverviewSectionIDMaxLength = 32;
+
+// From codersdk/users.go
+/**
+ * ChatOverviewSectionOrderMaxEntries is the most section IDs a
+ * ChatOverviewSectionOrder can hold.
+ */
+export const ChatOverviewSectionOrderMaxEntries = 16;
 
 // From codersdk/chats.go
 /**
@@ -4739,6 +4965,38 @@ export interface CreateAIProviderRequest {
 	readonly base_url: string;
 	readonly api_keys?: readonly string[];
 	readonly settings?: AIProviderSettings;
+}
+
+// From codersdk/chatautomations.go
+/**
+ * CreateChatAutomationRequest creates a schedule automation that the caller
+ * owns. The only validate tag is required: the request reader echoes the
+ * value of a field that fails a tag, and a missing field has an empty value.
+ */
+export interface CreateChatAutomationRequest {
+	readonly name: string;
+	/**
+	 * Enabled defaults to true.
+	 */
+	readonly enabled?: boolean;
+	readonly target_mode: ChatAutomationTargetMode;
+	/**
+	 * TargetChatID is the root chat, owned by the caller, of an
+	 * existing_chat automation.
+	 */
+	readonly target_chat_id?: string;
+	/**
+	 * NewChatModelConfigID and ProjectID apply to new_chat automations.
+	 */
+	readonly new_chat_model_config_id?: string;
+	readonly project_id?: string;
+	/**
+	 * ScheduleCron is a five-field cron expression that runs at most every
+	 * five minutes, and ScheduleTimeZone is an IANA time zone name.
+	 */
+	readonly schedule_cron: string;
+	readonly schedule_time_zone: string;
+	readonly prompt: string;
 }
 
 // From codersdk/chats.go
@@ -9332,6 +9590,15 @@ export interface PreviewParameterValidation {
  */
 export const PreviewSessionTokenCookie = "coder_preview_session_token";
 
+// From codersdk/apppreviews.go
+/**
+ * PreviewWatchUnavailableCloseCode is the WebSocket close status code sent by
+ * coderd when a preview cannot be watched: it is not a published file
+ * preview, or the workspace agent does not support watching. Clients should
+ * not reconnect after receiving this code.
+ */
+export const PreviewWatchUnavailableCloseCode = 4004;
+
 // From codersdk/deployment.go
 export interface PrometheusConfig {
 	readonly enable: boolean;
@@ -9700,6 +9967,7 @@ export type RBACAction =
 	| "read"
 	| "read_personal"
 	| "read_secret"
+	| "run"
 	| "ssh"
 	| "share"
 	| "unassign"
@@ -9721,6 +9989,7 @@ export const RBACActions: RBACAction[] = [
 	"read",
 	"read_personal",
 	"read_secret",
+	"run",
 	"ssh",
 	"share",
 	"unassign",
@@ -9736,6 +10005,7 @@ export const RBACActions: RBACAction[] = [
 // From codersdk/rbacresources_gen.go
 export type RBACResource =
 	| "ai_gateway_key"
+	| "ai_model_config"
 	| "ai_provider"
 	| "ai_model_price"
 	| "ai_seat"
@@ -9747,11 +10017,13 @@ export type RBACResource =
 	| "boundary_log"
 	| "boundary_usage"
 	| "chat"
+	| "chat_automation"
 	| "chat_model_config"
 	| "chat_project"
 	| "chat_project_memory"
 	| "connection_log"
 	| "crypto_key"
+	| "database_migration_attempt"
 	| "debug_info"
 	| "deployment_config"
 	| "deployment_stats"
@@ -9794,6 +10066,7 @@ export type RBACResource =
 
 export const RBACResources: RBACResource[] = [
 	"ai_gateway_key",
+	"ai_model_config",
 	"ai_provider",
 	"ai_model_price",
 	"ai_seat",
@@ -9805,11 +10078,13 @@ export const RBACResources: RBACResource[] = [
 	"boundary_log",
 	"boundary_usage",
 	"chat",
+	"chat_automation",
 	"chat_model_config",
 	"chat_project",
 	"chat_project_memory",
 	"connection_log",
 	"crypto_key",
+	"database_migration_attempt",
 	"debug_info",
 	"deployment_config",
 	"deployment_stats",
@@ -9978,11 +10253,13 @@ export type ResourceType =
 	| "chat_instruction_settings"
 	| "chat_model_config"
 	| "chat_operational_settings"
+	| "chat_organization_model_override"
 	| "chat_organization_system_prompt"
 	| "chat_project"
 	| "chat_project_instructions"
 	| "chat_project_memory"
 	| "chat_project_skill"
+	| "chat_user_model_override"
 	| "convert_login"
 	| "custom_role"
 	| "experiment_rule"
@@ -10028,11 +10305,13 @@ export const ResourceTypes: ResourceType[] = [
 	"chat_instruction_settings",
 	"chat_model_config",
 	"chat_operational_settings",
+	"chat_organization_model_override",
 	"chat_organization_system_prompt",
 	"chat_project",
 	"chat_project_instructions",
 	"chat_project_memory",
 	"chat_project_skill",
+	"chat_user_model_override",
 	"convert_login",
 	"custom_role",
 	"experiment_rule",
@@ -11633,6 +11912,15 @@ export interface UpdateChatAutoArchiveDaysRequest {
 	readonly auto_archive_days: number;
 }
 
+// From codersdk/chatautomations.go
+/**
+ * UpdateChatAutomationRequest turns an automation on or off. Turning it on
+ * resumes with the next occurrence; missed occurrences do not run.
+ */
+export interface UpdateChatAutomationRequest {
+	readonly enabled: boolean;
+}
+
 // From codersdk/chats.go
 /**
  * UpdateChatDebugLoggingAllowUsersRequest is the admin request to
@@ -12209,6 +12497,16 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 	readonly reasoning_effort?: string;
 }
 
+// From codersdk/userworkspaceschedule.go
+/**
+ * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
+ * schedule. Both fields follow UserDefaultWorkspaceSchedule.
+ */
+export interface UpdateUserDefaultWorkspaceScheduleRequest {
+	readonly autostart_schedule: string;
+	readonly ttl_ms?: number;
+}
+
 // From codersdk/users.go
 /**
  * UpdateUserEmailRequest changes a user's email by matching their current
@@ -12237,6 +12535,13 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly code_diff_display_mode?: AgentDisplayMode;
 	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
+	readonly agent_chat_overview_open?: boolean;
+	/**
+	 * Replaces the stored chat overview section order when set. Omitting it
+	 * leaves the order unchanged, and an empty list resets it to the default
+	 * order.
+	 */
+	readonly chat_overview_section_order?: readonly string[];
 }
 
 // From codersdk/users.go
@@ -12700,6 +13005,25 @@ export interface UserChatProviderConfig {
 	readonly byok_enabled: boolean;
 }
 
+// From codersdk/userworkspaceschedule.go
+/**
+ * UserDefaultWorkspaceSchedule is the autostart and autostop schedule that
+ * new workspaces of a user get when their create request sets neither.
+ * A user who has not saved a default gets both fields empty.
+ */
+export interface UserDefaultWorkspaceSchedule {
+	/**
+	 * AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.
+	 * Empty means autostart is off.
+	 */
+	readonly autostart_schedule: string;
+	/**
+	 * TTLMillis is how long a workspace runs after it starts. Zero or nil
+	 * means the workspace uses the template's default TTL.
+	 */
+	readonly ttl_ms?: number;
+}
+
 // From codersdk/insights.go
 /**
  * UserLatency shows the connection latency for a user.
@@ -12780,6 +13104,16 @@ export interface UserPreferenceSettings {
 	readonly code_diff_display_mode: AgentDisplayMode;
 	readonly collapse_assistant_steps: boolean;
 	readonly agent_chat_send_shortcut: AgentChatSendShortcut;
+	/**
+	 * AgentChatOverviewOpen is whether the chat overview card shows when the
+	 * chat has room for it. It is true until the user closes the card.
+	 */
+	readonly agent_chat_overview_open: boolean;
+	/**
+	 * The chat overview section IDs in the user's display order. Empty, never
+	 * null, when the user keeps the default order.
+	 */
+	readonly chat_overview_section_order: readonly string[];
 }
 
 // From codersdk/deployment.go

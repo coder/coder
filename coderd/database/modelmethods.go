@@ -135,6 +135,20 @@ func (o UserAIBudgetOverride) Auditable(username, groupName string) AuditableUse
 	}
 }
 
+// AuditableChatUserModelOverride names the user affected by a personal override.
+type AuditableChatUserModelOverride struct {
+	ChatUserModelOverride
+	Username string `json:"username"`
+}
+
+// Auditable returns the personal override with the affected user's name.
+func (o ChatUserModelOverride) Auditable(username string) AuditableChatUserModelOverride {
+	return AuditableChatUserModelOverride{
+		ChatUserModelOverride: o,
+		Username:              username,
+	}
+}
+
 // AuditableChatProjectInstructions is the audit-log representation of
 // ChatProjectInstruction. It adds the project's name so audit entries name
 // the project instead of only its UUID.
@@ -271,6 +285,13 @@ func ChatProjectMemoryRBACObject(project ChatProject) rbac.Object {
 	return obj.
 		WithACLUserList(chatProjectMemoryACL(project.UserACL)).
 		WithGroupACL(chatProjectMemoryACL(project.GroupACL))
+}
+
+func (a ChatAutomation) RBACObject() rbac.Object {
+	return rbac.ResourceChatAutomation.
+		WithID(a.ID).
+		InOrg(a.OrganizationID).
+		WithOwner(a.OwnerID.String())
 }
 
 func (c Chat) RBACObject() rbac.Object {
@@ -573,7 +594,7 @@ func (w Workspace) WorkspaceTable() WorkspaceTable {
 		Deleted:           w.Deleted,
 		Name:              w.Name,
 		AutostartSchedule: w.AutostartSchedule,
-		Ttl:               w.Ttl,
+		TTL:               w.TTL,
 		LastUsedAt:        w.LastUsedAt,
 		DormantAt:         w.DormantAt,
 		DeletingAt:        w.DeletingAt,
@@ -879,7 +900,7 @@ func ConvertWorkspaceRows(rows []GetWorkspacesRow) ([]Workspace, error) {
 			Deleted:                 r.Deleted,
 			Name:                    r.Name,
 			AutostartSchedule:       r.AutostartSchedule,
-			Ttl:                     r.Ttl,
+			TTL:                     r.TTL,
 			LastUsedAt:              r.LastUsedAt,
 			DormantAt:               r.DormantAt,
 			DeletingAt:              r.DeletingAt,
