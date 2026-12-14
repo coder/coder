@@ -4,8 +4,16 @@
 #
 # Usage:
 #   1. Add the "cherry-pick" label to a PR targeting main.
-#   2. When the PR merges (or if already merged), the workflow detects the
-#      latest release/* branch and opens a cherry-pick PR against it.
+#   2. After the PR merges, the workflow finds the latest release/2.X branch
+#      and opens a cherry-pick PR against it.
+#
+# The workflow doesn't run on pull request events. It runs:
+#   - on every push to main, which covers a label added before the merge,
+#   - every 15 minutes, which covers a label added after the merge and
+#     retries runs that failed, and
+#   - on demand: gh workflow run cherry-pick.yaml -f pr_number=<pr>
+# Each run asks the API which labeled, merged PRs still have no cherry-pick
+# PR (.github/scripts/backport-candidates.sh), so repeated runs are harmless.
 #
 # The created PRs follow existing repo conventions:
 #   - Branch:  backport/<pr>-to-<version>
@@ -15,43 +23,101 @@
 
 name: Cherry-pick to release
 on:
-  pull_request_target:
+  push:
     branches:
       - main
-    types:
-      - closed
-      - labeled
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Merged PR to cherry-pick now. Empty looks at recent PRs instead."
+        type: string
+        required: false
+      lookback_hours:
+        description: "Without pr_number: look at PRs merged or labeled in the last N hours (1 to 720)"
+        type: number
+        default: 6
+      dry_run:
+        description: "List the cherry-picks without opening PRs"
+        type: boolean
+        default: false
 
 permissions: {}
 
-# Prevent duplicate runs for the same PR when both 'closed' and 'labeled'
-# fire in quick succession.
+# One sweep at a time. A run for a named PR gets its own group, so a waiting
+# sweep can't replace it.
 concurrency:
-  group: cherry-pick-${{ github.event.pull_request.number }}
+  group: cherry-pick-${{ inputs.pr_number || 'sweep' }}
+  cancel-in-progress: false
 
 jobs:
+  find:
+    name: Find PRs to cherry-pick
+    # The App key below only signs for main, so a run from another ref can't
+    # do anything useful.
+    if: github.ref == 'refs/heads/main'
+    # Read-only, with no environment and no secrets.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      pairs: ${{ steps.find.outputs.pairs || '[]' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Find PRs to cherry-pick
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: cherry-pick
+          TARGETS: latest
+          PR_NUMBER: ${{ inputs.pr_number }}
+          # Much longer than the schedule interval, so a PR missed by a failed
+          # or delayed run is picked up by a later one.
+          LOOKBACK_HOURS: ${{ inputs.lookback_hours || 6 }}
+        run: bash .github/scripts/backport-candidates.sh
+
   cherry-pick:
-    name: Cherry-pick to latest release
+    # The PR title is left out: it is free text.
+    name: "Cherry-pick #${{ matrix.pair.number }} to ${{ matrix.pair.branch }}"
+    needs: find
     # Writes go through the backport GitHub App token below, so the job
     # token only needs to read the repository for checkout.
     permissions:
       contents: read
       id-token: write # Cloud KMS signs the backporter App's JWT
-    if: >
-      github.event.pull_request.merged == true &&
-      contains(github.event.pull_request.labels.*.name, 'cherry-pick')
+    if: ${{ needs.find.outputs.pairs != '[]' && !inputs.dry_run }}
     runs-on: ubuntu-latest
     environment: main
+    strategy:
+      matrix:
+        pair: ${{ fromJson(needs.find.outputs.pairs) }}
+      fail-fast: false
+    # backport.yaml uses the same branch names, so a PR with both labels
+    # must not be processed by both workflows at once.
+    concurrency:
+      group: backport-${{ matrix.pair.number }}-to-${{ matrix.pair.version }}
+      cancel-in-progress: false
     env:
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-      PR_TITLE: ${{ github.event.pull_request.title }}
-      PR_URL: ${{ github.event.pull_request.html_url }}
-      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-      SENDER: ${{ github.event.sender.login }}
+      PR_NUMBER: ${{ matrix.pair.number }}
+      PR_TITLE: ${{ matrix.pair.title }}
+      PR_URL: ${{ matrix.pair.url }}
+      MERGE_SHA: ${{ matrix.pair.merge_sha }}
+      # Who owns the cherry-pick PR: the person who added the label, or the
+      # person who merged the PR when a bot added it. Empty when both are bots.
+      OWNER: ${{ matrix.pair.owner }}
+      RELEASE_BRANCH: ${{ matrix.pair.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history required for cherry-pick and branch discovery.
+          # Full history required for cherry-pick.
           fetch-depth: 0
           persist-credentials: false
 
@@ -88,21 +154,6 @@ jobs:
           # Configure git to authenticate pushes with the App token
           # since persist-credentials is disabled on checkout.
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-
-          # Find the latest release branch matching the exact release/2.X
-          # pattern (no suffixes like release/2.31_hotfix).
-          RELEASE_BRANCH=$(
-            git branch -r \
-              | grep -E '^\s*origin/release/2\.[0-9]+$' \
-              | sed 's|.*origin/||' \
-              | sort -t. -k2 -n -r \
-              | head -1
-          )
-
-          if [ -z "$RELEASE_BRANCH" ]; then
-            echo "::error::No release branch found."
-            exit 1
-          fi
 
           # Strip the release/ prefix for naming.
           VERSION="${RELEASE_BRANCH#release/}"
@@ -171,18 +222,22 @@ jobs:
             git push origin "$BACKPORT_BRANCH"
           fi
 
+          REQUESTED_BY=""
+          if [ -n "$OWNER" ]; then
+            REQUESTED_BY="Requested by: @${OWNER}"
+          fi
           BODY=$(cat <<EOF
           Cherry-pick of ${PR_URL}
 
           Original PR: #${PR_NUMBER} — ${PR_TITLE}
           Merge commit: ${MERGE_SHA}
-          Requested by: @${SENDER}
+          ${REQUESTED_BY}
           EOF
           )
 
           TITLE="${PR_TITLE} (#${PR_NUMBER})"
           # Mark conflicts with a suffix, as backport.yaml does, so the title
-          # still starts with fix: for pr-cherry-pick-check.yaml.
+          # still starts with fix: for the release branch title check.
           if [ "$CONFLICT" = true ]; then
             TITLE="${TITLE} (conflicts)"
           fi
@@ -210,8 +265,12 @@ jobs:
           )
 
           gh pr edit "$NEW_PR_URL" --add-label "$CHERRY_PICK_LABEL" || echo "::warning::Could not add label ${CHERRY_PICK_LABEL} to ${NEW_PR_URL}."
-          gh pr edit "$NEW_PR_URL" --add-assignee "$SENDER" || echo "::warning::Could not assign @${SENDER} to ${NEW_PR_URL}."
-          gh pr edit "$NEW_PR_URL" --add-reviewer "$SENDER" || echo "::warning::Could not request review from @${SENDER} on ${NEW_PR_URL}."
+          if [ -n "$OWNER" ]; then
+            gh pr edit "$NEW_PR_URL" --add-assignee "$OWNER" || echo "::warning::Could not assign @${OWNER} to ${NEW_PR_URL}."
+            gh pr edit "$NEW_PR_URL" --add-reviewer "$OWNER" || echo "::warning::Could not request review from @${OWNER} on ${NEW_PR_URL}."
+          else
+            echo "::warning::Neither the labeler nor the merger of #${PR_NUMBER} is a person; ${NEW_PR_URL} has no assignee."
+          fi
 
           # Comment on the original PR to notify the author.
           COMMENT="Cherry-pick PR created: ${NEW_PR_URL}"
