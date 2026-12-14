@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
+	openaicomputeruse "github.com/coder/coder/v2/coderd/x/chatd/chatopenai/computeruse"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk/toolsdk/workspacetools"
@@ -32,10 +34,23 @@ const (
 	recoveryClassReplayable   = "replayable"
 	recoveryClassAtMostOnce   = chatprompt.ToolCallRecoveryClassAtMostOnce
 
-	// Default per-call durability budget.
-	defaultToolBudget = 15 * time.Minute
+	defaultToolBudget  = 15 * time.Minute
+	toolBudgetHeadroom = 2 * time.Minute
+	// Covers workspace build (10m) + agent connect (2m) + startup scripts (10m)
+	// plus 3m headroom.
+	workspaceCreateStartBudget = 25 * time.Minute
+	// Covers waiting on an in-progress build (10m) + stop build (10m) plus
+	// toolBudgetHeadroom.
+	workspaceStopBudget = 22 * time.Minute
+	// Minimum budget for any computer call.
+	computerMinBudget = 5 * time.Minute
+	// Added to stream silence timeout for advisor model calls.
+	advisorHeadroom = 5 * time.Minute
 	// Bounds detached DB/agent writes during completion, expiry, and cancel.
 	journalPersistTimeout = 5 * time.Second
+	// Caps duration arithmetic so large user-supplied timeouts cannot overflow
+	// int64 nanoseconds or Postgres interval bounds.
+	maxBudgetDuration = 24 * time.Hour * 365
 )
 
 type readOnlyMCPTool interface {
@@ -44,6 +59,28 @@ type readOnlyMCPTool interface {
 
 type mcpServerConfigTool interface {
 	MCPServerConfigID() uuid.UUID
+}
+
+// clampSecondsToDuration converts seconds to a Duration in [0, maxBudgetDuration].
+func clampSecondsToDuration(seconds int) time.Duration {
+	if seconds <= 0 {
+		return 0
+	}
+	maxSeconds := int64(maxBudgetDuration / time.Second)
+	if int64(seconds) >= maxSeconds {
+		return maxBudgetDuration
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// cappedAddDuration returns min(a+b, maxBudgetDuration) without int64 overflow.
+func cappedAddDuration(a, b time.Duration) time.Duration {
+	a = max(0, min(a, maxBudgetDuration))
+	b = max(0, min(b, maxBudgetDuration))
+	if a > maxBudgetDuration-b {
+		return maxBudgetDuration
+	}
+	return a + b
 }
 
 func classifyToolRecovery(toolName string, tool fantasy.AgentTool) string {
@@ -97,6 +134,101 @@ func classifyToolRecovery(toolName string, tool fantasy.AgentTool) string {
 	return recoveryClassAtMostOnce
 }
 
+// deriveToolCallBudget returns the durable call budget and whether the budget
+// equals a wait tool's declared wait duration plus toolBudgetHeadroom
+// (hasWaitBudget, used to compute ToolCallBudget.RemainingWait on retry).
+func deriveToolCallBudget(toolName, rawInput string, streamSilenceTimeout time.Duration) (budget time.Duration, hasWaitBudget bool) {
+	switch toolName {
+	case chattool.ExecuteToolName:
+		var args chattool.ExecuteArgs
+		if err := json.Unmarshal([]byte(rawInput), &args); err != nil {
+			return defaultToolBudget, false
+		}
+		if args.RunInBackground != nil && *args.RunInBackground {
+			return defaultToolBudget, false
+		}
+		if bg, _ := workspacetools.StripBackgroundSuffix(args.Command); bg {
+			return defaultToolBudget, false
+		}
+		declared, err := workspacetools.ResolveExecuteTimeout(args.Timeout, 0)
+		if err != nil {
+			declared = workspacetools.DefaultExecuteTimeout
+		}
+		return cappedAddDuration(declared, toolBudgetHeadroom), false
+
+	case "process_output":
+		var args chattool.ProcessOutputArgs
+		if err := json.Unmarshal([]byte(rawInput), &args); err != nil {
+			return cappedAddDuration(workspacetools.DefaultProcessOutputWait, toolBudgetHeadroom), true
+		}
+		declared, err := workspacetools.ResolveProcessOutputWait(args.WaitTimeout)
+		if err != nil {
+			declared = workspacetools.DefaultProcessOutputWait
+		}
+		return cappedAddDuration(declared, toolBudgetHeadroom), true
+
+	case "wait_agent":
+		var args waitAgentArgs
+		if err := json.Unmarshal([]byte(rawInput), &args); err != nil {
+			args = waitAgentArgs{}
+		}
+		return cappedAddDuration(args.timeout(), toolBudgetHeadroom), true
+
+	case "acp_wait_agent":
+		var args acpWaitArgs
+		if err := json.Unmarshal([]byte(rawInput), &args); err != nil {
+			args = acpWaitArgs{}
+		}
+		return cappedAddDuration(args.timeout(), toolBudgetHeadroom), true
+
+	case "create_workspace", "start_workspace":
+		return workspaceCreateStartBudget, false
+
+	case "stop_workspace":
+		return workspaceStopBudget, false
+
+	case "computer":
+		waitTotal := computerWaitDuration(rawInput)
+		return max(computerMinBudget, cappedAddDuration(waitTotal, toolBudgetHeadroom)), false
+
+	case chatadvisor.ToolName:
+		silence := streamSilenceTimeout
+		if silence <= 0 {
+			silence = chatloop.DefaultStreamSilenceTimeout
+		}
+		return max(defaultToolBudget, cappedAddDuration(silence, advisorHeadroom)), false
+
+	default:
+		return defaultToolBudget, false
+	}
+}
+
+func computerWaitDuration(rawInput string) time.Duration {
+	var single struct {
+		Action   string `json:"action"`
+		Duration int64  `json:"duration"`
+	}
+	if err := json.Unmarshal([]byte(rawInput), &single); err == nil && single.Duration > 0 {
+		switch single.Action {
+		case "wait", "hold_key":
+			secs := min(single.Duration, int64(chattool.ComputerUseMaxDurationSeconds))
+			return time.Duration(secs) * time.Second
+		}
+	}
+	if parsed, err := openaicomputeruse.ParseInput(rawInput); err == nil && parsed != nil {
+		// Sum wait actions directly instead of calling DesktopActions, which
+		// requires desktop dimensions we do not have here.
+		var total time.Duration
+		for _, a := range parsed.Actions {
+			if a.Type == "wait" {
+				total = cappedAddDuration(total, openaicomputeruse.OpenAIWaitDuration)
+			}
+		}
+		return total
+	}
+	return 0
+}
+
 type journalCallState struct {
 	id            uuid.UUID
 	recoveryClass string
@@ -106,16 +238,17 @@ type journalCallState struct {
 }
 
 type dbToolCallJournal struct {
-	store              database.Store
-	clock              quartz.Clock
-	logger             slog.Logger
-	chat               database.Chat
-	runnerID           uuid.UUID
-	historyVersion     int64
-	messageID          int64
-	toolCallIDs        map[string]uuid.UUID
-	toolNameToConfigID map[string]uuid.UUID
-	agentConnFn        func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error)
+	store                database.Store
+	clock                quartz.Clock
+	logger               slog.Logger
+	chat                 database.Chat
+	runnerID             uuid.UUID
+	historyVersion       int64
+	messageID            int64
+	toolCallIDs          map[string]uuid.UUID
+	toolNameToConfigID   map[string]uuid.UUID
+	streamSilenceTimeout time.Duration
+	agentConnFn          func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error)
 
 	mu    sync.Mutex
 	calls map[string]journalCallState
@@ -131,23 +264,25 @@ func newDBToolCallJournal(
 	messageID int64,
 	toolCallIDs map[string]uuid.UUID,
 	toolNameToConfigID map[string]uuid.UUID,
+	streamSilenceTimeout time.Duration,
 	agentConnFn func(context.Context, uuid.UUID) (workspacesdk.AgentConn, func(), error),
 ) *dbToolCallJournal {
 	if clock == nil {
 		clock = quartz.NewReal()
 	}
 	return &dbToolCallJournal{
-		store:              store,
-		clock:              clock,
-		logger:             logger,
-		chat:               chat,
-		runnerID:           runnerID,
-		historyVersion:     historyVersion,
-		messageID:          messageID,
-		toolCallIDs:        toolCallIDs,
-		toolNameToConfigID: toolNameToConfigID,
-		agentConnFn:        agentConnFn,
-		calls:              make(map[string]journalCallState, len(toolCallIDs)),
+		store:                store,
+		clock:                clock,
+		logger:               logger,
+		chat:                 chat,
+		runnerID:             runnerID,
+		historyVersion:       historyVersion,
+		messageID:            messageID,
+		toolCallIDs:          toolCallIDs,
+		toolNameToConfigID:   toolNameToConfigID,
+		streamSilenceTimeout: streamSilenceTimeout,
+		agentConnFn:          agentConnFn,
+		calls:                make(map[string]journalCallState, len(toolCallIDs)),
 	}
 }
 
@@ -190,7 +325,7 @@ func (j *dbToolCallJournal) Begin(
 	}
 
 	recoveryClass := classifyToolRecovery(tc.ToolName, input.Tool)
-	budget := defaultToolBudget
+	budget, hasWaitBudget := deriveToolCallBudget(tc.ToolName, tc.Input, j.streamSilenceTimeout)
 	mcpConfigID := j.mcpConfigIDFor(tc.ToolName, input.Tool)
 
 	startedAt := input.StartedAt
@@ -263,11 +398,22 @@ func (j *dbToolCallJournal) Begin(
 			startedAt:     rowStartedAt,
 		})
 		// DispatchChatToolCall wrote started_at under the fence so completion
-		// bills only this attempt's active runtime.
-		remaining := rowDeadlineAt.Sub(row.DbNow)
+		// bills only this attempt's active runtime. DispatchedAt remains the
+		// original dispatch (mapped onto the runner's local clock) for
+		// execute's WallDurationMs.
+		now := j.clock.Now()
+		localDeadline := now.Add(rowDeadlineAt.Sub(row.DbNow))
+		budgetVal := chattool.ToolCallBudget{
+			DispatchedAt: now.Add(rowDispatchedAt.Sub(row.DbNow)),
+		}
+		if hasWaitBudget {
+			budgetVal.RemainingWait = max(0, rowDeadlineAt.Add(-toolBudgetHeadroom).Sub(row.DbNow))
+			budgetVal.HasWaitBudget = true
+		}
 		return chatloop.JournalBeginResult{
 			Action:        chatloop.JournalActionRun,
-			LocalDeadline: j.clock.Now().Add(remaining),
+			CallContext:   chattool.WithToolCallBudget(ctx, budgetVal),
+			LocalDeadline: localDeadline,
 			StartedAt:     rowStartedAt,
 		}, nil
 
@@ -307,10 +453,13 @@ func (j *dbToolCallJournal) Finish(ctx context.Context, input chatloop.JournalFi
 	}
 
 	// Per-call budget expired while outer context is alive. If an at_most_once
-	// tool returned a non-error response as the timer fired, persist that real
-	// response instead of synthesizing an expiry error.
-	if input.BudgetExpired && (state.recoveryClass != recoveryClassAtMostOnce || input.RunErr != nil || input.Response.IsError) {
-		resp := j.synthesizeExpiredResponse(ctx, input.Call, state.id, state.budget, expiryReasonBudgetExceeded)
+	// or wait tool returned a real non-error response as the timer fired
+	// (e.g., during post-wait recording cleanup), persist that real response
+	// instead of synthesizing an expiry result.
+	keepRealResponse := (state.recoveryClass == recoveryClassAtMostOnce || state.recoveryClass == recoveryClassWait) &&
+		input.RunErr == nil && !input.Response.IsError
+	if input.BudgetExpired && !keepRealResponse {
+		resp := j.synthesizeExpiredResponse(ctx, input.Call, state.id, state.recoveryClass, state.budget, expiryReasonBudgetExceeded)
 		return j.completeCAS(ctx, state, resp, nil, sql.NullTime{Time: completedAt, Valid: true})
 	}
 
@@ -417,7 +566,7 @@ func (j *dbToolCallJournal) expireOnResume(
 	mcpConfigID uuid.UUID,
 	reason toolExpiryReason,
 ) (chatloop.JournalBeginResult, error) {
-	resp := j.synthesizeExpiredResponse(ctx, tc, callID, budget, reason)
+	resp := j.synthesizeExpiredResponse(ctx, tc, callID, recoveryClass, budget, reason)
 	res, err := j.completeCAS(ctx, journalCallState{
 		id:            callID,
 		recoveryClass: recoveryClass,
@@ -441,6 +590,7 @@ func (j *dbToolCallJournal) synthesizeExpiredResponse(
 	ctx context.Context,
 	tc fantasy.ToolCallContent,
 	callID uuid.UUID,
+	recoveryClass string,
 	budget time.Duration,
 	reason toolExpiryReason,
 ) fantasy.ToolResponse {
@@ -449,6 +599,10 @@ func (j *dbToolCallJournal) synthesizeExpiredResponse(
 			"tool call %s started earlier and its result was not recorded; the operation may still be running or may have completed. Verify current state before retrying.",
 			tc.ToolName,
 		))
+	}
+
+	if recoveryClass == recoveryClassWait {
+		return synthesizeWaitExpiredResponse(tc)
 	}
 
 	// Do not SIGKILL execute on budget expiry: live execute timeouts leave the
@@ -489,6 +643,42 @@ func (j *dbToolCallJournal) synthesizeExpiredResponse(
 		"tool call %s exceeded its time budget (%s); operation may have completed or partially applied side effects. Verify current state before retrying.",
 		tc.ToolName, budget.Round(time.Second),
 	))
+}
+
+func synthesizeWaitExpiredResponse(tc fantasy.ToolCallContent) fantasy.ToolResponse {
+	// Do not fabricate target state (such as status: "running") without
+	// observing the target; report timed_out: true with an explicit note to
+	// call the wait tool again.
+	switch tc.ToolName {
+	case "wait_agent":
+		var args waitAgentArgs
+		if err := json.Unmarshal([]byte(tc.Input), &args); err != nil {
+			args = waitAgentArgs{}
+		}
+		return toolJSONResponse(map[string]any{
+			"chat_id":   strings.TrimSpace(args.ChatID),
+			"note":      "wait budget expired before target state was read; call wait_agent or list_agents to check current status",
+			"timed_out": true,
+		})
+	case "acp_wait_agent":
+		var args acpWaitArgs
+		if err := json.Unmarshal([]byte(tc.Input), &args); err != nil {
+			args = acpWaitArgs{}
+		}
+		session := workspacesdk.ACPSessionID{
+			HarnessSlug:      args.HarnessID,
+			SessionID:        args.SessionID,
+			WorkingDirectory: args.WorkingDirectory,
+		}
+		return (acpToolset{}).waitResponse(session, workspacesdk.ACPSession{}, newACPTranscript(), true)
+	case "process_output":
+		return toolJSONResponse(workspacetools.ExecuteResult{
+			Success: true,
+			Note:    "wait budget expired before process state was read; call process_output to check current status",
+		})
+	default:
+		return toolJSONResponse(map[string]any{"timed_out": true})
+	}
 }
 
 func (j *dbToolCallJournal) bestEffortCancelOnAgent(ctx context.Context, callID uuid.UUID, toolName string) (fantasy.ToolResponse, bool) {

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -174,11 +176,11 @@ func (e journalTestChatEnv) newJournal(
 	return newDBToolCallJournal(
 		e.db, clk, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
 		e.chat, e.runnerID, e.chat.HistoryVersion, e.assistantMsgID,
-		ids, toolConfigIDs, agentConnFn,
+		ids, toolConfigIDs, 0, agentConnFn,
 	)
 }
 
-func TestToolCallJournalClassifyRecovery(t *testing.T) {
+func TestToolCallJournalClassifyRecoveryAndBudgets(t *testing.T) {
 	t.Parallel()
 
 	require.Equal(t, recoveryClassAtMostOnce, classifyToolRecovery("computer", nil))
@@ -194,6 +196,25 @@ func TestToolCallJournalClassifyRecovery(t *testing.T) {
 	require.Equal(t, recoveryClassReplayable, classifyToolRecovery("ro_mcp", &journalTestMCPTool{name: "ro_mcp", readOnly: true}))
 	require.Equal(t, recoveryClassAtMostOnce, classifyToolRecovery("rw_mcp", &journalTestMCPTool{name: "rw_mcp", readOnly: false}))
 	require.Equal(t, recoveryClassAtMostOnce, classifyToolRecovery("unknown_tool", nil))
+
+	execBudget, hasWait := deriveToolCallBudget("execute", `{"command":"echo hi","timeout":"30s"}`, 0)
+	require.False(t, hasWait)
+	require.Equal(t, 30*time.Second+toolBudgetHeadroom, execBudget)
+
+	bgBudget, hasWait := deriveToolCallBudget("execute", `{"command":"sleep 5 &"}`, 0)
+	require.False(t, hasWait)
+	require.Equal(t, defaultToolBudget, bgBudget)
+
+	waitBudget, hasWait := deriveToolCallBudget("wait_agent", `{"chat_id":"abc","timeout_seconds":60}`, 0)
+	require.True(t, hasWait)
+	require.Equal(t, 60*time.Second+toolBudgetHeadroom, waitBudget)
+
+	compBudget, hasWait := deriveToolCallBudget("computer", `{"action":"wait","duration":240}`, 0)
+	require.False(t, hasWait)
+	require.Equal(t, 240*time.Second+toolBudgetHeadroom, compBudget)
+
+	hugeWait, _ := deriveToolCallBudget("wait_agent", `{"chat_id":"abc","timeout_seconds":999999999999}`, 0)
+	require.Equal(t, maxBudgetDuration, hugeWait)
 }
 
 func TestToolCallJournalFastSiblingReplayAndSlowRetry(t *testing.T) {
@@ -222,6 +243,8 @@ func TestToolCallJournalFastSiblingReplayAndSlowRetry(t *testing.T) {
 			return fantasy.NewTextResponse("fast-result"), nil
 		},
 	}
+	var seenBudget chattool.ToolCallBudget
+	var hasBudget bool
 	slowTool := &journalTestMCPTool{
 		name: "execute",
 		run: func(runCtx context.Context, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
@@ -231,6 +254,7 @@ func TestToolCallJournalFastSiblingReplayAndSlowRetry(t *testing.T) {
 				<-runCtx.Done()
 				return fantasy.ToolResponse{}, runCtx.Err()
 			}
+			seenBudget, hasBudget = chattool.ToolCallBudgetFromContext(runCtx)
 			return fantasy.NewTextResponse("slow-result"), nil
 		},
 	}
@@ -309,6 +333,10 @@ func TestToolCallJournalFastSiblingReplayAndSlowRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int32(1), fastRuns.Load(), "completed fast sibling must replay without re-executing")
 	require.Equal(t, int32(2), slowRuns.Load(), "dispatched execute must retry on attempt 2")
+	require.True(t, hasBudget)
+	require.False(t, seenBudget.HasWaitBudget)
+	require.False(t, seenBudget.DispatchedAt.IsZero())
+	require.WithinDuration(t, time.Now(), seenBudget.DispatchedAt, 5*time.Second)
 	require.Len(t, step.Content, 2)
 	byID := make(map[string]fantasy.ToolResultContent, 2)
 	for _, c := range step.Content {
@@ -1056,22 +1084,210 @@ func TestToolCallJournalResumedBillingAndBudgetExpiry(t *testing.T) {
 
 		// 1. execute budget expiry returns top-level ExecuteResult JSON with background_process_id.
 		execID := chattool.ToolCallID(env.chat.ID, env.assistantMsgID, "c-exec")
-		execResp := j.synthesizeExpiredResponse(ctx, calls[0], execID, 2*time.Minute, expiryReasonBudgetExceeded)
+		execResp := j.synthesizeExpiredResponse(ctx, calls[0], execID, recoveryClassAgentDeduped, 2*time.Minute, expiryReasonBudgetExceeded)
 		require.False(t, execResp.IsError)
 		var execRes workspacetools.ExecuteResult
 		require.NoError(t, json.Unmarshal([]byte(execResp.Content), &execRes))
 		require.Equal(t, execID.String(), execRes.BackgroundProcessID)
 
 		// 2. edit_files Received: true preserves agent's real response.
-		editResp := j.synthesizeExpiredResponse(ctx, calls[1], editID, 15*time.Minute, expiryReasonBudgetExceeded)
+		editResp := j.synthesizeExpiredResponse(ctx, calls[1], editID, recoveryClassAgentDeduped, 15*time.Minute, expiryReasonBudgetExceeded)
 		require.False(t, editResp.IsError)
 		require.Contains(t, editResp.Content, "/tmp/a")
 
 		// 3. write_file Received: false falls back to indeterminate budget-exceeded error.
-		writeResp := j.synthesizeExpiredResponse(ctx, calls[2], writeID, 15*time.Minute, expiryReasonBudgetExceeded)
+		writeResp := j.synthesizeExpiredResponse(ctx, calls[2], writeID, recoveryClassAgentDeduped, 15*time.Minute, expiryReasonBudgetExceeded)
 		require.True(t, writeResp.IsError)
 		require.Contains(t, writeResp.Content, "exceeded its time budget")
 		require.NotContains(t, writeResp.Content, "no changes were made")
+	})
+
+	t.Run("ExecuteUsesDispatchedAtAndProcessOutputClampsWait", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		ctrl := gomock.NewController(t)
+		conn := agentconnmock.NewMockAgentConn(ctrl)
+
+		conn.EXPECT().StartProcess(gomock.Any(), gomock.Any()).Return(workspacesdk.StartProcessResponse{ID: "proc-1"}, nil)
+		conn.EXPECT().ProcessOutput(gomock.Any(), "proc-1", &workspacesdk.ProcessOutputOptions{
+			Wait:                    true,
+			TimeoutFromStartProcess: true,
+		}).Return(workspacesdk.ProcessOutputResponse{
+			Running:  true,
+			TimedOut: true,
+			Output:   "still working",
+		}, nil)
+
+		res, err := workspacetools.Execute(ctx, conn, workspacetools.ExecuteRequest{
+			Command:      "sleep 30",
+			DispatchedAt: time.Now().Add(-5 * time.Second),
+		})
+		require.NoError(t, err)
+		require.False(t, res.Success)
+		require.Equal(t, "proc-1", res.BackgroundProcessID)
+		require.GreaterOrEqual(t, res.WallDurationMs, int64(4500))
+
+		// ProcessOutput handler with zero RemainingWait takes an immediate snapshot (opts == nil).
+		zero := time.Duration(0)
+		conn.EXPECT().ProcessOutput(gomock.Any(), "proc-1", (*workspacesdk.ProcessOutputOptions)(nil)).Return(workspacesdk.ProcessOutputResponse{
+			Running: true,
+			Output:  "snap",
+		}, nil)
+		poTool := chattool.ProcessOutput(chattool.ProcessToolOptions{
+			GetWorkspaceConn: func(context.Context) (workspacesdk.AgentConn, error) { return conn, nil },
+		})
+		poCtx := chattool.WithToolCallBudget(ctx, chattool.ToolCallBudget{
+			RemainingWait: zero,
+			HasWaitBudget: true,
+		})
+		poResp, err := poTool.Run(poCtx, fantasy.ToolCall{
+			ID:    "c-po",
+			Name:  "process_output",
+			Input: `{"process_id":"proc-1","wait_timeout":"30s"}`,
+		})
+		require.NoError(t, err)
+		require.False(t, poResp.IsError)
+		var poRes workspacetools.ExecuteResult
+		require.NoError(t, json.Unmarshal([]byte(poResp.Content), &poRes))
+		require.True(t, poRes.Running)
+		require.Equal(t, "snap", poRes.Output)
+	})
+
+	t.Run("WaitAgentZeroRemainingStopsRecordingWhenDoneAndReturnsTimedOutWhenRunning", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		db, ps := dbtestutil.NewDB(t)
+		user, org, model := seedInternalChatDeps(t, db)
+		ws, _, agent := seedWorkspaceBinding(t, db, user.ID)
+
+		ctrl := gomock.NewController(t)
+		conn := agentconnmock.NewMockAgentConn(ctrl)
+		// Zero-timeout check on a completed computer_use child must NOT start a new
+		// recording, and MUST stop the existing recording.
+		conn.EXPECT().StartDesktopRecording(gomock.Any(), gomock.Any()).Times(0)
+		conn.EXPECT().StopDesktopRecording(gomock.Any(), gomock.Any()).Return(buildMultipartResponse(partSpec{"video/mp4", validRecordingMP4(16, 0xaa)}), nil)
+
+		server := newInternalTestServer(t, db, ps)
+		server.agentConnFn = func(_ context.Context, _ uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			return conn, func() {}, nil
+		}
+
+		parent, child := createComputerUseParentChild(t, server, user, org, model, ws, agent, "parent", "child")
+		setChatStatus(ctx, t, db, child.ID, database.ChatStatusWaiting, "")
+		reportContent, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText("child done")})
+		require.NoError(t, err)
+		dbgen.ChatMessage(t, db, database.ChatMessage{
+			ChatID:         child.ID,
+			Role:           database.ChatMessageRoleAssistant,
+			Content:        reportContent,
+			Visibility:     database.ChatMessageVisibilityBoth,
+			ContentVersion: chatprompt.CurrentContentVersion,
+			ModelConfigID:  uuid.NullUUID{UUID: model.ID, Valid: true},
+		})
+
+		tools, err := server.subagentTools(ctx, func() database.Chat { return parent }, model.ID)
+		require.NoError(t, err)
+		var waitTool fantasy.AgentTool
+		for _, tool := range tools {
+			if tool.Info().Name == "wait_agent" {
+				waitTool = tool
+				break
+			}
+		}
+		require.NotNil(t, waitTool)
+
+		zeroCtx := chattool.WithToolCallBudget(ctx, chattool.ToolCallBudget{
+			RemainingWait: 0,
+			HasWaitBudget: true,
+		})
+		resp, err := waitTool.Run(zeroCtx, fantasy.ToolCall{
+			ID:    "c-wait-done",
+			Name:  "wait_agent",
+			Input: `{"chat_id":"` + child.ID.String() + `","timeout_seconds":300}`,
+		})
+		require.NoError(t, err)
+		require.False(t, resp.IsError)
+		var doneRes subagentAwaitResult
+		require.NoError(t, json.Unmarshal([]byte(resp.Content), &doneRes))
+		require.False(t, doneRes.TimedOut)
+		require.NotNil(t, doneRes.Report)
+		require.Equal(t, "child done", *doneRes.Report)
+
+		runningChild := dbgen.Chat(t, db, database.Chat{
+			OrganizationID:    org.ID,
+			OwnerID:           user.ID,
+			LastModelConfigID: model.ID,
+			ParentChatID:      uuid.NullUUID{UUID: parent.ID, Valid: true},
+			Status:            database.ChatStatusRunning,
+		})
+		resp2, err := waitTool.Run(zeroCtx, fantasy.ToolCall{
+			ID:    "c-wait-run",
+			Name:  "wait_agent",
+			Input: `{"chat_id":"` + runningChild.ID.String() + `","timeout_seconds":300}`,
+		})
+		require.NoError(t, err)
+		require.False(t, resp2.IsError)
+		var runRes subagentAwaitResult
+		require.NoError(t, json.Unmarshal([]byte(resp2.Content), &runRes))
+		require.True(t, runRes.TimedOut)
+		require.Equal(t, string(database.ChatStatusRunning), runRes.Status)
+	})
+
+	t.Run("ACPWaitZeroRemainingReadsSnapshotAndReturnsCompletedOrTimedOut", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("CompletedSessionReturnsResponse", func(t *testing.T) {
+			t.Parallel()
+			ctx := chatloop.WithMessagePartPublisher(testutil.Context(t, testutil.WaitShort), func(codersdk.ChatMessageRole, codersdk.ChatMessagePart) {})
+			zeroCtx := chattool.WithToolCallBudget(ctx, chattool.ToolCallBudget{
+				RemainingWait: 0,
+				HasWaitBudget: true,
+			})
+			opts, _, conn, session := acpTestToolset(t)
+			genID := uuid.New()
+			events := acpEventStream(
+				acpEvent(genID, 1, workspacesdk.ACPEventKindUpdate, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"final answer"}}`),
+				acpSnapshot(genID, 2, workspacesdk.ACPSessionStatusIdle),
+			)
+			conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(events, io.NopCloser(strings.NewReader("")), nil)
+
+			resp, err := opts.wait(zeroCtx, acpWaitArgs{
+				HarnessID:        session.ID.HarnessSlug,
+				SessionID:        session.ID.SessionID,
+				WorkingDirectory: session.ID.WorkingDirectory,
+				TimeoutSeconds:   new(300),
+			}, fantasy.ToolCall{ID: "c-acp-done"})
+			require.NoError(t, err)
+			require.False(t, resp.IsError)
+			require.Contains(t, resp.Content, `"timed_out":false`)
+			require.Contains(t, resp.Content, `"status":"idle"`)
+			require.Contains(t, resp.Content, `"response":"final answer"`)
+		})
+
+		t.Run("RunningSessionReturnsSnapshotTimedOut", func(t *testing.T) {
+			t.Parallel()
+			ctx := chatloop.WithMessagePartPublisher(testutil.Context(t, testutil.WaitShort), func(codersdk.ChatMessageRole, codersdk.ChatMessagePart) {})
+			zeroCtx := chattool.WithToolCallBudget(ctx, chattool.ToolCallBudget{
+				RemainingWait: 0,
+				HasWaitBudget: true,
+			})
+			opts, _, conn, session := acpTestToolset(t)
+			genID := uuid.New()
+			events := make(chan workspacesdk.ACPEvent, 1)
+			events <- acpSnapshot(genID, 1, workspacesdk.ACPSessionStatusRunning)
+			conn.EXPECT().WatchACPSession(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(events, io.NopCloser(strings.NewReader("")), nil)
+
+			resp, err := opts.wait(zeroCtx, acpWaitArgs{
+				HarnessID:        session.ID.HarnessSlug,
+				SessionID:        session.ID.SessionID,
+				WorkingDirectory: session.ID.WorkingDirectory,
+				TimeoutSeconds:   new(300),
+			}, fantasy.ToolCall{ID: "c-acp-run"})
+			require.NoError(t, err)
+			require.False(t, resp.IsError)
+			require.Contains(t, resp.Content, `"timed_out":true`)
+			require.Contains(t, resp.Content, `"status":"running"`)
+		})
 	})
 }
 
@@ -1194,6 +1410,87 @@ func TestToolCallJournal_BudgetExpiryThroughChatloop(t *testing.T) {
 		require.False(t, rec.Response.IsError)
 		require.Equal(t, "delivered-ok", rec.Response.Content)
 	})
+
+	for _, tc := range []struct {
+		name     string
+		toolName string
+		input    string
+		wantSub  string
+	}{
+		{
+			name:     "WaitAgent",
+			toolName: "wait_agent",
+			input:    `{"chat_id":"child-1","timeout_seconds":1}`,
+			wantSub:  `"timed_out":true`,
+		},
+		{
+			name:     "ACPWaitAgent",
+			toolName: "acp_wait_agent",
+			input:    `{"session_id":"s1","harness_id":"h1","timeout_seconds":1}`,
+			wantSub:  `"timed_out":true`,
+		},
+		{
+			name:     "ProcessOutput",
+			toolName: "process_output",
+			input:    `{"process_id":"p1","wait_timeout":"1s"}`,
+			wantSub:  `wait budget expired`,
+		},
+	} {
+		t.Run("WaitClass/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			clk := quartz.NewMock(t)
+			t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+			clk.Set(t0).MustWait(ctx)
+
+			calls := []fantasy.ToolCallContent{
+				{ToolCallID: "c-wait", ToolName: tc.toolName, Input: tc.input},
+			}
+			env := newJournalTestChatEnv(ctx, t, []codersdk.ChatMessagePart{
+				codersdk.ChatMessageToolCall("c-wait", tc.toolName, json.RawMessage(tc.input)),
+			})
+
+			budgetTrap := clk.Trap().AfterFunc("chatloop", "tool-budget")
+			defer budgetTrap.Close()
+
+			waitTool := &journalTestMCPTool{
+				name: tc.toolName,
+				run: func(runCtx context.Context, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
+					<-runCtx.Done()
+					return fantasy.ToolResponse{}, runCtx.Err()
+				},
+			}
+
+			var trappedDur time.Duration
+			go func() {
+				call, err := budgetTrap.Wait(ctx)
+				if err != nil {
+					return
+				}
+				trappedDur = call.Duration
+				call.Release(ctx)
+				_, w := clk.AdvanceNext()
+				w.MustWait(ctx)
+			}()
+
+			step, err := chatloop.ExecuteLocalTools(ctx, chatloop.ExecuteLocalToolsOptions{
+				Tools:       []fantasy.AgentTool{waitTool},
+				ActiveTools: []string{tc.toolName},
+				ToolCalls:   calls,
+				Journal:     env.newJournal(t, calls, clk, nil, nil),
+				Clock:       clk,
+				Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+			})
+			require.NoError(t, err)
+			require.Equal(t, time.Second+toolBudgetHeadroom, trappedDur, "Begin must derive budget from tool args plus headroom")
+			require.Len(t, step.Content, 1)
+			tr, ok := step.Content[0].(fantasy.ToolResultContent)
+			require.True(t, ok)
+			textOut, ok := tr.Result.(fantasy.ToolResultOutputContentText)
+			require.True(t, ok, "wait expiry should produce a structured text result, got %T", tr.Result)
+			require.Contains(t, textOut.Text, tc.wantSub)
+		})
+	}
 }
 
 type hookJournal struct {

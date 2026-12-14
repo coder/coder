@@ -94,6 +94,50 @@ type ExecuteResult struct {
 	Canceled            bool                            `json:"canceled,omitempty"` // an interrupt canceled the command while it ran
 }
 
+// StripBackgroundSuffix detects shell-style trailing "&" backgrounding
+// (excluding "&&" and "|&") and returns whether the command should be promoted
+// to background mode along with the stripped command.
+func StripBackgroundSuffix(command string) (background bool, trimmedCommand string) {
+	trimmed := strings.TrimSpace(command)
+	if strings.HasSuffix(trimmed, "&") && !strings.HasSuffix(trimmed, "&&") && !strings.HasSuffix(trimmed, "|&") {
+		return true, strings.TrimSpace(strings.TrimSuffix(trimmed, "&"))
+	}
+	return false, command
+}
+
+// ResolveExecuteTimeout parses and resolves the foreground timeout for an
+// execute call using defaultTimeout (or DefaultExecuteTimeout when non-positive).
+func ResolveExecuteTimeout(timeoutStr *string, defaultTimeout time.Duration) (time.Duration, error) {
+	timeout := defaultTimeout
+	if timeout <= 0 {
+		timeout = DefaultExecuteTimeout
+	}
+	if timeoutStr != nil {
+		parsed, err := time.ParseDuration(*timeoutStr)
+		if err != nil {
+			return 0, xerrors.Errorf("invalid timeout %q: %w", *timeoutStr, err)
+		}
+		if parsed < time.Millisecond {
+			return 0, xerrors.New("timeout must be at least 1ms; use run_in_background=true for non-blocking starts")
+		}
+		timeout = parsed
+	}
+	return timeout, nil
+}
+
+// ResolveProcessOutputWait parses and resolves the wait duration for a
+// process_output call.
+func ResolveProcessOutputWait(waitStr *string) (time.Duration, error) {
+	if waitStr == nil {
+		return DefaultProcessOutputWait, nil
+	}
+	parsed, err := time.ParseDuration(*waitStr)
+	if err != nil {
+		return 0, xerrors.Errorf("invalid wait_timeout %q: %w", *waitStr, err)
+	}
+	return parsed, nil
+}
+
 // ExecuteRequest describes a command to run in the workspace.
 type ExecuteRequest struct {
 	Command string
@@ -111,6 +155,9 @@ type ExecuteRequest struct {
 	Env map[string]string
 	// Names supplies the tool names used in follow-up hints.
 	Names ToolNames
+	// DispatchedAt, when non-zero, overrides the local wall-clock start time
+	// used to compute WallDurationMs across retries.
+	DispatchedAt time.Time
 }
 
 // Execute runs a command in the workspace through the agent's process
@@ -130,18 +177,15 @@ func Execute(ctx context.Context, conn workspacesdk.AgentConn, req ExecuteReques
 		env[k] = v
 	}
 
-	command := req.Command
-	background := req.RunInBackground
 	// Detect shell-style backgrounding (trailing &) and promote to
 	// background mode. Models sometimes use "cmd &" instead of the
 	// run_in_background parameter, which causes the shell to fork and
 	// exit immediately, leaving an untracked orphan process.
-	trimmed := strings.TrimSpace(command)
-	if !background && strings.HasSuffix(trimmed, "&") && !strings.HasSuffix(trimmed, "&&") && !strings.HasSuffix(trimmed, "|&") {
-		background = true
-		command = strings.TrimSpace(strings.TrimSuffix(trimmed, "&"))
+	command := req.Command
+	background := req.RunInBackground
+	if !background {
+		background, command = StripBackgroundSuffix(command)
 	}
-
 	if background {
 		resp, err := conn.StartProcess(ctx, workspacesdk.StartProcessRequest{
 			Command:    command,
@@ -159,19 +203,9 @@ func Execute(ctx context.Context, conn workspacesdk.AgentConn, req ExecuteReques
 		}, nil
 	}
 
-	timeout := req.DefaultTimeout
-	if timeout <= 0 {
-		timeout = DefaultExecuteTimeout
-	}
-	if req.Timeout != nil {
-		parsed, err := time.ParseDuration(*req.Timeout)
-		if err != nil {
-			return ExecuteResult{}, xerrors.Errorf("invalid timeout %q: %w", *req.Timeout, err)
-		}
-		if parsed < time.Millisecond {
-			return ExecuteResult{}, xerrors.New("timeout must be at least 1ms; use run_in_background=true for non-blocking starts")
-		}
-		timeout = parsed
+	timeout, err := ResolveExecuteTimeout(req.Timeout, req.DefaultTimeout)
+	if err != nil {
+		return ExecuteResult{}, err
 	}
 	if req.MaxTimeout > 0 && timeout > req.MaxTimeout {
 		return ExecuteResult{}, xerrors.Errorf(
@@ -184,6 +218,9 @@ func Execute(ctx context.Context, conn workspacesdk.AgentConn, req ExecuteReques
 	defer cancel()
 
 	start := time.Now()
+	if !req.DispatchedAt.IsZero() {
+		start = req.DispatchedAt
+	}
 	resp, err := conn.StartProcess(cmdCtx, workspacesdk.StartProcessRequest{
 		Command:    command,
 		WorkDir:    req.WorkDir,
@@ -196,7 +233,7 @@ func Execute(ctx context.Context, conn workspacesdk.AgentConn, req ExecuteReques
 	}
 
 	result := waitForProcess(cmdCtx, ctx, conn, resp.ID, timeout, req.Names)
-	result.WallDurationMs = time.Since(start).Milliseconds()
+	result.WallDurationMs = max(int64(0), time.Since(start).Milliseconds())
 	if note := detectFileDump(command, req.Names); note != "" {
 		result.Note = note
 	}
@@ -222,6 +259,9 @@ type ProcessOutputRequest struct {
 	WaitTimeout *string
 	// MaxWait, when positive, rejects longer wait timeouts.
 	MaxWait time.Duration
+	// RemainingWait, when non-nil, clamps the blocking wait duration so retries
+	// stay within the call's remaining budget.
+	RemainingWait *time.Duration
 }
 
 // ProcessOutput retrieves a tracked process's output. A returned error
@@ -231,16 +271,15 @@ func ProcessOutput(ctx context.Context, conn workspacesdk.AgentConn, req Process
 		return ExecuteResult{}, xerrors.New("process_id is required")
 	}
 	processID := req.ProcessID
-	timeout := DefaultProcessOutputWait
-	if req.WaitTimeout != nil {
-		parsed, err := time.ParseDuration(*req.WaitTimeout)
-		if err != nil {
-			return ExecuteResult{}, xerrors.Errorf("invalid wait_timeout %q: %w", *req.WaitTimeout, err)
-		}
-		timeout = parsed
+	timeout, err := ResolveProcessOutputWait(req.WaitTimeout)
+	if err != nil {
+		return ExecuteResult{}, err
 	}
 	if req.MaxWait > 0 && timeout > req.MaxWait {
 		return ExecuteResult{}, xerrors.Errorf("wait_timeout %s exceeds the maximum of %s", timeout, req.MaxWait)
+	}
+	if req.RemainingWait != nil {
+		timeout = max(0, min(timeout, *req.RemainingWait))
 	}
 
 	var opts *workspacesdk.ProcessOutputOptions

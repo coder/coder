@@ -162,7 +162,7 @@ func openaiCompatComputerUseTool(declaredWidth, declaredHeight int) fantasy.Tool
 				"duration": map[string]any{
 					"type":        "integer",
 					"minimum":     0,
-					"maximum":     computerUseMaxDurationSeconds,
+					"maximum":     ComputerUseMaxDurationSeconds,
 					"description": "How many whole seconds to hold a key or wait.",
 				},
 				"repeat": map[string]any{
@@ -181,9 +181,9 @@ func openaiCompatComputerUseTool(declaredWidth, declaredHeight int) fantasy.Tool
 // follow a failed one.
 const computerUseHaltedActionText = "Not executed: an earlier computer action in this turn failed."
 
-// computerUseMaxDurationSeconds caps wait and hold_key durations, which the
+// ComputerUseMaxDurationSeconds caps wait and hold_key durations, which the
 // one-action-per-call flavors express in seconds.
-const computerUseMaxDurationSeconds = 300
+const ComputerUseMaxDurationSeconds = 300
 
 // computerUseMaxKeyRepeat is the largest key repeat count. It is the limit of
 // the Anthropic computer use toolset.
@@ -481,13 +481,13 @@ func (in computerUseInput) validate(
 }
 
 // computerUseDurationMillis converts a duration in seconds to
-// milliseconds, capped at computerUseMaxDurationSeconds. Zero and negative
+// milliseconds, capped at ComputerUseMaxDurationSeconds. Zero and negative
 // durations stay zero so callers apply their defaults.
 func computerUseDurationMillis(seconds int64) int64 {
 	if seconds <= 0 {
 		return 0
 	}
-	return min(seconds, computerUseMaxDurationSeconds) * 1000
+	return min(seconds, ComputerUseMaxDurationSeconds) * 1000
 }
 
 func (t *computerUseTool) runOpenAIComputerUse(
