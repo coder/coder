@@ -947,13 +947,16 @@ func TestChatTools(t *testing.T) {
 			require.ErrorContains(t, err, expected)
 		}
 
-		for _, projectID := range []string{"not-a-uuid", uuid.Nil.String()} {
+		for projectID, expected := range map[string]string{
+			"not-a-uuid":      "project_id must be a valid UUID",
+			uuid.Nil.String(): "project_id must be a valid nonzero UUID",
+		} {
 			_, err = testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{
 				Prompt:         "hi",
 				OrganizationID: firstUser.OrganizationID.String(),
 				ProjectID:      projectID,
 			})
-			require.ErrorContains(t, err, "project_id must be a valid nonzero UUID")
+			require.ErrorContains(t, err, expected)
 		}
 
 		_, err = testTool(t, toolsdk.ListChatModelConfigs, tb, toolsdk.ListChatModelConfigsArgs{OrganizationID: "not-a-uuid"})
