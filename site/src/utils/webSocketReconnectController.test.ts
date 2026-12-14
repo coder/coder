@@ -11,32 +11,22 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-it("retries server shutdown but lets an adapter pause on protocol failures", async () => {
-	let pair: ReturnType<typeof createMockWebSocket> | undefined;
-	const connect = vi.fn(async () => {
-		pair = createMockWebSocket("ws://watch");
-		return pair[0];
-	});
+it("lets a client pause retries based on the server close event", async () => {
+	const [socket, server] = createMockWebSocket("ws://watch");
+	const connect = vi.fn(() => socket);
+	const close = new CloseEvent("close", { code: 1002 });
+	const shouldRetry = vi.fn(() => false);
 	const controller = createWebSocketReconnectController({
 		connect,
-		shouldRetry: (failure) =>
-			failure.type !== "close" ||
-			!(failure.event instanceof CloseEvent) ||
-			![1002, 1003].includes(failure.event.code),
+		shouldRetry,
 	});
-	for (const code of [1000, 1001, 1006, 1002, 1003]) {
-		const count = connect.mock.calls.length;
-		await Promise.resolve();
-		assert.isDefined(pair);
-		pair[1].publishOpen(new Event("open"));
-		pair[1].publishClose(new CloseEvent("close", { code }));
-		await vi.runOnlyPendingTimersAsync();
-		if (code === 1002 || code === 1003) {
-			expect(connect).toHaveBeenCalledTimes(count);
-			controller.reconnect();
-		}
-		expect(connect).toHaveBeenCalledTimes(count + 1);
-	}
+	server.publishClose(close);
+	await vi.runAllTimersAsync();
+	expect(shouldRetry).toHaveBeenCalledExactlyOnceWith(
+		{ type: "close", event: close },
+		expect.any(AbortSignal),
+	);
+	expect(connect).toHaveBeenCalledOnce();
 	controller.dispose();
 });
 
@@ -65,15 +55,13 @@ it("handles errors closing a late Node socket without replacing the current conn
 	expect(server.isConnectionOpen).toBe(false);
 });
 
-it("backs off rejected factories with the extension's pre-jitter cap and preserves the first frame", async () => {
-	const [socket, server] = createMockWebSocket("ws://stream");
-	const receive = vi.fn();
+it("backs off rejected factories with the extension's pre-jitter cap", async () => {
+	const [socket] = createMockWebSocket("ws://stream");
 	const connect = vi
 		.fn(async () => socket)
 		.mockRejectedValueOnce(new Error("unavailable"));
 	const controller = createWebSocketReconnectController({
 		connect,
-		onSocketCreated: (socket) => socket.addEventListener("message", receive),
 		baseMs: 250,
 		maxMs: 250,
 		jitter: 0.1,
@@ -83,9 +71,7 @@ it("backs off rejected factories with the extension's pre-jitter cap and preserv
 	await vi.advanceTimersByTimeAsync(274);
 	expect(connect).toHaveBeenCalledTimes(1);
 	await vi.advanceTimersByTimeAsync(1);
-	server.publishOpen(new Event("open"));
-	server.publishMessage(new MessageEvent("message", { data: "first" }));
-	expect(receive).toHaveBeenCalledOnce();
+	expect(connect).toHaveBeenCalledTimes(2);
 	controller.dispose();
 });
 

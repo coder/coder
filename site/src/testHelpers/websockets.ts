@@ -9,6 +9,7 @@ type SocketSendData = Parameters<WebSocket["send"]>[0];
 
 export type MockWebSocketServer = Readonly<{
 	publishMessage: (event: MessageEvent<string>) => void;
+	publishJson: (data: unknown) => void;
 	publishError: (event: Event) => void;
 	publishClose: (event: CloseEvent) => void;
 	publishOpen: (event: Event) => void;
@@ -148,6 +149,10 @@ export function createMockWebSocket(
 			}
 		},
 
+		publishJson: (data) =>
+			publisher.publishMessage(
+				new MessageEvent("message", { data: JSON.stringify(data) }),
+			),
 		publishMessage: (event) => {
 			if (!isOpen) {
 				return;
@@ -173,13 +178,7 @@ export function createMockWebSocket(
 /** Pair the real one-way message parser with a controllable server. */
 export function createMockOneWayWebSocket<T>() {
 	const [socket, server] = createMockWebSocket("ws://test");
-	return [
-		new OneWayWebSocket<T>({
-			apiRoute: "/api/v2/test",
-			websocketInit: () => socket,
-		}),
-		server,
-	] as const;
+	return [new OneWayWebSocket<T>(socket), server] as const;
 }
 
 export function mockDynamicParameterWebSocket(): readonly [

@@ -26,6 +26,7 @@ import { delay } from "../utils/delay";
 import {
 	OneWayWebSocket,
 	type OneWayWebSocketApi,
+	openBrowserWebSocket,
 } from "../utils/OneWayWebSocket";
 import { encodePathSegment } from "./encodePathSegment";
 import { type FieldError, isApiError } from "./errors";
@@ -4648,13 +4649,7 @@ function createWebSocket(
 	if (token) {
 		params.set(SessionTokenCookie, token);
 	}
-	const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-	const query = params.toString();
-	const socket = new WebSocket(
-		`${protocol}//${location.host}${path}${query ? `?${query}` : ""}`,
-	);
-	socket.binaryType = "blob";
-	return socket;
+	return openBrowserWebSocket({ apiRoute: path, searchParams: params });
 }
 
 // Other non-API methods defined here to make it a little easier to find them.

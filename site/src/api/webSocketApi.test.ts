@@ -1,4 +1,5 @@
 import { MockWorkspaceBuildLogs } from "#/testHelpers/entities";
+import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import { createMockWebSocket } from "#/testHelpers/websockets";
 import {
 	API,
@@ -32,44 +33,29 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	});
 	onTestFinished(dispose);
 	await vi.advanceTimersByTimeAsync(0);
-	const frame = (data: string) =>
-		new MessageEvent("message", {
-			data: JSON.stringify({ type: "data", data }),
-		});
 	original.publishOpen(new Event("open"));
-	original.publishMessage(
-		new MessageEvent("message", { data: JSON.stringify({ type: "ping" }) }),
-	);
-	original.publishMessage(frame("first"));
+	original.publishJson({ type: "ping" });
+	original.publishJson({ type: "data", data: "first" });
 	original.publishMessage(new MessageEvent("message", { data: "{" }));
-	original.publishMessage(
-		new MessageEvent("message", {
-			data: JSON.stringify({ type: "error", data: "unavailable" }),
-		}),
-	);
+	original.publishJson({ type: "error", data: "unavailable" });
 	expect(onServerError).toHaveBeenCalledExactlyOnceWith("unavailable");
 	expect(onParseError).toHaveBeenCalledOnce();
 	original.publishClose(new CloseEvent("close", { code: 1001 }));
 	await vi.advanceTimersByTimeAsync(2000);
 	retry.publishOpen(new Event("open"));
-	retry.publishMessage(frame("second"));
-	original.publishMessage(frame("stale"));
+	retry.publishJson({ type: "data", data: "second" });
+	original.publishJson({ type: "data", data: "stale" });
 	expect(onSnapshot.mock.calls).toEqual([
 		[{ type: "data", data: "first" }],
 		[{ type: "data", data: "second" }],
 	]);
 });
 
-it("limits embedded credentials to the native build stream and recovers from malformed frames", ({
+it("limits embedded credentials to the native build stream and recovers from malformed frames", async ({
 	onTestFinished,
 }) => {
-	const connections: ReturnType<typeof createMockWebSocket>[] = [];
-	function MockSocket(url: string) {
-		const pair = createMockWebSocket(url);
-		connections.push(pair);
-		return pair[0];
-	}
-	vi.stubGlobal("WebSocket", MockSocket);
+	const agents = mockWebSocketServer("/api/v2/workspaceagents/agent/logs");
+	const builds = mockWebSocketServer("/api/v2/workspacebuilds/build/logs");
 	const token = vi
 		.spyOn(API, "getSessionToken")
 		.mockReturnValue("test-session");
@@ -79,29 +65,26 @@ it("limits embedded credentials to the native build stream and recovers from mal
 			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Safari/605.1.15",
 		);
 	onTestFinished(() => {
-		vi.unstubAllGlobals();
 		token.mockRestore();
 		ua.mockRestore();
 	});
 	const agent = watchWorkspaceAgentLogs("agent", { after: 0 });
-	const params = new URL(agent.url).searchParams;
+	const params = (await agents.connection()).url.searchParams;
 	expect(params.has(SessionTokenCookie)).toBe(false);
 	expect(params.has("no_compression")).toBe(true);
 	const onMessage = vi.fn();
 	const onError = vi.fn();
 	const build = watchBuildLogsByBuildId("build", { onMessage, onError });
-	expect(new URL(build.url).searchParams.get(SessionTokenCookie)).toBe(
-		"test-session",
-	);
-	const [, server] = connections[1];
-	server.publishMessage(new MessageEvent("message", { data: "{" }));
-	server.publishMessage(
-		new MessageEvent("message", {
-			data: JSON.stringify(MockWorkspaceBuildLogs[0]),
-		}),
+	const server = await builds.connection();
+	expect(server.url.searchParams.get(SessionTokenCookie)).toBe("test-session");
+	server.send("{");
+	server.send(JSON.stringify(MockWorkspaceBuildLogs[0]));
+	await vi.waitFor(() =>
+		expect(onMessage).toHaveBeenCalledExactlyOnceWith(
+			MockWorkspaceBuildLogs[0],
+		),
 	);
 	expect(onError).toHaveBeenCalledOnce();
-	expect(onMessage).toHaveBeenCalledExactlyOnceWith(MockWorkspaceBuildLogs[0]);
 	agent.close();
 	build.close();
 });

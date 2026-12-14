@@ -1,5 +1,6 @@
+import { onTestFinished } from "vitest";
 import { MockWorkspaceBuildLogs, mockAxiosError } from "#/testHelpers/entities";
-import { createMockOneWayWebSocket } from "#/testHelpers/websockets";
+import { createMockWebSocket } from "#/testHelpers/websockets";
 import { followLogs } from "./followLogs";
 
 beforeEach(() => {
@@ -10,105 +11,88 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-it("retries only the final read when a stream finishes during an outage", async ({
-	onTestFinished,
-}) => {
-	const [socket, server] =
-		createMockOneWayWebSocket<typeof MockWorkspaceBuildLogs>();
-	const [previous, live, next] = MockWorkspaceBuildLogs;
+const [first, second, third] = MockWorkspaceBuildLogs;
+const forbidden = mockAxiosError({ status: 403 });
+
+function setup() {
+	const isActive = vi.fn(async () => true);
+	const fetchFinalLogs = vi.fn(async () => [first, second, third]);
+	const onError = vi.fn();
+	const received: typeof MockWorkspaceBuildLogs = [];
+	const connections: {
+		after: number;
+		send: (logs: typeof received) => void;
+		close: () => void;
+	}[] = [];
 	const connect = vi.fn(
-		(
-			_after: number,
-			receive: (batch: typeof MockWorkspaceBuildLogs) => void,
-		) => {
-			receive([live]);
+		async (after: number, send: (logs: typeof received) => void) => {
+			const [socket, server] = createMockWebSocket("ws://logs");
+			connections.push({
+				after,
+				send,
+				close: () =>
+					server.publishClose(new CloseEvent("close", { code: 1000 })),
+			});
 			return socket;
 		},
 	);
-	const isActive = vi.fn().mockResolvedValue(false);
-	const onLogs = vi.fn();
-	const fetchFinalLogs = vi
-		.fn()
-		.mockRejectedValueOnce(mockAxiosError({ status: 502 }))
-		.mockResolvedValue([previous, live, next]);
-	onTestFinished(
-		followLogs<typeof live>({
-			initialAfter: previous.id,
-			connect,
-			isActive,
-			fetchFinalLogs,
-			onLogs,
-			onError: vi.fn(),
-		}).dispose,
-	);
-	server.publishClose(new CloseEvent("close", { code: 1000 }));
+	async function start() {
+		onTestFinished(
+			followLogs<typeof first>({
+				initialAfter: first.id,
+				connect,
+				isActive,
+				fetchFinalLogs,
+				onError,
+				onLogs: (logs) => received.push(...logs),
+			}).dispose,
+		);
+		await vi.advanceTimersByTimeAsync(0);
+	}
+	return {
+		start,
+		connect,
+		isActive,
+		fetchFinalLogs,
+		onError,
+		received,
+		connections,
+	};
+}
+
+it("retries only the final read and excludes history before the initial cursor", async () => {
+	const { start, isActive, fetchFinalLogs, received, connections } = setup();
+	isActive.mockResolvedValue(false);
+	fetchFinalLogs.mockRejectedValueOnce(mockAxiosError({ status: 502 }));
+	await start();
+	connections[0].send([second]);
+	connections[0].close();
 	await vi.advanceTimersByTimeAsync(5000);
-	expect(onLogs.mock.calls).toEqual([[[live]], [[next]]]);
+	expect(received).toEqual([second, third]);
 	expect(isActive).toHaveBeenCalledOnce();
-	expect(connect).toHaveBeenCalledOnce();
+	expect(connections).toHaveLength(1);
 });
 
-it("reports a forbidden connection without retrying an active resource", async ({
-	onTestFinished,
-}) => {
-	const forbidden = mockAxiosError({ status: 403 });
-	const connect = vi.fn().mockRejectedValue(forbidden);
-	const onError = vi.fn();
-	onTestFinished(
-		followLogs({
-			initialAfter: 0,
-			connect,
-			isActive: async () => true,
-			fetchFinalLogs: vi.fn(),
-			onLogs: vi.fn(),
-			onError,
-		}).dispose,
-	);
+it("reports a forbidden connection without retrying an active resource", async () => {
+	const { start, connect, onError } = setup();
+	connect.mockRejectedValue(forbidden);
+	await start();
 	await vi.advanceTimersByTimeAsync(5000);
 	expect(onError).toHaveBeenCalledExactlyOnceWith(forbidden);
 	expect(connect).toHaveBeenCalledOnce();
 });
 
-it("resumes an asynchronous log subscription but stops if the resource becomes inaccessible", async ({
-	onTestFinished,
-}) => {
-	const [first, server] =
-		createMockOneWayWebSocket<typeof MockWorkspaceBuildLogs>();
-	const [second, retry] =
-		createMockOneWayWebSocket<typeof MockWorkspaceBuildLogs>();
-	const [entry, next] = MockWorkspaceBuildLogs;
-	const forbidden = mockAxiosError({ status: 403 });
-	const received: typeof MockWorkspaceBuildLogs = [];
-	const onError = vi.fn();
-	const cursors: number[] = [];
-	const { dispose } = followLogs<typeof entry>({
-		initialAfter: -1,
-		async connect(after, receive) {
-			cursors.push(after);
-			const socket = cursors.length === 1 ? first : second;
-			socket.addEventListener("message", (event) => {
-				if (!event.parseError) receive(event.parsedMessage);
-			});
-			return socket;
-		},
-		isActive: vi.fn().mockResolvedValueOnce(true).mockRejectedValue(forbidden),
-		fetchFinalLogs: vi.fn(),
-		onLogs: (logs) => received.push(...logs),
-		onError,
-	});
-	onTestFinished(dispose);
-	await vi.advanceTimersByTimeAsync(0);
-	server.publishMessage(
-		new MessageEvent("message", { data: JSON.stringify([entry]) }),
-	);
-	server.publishClose(new CloseEvent("close", { code: 1001 }));
+it("resumes an async subscription once and stops when the resource becomes inaccessible", async () => {
+	const { start, isActive, received, connections, onError } = setup();
+	isActive.mockResolvedValueOnce(true).mockRejectedValue(forbidden);
+	await start();
+	connections[0].send([second]);
+	connections[0].close();
 	await vi.advanceTimersByTimeAsync(2000);
-	retry.publishMessage(
-		new MessageEvent("message", { data: JSON.stringify([entry, next]) }),
-	);
-	retry.publishClose(new CloseEvent("close", { code: 1000 }));
+	connections[1].send([second, third]);
+	connections[1].close();
 	await vi.advanceTimersByTimeAsync(20000);
-	expect(cursors).toEqual([-1, entry.id]);
-	expect(received).toEqual([entry, next]);
+	expect(connections.map((c) => c.after)).toEqual([first.id, second.id]);
+	expect(received).toEqual([second, third]);
 	expect(onError).toHaveBeenCalledExactlyOnceWith(forbidden);
 });
