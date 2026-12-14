@@ -1,11 +1,13 @@
 package extractors
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/openai/openai-go/v3/shared"
 	"github.com/openai/openai-go/v3/shared/constant"
@@ -16,6 +18,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/intercept/responses"
 	"github.com/coder/coder/v2/aibridge/recorder"
+	"github.com/coder/coder/v2/aibridge/sse"
 )
 
 const (
@@ -61,6 +64,15 @@ const (
 	responsesErrorPathParam   = "param"
 	responsesErrorPathType    = "type"
 
+	// Paths relative to a stream event.
+	responsesEventPathType        = "type"
+	responsesEventPathResponse    = "response"
+	responsesEventPathItem        = "item"
+	responsesEventPathOutputIndex = "output_index"
+
+	// responsesEventPrefix starts the type of every Responses API stream
+	// event except error.
+	responsesEventPrefix = "response."
 	// responsesPhaseCommentary marks an assistant message that the model
 	// sends instead of a reasoning summary.
 	responsesPhaseCommentary = "commentary"
@@ -102,6 +114,20 @@ var responsesExtraTokenTypes = []extraTokenType{
 	{key: "total_tokens", path: responsesUsagePathTotalTokens},
 }
 
+// Stream event types.
+var (
+	responsesEventCreated    = string(constant.ValueOf[constant.ResponseCreated]())
+	responsesEventInProgress = string(constant.ValueOf[constant.ResponseInProgress]())
+	responsesEventQueued     = string(constant.ValueOf[constant.ResponseQueued]())
+	responsesEventCompleted  = string(constant.ValueOf[constant.ResponseCompleted]())
+	responsesEventFailed     = string(constant.ValueOf[constant.ResponseFailed]())
+	responsesEventIncomplete = string(constant.ValueOf[constant.ResponseIncomplete]())
+	responsesEventError      = string(constant.ValueOf[constant.Error]())
+
+	responsesEventItemAdded = string(constant.ValueOf[constant.ResponseOutputItemAdded]())
+	responsesEventItemDone  = string(constant.ValueOf[constant.ResponseOutputItemDone]())
+)
+
 // responsesExtractor extracts recording facts from OpenAI Responses API
 // traffic.
 type responsesExtractor struct {
@@ -133,14 +159,17 @@ type responsesOutputItem struct {
 	texts []string
 }
 
-// responsesState holds the facts of a Responses API response.
+// responsesState accumulates the facts of a Responses API response, from one
+// Response object or from the events of a stream.
 type responsesState struct {
 	msgID       string
 	model       string
 	serviceTier string
-	// usage is the usage of the final response, empty when it has none.
-	usage         gjson.Result
-	output        []*responsesOutputItem
+	// usage holds the last valid value of each reported token count.
+	// Cached tokens are removed from Input when constructing the result.
+	usage *recorder.TokenUsageRecord
+	// items holds the latest snapshot of each output item.
+	items         []*responsesOutputItem
 	responseError error
 }
 
@@ -190,8 +219,7 @@ func (e *responsesExtractor) ExtractResponse(ctx context.Context, statusCode int
 		streaming = e.streaming
 	}
 	if streaming {
-		// TODO: Extract streaming responses. https://linear.app/codercom/issue/AIGOV-618
-		return ResponseResult{}, nil
+		return e.extractStreaming(ctx, body)
 	}
 	return e.extractBlocking(body)
 }
@@ -205,25 +233,43 @@ func (e *responsesExtractor) extractBlocking(body []byte) (ResponseResult, error
 	if !response.IsObject() {
 		return ResponseResult{}, xerrors.New("decode responses response: expected response object")
 	}
-	state := &responsesState{}
+	var state responsesState
 	applyErr := state.applyFinalResponse(response)
 	result, resultErr := state.result(e.prompt)
 	return result, errors.Join(applyErr, resultErr)
 }
 
-// applyFinalResponse reads the metadata, usage, error and output of a response.
-func (s *responsesState) applyFinalResponse(response gjson.Result) error {
-	var idErr, modelErr, tierErr error
-	s.msgID, idErr = stringField(response, responsesRespPathID)
-	s.model, modelErr = stringField(response, responsesRespPathModel)
-	s.serviceTier, tierErr = stringField(response, responsesRespPathServiceTier)
-	extractErr := errors.Join(idErr, modelErr, tierErr)
-	usage := response.Get(responsesRespPathUsage)
-	if usage.IsObject() {
-		s.usage = usage
-	} else if usage.Type != gjson.Null {
-		extractErr = errors.Join(extractErr, xerrors.Errorf("unexpected %s type: %s", responsesRespPathUsage, usage.Type))
+// applyResponse applies the metadata and any reported usage of a Response
+// object.
+func (s *responsesState) applyResponse(response gjson.Result) error {
+	id, idErr := stringField(response, responsesRespPathID)
+	if id != "" {
+		s.msgID = id
 	}
+	model, modelErr := stringField(response, responsesRespPathModel)
+	if model != "" {
+		s.model = model
+	}
+	serviceTier, tierErr := stringField(response, responsesRespPathServiceTier)
+	if serviceTier != "" {
+		s.serviceTier = serviceTier
+	}
+	var usageErr error
+	if usage := response.Get(responsesRespPathUsage); usage.IsObject() {
+		if s.usage == nil {
+			s.usage = &recorder.TokenUsageRecord{}
+		}
+		usageErr = updateResponsesTokenUsage(s.usage, usage)
+	} else if usage.Type != gjson.Null {
+		usageErr = xerrors.Errorf("unexpected %s type: %s", responsesRespPathUsage, usage.Type)
+	}
+	return errors.Join(idErr, modelErr, tierErr, usageErr)
+}
+
+// applyFinalResponse applies a blocking response, or the response of a
+// stream's final event, which also carries the error and the output.
+func (s *responsesState) applyFinalResponse(response gjson.Result) error {
+	extractErr := s.applyResponse(response)
 	responseErr, decodeErr := decodeResponsesError(response.Get(responsesRespPathError))
 	extractErr = errors.Join(extractErr, decodeErr)
 	if responseErr != nil {
@@ -241,11 +287,41 @@ func (s *responsesState) applyFinalResponse(response gjson.Result) error {
 	for index, raw := range output.Array() {
 		item, err := parseResponsesOutputItem(int64(index), raw)
 		extractErr = errors.Join(extractErr, err)
-		if item != nil {
-			s.output = append(s.output, item)
+		if item == nil {
+			continue
+		}
+		if pos := slices.IndexFunc(s.items, item.sameIdentity); pos >= 0 {
+			s.items[pos] = item
+		} else {
+			s.items = append(s.items, item)
 		}
 	}
 	return extractErr
+}
+
+// sameIdentity reports whether other refers to the same output item as item,
+// matching by non-empty ID or, when either lacks an ID, by non-empty call ID
+// of the same item type.
+func (item *responsesOutputItem) sameIdentity(other *responsesOutputItem) bool {
+	if item.id != "" && other.id != "" {
+		return other.id == item.id
+	}
+	return item.callID != "" && other.callID == item.callID && other.itemType == item.itemType
+}
+
+// applyOutputItem records a streamed item at its output index, replacing any
+// earlier snapshot at that index. An item that cannot be read replaces nothing.
+func (s *responsesState) applyOutputItem(index int64, raw gjson.Result) error {
+	item, err := parseResponsesOutputItem(index, raw)
+	if item == nil {
+		return err
+	}
+	if pos := slices.IndexFunc(s.items, func(it *responsesOutputItem) bool { return it.outputIndex == index }); pos >= 0 {
+		s.items[pos] = item
+	} else {
+		s.items = append(s.items, item)
+	}
+	return err
 }
 
 // result returns the accumulated facts. prompt is the request's last user
@@ -255,18 +331,19 @@ func (s *responsesState) result(prompt *string) (ResponseResult, error) {
 	if prompt != nil && s.msgID != "" {
 		result.Prompt = &recorder.PromptUsageRecord{MsgID: s.msgID, Prompt: *prompt}
 	}
-	var extractErr error
-	if s.usage.Exists() {
-		usage := recorder.TokenUsageRecord{MsgID: s.msgID, ProviderModel: s.model}
+	if s.usage != nil {
+		usage := *s.usage
+		usage.MsgID = s.msgID
+		usage.ProviderModel = s.model
 		if s.serviceTier != "" {
 			usage.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: s.serviceTier}
 		}
-		extractErr = updateResponsesTokenUsage(&usage, s.usage)
 		excludeOpenAICacheTokens(&usage)
 		result.Tokens = []recorder.TokenUsageRecord{usage}
 	}
 
-	for _, item := range s.output {
+	var extractErr error
+	for _, item := range s.items {
 		tool, thoughts, err := item.facts(s.msgID)
 		extractErr = errors.Join(extractErr, err)
 		if tool != nil {
@@ -403,6 +480,150 @@ func responsesOutputItemError(index int64, err error) error {
 	return xerrors.Errorf("output item at index %d: %w", index, err)
 }
 
+// extractStreaming records facts up to the first terminal event. A truncated
+// stream still contributes the output items received before it ended.
+func (e *responsesExtractor) extractStreaming(ctx context.Context, body []byte) (ResponseResult, error) {
+	parser := sse.NewParser()
+	var extractErr error
+	if err := parser.Parse(bytes.NewReader(body)); err != nil {
+		extractErr = xerrors.Errorf("parse responses stream: %w", err)
+	}
+
+	var state responsesState
+	// terminal is the event that ended the stream, empty while it goes on.
+	var terminal string
+	var trailing int
+	for _, event := range parser.Events() {
+		done := strings.HasPrefix(event.Data, chatCompletionsStreamDone)
+		switch {
+		// Keepalives are ignored, and so is the [DONE] that OpenAI-compatible
+		// providers send after the final event.
+		case event.Type == sse.EventTypePing, done && terminal != "":
+		case terminal != "":
+			trailing++
+		case done:
+			terminal = chatCompletionsStreamDone
+		default:
+			var err error
+			terminal, err = e.applyEvent(ctx, &state, event)
+			extractErr = errors.Join(extractErr, err)
+		}
+	}
+	if trailing > 0 {
+		extractErr = errors.Join(extractErr, xerrors.Errorf("unexpected events after %s: %d", terminal, trailing))
+	}
+
+	result, resultErr := state.result(e.prompt)
+	extractErr = errors.Join(extractErr, resultErr)
+	if terminal == "" {
+		extractErr = errors.Join(extractErr, xerrors.New("responses stream ended without a final event"))
+	}
+	return result, extractErr
+}
+
+// applyEvent applies one stream event. It returns the event type when the
+// event ends the stream, empty otherwise.
+func (e *responsesExtractor) applyEvent(ctx context.Context, state *responsesState, event sse.Event) (string, error) {
+	data := gjson.Parse(event.Data)
+	valid := gjson.Valid(event.Data)
+	object := valid && data.IsObject()
+	var responseErr *intercept.ResponseError
+	var extractErr error
+	if object {
+		responseErr, extractErr = decodeResponsesError(data.Get(responsesRespPathError))
+	}
+	switch {
+	// An OpenAI error envelope, which any event can carry.
+	case responseErr != nil:
+	// An error event without an envelope, or a Gemini error array. The error
+	// is read from the event's own fields, or is its raw data.
+	case event.Type == sse.EventTypeError,
+		object && data.Get(responsesEventPathType).Str == responsesEventError,
+		valid && data.IsArray() && data.Get("0."+responsesRespPathError).IsObject():
+		if object {
+			var err error
+			responseErr, err = decodeResponsesError(data)
+			extractErr = errors.Join(extractErr, err)
+		}
+		if responseErr == nil {
+			responseErr = &intercept.ResponseError{ErrorObject: &shared.ErrorObject{Message: event.Data}}
+		} else if responseErr.ErrorObject.Type == responsesEventError {
+			// The type of an error event is not an error category.
+			responseErr.ErrorObject.Type = ""
+		}
+	case !object:
+		return "", xerrors.New("event is not a JSON object")
+	default:
+		terminal, err := e.applyResponseEvent(ctx, state, data)
+		return terminal, errors.Join(extractErr, err)
+	}
+	state.responseError = responseErr
+	return responsesEventError, extractErr
+}
+
+// applyResponseEvent applies an event of the response. Like applyEvent, it
+// returns the event type when the event ends the stream.
+func (e *responsesExtractor) applyResponseEvent(ctx context.Context, state *responsesState, data gjson.Result) (string, error) {
+	eventType, err := stringField(data, responsesEventPathType)
+	if err != nil {
+		return "", err
+	}
+	switch eventType {
+	case responsesEventCreated, responsesEventInProgress, responsesEventQueued,
+		responsesEventCompleted, responsesEventFailed, responsesEventIncomplete:
+		response := data.Get(responsesEventPathResponse)
+		if !response.IsObject() {
+			err := xerrors.Errorf("unexpected %s response type: %s", eventType, response.Type)
+			if eventType == responsesEventFailed {
+				state.responseError = &intercept.ResponseError{ErrorObject: &shared.ErrorObject{Message: data.Raw}}
+				return eventType, err
+			}
+			return "", err
+		}
+		// An event with an invalid ID or of another response is skipped, so
+		// it never ends the stream.
+		id, err := stringField(response, responsesRespPathID)
+		if err != nil {
+			return "", err
+		}
+		if id != "" && state.msgID != "" && id != state.msgID {
+			return "", xerrors.Errorf("unexpected event of response %q in stream of %q", id, state.msgID)
+		}
+		if eventType != responsesEventCompleted && eventType != responsesEventFailed && eventType != responsesEventIncomplete {
+			return "", state.applyResponse(response)
+		}
+		err = state.applyFinalResponse(response)
+		if eventType == responsesEventFailed && state.responseError == nil {
+			state.responseError = &intercept.ResponseError{ErrorObject: &shared.ErrorObject{Message: `response status "failed"`}}
+		}
+		if eventType == responsesEventCompleted {
+			// Clients read items from the stream, so upstream may leave them
+			// out of the completed output. They stay recorded.
+			if omitted := len(state.items) - len(response.Get(responsesRespPathOutput).Array()); omitted > 0 {
+				e.logger.Debug(ctx, "completed response omits streamed output items", slog.F("count", omitted))
+			}
+		}
+		return eventType, err
+	// Items are read from these snapshots, not from their delta events: a
+	// stream cut inside an item keeps the item as it was added.
+	case responsesEventItemAdded, responsesEventItemDone:
+		index, err := intField(data, responsesEventPathOutputIndex, -1)
+		if err == nil && index < 0 {
+			err = xerrors.Errorf("missing or negative %s", responsesEventPathOutputIndex)
+		}
+		if err != nil {
+			return "", xerrors.Errorf("decode %s event: %w", eventType, err)
+		}
+		return "", state.applyOutputItem(index, data.Get(responsesEventPathItem))
+	}
+	// Other response events, such as deltas and hosted tool progress, carry
+	// no recorded facts. New ones may be added.
+	if strings.HasPrefix(eventType, responsesEventPrefix) {
+		return "", nil
+	}
+	return "", xerrors.Errorf("unexpected responses event type %q", eventType)
+}
+
 // decodeResponsesError decodes an error value. It is evidence of an upstream
 // failure, and returned, when it is a non-empty string or an object with a
 // message, code or type. Any other non-null value is only reported.
@@ -438,7 +659,8 @@ func decodeResponsesError(errField gjson.Result) (*intercept.ResponseError, erro
 }
 
 // updateResponsesTokenUsage sets the record's token counts from usage, which
-// holds totals. An invalid count is reported and left at zero.
+// holds totals. Omitted or invalid counts keep their previous values. Input is
+// set to the total input count, see excludeOpenAICacheTokens.
 func updateResponsesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Result) error {
 	var usageErr error
 	for _, path := range []string{responsesUsagePathInputDetails, responsesUsagePathOutputDetails} {
@@ -446,14 +668,14 @@ func updateResponsesTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Re
 			usageErr = errors.Join(usageErr, xerrors.Errorf("unexpected %s type: %s", path, field.Type))
 		}
 	}
-	readInt := func(path string) int64 {
-		value, err := intField(usage, path, 0)
+	readInt := func(path string, previous int64) int64 {
+		value, err := intField(usage, path, previous)
 		usageErr = errors.Join(usageErr, err)
 		return value
 	}
-	record.Input = readInt(responsesUsagePathInputTokens)
-	record.Output = readInt(responsesUsagePathOutputTokens)
-	record.CacheReadInputTokens = readInt(responsesUsagePathCachedTokens)
-	record.CacheWriteInputTokens = readInt(responsesUsagePathCacheWriteTokens)
+	record.Input = readInt(responsesUsagePathInputTokens, record.Input)
+	record.Output = readInt(responsesUsagePathOutputTokens, record.Output)
+	record.CacheReadInputTokens = readInt(responsesUsagePathCachedTokens, record.CacheReadInputTokens)
+	record.CacheWriteInputTokens = readInt(responsesUsagePathCacheWriteTokens, record.CacheWriteInputTokens)
 	return errors.Join(usageErr, updateExtraTokenTypes(record, usage, responsesExtraTokenTypes))
 }
