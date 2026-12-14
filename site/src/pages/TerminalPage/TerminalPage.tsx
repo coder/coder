@@ -19,6 +19,7 @@ import {
 } from "#/modules/terminal/WorkspaceTerminal";
 import { WorkspaceTerminalAlerts } from "#/modules/terminal/WorkspaceTerminalAlerts";
 import themes from "#/theme";
+import { isFramed } from "#/utils/frame";
 import { pageTitle } from "#/utils/page";
 import { openMaybePortForwardedURL } from "#/utils/portForward";
 import { generateConnectionSessionId, generateUUID } from "#/utils/random";
@@ -50,7 +51,11 @@ const TerminalPage: React.FC = () => {
 	// terminal session. Unlike the reconnection token, it is not persisted in
 	// the URL: a new page load (including a reload) is a new session.
 	const [sessionId] = useState(() => generateConnectionSessionId());
-	const command = searchParams.get("command") || undefined;
+	// The user may not see the consent dialog in a frame, so a framed
+	// page never takes a command from the link.
+	const command = isFramed()
+		? undefined
+		: searchParams.get("command") || undefined;
 	const appSlug = searchParams.get("app") || undefined;
 	const containerName = searchParams.get("container") || undefined;
 	const containerUser = searchParams.get("container_user") || undefined;
