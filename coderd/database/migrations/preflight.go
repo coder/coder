@@ -6,7 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -277,17 +278,14 @@ func connectedVersions(ctx context.Context, conn *sql.Conn) ([]string, error) {
 	return versions, rows.Err()
 }
 
-// tableHistory resolves the table of each change in changes.json to the name
-// the table had at an earlier version. Changes after a table rename use the
-// new name, but the database before the upgrade still has an older one.
-type tableHistory struct {
-	// names are the names of each table ID in migration order. An empty
-	// name means the table was dropped.
-	names [][]versionedName
-	// refs are the table IDs of the changes of each version, -1 when the
-	// table is unknown.
-	refs map[int][]int
-}
+// tableHistory is the table of each change in changes.json, by version. nil
+// means the table is unknown. Changes after a table rename use the new name,
+// but the database before the upgrade still has an older one.
+type tableHistory map[int][]*table
+
+// table is the names of one table in migration order. An empty name means the
+// table was dropped.
+type table struct{ names []versionedName }
 
 type versionedName struct {
 	version int
@@ -295,44 +293,29 @@ type versionedName struct {
 }
 
 func newTableHistory(changes map[int][]Change) tableHistory {
-	versions := make([]int, 0, len(changes))
-	for v := range changes {
-		versions = append(versions, v)
-	}
-	sort.Ints(versions)
-
-	h := tableHistory{refs: make(map[int][]int, len(changes))}
-	active := map[string]int{}
-	idOf := func(table string) int {
-		if id, ok := active[table]; ok {
-			return id
-		}
-		return -1
-	}
-	for _, v := range versions {
-		refs := make([]int, len(changes[v]))
-		for i, c := range changes[v] {
-			id := idOf(c.Table)
+	h := tableHistory{}
+	active := map[string]*table{}
+	for _, v := range slices.Sorted(maps.Keys(changes)) {
+		for _, c := range changes[v] {
+			t := active[c.Table]
 			switch c.Kind {
 			case "CREATE TABLE":
-				id = len(h.names)
-				active[c.Table] = id
-				h.names = append(h.names, []versionedName{{v, c.Table}})
+				t = &table{names: []versionedName{{v, c.Table}}}
+				active[c.Table] = t
 			case "RENAME TABLE":
 				delete(active, c.Table)
-				active[c.NewTable] = id
-				if id != -1 {
-					h.names[id] = append(h.names[id], versionedName{v, c.NewTable})
+				if t != nil {
+					active[c.NewTable] = t
+					t.names = append(t.names, versionedName{v, c.NewTable})
 				}
 			case "DROP TABLE":
 				delete(active, c.Table)
-				if id != -1 {
-					h.names[id] = append(h.names[id], versionedName{v, ""})
+				if t != nil {
+					t.names = append(t.names, versionedName{v, ""})
 				}
 			}
-			refs[i] = id
+			h[v] = append(h[v], t)
 		}
-		h.refs[v] = refs
 	}
 	return h
 }
@@ -340,12 +323,12 @@ func newTableHistory(changes map[int][]Change) tableHistory {
 // preUpgradeName returns the name that the table of change i of migration
 // version had at dbVersion, or "" when the table is unknown or didn't exist at dbVersion.
 func (h tableHistory) preUpgradeName(version, i, dbVersion int) string {
-	id := h.refs[version][i]
-	if id == -1 {
+	t := h[version][i]
+	if t == nil {
 		return ""
 	}
 	var name string
-	for _, n := range h.names[id] {
+	for _, n := range t.names {
 		if n.version > dbVersion {
 			break
 		}
