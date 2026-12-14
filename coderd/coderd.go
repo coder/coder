@@ -2732,6 +2732,10 @@ func ReadExperiments(log slog.Logger, raw []string) codersdk.Experiments {
 	return exps
 }
 
+// uuidStringLen is the length of a UUID in its hyphenated form,
+// 32 hex digits and 4 hyphens.
+const uuidStringLen = 36
+
 // isAgentEmbedPagePath reports whether escapedPath is the agents embed
 // page, "/agents/<uuid>/embed" with an optional trailing slash.
 func isAgentEmbedPagePath(escapedPath string) bool {
@@ -2745,7 +2749,7 @@ func isAgentEmbedPagePath(escapedPath string) bool {
 	}
 	// uuid.Parse also accepts braces, a "urn:uuid:" prefix and bare
 	// hex digits. Allow one spelling only, so the exemption stays exact.
-	if len(id) != 36 {
+	if len(id) != uuidStringLen {
 		return false
 	}
 	_, err := uuid.Parse(id)
