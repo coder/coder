@@ -1506,12 +1506,7 @@ export const ReachingTheStartLoadsEarlierMessages: Story = {
 	},
 };
 
-/**
- * Stream completion must not yank the transcript to the oldest message. The
- * live assistant row is replaced by its durable row (a remount, not an
- * in-place reconciliation), and the only anchored row is the active turn's
- * prompt, so the scroller has no unhandled historical anchor to jump to.
- */
+/** Saving a streamed reply must not jump back to the oldest message. */
 export const StreamCompletionKeepsViewportPosition: Story = {
 	parameters: { pixel: { exclude: true } },
 	decorators: scrollStoryDecorators,

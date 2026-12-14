@@ -449,8 +449,9 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const { scrollToMessage } = useMessageScroller();
 		const { handleResize } = useMessageScrollerContext();
 		const committedItemKeys = useRef<readonly string[]>([]);
-		// Loading older prompts must not move the reader. Durable messages are
-		// sorted by ID, but pending rows use reserved high IDs.
+		// Truncating history must not pin an older prompt that becomes the
+		// latest again. Durable messages are sorted by ID, but pending rows
+		// use reserved high IDs.
 		const [initialMaxMessageId] = useState(
 			() =>
 				parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
@@ -476,6 +477,9 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const displayMessages = buildDisplayMessages(parsedMessages);
 		const evictedFileIds = deriveEvictedFileIds(parsedMessages, chatFiles);
 		const hasLiveAssistant = shouldRenderLiveAssistant(liveStatus);
+		// requires_action counts, since the submitted tool result resumes the
+		// turn. The status can also settle before the streamed answer
+		// persists, so the live row keeps the turn open.
 		const isChatActive = isActiveChatStatus(chatStatus) || hasLiveAssistant;
 		const renderRows = assignTimelineRows(displayMessages, hasLiveAssistant);
 
@@ -492,9 +496,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			sourcesByRow: turnSourcesByRow,
 		} = getTurnPillsByRow(renderRows, {
 			hidesAttachmentRows: collapseSteps,
-			// requires_action counts, since the submitted tool result resumes the
-			// turn. The status can also settle before the streamed answer
-			// persists, so the live row keeps the turn open.
 			isChatActive,
 			isCompacting: liveTools.some((tool) => tool.name === "chat_summarized"),
 		});

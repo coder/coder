@@ -147,7 +147,7 @@ function useMessageScrollerCommands({
       }
 
       followSuppressedRef.current = false // LOCAL CHANGE
-      clearTailSpacer()
+      clearTailSpacer() // LOCAL CHANGE
       modeRef.current = "free-scrolling"
       scrollToPosition(0, { behavior })
       scheduleVisibilitySync()
@@ -196,8 +196,8 @@ function useMessageScrollerCommands({
       }
 
       followSuppressedRef.current = false // LOCAL CHANGE
-      // LOCAL CHANGE: keep the target when the spacer reaches zero so a
-      // later collapse can restore the space below it.
+      // LOCAL CHANGE: the end includes the space below a short reply. Keep
+      // the target even at zero height so a collapse can restore that space.
       if (resizeTailSpacer() === null) {
         clearTailSpacer()
       }
@@ -274,12 +274,10 @@ function useMessageScrollerCommands({
       modeRef.current = keepPreviousPeek
         ? "anchored-to-message"
         : "settling-jump"
-      // LOCAL CHANGE: a temporary reveal does not replace the spacer target.
+      // LOCAL CHANGE: a start-aligned jump may only need space after a
+      // block collapses. A temporary reveal must preserve that destination.
       if (!keepSpacerTarget) {
-        spacerTargetRef.current =
-          keepPreviousPeek || (align === "start" && nextSpacerHeight > 0)
-            ? target
-            : null
+        spacerTargetRef.current = align === "start" ? target : null
       }
 
       scrollToPosition(scrollTop, { behavior })

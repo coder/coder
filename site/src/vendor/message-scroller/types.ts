@@ -117,9 +117,9 @@ type MessageScrollerContentProps = React.ComponentProps<"div"> & {
 type MessageScrollerItemProps = React.ComponentProps<"div"> & {
   // Stable row id for scrollToMessage, visibility, and prepend preservation.
   messageId?: string
-  // Marks a turn boundary that newly appended anchors and last-anchor restore use.
-  // LOCAL CHANGE: when a pending row disappears, supply just one new anchor
-  // to inherit its position. A replacement never starts a jump on its own.
+  // LOCAL CHANGE: true and "pending" mark a new turn to pin. When a pending
+  // row disappears, supply a single non-pending anchor to inherit its position.
+  // Use "replacement" to accept that position without starting a jump.
   scrollAnchor?: boolean | "pending" | "replacement"
 }
 

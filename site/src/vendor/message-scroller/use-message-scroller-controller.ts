@@ -143,7 +143,8 @@ function useMessageScrollerController({
     revealedItemRef,
   } = refs
 
-  // LOCAL CHANGE: a jump can change the spacer target before a send is confirmed.
+  // LOCAL CHANGE: track the pending row separately so its confirmation
+  // never overrides a jump the reader made in the meantime.
   const pendingAnchorRef = React.useRef<HTMLElement | null>(null)
   const previousDefaultScrollPositionRef = React.useRef(defaultScrollPosition)
   // LOCAL CHANGE: reanchors before paint after a disclosure toggle.
@@ -499,8 +500,6 @@ function useMessageScrollerController({
 
     // Reconcile the scroll position with the new content. Every path re-captures
     // the prepend anchor afterward, so each branch just returns.
-    //
-    // Branch order is load-bearing: first-content, prepended, appended, updated.
     const reconcileScrollPosition = () => {
       if (flushPendingScrollToMessage()) {
         return
@@ -537,7 +536,7 @@ function useMessageScrollerController({
         return
       }
 
-      if (anchor) {
+      if (anchor) { // LOCAL CHANGE
         // Keep following a batch of turns rather than jumping to its first one.
         if (
           autoScrollRef.current &&

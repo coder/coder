@@ -8,6 +8,7 @@ import {
 	prompt,
 	renderTranscript,
 	row,
+	scrollByWheel,
 	setupMessageScrollerLayout,
 	viewport,
 	visibleRowsAfterLayout,
@@ -112,12 +113,16 @@ const BlockRow: React.FC<BlockRowProps> = ({
 const summaryButton = () =>
 	screen.getByRole("button", { name: "Worked for 12s (2 steps)" });
 
-const JumpRow: React.FC = () => {
+type JumpRowProps = {
+	messageId: string;
+};
+
+const JumpRow: React.FC<JumpRowProps> = ({ messageId }) => {
 	const { scrollToMessage } = useMessageScroller();
 	return (
 		<MessageScroller.Item messageId="jump" data-height={0}>
-			<button type="button" onClick={() => scrollToMessage("history-9")}>
-				Jump to history-9
+			<button type="button" onClick={() => scrollToMessage(messageId)}>
+				Jump to {messageId}
 			</button>
 		</MessageScroller.Item>
 	);
@@ -136,7 +141,7 @@ const RevealTranscript: React.FC<RevealTranscriptProps> = ({
 		{history}
 		<BlockRow expandedHeight={expandedHeight} width={width} />
 		{row("answer", 100)}
-		<JumpRow />
+		<JumpRow messageId="history-9" />
 	</>
 );
 
@@ -359,6 +364,58 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 			expect(await visibleRowsAfterLayout()).toEqual(pinned);
 		},
 	);
+
+	it("preserves a jump to the prompt when the expanded block collapses", async () => {
+		const user = userEvent.setup();
+		const update = renderTranscript([history]);
+		await update([
+			history,
+			prompt,
+			<BlockRow key="block" expandedHeight={350} />,
+			nextRow,
+			<JumpRow key="jump" messageId="prompt" />,
+		]);
+		await user.click(summaryButton());
+		await flushLayout();
+		await user.click(screen.getByRole("button", { name: "Jump to prompt" }));
+		await flushLayout();
+		const jumped = viewport().scrollTop;
+
+		await user.click(summaryButton());
+		await flushLayout();
+		expect(viewport().scrollTop).toBe(jumped);
+	});
+
+	it("keeps the reader above the prompt when a tall block collapses", async () => {
+		const user = userEvent.setup();
+		const update = renderTranscript([history]);
+		await update([
+			history,
+			prompt,
+			<BlockRow key="block" expandedHeight={600} />,
+			nextRow,
+		]);
+		await user.click(summaryButton());
+		await flushLayout();
+		scrollByWheel(-240);
+		await flushLayout();
+		const reading = viewport().scrollTop;
+
+		await user.click(summaryButton());
+		await flushLayout();
+		expect(viewport().scrollTop).toBe(reading);
+	});
+
+	it("keeps an earlier block in view when a reply arrives below the pinned prompt", async () => {
+		const user = userEvent.setup();
+		const block = <BlockRow key="block" expandedHeight={300} />;
+		const update = renderTranscript([history, block]);
+		await update([history, block, prompt]);
+		await user.click(summaryButton());
+		await flushLayout();
+		await update([history, block, prompt, nextRow]);
+		expect((await visibleRowsAfterLayout())[0]).toBe("block");
+	});
 
 	it("keeps the reader in place when the last block collapses", async () => {
 		const user = userEvent.setup();

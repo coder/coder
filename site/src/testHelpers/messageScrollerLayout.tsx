@@ -40,7 +40,13 @@ const contentHeight = (viewport: Element) =>
 const maxScrollTop = (viewport: Element) =>
 	Math.max(0, contentHeight(viewport) - VIEWPORT_HEIGHT);
 
-export const row = (id: string, height: number, scrollAnchor = false) => (
+export const row = (
+	id: string,
+	height: number,
+	scrollAnchor: React.ComponentProps<
+		typeof MessageScroller.Item
+	>["scrollAnchor"] = false,
+) => (
 	<MessageScroller.Item
 		key={id}
 		messageId={id}

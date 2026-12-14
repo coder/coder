@@ -850,15 +850,23 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	it.each([
 		[
 			"follows a completed turn received on reconnect",
+			"waiting",
 			false,
 			["message:6", "message:7", "message:8", "message:11", "message:16"],
 		],
 		[
+			"pins a running turn received with its first reply",
+			"running",
+			false,
+			["message:11", "message:16"],
+		],
+		[
 			"keeps a sent prompt pinned when the reply arrives with confirmation",
+			"waiting",
 			true,
 			["message:11", "message:16"],
 		],
-	] as const)("%s", async (_, sent, expected) => {
+	] as const)("%s", async (_, chatStatus, sent, expected) => {
 		const { rerenderStage } = renderTimeline(
 			{ messages: mockScrollHistory },
 			() => <VisibleRows />,
@@ -870,7 +878,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		}
 		rerenderStage({
 			messages: [...mockScrollHistory, mockSplitTurn[0], mockSplitTurn[5]],
-			chatStatus: "waiting",
+			chatStatus,
 		});
 		expect(await visibleRowsAfterLayout()).toEqual(expected);
 	});
@@ -887,7 +895,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
 	});
 
-	it("restores the prior messages when a pending send is removed without confirmation", async () => {
+	it("restores prior messages and follows new output when a pending send disappears", async () => {
 		const { rerenderStage } = renderTimeline(
 			{ messages: mockScrollHistory },
 			() => <VisibleRows />,
@@ -897,6 +905,16 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		await flushLayout();
 		rerenderStage({ messages: mockScrollHistory });
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
+
+		// Grow past the space the pending prompt used to reserve.
+		const mockReplies = Array.from({ length: 12 }, (_, index) => ({
+			...mockAssistantNote,
+			id: 20 + index,
+		}));
+		rerenderStage({ messages: [...mockScrollHistory, ...mockReplies] });
+		expect(await visibleRowsAfterLayout()).toContain(
+			`message:${mockReplies.at(-1)?.id}`,
+		);
 	});
 
 	it("treats a pending edit as a new send, not confirmation of the previous send", async () => {

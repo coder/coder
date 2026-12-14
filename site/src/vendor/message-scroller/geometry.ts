@@ -119,10 +119,7 @@ function getMessageScrollerItems(
   )
 }
 
-/**
- * LOCAL CHANGE: returns new anchors and marks them handled, even on initial
- * load and prepend. Edits can replace rows before the old end of the list.
- */
+/** LOCAL CHANGE: returns unhandled anchors in row order and marks them handled. */
 function collectNewScrollAnchors(
   items: HTMLElement[],
   handledAnchors: WeakSet<HTMLElement>

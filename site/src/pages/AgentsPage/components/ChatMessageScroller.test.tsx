@@ -1,4 +1,5 @@
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	flushLayout,
@@ -9,6 +10,7 @@ import {
 	row,
 	scrollByWheel,
 	setupMessageScrollerLayout,
+	viewport,
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
 import { MessageScroller } from "#/vendor/message-scroller";
@@ -109,6 +111,36 @@ it.each([true, false])(
 
 describe("following new messages", () => {
 	setupMessageScrollerLayout();
+
+	it("keeps a shorter confirmed prompt in place before the next resize", async () => {
+		const update = renderTranscript([history]);
+		await update([history, row("pending", 180, "pending")]);
+		await flushLayout();
+		const pinned = viewport().scrollTop;
+
+		await update([history, prompt, nextRow]);
+		expect(viewport().scrollTop).toBe(pinned);
+	});
+
+	it("returns to the pinned prompt and short reply when scrolling to the bottom", async () => {
+		const user = userEvent.setup();
+		const update = renderTranscript([history]);
+		await update([
+			history,
+			prompt,
+			nextRow,
+			<MessageScroller.Item key="controls">
+				<MessageScroller.Button behavior="auto">
+					Scroll to bottom
+				</MessageScroller.Button>
+			</MessageScroller.Item>,
+		]);
+		await flushLayout();
+		scrollByWheel(-500);
+		await flushLayout();
+		await user.click(screen.getByRole("button", { name: "Scroll to bottom" }));
+		expect(await visibleRowsAfterLayout()).toEqual(["prompt", "next"]);
+	});
 
 	it("stays at the latest reply when several prompts arrive together", async () => {
 		const update = renderTranscript([history]);
