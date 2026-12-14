@@ -34,10 +34,12 @@ import {
 	ArchiveAndDeleteError,
 	addChildToParentInCache,
 	applyChatArchiveStateToCaches,
+	applyChatReadStateToLists,
 	applyWatchedChatArchived,
 	applyWatchedChatCreatedOrUnarchived,
 	archiveAndDeleteChat,
 	archiveChat,
+	CHAT_STATUS_FILTER_ORDER,
 	type ChatListInput,
 	cancelChatEntity,
 	cancelChatListQueries,
@@ -87,6 +89,7 @@ import {
 	invalidateChatDiffContents,
 	invalidateChatEntity,
 	invalidateChatListQueries,
+	invalidateChatListsMissingChat,
 	invalidateChatPrompts,
 	invalidateChatSearches,
 	invalidateChatsByWorkspace,
@@ -115,6 +118,7 @@ import {
 	removeChatEntity,
 	removeChatFromChatsByWorkspace,
 	removeChildFromParentInCache,
+	removeInactiveStatusFilteredChatLists,
 	reorderPinnedChat,
 	resetUnloadedChatEntity,
 	resetUnloadedChatLists,
@@ -730,6 +734,118 @@ describe("invalidateChatListQueries", () => {
 					`list cache for the ${name} filter`,
 				).toEqual(matches ? [chat] : []);
 			}
+		},
+	);
+
+	it("refetches a list with a PR status or read filter instead of prepending a created chat", () => {
+		const queryClient = createTestQueryClient();
+		const chat = makeChat("created-chat");
+		const filteredInputs: ChatListInput[] = [
+			{ prStatuses: ["open"] },
+			{ chatStatus: "unread" },
+		];
+		// Watch events only cover the viewer's own chats.
+		const sharedOnly: ChatListInput = { sources: ["shared_with_me"] };
+		for (const input of [{}, sharedOnly, ...filteredInputs]) {
+			seedInfiniteChats(queryClient, [], input);
+		}
+
+		prependToInfiniteChatsCache(queryClient, chat);
+
+		expect(readInfiniteChats(queryClient)).toEqual([chat]);
+		expect(readInfiniteChats(queryClient, sharedOnly)).toEqual([]);
+		for (const input of filteredInputs) {
+			expect(readInfiniteChats(queryClient, input)).toEqual([]);
+			expect(
+				queryClient.getQueryState(chatListKey(toChatListParams(input)))
+					?.isInvalidated,
+			).toBe(true);
+		}
+	});
+});
+
+describe("removeInactiveStatusFilteredChatLists", () => {
+	it("drops only the lists a status change can add a chat to or remove it from", () => {
+		const queryClient = createTestQueryClient();
+		const data = { pages: [[makeChat("chat-1")]], pageParams: [0] };
+		const keys = {
+			unfiltered: chatListKey(toChatListParams()),
+			allStatuses: chatListKey(
+				toChatListParams({ statuses: [...CHAT_STATUS_FILTER_ORDER] }),
+			),
+			running: chatListKey(toChatListParams({ statuses: ["running"] })),
+			unread: chatListKey(toChatListParams({ chatStatus: "unread" })),
+			unfilteredFolder: projectFolderChatsKey("project-1", toChatListParams()),
+			runningFolder: projectFolderChatsKey(
+				"project-1",
+				toChatListParams({ statuses: ["running"] }),
+			),
+			projectPage: projectChatsKey("project-1"),
+		};
+		for (const key of Object.values(keys)) {
+			queryClient.setQueryData(key, data);
+		}
+
+		removeInactiveStatusFilteredChatLists(queryClient);
+
+		const dropped = Object.entries(keys)
+			.filter(([, key]) => queryClient.getQueryState(key) === undefined)
+			.map(([name]) => name);
+		expect(dropped).toEqual(["running", "unread", "runningFolder"]);
+	});
+});
+
+describe("invalidateChatListsMissingChat", () => {
+	it.each([
+		{
+			isOwnProjectChat: false,
+			expected: ["sidebar", "folder", "projectPage"],
+		},
+		// The sidebar list leaves the user's own project chats to the folders.
+		{ isOwnProjectChat: true, expected: ["folder", "projectPage"] },
+	])(
+		"invalidates only the lists that could list the chat and have not loaded it (own project chat: $isOwnProjectChat)",
+		async ({ isOwnProjectChat, expected }) => {
+			const queryClient = createTestQueryClient();
+			const chat = makeChat("started-chat", { project_id: "project-1" });
+			const keys = {
+				sidebar: chatListKey(
+					toChatListParams({ excludeOwnProjectChats: true }),
+				),
+				archivedSidebar: chatListKey(toChatListParams({ archived: true })),
+				sharedSidebar: chatListKey(
+					toChatListParams({ sources: ["shared_with_me"] }),
+				),
+				folder: projectFolderChatsKey("project-1", toChatListParams()),
+				archivedFolder: projectFolderChatsKey(
+					"project-1",
+					toChatListParams({ archived: true }),
+				),
+				projectPage: projectChatsKey("project-1"),
+				otherProjectPage: projectChatsKey("project-2"),
+			};
+			for (const key of Object.values(keys)) {
+				queryClient.setQueryData(key, {
+					pages: [[makeChat("chat-1")]],
+					pageParams: [0],
+				});
+			}
+			const loadedKey = chatListKey(
+				toChatListParams({ statuses: ["running"] }),
+			);
+			queryClient.setQueryData(loadedKey, {
+				pages: [[makeChat("chat-1")], [chat]],
+				pageParams: [0, 50],
+			});
+
+			await invalidateChatListsMissingChat(queryClient, chat, {
+				isOwnProjectChat,
+			});
+
+			const invalidated = Object.entries({ ...keys, loaded: loadedKey })
+				.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
+				.map(([name]) => name);
+			expect(invalidated).toEqual(expected);
 		},
 	);
 });
@@ -2449,6 +2565,56 @@ describe("infiniteChats", () => {
 		);
 	});
 
+	it("starts the next page after a row that a created chat prepended", async () => {
+		const fullPage = Array.from({ length: PAGE_LIMIT }, (_, i) =>
+			makeChat(`chat-${i}`),
+		);
+		const getChats = vi
+			.mocked(API.experimental.getChats)
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce([]);
+		const queryClient = createTestQueryClient();
+		await queryClient.fetchInfiniteQuery(infiniteChats());
+		prependToInfiniteChatsCache(queryClient, makeChat("created-chat"));
+
+		await new InfiniteQueryObserver(
+			queryClient,
+			infiniteChats(),
+		).fetchNextPage();
+
+		expect(getChats).toHaveBeenLastCalledWith(
+			{ limit: PAGE_LIMIT, offset: PAGE_LIMIT + 1, q: "archived:false" },
+			expect.any(AbortSignal),
+		);
+	});
+
+	it("starts the next page after the rows an unread list still shows", async () => {
+		const fullPage = Array.from({ length: PAGE_LIMIT }, (_, i) =>
+			makeChat(`chat-${i}`, { has_unread: true }),
+		);
+		const getChats = vi
+			.mocked(API.experimental.getChats)
+			.mockResolvedValueOnce(fullPage)
+			.mockResolvedValueOnce([]);
+		const queryClient = createTestQueryClient();
+		const unreadChats = infiniteChats({ chatStatus: "unread" });
+		await queryClient.fetchInfiniteQuery(unreadChats);
+		// Opening a chat marks it read: the row stays cached, and the server
+		// no longer lists it.
+		applyChatReadStateToLists(queryClient, "chat-0", true);
+
+		await new InfiniteQueryObserver(queryClient, unreadChats).fetchNextPage();
+
+		expect(getChats).toHaveBeenLastCalledWith(
+			{
+				limit: PAGE_LIMIT,
+				offset: PAGE_LIMIT - 1,
+				q: "archived:false has_unread:true",
+			},
+			expect.any(AbortSignal),
+		);
+	});
+
 	it("builds q from archived, prStatuses, chatStatus, and sources", async () => {
 		vi.mocked(API.experimental.getChats).mockResolvedValue([]);
 
@@ -4126,6 +4292,34 @@ describe("mergeWatchedChatSummary", () => {
 			}).has_unread,
 		).toBe(true);
 	});
+
+	it.each<{
+		from: TypesGen.ChatStatus;
+		to: TypesGen.ChatStatus;
+	}>([
+		{ from: "paused", to: "waiting" },
+		{ from: "waiting", to: "running" },
+	])(
+		"preserves has_unread when a status change from $from to $to ends no turn",
+		({ from, to }) => {
+			const cachedChat = makeChat("chat-1", {
+				status: from,
+				has_unread: false,
+				updated_at: "2025-01-01T00:00:00.000Z",
+			});
+			const watchedChat = makeChat("chat-1", {
+				status: to,
+				updated_at: "2025-01-01T00:05:00.000Z",
+			});
+
+			expect(
+				mergeWatchedChatSummary(cachedChat, watchedChat, {
+					eventKind: "status_change",
+					activeChatId: "chat-2",
+				}).has_unread,
+			).toBe(false);
+		},
+	);
 
 	it("preserves has_unread for summary changes on inactive chats", () => {
 		const cachedChat = makeChat("chat-1", {
