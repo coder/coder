@@ -21,7 +21,9 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
@@ -112,14 +114,21 @@ func TestAppPreviewSignIn(t *testing.T) {
 		require.Empty(t, cookies[0].Domain)
 		require.True(t, cookies[0].HttpOnly)
 
-		// The cookie holds an application_connect key of the owner who
-		// signed in.
-		keyID, _, _ := strings.Cut(cookies[0].Value, "-")
+		// The cookie holds an encrypted PreviewSessionToken whose API key is
+		// scoped to application_connect on this workspace only.
+		var previewSession workspaceapps.PreviewSessionToken
+		require.NoError(t, jwtutils.Decrypt(ctx, api.AppEncryptionKeyCache, cookies[0].Value, &previewSession))
+		require.Equal(t, ws.Workspace.ID, previewSession.WorkspaceID)
+		require.Equal(t, valid.AgentName, previewSession.AgentName)
+		require.Equal(t, valid.PreviewSlug, previewSession.PreviewSlug)
+
+		keyID, _, _ := strings.Cut(previewSession.APIKey, "-")
 		//nolint:gocritic // The test reads the key row the endpoint created.
 		key, err := api.Database.GetAPIKeyByID(dbauthz.AsSystemRestricted(ctx), keyID)
 		require.NoError(t, err)
 		require.Equal(t, owner.ID, key.UserID)
 		require.Equal(t, database.APIKeyScopes{database.ApiKeyScopeCoderApplicationConnect}, key.Scopes)
+		require.Equal(t, database.AllowList{{Type: rbac.ResourceWorkspace.Type, ID: ws.Workspace.ID.String()}}, key.AllowList)
 
 		// The cookie opens the preview through the real server, whose
 		// connection logging reads the status under the preview policy.
@@ -127,6 +136,44 @@ func TestAppPreviewSignIn(t *testing.T) {
 		require.Equal(t, http.StatusOK, status, body)
 		require.Equal(t, "preview ok", body)
 		require.Contains(t, header.Get("Content-Security-Policy"), "frame-ancestors 'self' "+strings.TrimSuffix(api.AccessURL.String(), "/"))
+
+		// The same cookie is rejected on another preview and its underlying
+		// workspace-scoped API key cannot open an app on another workspace.
+		otherWS := dbfake.WorkspaceBuild(t, api.Database, database.WorkspaceTable{
+			Name:           "other",
+			OwnerID:        owner.ID,
+			OrganizationID: first.OrganizationID,
+		}).WithAgent(func(agents []*proto.Agent) []*proto.Agent {
+			agents[0].DisplayApps = &proto.DisplayApps{PortForwardingHelper: true}
+			return agents
+		}).Do()
+		_ = agenttest.New(t, client.URL, otherWS.AgentToken)
+		coderdtest.NewWorkspaceAgentWaiter(t, client, otherWS.Workspace.ID).Wait()
+
+		statusFor := func(reqHost, requestURI string, reqCookies ...*http.Cookie) int {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, client.URL.String()+requestURI, nil)
+			require.NoError(t, err)
+			req.Host = reqHost
+			req.Header.Set("Sec-Fetch-Dest", "iframe")
+			for _, cookie := range reqCookies {
+				req.AddCookie(cookie)
+			}
+			noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			}}
+			res, err := noRedirect.Do(req)
+			require.NoError(t, err)
+			_ = res.Body.Close()
+			return res.StatusCode
+		}
+		otherPreviewHost := valid.PreviewSlug + "--dev--" + otherWS.Workspace.Name + "--" + owner.Username + ".apps.test.coder.com"
+		require.Equal(t, http.StatusUnauthorized, statusFor(otherPreviewHost, "/", cookies[0]))
+
+		otherAppHost := upstreamURL.Port() + "--dev--" + otherWS.Workspace.Name + "--" + owner.Username + ".apps.test.coder.com"
+		appCookie := &http.Cookie{Name: workspaceapps.SubdomainAppSessionTokenCookie("*.apps.test.coder.com"), Value: previewSession.APIKey}
+		ownAppHost := upstreamURL.Port() + "--dev--" + ws.Workspace.Name + "--" + owner.Username + ".apps.test.coder.com"
+		require.Equal(t, http.StatusOK, statusFor(ownAppHost, "/", appCookie))
+		require.Equal(t, http.StatusNotFound, statusFor(otherAppHost, "/", appCookie))
 	})
 
 	// The dashboard names the primary region by the deployment ID.

@@ -77,7 +77,7 @@ func TestWorkspaceProxyPreviewSignIn(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
 
 	host := "preview--8080--dev--site--" + owner.Username + ".sydney.test.coder.com:" + proxy.ServerURL.Port()
-	payload := workspaceapps.PreviewSignInPayload{Host: host, APIKey: client.SessionToken()}
+	payload := workspaceapps.PreviewSignInPayload{Host: host, SessionToken: client.SessionToken()}
 	payload.Fill(time.Now())
 	token, err := jwtutils.Encrypt(ctx, api.AppEncryptionKeyCache, payload)
 	require.NoError(t, err)
@@ -177,7 +177,20 @@ func TestWorkspaceProxyPreview(t *testing.T) {
 			}).WithAgent().Do()
 			_ = agenttest.New(t, client.URL, ws.AgentToken)
 			coderdtest.NewWorkspaceAgentWaiter(t, client, ws.Workspace.ID).Wait()
-			host := fmt.Sprintf("preview--%s--dev--site--%s.sydney.test.coder.com:%s", upstreamURL.Port(), owner.Username, proxy.ServerURL.Port())
+			slug := "preview--" + upstreamURL.Port()
+			host := fmt.Sprintf("%s--dev--site--%s.sydney.test.coder.com:%s", slug, owner.Username, proxy.ServerURL.Port())
+			encryptPreviewSession := func(apiKey, previewSlug string) string {
+				tok := workspaceapps.PreviewSessionToken{
+					APIKey:      apiKey,
+					WorkspaceID: ws.Workspace.ID,
+					AgentName:   "dev",
+					PreviewSlug: previewSlug,
+				}
+				tok.Fill(time.Now(), time.Now().Add(time.Hour))
+				encrypted, err := jwtutils.Encrypt(ctx, api.AppEncryptionKeyCache, tok)
+				require.NoError(t, err)
+				return encrypted
+			}
 
 			for _, rc := range tc.requests {
 				req, err := http.NewRequestWithContext(ctx, http.MethodGet, proxy.ServerURL.String()+"/", nil)
@@ -189,7 +202,7 @@ func TestWorkspaceProxyPreview(t *testing.T) {
 					session = otherClient.SessionToken()
 				}
 				if !rc.signedOut {
-					req.AddCookie(&http.Cookie{Name: codersdk.PreviewSessionTokenCookie, Value: session})
+					req.AddCookie(&http.Cookie{Name: codersdk.PreviewSessionTokenCookie, Value: encryptPreviewSession(session, slug)})
 				}
 				res, err := http.DefaultClient.Do(req)
 				require.NoError(t, err)

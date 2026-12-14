@@ -10,6 +10,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/previewhost"
@@ -21,6 +22,12 @@ import (
 // preview policy, and proxyWorkspaceApp applies the same policy to proxied
 // responses, WebSocket upgrades included.
 func (s *Server) servePreview(rw http.ResponseWriter, r *http.Request, host string, middlewares []func(http.Handler) http.Handler) {
+	// Overwrite any client-supplied X-Forwarded-Host so it never leaks to the
+	// previewed server or influences downstream host lookups.
+	if len(r.Header.Values(httpapi.XForwardedHostHeader)) > 0 {
+		r.Header.Set(httpapi.XForwardedHostHeader, host)
+	}
+
 	rw, app, refusal := s.PreviewHosts.Prepare(rw, r, host)
 	if refusal != nil {
 		writePreviewError(rw, r, s.DashboardURL, refusal.Status, refusal.Description)
@@ -89,7 +96,7 @@ func (s *Server) signInPreview(rw http.ResponseWriter, r *http.Request, host str
 		return
 	}
 
-	http.SetCookie(rw, s.PreviewHosts.SessionCookie(payload.APIKey, s.CookiesConfig))
+	http.SetCookie(rw, s.PreviewHosts.SessionCookie(payload.SessionToken, s.CookiesConfig))
 
 	// Like originLocalURL, but RawPath keeps the request's escaping, such as
 	// a %2F inside a name, so the preview reloads at exactly its path.
@@ -134,4 +141,22 @@ func writePreviewSignedOut(rw http.ResponseWriter, r *http.Request, dashboardURL
 
 func writeFromOtherPreview(rw http.ResponseWriter, r *http.Request, dashboardURL *url.URL) {
 	writePreviewError(rw, r, dashboardURL, previewhost.FromOtherPreviewRefusal.Status, previewhost.FromOtherPreviewRefusal.Description)
+}
+
+func writeInvalidPreviewHostname(rw http.ResponseWriter, r *http.Request, dashboardURL *url.URL) {
+	site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
+		Status:      http.StatusBadRequest,
+		Title:       "Invalid Application URL",
+		Description: "Could not parse subdomain application URL.",
+		Actions:     []site.Action{{URL: dashboardURL.String(), Text: "Back to site"}},
+	})
+}
+
+// hasPreviewSessionCookie reports whether r carries the __Host-prefixed preview
+// session cookie.
+func hasPreviewSessionCookie(r *http.Request) bool {
+	// Only the __Host- name is checked so a sibling subdomain cannot set an
+	// unprefixed Domain cookie to reject other apps, even over plain HTTP.
+	_, err := r.Cookie(previewhost.HostSessionCookieName)
+	return err == nil
 }

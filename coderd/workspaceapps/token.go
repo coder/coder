@@ -75,17 +75,62 @@ func (e EncryptedAPIKeyPayload) Validate(ex jwt.Expected) error {
 
 // PreviewSignInPayload signs a browser in to one preview host. Coderd
 // mints it for the workspace owner, and the preview host trades it
-// for a host-only cookie. Its audience differs from EncryptedAPIKeyPayload's,
-// so neither payload is accepted as the other.
+// for a host-only cookie. Its audience differs from EncryptedAPIKeyPayload's
+// and PreviewSessionToken's, so none of these JWE payloads is accepted as
+// another.
 type PreviewSignInPayload struct {
 	jwtutils.RegisteredClaims
 	// Host is the preview host the payload signs in to.
 	Host string `json:"host"`
-	// APIKey is an application_connect API key of the workspace owner.
-	APIKey string `json:"api_key"`
+	// SessionToken is an encrypted PreviewSessionToken bound to the preview.
+	SessionToken string `json:"api_key"` // json key kept for rolling upgrades
 }
 
-const previewSignInAudience = "coder_preview"
+const (
+	previewSignInAudience  = "coder_preview"
+	previewSessionAudience = "coder_preview_session"
+)
+
+// PreviewSessionToken binds an application_connect API key to one preview in
+// one workspace.
+type PreviewSessionToken struct {
+	jwtutils.RegisteredClaims
+	APIKey      string    `json:"api_key"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	AgentName   string    `json:"agent_name"`
+	PreviewSlug string    `json:"preview_slug"`
+}
+
+// Fill sets the token's issuer, audience, and validity window up to expiresAt.
+func (p *PreviewSessionToken) Fill(now, expiresAt time.Time) {
+	p.Issuer = "coderd"
+	p.Audience = jwt.Audience{previewSessionAudience}
+	p.Expiry = jwt.NewNumericDate(expiresAt)
+	p.NotBefore = jwt.NewNumericDate(now.Add(-time.Minute))
+}
+
+// Validate checks the token's issuer, audience, validity window, and required
+// preview binding fields.
+func (p PreviewSessionToken) Validate(ex jwt.Expected) error {
+	if p.NotBefore == nil || p.Expiry == nil {
+		return xerrors.New("not before and expiry are required")
+	}
+	if p.APIKey == "" {
+		return xerrors.New("api_key is required")
+	}
+	if p.WorkspaceID == uuid.Nil {
+		return xerrors.New("workspace_id is required")
+	}
+	if p.AgentName == "" {
+		return xerrors.New("agent_name is required")
+	}
+	if p.PreviewSlug == "" {
+		return xerrors.New("preview_slug is required")
+	}
+	ex.Issuer = "coderd"
+	ex.AnyAudience = jwt.Audience{previewSessionAudience}
+	return p.RegisteredClaims.Validate(ex)
+}
 
 // Fill sets the payload's issuer and audience and makes it valid for one
 // minute, plus up to one minute of clock leeway between coderd and the

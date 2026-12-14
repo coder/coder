@@ -3,6 +3,7 @@ package previewhost_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/previewhost"
+	"github.com/coder/coder/v2/codersdk"
 )
 
 func TestHostingURL(t *testing.T) {
@@ -172,4 +174,40 @@ func TestWrapWithoutWriteHeader(t *testing.T) {
 			require.Empty(t, res.Header.Values("Clear-Site-Data"))
 		})
 	}
+}
+
+func TestWrapProxyStripsReservedSetCookies(t *testing.T) {
+	t.Parallel()
+
+	accessURL, err := url.Parse("https://coder.example.com")
+	require.NoError(t, err)
+	hosts, err := previewhost.Strict("*.apps.example.com", accessURL, accessURL)
+	require.NoError(t, err)
+
+	proxy := &httputil.ReverseProxy{}
+	hosts.WrapProxy(proxy)
+
+	res := &http.Response{
+		Header: http.Header{
+			"Set-Cookie": {
+				"host=1; Path=/",
+				"wide=1; Path=/; Domain=example.com",
+				previewhost.HostSessionCookieName + "=; Path=/; Max-Age=0; Secure",
+				" " + previewhost.HostSessionCookieName + " =evil; Path=/; Secure",
+				codersdk.PreviewSessionTokenCookie + "=; Path=/; Max-Age=0",
+				codersdk.SignedAppTokenCookie + "=; Path=/; Max-Age=0",
+			},
+		},
+	}
+	require.NoError(t, proxy.ModifyResponse(res))
+	require.Equal(t, []string{"host=1; Path=/"}, res.Header.Values("Set-Cookie"))
+	require.Len(t, res.Header.Values("Content-Security-Policy"), 1)
+
+	// ApplyPolicy itself still preserves Coder's own session cookie so
+	// signInPreview and ResolveRequest can set cookies through Wrap.
+	policyHeader := http.Header{
+		"Set-Cookie": {hosts.SessionCookie("tok", codersdk.HTTPCookieConfig{}).String()},
+	}
+	hosts.ApplyPolicy(policyHeader)
+	require.Len(t, policyHeader.Values("Set-Cookie"), 1)
 }

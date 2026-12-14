@@ -774,6 +774,7 @@ func New(options *Options) *API {
 		options.AgentInactiveDisconnectTimeout,
 		options.WorkspaceAppAuditSessionTimeout,
 		options.AppSigningKeyCache,
+		options.AppEncryptionKeyCache,
 		options.PrometheusRegistry,
 		experiments,
 	)

@@ -105,7 +105,7 @@ func (api *API) workspaceApplicationAuth(rw http.ResponseWriter, r *http.Request
 		return
 	}
 
-	key, err := api.createAppConnectKey(ctx, apiKey)
+	key, _, err := api.createAppConnectKey(ctx, apiKey, nil)
 	if errors.Is(err, apikey.ErrExceedsCaller) {
 		httpapi.ResourceNotFound(rw)
 		return
@@ -141,26 +141,28 @@ func (api *API) workspaceApplicationAuth(rw http.ResponseWriter, r *http.Request
 
 // createAppConnectKey creates an application_connect-scoped API key for the
 // user of apiKey that expires with apiKey, but no later than the default
-// session duration from now.
-func (api *API) createAppConnectKey(ctx context.Context, apiKey database.APIKey) (string, error) {
+// session duration from now, and returns the key string and its stored expiry.
+// A nil allowList inherits apiKey's allow list.
+func (api *API) createAppConnectKey(ctx context.Context, apiKey database.APIKey, allowList database.AllowList) (string, time.Time, error) {
 	exp := apiKey.ExpiresAt
 	lifetimeSeconds := apiKey.LifetimeSeconds
 	if exp.IsZero() || time.Until(exp) > api.DeploymentValues.Sessions.DefaultDuration.Value() {
 		exp = dbtime.Now().Add(api.DeploymentValues.Sessions.DefaultDuration.Value())
 		lifetimeSeconds = int64(api.DeploymentValues.Sessions.DefaultDuration.Value().Seconds())
 	}
-	cookie, _, err := api.createAPIKey(ctx, apiKey, apikey.CreateParams{
+	cookie, key, err := api.createAPIKey(ctx, apiKey, apikey.CreateParams{
 		UserID:          apiKey.UserID,
 		LoginType:       database.LoginTypePassword,
 		DefaultLifetime: api.DeploymentValues.Sessions.DefaultDuration.Value(),
 		ExpiresAt:       exp,
 		LifetimeSeconds: lifetimeSeconds,
 		Scopes:          database.APIKeyScopes{database.ApiKeyScopeCoderApplicationConnect},
+		AllowList:       allowList,
 	})
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
-	return cookie.Value, nil
+	return cookie.Value, key.ExpiresAt, nil
 }
 
 type ValidWorkspaceAppHostnameOpts struct {
