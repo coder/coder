@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/go-github/v43/github"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -502,6 +503,8 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		browserID   = "browser"
 		otherID     = "other-browser"
 		deviceID    = "device"
+		githubID    = "github"
+		gitlabID    = "gitlab"
 		statePrefix = "account-"
 		redirect    = "/settings/account"
 		startPath   = "/external-auth/" + browserID + "/callback"
@@ -522,12 +525,26 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		}
 	}
 
+	// typedConfig puts every authorize parameter in the redirect, as a real
+	// provider's config does.
+	typedConfig := func(id string, providerType codersdk.EnhancedExternalAuthProvider) *externalauth.Config {
+		return &externalauth.Config{
+			InstrumentedOAuth2Config: promoauth.NewFactory(prometheus.NewRegistry()).New(id, &oauth2.Config{
+				Endpoint: oauth2.Endpoint{AuthURL: "https://provider.example.com/authorize"},
+			}),
+			ID:   id,
+			Type: providerType.String(),
+		}
+	}
+
 	mAudit := audit.NewMock()
 	ownerClient, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
 		Auditor: mAudit,
 		ExternalAuthConfigs: []*externalauth.Config{
 			browserConfig(browserID),
 			browserConfig(otherID),
+			typedConfig(githubID, codersdk.EnhancedExternalAuthProviderGitHub),
+			typedConfig(gitlabID, codersdk.EnhancedExternalAuthProviderGitLab),
 			{ID: deviceID, DeviceAuth: &externalauth.DeviceAuth{ClientID: "test", TokenURL: deviceServer.URL}, RefreshGroup: new(singleflight.Group)},
 		},
 	})
@@ -556,7 +573,7 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		}
 		return browser
 	}
-	getStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, startURL string, opts ...codersdk.RequestOption) string {
+	authorizeURL := func(ctx context.Context, t *testing.T, browser *codersdk.Client, startURL string, opts ...codersdk.RequestOption) *url.URL {
 		t.Helper()
 		res, err := browser.Request(ctx, http.MethodGet, startURL, nil, opts...)
 		require.NoError(t, err)
@@ -564,7 +581,11 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
 		authURL, err := res.Location()
 		require.NoError(t, err)
-		return authURL.Query().Get("state")
+		return authURL
+	}
+	getStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, startURL string, opts ...codersdk.RequestOption) string {
+		t.Helper()
+		return authorizeURL(ctx, t, browser, startURL, opts...).Query().Get("state")
 	}
 	postStart := func(ctx context.Context, t *testing.T, browser *codersdk.Client, providerID, user string) string {
 		t.Helper()
@@ -649,6 +670,37 @@ func TestExternalAuthConnectForUser(t *testing.T) {
 		status, location := callback(ctx, t, browser, browserID, getStart(ctx, t, browser, resp.URL))
 		require.Equal(t, http.StatusTemporaryRedirect, status)
 		require.Equal(t, "/", location)
+	})
+
+	t.Run("AccountPicker", func(t *testing.T) {
+		t.Parallel()
+
+		_, account := newServiceAccount(t)
+		for _, tc := range []struct {
+			name       string
+			providerID string
+			connect    bool
+			prompt     string
+		}{
+			{"GitHubConnect", githubID, true, "select_account"},
+			{"GitHubDashboardSignIn", githubID, false, ""},
+			// GitLab refuses select_account when the scope includes openid.
+			{"GitLabConnect", gitlabID, true, ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t, testutil.WaitLong)
+				browser := newBrowser(t, ownerClient)
+				startURL := "/external-auth/" + tc.providerID + "/callback"
+				if tc.connect {
+					resp, err := browser.UserExternalAuthConnect(ctx, account.ID.String(), tc.providerID, codersdk.ExternalAuthConnectRequest{})
+					require.NoError(t, err)
+					startURL = resp.URL
+				}
+				require.Equal(t, tc.prompt, authorizeURL(ctx, t, browser, startURL).Query().Get("prompt"))
+			})
+		}
 	})
 
 	t.Run("StartRejected", func(t *testing.T) {

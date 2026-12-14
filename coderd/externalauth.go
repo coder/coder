@@ -34,6 +34,22 @@ import (
 
 const externalAuthConnectStatePrefix = "account-"
 
+// externalAuthConnectConfig asks GitHub for its account picker when a flow
+// starts from the connect route. GitHub otherwise reuses the browser's
+// session and earlier approval, and the token of whoever is signed in there
+// is saved without a screen. Other providers get no prompt, because some
+// refuse the request when they cannot honor the value.
+type externalAuthConnectConfig struct {
+	*externalauth.Config
+}
+
+func (c *externalAuthConnectConfig) AuthCodeURL(state string, opts ...oauth2.AuthCodeOption) string {
+	if c.Type == codersdk.EnhancedExternalAuthProviderGitHub.String() && strings.HasPrefix(state, externalAuthConnectStatePrefix) {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "select_account"))
+	}
+	return c.Config.AuthCodeURL(state, opts...)
+}
+
 type externalAuthConnectClaims struct {
 	jwtutils.RegisteredClaims
 
