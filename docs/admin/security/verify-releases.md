@@ -80,9 +80,12 @@ Coder holds the key in Google Cloud Key Management Service (KMS).
 Its signatures are the files that end in `.v2.asc`.
 
 An earlier release key made the signature files that end in `.asc` without `.v2`.
-`release.key` doesn't hold that key, so a keyring that you import from `release.key` can't check those signatures.
+That key was revoked on December 14, 2026 (see the [security advisory](https://trust.coder.com?tcuUid=6cddf0ab-517b-4fb6-9b94-f56ca28e3f61)).
+`release.key` includes the revoked public key so that importing it marks the key revoked in your keyring.
+Don't trust any `.asc` signature made by it.
 
 If you imported `release.key` earlier and `gpg --verify` prints `Can't check signature: No public key` for a `.v2.asc` file, repeat the following steps.
+Also repeat them if your keyring holds the earlier key without its revocation.
 
 1. Download the Coder release key:
 
@@ -102,21 +105,28 @@ If you imported `release.key` earlier and `gpg --verify` prints `Can't check sig
 
    </div>
 
-2. Display the key and its fingerprint:
+2. Display the keys and their fingerprints:
 
    ```sh
    gpg --show-keys --with-fingerprint release.key
    ```
 
-   The user ID is `Coder Release Signing Key <security@coder.com>`.
+   The file holds two keys, and both have the user ID `Coder Release Signing Key <security@coder.com>`:
+   the current key, created in 2026, and the revoked earlier key, created in 2023 and marked `[revoked: 2026-12-14]`.
 
-3. Confirm that the primary key fingerprint matches the published fingerprint:
+3. Confirm that the current key's fingerprint matches the published fingerprint:
 
    ```txt
    0F68 5EFE 0AE5 A818 2A47  3DD8 6E3A 8E56 1370 7520
    ```
 
-4. Import the key:
+   The revoked key has the following fingerprint:
+
+   ```txt
+   21C9 6B1C B950 7188 74F6  4DBD 6A5A 671B 5E40 A3B9
+   ```
+
+4. Import the keys:
 
    ```sh
    gpg --import release.key
@@ -126,7 +136,17 @@ If you imported `release.key` earlier and `gpg --verify` prints `Can't check sig
 
    ```txt
    gpg: key 6E3A8E5613707520: public key "Coder Release Signing Key <security@coder.com>" imported
+   gpg: key 6A5A671B5E40A3B9: public key "Coder Release Signing Key <security@coder.com>" imported
    ```
+
+   If your keyring already holds the earlier key, the output reports `revocation certificate added` for key `6A5A671B5E40A3B9` instead.
+
+### Signatures from the revoked key
+
+A signature file that ends in `.asc` without `.v2` was made by the revoked key.
+For such a file, `gpg --verify` warns `This key has been revoked by its owner!`, but it still exits with code 0.
+Don't rely on the exit code in a script: check the status output, with `--status-fd`, for a `VALIDSIG` line that carries the fingerprint of the current key.
+Treat an artifact that has only an `.asc` signature as unverified and [verify build provenance](#verify-build-provenance-with-the-github-cli) instead.
 
 ## Verify a release file with GPG
 

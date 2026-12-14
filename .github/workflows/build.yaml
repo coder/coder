@@ -116,7 +116,7 @@ jobs:
           ac-kms-key: ${{ secrets.AC_KMS_KEY }}
 
       # The KMS key's OpenPGP form can only be made by CI. Publish it from main
-      # builds so it can be compared with the key in release.key.
+      # builds so it can be compared with the KMS key in release.key.
       - name: Print GPG KMS public key
         if: github.ref == 'refs/heads/main'
         run: |
