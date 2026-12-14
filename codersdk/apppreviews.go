@@ -43,14 +43,13 @@ type AppPreviewSignInResponse struct {
 const PreviewWatchUnavailableCloseCode = 4004
 
 // AppPreviewWatchEvent is sent over the preview watch WebSocket on connect
-// and whenever the published preview's on-disk revision changes.
+// and after filesystem changes that may affect the preview.
 type AppPreviewWatchEvent struct {
-	// Revision is an opaque fingerprint of the preview's served files. Compare
-	// only for equality; it is not ordered.
+	// Compare revisions only for equality. A new watcher starts with a fresh
+	// revision even if the files have not changed.
 	Revision string `json:"revision"`
-	// Truncated is true when some served subdirectories are not watched
-	// (because they are excluded dependency dirs, exceed the watcher's
-	// directory limit, or failed to re-watch).
+	// Some served paths may not trigger updates because of exclusions,
+	// symlinks, directory limits, or watch errors.
 	Truncated bool `json:"truncated,omitempty"`
 }
 

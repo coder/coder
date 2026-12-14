@@ -22788,11 +22788,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "revision": {
-                    "description": "Revision is an opaque fingerprint of the preview's served files. Compare\nonly for equality; it is not ordered.",
+                    "description": "Compare revisions only for equality. A new watcher starts with a fresh\nrevision even if the files have not changed.",
                     "type": "string"
                 },
                 "truncated": {
-                    "description": "Truncated is true when some served subdirectories are not watched\n(because they are excluded dependency dirs, exceed the watcher's\ndirectory limit, or failed to re-watch).",
+                    "description": "Some served paths may not trigger updates because of exclusions,\nsymlinks, directory limits, or watch errors.",
                     "type": "boolean"
                 }
             }

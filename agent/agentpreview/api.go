@@ -3,7 +3,6 @@ package agentpreview
 import (
 	"net/http"
 	"sync"
-	"sync/atomic"
 
 	"github.com/go-chi/chi/v5"
 
@@ -17,11 +16,11 @@ import (
 
 // API publishes workspace files as previews and serves them.
 type API struct {
-	mu            sync.RWMutex
-	previews      map[appurl.PreviewID]preview
-	logger        slog.Logger
-	wsWatcher     *httpapi.WSWatcher
-	activeWatches atomic.Int32
+	mu        sync.RWMutex
+	previews  map[appurl.PreviewID]preview
+	logger    slog.Logger
+	wsWatcher *httpapi.WSWatcher
+	watches   map[appurl.PreviewID]*previewWatch
 }
 
 // NewAPI creates a preview API handler.
@@ -32,9 +31,20 @@ func NewAPI(logger ...slog.Logger) *API {
 	}
 	return &API{
 		previews:  make(map[appurl.PreviewID]preview),
+		watches:   make(map[appurl.PreviewID]*previewWatch),
 		logger:    log,
 		wsWatcher: httpapi.NewWSWatcher(quartz.NewReal(), nil),
 	}
+}
+
+// Close stops all preview watchers, including those without subscribers.
+func (api *API) Close() {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	for _, w := range api.watches {
+		w.close()
+	}
+	api.watches = nil
 }
 
 // Routes returns the handler that publishes previews and serves them under

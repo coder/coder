@@ -95,6 +95,10 @@ func (api *API) publish(name string) (workspacesdk.OpenPreviewResponse, int, err
 	if existing, ok := api.previews[id]; ok && !existing.samePath(p) {
 		return workspacesdk.OpenPreviewResponse{}, http.StatusConflict, xerrors.Errorf("preview ID %s is already used by %s; rename or move one of the two paths and publish again", id, existing.path)
 	}
+	if w := api.watches[id]; w != nil && api.previews[id] != p {
+		w.close()
+		delete(api.watches, id)
+	}
 	api.previews[id] = p
 
 	return workspacesdk.OpenPreviewResponse{ID: id, Path: p.path, File: p.file != ""}, http.StatusOK, nil

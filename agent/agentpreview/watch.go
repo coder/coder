@@ -2,15 +2,15 @@ package agentpreview
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/rand"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -30,13 +30,13 @@ const (
 	watchMaxWait      = 3 * time.Second
 	watchMinInterval  = time.Second
 	watchWriteTimeout = 10 * time.Second
-	revisionBytes     = 8
 
-	// maxWatchedDirs caps recursive directory watches per connection.
-	// Subdirectories past this cap are skipped and reported via Truncated.
+	// Each preview also watches one ancestor to detect rebuilds.
 	maxWatchedDirs   = 256
 	maxActiveWatches = 32
 )
+
+var errWatchLimit = xerrors.New("Too many active preview watchers on this workspace agent.")
 
 var skippedWatchDirs = map[string]struct{}{
 	"node_modules": {},
@@ -45,41 +45,154 @@ var skippedWatchDirs = map[string]struct{}{
 	"target":       {},
 }
 
+type previewWatch struct {
+	// Protected by api.mu.
+	subscribers int
+	idleSince   time.Time
+
+	stop chan struct{}
+	done chan struct{}
+	err  error // Set before done closes.
+
+	mu      sync.Mutex
+	event   codersdk.AppPreviewWatchEvent
+	changed chan struct{}
+}
+
+func (w *previewWatch) close() {
+	close(w.stop)
+	<-w.done
+}
+
+type subscription struct {
+	api      *API
+	id       appurl.PreviewID
+	watch    *previewWatch
+	revision string
+}
+
+func (api *API) subscribe(ctx context.Context, id appurl.PreviewID, logger slog.Logger) (*subscription, error) {
+	w, err := api.acquireWatch(id, logger)
+	if err != nil {
+		return nil, err
+	}
+	sub := &subscription{api: api, id: id, watch: w}
+	// Check registration before upgrading. Next reads the latest revision.
+	if _, err := w.next(ctx, ""); err != nil {
+		sub.Close()
+		return nil, err
+	}
+	return sub, nil
+}
+
+func (s *subscription) Close() {
+	s.api.mu.Lock()
+	defer s.api.mu.Unlock()
+	w := s.watch
+	w.subscribers--
+	if w.subscribers != 0 {
+		return
+	}
+	w.idleSince = time.Now()
+	// Open descendant handles prevent Windows builds from renaming directories.
+	if runtime.GOOS == "windows" && s.api.watches[s.id] == w {
+		w.close()
+		delete(s.api.watches, s.id)
+	}
+}
+
+func (s *subscription) Next(ctx context.Context) (codersdk.AppPreviewWatchEvent, error) {
+	event, err := s.watch.next(ctx, s.revision)
+	if err == nil {
+		s.revision = event.Revision
+	}
+	return event, err
+}
+
+func (w *previewWatch) next(ctx context.Context, previous string) (codersdk.AppPreviewWatchEvent, error) {
+	for {
+		w.mu.Lock()
+		event, changed := w.event, w.changed
+		w.mu.Unlock()
+		if event.Revision != previous {
+			return event, nil
+		}
+		select {
+		case <-ctx.Done():
+			return codersdk.AppPreviewWatchEvent{}, ctx.Err()
+		case <-w.done:
+			return codersdk.AppPreviewWatchEvent{}, w.err
+		case <-changed:
+		}
+	}
+}
+
+func (api *API) acquireWatch(id appurl.PreviewID, logger slog.Logger) (*previewWatch, error) {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	p, ok := api.previews[id]
+	if !ok {
+		return nil, errUnpublished
+	}
+	if api.watches == nil {
+		return nil, net.ErrClosed
+	}
+	if w := api.watches[id]; w != nil {
+		select {
+		case <-w.done:
+			delete(api.watches, id)
+		default:
+			w.subscribers++
+			return w, nil
+		}
+	}
+	if len(api.watches) >= maxActiveWatches {
+		var oldest *previewWatch
+		var evict appurl.PreviewID
+		for key, w := range api.watches {
+			if w.subscribers == 0 && (oldest == nil || w.idleSince.Before(oldest.idleSince)) {
+				oldest, evict = w, key
+			}
+		}
+		if oldest == nil {
+			return nil, errWatchLimit
+		}
+		oldest.close()
+		delete(api.watches, evict)
+	}
+	w := &previewWatch{
+		subscribers: 1,
+		stop:        make(chan struct{}),
+		done:        make(chan struct{}),
+		changed:     make(chan struct{}),
+	}
+	api.watches[id] = w
+	go func() {
+		defer close(w.done)
+		w.err = w.run(p, logger)
+	}()
+	return w, nil
+}
+
 func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := appurl.PreviewID(chi.URLParam(r, "id"))
-
-	api.mu.RLock()
-	p, ok := api.previews[id]
-	api.mu.RUnlock()
-	if !ok {
-		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
-			Message: errUnpublished.Error(),
-		})
-		return
-	}
-
-	if api.activeWatches.Add(1) > maxActiveWatches {
-		api.activeWatches.Add(-1)
-		httpapi.Write(ctx, rw, http.StatusServiceUnavailable, codersdk.Response{
-			Message: "Too many active preview watchers on this workspace agent.",
-		})
-		return
-	}
-	defer api.activeWatches.Add(-1)
-
-	watcher, err := fsnotify.NewWatcher()
+	logger := api.logger.With(slog.F("preview_id", id))
+	sub, err := api.subscribe(ctx, id, logger)
 	if err != nil {
-		httpapi.InternalServerError(rw, xerrors.Errorf("create fsnotify watcher (check fs.inotify.max_user_instances): %w", err))
+		switch {
+		case ctx.Err() != nil:
+			return
+		case errors.Is(err, errUnpublished):
+			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{Message: err.Error()})
+		case errors.Is(err, errWatchLimit), errors.Is(err, net.ErrClosed):
+			httpapi.Write(ctx, rw, http.StatusServiceUnavailable, codersdk.Response{Message: err.Error()})
+		default:
+			httpapi.InternalServerError(rw, err)
+		}
 		return
 	}
-	defer func() { _ = watcher.Close() }()
-
-	syncTruncated, err := syncPreviewWatches(watcher, p)
-	if err != nil {
-		httpapi.InternalServerError(rw, xerrors.Errorf("watch preview path %q: %w", p.dir, err))
-		return
-	}
+	defer sub.Close()
 
 	conn, err := websocket.Accept(rw, r, &websocket.AcceptOptions{
 		CompressionMode: websocket.CompressionNoContextTakeover,
@@ -87,206 +200,190 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	logger := api.logger.With(slog.F("preview_id", id))
 	defer func() {
 		if err := conn.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
 			logger.Debug(ctx, "close preview watch websocket", slog.Error(err))
 		}
 	}()
-
 	readCtx := api.wsWatcher.Watch(conn.CloseRead(ctx), logger, conn)
-
-	var last codersdk.AppPreviewWatchEvent
-	flush := func(resync bool) bool {
-		if resync {
-			truncated, err := syncPreviewWatches(watcher, p)
-			if err != nil {
-				logger.Warn(readCtx, "resync preview watches failed", slog.F("path", p.dir), slog.Error(err))
-				syncTruncated = true
-			} else {
-				syncTruncated = truncated
-			}
-		}
-		ev := p.fingerprint()
-		ev.Truncated = ev.Truncated || syncTruncated
-		if ev == last && last.Revision != "" {
-			return true
-		}
-		last = ev
-		writeCtx, cancel := context.WithTimeout(readCtx, watchWriteTimeout)
-		defer cancel()
-		return wsjson.Write(writeCtx, conn, ev) == nil
-	}
-
-	if !flush(false) {
-		return
-	}
-
-	// Each event pushes the flush back by watchDebounce, but never past
-	// watchMaxWait after the first unflushed event nor sooner than
-	// watchMinInterval after the previous flush.
-	var flushAt <-chan time.Time
-	var deadline, nextFlush time.Time
-	needsResync := false
-	arm := func(resync bool) {
-		needsResync = needsResync || resync
-		if deadline.IsZero() {
-			deadline = time.Now().Add(watchMaxWait)
-		}
-		flushAt = time.After(max(time.Until(nextFlush), min(watchDebounce, time.Until(deadline))))
-	}
-
 	for {
-		select {
-		case <-readCtx.Done():
+		event, err := sub.Next(readCtx)
+		if err != nil {
 			return
+		}
+		writeCtx, cancel := context.WithTimeout(readCtx, watchWriteTimeout)
+		err = wsjson.Write(writeCtx, conn, event)
+		cancel()
+		if err != nil {
+			return
+		}
+	}
+}
 
+func (w *previewWatch) run(p preview, logger slog.Logger) error {
+	var earliest time.Time
+	for {
+		watcher, err := fsnotify.NewWatcher()
+		if err != nil {
+			return xerrors.Errorf("create fsnotify watcher (check fs.inotify.max_user_instances): %w", err)
+		}
+		err = w.watchTree(p, watcher, logger, earliest)
+		_ = watcher.Close()
+		if err != nil {
+			if w.event.Revision != "" {
+				logger.Warn(context.Background(), "resync preview watches failed", slog.F("path", p.dir), slog.Error(err))
+			}
+			return xerrors.Errorf("watch preview path %q: %w", p.dir, err)
+		}
+		select {
+		case <-w.stop:
+			return net.ErrClosed
+		default:
+			earliest = time.Now().Add(watchMinInterval)
+		}
+	}
+}
+
+func (w *previewWatch) publish(truncated bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.event = codersdk.AppPreviewWatchEvent{Revision: rand.Text(), Truncated: truncated}
+	close(w.changed)
+	w.changed = make(chan struct{})
+}
+
+type pendingChange struct {
+	earliest    time.Time
+	deadline    time.Time
+	flushAt     <-chan time.Time
+	needsResync bool
+}
+
+func (c *pendingChange) add(resync bool) {
+	c.needsResync = c.needsResync || resync
+	if c.deadline.IsZero() {
+		c.deadline = time.Now().Add(watchMaxWait)
+	}
+	delay := min(watchDebounce, time.Until(c.deadline))
+	c.flushAt = time.After(max(time.Until(c.earliest), delay))
+}
+
+func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger slog.Logger, earliest time.Time) error {
+	// kqueue can register a symlink as a file when watching its parent.
+	root := p.dir
+	if resolved, err := filepath.EvalSymlinks(p.dir); err == nil {
+		root = resolved
+	} else if _, statErr := os.Lstat(p.dir); !errors.Is(statErr, fs.ErrNotExist) {
+		// A dangling link needs a retry, not a watch on the link's parent.
+		return err
+	}
+	// On Windows, Add waits for the same goroutine that delivers events.
+	var truncated bool
+	registered := make(chan error, 1)
+	go func() {
+		var err error
+		truncated, err = syncPreviewWatches(watcher, p, root)
+		registered <- err
+	}()
+
+	pending := pendingChange{earliest: earliest}
+	for {
+		stop, flush := w.stop, pending.flushAt
+		if registered != nil {
+			// Drain events until registration finishes before closing or rebuilding.
+			stop, flush = nil, nil
+		}
+		select {
+		case <-stop:
+			return nil
+		case err := <-registered:
+			if err != nil {
+				return err
+			}
+			registered = nil
+			// The initial revision covers writes, but not a changed directory tree.
+			if pending.needsResync {
+				pending.add(true)
+			} else {
+				pending = pendingChange{earliest: earliest}
+			}
+			w.publish(truncated)
 		case event, ok := <-watcher.Events:
 			if !ok {
-				return
+				return net.ErrClosed
 			}
-			if p.matchesEvent(event) {
-				arm(event.Has(fsnotify.Create | fsnotify.Remove | fsnotify.Rename))
+			if p.matchesEvent(event, root) {
+				pending.add(event.Has(fsnotify.Create | fsnotify.Remove | fsnotify.Rename))
 			}
-
 		case watchErr, ok := <-watcher.Errors:
 			if !ok {
-				return
+				return net.ErrClosed
 			}
-			logger.Warn(readCtx, "preview watcher error", slog.Error(watchErr))
+			logger.Warn(context.Background(), "preview watcher error", slog.Error(watchErr))
 			if errors.Is(watchErr, fsnotify.ErrEventOverflow) {
-				arm(true)
+				pending.add(true)
 			}
-
-		case <-flushAt:
-			resync := needsResync
-			flushAt, deadline, needsResync = nil, time.Time{}, false
-			nextFlush = time.Now().Add(watchMinInterval)
-			if !flush(resync) {
-				return
+		case <-flush:
+			if pending.needsResync {
+				return nil
 			}
+			pending = pendingChange{earliest: time.Now().Add(watchMinInterval)}
+			w.publish(truncated)
 		}
 	}
 }
 
-// fingerprint hashes served regular files' relative path, size, and mtime.
-// Symlinked content, skipped dependency dirs (node_modules, __pycache__,
-// vendor, target), and directories past maxWatchedDirs are not watched; skipped
-// dirs and cap/resync failures set Truncated.
-func (p preview) fingerprint() codersdk.AppPreviewWatchEvent {
-	h := sha256.New()
-	hashFile := func(rel string, info fs.FileInfo) {
-		if info.Mode().IsRegular() {
-			_, _ = fmt.Fprintf(h, "%s\x00%d\x00%d\n", rel, info.Size(), info.ModTime().UnixNano())
-		}
-	}
-	var truncated bool
-	if p.file != "" {
-		if info, err := os.Stat(p.path); err == nil {
-			hashFile(p.file, info)
-		}
-	} else {
-		// WalkDir visits entries in lexical order, so the hash is stable.
-		var err error
-		truncated, err = p.walkWatched(func(_, rel string, d fs.DirEntry) error {
-			if info, err := d.Info(); err == nil {
-				hashFile(rel, info)
-			}
-			return nil
-		})
-		// A failed walk hashed only part of the tree.
-		truncated = truncated || err != nil
-	}
-	return codersdk.AppPreviewWatchEvent{
-		Revision:  hex.EncodeToString(h.Sum(nil)[:revisionBytes]),
-		Truncated: truncated,
-	}
-}
-
-func syncPreviewWatches(w *fsnotify.Watcher, p preview) (bool, error) {
-	// Watch the nearest existing ancestor of p.dir so deleting/renaming p.dir
-	// or any ancestor (`rm -rf build && build`) is detected and re-watched.
+func syncPreviewWatches(w *fsnotify.Watcher, p preview, root string) (bool, error) {
+	truncated := false
 	for dir := filepath.Dir(p.dir); ; dir = filepath.Dir(dir) {
-		if err := w.Add(dir); !errors.Is(err, fs.ErrNotExist) || dir == filepath.Dir(dir) {
+		err := w.Add(dir)
+		if !errors.Is(err, fs.ErrNotExist) || dir == filepath.Dir(dir) {
+			truncated = err != nil
 			break
 		}
 	}
 	if p.file != "" {
-		if err := w.Add(p.dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := w.Add(root); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
-		return false, nil
+		info, err := os.Lstat(p.path)
+		return truncated || (err == nil && info.Mode()&fs.ModeSymlink != 0), nil
 	}
-	return p.walkWatched(func(path, _ string, d fs.DirEntry) error {
-		if !d.IsDir() {
-			return nil
-		}
-		// Always call w.Add so renamed/recreated subdirectories rebind to the new inode.
-		if err := w.Add(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	})
-}
 
-func (p preview) walkWatched(fn func(path, rel string, d fs.DirEntry) error) (bool, error) {
+	// Follow the published root, but not symlinks inside it.
 	visitedDirs := 0
-	truncated := false
-	err := filepath.WalkDir(p.dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			if path != p.dir && errors.Is(err, fs.ErrPermission) {
-				truncated = true
-				if d != nil && d.IsDir() {
-					return filepath.SkipDir
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil {
+			if path != root && !isServedComponent(d.Name()) {
+				if d.IsDir() {
+					return fs.SkipDir
 				}
 				return nil
 			}
-			return err
-		}
-		if d.IsDir() {
-			if path != p.dir {
-				if !isServedComponent(d.Name()) {
-					return filepath.SkipDir
-				}
-				if _, skipped := skippedWatchDirs[d.Name()]; skipped {
-					truncated = true
-					return filepath.SkipDir
-				}
+			if !d.IsDir() {
+				truncated = truncated || d.Type()&fs.ModeSymlink != 0
+				return nil
 			}
-			if visitedDirs >= maxWatchedDirs {
+			if _, skipped := skippedWatchDirs[d.Name()]; (path != root && skipped) || visitedDirs >= maxWatchedDirs {
 				truncated = true
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
 			visitedDirs++
-		} else if !isServedComponent(d.Name()) {
+			err = w.Add(path)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		rel, err := filepath.Rel(p.dir, path)
-		if err != nil {
-			return nil
+		if path != root && errors.Is(err, fs.ErrPermission) {
+			truncated = true
+			return fs.SkipDir
 		}
-		if err := fn(path, filepath.ToSlash(rel), d); err != nil {
-			if path != p.dir && errors.Is(err, fs.ErrPermission) {
-				truncated = true
-				if d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			return err
-		}
-		return nil
+		return err
 	})
 	return truncated, err
 }
 
-// matchesEvent reports whether ev can change p's fingerprint or watches:
-// p.dir or an ancestor, or a served entry in a watched dir (only served dirs
-// are watched).
-func (p preview) matchesEvent(ev fsnotify.Event) bool {
+func (p preview) matchesEvent(ev fsnotify.Event, root string) bool {
 	if !ev.Has(fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
 		return false
 	}
@@ -295,8 +392,8 @@ func (p preview) matchesEvent(ev fsnotify.Event) bool {
 		return true
 	}
 	if p.file != "" {
-		return name == p.path
+		return name == filepath.Join(root, p.file) || name == root
 	}
-	rel, err := filepath.Rel(p.dir, name)
-	return err == nil && filepath.IsLocal(rel) && isServedComponent(filepath.Base(name))
+	rel, err := filepath.Rel(root, name)
+	return err == nil && filepath.IsLocal(rel) && (rel == "." || isServedComponent(filepath.Base(name)))
 }

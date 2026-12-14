@@ -1905,10 +1905,10 @@ None
 
 ### Properties
 
-| Name        | Type    | Required | Restrictions | Description                                                                                                                                                                 |
-|-------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `revision`  | string  | false    |              | Revision is an opaque fingerprint of the preview's served files. Compare only for equality; it is not ordered.                                                              |
-| `truncated` | boolean | false    |              | Truncated is true when some served subdirectories are not watched (because they are excluded dependency dirs, exceed the watcher's directory limit, or failed to re-watch). |
+| Name        | Type    | Required | Restrictions | Description                                                                                                         |
+|-------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------------|
+| `revision`  | string  | false    |              | Compare revisions only for equality. A new watcher starts with a fresh revision even if the files have not changed. |
+| `truncated` | boolean | false    |              | Some served paths may not trigger updates because of exclusions, symlinks, directory limits, or watch errors.       |
 
 ## codersdk.AppearanceConfig
 
