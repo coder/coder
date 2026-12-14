@@ -28,6 +28,21 @@ if (.google.models | has("gemini-4-argon") | not) then
     .google.models."gemini-4-carbon".limit.output = 65536
   end
 
+# gemini-3.5-transcribe and gemini-transcribe-1: not listed on models.dev.
+# Both answer a chat completion, and both reject a thinking config with HTTP
+# 400 "Thinking is not enabled for this model" (verified live 2026-12-14).
+# Record that they do not reason, so Coder Agents sends them none.
+| reduce [
+    {id: "gemini-3.5-transcribe", name: "Gemini 3.5 Transcribe"},
+    {id: "gemini-transcribe-1", name: "Gemini Transcribe 1"}
+  ][] as $model (.;
+    if (.google.models | has($model.id)) then
+      error("overrides.jq: google/\($model.id) now present upstream; review and drop the injection")
+    else
+      .google.models[$model.id] = ($model | .reasoning = false)
+    end
+  )
+
 # claude-mythos-5: not listed on models.dev. Anthropic documents it as sharing
 # claude-fable-5's specs and pricing, so inject it as a copy with its own
 # id and display name.
