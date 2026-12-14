@@ -451,9 +451,10 @@ func checkIDPOrgSync(ctx context.Context, db database.Store, values *codersdk.De
 	return syncConfig.Field != "", nil
 }
 
-// snapshotQueryConcurrency limits the snapshot queries that run at once. It
-// matches the default of --postgres-conn-max-open, so a deployment with the
-// default pool size runs them the same way as before the limit.
+// snapshotQueryConcurrency limits the queries that each errgroup in a snapshot
+// runs at once. It matches the default of --postgres-conn-max-open, so a
+// deployment with the default pool size runs them the same way as before the
+// limit.
 const snapshotQueryConcurrency = 10
 
 // createSnapshot collects a full snapshot from the database.
@@ -471,9 +472,9 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 	)
 	// Each query below holds its own database connection. Without a limit, a
 	// snapshot opens about 30 connections at once when the pool has no
-	// MaxOpenConns. On Windows, PostgreSQL refuses connections while its
-	// listen backlog is full, so parallel snapshots can make it refuse
-	// connections from every test that shares the server.
+	// MaxOpenConns. Windows CI failures suggest that parallel snapshots fill
+	// the OS listen backlog of the shared test server, which Windows answers
+	// by refusing new connections from every test.
 	eg.SetLimit(snapshotQueryConcurrency)
 
 	eg.Go(func() error {
@@ -939,6 +940,7 @@ func (r *remoteReporter) generateAIBridgeInterceptionsSummaries(ctx context.Cont
 		mu        sync.Mutex
 		summaries = make([]AIBridgeInterceptionsSummary, 0, len(summaryCategories))
 	)
+	eg.SetLimit(snapshotQueryConcurrency)
 	for _, category := range summaryCategories {
 		eg.Go(func() error {
 			summary, err := r.options.Database.CalculateAIBridgeInterceptionsTelemetrySummary(egCtx, database.CalculateAIBridgeInterceptionsTelemetrySummaryParams{
