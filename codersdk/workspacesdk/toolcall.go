@@ -14,6 +14,12 @@ import (
 // process ID of a process it starts.
 const CoderToolCallIDHeader = "Coder-Tool-Call-Id"
 
+// MCPToolCallIDMetaKey is the MCP _meta key carrying a per-tool-call
+// correlation ID stable across retries (the provider call ID for server-side
+// MCP calls, or the deterministic tool-call UUID for workspace agent MCP
+// calls). Servers may use it to deduplicate retries.
+const MCPToolCallIDMetaKey = "com.coder/tool_call_id"
+
 type toolCallIDContextKey struct{}
 
 // WithToolCallID returns a context whose tool execution requests send id in

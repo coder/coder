@@ -63,6 +63,8 @@ type fakeDesktop struct {
 	lastTyped   string
 	lastKeyDown string
 	lastKeyUp   string
+	keyUpCtxErr error
+	keyUpCh     chan struct{}
 
 	thumbnailData []byte // if set, StopRecording includes a thumbnail
 
@@ -123,8 +125,12 @@ func (f *fakeDesktop) KeyDown(_ context.Context, key string) error {
 	return nil
 }
 
-func (f *fakeDesktop) KeyUp(_ context.Context, key string) error {
+func (f *fakeDesktop) KeyUp(ctx context.Context, key string) error {
 	f.lastKeyUp = key
+	f.keyUpCtxErr = ctx.Err()
+	if f.keyUpCh != nil {
+		close(f.keyUpCh)
+	}
 	return nil
 }
 
@@ -624,6 +630,83 @@ func TestHandleAction_HoldKey(t *testing.T) {
 	assert.Equal(t, "hold_key action performed", resp.Output)
 	assert.Equal(t, "Shift_L", fake.lastKeyDown)
 	assert.Equal(t, "Shift_L", fake.lastKeyUp)
+}
+
+func TestHandleAction_HoldKeyReleasesOnCancel(t *testing.T) {
+	t.Parallel()
+
+	logger := slogtest.Make(t, nil)
+	fake := &fakeDesktop{
+		startCfg: agentdesktop.DisplayConfig{Width: 1920, Height: 1080},
+		keyUpCh:  make(chan struct{}),
+	}
+	mClk := quartz.NewMock(t)
+	trap := mClk.Trap().NewTimer("agentdesktop", "hold_key")
+	defer trap.Close()
+	api := agentdesktop.NewAPI(logger, fake, mClk)
+	defer api.Close()
+
+	text := "Shift_L"
+	dur := 60_000
+	b, err := json.Marshal(agentdesktop.DesktopAction{
+		Action:   "hold_key",
+		Text:     &text,
+		Duration: &dur,
+	})
+	require.NoError(t, err)
+
+	reqCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(reqCtx, http.MethodPost, "/action", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		api.Routes().ServeHTTP(rr, req)
+	}()
+
+	trap.MustWait(context.Background()).MustRelease(context.Background())
+	cancel()
+	<-done
+
+	<-fake.keyUpCh
+	assert.Equal(t, "Shift_L", fake.lastKeyUp)
+	assert.NoError(t, fake.keyUpCtxErr, "KeyUp must run with a non-canceled context after request cancellation")
+}
+
+type desktopDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (d *desktopDeadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	d.deadline = deadline
+	return nil
+}
+
+func TestHandleAction_ExtendsWriteDeadline(t *testing.T) {
+	t.Parallel()
+
+	logger := slogtest.Make(t, nil)
+	fake := &fakeDesktop{
+		startCfg: agentdesktop.DisplayConfig{Width: 1920, Height: 1080},
+	}
+	api := agentdesktop.NewAPI(logger, fake, nil)
+	defer api.Close()
+
+	b, err := json.Marshal(agentdesktop.DesktopAction{Action: "cursor_position"})
+	require.NoError(t, err)
+
+	rr := &desktopDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	req := httptest.NewRequest(http.MethodPost, "/action", bytes.NewReader(b))
+	before := time.Now()
+	api.Routes().ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.True(t, rr.deadline.After(before.Add(300*time.Second)),
+		"expected write deadline > 300s ahead, got %s", time.Until(rr.deadline))
 }
 
 func TestHandleAction_HoldKeyMissingText(t *testing.T) {

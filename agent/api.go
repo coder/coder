@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentchat"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw/loggermw"
@@ -14,6 +17,23 @@ import (
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/httpmw"
 )
+
+// mcpCallToolWriteTimeout covers agentmcp's 60s tool call timeout plus 30s
+// for response encoding so the server's 20s WriteTimeout does not drop a
+// slow MCP call or a retry waiting on it.
+const mcpCallToolWriteTimeout = 90 * time.Second
+
+func writeDeadlineMiddleware(logger slog.Logger, timeout time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			err := http.NewResponseController(rw).SetWriteDeadline(time.Now().Add(timeout))
+			if err != nil && !errors.Is(err, http.ErrNotSupported) {
+				logger.Warn(r.Context(), "extend response write deadline", slog.Error(err))
+			}
+			next.ServeHTTP(rw, r)
+		})
+	}
+}
 
 func (a *agent) apiHandler(upgradeListener *httpUpgrader) http.Handler {
 	r := chi.NewRouter()
@@ -27,9 +47,6 @@ func (a *agent) apiHandler(upgradeListener *httpUpgrader) http.Handler {
 		tracing.Middleware(nil, []string{"/", "/api", "/api/**", "/debug/**"}, "agent"),
 		loggermw.Logger(a.logger, nil),
 		agentchat.Middleware,
-		// Install WriteDeadlineMiddleware before tool call deduplication so retries also get the deadline.
-		a.acpAPI.WriteDeadlineMiddleware,
-		a.toolCalls.Middleware,
 	)
 	r.Get("/", func(rw http.ResponseWriter, r *http.Request) {
 		httpapi.Write(r.Context(), rw, http.StatusOK, codersdk.Response{
@@ -37,14 +54,14 @@ func (a *agent) apiHandler(upgradeListener *httpUpgrader) http.Handler {
 		})
 	})
 
-	r.Mount("/api/v0", a.filesAPI.Routes())
+	r.With(a.toolCalls.Middleware).Mount("/api/v0", a.filesAPI.Routes())
 	r.Mount("/api/v0/git", a.gitAPI.Routes())
-	r.Mount("/api/v0/processes", a.processAPI.Routes())
+	r.With(a.toolCalls.Middleware).Mount("/api/v0/processes", a.processAPI.Routes())
 	r.Mount("/api/v0/previews", a.previewAPI.Routes())
 	r.Mount("/api/v0/tool-calls", a.toolCalls.Routes())
 	r.Mount("/api/v0/desktop", a.desktopAPI.Routes())
-	r.Mount("/api/v0/mcp", a.mcpAPI.Routes())
-	r.Mount("/api/v0/acp", a.acpAPI.Routes())
+	r.With(writeDeadlineMiddleware(a.logger, mcpCallToolWriteTimeout), a.toolCalls.Middleware).Mount("/api/v0/mcp", a.mcpAPI.Routes())
+	r.With(a.acpAPI.WriteDeadlineMiddleware, a.toolCalls.Middleware).Mount("/api/v0/acp", a.acpAPI.Routes())
 	r.Mount("/api/v0/context-config", a.contextConfigAPI.Routes())
 	if a.contextAPI != nil {
 		r.Mount("/api/v0/context", a.contextAPI.Routes())
