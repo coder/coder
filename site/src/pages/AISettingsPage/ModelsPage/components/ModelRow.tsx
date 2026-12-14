@@ -1,17 +1,14 @@
-import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
 import type { ChatModel, Organization } from "#/api/typesGenerated";
-import { Avatar } from "#/components/Avatar/Avatar";
-import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
 import { TableCell, TableRow } from "#/components/Table/Table";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
-import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
+import {
+	ModelCellPlaceholder,
+	ModelCellText,
+	ModelNameCell,
+	OrganizationCell,
+} from "./ModelRowCells";
 
 type ModelRowProps = {
 	model: ChatModel;
@@ -37,11 +34,6 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 	onClick,
 }) => {
 	const clickableProps = useClickableTableRow({ onClick });
-	const displayName = model.display_name || model.model;
-	const organizationName = organization
-		? organization.display_name || organization.name
-		: "";
-	const providerType = providerTypeByID.get(model.ai_provider_id) ?? "";
 	// Models whose provider is missing or disabled cannot be used, so the
 	// status cell surfaces that regardless of the persisted enabled flag.
 	const providerNotice = !hasProvider
@@ -50,54 +42,15 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 			? "The provider connected to this model is disabled."
 			: null;
 
-	// Keep tooltip clicks from triggering the clickable row's navigation.
-	const stopPropagation = (event: React.SyntheticEvent) => {
-		event.stopPropagation();
-	};
-
 	return (
 		<TableRow {...clickableProps}>
-			<TableCell className="min-w-0 px-4 py-3">
-				<div className="flex min-w-0 items-center gap-4">
-					<Avatar
-						size="lg"
-						className={cn(
-							"flex shrink-0 items-center justify-center",
-							!model.enabled && "opacity-50",
-						)}
-					>
-						{providerType ? (
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<span
-										role="img"
-										aria-label={`Provider type: ${providerType}`}
-										className="flex items-center justify-center"
-									>
-										<ProviderIcon provider={providerType} icon={providerIcon} />
-									</span>
-								</TooltipTrigger>
-								<TooltipContent side="bottom">
-									Provider type:{" "}
-									<code className="font-mono">{providerType}</code>
-								</TooltipContent>
-							</Tooltip>
-						) : (
-							<ProviderIcon provider={providerType} icon={providerIcon} />
-						)}
-					</Avatar>
-					<div className="flex min-w-0 items-center gap-2">
-						<span
-							className={cn(
-								"truncate text-sm font-medium leading-6",
-								model.enabled
-									? "text-content-primary"
-									: "text-content-secondary",
-							)}
-							title={displayName}
-						>
-							{displayName}
-						</span>
+			<ModelNameCell
+				displayName={model.display_name || model.model}
+				providerType={providerTypeByID.get(model.ai_provider_id) ?? ""}
+				providerIcon={providerIcon}
+				muted={!model.enabled}
+				badges={
+					<>
 						{model.is_default && (
 							<Badge variant="default" className="shrink-0">
 								Default
@@ -108,58 +61,18 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 								Disabled
 							</Badge>
 						)}
-						{providerNotice && (
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<Badge
-										asChild
-										variant="warning"
-										className="shrink-0"
-										onClick={stopPropagation}
-									>
-										<button type="button">Unavailable</button>
-									</Badge>
-								</TooltipTrigger>
-								<TooltipContent side="bottom" className="max-w-60">
-									{providerNotice}
-								</TooltipContent>
-							</Tooltip>
-						)}
-					</div>
-				</div>
-			</TableCell>
-			{organization && (
-				<TableCell className="min-w-0">
-					<AvatarData
-						truncate
-						title={<span title={organizationName}>{organizationName}</span>}
-						avatar={
-							<Avatar
-								variant="icon"
-								src={organization.icon}
-								fallback={organizationName}
-							/>
-						}
-					/>
-				</TableCell>
-			)}
-			<TableCell className="min-w-0">
+					</>
+				}
+				unavailableReason={providerNotice}
+			/>
+			{organization && <OrganizationCell organization={organization} />}
+			<TableCell>
 				{hasProvider ? (
-					<span
-						className={cn(
-							"block truncate text-sm font-medium leading-6",
-							model.enabled
-								? "text-content-secondary"
-								: "text-content-disabled",
-						)}
-						title={providerLabel}
-					>
+					<ModelCellText muted={!model.enabled} title={providerLabel}>
 						{providerLabel}
-					</span>
+					</ModelCellText>
 				) : (
-					<span className="truncate text-sm leading-6 text-content-secondary">
-						Unset
-					</span>
+					<ModelCellPlaceholder>Unset</ModelCellPlaceholder>
 				)}
 			</TableCell>
 			<TableCell className="w-10 text-center">

@@ -18,7 +18,6 @@ import {
 	MockModelAIProviders,
 	MockOpenAIProviderState,
 	mockAIModelGPT5,
-	mockAIModelTwoAgentConfigs,
 	mockBedrockClaude,
 	mockClaude,
 	mockDisabledModel,
@@ -97,7 +96,6 @@ const renderModelsPageView = (
 			[
 				{ path: "/ai/settings/models", element },
 				{ path: "/ai/settings/models/:modelId", element },
-				{ path: "/ai/settings/models/governance/:aiModelId", element },
 			],
 			{ initialEntries: [initialEntry] },
 		),
@@ -164,72 +162,5 @@ describe("ModelsPageView", () => {
 		const params = new URLSearchParams(router.state.location.search);
 		expect(params.get("org")).toBe(MockOrganization2.name);
 		expect(params.get("filter")).toBe("provider:anthropic");
-	});
-
-	it("opens an AI Governance model in its own organization and keeps the filter", async () => {
-		const secondOrganizationModel = {
-			...mockAIModelGPT5,
-			id: "ai-model-org-2",
-			organization_id: MockOrganization2.id,
-		};
-		const user = userEvent.setup();
-		const { router } = renderModelsPageView(
-			`/ai/settings/models?filter=${encodeURIComponent("provider:openai")}`,
-			{ isAdminView: true, models: [], aiModels: [secondOrganizationModel] },
-		);
-
-		await user.click(
-			screen.getByRole("button", {
-				name: new RegExp(mockAIModelGPT5.display_name),
-			}),
-		);
-
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe(
-				`/ai/settings/models/governance/${secondOrganizationModel.id}`,
-			),
-		);
-		const params = new URLSearchParams(router.state.location.search);
-		expect(params.get("org")).toBe(MockOrganization2.name);
-		expect(params.get("filter")).toBe("provider:openai");
-	});
-
-	it("shows a model whose organization price was removed as not configured", () => {
-		const priceRemovedModel = {
-			...mockAIModelGPT5,
-			org_price: {
-				input_price: null,
-				output_price: null,
-				cache_read_price: null,
-				cache_write_price: null,
-			},
-			price_source: "none" as const,
-		};
-		renderModelsPageView("/ai/settings/models", {
-			isAdminView: true,
-			models: [],
-			aiModels: [priceRemovedModel],
-		});
-
-		expect(screen.getByText("Not configured")).toBeInTheDocument();
-		expect(screen.queryByText("Configured")).not.toBeInTheDocument();
-	});
-
-	it("applies the filter to AI Governance models in admin view", () => {
-		renderModelsPageView(
-			`/ai/settings/models?filter=${encodeURIComponent("two agent")}`,
-			{
-				isAdminView: true,
-				models: [],
-				aiModels: [mockAIModelGPT5, mockAIModelTwoAgentConfigs],
-			},
-		);
-
-		expect(
-			screen.getByText(mockAIModelTwoAgentConfigs.display_name),
-		).toBeInTheDocument();
-		expect(
-			screen.queryByText(mockAIModelGPT5.display_name),
-		).not.toBeInTheDocument();
 	});
 });

@@ -26,6 +26,8 @@ afterEach(() => {
 describe("OrganizationModelsLayout", () => {
 	it("settles instead of reloading when one organization fails", async () => {
 		vi.spyOn(API, "getAIProviders").mockResolvedValue(MockModelAIProviders);
+		// Deny AI Governance access so the page lists Coder Agents models, whose
+		// failure the layout reports.
 		vi.spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
 			Object.fromEntries(
 				Object.keys(checks).map((key) => [

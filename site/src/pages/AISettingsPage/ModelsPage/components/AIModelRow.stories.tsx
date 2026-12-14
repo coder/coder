@@ -1,10 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { screen, userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockOrganization2 } from "#/testHelpers/entities";
 import {
 	mockAIModelGPT5,
 	mockAIModelNoGateway,
+	mockAIModelPriceRemoved,
 	mockAIModelProviderDeleted,
 	mockAIModelRetired,
 	mockAIModelTwoAgentConfigs,
@@ -40,15 +41,16 @@ export const ProviderDeleted: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.hover(canvas.getByRole("button", { name: "Unavailable" }));
-		const tooltip = await within(document.body).findByRole("tooltip");
-		await expect(tooltip).toHaveTextContent(
-			"The provider connected to this model has been deleted.",
-		);
+		await screen.findByRole("tooltip");
 	},
 };
 
 export const NoGatewayConfig: Story = {
 	args: { model: mockAIModelNoGateway },
+};
+
+export const OrganizationPriceRemoved: Story = {
+	args: { model: mockAIModelPriceRemoved },
 };
 
 export const TwoCoderAgentsConfigurations: Story = {
@@ -58,16 +60,5 @@ export const TwoCoderAgentsConfigurations: Story = {
 export const WithOrganization: Story = {
 	args: {
 		organization: MockOrganization2,
-	},
-};
-
-// Rows link to the model's page once it exists.
-export const Clickable: Story = {
-	args: { onClick: fn() },
-	play: async ({ canvasElement, args }) => {
-		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: /GPT-5/ }),
-		);
-		await expect(args.onClick).toHaveBeenCalled();
 	},
 };

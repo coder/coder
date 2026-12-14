@@ -41,7 +41,6 @@ import { ModelsFilter } from "./components/ModelsFilter";
 import { filterAIModels, filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,
-	organizationAIModelPath,
 	organizationModelPath,
 	useOrganizationModels,
 } from "./organizationModels";
@@ -49,6 +48,25 @@ import {
 const MODELS_PAGE_SIZE = 10;
 /** Search param holding the current page of the models table. */
 export const MODELS_PAGE_PARAM = "page";
+
+/** Pages the filtered models of the listed kind and renders the page's rows. */
+function listModelRows<T>(
+	filteredModels: readonly T[],
+	totalCount: number,
+	page: number,
+	renderRow: (model: T) => React.ReactNode,
+) {
+	const { pagedItems, clampedPage, hasPreviousPage, hasNextPage } =
+		paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
+	return {
+		totalCount,
+		filteredCount: filteredModels.length,
+		rows: pagedItems.map(renderRow),
+		clampedPage,
+		hasPreviousPage,
+		hasNextPage,
+	};
+}
 
 const getProviderIconByModelId = (
 	providerStates: readonly ProviderState[],
@@ -122,7 +140,7 @@ type ModelsPageViewProps = {
 	showOrganizations: boolean;
 	isLoading: boolean;
 	loadError: unknown;
-	/** Every selected organization failed to load. The layout reports why. */
+	/** Every selected organization failed to load. The layout or loadError reports why. */
 	modelsFailed: boolean;
 	/** An error that does not block the list, shown above the models. */
 	partialError: unknown;
@@ -210,30 +228,62 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		return map;
 	}, [providerStates]);
 
-	const filteredModels = filterModels(
-		models,
-		{ provider: providerFilter, search: searchQuery },
-		providerNameByID,
-		providerLabelByModelId,
-	);
-
-	const filteredAIModels = filterAIModels(aiModels, {
-		provider: providerFilter,
-		search: searchQuery,
-	});
-
-	const modelsPage = paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
-	const aiModelsPage = paginateItems(filteredAIModels, MODELS_PAGE_SIZE, page);
-	const { clampedPage, hasPreviousPage, hasNextPage } = isAdminView
-		? aiModelsPage
-		: modelsPage;
-
-	const filteredCount = isAdminView
-		? filteredAIModels.length
-		: filteredModels.length;
-	const hasModels = (isAdminView ? aiModels.length : models.length) > 0;
-	const pagedCount = (isAdminView ? aiModelsPage : modelsPage).pagedItems
-		.length;
+	const listing = isAdminView
+		? listModelRows(
+				filterAIModels(aiModels, {
+					provider: providerFilter,
+					search: searchQuery,
+				}),
+				aiModels.length,
+				page,
+				(model) => (
+					<AIModelRow
+						key={model.id}
+						model={model}
+						organization={
+							showOrganizations
+								? (organizationByID.get(model.organization_id) ?? organization)
+								: undefined
+						}
+					/>
+				),
+			)
+		: listModelRows(
+				filterModels(
+					models,
+					{ provider: providerFilter, search: searchQuery },
+					providerNameByID,
+					providerLabelByModelId,
+				),
+				models.length,
+				page,
+				(model) => {
+					const modelOrganization =
+						organizationByID.get(model.organization_id) ?? organization;
+					return (
+						<ModelRow
+							key={model.id}
+							model={model}
+							organization={showOrganizations ? modelOrganization : undefined}
+							providerLabel={providerLabelByModelId.get(model.id) ?? ""}
+							providerTypeByID={providerTypeByID}
+							providerIcon={providerIconByModelId.get(model.id)}
+							hasProvider={hasProviderByModelId.get(model.id) ?? false}
+							providerEnabled={providerEnabledByModelId.get(model.id) ?? false}
+							onClick={() =>
+								void navigate(
+									organizationModelPath(
+										modelOrganization,
+										model.id,
+										searchParams,
+									),
+								)
+							}
+						/>
+					);
+				},
+			);
+	const isRetiredView = isAdminView && state === "retired";
 	const hasFilters = searchQuery.length > 0 || providerFilter !== undefined;
 
 	const handlePageChange = (newPage: number) => {
@@ -283,43 +333,43 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 							<TableHead className="w-1/4">Organization</TableHead>
 						)}
 						<TableHead className="w-1/4">Provider</TableHead>
-						{isAdminView && (
+						{isAdminView ? (
 							<>
 								<TableHead className="w-36">AI Gateway</TableHead>
 								<TableHead className="w-32">Coder Agents</TableHead>
 							</>
+						) : (
+							<TableHead className="w-12">
+								<span className="sr-only">Open model</span>
+							</TableHead>
 						)}
-						<TableHead className="w-12">
-							<span className="sr-only">Open model</span>
-						</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody size="lg">
 					{isLoading ? (
 						<TableLoader />
-					) : Boolean(loadError) || modelsFailed ? null : !hasModels &&
-						!organizationFilterMatchesNone ? (
-						isAdminView && state === "retired" ? (
-							<TableEmpty
-								message="No retired models"
-								description="Models you retire will appear here."
-							/>
-						) : (
-							<TableEmpty
-								message="No models configured"
-								description="Configured models will appear here."
-								cta={
-									addModelOrganization ? (
-										<AddModelDropdown
-											organization={addModelOrganization}
-											providerStates={providerStates}
-											align="start"
-										/>
-									) : undefined
-								}
-							/>
-						)
-					) : filteredCount === 0 ? (
+					) : Boolean(loadError) || modelsFailed ? null : listing.totalCount ===
+							0 && !organizationFilterMatchesNone ? (
+						<TableEmpty
+							message={
+								isRetiredView ? "No retired models" : "No models configured"
+							}
+							description={
+								isRetiredView
+									? "Models you retire will appear here."
+									: "Configured models will appear here."
+							}
+							cta={
+								!isRetiredView && addModelOrganization ? (
+									<AddModelDropdown
+										organization={addModelOrganization}
+										providerStates={providerStates}
+										align="start"
+									/>
+								) : undefined
+							}
+						/>
+					) : listing.filteredCount === 0 ? (
 						<TableEmpty
 							message="No models match your filters"
 							description={
@@ -328,82 +378,33 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 									: "Try a different search term or provider."
 							}
 						/>
-					) : isAdminView ? (
-						aiModelsPage.pagedItems.map((model) => {
-							const modelOrganization =
-								organizationByID.get(model.organization_id) ?? organization;
-							return (
-								<AIModelRow
-									key={model.id}
-									model={model}
-									organization={
-										showOrganizations ? modelOrganization : undefined
-									}
-									onClick={() =>
-										void navigate(
-											organizationAIModelPath(
-												modelOrganization,
-												model.id,
-												searchParams,
-											),
-										)
-									}
-								/>
-							);
-						})
 					) : (
-						modelsPage.pagedItems.map((model) => {
-							const modelOrganization =
-								organizationByID.get(model.organization_id) ?? organization;
-							return (
-								<ModelRow
-									key={model.id}
-									model={model}
-									organization={
-										showOrganizations ? modelOrganization : undefined
-									}
-									providerLabel={providerLabelByModelId.get(model.id) ?? ""}
-									providerTypeByID={providerTypeByID}
-									providerIcon={providerIconByModelId.get(model.id)}
-									hasProvider={hasProviderByModelId.get(model.id) ?? false}
-									providerEnabled={
-										providerEnabledByModelId.get(model.id) ?? false
-									}
-									onClick={() =>
-										void navigate(
-											organizationModelPath(
-												modelOrganization,
-												model.id,
-												searchParams,
-											),
-										)
-									}
-								/>
-							);
-						})
+						listing.rows
 					)}
 				</TableBody>
 			</Table>
-			{filteredCount > 0 && (
+			{listing.filteredCount > 0 && (
 				<div className="flex items-center justify-between pt-4">
 					<div className="flex-1">
 						<PaginationWidgetBase
-							currentPage={clampedPage}
+							currentPage={listing.clampedPage}
 							pageSize={MODELS_PAGE_SIZE}
-							totalRecords={filteredCount}
+							totalRecords={listing.filteredCount}
 							onPageChange={handlePageChange}
-							hasPreviousPage={hasPreviousPage}
-							hasNextPage={hasNextPage}
+							hasPreviousPage={listing.hasPreviousPage}
+							hasNextPage={listing.hasNextPage}
 						/>
 					</div>
 					<span className="text-xs text-content-secondary">
-						Showing <strong className="font-medium">{pagedCount}</strong> of{" "}
-						<strong className="font-medium">{filteredCount}</strong> models
+						Showing{" "}
+						<strong className="font-medium">{listing.rows.length}</strong> of{" "}
+						<strong className="font-medium">{listing.filteredCount}</strong>{" "}
+						models
 						{hasFilters && (
 							<>
 								{" "}
 								(filtered from{" "}
-								<strong className="font-medium">{models.length}</strong>)
+								<strong className="font-medium">{listing.totalCount}</strong>)
 							</>
 						)}
 					</span>

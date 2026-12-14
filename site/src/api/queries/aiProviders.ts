@@ -22,15 +22,12 @@ export const aiModelPrices = (provider: string, model: string) =>
 
 const aiModelsKeyPrefix = ["ai", "models"] as const;
 
-const aiModelsKey = (organizationId: string, state: AIModelState) =>
-	[...aiModelsKeyPrefix, organizationId, state] as const;
-
+/** Lists an organization's AI Governance models in one lifecycle state. */
 export const aiModels = (organizationId: string, state: AIModelState) =>
 	queryOptions({
-		queryKey: aiModelsKey(organizationId, state),
+		queryKey: [...aiModelsKeyPrefix, organizationId, state] as const,
 		queryFn: (): Promise<readonly AIModel[]> =>
 			API.experimental.getAIModels(organizationId, state),
-		enabled: !!organizationId,
 	});
 
 export const aiProviderKeyFor = (idOrName: string) =>

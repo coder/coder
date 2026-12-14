@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { screen, userEvent, within } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { aiProvidersIncludingDeletedKey } from "#/api/queries/aiProviders";
 import type { ChatModel } from "#/api/typesGenerated";
@@ -261,5 +261,35 @@ export const AdminNoRetiredModels: Story = {
 		models: [],
 		aiModels: [],
 		filter: filterFor("state:retired"),
+	},
+};
+
+export const AdminEmpty: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [],
+	},
+};
+
+export const AdminNoMatchingModels: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [mockAIModelGPT5, mockAIModelNoGateway],
+		filter: filterFor("no-such-model"),
+	},
+};
+
+export const AdminStateFilterOptions: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [mockAIModelGPT5],
+	},
+	play: async () => {
+		await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+		await userEvent.click(await screen.findByRole("option", { name: "State" }));
+		await screen.findByRole("option", { name: "Retired" });
 	},
 };

@@ -229,7 +229,7 @@ export const MockModelAIProviders: AIProvider[] = [
 	{ ...MockAIProviderBedrock, id: "prov-bedrock" },
 ];
 
-export const MockOpenAIAIModelProvider: AIModelProvider = {
+const MockOpenAIAIModelProvider: AIModelProvider = {
 	id: "prov-openai",
 	name: "openai",
 	display_name: "OpenAI",
@@ -263,13 +263,18 @@ export const mockAIModelProviderDeleted: AIModel = {
 	id: "ai-model-provider-deleted",
 	model: "gpt-4.1",
 	display_name: "GPT-4.1 (Provider Deleted)",
-	provider: { ...MockOpenAIAIModelProvider, deleted: true },
+	provider: {
+		...MockOpenAIAIModelProvider,
+		id: "prov-openai-deleted",
+		name: "openai-old",
+		display_name: "OpenAI (old)",
+		deleted: true,
+	},
 };
 
 export const mockAIModelRetired: AIModel = {
 	...mockAIModelGPT5,
 	id: "ai-model-retired",
-	model: "gpt-5",
 	display_name: "GPT-5 (Retired)",
 	state: "retired",
 };
@@ -277,8 +282,8 @@ export const mockAIModelRetired: AIModel = {
 export const mockAIModelNoGateway: AIModel = {
 	...mockAIModelGPT5,
 	id: "ai-model-no-gateway",
-	model: "gpt-4.1",
-	display_name: "GPT-4.1 (no gateway)",
+	model: "gpt-4o",
+	display_name: "GPT-4o (no gateway)",
 	org_price_id: null,
 	org_price: {
 		input_price: null,
@@ -289,18 +294,42 @@ export const mockAIModelNoGateway: AIModel = {
 	price_source: "none",
 };
 
+/** An organization price that was removed: its row is kept with every price null. */
+export const mockAIModelPriceRemoved: AIModel = {
+	...mockAIModelNoGateway,
+	id: "ai-model-price-removed",
+	model: "gpt-4o-mini",
+	display_name: "GPT-4o mini (price removed)",
+	org_price_id: "org-price-removed",
+};
+
 export const mockAIModelTwoAgentConfigs: AIModel = {
 	...mockAIModelGPT5,
 	id: "ai-model-two-agent-configs",
-	model: "gpt-5",
-	display_name: "GPT-5 (Two Agent Configs)",
+	model: "gpt-5-mini",
+	display_name: "GPT-5 mini (Two Agent Configs)",
 	coder_agents_configurations: [
-		{ ...mockGPT5, model: "gpt-5" },
+		{ ...mockGPT5, id: "gpt-5-mini-first", model: "gpt-5-mini" },
 		{
 			...mockGPT5,
 			id: "gpt-5-mini-second",
-			model: "gpt-5",
+			model: "gpt-5-mini",
 			is_default: false,
 		},
 	],
+};
+
+export const mockAIModelClaude: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-claude",
+	model: "claude-sonnet",
+	display_name: "Claude Sonnet",
+	provider: {
+		...MockOpenAIAIModelProvider,
+		id: "prov-anthropic",
+		name: "anthropic",
+		display_name: "Anthropic",
+		type: "anthropic",
+	},
+	coder_agents_configurations: [],
 };

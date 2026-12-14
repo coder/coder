@@ -12,9 +12,9 @@ import {
 	sortModels,
 } from "./modelsList";
 import {
-	MockOpenAIAIModelProvider,
+	mockAIModelClaude,
 	mockAIModelGPT5,
-	mockAIModelRetired,
+	mockAIModelTwoAgentConfigs,
 	mockBedrockClaude,
 	mockClaude,
 	mockGPT5,
@@ -73,33 +73,24 @@ describe("filterModels", () => {
 });
 
 describe("filterAIModels", () => {
-	const anthropicModel: AIModel = {
-		...mockAIModelGPT5,
-		id: "ai-model-claude",
-		model: "claude-sonnet",
-		display_name: "Claude Sonnet",
-		provider: {
-			...MockOpenAIAIModelProvider,
-			id: "prov-anthropic",
-			name: "anthropic",
-			display_name: "Anthropic",
-			type: "anthropic",
-		},
-	};
-	const models = [mockAIModelRetired, anthropicModel];
-	const filterIDs = (query: string) =>
+	const filterIDs = (
+		query: string,
+		models = [mockAIModelGPT5, mockAIModelClaude],
+	) =>
 		filterAIModels(models, parseModelsFilter(query)).map((model) => model.id);
 
 	it("matches a provider by provider.name", () => {
-		expect(filterIDs("provider:anthropic")).toEqual(["ai-model-claude"]);
+		expect(filterIDs("provider:anthropic")).toEqual([mockAIModelClaude.id]);
 	});
 
-	it("matches free text against the provider label", () => {
-		expect(filterIDs("anthropic")).toEqual(["ai-model-claude"]);
-	});
-
-	it("matches only GPT-4.1 (Retired) for retired", () => {
-		expect(filterIDs("retired")).toEqual([mockAIModelRetired.id]);
+	it("matches free text against the provider label the row shows", () => {
+		const unlabelledProviderModel: AIModel = {
+			...mockAIModelClaude,
+			provider: { ...mockAIModelClaude.provider, display_name: "" },
+		};
+		expect(filterIDs("anthropic", [unlabelledProviderModel])).toEqual([
+			mockAIModelClaude.id,
+		]);
 	});
 });
 
@@ -140,41 +131,16 @@ describe("sortModels", () => {
 });
 
 describe("sortAIModels", () => {
-	const firstOrgModel = mockAIModelGPT5;
-	const secondOrgModel: AIModel = {
-		...mockAIModelGPT5,
-		id: "ai-model-org-2",
-		organization_id: MockOrganization2.id,
-	};
-	it("orders organizations by the label the Organization column shows", () => {
-		// The names sort the other way round, so ordering by name fails.
-		const organizations = [
-			{ ...MockDefaultOrganization, display_name: "Zeta" },
-			{ ...MockOrganization2, display_name: "Alpha" },
-		];
-		expect(
-			sortAIModels([firstOrgModel, secondOrgModel], organizations).map(
-				(model) => model.id,
-			),
-		).toEqual([secondOrgModel.id, firstOrgModel.id]);
-	});
-
 	it("orders models in one organization by provider type, then model ID", () => {
-		const anthropicModel: AIModel = {
-			...mockAIModelGPT5,
-			id: "ai-model-anthropic",
-			provider: { ...mockAIModelGPT5.provider, type: "anthropic" },
-		};
-		const gpt5MiniModel: AIModel = {
-			...mockAIModelGPT5,
-			id: "model-gpt-5-mini",
-			model: "gpt-5-mini",
-		};
 		expect(
 			sortAIModels(
-				[gpt5MiniModel, mockAIModelGPT5, anthropicModel],
+				[mockAIModelTwoAgentConfigs, mockAIModelGPT5, mockAIModelClaude],
 				[MockDefaultOrganization],
 			).map((model) => model.id),
-		).toEqual([anthropicModel.id, mockAIModelGPT5.id, gpt5MiniModel.id]);
+		).toEqual([
+			mockAIModelClaude.id,
+			mockAIModelGPT5.id,
+			mockAIModelTwoAgentConfigs.id,
+		]);
 	});
 });

@@ -26,7 +26,7 @@ const ModelsPage: React.FC = () => {
 		permissions,
 		permissionsByOrganization,
 	} = useOrganizationModels();
-	const { showOrganizations } = useDashboard();
+	const { entitlements, showOrganizations } = useDashboard();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const filter = useFilter({
 		fallbackFilter: showOrganizations
@@ -42,16 +42,17 @@ const ModelsPage: React.FC = () => {
 	const organizationFilter = showOrganizations
 		? parsedFilter.organizations
 		: [];
-	const { state } = parsedFilter;
 	const selectedOrganizations =
 		organizationFilter.length === 0
 			? accessibleOrganizations
 			: accessibleOrganizations.filter((org) =>
 					organizationFilter.includes(org.name.toLowerCase()),
 				);
-	// The admin view needs AI Governance read access in every listed
+	// The admin view needs the AI Governance license, whose endpoints refuse
+	// requests without it, and AI Governance read access in every listed
 	// organization, so one table never mixes the two kinds of rows.
 	const isAdminView =
+		entitlements.features.aibridge.enabled &&
 		selectedOrganizations.length > 0 &&
 		selectedOrganizations.every(
 			(org) => permissionsByOrganization?.[org.id]?.viewAIModelConfigs,
@@ -71,7 +72,7 @@ const ModelsPage: React.FC = () => {
 	});
 	const aiModelQueries = useQueries({
 		queries: isAdminView
-			? selectedOrganizations.map((org) => aiModels(org.id, state))
+			? selectedOrganizations.map((org) => aiModels(org.id, parsedFilter.state))
 			: [],
 	});
 	// The chat models response has provider IDs but not names, which the
@@ -103,11 +104,13 @@ const ModelsPage: React.FC = () => {
 	);
 	const providerStates = deriveProviderStates(models, providers);
 
-	// The layout reports failed organizations above the page, so the page only
-	// reports the providers request.
+	// The layout reports organizations whose Coder Agents models failed to
+	// load, so the page reports the providers request and, in the admin view,
+	// the AI Governance models requests.
 	const listQueries = isAdminView ? aiModelQueries : modelQueries;
 	const hasData = listQueries.some((query) => query.data !== undefined);
-	const loadError = hasData ? null : providersQuery.error;
+	const aiModelsError = aiModelQueries.find((query) => query.error)?.error;
+	const loadError = hasData ? null : (aiModelsError ?? providersQuery.error);
 	const modelsFailed = !hasData && listQueries.some((query) => query.error);
 
 	return (
@@ -123,7 +126,9 @@ const ModelsPage: React.FC = () => {
 				}
 				loadError={loadError}
 				modelsFailed={modelsFailed}
-				partialError={loadError ? null : providersQuery.error}
+				partialError={
+					loadError ? null : (aiModelsError ?? providersQuery.error)
+				}
 				models={models}
 				isAdminView={isAdminView}
 				aiModels={aiModelList}

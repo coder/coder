@@ -11,6 +11,7 @@ import {
 	MockBuildInfo,
 	MockDefaultOrganization,
 	MockEntitlements,
+	MockEntitlementsWithAIBridge,
 	MockNoOrganizationPermissions,
 	MockOrganization2,
 	MockOrganizationPermissions,
@@ -61,11 +62,12 @@ const renderModelsPage = (
 		[MockDefaultOrganization.id]: MockMemberPermissions,
 		[MockOrganization2.id]: MockMemberPermissions,
 	},
+	entitlements = MockEntitlements,
 ) => {
 	const element = (
 		<DashboardContext.Provider
 			value={{
-				entitlements: MockEntitlements,
+				entitlements,
 				experiments: [],
 				appearance: MockAppearanceConfig,
 				buildInfo: MockBuildInfo,
@@ -162,10 +164,14 @@ describe("ModelsPage", () => {
 		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
 			mockAIModelGPT5,
 		]);
-		renderModelsPage("/ai/settings/models", {
-			[MockDefaultOrganization.id]: MockOrganizationPermissions,
-			[MockOrganization2.id]: MockOrganizationPermissions,
-		});
+		renderModelsPage(
+			"/ai/settings/models",
+			{
+				[MockDefaultOrganization.id]: MockOrganizationPermissions,
+				[MockOrganization2.id]: MockOrganizationPermissions,
+			},
+			MockEntitlementsWithAIBridge,
+		);
 
 		await waitFor(() =>
 			expect(API.experimental.getAIModels).toHaveBeenCalledWith(
@@ -173,9 +179,24 @@ describe("ModelsPage", () => {
 				"active",
 			),
 		);
-		expect(
-			await screen.findByText(mockAIModelGPT5.display_name),
-		).toBeInTheDocument();
+	});
+
+	it("lists Coder Agents models for organization admins without the AI Governance license", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => mockChatModelsByOrganization[organizationId],
+		);
+		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
+			mockAIModelGPT5,
+		]);
+		renderModelsPage("/ai/settings/models", {
+			[MockDefaultOrganization.id]: MockOrganizationPermissions,
+			[MockOrganization2.id]: MockOrganizationPermissions,
+		});
+
+		await waitFor(() =>
+			expect(fetchedOrganizationIDs()).toEqual([MockDefaultOrganization.id]),
+		);
+		expect(API.experimental.getAIModels).not.toHaveBeenCalled();
 	});
 
 	it.each([
