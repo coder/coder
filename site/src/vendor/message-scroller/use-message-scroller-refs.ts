@@ -116,7 +116,8 @@ function useMessageScrollerRefs({
     element: HTMLElement
     viewportTop: number
   } | null>(null)
-  // LOCAL CHANGE: resizing the spacer is independent of following the end.
+  // LOCAL CHANGE: manual scrolling and temporary reveals preserve the target
+  // row and margin so the spacer can grow back after a collapse.
   const spacerTargetRef = React.useRef<SpacerTarget | null>(null)
   const scrollPreviousItemPeekRef = React.useRef(scrollPreviousItemPeek)
   const preserveScrollOnPrependRef = React.useRef(true)

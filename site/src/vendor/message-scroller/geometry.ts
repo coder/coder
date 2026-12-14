@@ -119,52 +119,22 @@ function getMessageScrollerItems(
   )
 }
 
-function getNewScrollAnchor(items: HTMLElement[], previousItemCount: number) {
-  for (let index = previousItemCount; index < items.length; index++) {
-    const item = items[index]
-
-    if (item?.dataset.scrollAnchor === "true") {
-      return item
-    }
-  }
-
-  return null
-}
-
-function getUnanchoredScrollAnchor(
+/**
+ * LOCAL CHANGE: returns new anchors and marks them handled, even on initial
+ * load and prepend. Edits can replace rows before the old end of the list.
+ */
+function collectNewScrollAnchors(
   items: HTMLElement[],
-  handledAnchors: { has(element: HTMLElement): boolean }
+  handledAnchors: WeakSet<HTMLElement>
 ) {
+  const anchors: HTMLElement[] = []
   for (const item of items) {
     if (item.dataset.scrollAnchor === "true" && !handledAnchors.has(item)) {
-      return item
+      handledAnchors.add(item)
+      anchors.push(item)
     }
   }
-
-  return null
-}
-
-function hasMultipleNewScrollAnchors(
-  items: HTMLElement[],
-  previousItemCount: number
-) {
-  let count = 0
-
-  for (let index = previousItemCount; index < items.length; index++) {
-    const item = items[index]
-
-    if (item?.dataset.scrollAnchor !== "true") {
-      continue
-    }
-
-    count += 1
-
-    if (count > 1) {
-      return true
-    }
-  }
-
-  return false
+  return anchors
 }
 
 function getLastScrollAnchor(items: HTMLElement[]) {
@@ -372,6 +342,7 @@ function readCssPixel(value: string | undefined) {
 }
 
 export {
+  collectNewScrollAnchors, // LOCAL CHANGE
   getContentBlockPadding,
   getContentBottom,
   getElementScrollTop,
@@ -384,8 +355,5 @@ export {
   getMessageScrollerItems,
   getMessageScrollerScrollable,
   getMessageScrollerVisibilityState,
-  getNewScrollAnchor,
   getTailSpacerHeight,
-  getUnanchoredScrollAnchor,
-  hasMultipleNewScrollAnchors,
 }

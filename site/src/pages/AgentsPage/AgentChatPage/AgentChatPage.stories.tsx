@@ -3209,7 +3209,7 @@ export const SendToErroredChatWithQueue: Story = {
 	},
 };
 
-export const SendingFromHistoryDoesNotSnapToBottom: Story = {
+export const SendingFromHistory: Story = {
 	parameters: {
 		queries: buildQueries(
 			{

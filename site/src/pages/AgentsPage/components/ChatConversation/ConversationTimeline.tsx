@@ -45,7 +45,7 @@ import {
 	type MessageAttachment,
 } from "./messageHelpers";
 import { TurnAttachments } from "./TurnAttachments";
-import { assignTimelineRows } from "./timelineRows";
+import { assignTimelineRows, type TimelineMessageRow } from "./timelineRows";
 import type {
 	MergedTool,
 	ParsedMessageContent,
@@ -406,6 +406,22 @@ type ConversationTimelineProps = {
 	isAwaitingFirstStreamChunk: boolean;
 };
 
+function getPromptAnchor(
+	prompt: TimelineMessageRow | undefined,
+	initialMaxMessageId: number,
+	isChatActive: boolean,
+) {
+	if (!prompt || prompt.entry.message.id <= initialMaxMessageId) {
+		return false;
+	}
+	if (isPendingRowID(prompt.entry.message.id)) {
+		return "pending";
+	}
+	// A prompt can precede the running status. A completed turn arriving all
+	// at once is history unless it confirms a pending send.
+	return prompt.isLastMessage || isChatActive ? true : "replacement";
+}
+
 export const ConversationTimeline = memo<ConversationTimelineProps>(
 	({
 		hasMoreMessages,
@@ -433,8 +449,8 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const { scrollToMessage } = useMessageScroller();
 		const { handleResize } = useMessageScrollerContext();
 		const committedItemKeys = useRef<readonly string[]>([]);
-		// A prompt can arrive before the running status. IDs distinguish new
-		// turns from history, even when the first page starts mid-turn.
+		// Loading older prompts must not move the reader. Durable messages are
+		// sorted by ID, but pending rows use reserved high IDs.
 		const [initialMaxMessageId] = useState(
 			() =>
 				parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
@@ -460,6 +476,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const displayMessages = buildDisplayMessages(parsedMessages);
 		const evictedFileIds = deriveEvictedFileIds(parsedMessages, chatFiles);
 		const hasLiveAssistant = shouldRenderLiveAssistant(liveStatus);
+		const isChatActive = isActiveChatStatus(chatStatus) || hasLiveAssistant;
 		const renderRows = assignTimelineRows(displayMessages, hasLiveAssistant);
 
 		// A live turn only reveals its stream blocks once output has accumulated.
@@ -478,7 +495,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			// requires_action counts, since the submitted tool result resumes the
 			// turn. The status can also settle before the streamed answer
 			// persists, so the live row keeps the turn open.
-			isChatActive: isActiveChatStatus(chatStatus) || hasLiveAssistant,
+			isChatActive,
 			isCompacting: liveTools.some((tool) => tool.name === "chat_summarized"),
 		});
 
@@ -554,17 +571,18 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		// prev/next arrow buttons that jump the transcript to the neighbouring
 		// user prompt. The row key doubles as the scroller's message ID.
 		const userRowKeys: string[] = [];
-		let latestUserMessageId = -1;
+		let latestPrompt: TimelineMessageRow | undefined;
 		for (const row of renderRows) {
 			if (row.type === "message" && row.entry.message.role === "user") {
 				userRowKeys.push(row.key);
-				latestUserMessageId = row.entry.message.id;
+				latestPrompt = row;
 			}
 		}
-		const anchorUserRowKey =
-			latestUserMessageId > initialMaxMessageId
-				? userRowKeys.at(-1)
-				: undefined;
+		const promptAnchor = getPromptAnchor(
+			latestPrompt,
+			initialMaxMessageId,
+			isChatActive,
+		);
 		const userNeighborsByKey = new Map<
 			string,
 			{ prevKey?: string; nextKey?: string }
@@ -775,10 +793,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 							<MessageScroller.Item
 								key={slice.key}
 								messageId={slice.key}
-								scrollAnchor={
-									slice.key === anchorUserRowKey &&
-									(isPendingRowID(latestUserMessageId) ? "pending" : true)
-								}
+								scrollAnchor={slice.key === latestPrompt?.key && promptAnchor}
 							>
 								{renderSlice(slice, { inWorkingBlock: false })}
 							</MessageScroller.Item>

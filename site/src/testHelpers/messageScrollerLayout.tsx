@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import {
@@ -56,7 +56,7 @@ export const nextRow = row("next", 100);
 
 let visibleRows: readonly string[] = [];
 
-/** Captures the scroller's published reading position for visibleRowsAfterLayout. */
+/** Render inside MessageScroller.Provider to capture visible message IDs. */
 export const VisibleRows: React.FC = () => {
 	visibleRows = useMessageScrollerVisibility().visibleMessageIds;
 	return null;
@@ -82,6 +82,14 @@ const Transcript: React.FC<{
 );
 
 export const viewport = () => screen.getByRole("region", { name: "Messages" });
+
+/** Simulates a wheel gesture and the resulting scroll, which jsdom omits. */
+export const scrollByWheel = (deltaY: number) => {
+	const messages = viewport();
+	fireEvent.wheel(messages, { deltaY });
+	messages.scrollTop += deltaY;
+	fireEvent.scroll(messages);
+};
 
 // The scroller sees row changes through a MutationObserver, which runs as a
 // microtask after React commits.

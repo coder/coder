@@ -135,7 +135,7 @@ function useMessageScrollerCommands({
   )
 
   // LOCAL CHANGE
-  const clearTurnSpacer = React.useCallback(() => {
+  const clearTailSpacer = React.useCallback(() => {
     spacerTargetRef.current = null
     setTailSpacerHeight(0)
   }, [setTailSpacerHeight])
@@ -147,19 +147,19 @@ function useMessageScrollerCommands({
       }
 
       followSuppressedRef.current = false // LOCAL CHANGE
-      clearTurnSpacer()
+      clearTailSpacer()
       modeRef.current = "free-scrolling"
       scrollToPosition(0, { behavior })
       scheduleVisibilitySync()
 
       return true
     },
-    [clearTurnSpacer, scheduleVisibilitySync, scrollToPosition]
+    [clearTailSpacer, scheduleVisibilitySync, scrollToPosition]
   )
 
-  // LOCAL CHANGE: the prompt still sets the scroll range while the reader
-  // browses history or a disclosure scrolls the prompt out of view.
-  const resizeTurnSpacer = React.useCallback(() => {
+  // LOCAL CHANGE: returns the target's start offset, or null if unavailable.
+  // Restores the reading position if a collapse clamped the viewport.
+  const resizeTailSpacer = React.useCallback(() => {
     const target = spacerTargetRef.current
     const viewport = viewportRef.current
     const content = contentRef.current
@@ -175,7 +175,7 @@ function useMessageScrollerCommands({
       viewport,
     })
     const height = getTailSpacerHeight({ content, scrollTop, spacer, viewport })
-    // A collapse can clamp the viewport before the spacer gets a chance to grow.
+    // A collapse can clamp the viewport before the spacer grows.
     const clamped =
       height > spacerHeightRef.current &&
       lastScrollTopRef.current > viewport.scrollTop &&
@@ -196,9 +196,10 @@ function useMessageScrollerCommands({
       }
 
       followSuppressedRef.current = false // LOCAL CHANGE
-      // LOCAL CHANGE: following the end can temporarily consume the entire spacer.
-      if (resizeTurnSpacer() === null) {
-        clearTurnSpacer()
+      // LOCAL CHANGE: keep the target when the spacer reaches zero so a
+      // later collapse can restore the space below it.
+      if (resizeTailSpacer() === null) {
+        clearTailSpacer()
       }
       modeRef.current = autoScrollRef.current
         ? "following-bottom"
@@ -211,7 +212,7 @@ function useMessageScrollerCommands({
 
       return true
     },
-    [clearTurnSpacer, resizeTurnSpacer, scheduleVisibilitySync, scrollToPosition]
+    [clearTailSpacer, resizeTailSpacer, scheduleVisibilitySync, scrollToPosition]
   )
 
   const scrollToElement = React.useCallback(
@@ -224,10 +225,10 @@ function useMessageScrollerCommands({
       }: MessageScrollerScrollOptions = {},
       {
         keepPreviousPeek = false,
-        reveal = false, // LOCAL CHANGE
+        keepSpacerTarget = false, // LOCAL CHANGE
       }: {
         keepPreviousPeek?: boolean
-        reveal?: boolean // LOCAL CHANGE
+        keepSpacerTarget?: boolean // LOCAL CHANGE
       } = {}
     ) => {
       const content = contentRef.current
@@ -274,7 +275,7 @@ function useMessageScrollerCommands({
         ? "anchored-to-message"
         : "settling-jump"
       // LOCAL CHANGE: a temporary reveal does not replace the spacer target.
-      if (!reveal) {
+      if (!keepSpacerTarget) {
         spacerTargetRef.current =
           keepPreviousPeek || (align === "start" && nextSpacerHeight > 0)
             ? target
@@ -289,19 +290,20 @@ function useMessageScrollerCommands({
     [scheduleVisibilitySync, scrollToPosition, setTailSpacerHeight]
   )
 
-  // LOCAL CHANGE: reuse the original margin when a jump reaches the end.
+  // LOCAL CHANGE: explicit jumps keep their own margin, without the peek
+  // reserved for a new turn.
   const reanchorToAnchoredMessage = React.useCallback(() => {
     if (modeRef.current !== "anchored-to-message") {
       return false
     }
-    const scrollTop = resizeTurnSpacer()
+    const scrollTop = resizeTailSpacer()
     if (scrollTop === null) {
       return false
     }
     scrollToPosition(scrollTop)
     scheduleVisibilitySync()
     return true
-  }, [resizeTurnSpacer, scheduleVisibilitySync, scrollToPosition])
+  }, [resizeTailSpacer, scheduleVisibilitySync, scrollToPosition])
 
   // The target row may not be mounted yet (e.g. an async-loaded transcript).
   // When it is missing the request is queued in pendingScrollToMessageRef and
@@ -370,10 +372,10 @@ function useMessageScrollerCommands({
   }, [scrollToElement])
 
   return {
-    clearTurnSpacer, // LOCAL CHANGE
+    clearTailSpacer, // LOCAL CHANGE
     flushPendingScrollToMessage,
     reanchorToAnchoredMessage,
-    resizeTurnSpacer, // LOCAL CHANGE
+    resizeTailSpacer, // LOCAL CHANGE
     scrollToElement,
     scrollToEnd,
     scrollToMessage,

@@ -1,5 +1,16 @@
 import { act, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	flushLayout,
+	history,
+	nextRow,
+	prompt,
+	renderTranscript,
+	row,
+	scrollByWheel,
+	setupMessageScrollerLayout,
+	visibleRowsAfterLayout,
+} from "#/testHelpers/messageScrollerLayout";
 import { MessageScroller } from "#/vendor/message-scroller";
 import { ChatMessageScroller } from "./ChatMessageScroller";
 
@@ -8,7 +19,7 @@ import { ChatMessageScroller } from "./ChatMessageScroller";
 const isViewport = (element: Element) =>
 	element.getAttribute("aria-label") === "Messages";
 
-beforeEach(() => {
+const mockOverflowingViewport = () => {
 	vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
 		function (this: Element) {
 			return isViewport(this) ? 100 : 0;
@@ -36,7 +47,7 @@ beforeEach(() => {
 			this.scrollTop = options.top ?? 0;
 		}
 	});
-});
+};
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -56,6 +67,7 @@ const nextFrames = () =>
 it.each([true, false])(
 	"opens at the end without loading older messages when a transcript mounts after its scroller provider (autoScroll: %s)",
 	async (autoScroll) => {
+		mockOverflowingViewport();
 		const onFetchMoreMessages = vi.fn();
 		const page = (transcript?: React.ReactNode) => (
 			<MessageScroller.Provider
@@ -94,3 +106,46 @@ it.each([true, false])(
 		expect(onFetchMoreMessages).not.toHaveBeenCalled();
 	},
 );
+
+describe("following new messages", () => {
+	setupMessageScrollerLayout();
+
+	it("stays at the latest reply when several prompts arrive together", async () => {
+		const update = renderTranscript([history]);
+		const turns = [
+			history,
+			prompt,
+			row("answer", 500),
+			row("second-prompt", 40, true),
+		];
+		await update([...turns, row("streaming", 100)]);
+		expect(await visibleRowsAfterLayout()).toContain("streaming");
+		await update([...turns, row("completed", 100)]);
+		expect(await visibleRowsAfterLayout()).toContain("completed");
+	});
+
+	it.each([
+		["holds the prompt when a tall reply arrives at once", 600, "prompt"],
+		// 330px exceeds the reserved 296px by less than the 64px handoff band.
+		["follows new output when the reply just overflows", 330, "next"],
+	])(
+		"after scrolling back to the prompt, %s",
+		async (_, replyHeight, expectedRow) => {
+			const update = renderTranscript([history]);
+			await update([history, prompt]);
+			await flushLayout();
+
+			for (const deltaY of [-100, 100]) {
+				scrollByWheel(deltaY);
+				await flushLayout();
+			}
+
+			const reply = row("reply", replyHeight);
+			await update([history, prompt, reply]);
+			await flushLayout();
+			await update([history, prompt, reply, nextRow]);
+
+			expect(await visibleRowsAfterLayout()).toContain(expectedRow);
+		},
+	);
+});

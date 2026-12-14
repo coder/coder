@@ -23,6 +23,7 @@ import { createDeferred } from "#/testHelpers/deferred";
 import { MockPngBase64 } from "#/testHelpers/files";
 import {
 	flushLayout,
+	scrollByWheel,
 	setupMessageScrollerLayout,
 	VisibleRows,
 	viewport,
@@ -793,8 +794,130 @@ const CommitScrollTop: React.FC<{ onCommit: (scrollTop: number) => void }> = ({
 	return null;
 };
 
+const startingStage = (messages: ChatMessage[]): TimelineStage => ({
+	messages,
+	chatStatus: "running",
+	liveStatus: { phase: "starting", hasAccumulatedOutput: false },
+});
+
 describe("ConversationTimeline in a MessageScroller", () => {
 	setupMessageScrollerLayout({ rowHeight: scrollRowHeight });
+
+	it("keeps the reader's place when the first reply in an empty chat finishes", async () => {
+		const { rerenderStage } = renderTimeline({ messages: [] }, () => (
+			<VisibleRows />
+		));
+		rerenderStage({ messages: [mockPendingPrompt] });
+		await flushLayout();
+		const messages = [
+			mockScrollHistory[0],
+			...mockScrollHistory
+				.slice(1)
+				.map((row) => ({ ...row, role: "assistant" as const })),
+		];
+		rerenderStage(startingStage(messages));
+		await flushLayout();
+		scrollByWheel(-200);
+		const reading = await visibleRowsAfterLayout();
+		expect(reading[0]).toBe("message:4");
+		rerenderStage({ messages, chatStatus: "waiting" });
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
+	it("pins an edited prompt immediately even when the replacement adds more rows than it removes", async () => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory.slice(0, 7) },
+			() => <VisibleRows />,
+		);
+		await flushLayout();
+		scrollByWheel(-200);
+		await flushLayout();
+		const messages = [...mockScrollHistory.slice(0, 6), mockSplitTurn[0]];
+		rerenderStage(startingStage(messages));
+		expect(await visibleRowsAfterLayout()).toEqual([
+			"message:11",
+			"live-assistant",
+		]);
+		scrollByWheel(-400);
+		const reading = await visibleRowsAfterLayout();
+		rerenderStage({
+			messages: [...messages, mockSplitTurn[5]],
+			chatStatus: "waiting",
+		});
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
+	it.each([
+		[
+			"follows a completed turn received on reconnect",
+			false,
+			["message:6", "message:7", "message:8", "message:11", "message:16"],
+		],
+		[
+			"keeps a sent prompt pinned when the reply arrives with confirmation",
+			true,
+			["message:11", "message:16"],
+		],
+	] as const)("%s", async (_, sent, expected) => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		await flushLayout();
+		if (sent) {
+			rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
+			await flushLayout();
+		}
+		rerenderStage({
+			messages: [...mockScrollHistory, mockSplitTurn[0], mockSplitTurn[5]],
+			chatStatus: "waiting",
+		});
+		expect(await visibleRowsAfterLayout()).toEqual(expected);
+	});
+
+	it("does not pin a historical prompt exposed by truncating the transcript", async () => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		await flushLayout();
+		scrollByWheel(-800);
+		const reading = await visibleRowsAfterLayout();
+		rerenderStage({ messages: mockScrollHistory.slice(0, 5) });
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
+	it("restores the prior messages when a pending send is removed without confirmation", async () => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		const reading = await visibleRowsAfterLayout();
+		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
+		await flushLayout();
+		rerenderStage({ messages: mockScrollHistory });
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
+	it("treats a pending edit as a new send, not confirmation of the previous send", async () => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
+		await flushLayout();
+		const history = mockScrollHistory.slice(0, 6);
+		const mockPendingEdit = {
+			...mockPendingPrompt,
+			id: Number.MAX_SAFE_INTEGER - 1,
+		};
+		rerenderStage({ messages: [...history, mockPendingEdit] });
+		await flushLayout();
+		scrollByWheel(-800);
+		const reading = await visibleRowsAfterLayout();
+		rerenderStage({ messages: [...history, mockSplitTurn[0]] });
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
 
 	it("keeps the anchored prompt in place in the commit that merges its turn's blocks", async () => {
 		const committedScrollTops: number[] = [];
@@ -806,11 +929,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		);
 		await flushLayout();
 		// The prompt arrives with the Thinking row, which anchors it.
-		rerenderStage({
-			messages: [...mockScrollHistory, mockSplitTurn[0]],
-			chatStatus: "running",
-			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
-		});
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
 		await flushLayout();
 		const running = [...mockScrollHistory, ...mockSplitTurn.slice(0, 4)];
 		rerenderStage({
@@ -864,22 +983,14 @@ describe("ConversationTimeline in a MessageScroller", () => {
 			messages: [...mockScrollHistory, mockPendingPrompt],
 		});
 		await flushLayout();
-		fireEvent.wheel(viewport(), { deltaY: -400 });
-		viewport().scrollTop -= 400;
-		fireEvent.scroll(viewport());
+		scrollByWheel(-400);
 		const reading = await visibleRowsAfterLayout();
 
-		rerenderStage({
-			messages: [...mockScrollHistory, mockSplitTurn[0]],
-			chatStatus: "running",
-			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
-		});
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
 		await flushLayout();
-		rerenderStage({
-			messages: [...mockScrollHistory, ...mockSplitTurn.slice(0, 3)],
-			chatStatus: "running",
-			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
-		});
+		rerenderStage(
+			startingStage([...mockScrollHistory, ...mockSplitTurn.slice(0, 3)]),
+		);
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
 	});
 
@@ -897,8 +1008,19 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		await user.click(previous[previous.length - 1]);
 		await flushLayout();
 
-		rerenderStage({ messages: [...mockScrollHistory, mockSplitTurn[0]] });
-		expect(await visibleRowsAfterLayout()).toContain("message:7");
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
+		await flushLayout();
+		scrollByWheel(800);
+		await flushLayout();
+		rerenderStage(
+			startingStage([...mockScrollHistory, ...mockSplitTurn.slice(0, 3)]),
+		);
+		expect(await visibleRowsAfterLayout()).toEqual([
+			"message:7",
+			"message:8",
+			"message:11",
+			expect.any(String),
+		]);
 	});
 
 	it("keeps the reader's place just above a pinned prompt as the reply grows", async () => {
@@ -907,15 +1029,9 @@ describe("ConversationTimeline in a MessageScroller", () => {
 			() => <VisibleRows />,
 		);
 		const messages = [...mockScrollHistory, mockSplitTurn[0]];
-		rerenderStage({
-			messages,
-			chatStatus: "running",
-			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
-		});
+		rerenderStage(startingStage(messages));
 		await flushLayout();
-		fireEvent.wheel(viewport(), { deltaY: -100 });
-		viewport().scrollTop -= 100;
-		fireEvent.scroll(viewport());
+		scrollByWheel(-100);
 		rerenderStage({ messages: [...messages, mockSplitTurn[5]] });
 
 		expect((await visibleRowsAfterLayout())[0]).toBe("message:8");
@@ -927,11 +1043,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		const scrollTo = vi.mocked(Element.prototype.scrollTo);
 		scrollTo.mockClear();
 
-		rerenderStage({
-			messages: [...mockScrollHistory, mockSplitTurn[0]],
-			chatStatus: "running",
-			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
-		});
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
 		await act(() => Promise.resolve());
 
 		expect(scrollTo.mock.calls).toEqual([

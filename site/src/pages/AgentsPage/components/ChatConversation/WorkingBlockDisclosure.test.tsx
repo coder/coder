@@ -320,11 +320,13 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		},
 	);
 
+	// The previous row's peek and the prompt leave exactly this much space.
+	const exactFitHeight = 400 - 64 - 40;
+
 	it("follows new output after the last block of an anchored turn expands to fill the view", async () => {
 		const user = userEvent.setup();
 		const update = renderTranscript([history]);
-		// Ends at the bottom of the view, using up the tail spacer.
-		const blockRow = <BlockRow key="block" expandedHeight={296} />;
+		const blockRow = <BlockRow key="block" expandedHeight={exactFitHeight} />;
 		await update([history, prompt, blockRow]);
 
 		await user.click(summaryButton());
@@ -334,7 +336,8 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 	});
 
 	it.each([
-		["fills the view", 296, []],
+		["fills the view", exactFitHeight, []],
+		// At 350px the block fits alone but not below the pinned prompt.
 		["reveals its end above the answer", 350, [nextRow]],
 	])(
 		"restores the prompt after a block %s and collapses",
