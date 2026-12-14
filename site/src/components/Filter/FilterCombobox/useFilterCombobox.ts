@@ -400,6 +400,9 @@ export const useFilterCombobox = ({
 		typedFreeText,
 		typedScopeWidened,
 	} = state;
+	const [chipHighlightState, setChipHighlight] = useState<ChipHighlight | null>(
+		null,
+	);
 	const open = mode !== "closed";
 	const isBrowsing = mode === "browsing";
 
@@ -1524,9 +1527,6 @@ export const useFilterCombobox = ({
 				? [chip, { ...chip, pill: true }]
 				: [chip];
 		});
-	const [chipHighlightState, setChipHighlight] = useState<ChipHighlight | null>(
-		null,
-	);
 	// A highlight whose chip is gone, such as after a click removes it, lapses,
 	// as does a single chip's once a category opens.
 	const chipHighlightLive =
