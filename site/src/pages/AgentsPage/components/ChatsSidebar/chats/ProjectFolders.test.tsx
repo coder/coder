@@ -65,6 +65,7 @@ const renderProjectFolders = (
 					chatsByProjectId={new Map()}
 					pinnedChatsByProjectId={new Map()}
 					chatListInput={{}}
+					isOrderFrozen={false}
 					showUnreadCounts
 					expandedProjectIds={{}}
 					onToggle={onToggle}
