@@ -15,23 +15,20 @@
  * browsers implement at least some degree of multiplexing for them.
  */
 
+import {
+	type ParsedMessage,
+	parseWebSocketMessage,
+} from "./parseWebSocketMessage";
+
 // Not bothering with trying to borrow methods from the base WebSocket type
 // because it's already a mess of inheritance and generics, and we're going to
 // have to add a few more
 export type WebSocketEventType = "close" | "error" | "message" | "open";
 
-export type OneWayMessageEvent<TData> = Readonly<
-	| {
-			sourceEvent: MessageEvent<string>;
-			parsedMessage: TData;
-			parseError: undefined;
-	  }
-	| {
-			sourceEvent: MessageEvent<string>;
-			parsedMessage: undefined;
-			parseError: Error;
-	  }
->;
+/** A decoded message paired with the original browser event. */
+export type OneWayMessageEvent<TData> = ParsedMessage<TData> & {
+	readonly sourceEvent: MessageEvent<string>;
+};
 
 type OneWayEventPayloadMap<TData> = {
 	close: CloseEvent;
@@ -88,7 +85,11 @@ export class OneWayWebSocket<TData = unknown>
 		WebSocketMessageCallback
 	>();
 
-	constructor(init: OneWayWebSocketInit) {
+	constructor(init: OneWayWebSocketInit | WebSocket) {
+		if (!("apiRoute" in init)) {
+			this.#socket = init;
+			return;
+		}
 		const {
 			apiRoute,
 			searchParams,
@@ -159,20 +160,10 @@ export class OneWayWebSocket<TData = unknown>
 				"message"
 			>;
 
-			try {
-				const message = JSON.parse(event.data) as TData;
-				messageCallback({
-					sourceEvent: event,
-					parseError: undefined,
-					parsedMessage: message,
-				});
-			} catch (err) {
-				messageCallback({
-					sourceEvent: event,
-					parseError: err as Error,
-					parsedMessage: undefined,
-				});
-			}
+			messageCallback({
+				sourceEvent: event,
+				...parseWebSocketMessage<TData>(event.data),
+			});
 		};
 
 		this.#socket.addEventListener(event as "message", wrapped);

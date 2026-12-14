@@ -27,6 +27,7 @@ import {
 	OneWayWebSocket,
 	type OneWayWebSocketApi,
 } from "../utils/OneWayWebSocket";
+import { encodePathSegment } from "./encodePathSegment";
 import { type FieldError, isApiError } from "./errors";
 import type {
 	AdvisorConfig,
@@ -37,6 +38,13 @@ import type {
 	UsersRequest,
 } from "./typesGenerated";
 import * as TypesGen from "./typesGenerated";
+import {
+	type InboxWatchOptions,
+	WebSocketApi,
+	type WebSocketTransport,
+} from "./webSocketApi";
+
+export { encodePathSegment };
 
 /**
  * Originally from codersdk/client.go.
@@ -45,40 +53,58 @@ import * as TypesGen from "./typesGenerated";
  */
 export const SessionTokenCookie = "coder_session_token";
 
-/**
- * Encodes one URL path segment.
- * @throws {Error} on `.` and `..`, which browsers resolve even when percent-encoded.
- */
-export const encodePathSegment = (value: string | number): string => {
-	const segment = String(value);
-	if (segment === "." || segment === "..") {
-		throw new Error(`Invalid URL path segment: ${segment}`);
-	}
-	return encodeURIComponent(segment);
-};
+type WebSocketAuth = "cookie" | "sessionToken";
 
-/**
- * @param agentId
- * @returns {OneWayWebSocket} A OneWayWebSocket that emits Server-Sent Events.
- */
-export const watchAgentMetadata = (
+function browserTransport(auth: WebSocketAuth): WebSocketTransport<WebSocket> {
+	return ({ apiRoute, searchParams, onText }) => {
+		const socket = createWebSocket(
+			apiRoute,
+			new URLSearchParams(searchParams),
+			auth,
+		);
+		if (onText) {
+			socket.addEventListener("message", (event: MessageEvent<string>) =>
+				onText(event.data),
+			);
+		}
+		return socket;
+	};
+}
+
+const streams = new WebSocketApi(browserTransport("cookie"));
+const buildStreams = new WebSocketApi(browserTransport("sessionToken"));
+
+/** Browser callers retain synchronous one-way sockets with the original source event. */
+export const watchWorkspace = (workspaceId: string) =>
+	new OneWayWebSocket<TypesGen.ServerSentEvent>(
+		streams.watchWorkspace(workspaceId),
+	);
+
+/** Each data event replaces the agent's complete metadata list. */
+export const watchAgentMetadata = (agentId: string) =>
+	new OneWayWebSocket<TypesGen.ServerSentEvent>(
+		streams.watchAgentMetadata(agentId),
+	);
+
+/** Subscribe to container snapshots for a connected agent. */
+export const watchAgentContainers = (agentId: string) =>
+	new OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse>(
+		streams.watchAgentContainers(agentId),
+	);
+
+/** Follow agent log batches after the last received ID. */
+export const watchWorkspaceAgentLogs = (
 	agentId: string,
-): OneWayWebSocket<TypesGen.ServerSentEvent> => {
-	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/watch-metadata-ws`,
-	});
-};
-
-/**
- * @returns {OneWayWebSocket} A OneWayWebSocket that emits Server-Sent Events.
- */
-export const watchWorkspace = (
-	workspaceId: string,
-): OneWayWebSocket<TypesGen.ServerSentEvent> => {
-	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaces/${encodePathSegment(workspaceId)}/watch-ws`,
-	});
-};
+	options?: { after?: number },
+) =>
+	new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>(
+		streams.watchWorkspaceAgentLogs(agentId, {
+			...options,
+			// Safari 16.5 can drop large compressed agent log batches.
+			noCompression:
+				userAgentParser(navigator.userAgent).browser.name === "Safari",
+		}),
+	);
 
 export const watchChat = (
 	chatId: string,
@@ -139,18 +165,6 @@ export const watchAppPreview = (
 		},
 	});
 };
-
-export const watchAgentContainers = (
-	agentId: string,
-): OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse> => {
-	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/containers/watch`,
-	});
-};
-
-type WatchInboxNotificationsParams = Readonly<{
-	read_status?: "read" | "unread" | "all";
-}>;
 
 export const getURLWithSearchParams = (
 	basePath: string,
@@ -234,57 +248,32 @@ export const watchBuildLogsByTemplateVersionId = (
 	return socket;
 };
 
-export const watchWorkspaceAgentLogs = (
-	agentId: string,
-	params?: WatchWorkspaceAgentLogsParams,
-) => {
-	const searchParams = new URLSearchParams({
-		follow: "true",
-		after: params?.after?.toString() ?? "",
-	});
-
-	/**
-	 * WebSocket compression in Safari (confirmed in 16.5) is broken when
-	 * the server sends large messages. The following error is seen:
-	 * WebSocket connection to 'wss://...' failed: The operation couldn't be completed.
-	 */
-	if (userAgentParser(navigator.userAgent).browser.name === "Safari") {
-		searchParams.set("no_compression", "");
-	}
-
-	return new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>({
-		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/logs`,
-		searchParams,
-	});
-};
-
-type WatchWorkspaceAgentLogsParams = {
-	after?: number;
-};
-
 type WatchBuildLogsByBuildIdOptions = {
 	after?: number;
 	onMessage: (log: TypesGen.ProvisionerJobLog) => void;
 	onDone?: () => void;
 	onError?: (error: Error) => void;
 };
+
+/** Open a single build log connection. onDone signals socket closure, not job completion. */
 export const watchBuildLogsByBuildId = (
 	buildId: string,
 	{ onMessage, onDone, onError, after }: WatchBuildLogsByBuildIdOptions,
 ) => {
-	const searchParams = new URLSearchParams({ follow: "true" });
-	if (after !== undefined) {
-		searchParams.append("after", after.toString());
-	}
-
-	const socket = createWebSocket(
-		`/api/v2/workspacebuilds/${encodePathSegment(buildId)}/logs`,
-		searchParams,
-	);
-
-	socket.addEventListener("message", (event) =>
-		onMessage(JSON.parse(event.data) as TypesGen.ProvisionerJobLog),
-	);
+	const socket = buildStreams.watchWorkspaceBuildLogs(buildId, {
+		after,
+		onMessage(frame) {
+			if (frame.parseError) {
+				if (onError) {
+					onError(frame.parseError);
+				} else {
+					console.warn("Unable to parse a build log message.");
+				}
+				return;
+			}
+			onMessage(frame.parsedMessage);
+		},
+	});
 
 	socket.addEventListener("error", () => {
 		if (socket.readyState === socket.CLOSED) {
@@ -294,10 +283,7 @@ export const watchBuildLogsByBuildId = (
 		socket.close();
 	});
 
-	socket.addEventListener("close", () => {
-		// When the socket closes, logs have finished streaming!
-		onDone?.();
-	});
+	socket.addEventListener("close", () => onDone?.());
 
 	return socket;
 };
@@ -3194,14 +3180,13 @@ class ApiMethods {
 		return res.data;
 	};
 
+	/** Subscribe to new notifications matching the current inbox filter. */
 	watchInboxNotifications = (
-		params?: WatchInboxNotificationsParams,
-	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> => {
-		return new OneWayWebSocket({
-			apiRoute: "/api/v2/notifications/inbox/watch",
-			searchParams: params,
-		});
-	};
+		filters?: Pick<InboxWatchOptions, "read_status">,
+	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> =>
+		new OneWayWebSocket<TypesGen.GetInboxNotificationResponse>(
+			streams.watchInboxNotifications(filters),
+		);
 
 	getInboxNotifications = async (startingBeforeId?: string) => {
 		const params = new URLSearchParams();
@@ -4653,18 +4638,20 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 function createWebSocket(
 	path: string,
 	params: URLSearchParams = new URLSearchParams(),
+	auth: WebSocketAuth = "sessionToken",
 ) {
 	// When running in an embedded context (e.g. VS Code webview),
 	// the session token is set via the API header but browsers
 	// cannot attach custom headers to WebSocket connections.
 	// Pass it as a query parameter instead.
-	const token = API.getSessionToken();
+	const token = auth === "sessionToken" && API.getSessionToken();
 	if (token) {
 		params.set(SessionTokenCookie, token);
 	}
 	const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+	const query = params.toString();
 	const socket = new WebSocket(
-		`${protocol}//${location.host}${path}?${params}`,
+		`${protocol}//${location.host}${path}${query ? `?${query}` : ""}`,
 	);
 	socket.binaryType = "blob";
 	return socket;

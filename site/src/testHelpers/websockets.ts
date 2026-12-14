@@ -1,6 +1,9 @@
 import type { Mock } from "vitest";
 import { API } from "#/api/api";
-import type { WebSocketEventType } from "#/utils/OneWayWebSocket";
+import {
+	OneWayWebSocket,
+	type WebSocketEventType,
+} from "#/utils/OneWayWebSocket";
 
 type SocketSendData = Parameters<WebSocket["send"]>[0];
 
@@ -165,6 +168,18 @@ export function createMockWebSocket(
 	};
 
 	return [mockSocket, publisher] as const;
+}
+
+/** Pair the real one-way message parser with a controllable server. */
+export function createMockOneWayWebSocket<T>() {
+	const [socket, server] = createMockWebSocket("ws://test");
+	return [
+		new OneWayWebSocket<T>({
+			apiRoute: "/api/v2/test",
+			websocketInit: () => socket,
+		}),
+		server,
+	] as const;
 }
 
 export function mockDynamicParameterWebSocket(): readonly [

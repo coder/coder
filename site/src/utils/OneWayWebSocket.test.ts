@@ -268,6 +268,13 @@ describe("OneWayWebSocket", () => {
 			parsedMessage: payload,
 			parseError: undefined,
 		});
+
+		const listenerError = new Error("listener failed");
+		onMessage.mockImplementationOnce(() => {
+			throw listenerError;
+		});
+		expect(() => mockServer.publishMessage(event)).toThrow(listenerError);
+		expect(onMessage).toHaveBeenCalledTimes(2);
 	});
 
 	it("Exposes parsing error if message payload could not be parsed as JSON", () => {
