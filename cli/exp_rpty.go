@@ -166,9 +166,6 @@ func handleRPTY(inv *serpent.Invocation, client *codersdk.Client, args handleRPT
 		return xerrors.Errorf("open reconnecting PTY: %w", err)
 	}
 	defer conn.Close()
-	// ctx only bounds the dial, so close conn to end the copy below with ctx.
-	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stopClose()
 
 	closeUsage := client.UpdateWorkspaceUsageWithBodyContext(ctx, ws.ID, codersdk.PostWorkspaceUsageRequest{
 		AgentID: agt.ID,
@@ -213,6 +210,8 @@ func handleRPTY(inv *serpent.Invocation, client *codersdk.Client, args handleRPT
 	}()
 
 	_, _ = io.Copy(inv.Stdout, conn)
+	cancel()
+	_ = conn.Close()
 
 	return nil
 }

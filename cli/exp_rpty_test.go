@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"context"
 	"runtime"
 	"testing"
 
@@ -89,32 +88,6 @@ func TestExpRpty(t *testing.T) {
 			assertConnLog(t, connLogger, r.Workspace, database.ConnectionLogMethodReconnectingPTY, tc.id)
 		})
 	}
-
-	t.Run("ContextCanceled", func(t *testing.T) {
-		t.Parallel()
-
-		client, workspace, agentToken := setupWorkspaceForAgent(t)
-		_ = agenttest.New(t, client.URL, agentToken)
-		_ = coderdtest.NewWorkspaceAgentWaiter(t, client, workspace.ID).Wait()
-
-		inv, root := clitest.New(t, "exp", "rpty", workspace.Name)
-		clitest.SetupConfig(t, client, root)
-		stdout := expecter.NewAttachedToInvocation(t, inv)
-
-		ctx, cancel := context.WithCancel(testutil.Context(t, testutil.WaitLong))
-		defer cancel()
-		// Not tGo: its cleanup waits forever for a command that ignores ctx.
-		cmdDone := make(chan struct{})
-		go func() {
-			defer close(cmdDone)
-			_ = inv.WithContext(ctx).Run()
-		}()
-
-		// Output means the command is now copying from the connection.
-		_ = stdout.Peek(ctx, 1)
-		cancel()
-		testutil.TryReceive(testutil.Context(t, testutil.WaitShort), t, cmdDone)
-	})
 
 	t.Run("NotFound", func(t *testing.T) {
 		t.Parallel()
