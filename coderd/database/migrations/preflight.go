@@ -77,7 +77,11 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightRe
 		return report, xerrors.Errorf("set session limits: %w", err)
 	}
 	// The connection goes back to db's pool.
-	defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), `RESET ALL`) }()
+	defer func() {
+		if _, err := conn.ExecContext(context.WithoutCancel(ctx), `RESET ALL`); err != nil {
+			logger.Debug(ctx, "reset preflight session settings", slog.Error(err))
+		}
+	}()
 
 	held, err := migrationLockHeld(ctx, conn)
 	if err != nil {
