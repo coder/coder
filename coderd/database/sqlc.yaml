@@ -270,6 +270,7 @@ sql:
           acl_enabled: ACLEnabled
           troubleshooting_url: TroubleshootingURL
           default_ttl: DefaultTTL
+          ttl: TTL
           motd_file: MOTDFile
           uuid: UUID
           failure_ttl: FailureTTL

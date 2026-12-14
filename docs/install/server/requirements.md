@@ -38,11 +38,12 @@ For production, use an [external PostgreSQL database](./external-database.md) wi
 | Platform                                           | Requirements                                                                                                                                         |
 |----------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [Kubernetes](./kubernetes/index.md)                | Kubernetes 1.19 or later, and Helm 3.5 or later on the machine you install from                                                                      |
-| [Rancher](./rancher.md)                            | SUSE Rancher Manager 2.10 or later with the Rancher Prime distribution, a workload cluster that runs Kubernetes 1.19 or later, and Helm 3.5 or later |
-| [OpenShift](./openshift.md)                        | OpenShift 4.7 or later, Helm 3.5 or later, the OpenShift CLI (`oc`), and the `coder` CLI                                                             |
+| [Rancher](./kubernetes/rancher.md)                 | SUSE Rancher Manager 2.10 or later with the Rancher Prime distribution, a workload cluster that runs Kubernetes 1.19 or later, and Helm 3.5 or later |
+| [OpenShift](./kubernetes/openshift.md)             | OpenShift 4.7 or later, Helm 3.5 or later, the OpenShift CLI (`oc`), and the `coder` CLI                                                             |
 | [Docker](./docker.md)                              | Docker on a Linux host                                                                                                                               |
+| [Linux](./linux.md)                                | A [supported distribution](./linux.md#supported-distributions) and `root` or `sudo` access                                                           |
 | [Red Hat Enterprise Linux (RHEL) family](./rpm.md) | A [supported distribution](./rpm.md#supported-distributions) and `root` or `sudo` access                                                             |
-| [Cloud platforms](./cloud/index.md)                | The cloud account permissions that each guide lists                                                                                                  |
+| [Cloud providers](./cloud/index.md)                | The cloud account permissions that each guide lists                                                                                                  |
 
 ## Network
 
