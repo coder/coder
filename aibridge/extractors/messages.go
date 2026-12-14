@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/shared"
 	"github.com/anthropics/anthropic-sdk-go/shared/constant"
 	"github.com/tidwall/gjson"
 	"golang.org/x/xerrors"
@@ -72,6 +73,7 @@ var (
 	messagesEventMessageStop       = string(constant.ValueOf[constant.MessageStop]())
 	messagesEventContentBlockStart = string(constant.ValueOf[constant.ContentBlockStart]())
 	messagesEventContentBlockDelta = string(constant.ValueOf[constant.ContentBlockDelta]())
+	messagesEventContentBlockStop  = string(constant.ValueOf[constant.ContentBlockStop]())
 
 	messagesDeltaTypeInputJSON = string(constant.ValueOf[constant.InputJSONDelta]())
 	messagesDeltaTypeThinking  = string(constant.ValueOf[constant.ThinkingDelta]())
@@ -95,7 +97,7 @@ func NewMessages(logger slog.Logger) Extractor {
 	return &messagesExtractor{logger: logger}
 }
 
-func (e *messagesExtractor) ExtractRequest(reqBody []byte, start *recorder.InterceptionRecord) error {
+func (e *messagesExtractor) ExtractRequest(_ context.Context, reqBody []byte, start *recorder.InterceptionRecord) error {
 	payload, err := messages.NewRequestPayload(reqBody)
 	if err != nil {
 		return xerrors.Errorf("parse messages request: %w", err)
@@ -189,12 +191,10 @@ func (e *messagesExtractor) extractBlocking(body []byte) (ResponseResult, error)
 				})
 			}
 		case messagesRespTypeToolUse, messagesRespTypeServerToolUse, messagesRespTypeMCPToolUse:
-			toolCallID, idErr := stringField(block, messagesRespFieldID)
-			toolName, nameErr := stringField(block, messagesRespFieldName)
-			extractErr = errors.Join(extractErr, idErr, nameErr)
-			if idErr != nil || nameErr != nil || toolCallID == "" {
-				continue
-			}
+			// A tool call with an invalid or missing id or name is recorded
+			// as received and reported.
+			toolCallID, toolName, identityErr := messagesToolIdentity(block, int64(index))
+			extractErr = errors.Join(extractErr, identityErr)
 			var args json.RawMessage
 			if input := block.Get(messagesRespFieldInput); input.Type != gjson.Null {
 				args = json.RawMessage(input.Raw)
@@ -228,8 +228,11 @@ type messagesStream struct {
 	blocksByIndex map[int64]*messagesStreamBlock
 }
 
-// extractStreaming extracts facts from a Messages SSE stream. It reads only the
-// event fields needed for recording.
+// extractStreaming extracts facts from a Messages SSE stream. It only reads the
+// data needed for recording. It stops at message_stop or at the first error event.
+// Unlike the Anthropic SDK, which reads on after message_stop and fails on a later
+// error event, events after the end are dropped and reported as error.
+// Unknown and malformed events are skipped and reported.
 func (e *messagesExtractor) extractStreaming(body []byte) (ResponseResult, error) {
 	parser := sse.NewParser()
 	var extractErr error
@@ -239,18 +242,38 @@ func (e *messagesExtractor) extractStreaming(body []byte) (ResponseResult, error
 
 	events := parser.Events()
 	stream := &messagesStream{blocksByIndex: make(map[int64]*messagesStreamBlock)}
-	var starts, stops int
+	var starts, stops, trailing int
+	// terminal is the event that ended the stream, empty while it goes on.
+	var terminal string
 	for _, event := range events {
-		switch event.Type {
-		case messagesEventMessageStart:
-			starts++
-		case messagesEventMessageStop:
-			stops++
+		if event.Type == sse.EventTypePing {
 			continue
 		}
+		if terminal != "" {
+			trailing++
+			continue
+		}
+		switch event.Type {
+		case sse.EventTypeError:
+			stream.responseError = decodeMessagesStreamError(event.Data)
+			terminal = event.Type
+			continue
+		case messagesEventMessageStart, messagesEventMessageStop:
+			// A malformed boundary is not a boundary.
+			if _, err := messagesEventData(event); err != nil {
+				extractErr = errors.Join(extractErr, err)
+				continue
+			}
+			if event.Type == messagesEventMessageStop {
+				stops++
+				terminal = event.Type
+				continue
+			}
+			starts++
+		}
 		// Don't merge another message's usage or tool calls into the first
-		// message's record. All upstream error events apply to the request.
-		if (starts > 1 || stops > 0) && event.Type != sse.EventTypeError {
+		// message's record.
+		if starts > 1 {
 			continue
 		}
 		var err error
@@ -263,15 +286,20 @@ func (e *messagesExtractor) extractStreaming(body []byte) (ResponseResult, error
 			err = stream.contentBlockStart(event)
 		case messagesEventContentBlockDelta:
 			err = stream.contentBlockDelta(event)
-		case sse.EventTypeError:
-			err = stream.streamError(event)
+		case messagesEventContentBlockStop:
+			// No recording facts.
+		default:
+			err = xerrors.Errorf("unexpected messages event type %q", event.Type)
 		}
 		extractErr = errors.Join(extractErr, err)
+	}
+	if trailing > 0 {
+		extractErr = errors.Join(extractErr, xerrors.Errorf("unexpected events after %s: %d", terminal, trailing))
 	}
 
 	result := stream.result(e.prompt)
 	// An upstream error can terminate the stream before either boundary.
-	if result.ResponseError != nil && starts <= 1 && stops <= 1 {
+	if result.ResponseError != nil && starts <= 1 {
 		return result, extractErr
 	}
 	if starts != 1 || stops != 1 {
@@ -286,6 +314,8 @@ func (s *messagesStream) messageStart(event sse.Event) error {
 	if err != nil {
 		return err
 	}
+	// A malformed message still starts the usage that message_delta updates.
+	s.usage = &recorder.TokenUsageRecord{}
 	msg := data.Get(messagesEventPathMessage)
 	if !msg.IsObject() {
 		return xerrors.Errorf("unexpected %s message type: %s", event.Type, msg.Type)
@@ -293,7 +323,8 @@ func (s *messagesStream) messageStart(event sse.Event) error {
 	var idErr error
 	s.msgID, idErr = stringField(msg, messagesRespPathID)
 	model, modelErr := stringField(msg, messagesRespPathModel)
-	s.usage = &recorder.TokenUsageRecord{MsgID: s.msgID, ProviderModel: model}
+	s.usage.MsgID = s.msgID
+	s.usage.ProviderModel = model
 	usageErr := updateMessagesTokenUsage(s.usage, msg.Get(messagesRespPathUsage))
 	return errors.Join(idErr, modelErr, usageErr)
 }
@@ -334,13 +365,8 @@ func (s *messagesStream) contentBlockStart(event sse.Event) error {
 		err = thinkingErr
 		_, _ = block.thinking.WriteString(thinking)
 	case messagesRespTypeToolUse, messagesRespTypeServerToolUse, messagesRespTypeMCPToolUse:
-		toolCallID, idErr := stringField(content, messagesRespFieldID)
-		toolName, nameErr := stringField(content, messagesRespFieldName)
-		err = errors.Join(idErr, nameErr)
-		if err == nil {
-			block.toolCallID = toolCallID
-			block.toolName = toolName
-		}
+		// Messages deltas carry input, never identity fragments.
+		block.toolCallID, block.toolName, err = messagesToolIdentity(content, index)
 		if input := content.Get(messagesRespFieldInput); input.Type != gjson.Null {
 			block.toolInput = []byte(input.Raw)
 		}
@@ -388,17 +414,15 @@ func (s *messagesStream) contentBlockDelta(event sse.Event) error {
 	return nil
 }
 
-// streamError decodes the first error event as the response's failure.
-func (s *messagesStream) streamError(event sse.Event) error {
-	if s.responseError != nil {
-		return nil
+// decodeMessagesStreamError decodes the error event of a stream. The stream
+// already returned a success status, so the error carries none. Like the SDK,
+// an event that is not a Messages error envelope keeps its raw data as the
+// message.
+func decodeMessagesStreamError(data string) error {
+	if err := decodeMessagesError(0, []byte(data)); err != nil {
+		return err
 	}
-	var envelope anthropic.ErrorResponse
-	if err := json.Unmarshal([]byte(event.Data), &envelope); err != nil {
-		return xerrors.Errorf("decode %s event: %w", event.Type, err)
-	}
-	s.responseError = &messages.ResponseError{ErrorResponse: &envelope}
-	return nil
+	return &messages.ResponseError{ErrorResponse: &anthropic.ErrorResponse{Error: shared.ErrorObjectUnion{Message: data}}}
 }
 
 // result returns the facts of the applied events. prompt is the request's
@@ -421,9 +445,6 @@ func (s *messagesStream) result(prompt *string) ResponseResult {
 				})
 			}
 		case messagesRespTypeToolUse, messagesRespTypeServerToolUse, messagesRespTypeMCPToolUse:
-			if block.toolCallID == "" {
-				continue
-			}
 			// Truncated input is recorded as received rather than completed.
 			var args recorder.ToolArgs = json.RawMessage(block.toolInput)
 			if len(block.toolInput) > 0 && !json.Valid(block.toolInput) {
@@ -438,6 +459,17 @@ func (s *messagesStream) result(prompt *string) ResponseResult {
 		}
 	}
 	return result
+}
+
+// messagesToolIdentity reads the id and name of a tool use block. Invalid or
+// missing fields are reported, and the call is still recorded.
+func messagesToolIdentity(block gjson.Result, index int64) (id, name string, err error) {
+	id, idErr := stringField(block, messagesRespFieldID)
+	name, nameErr := stringField(block, messagesRespFieldName)
+	if err := errors.Join(idErr, nameErr, missingToolIdentity(id, name)); err != nil {
+		return id, name, xerrors.Errorf("content block at index %d: %w", index, err)
+	}
+	return id, name, nil
 }
 
 // messagesEventData decodes the JSON object an SSE event carries.

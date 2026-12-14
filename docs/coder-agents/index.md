@@ -194,6 +194,7 @@ Where the card appears depends on the room the chat has:
   Coder doesn't save this choice.
 
 Select a row to open the matching tab in the right panel, or select a sub-agent to open its chat.
+A pull request row opens that pull request's diff in the **Git** tab, and a repository row with uncommitted changes opens those changes.
 What the card does when a row opens the right panel depends on where the card is:
 
 - A card beside the conversation stays if the chat still has room for it.

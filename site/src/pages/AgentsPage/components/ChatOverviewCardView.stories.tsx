@@ -56,6 +56,7 @@ const mockChatOverview: ChatOverview = {
 				additions: 120,
 				deletions: 41,
 			},
+			isSelectable: true,
 		},
 	],
 	subagents: [
@@ -203,6 +204,56 @@ export const WorkspaceOnly: Story = {
 			workspace: {
 				...mockOverviewWorkspace,
 				name: "a-workspace-name-too-long-for-one-line",
+			},
+		},
+	},
+};
+
+/** A long workspace name still truncates after the cost narrows to its amount. */
+export const LongWorkspaceName: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "a-workspace-name-too-long-to-fit-beside-the-cost",
+			},
+		},
+	},
+};
+
+/** The workspace name fits by using spare width from the cost. */
+export const WorkspaceNameBesideSpareCost: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "my-long-workspace-name",
+			},
+		},
+	},
+};
+
+/** The cost grows past its usual width so the full amount stays visible. */
+export const WideCost: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			cost: { total_cost_micros: 1_234_567_890_000, unpriced_request_count: 0 },
+		},
+	},
+};
+
+/** A wide cost keeps its full amount, so a long workspace name truncates. */
+export const WideCostLongWorkspaceName: Story = {
+	args: {
+		overview: {
+			...mockChatOverview,
+			cost: { total_cost_micros: 1_234_567_890_000, unpriced_request_count: 0 },
+			workspace: {
+				...mockOverviewWorkspace,
+				name: "a-workspace-name-too-long-to-fit-beside-the-cost",
 			},
 		},
 	},

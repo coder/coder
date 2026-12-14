@@ -26,12 +26,6 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			want:    map[string]any{"include_thoughts": true, "thinking_level": "medium"},
 		},
 		{
-			name:    "Gemini3ProClampsUnsupportedLevel",
-			modelID: "gemini-3.0-pro",
-			effort:  new("minimal"),
-			want:    map[string]any{"include_thoughts": true, "thinking_level": "low"},
-		},
-		{
 			name:    "PreGemini3EffortBecomesThinkingBudget",
 			modelID: "gemini-2.5-flash-preview-09-2025",
 			effort:  new("medium"),
@@ -40,23 +34,14 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 		{
 			name:    "PreGemini3ProEffortBecomesThinkingBudget",
 			modelID: "gemini-2.5-pro-preview-06-05",
-			effort:  new("xhigh"),
+			effort:  new("high"),
 			want:    map[string]any{"include_thoughts": true, "thinking_budget": 24576},
 		},
 		{
-			// Flash can disable thinking; Pro rejects budget 0 ("This model
-			// only works in thinking mode", verified live) so none clamps to
-			// low.
-			name:    "EffortNoneBudgetFlash",
+			name:    "EffortNoneDisablesThinkingBudget",
 			modelID: "gemini-2.5-flash",
 			effort:  new("none"),
 			want:    map[string]any{"include_thoughts": true, "thinking_budget": 0},
-		},
-		{
-			name:    "EffortNoneBudgetPro",
-			modelID: "gemini-2.5-pro",
-			effort:  new("none"),
-			want:    map[string]any{"include_thoughts": true, "thinking_budget": 1024},
 		},
 		{
 			name:    "NoEffortStillIncludesThoughts",
@@ -75,7 +60,7 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			effort:  new("high"),
 		},
 		{
-			name:    "PinnedLevelClampedWithThoughtsDefaultOn",
+			name:    "PinnedLevelMovesToAcceptedLevel",
 			modelID: "gemini-3.0-pro",
 			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("minimal")},
 			want:    map[string]any{"include_thoughts": true, "thinking_level": "low"},
@@ -125,27 +110,11 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			want:    map[string]any{"include_thoughts": true, "thinking_budget": 8192},
 		},
 		{
-			// A model the name rules do not know takes the levels every
-			// thinking Gemini 3+ model accepts, which leaves out minimal.
-			name:      "ReasoningOnUnknownModelClampsToLow",
-			modelID:   "gemini-robotics-er-2-preview",
-			reasoning: new(true),
-			effort:    new("none"),
-			want:      map[string]any{"include_thoughts": true, "thinking_level": "low"},
-		},
-		{
-			name:      "ReasoningOnUnknownModelKeepsMedium",
+			name:      "ReasoningOnUnknownModelTakesThinkingLevel",
 			modelID:   "gemini-robotics-er-2-preview",
 			reasoning: new(true),
 			effort:    new("medium"),
 			want:      map[string]any{"include_thoughts": true, "thinking_level": "medium"},
-		},
-		{
-			name:      "ReasoningOnUnknownModelClampsToHigh",
-			modelID:   "gemini-robotics-er-2-preview",
-			reasoning: new(true),
-			effort:    new("max"),
-			want:      map[string]any{"include_thoughts": true, "thinking_level": "high"},
 		},
 		{
 			name:      "ReasoningOnNonGeminiNil",

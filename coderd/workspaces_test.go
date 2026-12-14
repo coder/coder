@@ -5114,7 +5114,7 @@ func TestWorkspaceUsageTracking(t *testing.T) {
 			OrganizationID: user.OrganizationID,
 			OwnerID:        user.UserID,
 			TemplateID:     template.ID,
-			Ttl:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
+			TTL:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
 		}).WithAgent(func(agents []*proto.Agent) []*proto.Agent {
 			agents[0].Directory = tmpDir
 			return agents

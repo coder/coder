@@ -1,5 +1,5 @@
 ---
-title: Configure Coder to connect to PostgreSQL using SSL
+title: Connect to PostgreSQL with SSL
 description: Configure Coder to connect to a PostgreSQL database over an encrypted SSL connection.
 ---
 
