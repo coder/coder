@@ -18,6 +18,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/x/proxy"
+	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/retry"
@@ -445,7 +446,7 @@ func (s *Server) ReplaceProviders(ctx context.Context, providers []aibridge.Prov
 //
 // revive:disable-next-line:flag-parameter // Constructor configuration flags.
 func newRecorder(logger slog.Logger, tracer trace.Tracer, structuredLogging bool, disableContentRecording bool, clientFn ClientFunc) recorder.Recorder {
-	var middleware []recorder.Middleware
+	middleware := []recorder.Middleware{recorder.WithoutRecordsWhen(agplaibridge.IsUnmeteredRequest)}
 	if disableContentRecording {
 		middleware = append(middleware, recorder.WithoutRecords(recorder.DisabledRecords{
 			PromptUsage:  true,

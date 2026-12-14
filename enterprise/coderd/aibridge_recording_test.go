@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,10 +17,12 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/recorder"
+	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
 	"github.com/coder/coder/v2/enterprise/coderd/license"
@@ -125,6 +128,7 @@ type aiGatewayDeployment struct {
 	db         database.Store
 	userClient *codersdk.Client
 	logs       *logSink
+	transports agplaibridge.TransportFactory
 }
 
 // startEmbeddedAIGateway boots coderd with the embedded gateway under the
@@ -169,9 +173,11 @@ func startEmbeddedAIGateway(ctx context.Context, t *testing.T, mutate func(*code
 	require.NoError(t, err)
 
 	aibridgedtest.StartTestAIBridgeDaemon(ctx, t, api.AGPL, nil)
+	transports := api.AGPL.AIBridgeTransportFactory.Load()
+	require.NotNil(t, transports, "the embedded gateway should register an in-process transport")
 
 	userClient, _ := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
-	return &aiGatewayDeployment{db: db, userClient: userClient, logs: sink}
+	return &aiGatewayDeployment{db: db, userClient: userClient, logs: sink, transports: *transports}
 }
 
 func aiGatewayLoggerPtr(logger slog.Logger) *slog.Logger { return &logger }
@@ -190,6 +196,30 @@ func (d *aiGatewayDeployment) postChatCompletion(ctx context.Context, t *testing
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+// postDelegatedChatCompletion sends a chat completion as the user through the
+// in-process transport, the path coderd's own callers such as chatd use, and
+// reads the response to the end.
+func (d *aiGatewayDeployment) postDelegatedChatCompletion(ctx context.Context, t *testing.T) {
+	t.Helper()
+
+	keyID, _, err := httpmw.SplitAPIToken(d.userClient.SessionToken())
+	require.NoError(t, err)
+	rt, err := d.transports.TransportFor("openai", agplaibridge.SourceAgents)
+	require.NoError(t, err)
+
+	ctx = agplaibridge.WithDelegatedAPIKeyID(ctx, keyID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://coder-aibridge/v1/chat/completions", strings.NewReader(aiGatewayChatCompletion))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := rt.RoundTrip(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	_, err = io.Copy(io.Discard, resp.Body)
+	require.NoError(t, err)
 }
 
 // interception polls until the request's interception is recorded, and returns
@@ -249,6 +279,30 @@ func TestEmbeddedAIGatewayRecordsContentByDefault(t *testing.T) {
 
 	// Structured logging is off by default, so nothing is exported.
 	require.Empty(t, dep.logs.interceptionRecords(t))
+}
+
+// TestEmbeddedAIGatewayUnmeteredRequest pins that a delegated request marked
+// unmetered leaves no usage behind, while the same request without the mark is
+// recorded.
+func TestEmbeddedAIGatewayUnmeteredRequest(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	dep := startEmbeddedAIGateway(ctx, t, func(*codersdk.AIBridgeConfig) {})
+
+	dep.postDelegatedChatCompletion(agplaibridge.WithUnmeteredRequest(ctx), t)
+	// The bridge waits for every record before its handler returns
+	// (asyncRecorder.Wait in aibridge/bridge.go), so once the response body
+	// has been read, any record the request produced has been written.
+	interceptions, err := dep.db.GetAIBridgeInterceptions(ctx)
+	require.NoError(t, err)
+	require.Empty(t, interceptions, "an unmetered request must not be recorded")
+
+	dep.postDelegatedChatCompletion(ctx, t)
+	intc := dep.interception(ctx, t)
+	tokens, err := dep.db.GetAIBridgeTokenUsagesByInterceptionID(ctx, intc.ID)
+	require.NoError(t, err)
+	require.Len(t, tokens, 1, "the same request without the mark must be recorded")
 }
 
 // TestEmbeddedAIGatewayDisableContentRecording is the end-to-end guard for the

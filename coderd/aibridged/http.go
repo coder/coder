@@ -187,21 +187,25 @@ func (s *Server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	ctx = agplaibridge.WithRequestOrganization(ctx, org)
 	logger = logger.With(slog.F("organization_id", org.ID), slog.F("organization_source", org.Source))
 
-	budgetResp, err := client.IsBudgetExceeded(ctx, &proto.IsBudgetExceededRequest{
-		UserId:         id.String(),
-		OrganizationId: org.ID.String(),
-	})
-	if err != nil {
-		logger.Warn(ctx, "user AI budget check failed", slog.Error(err))
-		http.Error(rw, ErrBudgetCheck.Error(), http.StatusInternalServerError)
-		return
-	}
-	if budgetResp.GetExceeded() {
-		routing.WriteBudgetExceededError(rw, r, fmt.Sprintf(
-			"AI budget of US$%.2f exceeded. Please contact an administrator for more details.",
-			float64(budgetResp.GetSpendLimitMicros())/1_000_000,
-		))
-		return
+	if agplaibridge.IsUnmeteredRequest(ctx) {
+		logger.Info(ctx, "serving unmetered request, skipping the AI budget check and usage records")
+	} else {
+		budgetResp, err := client.IsBudgetExceeded(ctx, &proto.IsBudgetExceededRequest{
+			UserId:         id.String(),
+			OrganizationId: org.ID.String(),
+		})
+		if err != nil {
+			logger.Warn(ctx, "user AI budget check failed", slog.Error(err))
+			http.Error(rw, ErrBudgetCheck.Error(), http.StatusInternalServerError)
+			return
+		}
+		if budgetResp.GetExceeded() {
+			routing.WriteBudgetExceededError(rw, r, fmt.Sprintf(
+				"AI budget of US$%.2f exceeded. Please contact an administrator for more details.",
+				float64(budgetResp.GetSpendLimitMicros())/1_000_000,
+			))
+			return
+		}
 	}
 
 	// Attach only the verified identity. Key secrets remain outside the

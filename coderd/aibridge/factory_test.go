@@ -62,3 +62,25 @@ func TestAttributionContext(t *testing.T) {
 		require.Equal(t, child, gotChild)
 	})
 }
+
+func TestIsUnmeteredRequest(t *testing.T) {
+	t.Parallel()
+
+	delegated := aibridge.WithDelegatedAPIKeyID(context.Background(), "key-id")
+
+	tests := []struct {
+		name string
+		ctx  context.Context
+		want bool
+	}{
+		{name: "MarkedDelegated", ctx: aibridge.WithUnmeteredRequest(delegated), want: true},
+		{name: "MarkedNotDelegated", ctx: aibridge.WithUnmeteredRequest(context.Background()), want: false},
+		{name: "UnmarkedDelegated", ctx: delegated, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, aibridge.IsUnmeteredRequest(tc.ctx))
+		})
+	}
+}

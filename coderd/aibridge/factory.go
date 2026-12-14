@@ -87,7 +87,31 @@ func SourceFromContext(ctx context.Context) Source {
 type (
 	deletedAPIKeyIDCtxKey      struct{}
 	delegatedAttributionCtxKey struct{}
+	unmeteredRequestCtxKey     struct{}
 )
+
+// WithUnmeteredRequest returns a copy of ctx marking the request as exempt
+// from the caller's AI budget and from usage recording. It is for requests
+// coderd makes to check configuration on an administrator's behalf, such as a
+// model connection test, which must neither be blocked by nor count toward
+// the caller's spend.
+//
+// The mark is a context value with no wire form, so only in-process callers of
+// a [TransportFactory] can set it. [IsUnmeteredRequest] honors it only on
+// delegated requests. Every context derived from a marked one inherits the
+// mark, so mark only the context of the single request being sent.
+func WithUnmeteredRequest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, unmeteredRequestCtxKey{}, true)
+}
+
+// IsUnmeteredRequest reports whether ctx carries [WithUnmeteredRequest] on a
+// delegated request. Requiring delegation means a request authenticated with a
+// user's own token is always metered, even if it somehow carries the mark.
+func IsUnmeteredRequest(ctx context.Context) bool {
+	unmetered, _ := ctx.Value(unmeteredRequestCtxKey{}).(bool)
+	_, delegated := DelegatedAPIKeyIDFromContext(ctx)
+	return unmetered && delegated
+}
 
 // WithDelegatedAPIKeyID returns a copy of ctx carrying an API key ID on whose
 // behalf the request is being made. The in-process aibridge transport requires

@@ -618,6 +618,7 @@ func TestServeHTTP_DelegatedAPIKey(t *testing.T) {
 	tests := []struct {
 		name          string
 		reqHeaders    map[string]string
+		unmetered     bool
 		applyMocks    func(t *testing.T, client *mock.MockDRPCClient, pool *mock.MockPooler, mockH *mockHandler)
 		expectStatus  int
 		expectHandled bool
@@ -696,6 +697,24 @@ func TestServeHTTP_DelegatedAPIKey(t *testing.T) {
 			},
 		},
 		{
+			// No IsBudgetExceeded expectation is set, so the strict mock
+			// fails the test if the budget is checked.
+			name:      "unmetered skips budget check",
+			unmetered: true,
+			applyMocks: func(_ *testing.T, client *mock.MockDRPCClient, pool *mock.MockPooler, mockH *mockHandler) {
+				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).Return(&proto.IsAuthorizedResponse{
+					OwnerId:            uuid.NewString(),
+					ApiKeyId:           testKeyID,
+					Username:           "u",
+					OrganizationId:     testOrganizationID,
+					OrganizationSource: "effective_group",
+				}, nil)
+				pool.EXPECT().Acquire(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(mockH, nil)
+			},
+			expectStatus:  http.StatusOK,
+			expectHandled: true,
+		},
+		{
 			name: "invalid",
 			applyMocks: func(_ *testing.T, client *mock.MockDRPCClient, _ *mock.MockPooler, _ *mockHandler) {
 				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).Return(nil, xerrors.New("unknown key"))
@@ -715,6 +734,9 @@ func TestServeHTTP_DelegatedAPIKey(t *testing.T) {
 			tc.applyMocks(t, client, pool, mockH)
 
 			ctx := agplaibridge.WithDelegatedAPIKeyID(testutil.Context(t, testutil.WaitShort), testKeyID)
+			if tc.unmetered {
+				ctx = agplaibridge.WithUnmeteredRequest(ctx)
+			}
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://aibridge/openai/v1/chat/completions", nil)
 			require.NoError(t, err)
 			for k, v := range tc.reqHeaders {

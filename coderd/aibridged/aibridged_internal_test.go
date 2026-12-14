@@ -23,6 +23,7 @@ import (
 	aibcontext "github.com/coder/coder/v2/aibridge/context"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/x/proxy"
+	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -86,6 +87,31 @@ func TestNewRecorder(t *testing.T) {
 			require.Equal(t, tc.wantClientCalls, clientCalls)
 		})
 	}
+
+	t.Run("UnmeteredRecordsAreLoggedButNotForwarded", func(t *testing.T) {
+		t.Parallel()
+		sink := testutil.NewFakeSink(t)
+		clientCalls := 0
+		rec := newRecorder(sink.Logger(), noop.NewTracerProvider().Tracer(t.Name()), true, false, func(context.Context) (DRPCClient, error) {
+			clientCalls++
+			return nil, drpcErr
+		})
+		actor := aibridge.Actor{ID: uuid.New(), APIKeyID: uuid.NewString()}
+		ctx := agplaibridge.WithUnmeteredRequest(agplaibridge.WithDelegatedAPIKeyID(aibridge.AsActor(t.Context(), actor), actor.APIKeyID))
+		id := uuid.NewString()
+		now := time.Now().UTC()
+
+		require.NoError(t, rec.RecordInterception(ctx, &recorder.InterceptionRecord{ID: id, InitiatorID: actor.ID.String(), StartedAt: now}))
+		require.NoError(t, rec.RecordInterceptionEnded(ctx, &recorder.InterceptionRecordEnded{ID: id, EndedAt: now}))
+		require.NoError(t, rec.RecordTokenUsage(ctx, &recorder.TokenUsageRecord{InterceptionID: id, CreatedAt: now, Input: 1}))
+		require.NoError(t, rec.RecordPromptUsage(ctx, &recorder.PromptUsageRecord{InterceptionID: id, CreatedAt: now, Prompt: "prompt"}))
+		require.NoError(t, rec.RecordToolUsage(ctx, &recorder.ToolUsageRecord{InterceptionID: id, CreatedAt: now, Tool: "tool"}))
+		require.NoError(t, rec.RecordModelThought(ctx, &recorder.ModelThoughtRecord{InterceptionID: id, CreatedAt: now, Content: "thought"}))
+		require.Zero(t, clientCalls, "unmetered records must not reach coderd")
+		logs := sink.Entries(func(entry slog.SinkEntry) bool { return entry.Message == recorder.InterceptionLogMarker })
+		require.Len(t, logs, 6, "logging must precede dropping unmetered records")
+		require.ErrorIs(t, rec.RecordPromptUsage(ctx, &recorder.PromptUsageRecord{}), recorder.ErrInvalidRecord, "validation must precede dropping unmetered records")
+	})
 
 	t.Run("RecorderSharedAcrossRequestsDoesNotMixActorData", func(t *testing.T) {
 		t.Parallel()
