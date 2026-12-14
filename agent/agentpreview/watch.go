@@ -450,6 +450,13 @@ func (p preview) matchesEvent(ev fsnotify.Event, root string) bool {
 		return false
 	}
 	name := filepath.Clean(ev.Name)
+	// Windows can also report a write to the parent of an excluded entry.
+	// Only the child event tells us whether the change affects the preview.
+	if runtime.GOOS == "windows" && ev.Op == fsnotify.Write {
+		if info, err := os.Lstat(name); err == nil && info.IsDir() {
+			return false
+		}
+	}
 	if rel, err := filepath.Rel(name, p.dir); err == nil && filepath.IsLocal(rel) {
 		return true
 	}
