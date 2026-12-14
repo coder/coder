@@ -892,8 +892,7 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 		return nil, ErrInvalidKey
 	}
 
-	// Key is allowed at AI Gateway. These checks run after the secret check so
-	// that a caller without the secret learns nothing about the key.
+	// Key is allowed at AI Gateway. Run after the secret check.
 	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
 		return nil, ErrKeyScopeNotAllowed
 	}
