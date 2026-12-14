@@ -51,6 +51,12 @@ const (
 	// Chat debug run deletions can cascade into steps with large JSONB
 	// payloads, so they use the same conservative batch size.
 	chatDebugRunsBatchSize = 1000
+	// Terminal chat_tool_calls rows act as tombstones against late
+	// completions from stale runners; retain them for 24h and purge in
+	// bounded batches (up to 100k rows per tick).
+	chatToolCallTerminalRetention = 24 * time.Hour
+	chatToolCallsBatchSize        = 5000
+	chatToolCallsMaxBatches       = 20
 	// Delivered chat automation events are kept past the retry window of an
 	// event source, so a late retry of an event still deduplicates.
 	chatAutomationInboxRetention = 24 * time.Hour
@@ -76,6 +82,15 @@ func WithChatSearchBackfillLimits(batchSize int32, maxBatches int) Option {
 	return func(i *instance) {
 		i.chatSearchBackfillBatchSize = batchSize
 		i.chatSearchBackfillMaxBatches = maxBatches
+	}
+}
+
+// WithChatToolCallsPurgeLimits overrides terminal chat_tool_calls batch size
+// and per-tick batch cap. For tests.
+func WithChatToolCallsPurgeLimits(batchSize int32, maxBatches int) Option {
+	return func(i *instance) {
+		i.chatToolCallsBatchSize = batchSize
+		i.chatToolCallsMaxBatches = maxBatches
 	}
 }
 
@@ -124,6 +139,8 @@ func New(ctx context.Context, logger slog.Logger, db database.Store, vals *coder
 		chatSearchRowsBackfilled:     chatSearchRowsBackfilled,
 		chatSearchBackfillBatchSize:  chatSearchBackfillBatchSize,
 		chatSearchBackfillMaxBatches: chatSearchBackfillMaxBatches,
+		chatToolCallsBatchSize:       chatToolCallsBatchSize,
+		chatToolCallsMaxBatches:      chatToolCallsMaxBatches,
 	}
 	for _, opt := range opts {
 		opt(inst)
@@ -350,6 +367,22 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 			}
 		}
 
+		deleteOldChatToolCallsBefore := start.Add(-chatToolCallTerminalRetention)
+		var purgedChatToolCalls int64
+		for range i.chatToolCallsMaxBatches {
+			n, err := tx.DeleteOldTerminalChatToolCalls(ctx, database.DeleteOldTerminalChatToolCallsParams{
+				BeforeTime: deleteOldChatToolCallsBefore,
+				LimitCount: i.chatToolCallsBatchSize,
+			})
+			if err != nil {
+				return xerrors.Errorf("failed to delete old terminal chat tool calls: %w", err)
+			}
+			purgedChatToolCalls += n
+			if n < int64(i.chatToolCallsBatchSize) {
+				break
+			}
+		}
+
 		// Backfill search_tsv tsvector on chat_messages in batches. Doing this here because it's
 		// potentially too much for a regular migration, especially on larger deployments:
 		// - Each row with search_tsv = NULL is present in idx_chat_messages_search_tsv_pending.
@@ -403,6 +436,7 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 			slog.F("chats", purgedChats),
 			slog.F("chat_files", purgedChatFiles),
 			slog.F("chat_debug_runs", purgedChatDebugRuns),
+			slog.F("chat_tool_calls", purgedChatToolCalls),
 			slog.F("chat_search_rows_backfilled", backfilledChatSearchRows),
 			slog.F("duration", i.clk.Since(start)),
 		)
@@ -419,6 +453,7 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 			i.recordsPurged.WithLabelValues("chats").Add(float64(purgedChats))
 			i.recordsPurged.WithLabelValues("chat_debug_runs").Add(float64(purgedChatDebugRuns))
 			i.recordsPurged.WithLabelValues("chat_files").Add(float64(purgedChatFiles))
+			i.recordsPurged.WithLabelValues("chat_tool_calls").Add(float64(purgedChatToolCalls))
 		}
 		if i.chatSearchRowsBackfilled != nil {
 			i.chatSearchRowsBackfilled.Add(float64(backfilledChatSearchRows))
@@ -460,6 +495,8 @@ type instance struct {
 	chatSearchRowsBackfilled     prometheus.Counter
 	chatSearchBackfillBatchSize  int32
 	chatSearchBackfillMaxBatches int
+	chatToolCallsBatchSize       int32
+	chatToolCallsMaxBatches      int
 	chatSearchStaleDrained       bool
 }
 

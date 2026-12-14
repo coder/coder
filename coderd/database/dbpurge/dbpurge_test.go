@@ -259,6 +259,7 @@ func TestMetrics(t *testing.T) {
 		mDB.EXPECT().BackfillChatMessagesSearchTsv(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().ReindexStaleChatMessagesSearchTsv(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldChatDebugRuns(gomock.Any(), gomock.AssignableToTypeOf(database.DeleteOldChatDebugRunsParams{})).Return(int64(0), nil).MinTimes(1)
+		mDB.EXPECT().DeleteOldTerminalChatToolCalls(gomock.Any(), gomock.AssignableToTypeOf(database.DeleteOldTerminalChatToolCallsParams{})).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().InTx(gomock.Any(), database.DefaultTXOptions().WithID("db_purge")).
 			DoAndReturn(func(f func(database.Store) error, _ *database.TxOptions) error {
 				return f(mDB)
@@ -314,6 +315,7 @@ func TestMetrics(t *testing.T) {
 		mDB.EXPECT().ReindexStaleChatMessagesSearchTsv(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldChats(gomock.Any(), gomock.AssignableToTypeOf(database.DeleteOldChatsParams{})).Return(int64(0), nil).MinTimes(1)
 		mDB.EXPECT().DeleteOldChatFiles(gomock.Any(), gomock.AssignableToTypeOf(database.DeleteOldChatFilesParams{})).Return(int64(0), nil).MinTimes(1)
+		mDB.EXPECT().DeleteOldTerminalChatToolCalls(gomock.Any(), gomock.AssignableToTypeOf(database.DeleteOldTerminalChatToolCallsParams{})).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().InTx(gomock.Any(), database.DefaultTXOptions().WithID("db_purge")).
 			DoAndReturn(func(f func(database.Store) error, _ *database.TxOptions) error {
 				return f(mDB)
@@ -3402,4 +3404,140 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		defer closer.Close()
 		testutil.TryReceive(ctx, t, done)
 	})
+}
+
+//nolint:paralleltest // It uses LockIDDBPurge.
+func TestPurgeChatToolCalls(t *testing.T) {
+	ctx := testutil.Context(t, testutil.WaitLong)
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	clk := quartz.NewMock(t)
+	clk.Set(now).MustWait(ctx)
+
+	db, _, rawDB := dbtestutil.NewDBWithSQLDB(t, dbtestutil.WithDumpOnFailure())
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	user := dbgen.User(t, db, database.User{})
+	org := dbgen.Organization(t, db, database.Organization{})
+	_ = dbgen.ChatProvider(t, db, database.ChatProvider{
+		Provider:    "openai",
+		DisplayName: "OpenAI",
+	})
+	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		Model:          "test-model",
+		ContextLimit:   8192,
+		OrganizationID: org.ID,
+	})
+	chat := dbgen.Chat(t, db, database.Chat{
+		OrganizationID:    org.ID,
+		OwnerID:           user.ID,
+		LastModelConfigID: modelConfig.ID,
+	})
+
+	oldTime := now.Add(-25 * time.Hour)
+	recentTime := now.Add(-2 * time.Hour)
+
+	insertRow := func(status database.ChatToolCallStatus, updatedAt time.Time) uuid.UUID {
+		id := uuid.New()
+		_, err := rawDB.ExecContext(ctx, `
+			INSERT INTO chat_tool_calls (
+				id, chat_id, message_id, tool_name, status, recovery_class,
+				dispatched_at, deadline_at, started_at, updated_at
+			) VALUES ($1, $2, 1, 'execute', $3, 'agent_deduped', $4, $4, $4, $4)
+		`, id, chat.ID, status, updatedAt)
+		require.NoError(t, err)
+		return id
+	}
+
+	oldCommitted := insertRow(database.ChatToolCallStatusCommitted, oldTime)
+	oldCanceled := insertRow(database.ChatToolCallStatusCanceled, oldTime)
+	recentCommitted := insertRow(database.ChatToolCallStatusCommitted, recentTime)
+	recentCanceled := insertRow(database.ChatToolCallStatusCanceled, recentTime)
+	oldDispatched := insertRow(database.ChatToolCallStatusDispatched, oldTime)
+	oldCompleted := insertRow(database.ChatToolCallStatusCompleted, oldTime)
+
+	reg := prometheus.NewRegistry()
+	nextTick := awaitDoTicks(ctx, t, clk, 1)
+	closer := dbpurge.New(ctx, logger, db, &codersdk.DeploymentValues{}, reg, dbpurge.WithClock(clk))
+	defer closer.Close()
+	nextTick()
+
+	exists := func(id uuid.UUID) bool {
+		var count int
+		require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT count(*) FROM chat_tool_calls WHERE id = $1`, id).Scan(&count))
+		return count == 1
+	}
+
+	require.False(t, exists(oldCommitted), "old committed row should be purged")
+	require.False(t, exists(oldCanceled), "old canceled row should be purged")
+	require.True(t, exists(recentCommitted), "recent committed row should be kept")
+	require.True(t, exists(recentCanceled), "recent canceled row should be kept")
+	require.True(t, exists(oldDispatched), "old dispatched row must not be purged")
+	require.True(t, exists(oldCompleted), "old completed row must not be purged")
+
+	purged := promhelp.CounterValue(t, reg, "coderd_dbpurge_records_purged_total", prometheus.Labels{
+		"record_type": "chat_tool_calls",
+	})
+	require.Equal(t, 2, purged)
+}
+
+//nolint:paralleltest // It uses LockIDDBPurge.
+func TestPurgeChatToolCallsBatchesAndCap(t *testing.T) {
+	ctx := testutil.Context(t, testutil.WaitLong)
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	clk := quartz.NewMock(t)
+	clk.Set(now).MustWait(ctx)
+
+	db, _, rawDB := dbtestutil.NewDBWithSQLDB(t, dbtestutil.WithDumpOnFailure())
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	user := dbgen.User(t, db, database.User{})
+	org := dbgen.Organization(t, db, database.Organization{})
+	_ = dbgen.ChatProvider(t, db, database.ChatProvider{
+		Provider:    "openai",
+		DisplayName: "OpenAI",
+	})
+	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		Model:          "test-model",
+		ContextLimit:   8192,
+		OrganizationID: org.ID,
+	})
+	chat := dbgen.Chat(t, db, database.Chat{
+		OrganizationID:    org.ID,
+		OwnerID:           user.ID,
+		LastModelConfigID: modelConfig.ID,
+	})
+
+	oldTime := now.Add(-25 * time.Hour)
+	for range 5 {
+		_, err := rawDB.ExecContext(ctx, `
+			INSERT INTO chat_tool_calls (
+				id, chat_id, message_id, tool_name, status, recovery_class,
+				dispatched_at, deadline_at, started_at, updated_at
+			) VALUES ($1, $2, 1, 'execute', 'committed', 'agent_deduped', $3, $3, $3, $3)
+		`, uuid.New(), chat.ID, oldTime)
+		require.NoError(t, err)
+	}
+
+	// Cap at 2 batches of 2 rows = 4 purged in tick 1 (leaving 1 row),
+	// then tick 2 drains the remaining row.
+	reg := prometheus.NewRegistry()
+	nextTick := awaitDoTicks(ctx, t, clk, 2)
+	closer := dbpurge.New(ctx, logger, db, &codersdk.DeploymentValues{}, reg,
+		dbpurge.WithClock(clk),
+		dbpurge.WithChatToolCallsPurgeLimits(2, 2),
+	)
+	defer closer.Close()
+	nextTick()
+
+	var remaining int
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT count(*) FROM chat_tool_calls WHERE chat_id = $1`, chat.ID).Scan(&remaining))
+	require.Equal(t, 1, remaining, "per-tick cap must stop after 2 batches of 2")
+	require.Equal(t, 4, promhelp.CounterValue(t, reg, "coderd_dbpurge_records_purged_total", prometheus.Labels{
+		"record_type": "chat_tool_calls",
+	}))
+
+	nextTick()
+	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT count(*) FROM chat_tool_calls WHERE chat_id = $1`, chat.ID).Scan(&remaining))
+	require.Equal(t, 0, remaining, "second tick must drain remaining terminal row")
+	require.Equal(t, 5, promhelp.CounterValue(t, reg, "coderd_dbpurge_records_purged_total", prometheus.Labels{
+		"record_type": "chat_tool_calls",
+	}))
 }

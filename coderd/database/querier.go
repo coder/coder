@@ -88,6 +88,7 @@ type sqlcQuerier interface {
 	// Calculates the telemetry summary for a given provider, model, and client
 	// combination for telemetry reporting.
 	CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Context, arg CalculateAIBridgeInterceptionsTelemetrySummaryParams) (CalculateAIBridgeInterceptionsTelemetrySummaryRow, error)
+	CancelChatToolCallsForChatAfterMessage(ctx context.Context, arg CancelChatToolCallsForChatAfterMessageParams) error
 	// Leases subscriptions of enabled automations with undelivered inbox rows
 	// whose drain_after has passed by moving drain_after to @lease_until.
 	ClaimChatAutomationInboxDrains(ctx context.Context, arg ClaimChatAutomationInboxDrainsParams) ([]ChatAutomationMCPSubscription, error)
@@ -125,6 +126,9 @@ type sqlcQuerier interface {
 	// Drops the values of every live row of the workspace, keeping the rows as
 	// history. Used when the workspace is deleted.
 	ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) error
+	CloseChatToolCallsByMessage(ctx context.Context, arg CloseChatToolCallsByMessageParams) ([]CloseChatToolCallsByMessageRow, error)
+	CommitChatToolCallsByMessage(ctx context.Context, arg CommitChatToolCallsByMessageParams) error
+	CompleteChatToolCall(ctx context.Context, arg CompleteChatToolCallParams) (CompleteChatToolCallRow, error)
 	CountAIBridgeSessions(ctx context.Context, arg CountAIBridgeSessionsParams) (int64, error)
 	// Counts the chats that an automation created, with their sub-agent chats,
 	// that are still working: not archived, and not idle in waiting or error. A
@@ -275,6 +279,7 @@ type sqlcQuerier interface {
 	DeleteOldProvisionerDaemons(ctx context.Context) error
 	// Deletes old telemetry locks from the telemetry_locks table.
 	DeleteOldTelemetryLocks(ctx context.Context, periodEndingAtBefore time.Time) error
+	DeleteOldTerminalChatToolCalls(ctx context.Context, arg DeleteOldTerminalChatToolCallsParams) (int64, error)
 	// If an agent hasn't connected within the retention period, we purge its logs.
 	// Exception: if the logs are related to the latest build, we keep those around.
 	// Logs can take up a lot of space, so it's important we clean up frequently.
@@ -325,6 +330,7 @@ type sqlcQuerier interface {
 	// Deprecated: disable foreign keys was created to aid in migrating off
 	// of the test-only in-memory database. Do not use this in new code.
 	DisableForeignKeysAndTriggers(ctx context.Context) error
+	DispatchChatToolCall(ctx context.Context, arg DispatchChatToolCallParams) (DispatchChatToolCallRow, error)
 	EnqueueNotificationMessage(ctx context.Context, arg EnqueueNotificationMessageParams) error
 	// Firstly, collect api_keys owned by the prebuilds user that correlate
 	// to workspaces no longer owned by the prebuilds user.
@@ -650,6 +656,7 @@ type sqlcQuerier interface {
 	// non-empty custom prompt implied opting out before the explicit toggle
 	// existed.
 	GetChatSystemPromptConfig(ctx context.Context) (GetChatSystemPromptConfigRow, error)
+	GetChatToolCallsByMessage(ctx context.Context, arg GetChatToolCallsByMessageParams) ([]ChatToolCall, error)
 	GetChatTurnStartID(ctx context.Context, arg GetChatTurnStartIDParams) (int64, error)
 	GetChatUserModelOverride(ctx context.Context, arg GetChatUserModelOverrideParams) (ChatUserModelOverride, error)
 	GetChatUserModelOverrides(ctx context.Context, arg GetChatUserModelOverridesParams) ([]ChatUserModelOverride, error)

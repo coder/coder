@@ -2074,6 +2074,17 @@ func (q *querier) CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Con
 	return q.db.CalculateAIBridgeInterceptionsTelemetrySummary(ctx, arg)
 }
 
+func (q *querier) CancelChatToolCallsForChatAfterMessage(ctx context.Context, arg database.CancelChatToolCallsForChatAfterMessageParams) error {
+	chat, err := q.db.GetChatByID(ctx, arg.ChatID)
+	if err != nil {
+		return err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+		return err
+	}
+	return q.db.CancelChatToolCallsForChatAfterMessage(ctx, arg)
+}
+
 func (q *querier) ClaimChatAutomationInboxDrains(ctx context.Context, arg database.ClaimChatAutomationInboxDrainsParams) ([]database.ChatAutomationMCPSubscription, error) {
 	// Only the automation loop of chatd writes subscriptions and their inbox.
 	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatAutomation); err != nil {
@@ -2195,6 +2206,36 @@ func (q *querier) ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, worksp
 		return err
 	}
 	return q.db.ClearWorkspaceSecretsByWorkspaceID(ctx, workspaceID)
+}
+
+func (q *querier) CloseChatToolCallsByMessage(ctx context.Context, arg database.CloseChatToolCallsByMessageParams) ([]database.CloseChatToolCallsByMessageRow, error) {
+	chat, err := q.db.GetChatByID(ctx, arg.ChatID)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+		return nil, err
+	}
+	return q.db.CloseChatToolCallsByMessage(ctx, arg)
+}
+
+func (q *querier) CommitChatToolCallsByMessage(ctx context.Context, arg database.CommitChatToolCallsByMessageParams) error {
+	chat, err := q.db.GetChatByID(ctx, arg.ChatID)
+	if err != nil {
+		return err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, chat); err != nil {
+		return err
+	}
+	return q.db.CommitChatToolCallsByMessage(ctx, arg)
+}
+
+func (q *querier) CompleteChatToolCall(ctx context.Context, arg database.CompleteChatToolCallParams) (database.CompleteChatToolCallRow, error) {
+	// Hot-path daemon completion CAS called by chatd workers under AsChatd.
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChat); err != nil {
+		return database.CompleteChatToolCallRow{}, err
+	}
+	return q.db.CompleteChatToolCall(ctx, arg)
 }
 
 func (q *querier) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
@@ -2788,6 +2829,13 @@ func (q *querier) DeleteOldTelemetryLocks(ctx context.Context, beforeTime time.T
 	return q.db.DeleteOldTelemetryLocks(ctx, beforeTime)
 }
 
+func (q *querier) DeleteOldTerminalChatToolCalls(ctx context.Context, arg database.DeleteOldTerminalChatToolCallsParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.DeleteOldTerminalChatToolCalls(ctx, arg)
+}
+
 func (q *querier) DeleteOldWorkspaceAgentLogs(ctx context.Context, threshold time.Time) (int64, error) {
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
 		return 0, err
@@ -3058,6 +3106,14 @@ func (q *querier) DisableForeignKeysAndTriggers(ctx context.Context) error {
 		return xerrors.Errorf("DisableForeignKeysAndTriggers is only allowed in tests")
 	}
 	return q.db.DisableForeignKeysAndTriggers(ctx)
+}
+
+func (q *querier) DispatchChatToolCall(ctx context.Context, arg database.DispatchChatToolCallParams) (database.DispatchChatToolCallRow, error) {
+	// Hot-path daemon dispatch fence called by chatd workers under AsChatd.
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChat); err != nil {
+		return database.DispatchChatToolCallRow{}, err
+	}
+	return q.db.DispatchChatToolCall(ctx, arg)
 }
 
 func (q *querier) EnqueueNotificationMessage(ctx context.Context, arg database.EnqueueNotificationMessageParams) error {
@@ -4152,6 +4208,13 @@ func (q *querier) GetChatSystemPromptConfig(ctx context.Context) (database.GetCh
 		return database.GetChatSystemPromptConfigRow{}, err
 	}
 	return q.db.GetChatSystemPromptConfig(ctx)
+}
+
+func (q *querier) GetChatToolCallsByMessage(ctx context.Context, arg database.GetChatToolCallsByMessageParams) ([]database.ChatToolCall, error) {
+	if _, err := q.GetChatByID(ctx, arg.ChatID); err != nil {
+		return nil, err
+	}
+	return q.db.GetChatToolCallsByMessage(ctx, arg)
 }
 
 func (q *querier) GetChatTurnStartID(ctx context.Context, arg database.GetChatTurnStartIDParams) (int64, error) {

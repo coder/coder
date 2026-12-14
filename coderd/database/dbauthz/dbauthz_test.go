@@ -1186,6 +1186,48 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().DeleteOldChatDebugRuns(gomock.Any(), database.DeleteOldChatDebugRunsParams{}).Return(int64(0), nil).AnyTimes()
 		check.Args(database.DeleteOldChatDebugRunsParams{}).Asserts(rbac.ResourceSystem, policy.ActionDelete)
 	}))
+	s.Run("DeleteOldTerminalChatToolCalls", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().DeleteOldTerminalChatToolCalls(gomock.Any(), database.DeleteOldTerminalChatToolCallsParams{}).Return(int64(0), nil).AnyTimes()
+		check.Args(database.DeleteOldTerminalChatToolCallsParams{}).Asserts(rbac.ResourceSystem, policy.ActionDelete)
+	}))
+	s.Run("DispatchChatToolCall", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.DispatchChatToolCallParams{ID: uuid.New(), ChatID: uuid.New()}
+		dbm.EXPECT().DispatchChatToolCall(gomock.Any(), arg).Return(database.DispatchChatToolCallRow{}, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceChat, policy.ActionUpdate)
+	}))
+	s.Run("GetChatToolCallsByMessage", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		chat := testutil.Fake(s.T(), faker, database.Chat{})
+		arg := database.GetChatToolCallsByMessageParams{ChatID: chat.ID, MessageID: 42}
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
+		dbm.EXPECT().GetChatToolCallsByMessage(gomock.Any(), arg).Return([]database.ChatToolCall{}, nil).AnyTimes()
+		check.Args(arg).Asserts(chat, policy.ActionRead)
+	}))
+	s.Run("CompleteChatToolCall", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.CompleteChatToolCallParams{ID: uuid.New()}
+		dbm.EXPECT().CompleteChatToolCall(gomock.Any(), arg).Return(database.CompleteChatToolCallRow{}, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceChat, policy.ActionUpdate)
+	}))
+	s.Run("CommitChatToolCallsByMessage", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		chat := testutil.Fake(s.T(), faker, database.Chat{})
+		arg := database.CommitChatToolCallsByMessageParams{ChatID: chat.ID, MessageID: 42}
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
+		dbm.EXPECT().CommitChatToolCallsByMessage(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(chat, policy.ActionUpdate)
+	}))
+	s.Run("CloseChatToolCallsByMessage", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		chat := testutil.Fake(s.T(), faker, database.Chat{})
+		arg := database.CloseChatToolCallsByMessageParams{ChatID: chat.ID, MessageID: 42}
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
+		dbm.EXPECT().CloseChatToolCallsByMessage(gomock.Any(), arg).Return([]database.CloseChatToolCallsByMessageRow{}, nil).AnyTimes()
+		check.Args(arg).Asserts(chat, policy.ActionUpdate)
+	}))
+	s.Run("CancelChatToolCallsForChatAfterMessage", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		chat := testutil.Fake(s.T(), faker, database.Chat{})
+		arg := database.CancelChatToolCallsForChatAfterMessageParams{ChatID: chat.ID, MinMessageID: 42}
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
+		dbm.EXPECT().CancelChatToolCallsForChatAfterMessage(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(chat, policy.ActionUpdate)
+	}))
 	s.Run("GetOldUnlinkedChatFileIDs", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.GetOldUnlinkedChatFileIDsParams{}
 		dbm.EXPECT().GetOldUnlinkedChatFileIDs(gomock.Any(), arg).Return([]uuid.UUID{}, nil).AnyTimes()
