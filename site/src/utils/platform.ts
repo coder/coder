@@ -10,6 +10,17 @@ export function isMac(): boolean {
 }
 
 /**
+ * Returns true if the platform's primary shortcut modifier is held: Command
+ * on macOS, Control everywhere else.
+ */
+export function isPrimaryModifierPressed(event: {
+	metaKey: boolean;
+	ctrlKey: boolean;
+}): boolean {
+	return isMac() ? event.metaKey : event.ctrlKey;
+}
+
+/**
  * Returns true if the current platform is Windows.
  */
 export function isWindows(): boolean {
