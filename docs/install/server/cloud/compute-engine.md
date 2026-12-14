@@ -3,6 +3,7 @@ title: Google Cloud Platform
 ---
 
 In this guide, you will learn how to deploy the Coder control plane instance and your first template.
+To install Coder on a Google Kubernetes Engine (GKE) cluster instead, follow [Install Coder on Kubernetes](../kubernetes/index.md).
 
 ## Requirements
 
@@ -38,6 +39,15 @@ After launching the instance, wait 30&nbsp;seconds and navigate to the public IP
 You should be redirected to a public tunnel URL.
 
 ![Coder on GCP Marketplace start](../../../images/platforms/gcp/start.png)
+
+The setup page asks for a setup token before it creates the first user.
+To find it, connect to the instance over SSH and read the Coder service logs:
+
+```sh
+journalctl -u coder.service -b
+```
+
+Copy the token from the line that starts with `Setup token:`.
 
 That's all!
 Use the UI to create your first user, template, and workspace.

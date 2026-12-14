@@ -6,7 +6,7 @@ title: Administration
 
 These guides contain information on managing the Coder control plane and [authoring templates](../templates/index.md).
 
-First time viewers looking to set up control plane access can start with the [configuration guide](./setup/index.md).
+First-time administrators can start with [Configure control plane access](./setup/index.md).
 If you're a team lead looking to design environments for your developers, refer to our [templates guides](../templates/index.md).
 If you are a developer using Coder, we recommend the [user guides](../workspaces/index.md).
 
@@ -50,7 +50,7 @@ For any information not strictly contained in these sections, refer to our [freq
 
 ### Dotfiles / personalization
 
-- Users may have their own specific preferences relating to shell prompt, custom keybindings, color schemes, and more.
+- Users might have their own specific preferences relating to shell prompt, custom keybindings, color schemes, and more.
   Users can leverage Coder's [dotfiles support](../workspaces/workspace-dotfiles.md) or create their own script to personalize their workspace.
   Be aware that users with root permissions in their workspace can override almost all of the previous configuration.
 - Managed by: Individual Users

@@ -66,7 +66,7 @@ You can use:
 ## Why remote development
 
 Provisioning consistent development environments for a large engineering team is difficult.
-Each developer has preferences for operating systems, editors, and toolchains, and ensuring a reliable build environment across all of them is a maintenance burden.
+Each developer has preferences for operating systems, editors, and toolchains, and providing a reliable build environment across all of them is a maintenance burden.
 A missed step during onboarding or an unsupported local configuration can cost hours of debugging.
 
 Remote development solves this by moving the environment off the developer's machine and into managed infrastructure.
@@ -131,23 +131,24 @@ See the [templates documentation](./templates/index.md) for details.
 
 - Coder is not an infrastructure as code (IaC) platform.
 
-  - Terraform is the first IaC _provisioner_ in Coder, allowing Coder admins to define Terraform resources as Coder workspaces.
+  Terraform is the first IaC _provisioner_ in Coder, allowing Coder admins to define Terraform resources as Coder workspaces.
 
 - Coder is not a DevOps/CI platform.
 
-  - Coder workspaces can be configured to follow best practices for cloud-service-based workloads, but Coder is not responsible for how you define or deploy the software you write.
+  Coder workspaces can be configured to follow best practices for cloud-service-based workloads, but Coder is not responsible for how you define or deploy the software you write.
 
 - Coder is not an online IDE.
 
-  - Coder supports common editors, such as VS Code, vim, and JetBrains, all over HTTPS or SSH.
+  Coder supports common editors, such as VS Code, vim, and JetBrains, all over HTTPS or SSH.
 
 - Coder is not a collaboration platform.
 
-  - You can use Git with your favorite Git platform and dedicated IDE extensions for pull requests, code reviews, and pair programming.
+  You can use Git with your favorite Git platform and dedicated IDE extensions for pull requests, code reviews, and pair programming.
 
 - Coder is not a SaaS/fully-managed offering.
-  - Coder is a [self-hosted](<https://en.wikipedia.org/wiki/Self-hosting_(web_services)>) solution.
-    You must host Coder in a private data center or on a cloud service, such as AWS, Azure, or GCP.
+
+  Coder is a [self-hosted](<https://en.wikipedia.org/wiki/Self-hosting_(web_services)>) solution.
+  You must host Coder in a private data center or on a cloud service, such as AWS, Azure, or GCP.
 
 ## Learn more
 

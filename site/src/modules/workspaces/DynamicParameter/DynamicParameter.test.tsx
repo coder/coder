@@ -497,8 +497,46 @@ describe("DynamicParameter", () => {
 				/>,
 			);
 
-			expect(screen.getByText("Multi-Select Parameter")).toBeInTheDocument();
-			expect(screen.getByRole("combobox")).toBeInTheDocument();
+			expect(
+				screen.getByRole("combobox", { name: "Multi-Select Parameter" }),
+			).toBeInTheDocument();
+		});
+
+		it("does not report the highlighted option as selected", async () => {
+			const user = userEvent.setup();
+			render(
+				<DynamicParameter
+					parameter={mockMultiSelectParameter}
+					value='["option1"]'
+					onChange={mockOnChange}
+				/>,
+			);
+
+			await user.click(screen.getByRole("combobox"));
+			await user.keyboard("{ArrowDown}");
+
+			expect(
+				screen.queryByRole("option", { selected: true }),
+			).not.toBeInTheDocument();
+		});
+
+		it("announces when a search matches no options", async () => {
+			const user = userEvent.setup();
+			render(
+				<DynamicParameter
+					parameter={mockMultiSelectParameter}
+					value='["option1"]'
+					onChange={mockOnChange}
+				/>,
+			);
+			const status = screen.getByRole("status");
+			expect(status).toBeEmptyDOMElement();
+
+			await user.type(screen.getByRole("combobox"), "zzz");
+			expect(status).toHaveTextContent("No results found");
+
+			await user.clear(screen.getByRole("combobox"));
+			expect(status).toBeEmptyDOMElement();
 		});
 
 		it("displays selected options", () => {
@@ -584,13 +622,34 @@ describe("DynamicParameter", () => {
 				/>,
 			);
 
-			const removeButtons = screen.getAllByTestId("clear-option-button");
-			await waitFor(async () => {
-				await userEvent.click(removeButtons[0]);
-			});
+			await userEvent.click(
+				screen.getByRole("button", { name: "Remove Option 1" }),
+			);
 
-			expect(mockOnChange).toHaveBeenCalledWith('["option2"]');
+			expect(mockOnChange).toHaveBeenCalledExactlyOnceWith('["option2"]');
 		});
+
+		it.each([
+			{ name: "Remove Option 1", expectedValue: '["option2"]' },
+			{ name: "Clear all", expectedValue: "[]" },
+		])(
+			"calls onChange once when Enter activates $name",
+			async ({ name, expectedValue }) => {
+				const user = userEvent.setup();
+				render(
+					<DynamicParameter
+						parameter={mockMultiSelectParameter}
+						value='["option1", "option2"]'
+						onChange={mockOnChange}
+					/>,
+				);
+
+				act(() => screen.getByRole("button", { name }).focus());
+				await user.keyboard("{Enter}");
+
+				expect(mockOnChange).toHaveBeenCalledExactlyOnceWith(expectedValue);
+			},
+		);
 	});
 
 	describe("Error Parameter", () => {
@@ -670,7 +729,7 @@ describe("DynamicParameter", () => {
 				/>,
 			);
 
-			expect(screen.getByText(/URL Autofill/i)).toBeInTheDocument();
+			expect(screen.getByText(/URL autofill/i)).toBeInTheDocument();
 		});
 
 		it("shows ephemeral indicator for ephemeral parameters", () => {

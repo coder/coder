@@ -1665,6 +1665,24 @@ export const WriteFileSuccess: Story = {
 	},
 };
 
+export const WriteFileLongPath: Story = {
+	decorators: [
+		(Story) => (
+			<div className="w-80 max-w-full">
+				<Story />
+			</div>
+		),
+	],
+	args: {
+		...WriteFileSuccess.args,
+		codeDiffDisplayMode: "always_expanded",
+		args: {
+			path: "site/src/pages/AgentsPage/components/ChatElements/charts/ConversationChart.tsx",
+			content: "export const timeout = 60;\n",
+		},
+	},
+};
+
 export const WriteFileAlwaysExpanded: Story = {
 	args: {
 		name: "write_file",
@@ -1734,6 +1752,47 @@ export const EditFilesSingleSuccess: Story = {
 			files: [
 				{
 					path: "src/config.ts",
+					edits: [
+						{
+							search: "const timeout = 30;",
+							replace: "const timeout = 60;",
+						},
+					],
+				},
+			],
+		},
+	},
+};
+
+export const EditFilesSingleSuccessLight: Story = {
+	args: EditFilesSingleSuccess.args,
+	globals: { theme: "light" },
+};
+
+export const EditFilesSingleSuccessProtanDeuter: Story = {
+	args: EditFilesSingleSuccess.args,
+	globals: { theme: "dark-protan-deuter" },
+};
+
+export const EditFilesSingleSuccessTritan: Story = {
+	args: EditFilesSingleSuccess.args,
+	globals: { theme: "dark-tritan" },
+};
+
+export const EditFilesLongPath: Story = {
+	decorators: [
+		(Story) => (
+			<div className="w-80 max-w-full">
+				<Story />
+			</div>
+		),
+	],
+	args: {
+		...EditFilesSingleSuccess.args,
+		args: {
+			files: [
+				{
+					path: "site/src/pages/AgentsPage/components/ChatElements/charts/ConversationChart.tsx",
 					edits: [
 						{
 							search: "const timeout = 30;",

@@ -11,6 +11,7 @@ import {
 	Sidebar as BaseSidebar,
 	SettingsSidebarNavItem as SidebarNavItem,
 } from "#/components/Sidebar/Sidebar";
+import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
 	canAccessAnyChatModelConfig,
 	type Permissions,
@@ -18,6 +19,7 @@ import {
 import { modelOrganizationSearchParam } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
 
 type AISettingsSidebarViewProps = {
+	isLoading?: boolean;
 	/** Site-wide permissions. */
 	permissions: Permissions;
 	canViewAISpend?: boolean;
@@ -37,7 +39,7 @@ const SubNavItem: React.FC<{ href: To; children?: React.ReactNode }> = ({
 		className={({ isActive }) =>
 			cn(
 				"relative -ml-px text-sm text-content-secondary no-underline font-medium py-2 pl-4 pr-3 transition-colors",
-				"border-0 border-solid border-l border-l-transparent hover:text-content-primary",
+				"border-l border-l-transparent hover:text-content-primary",
 				isActive &&
 					"border-l-content-primary font-semibold text-content-primary",
 			)
@@ -48,7 +50,7 @@ const SubNavItem: React.FC<{ href: To; children?: React.ReactNode }> = ({
 );
 
 const SubNavGroup: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-	<div className="flex flex-col gap-1 ml-3 border-0 border-solid border-l border-l-border">
+	<div className="flex flex-col gap-1 ml-3 border-l border-l-border">
 		{children}
 	</div>
 );
@@ -86,7 +88,20 @@ const ModelsSidebarNavItem: React.FC<{ href: To }> = ({ href }) => {
 	);
 };
 
+const SidebarSkeleton: React.FC = () => (
+	<BaseSidebar>
+		<div className="flex flex-col gap-1">
+			{Array.from({ length: 5 }, (_, index) => (
+				<div key={index} className="py-2 px-3">
+					<Skeleton variant="text" width={120} className="my-1.5" />
+				</div>
+			))}
+		</div>
+	</BaseSidebar>
+);
+
 const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
+	isLoading = false,
 	permissions,
 	canViewAISpend = false,
 	canAccessOrganizationModels = false,
@@ -131,6 +146,10 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 			: null,
 	);
 
+	if (isLoading) {
+		return <SidebarSkeleton />;
+	}
+
 	return (
 		<BaseSidebar>
 			<div className="flex flex-col gap-1">
@@ -147,7 +166,7 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 						AI Gateway keys
 					</SidebarNavItem>
 				)}
-				{permissions.viewAnyAIProvider && (
+				{permissions.viewAnyAIProviderConfig && (
 					<SidebarNavItem href="/ai/settings/providers">
 						Providers
 					</SidebarNavItem>

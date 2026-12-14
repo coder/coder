@@ -69,9 +69,6 @@
 			"modelIdentifier": "claude-fable-5"
 		},
 		{
-			"modelIdentifier": "claude-mythos-5"
-		},
-		{
 			"modelIdentifier": "claude-opus-5-5"
 		},
 		{
@@ -201,7 +198,15 @@
 	],
 	"openai": [
 		{
+			"modelIdentifier": "gpt-6.2-astra",
+			"reasoningEffort": "medium"
+		},
+		{
 			"modelIdentifier": "gpt-6-astra",
+			"reasoningEffort": "medium"
+		},
+		{
+			"modelIdentifier": "gpt-6.2-sol",
 			"reasoningEffort": "medium"
 		},
 		{
@@ -254,7 +259,13 @@
 	],
 	"openrouter": [
 		{
+			"modelIdentifier": "openai/gpt-6.2-astra"
+		},
+		{
 			"modelIdentifier": "openai/gpt-6-astra"
+		},
+		{
+			"modelIdentifier": "openai/gpt-6.2-sol"
 		},
 		{
 			"modelIdentifier": "openai/gpt-6.1-sol"
@@ -371,7 +382,13 @@
 	],
 	"vercel": [
 		{
+			"modelIdentifier": "openai/gpt-6.2-astra"
+		},
+		{
 			"modelIdentifier": "openai/gpt-6-astra"
+		},
+		{
+			"modelIdentifier": "openai/gpt-6.2-sol"
 		},
 		{
 			"modelIdentifier": "openai/gpt-6.1-sol"

@@ -10,7 +10,7 @@ You can deploy Coder on Rancher as a [Workload](https://ranchermanager.docs.ranc
 - Helm 3.5+ installed
 - Workload Kubernetes cluster for Coder
 
-## Overview
+## Installation steps
 
 Installing Coder on Rancher involves four key steps:
 
@@ -44,7 +44,7 @@ For production deployments, we recommend using a managed PostgreSQL service:
 - [Azure Database for PostgreSQL](https://docs.microsoft.com/en-us/azure/postgresql/)
 - [DigitalOcean Managed PostgreSQL](https://www.digitalocean.com/products/managed-databases-postgresql)
 
-Ensure that your PostgreSQL service:
+Make sure that your PostgreSQL service:
 
 - Is running and accessible from your cluster
 - Is in the same network/project as your cluster
