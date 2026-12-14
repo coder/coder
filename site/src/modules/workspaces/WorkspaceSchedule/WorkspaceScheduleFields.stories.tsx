@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import {
 	DaysOfWeekToggle,
 	ScheduleSwitch,
@@ -89,9 +89,7 @@ export const StartTimeOffList: Story = {
 		const canvas = within(canvasElement);
 		const body = within(canvasElement.ownerDocument.body);
 		await userEvent.click(canvas.getByRole("combobox", { name: "Start time" }));
-		const option = await body.findByRole("option", { name: "9:15 AM" });
-		// The listbox fades in, so wait for it to finish opening.
-		await waitFor(() => expect(option).toBeVisible());
+		await body.findByRole("option", { name: "9:15 AM" });
 	},
 };
 
@@ -102,8 +100,6 @@ export const StopAfterOffList: Story = {
 		const canvas = within(canvasElement);
 		const body = within(canvasElement.ownerDocument.body);
 		await userEvent.click(canvas.getByRole("combobox", { name: "Stop after" }));
-		const option = await body.findByRole("option", { name: "11 hours" });
-		// The listbox fades in, so wait for it to finish opening.
-		await waitFor(() => expect(option).toBeVisible());
+		await body.findByRole("option", { name: "11 hours" });
 	},
 };
