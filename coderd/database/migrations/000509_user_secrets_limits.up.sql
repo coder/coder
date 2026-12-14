@@ -103,3 +103,4 @@ CREATE TRIGGER trigger_user_secrets_per_user_limits
     BEFORE INSERT OR UPDATE ON user_secrets
     FOR EACH ROW
 EXECUTE PROCEDURE enforce_user_secrets_per_user_limits();
+-- Test only: checks that the Release migration guard blocks this PR. Do not merge.
