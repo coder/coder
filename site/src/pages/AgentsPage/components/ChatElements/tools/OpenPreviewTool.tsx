@@ -1,5 +1,9 @@
 import type React from "react";
-import type { ChatMessage } from "#/api/typesGenerated";
+import type {
+	ChatMessage,
+	Workspace,
+	WorkspaceAgent,
+} from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { useChatWorkspace } from "../../../context/ChatWorkspaceContext";
 import type { NewPreviewTab } from "../../../utils/rightPanelTabs";
@@ -51,11 +55,54 @@ export const parseOpenPreviewResult = (
 	};
 };
 
-/** Returns the last successful built-in preview from a batch of messages. */
-export function latestPreview(
-	messages: readonly ChatMessage[],
-	chatId: string,
-) {
+/** Resolves manual and live preview actions for the current workspace. */
+export function getPreviewAccess({
+	enabled,
+	workspace,
+	agent,
+	userId,
+	chatId,
+	openTab,
+	requestFocus,
+}: {
+	enabled: boolean;
+	workspace: Workspace | undefined;
+	agent: WorkspaceAgent | undefined;
+	userId: string;
+	chatId: string;
+	openTab: (preview: NewPreviewTab) => void;
+	requestFocus: () => void;
+}) {
+	if (!enabled || !workspace || !agent) {
+		return undefined;
+	}
+	if (workspace.owner_id !== userId) {
+		return {
+			unavailableReason: "Only the workspace owner can open this preview.",
+		};
+	}
+	return {
+		open(preview: NewPreviewTab) {
+			requestFocus();
+			openTab(preview);
+		},
+		onLiveMessages(messages: readonly ChatMessage[]) {
+			if (document.hidden) {
+				return;
+			}
+			const preview = latestPreview(messages, chatId);
+			if (
+				preview &&
+				preview.workspaceId === workspace.id &&
+				preview.agentName === agent.name
+			) {
+				openTab(preview);
+			}
+		},
+	};
+}
+
+function latestPreview(messages: readonly ChatMessage[], chatId: string) {
 	let preview: NewPreviewTab | undefined;
 	for (const message of messages) {
 		if (message.role !== "tool" || message.chat_id !== chatId) {

@@ -29,7 +29,7 @@ import {
 import { QueuedForCapacityCallout } from "../components/ChatConversation/QueuedForCapacityCallout";
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { DesktopPanelContext } from "../components/ChatElements/tools/DesktopPanelContext";
-import { latestPreview } from "../components/ChatElements/tools/OpenPreviewTool";
+import { getPreviewAccess } from "../components/ChatElements/tools/OpenPreviewTool";
 import { ChatOverviewCard } from "../components/ChatOverviewCard";
 import { chatOverviewReserveClassName } from "../components/ChatOverviewCardShell";
 import type { OverviewTarget } from "../components/ChatOverviewCardView";
@@ -621,35 +621,18 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		activateRightPanelTab(tab.id);
 	};
 
-	const previewAccess =
-		!openPreviewEnabled || !workspace || !workspaceAgent
-			? undefined
-			: workspace.owner_id === currentUser.id
-				? {
-						open: (preview: NewPreviewTab) => {
-							setPanelFocusRequestId((id) => (id ?? 0) + 1);
-							openPreviewTab(preview);
-						},
-					}
-				: {
-						unavailableReason:
-							"Only the workspace owner can open this preview.",
-					};
-
+	const previewAccess = getPreviewAccess({
+		enabled: openPreviewEnabled,
+		workspace,
+		agent: workspaceAgent,
+		userId: currentUser.id,
+		chatId: agentId,
+		openTab: openPreviewTab,
+		requestFocus: () => setPanelFocusRequestId((id) => (id ?? 0) + 1),
+	});
 	const onLiveMessages = useEffectEvent(
-		(messages: readonly TypesGen.ChatMessage[]) => {
-			if (!previewAccess?.open || document.hidden) {
-				return;
-			}
-			const preview = latestPreview(messages, agentId);
-			if (
-				preview &&
-				preview.workspaceId === workspace?.id &&
-				preview.agentName === workspaceAgent?.name
-			) {
-				openPreviewTab(preview);
-			}
-		},
+		(messages: readonly TypesGen.ChatMessage[]) =>
+			previewAccess?.onLiveMessages?.(messages),
 	);
 	useEffect(() => store.subscribeLiveMessages(onLiveMessages), [store]);
 
