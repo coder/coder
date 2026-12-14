@@ -1738,12 +1738,13 @@ func TestListSubagentModels(t *testing.T) {
 
 	ctx := chatdTestContext(t)
 	user, org, defaultModel := seedInternalChatDeps(t, db)
+	dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "google"})
 	effortModel := insertInternalChatModelConfigWithOptions(
 		t,
 		db,
 		org.ID,
-		"openai",
-		"gpt-6-astra-"+uuid.NewString(),
+		"google",
+		"gemini-effort-"+uuid.NewString(),
 		true,
 		json.RawMessage(`{"reasoning_effort":{"default":"medium","max":"high"}}`),
 	)
@@ -1821,7 +1822,8 @@ func TestListSubagentModels(t *testing.T) {
 
 	effortEntry := byID[effortModel.ID.String()]
 	require.False(t, effortEntry.IsDefault)
-	// This model rejects none and minimal on the OpenAI client.
+	// A Gemini model that the capability data does not know accepts low,
+	// medium and high.
 	require.Equal(
 		t,
 		[]string{"low", "medium", "high"},

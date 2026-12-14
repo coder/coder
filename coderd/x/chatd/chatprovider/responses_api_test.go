@@ -208,6 +208,7 @@ func TestModelTransportConsumersAgree(t *testing.T) {
 					Default: new(codersdk.ChatModelReasoningEffortHigh),
 					Max:     new(codersdk.ChatModelReasoningEffortHigh),
 				},
+				Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
 			}, nil)
 			require.IsType(t, tc.wantOptions, effortOptions[fantasyopenai.Name])
 
@@ -289,8 +290,10 @@ func TestModelFromConfig_OpenAIReasoningModelOverride(t *testing.T) {
 				},
 			)
 			require.NoError(t, err)
-			// Client construction must snapshot the override, not retain its pointer.
+			var callOverride *bool
 			if tc.override != nil {
+				callOverride = new(*tc.override)
+				// Client construction must snapshot the override, not retain its pointer.
 				*tc.override = !*tc.override
 			}
 			_, err = model.LanguageModel().Generate(t.Context(), fantasy.Call{
@@ -299,6 +302,7 @@ func TestModelFromConfig_OpenAIReasoningModelOverride(t *testing.T) {
 				ProviderOptions: chatprovider.ProviderOptionsForCall(model, codersdk.ChatModelCallConfig{
 					ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: new(codersdk.ChatModelReasoningEffortHigh), Max: new(codersdk.ChatModelReasoningEffortHigh)},
 					ProviderOptions: &codersdk.ChatModelProviderOptions{OpenAI: &codersdk.ChatModelOpenAIProviderOptions{ReasoningSummary: new("auto")}},
+					Capabilities:    codersdk.ChatModelCapabilities{Reasoning: callOverride},
 				}, nil),
 			})
 			require.NoError(t, err)

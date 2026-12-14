@@ -258,8 +258,22 @@ Each model has two reasoning effort settings.
 Both accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 
 Some models don't accept every level.
-Coder detects the levels that a model accepts from the provider type and the model identifier.
-When Coder knows of no limit for a model, Coder treats that model as accepting every level.
+Coder detects the levels that a model accepts from model data that ships with each Coder release.
+The data comes from [models.dev](https://models.dev), and Coder finds a model in it by the provider type and the model identifier.
+When the data lists a model for its provider type, Coder uses those levels, even when the same model has other levels on another provider type.
+When the data doesn't list a model for its provider type, Coder uses what the data lists for the same model on the OpenAI, Anthropic, or Google provider type.
+For this match, Coder reads the part of the model identifier after the last `/`.
+For example, `google/gemini-4-neon` on an OpenAI Compatible provider gets the levels of `gemini-4-neon` on a Google provider.
+
+When the data says that a model doesn't reason, users can't select a reasoning effort for the model, and Coder sends no reasoning effort.
+When the data says that a model reasons but lists no levels for the model, Coder treats that model as accepting every level.
+Coder also treats a model that isn't in the data as accepting every level.
+
+Gemini models are the exception.
+Where these rules give every level, Coder treats a Gemini model as accepting only `low`, `medium`, and `high`.
+Coder adds `none` when the data says that thinking can be turned off for the model.
+The exception applies to a model identifier that starts with `gemini-`, `google/gemini-`, or `models/gemini-`, on a provider type other than OpenAI, Anthropic, and AWS Bedrock.
+
 Users can select the accepted levels up to **Max Reasoning Effort**.
 If every accepted level is above **Max Reasoning Effort**, users can select only the lowest accepted level.
 
@@ -275,16 +289,20 @@ Leave the field empty to keep **Auto**, which uses the detection.
 Coder doesn't check your selection against the model, so requests might fail if you select a level that the model rejects.
 Users can select a level only when **Default Reasoning Effort** and **Max Reasoning Effort** are both set.
 
-Coder detects a reasoning model from the model identifier.
-Coder treats a Gemini 3 or later model as a reasoning model, including a model released after your Coder version.
+Coder also detects whether a model is a reasoning model.
+The model data decides whether users can select a reasoning effort and whether a Gemini model receives a thinking configuration.
+The model identifier decides whether Coder omits **Temperature** and **Top P**, and whether Chat Completions requests to an Azure OpenAI model use `max_completion_tokens`.
+Coder treats a Gemini model as a reasoning model unless the model data says that the model doesn't reason.
+A Gemini model that isn't in the data, such as a model released after your Coder version, is a reasoning model.
 To override the detection for a model, expand **Advanced** in the model form and set **Reasoning** to one of these values:
 
 - **Auto**: Coder uses its own detection.
 - **On**: Select this value for a reasoning model that Coder doesn't detect, such as a model released after your Coder version.
+  Users can select a reasoning effort for the model, even when the model data says that the model doesn't reason.
   A Gemini model receives a thinking configuration and shows its thoughts, and Coder treats it as accepting `low`, `medium`, and `high`.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder omits **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_completion_tokens` instead of `max_tokens`.
-  **On** changes no other model, and it doesn't change a model that Coder already detects as a reasoning model.
+  **On** doesn't change a model that Coder already detects as a reasoning model.
 - **Off**: Select this value for a model that rejects reasoning settings.
   Coder sends no reasoning effort and no Gemini thinking configuration.
   Coder also sends no **Thinking Budget Tokens**, **Reasoning Mode**, **Reasoning Summary**, or thinking options in the [Google](#google) table.

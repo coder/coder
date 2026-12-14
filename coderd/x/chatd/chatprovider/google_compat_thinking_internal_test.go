@@ -5,15 +5,36 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/x/chatd/modelcaps"
 	"github.com/coder/coder/v2/codersdk"
 )
 
 func TestGoogleCompatThinkingConfig(t *testing.T) {
 	t.Parallel()
 
+	geminiRow := func(capabilities modelcaps.Capabilities) modelReasoning {
+		return modelReasoning{Capabilities: capabilities, Known: true, Gemini: true}
+	}
+	var (
+		levels = geminiRow(modelcaps.Capabilities{
+			Reasoning:        true,
+			ReasoningEfforts: []string{"minimal", "low", "medium", "high"},
+		})
+		lowAndHigh = geminiRow(modelcaps.Capabilities{
+			Reasoning:        true,
+			ReasoningEfforts: []string{"low", "high"},
+		})
+		budget = geminiRow(modelcaps.Capabilities{
+			Reasoning:      true,
+			ThinkingBudget: &modelcaps.TokenRange{Max: 24576},
+		})
+		doesNotReason = geminiRow(modelcaps.Capabilities{})
+		noRow         = modelReasoning{Gemini: true}
+	)
+
 	tests := []struct {
 		name      string
-		modelID   string
+		model     modelReasoning
 		reasoning *bool
 		accepted  []string
 		effort    *string
@@ -21,61 +42,86 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 		want      map[string]any
 	}{
 		{
-			name:    "Gemini3EffortBecomesThinkingLevel",
-			modelID: "gemini-3-flash-preview",
-			effort:  new("medium"),
-			want:    map[string]any{"include_thoughts": true, "thinking_level": "medium"},
+			name:   "EffortBecomesThinkingLevel",
+			model:  levels,
+			effort: new("medium"),
+			want:   map[string]any{"include_thoughts": true, "thinking_level": "medium"},
 		},
 		{
-			name:    "PreGemini3EffortBecomesThinkingBudget",
-			modelID: "gemini-2.5-flash-preview-09-2025",
-			effort:  new("medium"),
-			want:    map[string]any{"include_thoughts": true, "thinking_budget": 8192},
+			name:   "EffortBecomesThinkingBudget",
+			model:  budget,
+			effort: new("medium"),
+			want:   map[string]any{"include_thoughts": true, "thinking_budget": 8192},
 		},
 		{
-			name:    "PreGemini3ProEffortBecomesThinkingBudget",
-			modelID: "gemini-2.5-pro-preview-06-05",
-			effort:  new("high"),
-			want:    map[string]any{"include_thoughts": true, "thinking_budget": 24576},
+			name:   "HighEffortBecomesThinkingBudget",
+			model:  budget,
+			effort: new("high"),
+			want:   map[string]any{"include_thoughts": true, "thinking_budget": 24576},
 		},
 		{
-			name:    "EffortNoneDisablesThinkingBudget",
-			modelID: "gemini-2.5-flash",
-			effort:  new("none"),
-			want:    map[string]any{"include_thoughts": true, "thinking_budget": 0},
+			name:   "EffortNoneDisablesThinkingBudget",
+			model:  budget,
+			effort: new("none"),
+			want:   map[string]any{"include_thoughts": true, "thinking_budget": 0},
 		},
 		{
-			name:    "NoEffortStillIncludesThoughts",
-			modelID: "gemini-2.5-flash-lite",
-			want:    map[string]any{"include_thoughts": true},
+			name:  "NoEffortStillIncludesThoughts",
+			model: budget,
+			want:  map[string]any{"include_thoughts": true},
 		},
 		{
-			name:    "ProviderPrefixedModelID",
-			modelID: "google/gemini-3.1-pro-preview",
-			effort:  new("high"),
-			want:    map[string]any{"include_thoughts": true, "thinking_level": "high"},
+			name:   "ModelWithNoRowTakesThinkingLevel",
+			model:  noRow,
+			effort: new("medium"),
+			want:   map[string]any{"include_thoughts": true, "thinking_level": "medium"},
 		},
 		{
-			name:    "NonGeminiNil",
-			modelID: "gpt-4o",
-			effort:  new("high"),
+			name:   "NonGeminiNil",
+			model:  modelReasoning{Capabilities: levels.Capabilities, Known: true},
+			effort: new("high"),
 		},
 		{
-			name:    "PinnedLevelMovesToAcceptedLevel",
-			modelID: "gemini-3.0-pro",
-			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("minimal")},
-			want:    map[string]any{"include_thoughts": true, "thinking_level": "low"},
+			name:   "ModelThatDoesNotReasonNil",
+			model:  doesNotReason,
+			pinned: &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("high")},
+		},
+		{
+			name:      "ReasoningOnOverTheRowTakesThinkingLevel",
+			model:     doesNotReason,
+			reasoning: new(true),
+			effort:    new("medium"),
+			want:      map[string]any{"include_thoughts": true, "thinking_level": "medium"},
+		},
+		{
+			name:      "ReasoningOnKeepsThinkingBudget",
+			model:     budget,
+			reasoning: new(true),
+			effort:    new("medium"),
+			want:      map[string]any{"include_thoughts": true, "thinking_budget": 8192},
+		},
+		{
+			name:      "ReasoningOffNil",
+			model:     levels,
+			reasoning: new(false),
+			pinned:    &codersdk.ChatModelGoogleThinkingConfig{IncludeThoughts: new(true)},
+		},
+		{
+			name:   "PinnedLevelMovesToAcceptedLevel",
+			model:  lowAndHigh,
+			pinned: &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("minimal")},
+			want:   map[string]any{"include_thoughts": true, "thinking_level": "low"},
 		},
 		{
 			name:     "PinnedLevelMovesToListedLevel",
-			modelID:  "gemini-3.0-pro",
+			model:    lowAndHigh,
 			accepted: []string{"medium", "high"},
 			pinned:   &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("minimal")},
 			want:     map[string]any{"include_thoughts": true, "thinking_level": "medium"},
 		},
 		{
-			name:    "PinnedBudgetWithExplicitThoughtsOff",
-			modelID: "gemini-2.5-flash",
+			name:  "PinnedBudgetWithExplicitThoughtsOff",
+			model: budget,
 			pinned: &codersdk.ChatModelGoogleThinkingConfig{
 				ThinkingBudget:  new(int64(2048)),
 				IncludeThoughts: new(false),
@@ -83,20 +129,15 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			want: map[string]any{"include_thoughts": false, "thinking_budget": int64(2048)},
 		},
 		{
-			name:    "PinnedLevelDroppedForBudgetModels",
-			modelID: "gemini-2.5-flash",
-			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("high")},
-			want:    map[string]any{"include_thoughts": true},
+			name:   "PinnedLevelDroppedForBudgetModels",
+			model:  budget,
+			pinned: &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("high")},
+			want:   map[string]any{"include_thoughts": true},
 		},
 		{
-			name:    "PinnedConfigNonThinkingModelNil",
-			modelID: "gemini-2.5-flash-image",
-			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingLevel: new("high")},
-		},
-		{
-			name:    "EffortOverridesPinnedLevel",
-			modelID: "gemini-3-flash-preview",
-			effort:  new("low"),
+			name:   "EffortOverridesPinnedLevel",
+			model:  levels,
+			effort: new("low"),
 			pinned: &codersdk.ChatModelGoogleThinkingConfig{
 				ThinkingLevel:   new("high"),
 				IncludeThoughts: new(false),
@@ -104,38 +145,18 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 			want: map[string]any{"include_thoughts": false, "thinking_level": "low"},
 		},
 		{
-			name:    "PinnedBudgetWinsOverEffort",
-			modelID: "gemini-2.5-pro",
-			effort:  new("high"),
-			pinned:  &codersdk.ChatModelGoogleThinkingConfig{ThinkingBudget: new(int64(128))},
-			want:    map[string]any{"include_thoughts": true, "thinking_budget": int64(128)},
+			name:   "PinnedBudgetWinsOverEffort",
+			model:  budget,
+			effort: new("high"),
+			pinned: &codersdk.ChatModelGoogleThinkingConfig{ThinkingBudget: new(int64(128))},
+			want:   map[string]any{"include_thoughts": true, "thinking_budget": int64(128)},
 		},
 		{
-			name:    "EffortAddsBudgetToPinnedThoughtsOnly",
-			modelID: "gemini-2.5-flash",
-			effort:  new("medium"),
-			pinned:  &codersdk.ChatModelGoogleThinkingConfig{IncludeThoughts: new(true)},
-			want:    map[string]any{"include_thoughts": true, "thinking_budget": 8192},
-		},
-		{
-			name:      "ReasoningOnUnknownModelTakesThinkingLevel",
-			modelID:   "gemini-robotics-er-2-preview",
-			reasoning: new(true),
-			effort:    new("medium"),
-			want:      map[string]any{"include_thoughts": true, "thinking_level": "medium"},
-		},
-		{
-			name:      "ReasoningOnNonGeminiNil",
-			modelID:   "qwen/qwen3",
-			reasoning: new(true),
-			effort:    new("high"),
-		},
-		{
-			name:      "ReasoningOnKeepsKnownBudgetModel",
-			modelID:   "gemini-2.5-flash",
-			reasoning: new(true),
-			effort:    new("medium"),
-			want:      map[string]any{"include_thoughts": true, "thinking_budget": 8192},
+			name:   "EffortAddsBudgetToPinnedThoughtsOnly",
+			model:  budget,
+			effort: new("medium"),
+			pinned: &codersdk.ChatModelGoogleThinkingConfig{IncludeThoughts: new(true)},
+			want:   map[string]any{"include_thoughts": true, "thinking_budget": 8192},
 		},
 	}
 
@@ -143,40 +164,8 @@ func TestGoogleCompatThinkingConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			capabilities := codersdk.ChatModelCapabilities{Reasoning: tt.reasoning, ReasoningEfforts: tt.accepted}
-			got := googleCompatThinkingConfig(tt.modelID, capabilities, tt.effort, tt.pinned)
+			got := googleCompatThinkingConfig(tt.model, capabilities, tt.effort, tt.pinned)
 			require.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestGoogleCompatThinkingConfig_NonThinkingModelsUntouched(t *testing.T) {
-	t.Parallel()
-
-	// Models without known thinking support must keep their previous request
-	// shape, whether or not an effort was configured.
-	for _, modelID := range []string{
-		"gemini-1.5-flash",
-		"gemini-2.0-flash",
-		"gemini-exp-1206",
-		// Specialized 2.5 variants reject thinking_config ("Thinking is not
-		// enabled for this model") even though their version matches the
-		// thinking-capable 2.5 chat families.
-		"gemini-2.5-flash-image",
-		"gemini-2.5-flash-image-preview",
-		"gemini-2.5-flash-preview-tts",
-		"gemini-2.5-flash-native-audio-preview-09-2025",
-		"gemini-2.5-computer-use-preview-10-2025",
-		// Specialized Gemini 3 variants likewise reject thinking_level or
-		// do not serve generateContent at all.
-		"gemini-3.1-flash-live-preview",
-		"gemini-3.1-flash-tts-preview",
-		"gemini-omni-flash-preview",
-	} {
-		t.Run(modelID, func(t *testing.T) {
-			t.Parallel()
-
-			require.Nil(t, googleCompatThinkingConfig(modelID, codersdk.ChatModelCapabilities{}, nil, nil))
-			require.Nil(t, googleCompatThinkingConfig(modelID, codersdk.ChatModelCapabilities{}, new("low"), nil))
 		})
 	}
 }

@@ -130,6 +130,7 @@ func TestBuildTurnEnvironmentSplitsPendingUserRowsFromCompactionPrompt(t *testin
 			Default: new(codersdk.ChatModelReasoningEffortLow),
 			Max:     new(codersdk.ChatModelReasoningEffortMedium),
 		},
+		Capabilities: codersdk.ChatModelCapabilities{Reasoning: new(true)},
 	})
 	require.NoError(t, err)
 	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{

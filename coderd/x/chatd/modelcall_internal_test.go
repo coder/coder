@@ -127,10 +127,11 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			wantEffort:      "",
 		},
 		{
-			// This model rejects none and minimal on the OpenAI client.
+			// A Gemini model that the capability data does not know accepts
+			// low, medium and high.
 			name:            "MovesToAcceptedLevel",
-			providerType:    database.AIProviderTypeOpenai,
-			model:           "gpt-6-astra",
+			providerType:    database.AIProviderTypeGoogle,
+			model:           "gemini-x",
 			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("max")},
 			requestedEffort: ptr.Ref("minimal"),
 			wantEffort:      "low",
