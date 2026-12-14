@@ -1,5 +1,6 @@
 ---
 title: Agent metadata
+description: Display real-time metrics from the workspace agent, such as CPU, memory, and disk usage.
 ---
 
 ![agent-metadata](../../images/admin/templates/agent-metadata-ui.png)
@@ -87,7 +88,7 @@ resource "coder_agent" "main" {
 
 You can also show agent metadata for information about the workspace's host.
 
-[top](https://manpages.ubuntu.com/manpages/jammy/en/man1/top.1.html) is available in most Linux distributions and provides virtual memory, CPU and input/output (IO) statistics.
+[top](https://manpages.debian.org/bookworm/procps/top.1.en.html) is available in most Linux distributions and provides virtual memory, CPU and input/output (IO) statistics.
 Running `top` produces output that looks like:
 
 ```txt
@@ -96,7 +97,7 @@ MiB Mem :  16009.0 total,    493.7 free,   4624.8 used,  10890.5 buff/cache
 MiB Swap:      0.0 total,      0.0 free,      0.0 used.  11021.3 avail Mem
 ```
 
-[vmstat](https://manpages.ubuntu.com/manpages/jammy/en/man8/vmstat.8.html) is available in most Linux distributions and provides virtual memory, CPU and IO statistics.
+[vmstat](https://manpages.debian.org/bookworm/procps/vmstat.8.en.html) is available in most Linux distributions and provides virtual memory, CPU and IO statistics.
 Running `vmstat` produces output that looks like:
 
 ```txt
@@ -105,7 +106,7 @@ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st
 0  0  19580 4781680 12133692 217646944    0    2     4    32    1    0  1  1 98  0  0
 ```
 
-[dstat](https://manpages.ubuntu.com/manpages/jammy/man1/dstat.1.html) is considerably more parseable than `vmstat` but often not included in base images.
+[dstat](https://manpages.debian.org/bookworm/dstat/dstat.1.en.html) is considerably more parseable than `vmstat` but often not included in base images.
 It is easily installed by most package managers under the name `dstat`.
 The output of running `dstat 1 1` looks like:
 

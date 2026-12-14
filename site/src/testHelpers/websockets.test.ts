@@ -1,6 +1,6 @@
 import { createMockWebSocket } from "./websockets";
 
-describe(createMockWebSocket.name, () => {
+describe("createMockWebSocket", () => {
 	it("Throws if URL does not have ws:// or wss:// protocols", () => {
 		const urls: readonly string[] = [
 			"http://www.dog.ceo/roll-over",

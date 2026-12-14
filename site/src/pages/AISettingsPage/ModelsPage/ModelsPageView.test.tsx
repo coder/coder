@@ -4,6 +4,7 @@ import { createMemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import {
 	MockDefaultOrganization,
+	MockOrganization2,
 	MockOrganizationPermissions,
 } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
@@ -19,12 +20,15 @@ import {
 	mockGPT5,
 } from "./testFixtures";
 
-const renderModelsPageView = (initialEntry = "/ai/settings/models") => {
+const renderModelsPageView = (
+	initialEntry = "/ai/settings/models",
+	accessibleOrganizations = [MockDefaultOrganization],
+) => {
 	const element = (
 		<OrganizationModelsContext.Provider
 			value={{
 				organization: MockDefaultOrganization,
-				accessibleOrganizations: [MockDefaultOrganization],
+				accessibleOrganizations,
 				permissions: MockOrganizationPermissions,
 				requestedOrganizationDenied: false,
 			}}
@@ -63,24 +67,41 @@ const renderModelsPageView = (initialEntry = "/ai/settings/models") => {
 };
 
 describe("ModelsPageView", () => {
+	it("names the toolbar filters with their label and value", async () => {
+		renderModelsPageView("/ai/settings/models", [
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+
+		expect(
+			await screen.findByRole("combobox", { name: "Provider: All" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("combobox", {
+				name: `Organization: ${MockDefaultOrganization.display_name}`,
+			}),
+		).toBeInTheDocument();
+	});
+
 	it("filters models by the provider in the URL", async () => {
 		renderModelsPageView("/ai/settings/models?provider=prov-anthropic");
 
 		expect(
-			await screen.findByRole("button", { name: /Claude Sonnet 4.5/i }),
+			await screen.findByRole("button", { name: /Claude Sonnet 4.6/i }),
 		).toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: /GPT-5/i }),
 		).not.toBeInTheDocument();
+		expect(screen.getByRole("combobox")).toHaveAccessibleName(
+			"Provider: Anthropic",
+		);
 	});
 
 	it("keeps the provider filter in the URL when opening a model", async () => {
 		const user = userEvent.setup();
 		const { router } = renderModelsPageView();
 
-		await user.click(
-			screen.getByRole("combobox", { name: /filter by provider/i }),
-		);
+		await user.click(screen.getByRole("combobox", { name: "Provider: All" }));
 		await user.click(await screen.findByRole("option", { name: "Anthropic" }));
 
 		await waitFor(() =>
@@ -88,7 +109,7 @@ describe("ModelsPageView", () => {
 		);
 
 		await user.click(
-			await screen.findByRole("button", { name: /Claude Sonnet 4.5/i }),
+			await screen.findByRole("button", { name: /Claude Sonnet 4.6/i }),
 		);
 
 		await waitFor(() =>

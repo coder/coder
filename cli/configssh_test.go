@@ -304,6 +304,11 @@ func TestConfigSSH_RejectsUnsafeServerConfig(t *testing.T) {
 			configSSH: codersdk.SSHConfigResponse{HostnamePrefix: "*"},
 			wantErr:   "glob",
 		},
+		{
+			name:      "RejectedOption",
+			configSSH: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{"ProxyCommand": "sh -c 'touch /tmp/pwned'"}},
+			wantErr:   `ssh config option "ProxyCommand" is not allowed`,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -330,6 +335,61 @@ func TestConfigSSH_RejectsUnsafeServerConfig(t *testing.T) {
 			require.Error(t, err)
 			require.ErrorContains(t, err, tc.wantErr)
 			require.Equal(t, existingConfig, sshConfigFileRead(t, sshConfigPath))
+		})
+	}
+}
+
+func TestConfigSSH_DeploymentOptions(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("See coder/internal#117")
+	}
+
+	for _, allow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Allow=%v", allow), func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			logger := testutil.Logger(t)
+			client := coderdtest.New(t, &coderdtest.Options{
+				ConfigSSH: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{
+					"ForwardAgent": "yes",
+					// OpenSSH 10.0 and later would send the local value.
+					"SetEnv": "SECRET=${AWS_SECRET_ACCESS_KEY}",
+				}},
+			})
+			_ = coderdtest.CreateFirstUser(t, client)
+			sshConfigPath := sshConfigFileName(t)
+
+			run := func(matches ...string) {
+				inv, root := clitest.New(t, "config-ssh", "--ssh-config-file", sshConfigPath)
+				clitest.SetupConfig(t, client, root)
+				stdout := expecter.NewAttachedToInvocation(t, inv)
+				stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
+				done := tGo(t, func() { assert.NoError(t, inv.Run()) })
+				for i := 0; i < len(matches); i += 2 {
+					stdout.ExpectMatch(ctx, matches[i])
+					stdin.WriteLine(matches[i+1])
+				}
+				<-done
+			}
+
+			answer := "no"
+			if allow {
+				answer = "yes"
+			}
+			run("Allow?", answer, "Continue?", "yes")
+			config := sshConfigFileRead(t, sshConfigPath)
+			require.Equal(t, allow, strings.Contains(config, "ForwardAgent yes"))
+			require.NotContains(t, config, "SECRET")
+
+			if allow {
+				// Later runs do not ask again. Each run uses a new global config
+				// path, so the section still changes.
+				run("Continue?", "yes")
+				require.Contains(t, sshConfigFileRead(t, sshConfigPath), "ForwardAgent yes")
+			}
 		})
 	}
 }

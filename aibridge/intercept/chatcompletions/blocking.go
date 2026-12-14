@@ -106,7 +106,7 @@ func (i *BlockingInterception) ProcessRequest(w http.ResponseWriter, r *http.Req
 
 	i.injectTools()
 
-	prompt, err := i.req.lastUserPrompt()
+	prompt, err := i.req.LastUserPrompt()
 	if err != nil {
 		logger.Warn(ctx, "failed to retrieve last user prompt", slog.Error(err))
 	}
@@ -250,8 +250,14 @@ func (i *BlockingInterception) ProcessRequest(w http.ResponseWriter, r *http.Req
 			return xerrors.Errorf("key pool exhausted: %w", err)
 		}
 
-		if apiErr := intercept.ResponseErrorFromAPIError(err); apiErr != nil {
-			i.writeUpstreamError(w, apiErr)
+		if sdkErr, ok := errors.AsType[*openai.Error](err); ok {
+			respErr := intercept.ResponseErrorFromAPIError(sdkErr)
+			i.writeUpstreamError(w, respErr)
+			// The SDK's error text has no message when it could not parse the
+			// body, so add the one recovered from it.
+			if sdkErr.Message == "" && respErr.Error() != "" {
+				return xerrors.Errorf("openai API error: %s: %w", respErr.Error(), err)
+			}
 			return xerrors.Errorf("openai API error: %w", err)
 		}
 

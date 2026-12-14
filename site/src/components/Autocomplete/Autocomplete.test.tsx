@@ -9,7 +9,7 @@ const options = [
 	{ id: "mango", name: "Mango" },
 ];
 
-describe(Autocomplete.name, () => {
+describe("Autocomplete", () => {
 	it("clears the selection from the keyboard and refocuses the trigger", async () => {
 		const user = userEvent.setup();
 		const onChange = vi.fn();

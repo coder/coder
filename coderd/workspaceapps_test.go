@@ -20,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
@@ -259,11 +260,11 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			q := loc.Query()
 
 			// Verify the API key is set.
-			encryptedAPIKey := loc.Query().Get(workspaceapps.SubdomainProxyAPIKeyParam)
+			encryptedAPIKey := loc.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 			require.NotEmpty(t, encryptedAPIKey, "no API key was set in the query parameters")
 
 			// Strip the API key from the actual redirect URI and compare.
-			q.Del(workspaceapps.SubdomainProxyAPIKeyParam)
+			q.Del(appurl.SubdomainProxyAPIKeyParam)
 			loc.RawQuery = q.Encode()
 			require.Equal(t, c.expectRedirect, loc.String())
 

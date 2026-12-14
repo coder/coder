@@ -14,7 +14,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -94,7 +93,7 @@ func TestSpawnComputerUseAgentInheritsPinnedContext(t *testing.T) {
 	t.Parallel()
 
 	db, ps := dbtestutil.NewDB(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{})
+	server := newInternalTestServer(t, db, ps)
 
 	ctx := chatdTestContext(t)
 	parentChat, wantSource := createWorkspaceBoundParentChat(ctx, t, db, server)
@@ -106,11 +105,6 @@ func TestSpawnComputerUseAgentInheritsPinnedContext(t *testing.T) {
 	require.NotNil(t, parentChat.ContextAggregateHash)
 
 	insertEnabledAnthropicProvider(t, db, parentChat.OwnerID)
-	// The direct DB insert above bypasses the pubsub event that production
-	// uses to invalidate the provider cache. Explicitly invalidate here so the
-	// background processing goroutine does not serve a stale provider list
-	// (OpenAI only) that was cached before the Anthropic provider was inserted.
-	server.configCache.InvalidateProviders()
 
 	tools, err := server.subagentTools(ctx, func() database.Chat { return parentChat }, parentChat.LastModelConfigID)
 	require.NoError(t, err)

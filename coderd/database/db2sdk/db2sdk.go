@@ -51,17 +51,14 @@ func APIAllowListTarget(entry rbac.AllowListElement) codersdk.APIAllowListTarget
 // write-only fields on Settings are stripped, so the result is safe
 // to echo back in API responses.
 func AIProvider(row database.AIProvider, keys []database.AIProviderKey) (codersdk.AIProvider, error) {
-	display := row.Name
-	if row.DisplayName.Valid && row.DisplayName.String != "" {
-		display = row.DisplayName.String
-	}
 	out := codersdk.AIProvider{
 		ID:          row.ID,
 		Type:        codersdk.AIProviderType(row.Type),
 		Name:        row.Name,
-		DisplayName: display,
+		DisplayName: AIProviderDisplayName(row.Name, row.DisplayName),
 		Icon:        row.Icon,
 		Enabled:     row.Enabled,
+		Deleted:     row.Deleted,
 		BaseURL:     row.BaseUrl,
 		APIKeys:     maskAIProviderKeys(keys),
 		CreatedAt:   row.CreatedAt,
@@ -73,6 +70,32 @@ func AIProvider(row database.AIProvider, keys []database.AIProviderKey) (codersd
 	}
 	out.Settings = redactAIProviderSettings(s)
 	return out, nil
+}
+
+// AIProviderFromSummary converts a summary row. The base URL, keys, and
+// settings stay empty.
+func AIProviderFromSummary(row database.AIProviderSummary) codersdk.AIProvider {
+	return codersdk.AIProvider{
+		ID:          row.ID,
+		Type:        codersdk.AIProviderType(row.Type),
+		Name:        row.Name,
+		DisplayName: AIProviderDisplayName(row.Name, row.DisplayName),
+		Icon:        row.Icon,
+		Enabled:     row.Enabled,
+		Deleted:     row.Deleted,
+		APIKeys:     []codersdk.AIProviderKey{},
+		CreatedAt:   row.CreatedAt,
+		UpdatedAt:   row.UpdatedAt,
+	}
+}
+
+// AIProviderDisplayName returns the provider's display name, or its name
+// when it has none.
+func AIProviderDisplayName(name string, displayName sql.NullString) string {
+	if displayName.Valid && displayName.String != "" {
+		return displayName.String
+	}
+	return name
 }
 
 // AIProviderSettings parses the on-disk JSON form back into a codersdk
@@ -1890,6 +1913,7 @@ func ChatMessage(m database.ChatMessage) codersdk.ChatMessage {
 		CreatedAt:       m.CreatedAt,
 		Role:            codersdk.ChatMessageRole(m.Role),
 		QueuedMessageID: nullInt64Ptr(m.QueuedMessageID),
+		AutomationID:    nullUUIDPtr(m.AutomationID),
 	}
 	if m.Content.Valid {
 		parts, err := chatMessageParts(m)
@@ -2134,6 +2158,20 @@ func ChatProject(project database.ChatProject, permissions codersdk.ChatProjectP
 	return converted
 }
 
+// ChatProjectSummary converts a project summary row.
+func ChatProjectSummary(row database.GetChatProjectSummariesByUserIDRow) codersdk.ChatProjectSummary {
+	return codersdk.ChatProjectSummary{
+		ProjectID:         row.ProjectID,
+		Pinned:            row.Pinned,
+		PinOrder:          row.PinOrder,
+		OwnChatCount:      row.OwnChatCount,
+		OwnUnreadCount:    row.OwnUnreadCount,
+		OwnRunning:        row.OwnRunning,
+		OwnNeedsAttention: row.OwnNeedsAttention,
+		LastActivityAt:    nullTimePtr(row.LastActivityAt),
+	}
+}
+
 // ChatProjectInstructions converts a project's stored instructions.
 func ChatProjectInstructions(row database.GetChatProjectInstructionsByProjectIDRow) codersdk.ChatProjectInstructions {
 	updatedAt := row.ChatProjectInstruction.UpdatedAt
@@ -2226,6 +2264,7 @@ func ChatWithDiffStatuses(
 		Labels:            labels,
 		ClientType:        codersdk.ChatClientType(c.ClientType),
 		LastError:         lastError,
+		AutomationID:      nullUUIDPtr(c.AutomationID),
 	}
 	if c.LastTurnSummary.Valid {
 		chat.LastTurnSummary = &c.LastTurnSummary.String

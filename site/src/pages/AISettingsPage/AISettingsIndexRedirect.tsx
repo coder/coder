@@ -19,13 +19,13 @@ export const AISettingsIndexRedirect = () => {
 		{ enabled: !permissions.editDeploymentConfig },
 	);
 	const spendOrganizationsQuery = useQuery({
-		...aiSpendOrganizations(),
+		...aiSpendOrganizations(organizations),
 		enabled:
 			entitlements.features.aibridge.enabled &&
 			!permissions.editDeploymentConfig,
 	});
 
-	if (permissions.viewAnyAIProvider) {
+	if (permissions.viewAnyAIProviderConfig) {
 		return <Navigate to="/ai/settings/providers" replace />;
 	}
 

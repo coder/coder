@@ -49,7 +49,7 @@ export const AIGovernanceSettingsPageView: React.FC<
 									You have access to AI Governance, but it still needs to be
 									setup. Check out the{" "}
 									<Link
-										href={docs("/ai-governance/ai-gateway")}
+										href={docs("/ai-governance/connect/ai-gateway")}
 										target="_blank"
 									>
 										AI Gateway

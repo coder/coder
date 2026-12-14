@@ -54,13 +54,16 @@ func (api *API) validateWorkspaceSecretInputs(secrets []codersdk.WorkspaceSecret
 				})
 			}
 			seenEnvNames[secret.EnvName] = struct{}{}
-			if _, dup := seenFilePaths[secret.FilePath]; dup && secret.FilePath != "" {
+			key := workspacesecrets.FilePathKey(secret.FilePath)
+			if _, dup := seenFilePaths[key]; dup {
 				fieldErrs = append(fieldErrs, codersdk.ValidationError{
 					Field:  codersdk.UserSecretFilePathField,
 					Detail: fmt.Sprintf("file_path %q is used by more than one secret in this request.", secret.FilePath),
 				})
 			}
-			seenFilePaths[secret.FilePath] = struct{}{}
+			if key != "" {
+				seenFilePaths[key] = struct{}{}
+			}
 		}
 		validations = append(validations, prefixUserSecretValidationErrors(i, fieldErrs)...)
 	}
