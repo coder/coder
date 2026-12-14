@@ -25,10 +25,10 @@ import { workspaceScheduleLabel } from "./userWorkspaceSchedule";
 
 type ExcludeWorkspacesFieldProps = {
 	workspaces: readonly Workspace[];
-	excludedIds: readonly string[];
+	excludedWorkspaceIds: readonly string[];
 	disabled?: boolean;
 	error?: string;
-	onChange: (excludedIds: string[]) => void;
+	onChange: (excludedWorkspaceIds: string[]) => void;
 };
 
 type TemplateNameProps = { workspace: Workspace };
@@ -51,14 +51,18 @@ const TemplateName: React.FC<TemplateNameProps> = ({ workspace }) => {
 /** Picks workspaces that keep their own schedule. */
 export const ExcludeWorkspacesField: React.FC<ExcludeWorkspacesFieldProps> = ({
 	workspaces,
-	excludedIds,
+	excludedWorkspaceIds,
 	disabled,
 	error,
 	onChange,
 }) => {
 	const id = useId();
-	const excluded = workspaces.filter((w) => excludedIds.includes(w.id));
-	const options = workspaces.filter((w) => !excludedIds.includes(w.id));
+	const excluded = workspaces.filter((w) =>
+		excludedWorkspaceIds.includes(w.id),
+	);
+	const options = workspaces.filter(
+		(w) => !excludedWorkspaceIds.includes(w.id),
+	);
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -92,7 +96,9 @@ export const ExcludeWorkspacesField: React.FC<ExcludeWorkspacesFieldProps> = ({
 									key={workspace.id}
 									value={workspace.name}
 									keywords={[workspace.template_name]}
-									onSelect={() => onChange([...excludedIds, workspace.id])}
+									onSelect={() =>
+										onChange([...excludedWorkspaceIds, workspace.id])
+									}
 								>
 									<span className="min-w-0 truncate">{workspace.name}</span>
 									<TemplateName workspace={workspace} />
@@ -140,7 +146,9 @@ export const ExcludeWorkspacesField: React.FC<ExcludeWorkspacesFieldProps> = ({
 										disabled={disabled}
 										aria-label={`Remove ${workspace.name}`}
 										onClick={() =>
-											onChange(excludedIds.filter((x) => x !== workspace.id))
+											onChange(
+												excludedWorkspaceIds.filter((x) => x !== workspace.id),
+											)
 										}
 									>
 										Remove

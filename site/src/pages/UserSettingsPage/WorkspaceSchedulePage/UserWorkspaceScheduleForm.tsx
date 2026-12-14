@@ -30,7 +30,7 @@ const SAVE_DELAY_MS = 1000;
 
 type FormValues = WorkspaceScheduleFormValues & {
 	applyToExistingWorkspaces: boolean;
-	excludedIds: string[];
+	excludedWorkspaceIds: string[];
 };
 
 type UserWorkspaceScheduleFormProps = {
@@ -53,13 +53,13 @@ export const UserWorkspaceScheduleForm: React.FC<
 	const allExcluded = (values: FormValues) =>
 		values.applyToExistingWorkspaces &&
 		Boolean(workspaces?.length) &&
-		workspaces?.every(({ id }) => values.excludedIds.includes(id));
+		workspaces?.every(({ id }) => values.excludedWorkspaceIds.includes(id));
 	// Seeded once, so the refetch after a save keeps edits made since.
 	const [values, setValues] = useState<FormValues>(() => ({
 		...scheduleToFormValues(initialSchedule),
 		applyToExistingWorkspaces:
 			initialSchedule.apply_to_existing_workspaces ?? false,
-		excludedIds: [...(initialSchedule.excluded_workspace_ids ?? [])],
+		excludedWorkspaceIds: [...(initialSchedule.excluded_workspace_ids ?? [])],
 	}));
 	const { debounced: saveLater } = useDebouncedFunction((next: FormValues) => {
 		if (isMissingAutostartDays(next) || allExcluded(next)) {
@@ -71,8 +71,8 @@ export const UserWorkspaceScheduleForm: React.FC<
 			...(next.applyToExistingWorkspaces && {
 				apply_to_existing_workspaces: true,
 			}),
-			...(next.excludedIds.length > 0 && {
-				excluded_workspace_ids: next.excludedIds,
+			...(next.excludedWorkspaceIds.length > 0 && {
+				excluded_workspace_ids: next.excludedWorkspaceIds,
 			}),
 		});
 	}, SAVE_DELAY_MS);
@@ -179,13 +179,15 @@ export const UserWorkspaceScheduleForm: React.FC<
 					{workspaces && (
 						<ExcludeWorkspacesField
 							workspaces={workspaces}
-							excludedIds={values.excludedIds}
+							excludedWorkspaceIds={values.excludedWorkspaceIds}
 							error={
 								allExcluded(values)
 									? "All workspaces are excluded. Remove at least one, or uncheck the option above."
 									: undefined
 							}
-							onChange={(excludedIds) => edit({ excludedIds })}
+							onChange={(excludedWorkspaceIds) =>
+								edit({ excludedWorkspaceIds })
+							}
 						/>
 					)}
 				</ScheduleSection>
