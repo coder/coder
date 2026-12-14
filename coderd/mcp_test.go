@@ -4410,20 +4410,31 @@ func TestMCPServerOAuth2ConnectForUser(t *testing.T) {
 		_, err = ownerClient.UserMCPServerOAuth2Disconnect(ctx, orgID, audited.ID.String(), config.ID)
 		require.NoError(t, err)
 
-		var actions []database.AuditAction
+		// The dashboard disconnects through the route that names no user.
+		authURL, flowCookie := coderdtest.StartMCPServerOAuth2Connect(t, ownerClient, orgID, config.ID, owner.UserID)
+		status, _ := callback(ctx, t, ownerClient, config, authURL.Query().Get("state"), flowCookie)
+		require.Equal(t, http.StatusOK, status)
+		require.NoError(t, ownerClient.MCPServerOAuth2Disconnect(ctx, config.ID))
+
+		actions := map[string][]database.AuditAction{}
 		for _, log := range mAudit.AuditLogs() {
-			if log.ResourceType != database.ResourceTypeMCPServerUserToken || log.ResourceTarget != audited.Username {
+			if log.ResourceType != database.ResourceTypeMCPServerUserToken || !strings.Contains(string(log.AdditionalFields), config.ID.String()) {
 				continue
 			}
-			actions = append(actions, log.Action)
+			actions[log.ResourceTarget] = append(actions[log.ResourceTarget], log.Action)
 			require.Equal(t, owner.UserID, log.UserID)
 			require.Equal(t, orgID, log.OrganizationID)
-			require.Contains(t, string(log.AdditionalFields), config.ID.String())
 		}
-		require.Equal(t, []database.AuditAction{
-			database.AuditActionCreate,
-			database.AuditActionWrite,
-			database.AuditActionDelete,
+		require.Equal(t, map[string][]database.AuditAction{
+			audited.Username: {
+				database.AuditActionCreate,
+				database.AuditActionWrite,
+				database.AuditActionDelete,
+			},
+			coderdtest.FirstUserParams.Username: {
+				database.AuditActionCreate,
+				database.AuditActionDelete,
+			},
 		}, actions)
 	})
 }
