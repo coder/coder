@@ -32,6 +32,15 @@ export const TableOfContents: Story = {
 	},
 };
 
+export const TableOfContentsWithoutHeadings: Story = {
+	args: { readme: "Plain text without any headings." },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Table of contents" }),
+		);
+	},
+};
+
 export const Empty: Story = {
 	args: { readme: "" },
 };

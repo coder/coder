@@ -78,6 +78,7 @@ export const TemplateDocsPageView: React.FC<TemplateDocsPageViewProps> = ({
 	const body = frontMatter(readme).body;
 	const contentRef = useRef<HTMLDivElement>(null);
 	const [tocOpen, setTocOpen] = useState(false);
+	// Radix would return focus to the trigger on close, taking it off the heading.
 	const navigatingFromToc = useRef(false);
 	const [headings, setHeadings] = useState<Heading[]>([]);
 
@@ -98,10 +99,10 @@ export const TemplateDocsPageView: React.FC<TemplateDocsPageViewProps> = ({
 
 	return (
 		<div
-			className="rounded-lg border border-solid border-border bg-surface-primary"
+			className="rounded-lg border border-solid bg-surface-primary"
 			id="readme"
 		>
-			<div className="flex items-center gap-4 border-b border-border py-2 pr-4 pl-6">
+			<div className="flex items-center gap-4 border-b py-2 pr-4 pl-6">
 				<span className="flex-1 font-semibold text-content-secondary">
 					README.md
 				</span>
@@ -169,7 +170,7 @@ export const TemplateDocsPageView: React.FC<TemplateDocsPageViewProps> = ({
 					</PopoverContent>
 				</Popover>
 			</div>
-			<div ref={contentRef} className="max-w-[860px] px-8 pt-2 pb-12">
+			<div ref={contentRef} className="max-w-215 px-8 pt-2 pb-12">
 				<Markdown
 					rehypePlugins={[rehypeSlug]}
 					components={{
