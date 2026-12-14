@@ -247,13 +247,24 @@ Each model has two reasoning effort settings.
 **Max Reasoning Effort** is the highest level a user can select.
 Both accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 
+Some models don't accept every level.
+Coder detects the levels that a model accepts from the provider type and the model identifier.
+When Coder knows of no limit for a model, Coder treats that model as accepting every level.
+Users can select the accepted levels up to **Max Reasoning Effort**.
+If every accepted level is above **Max Reasoning Effort**, users can select only the lowest accepted level.
+
+A level that users can't select moves to the next selectable level above it.
+If no selectable level is above it, the level moves to the highest selectable level.
+Coder applies this rule to **Default Reasoning Effort**.
+Coder also applies it to a level that a user selected before the selectable levels changed, and to a level that an API request sets on a chat.
+
 Coder detects a reasoning model from the model identifier.
 Coder treats a Gemini 3 or later model as a reasoning model, including a model released after your Coder version.
 To override the detection for a model, expand **Advanced** in the model form and set **Reasoning** to one of these values:
 
 - **Auto**: Coder uses its own detection.
 - **On**: Select this value for a reasoning model that Coder doesn't detect, such as a model released after your Coder version.
-  A Gemini model receives a thinking configuration and shows its thoughts, and Coder maps the selected reasoning effort to `low`, `medium`, or `high`.
+  A Gemini model receives a thinking configuration and shows its thoughts, and Coder treats it as accepting `low`, `medium`, and `high`.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder omits **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_completion_tokens` instead of `max_tokens`.
   **On** changes no other model, and it doesn't change a model that Coder already detects as a reasoning model.
@@ -379,7 +390,7 @@ Resolution order, evaluated per chat or subagent from the chat's organization:
 1. The chat's selected model (or the organization default for new chats).
 
 If a referenced model is later disabled or deleted, that layer is skipped and resolution falls through to the next, with two exceptions: an unusable explicit `spawn_agent` `model_config_id` fails the tool call, and an unusable title generation override skips titles, status labels, and summaries instead of falling back.
-Agents discover selectable models (and their reasoning effort ranges) with the `list_subagent_models` tool, which only returns enabled models usable with the chat owner's credentials.
+Agents discover selectable models (and their reasoning effort levels) with the `list_subagent_models` tool, which only returns enabled models usable with the chat owner's credentials.
 Computer use subagents reject explicit model selection and skip the chat's selected model: they run on the **Computer use** admin override, or on the organization default model when no override is set or the override model is unavailable.
 
 > [!NOTE]

@@ -1,7 +1,6 @@
 package chatprovider
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -25,7 +24,7 @@ func applyGoogleCompatThinkingConfig(
 	config codersdk.ChatModelCallConfig,
 	effort *string,
 ) fantasy.ProviderOptions {
-	if !model.Valid() || NormalizeProvider(model.Provider()) != fantasyopenaicompat.Name {
+	if NormalizeProvider(model.Provider()) != fantasyopenaicompat.Name {
 		return options
 	}
 	var pinned *codersdk.ChatModelGoogleThinkingConfig
@@ -49,21 +48,20 @@ func applyGoogleCompatThinkingConfig(
 }
 
 // googleCompatThinkingSupport reports whether a model ID on the
-// OpenAI-compatible path is a thinking-capable Gemini model, returning the
-// normalized model ID and its supported thinking levels (empty for the
-// budget-based 2.5 families). reasoning is the admin's answer: false makes no
-// Gemini model capable.
-func googleCompatThinkingSupport(modelID string, reasoning *bool) (string, []fantasygoogle.ThinkingLevel, bool) {
+// OpenAI-compatible path is a thinking-capable Gemini model, returning its
+// supported thinking levels (empty for the budget-based 2.5 families).
+// reasoning is the admin's answer: false makes no Gemini model capable.
+func googleCompatThinkingSupport(modelID string, reasoning *bool) ([]fantasygoogle.ThinkingLevel, bool) {
 	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(modelID)), "models/")
 	normalized = strings.TrimPrefix(normalized, "google/")
 	if !strings.HasPrefix(normalized, "gemini-") || (reasoning != nil && !*reasoning) {
-		return "", nil, false
+		return nil, false
 	}
 	supported := googleCompatThinkingLevels(normalized, reasoning)
 	if len(supported) == 0 && !googleSupportsThinkingBudget(normalized) {
-		return "", nil, false
+		return nil, false
 	}
-	return normalized, supported, true
+	return supported, true
 }
 
 // googleCompatThinkingLevels returns the thinking levels of a normalized
@@ -86,14 +84,14 @@ func googleCompatThinkingLevels(normalized string, reasoning *bool) []fantasygoo
 // when the model is not a thinking-capable Gemini model. It defaults
 // include_thoughts to enabled so Gemini models surface thinking in the chat
 // UI. A pinned thinking_budget wins over effort; effort overrides a pinned
-// thinking_level.
+// thinking_level, which otherwise moves to the nearest level the model accepts.
 func googleCompatThinkingConfig(
 	modelID string,
 	reasoning *bool,
 	effort *string,
 	pinned *codersdk.ChatModelGoogleThinkingConfig,
 ) map[string]any {
-	normalized, supported, capable := googleCompatThinkingSupport(modelID, reasoning)
+	supported, capable := googleCompatThinkingSupport(modelID, reasoning)
 	if !capable {
 		return nil
 	}
@@ -111,13 +109,13 @@ func googleCompatThinkingConfig(
 	case pinned.ThinkingBudget != nil:
 		thinkingConfig["thinking_budget"] = *pinned.ThinkingBudget
 	case effort != nil && len(supported) > 0:
-		level := clampGoogleThinkingLevel(googleThinkingLevel(*effort), supported)
-		thinkingConfig["thinking_level"] = strings.ToLower(level)
+		thinkingConfig["thinking_level"] = strings.ToLower(googleThinkingLevel(*effort))
 	case effort != nil:
-		thinkingConfig["thinking_budget"] = googleCompatThinkingBudget(normalized, *effort)
+		thinkingConfig["thinking_budget"] = googleCompatThinkingBudget(*effort)
 	case pinnedLevel != nil && len(supported) > 0:
-		level := clampGoogleThinkingLevel(*pinnedLevel, supported)
-		thinkingConfig["thinking_level"] = strings.ToLower(level)
+		accepted := detectedReasoningEfforts(fantasyopenaicompat.Name, modelID, reasoning)
+		level := nearestReasoningEffort(strings.ToLower(*pinnedLevel), accepted)
+		thinkingConfig["thinking_level"] = strings.ToLower(googleThinkingLevel(level))
 	}
 	return thinkingConfig
 }
@@ -156,15 +154,10 @@ func googleSupportsThinkingBudget(normalized string) bool {
 // googleCompatThinkingBudget maps the global reasoning effort scale onto the
 // thinking budgets Google's OpenAI-compatible endpoint uses when translating
 // reasoning_effort for pre-Gemini-3 models, keeping effort semantics intact
-// when reasoning_effort is replaced by an explicit thinking_config. Pro
-// models cannot disable thinking (budget 0 is rejected: "This model only
-// works in thinking mode"), so "none" clamps up to the low budget for them.
-func googleCompatThinkingBudget(modelID string, effort string) int {
+// when reasoning_effort is replaced by an explicit thinking_config.
+func googleCompatThinkingBudget(effort string) int {
 	switch effort {
 	case codersdk.ChatModelReasoningEffortNone:
-		if slices.Contains(strings.Split(strings.TrimPrefix(modelID, "gemini-"), "-"), "pro") {
-			return 1024
-		}
 		return 0
 	case codersdk.ChatModelReasoningEffortMinimal, codersdk.ChatModelReasoningEffortLow:
 		return 1024

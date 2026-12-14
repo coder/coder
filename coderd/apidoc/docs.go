@@ -16939,6 +16939,51 @@ const docTemplate = `{
                         "CoderSessionToken": []
                     }
                 ]
+            },
+            "put": {
+                "description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Update user default workspace schedule",
+                "operationId": "update-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New default workspace schedule",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateUserDefaultWorkspaceScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
             }
         },
         "/api/v2/users/{user}/workspace/{workspacename}": {
@@ -24694,6 +24739,10 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "default_reasoning_effort": {
+                    "description": "The level a request uses when the user selects no level. It is one of\n` + "`" + `reasoning_efforts` + "`" + `.",
+                    "type": "string"
+                },
                 "display_name": {
                     "type": "string"
                 },
@@ -24718,7 +24767,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "reasoning_efforts": {
-                    "description": "Lists selectable reasoning effort values through the model's configured\nmaximum.",
+                    "description": "Lists the reasoning effort levels a user can select: the levels the model\naccepts, up to the model's configured maximum. When every accepted level is\nabove the maximum, it lists the lowest accepted level alone.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -35781,6 +35830,17 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "type": "string"
+                },
+                "ttl_ms": {
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.UpdateUserEmailRequest": {
             "type": "object",
             "required": [
@@ -36425,7 +36485,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ttl_ms": {
-                    "description": "TTLMillis is how long a workspace runs after it starts. Nil means the\nworkspace uses the template's default TTL.",
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
                     "type": "integer"
                 }
             }

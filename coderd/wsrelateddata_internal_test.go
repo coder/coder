@@ -441,7 +441,7 @@ func newWSRelatedFixture() wsrelatedFixture {
 		TemplateID:          uuid.New(),
 		Name:                "workspace",
 		AutostartSchedule:   nullString("CRON_TZ=UTC 0 9 * * 1-5"),
-		Ttl:                 sql.NullInt64{Int64: int64(time.Hour), Valid: true},
+		TTL:                 sql.NullInt64{Int64: int64(time.Hour), Valid: true},
 		LastUsedAt:          now,
 		DormantAt:           nullTime(now),
 		DeletingAt:          nullTime(now),

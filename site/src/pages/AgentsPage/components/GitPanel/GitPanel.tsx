@@ -14,7 +14,7 @@ import {
 	RefreshCwIcon,
 	RowsIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "react-query";
 import {
 	invalidateChatDiffContents,
@@ -54,21 +54,13 @@ import {
 	computeRepoStats,
 	type DiffStats,
 	type GitView,
+	type GitViewRequest,
+	isSelectableRef,
+	primaryRefIdFor,
 	repoBranchLabel,
 	repoLabel,
 	viewIdFor,
 } from "./gitViews";
-
-// A keyless row predates the keyed schema and the API cannot select
-// it: an empty selector means the primary ref. Only a keyless primary
-// can stay selectable; any other keyless row would fetch the primary's
-// diff under its own title.
-const isSelectableRef = (
-	status: ChatDiffStatus,
-	primaryRefId: string,
-): boolean =>
-	viewIdFor(status) === primaryRefId ||
-	Boolean(status.remote_origin || status.git_branch);
 
 // Union of currently-dirty and ever-dirty repos (still known to
 // the watcher), so a clean-revert does not hide the entry.
@@ -118,6 +110,18 @@ type GitPanelProps = {
 	 * file and then reverts it.
 	 */
 	everDirty: ReadonlySet<string>;
+	/**
+	 * A view to show. Each new request id switches the view once, mounted or
+	 * not, and the user can switch away after. A view that no longer exists
+	 * falls back like any other stale view.
+	 */
+	viewRequest?: GitViewRequest;
+	/**
+	 * Called once the panel consumes `viewRequest`, whether it shows that view
+	 * or falls back from a stale one, so the owner can drop the request and a
+	 * remounted panel does not apply it again.
+	 */
+	onViewRequestApplied?: (id: number) => void;
 };
 
 type ViewItemBase = {
@@ -260,6 +264,8 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 	primaryDiffStatus,
 	chatInputRef,
 	everDirty,
+	viewRequest,
+	onViewRequestApplied,
 }) => {
 	const { isExpanded } = useTabPanelState();
 
@@ -272,15 +278,26 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 
 	// Default to the first local repo when nothing has been pushed
 	// upstream yet, so the panel opens on the diff the user just made.
-	const primaryRefId = primaryDiffStatus
-		? viewIdFor(primaryDiffStatus)
-		: "remote";
+	const primaryRefId = primaryRefIdFor(primaryDiffStatus);
 	const [view, setView] = useState<GitView>(() => {
 		if (!showRemoteTab && localRepos.length > 0) {
 			return { type: "local", repoRoot: localRepos[0] };
 		}
 		return { type: "remote", refId: primaryRefId };
 	});
+	const [appliedRequestId, setAppliedRequestId] = useState<number>();
+	if (viewRequest && viewRequest.id !== appliedRequestId) {
+		setAppliedRequestId(viewRequest.id);
+		setView(viewRequest.view);
+	}
+	const reportViewRequestApplied = useEffectEvent((id: number) =>
+		onViewRequestApplied?.(id),
+	);
+	useEffect(() => {
+		if (appliedRequestId !== undefined) {
+			reportViewRequestApplied(appliedRequestId);
+		}
+	}, [appliedRequestId]);
 
 	const [diffStyle, setDiffStyle] = useState<DiffStyle>(loadDiffStyle);
 
