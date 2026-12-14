@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	"github.com/gofrs/flock"
+	"github.com/natefinch/atomic"
 	"github.com/ory/dockertest/v3"
 	"github.com/ory/dockertest/v3/docker"
 	"golang.org/x/xerrors"
@@ -36,6 +38,9 @@ type ConnectionParams struct {
 }
 
 func (p ConnectionParams) DSN() string {
+	if strings.HasPrefix(p.Host, "/") {
+		return fmt.Sprintf("postgres://%s:%s@/%s?host=%s&port=%s&sslmode=disable", p.Username, p.Password, p.DBName, url.QueryEscape(p.Host), p.Port)
+	}
 	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", p.Username, p.Password, p.Host, p.Port, p.DBName)
 }
 
@@ -55,8 +60,8 @@ var (
 )
 
 // initDefaultConnection initializes the default postgres connection parameters.
-// It first checks if the database is running at localhost:5432. If it is, it will
-// use that database. If it's not, it will start a new container and use that.
+// It selects an explicit socket or assigns one from the worker pool when configured.
+// With no socket configuration, it tries localhost:5432 and starts a container if needed.
 func initDefaultConnection(t TBSubset) error {
 	params := ConnectionParams{
 		Username: "postgres",
@@ -64,6 +69,26 @@ func initDefaultConnection(t TBSubset) error {
 		Host:     "127.0.0.1",
 		Port:     "5432",
 		DBName:   "postgres",
+	}
+	socketDir := os.Getenv("CODER_TEST_PG_SOCKET_DIR")
+	if root := os.Getenv("PG_SOCKETS"); socketDir == "" && root != "" {
+		if !strings.HasPrefix(root, "/") {
+			return xerrors.New("PG_SOCKETS must be an absolute Unix socket directory")
+		}
+		count, err := strconv.Atoi(os.Getenv("PG_WORKERS"))
+		if err != nil || count < 1 {
+			return xerrors.New("PG_WORKERS must be a positive integer")
+		}
+		socketDir, err = nextPostgresSocket(root, count)
+		if err != nil {
+			return err
+		}
+	}
+	if socketDir != "" {
+		if !strings.HasPrefix(socketDir, "/") {
+			return xerrors.New("CODER_TEST_PG_SOCKET_DIR must be an absolute Unix socket directory")
+		}
+		params.Host = socketDir
 	}
 	dsn := params.DSN()
 
@@ -97,7 +122,7 @@ func initDefaultConnection(t TBSubset) error {
 	}
 
 	// After the loop dbErr is the last connection error (if any).
-	if dbErr != nil && containsAnySubstring(dbErr.Error(), noPostgresRunningErrSubstrings) {
+	if dbErr != nil && socketDir == "" && containsAnySubstring(dbErr.Error(), noPostgresRunningErrSubstrings) {
 		// If there's no database running on the default port, we'll start a
 		// postgres container. We won't be cleaning it up so it can be reused
 		// by subsequent tests. It'll keep on running until the user terminates
@@ -136,9 +161,53 @@ func initDefaultConnection(t TBSubset) error {
 	return nil
 }
 
+func nextPostgresSocket(root string, count int) (_ string, err error) {
+	counter := filepath.Join(root, "next-worker")
+	// Keep the lock on a separate file so replacing the counter does not
+	// change which file concurrent processes lock.
+	lock := flock.New(counter + ".lock")
+	if err := lock.Lock(); err != nil {
+		return "", xerrors.Errorf("lock PostgreSQL worker counter: %w", err)
+	}
+	defer func() {
+		if closeErr := lock.Close(); closeErr != nil {
+			err = errors.Join(err, xerrors.Errorf("unlock PostgreSQL worker counter: %w", closeErr))
+		}
+	}()
+
+	worker := 0
+	data, err := os.ReadFile(counter)
+	switch {
+	case err == nil:
+		worker, err = strconv.Atoi(string(data))
+		if err != nil || worker < 0 || worker >= count {
+			return "", xerrors.Errorf("invalid PostgreSQL worker index %q for %d workers", data, count)
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return "", xerrors.Errorf("read PostgreSQL worker counter: %w", err)
+	}
+
+	next := strconv.Itoa((worker + 1) % count)
+	if err := atomic.WriteFile(counter, strings.NewReader(next)); err != nil {
+		return "", xerrors.Errorf("write PostgreSQL worker counter: %w", err)
+	}
+	return filepath.Join(root, strconv.Itoa(worker)), nil
+}
+
 type OpenOptions struct {
 	DBFrom *string
 	LogDSN bool
+	// timezone, when set, makes the broker apply the NewDB settings to the
+	// new database through its own connection.
+	timezone string
+}
+
+// withDBSettings makes Open apply the settings of NewDB, with the given time
+// zone, to the new database.
+func withDBSettings(timezone string) OpenOption {
+	return func(o *OpenOptions) {
+		o.timezone = timezone
+	}
 }
 
 type OpenOption func(*OpenOptions)

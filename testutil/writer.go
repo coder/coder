@@ -23,7 +23,7 @@ func NewWriterAttachedToInvocation(t *testing.T, logger slog.Logger, invocation 
 	r, w := io.Pipe()
 	invocation.Stdin = r
 	// Close the pipe at the end of the test to ensure any goroutine in the Invocation that reads from stdin won't leak.
-	t.Cleanup(func() {
+	Cleanup(t, func() {
 		_ = w.Close()
 	})
 	return &Writer{
@@ -37,7 +37,7 @@ func NewWriterAttachedToSSHSession(t *testing.T, l slog.Logger, session *ssh.Ses
 	r, w := io.Pipe()
 	session.Stdin = r
 	// Close the pipe at the end of the test to ensure any goroutine in the Invocation that reads from stdin won't leak.
-	t.Cleanup(func() {
+	Cleanup(t, func() {
 		_ = w.Close()
 	})
 	return &Writer{

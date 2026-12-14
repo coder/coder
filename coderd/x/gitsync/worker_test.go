@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -488,6 +489,109 @@ func TestWorker_RefresherError_BacksOffRow(t *testing.T) {
 	assert.Equal(t, int32(1), upsertCount.Load())
 	// PublishDiffStatusChange was called only for the successful row.
 	assert.Equal(t, int32(1), publishCount.Load())
+}
+
+// TestWorker_RateLimitAndRejectedBackoff proves that both a directly
+// rate-limited row and a row skipped in the same batch wait for the provider's
+// RetryAfter (clamped to [0, one hour]) with distinct per-row jitter, while a
+// RejectedError keeps the shorter DiffStatusTTL without jitter.
+func TestWorker_RateLimitAndRejectedBackoff(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		retryDelay time.Duration
+		minBackoff time.Duration
+		rejected   bool
+	}{
+		{name: "RetryAfter", retryDelay: 30 * time.Minute, minBackoff: 30 * time.Minute},
+		{name: "AtOneHourCap", retryDelay: time.Hour, minBackoff: time.Hour},
+		{name: "CappedAtOneHour", retryDelay: 24 * time.Hour, minBackoff: time.Hour},
+		{name: "MaxDurationCapped", retryDelay: math.MaxInt64, minBackoff: time.Hour},
+		{name: "PastRetryAfter", retryDelay: -5 * time.Minute, minBackoff: 0},
+		{name: "Rejected", rejected: true, minBackoff: gitsync.DiffStatusTTL},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			clock := quartz.NewMock(t)
+			ownerID := uuid.New()
+
+			// Same owner and origin with concurrency 1 guarantees the second
+			// row takes the in-batch skip path so both error paths are verified.
+			// Distinct branches ensure the skip cannot be explained by
+			// branch-level deduplication.
+			rows := []database.AcquireStaleChatDiffStatusesRow{
+				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature-a"),
+				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature-b"),
+			}
+
+			store := dbmock.NewMockStore(gomock.NewController(t))
+			store.EXPECT().AcquireStaleChatDiffStatuses(gomock.Any(), gomock.Any()).Return(rows, nil)
+			var backoffs []database.BackoffChatDiffStatusParams
+			tickDone := make(chan struct{})
+			store.EXPECT().BackoffChatDiffStatus(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, arg database.BackoffChatDiffStatusParams) error {
+					backoffs = append(backoffs, arg)
+					if len(backoffs) == len(rows) {
+						close(tickDone)
+					}
+					return nil
+				},
+			).Times(len(rows))
+
+			var calls atomic.Int32
+			provider := &mockProvider{
+				parseRepositoryOrigin: func(string) (string, string, string, bool) {
+					return "owner", "repo", rows[0].GitRemoteOrigin, true
+				},
+				resolveBranchPR: func(context.Context, string, gitprovider.BranchRef) (*gitprovider.PRRef, error) {
+					calls.Add(1)
+					if tc.rejected {
+						return nil, gitprovider.RejectedError("permission denied")
+					}
+					return nil, &gitprovider.RateLimitError{RetryAfter: clock.Now().Add(tc.retryDelay)}
+				},
+			}
+
+			providers := func(context.Context, string) gitprovider.Provider {
+				return provider
+			}
+			tokens := func(context.Context, uuid.UUID, string) (*string, error) {
+				return new("test-token"), nil
+			}
+
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+			refresher := gitsync.NewRefresher(
+				providers,
+				tokens,
+				logger,
+				clock,
+				gitsync.WithConcurrency(1),
+			)
+			worker := gitsync.NewWorker(store, refresher, nil, clock, logger)
+
+			tickOnce(ctx, t, clock, worker, tickDone)
+
+			require.Equal(t, int32(1), calls.Load(), "the other row must be skipped within its group")
+			require.Len(t, backoffs, len(rows))
+			earliest := clock.Now().UTC().Add(tc.minBackoff)
+			for i, backoff := range backoffs {
+				require.Equal(t, rows[i].ChatID, backoff.ChatID)
+				if tc.rejected {
+					require.Equal(t, earliest, backoff.StaleAt)
+					continue
+				}
+
+				require.WithinRange(t, backoff.StaleAt, earliest,
+					earliest.Add(gitsync.DiffStatusTTL-time.Nanosecond))
+			}
+			if !tc.rejected {
+				require.NotEqual(t, backoffs[0].StaleAt, backoffs[1].StaleAt,
+					"each rate-limited row must get its own jitter")
+			}
+		})
+	}
 }
 
 func TestWorker_UpsertError_ContinuesNextRow(t *testing.T) {

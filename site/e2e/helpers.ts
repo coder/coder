@@ -1,5 +1,6 @@
-import { type ChildProcess, exec, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import type { Server } from "node:http";
 import net from "node:net";
 import path from "node:path";
@@ -575,13 +576,15 @@ export const startAgentWithCommand = async (
 };
 
 export const stopAgent = async (cp: ChildProcess) => {
-	// The command `kill` is used to terminate an agent started as a standalone binary.
-	exec(`kill ${cp.pid}`, (error) => {
-		if (error) {
-			throw new Error(`exec error: ${JSON.stringify(error)}`);
-		}
-	});
-	await waitUntilUrlIsNotResponding(`http://localhost:${prometheusPort}`);
+	// Wait for this agent process to exit. Agents started by parallel workers
+	// share the fixed metrics port, so the port can stay open after this
+	// agent is gone.
+	if (cp.exitCode !== null || cp.signalCode !== null) {
+		return;
+	}
+	const exited = once(cp, "exit");
+	cp.kill();
+	await exited;
 };
 
 export const waitUntilUrlIsNotResponding = async (url: string) => {

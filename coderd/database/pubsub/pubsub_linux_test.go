@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -152,19 +153,11 @@ func TestPubsub_ordering(t *testing.T) {
 	}
 }
 
-// disconnectTestPort is the hardcoded port for TestPubsub_Disconnect.  In this test we need to be able to stop Postgres
-// and restart it on the same port.  If we use an ephemeral port, there is a chance the OS will reallocate before we
-// start back up.  The downside is that if the test crashes and leaves the container up, subsequent test runs will fail
-// until we manually kill the container.
-const disconnectTestPort = 26892
-
 // nolint: paralleltest
 func TestPubsub_Disconnect(t *testing.T) {
-	// we always use a Docker container for this test, even in CI, since we need to be able to kill
-	// postgres and bring it back on the same port.
-	connectionURL, closePg, err := dbtestutil.OpenContainerized(t, dbtestutil.DBContainerOptions{Port: disconnectTestPort})
+	fixture, err := dbtestutil.DefaultBroker.Create(t)
 	require.NoError(t, err)
-	defer closePg()
+	connectionURL := fixture.DSN()
 	db, err := sql.Open("postgres", connectionURL)
 	require.NoError(t, err)
 	defer db.Close()
@@ -214,7 +207,18 @@ func TestPubsub_Disconnect(t *testing.T) {
 	require.Equal(t, "0", m)
 	require.Equal(t, health.SeverityOK, ps.HealthReport(ctx).Severity)
 
-	closePg()
+	// Connect through postgres so we can disable and re-enable the fixture database.
+	adminParams := fixture
+	adminParams.DBName = "postgres"
+	admin, err := sql.Open("postgres", adminParams.DSN())
+	require.NoError(t, err)
+	defer admin.Close()
+	alterDatabase := "ALTER DATABASE " + pq.QuoteIdentifier(fixture.DBName)
+	_, err = admin.ExecContext(ctx, alterDatabase+" ALLOW_CONNECTIONS false")
+	require.NoError(t, err)
+	_, err = admin.ExecContext(ctx, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", fixture.DBName)
+	require.NoError(t, err)
+
 	// write some more messages until we hit an error
 	j := 100
 	for {
@@ -239,11 +243,8 @@ func TestPubsub_Disconnect(t *testing.T) {
 			report.Warnings[0].Code == health.CodePubsubNotConnected
 	}, testutil.WaitLong, testutil.IntervalFast)
 
-	// restart postgres on the same port --- since we only use LISTEN/NOTIFY it doesn't
-	// matter that the new postgres doesn't have any persisted state from before.
-	_, closeNewPg, err := dbtestutil.OpenContainerized(t, dbtestutil.DBContainerOptions{Port: disconnectTestPort})
+	_, err = admin.ExecContext(ctx, alterDatabase+" ALLOW_CONNECTIONS true")
 	require.NoError(t, err)
-	defer closeNewPg()
 
 	// now write messages until we DON'T hit an error -- pubsub is back up.
 	for {

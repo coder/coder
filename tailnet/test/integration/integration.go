@@ -161,7 +161,7 @@ type derpServer struct {
 func newDerpServer(t *testing.T, logger slog.Logger) *derpServer {
 	derpSrv := derp.NewServer(key.NewNode(), tailnet.Logger(logger.Named("derp")))
 	derpHandler, derpCloseFunc := tailnet.WithWebsocketSupport(derpSrv, derphttp.Handler(derpSrv))
-	t.Cleanup(derpCloseFunc)
+	testutil.Cleanup(t, derpCloseFunc)
 	return &derpServer{
 		srv:     derpSrv,
 		Handler: derpHandler,
@@ -180,7 +180,7 @@ func (o SimpleServerOptions) Router(t *testing.T, logger slog.Logger) *chi.Mux {
 	coord := tailnet.NewCoordinator(logger)
 	var coordPtr atomic.Pointer[tailnet.Coordinator]
 	coordPtr.Store(&coord)
-	t.Cleanup(func() { _ = coord.Close() })
+	testutil.Cleanup(t, func() { _ = coord.Close() })
 
 	cm := connManager{
 		conns: make(map[uuid.UUID]net.Conn),
@@ -203,7 +203,7 @@ func (o SimpleServerOptions) Router(t *testing.T, logger slog.Logger) *chi.Mux {
 
 	derpServer := atomic.Pointer[derpServer]{}
 	derpServer.Store(newDerpServer(t, logger))
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		derpServer.Load().Close()
 	})
 
@@ -329,7 +329,7 @@ func (o SimpleServerOptions) StartServer(t *testing.T, logger slog.Logger, liste
 			t.Error("HTTP server error:", err)
 		}
 	}()
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = srv.Close()
 		<-serveDone
 	})
@@ -471,7 +471,7 @@ func (UDPEchoService) StartService(t *testing.T, logger slog.Logger, _ *tailnet.
 	require.NoError(t, err)
 	require.NoError(t, sockErr)
 	logger.Info(context.Background(), "started UDPEcho server")
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		lCloseErr := l.Close()
 		if lCloseErr != nil {
 			t.Logf("error closing UDPEcho listener: %v", lCloseErr)
@@ -504,7 +504,7 @@ func startClientOptions(t *testing.T, logger slog.Logger, serverURL *url.URL, me
 	//nolint:bodyclose
 	ws, _, err := websocket.Dial(context.Background(), u.String(), nil)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = ws.Close(websocket.StatusNormalClosure, "closing websocket")
 	})
 
@@ -519,7 +519,7 @@ func startClientOptions(t *testing.T, logger slog.Logger, serverURL *url.URL, me
 
 	conn, err := tailnet.NewConn(options)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = conn.Close()
 	})
 
@@ -533,7 +533,7 @@ func startClientOptions(t *testing.T, logger slog.Logger, serverURL *url.URL, me
 		ctrl := tailnet.NewAgentCoordinationController(logger, conn)
 		coordination = ctrl.New(coord)
 	}
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		cctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 		defer cancel()
 		_ = coordination.Close(cctx)
@@ -627,7 +627,7 @@ func ExecBackground(t *testing.T, processName string, netNS *os.File, name strin
 		name: processName,
 		t:    t,
 	}
-	t.Cleanup(out.Flush)
+	testutil.Cleanup(t, out.Flush)
 	cmd.Stdout = out
 	cmd.Stderr = out
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -657,7 +657,7 @@ func ExecBackground(t *testing.T, processName string, netNS *os.File, name strin
 		return <-waitErr
 	}
 
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		select {
 		case err := <-waitErr:
 			if err != nil {

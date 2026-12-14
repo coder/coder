@@ -13,6 +13,8 @@ overrides:
   qs: 6.16.1
   brace-expansion@<2: 1.1.21
   minimatch@>=10: 11.0.1
+  # @tailwindcss/typography pins 6.0.10. Remove once it allows >=6.1.5.
+  postcss-selector-parser@<6.1.5: 6.1.5
 
 allowBuilds:
   cpu-features: false
