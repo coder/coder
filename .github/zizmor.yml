@@ -1,8 +1,0 @@
-rules:
-  dangerous-triggers:
-    ignore:
-      # This workflow uses pull_request_target intentionally: it needs
-      # write access to create backport branches and PRs. It only runs
-      # after merge (merged == true) and does not check out or execute
-      # untrusted PR code.
-      - "backport.yaml"

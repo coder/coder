@@ -11,12 +11,20 @@
 #
 # Usage:
 #   1. Add the "backport" label to a PR targeting main.
-#   2. When the PR merges (or if already merged), the workflow detects the
-#      target release/* branches and opens one cherry-pick PR per branch.
+#   2. After the PR merges, the workflow finds the target release/* branches
+#      and opens one cherry-pick PR per branch.
 #
-# Dependabot PRs that fix a Dependabot alert are labeled automatically when
-# they merge (.github/scripts/dependabot-alert-match.sh), which then starts the
-# backport.
+# The workflow doesn't run on pull request events. It runs:
+#   - on every push to main, which covers a label added before the merge,
+#   - every 15 minutes, which covers a label added after the merge and
+#     retries runs that failed, and
+#   - on demand: gh workflow run backport.yaml -f pr_number=<pr>
+# Each run asks the API which labeled, merged PRs still have no backport PR
+# (.github/scripts/backport-candidates.sh), so repeated runs are harmless.
+#
+# Dependabot PRs that fix a Dependabot alert are labeled automatically by the
+# scheduled run after they merge (.github/scripts/dependabot-alert-match.sh),
+# and the same run backports them.
 #
 # The created backport PRs follow existing repo conventions:
 #   - Branch:  backport/<pr>-to-<version>
@@ -26,56 +34,122 @@
 
 name: Backport
 on:
-  pull_request_target:
+  push:
     branches:
       - main
-    types:
-      - closed
-      - labeled
+  schedule:
+    - cron: "9,24,39,54 * * * *"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Merged PR to backport now. Empty looks at recent PRs instead."
+        type: string
+        required: false
+      lookback_hours:
+        description: "Without pr_number: look at PRs merged or labeled in the last N hours (1 to 720)"
+        type: number
+        default: 6
+      dry_run:
+        description: "List the backports without opening PRs or labeling Dependabot PRs"
+        type: boolean
+        default: false
 
 permissions: {}
 
-# Prevent duplicate runs for the same PR when both 'closed' and 'labeled'
-# fire in quick succession.
+# One sweep at a time. A run for a named PR gets its own group, so a waiting
+# sweep can't replace it.
 concurrency:
-  group: backport-${{ github.event.pull_request.number }}
+  group: backport-run-${{ inputs.pr_number || 'sweep' }}
+  cancel-in-progress: false
 
 jobs:
-  detect:
-    name: Detect target branches
+  find:
+    name: Find PRs to backport
+    # The App key below only signs for main, so a run from another ref can't
+    # do anything useful.
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
+      issues: read
+      pull-requests: read
       id-token: write # Cloud KMS signs the backporter App's JWT
-    # A merged PR is backported when it has the backport label. A merged
-    # Dependabot PR is also checked against Dependabot alerts and labeled when
-    # it fixed one. Adding the label with the App token starts a new run of
-    # this workflow, which does the backport.
-    if: >
-      github.event.pull_request.merged == true && (
-        contains(github.event.pull_request.labels.*.name, 'backport') ||
-        (
-          github.event.pull_request.user.login == 'dependabot[bot]' &&
-          github.event.pull_request.user.id == 49699333
-        )
-      )
     runs-on: ubuntu-latest
-    environment: main
+    timeout-minutes: 15
+    # The Dependabot steps need the App key, which is pinned to this
+    # environment. The job deploys nothing.
+    environment:
+      name: main
+      deployment: false
     outputs:
-      branches: ${{ steps.find.outputs.branches || '[]' }}
+      pairs: ${{ steps.find.outputs.pairs || '[]' }}
+    env:
+      PR_NUMBER: ${{ inputs.pr_number }}
+      # Much longer than the schedule interval, so a PR missed by a failed
+      # or delayed run is picked up by a later one.
+      LOOKBACK_HOURS: ${{ inputs.lookback_hours || 6 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Need all refs to discover release branches.
-          fetch-depth: 0
+          sparse-checkout: |
+            .github/scripts
+            scripts/release_channels
           persist-credentials: false
 
-      # GITHUB_TOKEN can't read Dependabot alerts, and a label added with it
-      # doesn't start the backport run. This only runs for Dependabot PRs that
-      # aren't labeled yet. The App's key is a non-exportable Cloud KMS key;
-      # only this workflow, in this environment, may sign with it.
+      # A merged Dependabot PR without the backport label is checked against
+      # Dependabot alerts and labeled when it fixed one. Scheduled runs do
+      # this, so each PR is checked again every 15 minutes while it is inside
+      # the window. Push runs skip it: GitHub updates the alerts a few seconds
+      # after the merge, too late for the run the merge starts.
+      - name: Find unlabeled Dependabot PRs
+        id: dependabot
+        if: ${{ github.event_name != 'push' && !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$LOOKBACK_HOURS" =~ ^[1-9][0-9]{0,2}$ ]] || ((LOOKBACK_HOURS > 720)); then
+            echo "::error::lookback_hours must be a whole number from 1 to 720, got \"${LOOKBACK_HOURS}\"."
+            exit 1
+          fi
+          if ! [[ -z "$PR_NUMBER" || "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::pr_number must be a number, got \"${PR_NUMBER}\"."
+            exit 1
+          fi
+
+          # 49699333 is the user ID of dependabot[bot]. A login can be
+          # imitated, an ID can't.
+          UNLABELED='.user.id == 49699333 and ([.labels[].name] | index("backport") == null)'
+          if [ -n "$PR_NUMBER" ]; then
+            LISTED="$PR_NUMBER"
+          else
+            SINCE=$(date -u -d "-${LOOKBACK_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)
+            # "since" matches any update, so the merge time is checked too.
+            LISTED=$(
+              gh api --paginate -X GET "repos/${GITHUB_REPOSITORY}/issues" \
+                -f state=closed -f creator='dependabot[bot]' -f since="$SINCE" -f per_page=100 \
+                --jq ".[] | select(${UNLABELED} and (.pull_request.merged_at // \"\") >= \"${SINCE}\") | .number"
+            )
+          fi
+
+          NUMBERS=""
+          for NUMBER in $LISTED; do
+            MATCH=$(
+              gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" \
+                --jq "select(.merged and .base.ref == \"main\" and ${UNLABELED}) | .number"
+            )
+            NUMBERS="${NUMBERS}${MATCH:+${MATCH} }"
+          done
+
+          echo "Dependabot PRs to check: ${NUMBERS:-none}"
+          echo "numbers=${NUMBERS}" >> "$GITHUB_OUTPUT"
+
+      # GITHUB_TOKEN can't read Dependabot alerts. The App's key is a
+      # non-exportable Cloud KMS key; only this workflow, in this environment,
+      # may sign with it.
       - name: Generate alert App token
         id: alert-token
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'backport') }}
+        if: ${{ steps.dependabot.outputs.numbers != '' }}
         uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
         with:
           client-id: ${{ secrets.BACKPORT_APP_ID }}
@@ -88,98 +162,91 @@ jobs:
             issues: write
             vulnerability_alerts: read
 
-      - name: Check Dependabot PR for backport
-        id: match
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'backport') }}
+      - name: Label Dependabot PRs for backport
+        id: label
+        if: ${{ steps.dependabot.outputs.numbers != '' }}
+        # One PR that can't be checked must not stop the backports of the
+        # others. The last step of the job fails the run instead.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.alert-token.outputs.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        # The script comes from the checked-out base branch, never from the PR.
-        run: bash .github/scripts/dependabot-alert-match.sh
-
-      - name: Label Dependabot PR for backport
-        if: ${{ steps.match.outputs.matched == 'true' }}
-        env:
-          GH_TOKEN: ${{ steps.alert-token.outputs.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        # Output is discarded because logs are public. To see the matched alerts, run dependabot-alert-match.sh locally (read-only).
-        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" -f 'labels[]=backport' >/dev/null
-
-      - name: Find target release branches
-        id: find
-        if: ${{ contains(github.event.pull_request.labels.*.name, 'backport') }}
-        env:
-          ESR_VERSIONS_FILE: scripts/release_channels/esr_versions.txt
+          NUMBERS: ${{ steps.dependabot.outputs.numbers }}
+          # The script's retry covers alerts that GitHub hasn't updated yet.
+          # Here the next scheduled run is the retry.
+          MATCH_ATTEMPTS: 1
+        # The scripts come from main, never from a PR.
         run: |
           set -euo pipefail
 
-          # Mainline, stable, security: the latest 3 release/2.X branches
-          # (exact pattern, no suffixes like release/2.31_hotfix), sorted by
-          # minor version descending.
-          TOP3=$(
-            git branch -r \
-              | grep -E '^\s*origin/release/2\.[0-9]+$' \
-              | sed 's|.*origin/||' \
-              | sort -t. -k2 -n -r \
-              | head -3
-          )
-
-          # ESR and ESR-1: the active ESR versions from the shared source of
-          # truth. Each entry maps to the release/<version> branch. Skip
-          # entries whose branch does not exist.
-          ESR_BRANCHES=""
-          if [ -f "$ESR_VERSIONS_FILE" ]; then
-            while read -r RELEASE; do
-              BRANCH="release/${RELEASE}"
-              if git show-ref --verify --quiet "refs/remotes/origin/${BRANCH}"; then
-                ESR_BRANCHES="${ESR_BRANCHES}${BRANCH}"$'\n'
+          FAILED=""
+          for NUMBER in $NUMBERS; do
+            RESULT=$(mktemp)
+            if ! PR_NUMBER="$NUMBER" GITHUB_OUTPUT="$RESULT" bash .github/scripts/dependabot-alert-match.sh; then
+              FAILED="${FAILED} #${NUMBER}"
+              continue
+            fi
+            if grep -qx 'matched=true' "$RESULT"; then
+              # Output is discarded because logs are public. To see the matched alerts, run dependabot-alert-match.sh locally (read-only).
+              if gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/labels" -f 'labels[]=backport' >/dev/null; then
+                echo "Labeled #${NUMBER} for backport."
               else
-                echo "::warning::ESR branch ${BRANCH} not found, skipping."
+                FAILED="${FAILED} #${NUMBER}"
               fi
-            done < <(grep -vE '^\s*(#|$)' "$ESR_VERSIONS_FILE")
-          else
-            echo "::warning::${ESR_VERSIONS_FILE} not found, backporting to latest 3 only."
+            fi
+          done
+
+          if [ -n "$FAILED" ]; then
+            echo "::error::The Dependabot check failed for:${FAILED}."
+            exit 1
           fi
 
-          # Union the two sets and de-duplicate.
-          BRANCHES=$(printf '%s\n%s\n' "$TOP3" "$ESR_BRANCHES" | sed '/^$/d' | sort -u)
+      - name: Find PRs to backport
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: backport
+          TARGETS: supported
+          ESR_VERSIONS_FILE: scripts/release_channels/esr_versions.txt
+        run: bash .github/scripts/backport-candidates.sh
 
-          if [ -z "$BRANCHES" ]; then
-            echo "No release branches found."
-            echo "branches=[]" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Convert to JSON array for the matrix.
-          JSON=$(echo "$BRANCHES" | jq -Rnc '[inputs | select(length > 0)]')
-          echo "branches=$JSON" >> "$GITHUB_OUTPUT"
-          echo "Will backport to: $JSON"
+      - name: Fail when the Dependabot check failed
+        if: ${{ steps.label.outcome == 'failure' }}
+        run: exit 1
 
   backport:
-    name: "Backport to ${{ matrix.branch }}"
-    needs: detect
+    # The PR title is left out: it is free text.
+    name: "Backport #${{ matrix.pair.number }} to ${{ matrix.pair.branch }}"
+    needs: find
     # Writes go through the backport GitHub App token below, so the job
     # token only needs to read the repository for checkout.
     permissions:
       contents: read
       id-token: write # Cloud KMS signs the backporter App's JWT
-    if: needs.detect.outputs.branches != '[]'
+    # !cancelled() lets this run when find failed only because of the
+    # Dependabot check. pairs is empty when find was skipped and [] when it
+    # found nothing or failed earlier.
+    if: ${{ !cancelled() && needs.find.outputs.pairs != '' && needs.find.outputs.pairs != '[]' && !inputs.dry_run }}
     runs-on: ubuntu-latest
     environment: main
     strategy:
       matrix:
-        branch: ${{ fromJson(needs.detect.outputs.branches) }}
+        pair: ${{ fromJson(needs.find.outputs.pairs) }}
       fail-fast: false
+    # cherry-pick.yaml uses the same branch names, so a PR with both labels
+    # must not be processed by both workflows at once.
+    concurrency:
+      group: backport-${{ matrix.pair.number }}-to-${{ matrix.pair.version }}
+      cancel-in-progress: false
     env:
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-      PR_TITLE: ${{ github.event.pull_request.title }}
-      PR_URL: ${{ github.event.pull_request.html_url }}
-      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-      # Who owns the backport PRs: the person who added the label. In the Dependabot
-      # path the label comes from the backporter App, so use the person who merged
-      # the PR. Empty when both are bots.
-      OWNER: ${{ (github.event.sender.type != 'Bot' && github.event.sender.login) || (github.event.pull_request.merged_by.type != 'Bot' && github.event.pull_request.merged_by.login) || '' }}
-      BRANCH: ${{ matrix.branch }}
+      PR_NUMBER: ${{ matrix.pair.number }}
+      PR_TITLE: ${{ matrix.pair.title }}
+      PR_URL: ${{ matrix.pair.url }}
+      MERGE_SHA: ${{ matrix.pair.merge_sha }}
+      # Who owns the backport PR: the person who added the label. In the
+      # Dependabot path the label comes from the backporter App, so it is the
+      # person who merged the PR. Empty when both are bots.
+      OWNER: ${{ matrix.pair.owner }}
+      BRANCH: ${{ matrix.pair.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -257,7 +324,7 @@ jobs:
             # Cherry-pick the merge commit. Use -x to record provenance and
             # -m1 to pick the first parent (the main branch side).
             #
-            # Every target branch is validated to exist in the detect job, so a
+            # Every target branch is validated to exist in the find job, so a
             # failure here is a genuine conflict, not a missing branch. Rather
             # than abort the whole backport, leave a placeholder commit and open
             # a PR with copy-paste resolution steps so it can be finished by
@@ -336,7 +403,7 @@ jobs:
             gh pr edit "$NEW_PR_URL" --add-assignee "$OWNER" || echo "::warning::Could not assign @${OWNER} to ${NEW_PR_URL}."
             gh pr edit "$NEW_PR_URL" --add-reviewer "$OWNER" || echo "::warning::Could not request review from @${OWNER} on ${NEW_PR_URL}."
           else
-            echo "::warning::Neither the label sender nor the merger of #${PR_NUMBER} is a person; ${NEW_PR_URL} has no assignee."
+            echo "::warning::Neither the labeler nor the merger of #${PR_NUMBER} is a person; ${NEW_PR_URL} has no assignee."
           fi
 
           # Notify the requester on the original PR which backport was opened,

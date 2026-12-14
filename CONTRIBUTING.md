@@ -293,9 +293,10 @@ one of these labels to its PR against `main`:
 | `backport`    | The latest three `release/2.X` branches (mainline, stable, security) plus the ESR branches in [`esr_versions.txt`](./scripts/release_channels/esr_versions.txt) | The fix must reach every supported release, including ESR |
 
 The label can be added before or after the PR merges. Nothing happens until
-the PR is merged. A `cherry-pick` label added after the merge is picked up
-within about 15 minutes. To start it at once, run
-`gh workflow run cherry-pick.yaml -f pr_number=<pr>`. After that, the
+the PR is merged. A label added after the merge is picked up within about 15
+minutes. To start it at once, run
+`gh workflow run cherry-pick.yaml -f pr_number=<pr>` or
+`gh workflow run backport.yaml -f pr_number=<pr>`. After that, the
 [cherry-pick](./.github/workflows/cherry-pick.yaml) or
 [backport](./.github/workflows/backport.yaml) workflow:
 
@@ -332,11 +333,12 @@ Things to know:
 - Only bug fixes belong on release branches. A PR against `release/*` whose
   title does not start with `fix:` or `fix(scope):` gets a warning comment
   from the [cherry-pick check](./.github/workflows/pr-cherry-pick-check.yaml).
-- Dependabot security updates are labeled `backport` automatically.
+- Dependabot security updates are labeled `backport` automatically, within
+  about 15 minutes of the merge.
 - Re-running a workflow is safe. Branches and PRs that already exist are
   skipped.
-- The cherry-pick workflow skips a release branch that already contains the
-  merge commit, for example a branch that was cut after the PR merged.
+- A release branch that already contains the merge commit is skipped, for
+  example a branch that was cut after the PR merged.
 - To backport by hand instead, open a PR against `release/2.X` with the same
   title and a `git cherry-pick -x` of the merge commit.
 
