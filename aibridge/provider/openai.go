@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3"
+	oairesponses "github.com/openai/openai-go/v3/responses"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/xerrors"
@@ -36,13 +37,50 @@ var openAIOpenErrorResponse = func() []byte {
 	return []byte(`{"error":{"message":"circuit breaker is open","type":"server_error","code":"service_unavailable"}}`)
 }
 
+// OpenAI stream errors report an error type rather than an HTTP status.
+var openAIStreamErrorCategories = map[string]recorder.ErrorType{
+	intercept.OpenAIErrTypeInvalidRequest: recorder.ErrorTypeBadRequest,
+	intercept.OpenAIErrTypeRateLimit:      recorder.ErrorTypeRateLimited,
+	intercept.OpenAIErrTypeAPI:            recorder.ErrorTypeServerError,
+	intercept.OpenAIErrTypeServer:         recorder.ErrorTypeServerError,
+}
+
+// The Responses API reports failures in successful HTTP responses by code.
+// Codes without an SDK constant are ones upstream sends in response.failed.
+var openAIResponseErrorCategories = map[oairesponses.ResponseErrorCode]recorder.ErrorType{
+	oairesponses.ResponseErrorCodeServerError:       recorder.ErrorTypeServerError,
+	"server_is_overloaded":                          recorder.ErrorTypeOverloaded,
+	oairesponses.ResponseErrorCodeRateLimitExceeded: recorder.ErrorTypeRateLimited,
+	"slow_down":          recorder.ErrorTypeRateLimited,
+	"insufficient_quota": recorder.ErrorTypeRateLimited,
+	oairesponses.ResponseErrorCodeVectorStoreTimeout: recorder.ErrorTypeTimeout,
+	oairesponses.ResponseErrorCodeInvalidPrompt:      recorder.ErrorTypeBadRequest,
+	"context_length_exceeded":                        recorder.ErrorTypeBadRequest,
+
+	// Rejected input images.
+	oairesponses.ResponseErrorCodeInvalidImage:                recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeInvalidImageFormat:          recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeInvalidBase64Image:          recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeInvalidImageURL:             recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageTooLarge:               recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageTooSmall:               recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageParseError:             recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageContentPolicyViolation: recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeInvalidImageMode:            recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageFileTooLarge:           recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeUnsupportedImageMediaType:   recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeEmptyImageFile:              recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeFailedToDownloadImage:       recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageFileNotFound:           recorder.ErrorTypeBadRequest,
+}
+
+var _ Provider = &OpenAI{}
+
 // OpenAI allows for interactions with the OpenAI API.
 type OpenAI struct {
 	cfg            config.OpenAI
 	circuitBreaker *config.CircuitBreaker
 }
-
-var _ Provider = &OpenAI{}
 
 func NewOpenAI(cfg config.OpenAI) *OpenAI {
 	if cfg.Name == "" {
@@ -223,14 +261,6 @@ func (*OpenAI) CategorizeError(err error) *recorder.ErrorType {
 	return categorizeOpenAIError(err)
 }
 
-// OpenAI stream errors report an error type rather than an HTTP status.
-var openAIStreamErrorCategories = map[string]recorder.ErrorType{
-	intercept.OpenAIErrTypeInvalidRequest: recorder.ErrorTypeBadRequest,
-	intercept.OpenAIErrTypeRateLimit:      recorder.ErrorTypeRateLimited,
-	intercept.OpenAIErrTypeAPI:            recorder.ErrorTypeServerError,
-	intercept.OpenAIErrTypeServer:         recorder.ErrorTypeServerError,
-}
-
 // categorizeOpenAIError categorizes a terminal error from an OpenAI-compatible
 // provider using the OpenAI response envelope and SDK error shapes. It returns
 // nil when err is not an OpenAI-shaped error.
@@ -243,6 +273,10 @@ func categorizeOpenAIError(err error) *recorder.ErrorType {
 		status = envErr.StatusCode
 		if status == 0 && envErr.ErrorObject != nil {
 			if category, ok := openAIStreamErrorCategories[envErr.ErrorObject.Type]; ok {
+				return &category
+			}
+			code := oairesponses.ResponseErrorCode(envErr.ErrorObject.Code)
+			if category, ok := openAIResponseErrorCategories[code]; ok {
 				return &category
 			}
 		}
