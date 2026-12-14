@@ -101,24 +101,19 @@ func TestExpRpty(t *testing.T) {
 		clitest.SetupConfig(t, client, root)
 		stdout := expecter.NewAttachedToInvocation(t, inv)
 
-		ctx := testutil.Context(t, testutil.WaitLong)
-		cmdCtx, cancel := context.WithCancel(ctx)
+		ctx, cancel := context.WithCancel(testutil.Context(t, testutil.WaitLong))
 		defer cancel()
-		// Do not use tGo: its cleanup would block forever if the command
-		// ignores the canceled context.
+		// Not tGo: its cleanup waits forever for a command that ignores ctx.
 		cmdDone := make(chan struct{})
 		go func() {
 			defer close(cmdDone)
-			_ = inv.WithContext(cmdCtx).Run()
+			_ = inv.WithContext(ctx).Run()
 		}()
 
-		// The first output byte shows that the command is reading from the
-		// reconnecting PTY connection.
+		// Output means the command is now copying from the connection.
 		_ = stdout.Peek(ctx, 1)
 		cancel()
-
-		waitCtx := testutil.Context(t, testutil.WaitShort)
-		_ = testutil.TryReceive(waitCtx, t, cmdDone)
+		testutil.TryReceive(testutil.Context(t, testutil.WaitShort), t, cmdDone)
 	})
 
 	t.Run("NotFound", func(t *testing.T) {
@@ -156,6 +151,9 @@ func TestExpRpty(t *testing.T) {
 		}, func(config *docker.HostConfig) {
 			config.AutoRemove = true
 			config.RestartPolicy = docker.RestartPolicy{Name: "no"}
+			// A container that joins the bridge changes docker0's flags, and
+			// every tailnet on the host then rebinds its sockets.
+			config.NetworkMode = "none"
 		})
 		require.NoError(t, err, "Could not start container")
 		// Wait for container to start

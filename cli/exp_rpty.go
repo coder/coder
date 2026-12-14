@@ -166,8 +166,7 @@ func handleRPTY(inv *serpent.Invocation, client *codersdk.Client, args handleRPT
 		return xerrors.Errorf("open reconnecting PTY: %w", err)
 	}
 	defer conn.Close()
-	// The conn does not honor ctx, so close it when ctx is done to unblock
-	// the reads and writes below.
+	// ctx only bounds the dial, so close conn to end the copy below with ctx.
 	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stopClose()
 
@@ -214,8 +213,6 @@ func handleRPTY(inv *serpent.Invocation, client *codersdk.Client, args handleRPT
 	}()
 
 	_, _ = io.Copy(inv.Stdout, conn)
-	cancel()
-	_ = conn.Close()
 
 	return nil
 }
