@@ -1541,9 +1541,10 @@ export const useFilterCombobox = ({
 			: chipValues.length > 0;
 	const chipHighlight = chipHighlightLive ? chipHighlightState : null;
 
-	// Returns whether the key was handled. Modifier keys keep the highlight;
-	// other unhandled keys drop it.
-	const handleChipSelectionKey = (
+	// Handles a key that selects, moves between, or removes highlighted chips,
+	// and returns whether it did. Modifier keys keep the highlight; other
+	// unhandled keys drop it.
+	const wasChipSelectionKeyHandled = (
 		event: React.KeyboardEvent<HTMLInputElement>,
 	) => {
 		const chips = lastEmittedChips();
@@ -1610,7 +1611,7 @@ export const useFilterCombobox = ({
 		const isBackspaceOrDelete =
 			event.key === "Backspace" || event.key === "Delete";
 
-		if (handleChipSelectionKey(event)) {
+		if (wasChipSelectionKeyHandled(event)) {
 			return;
 		}
 
