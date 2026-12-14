@@ -9086,10 +9086,11 @@ func (q *sqlQuerier) UpdateChatModelConfigACLByID(ctx context.Context, arg Updat
 	return i, err
 }
 
-const deleteChatOrganizationModelOverride = `-- name: DeleteChatOrganizationModelOverride :exec
+const deleteChatOrganizationModelOverride = `-- name: DeleteChatOrganizationModelOverride :one
 DELETE FROM chat_organization_model_overrides
 WHERE organization_id = $1
   AND context = $2
+RETURNING id, organization_id, context, model_config_id, reasoning_effort
 `
 
 type DeleteChatOrganizationModelOverrideParams struct {
@@ -9097,9 +9098,17 @@ type DeleteChatOrganizationModelOverrideParams struct {
 	Context        string    `db:"context" json:"context"`
 }
 
-func (q *sqlQuerier) DeleteChatOrganizationModelOverride(ctx context.Context, arg DeleteChatOrganizationModelOverrideParams) error {
-	_, err := q.db.ExecContext(ctx, deleteChatOrganizationModelOverride, arg.OrganizationID, arg.Context)
-	return err
+func (q *sqlQuerier) DeleteChatOrganizationModelOverride(ctx context.Context, arg DeleteChatOrganizationModelOverrideParams) (ChatOrganizationModelOverride, error) {
+	row := q.db.QueryRowContext(ctx, deleteChatOrganizationModelOverride, arg.OrganizationID, arg.Context)
+	var i ChatOrganizationModelOverride
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Context,
+		&i.ModelConfigID,
+		&i.ReasoningEffort,
+	)
+	return i, err
 }
 
 const getChatOrganizationModelOverride = `-- name: GetChatOrganizationModelOverride :one
@@ -9295,7 +9304,7 @@ func (q *sqlQuerier) GetChatUserModelOverrides(ctx context.Context, arg GetChatU
 	return items, nil
 }
 
-const upsertChatOrganizationModelOverride = `-- name: UpsertChatOrganizationModelOverride :exec
+const upsertChatOrganizationModelOverride = `-- name: UpsertChatOrganizationModelOverride :one
 INSERT INTO chat_organization_model_overrides
     (organization_id, context, model_config_id, reasoning_effort)
 VALUES ($1, $2, $3, $4)
@@ -9303,6 +9312,7 @@ ON CONFLICT ON CONSTRAINT chat_organization_model_overrides_organization_id_cont
 DO UPDATE SET
     model_config_id = EXCLUDED.model_config_id,
     reasoning_effort = EXCLUDED.reasoning_effort
+RETURNING id, organization_id, context, model_config_id, reasoning_effort
 `
 
 type UpsertChatOrganizationModelOverrideParams struct {
@@ -9312,17 +9322,25 @@ type UpsertChatOrganizationModelOverrideParams struct {
 	ReasoningEffort sql.NullString `db:"reasoning_effort" json:"reasoning_effort"`
 }
 
-func (q *sqlQuerier) UpsertChatOrganizationModelOverride(ctx context.Context, arg UpsertChatOrganizationModelOverrideParams) error {
-	_, err := q.db.ExecContext(ctx, upsertChatOrganizationModelOverride,
+func (q *sqlQuerier) UpsertChatOrganizationModelOverride(ctx context.Context, arg UpsertChatOrganizationModelOverrideParams) (ChatOrganizationModelOverride, error) {
+	row := q.db.QueryRowContext(ctx, upsertChatOrganizationModelOverride,
 		arg.OrganizationID,
 		arg.Context,
 		arg.ModelConfigID,
 		arg.ReasoningEffort,
 	)
-	return err
+	var i ChatOrganizationModelOverride
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Context,
+		&i.ModelConfigID,
+		&i.ReasoningEffort,
+	)
+	return i, err
 }
 
-const upsertChatUserModelOverride = `-- name: UpsertChatUserModelOverride :exec
+const upsertChatUserModelOverride = `-- name: UpsertChatUserModelOverride :one
 INSERT INTO chat_user_model_overrides
     (user_id, organization_id, context, mode, model_config_id, reasoning_effort)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -9331,6 +9349,7 @@ DO UPDATE SET
     mode = EXCLUDED.mode,
     model_config_id = EXCLUDED.model_config_id,
     reasoning_effort = EXCLUDED.reasoning_effort
+RETURNING id, user_id, organization_id, context, mode, model_config_id, reasoning_effort
 `
 
 type UpsertChatUserModelOverrideParams struct {
@@ -9342,8 +9361,8 @@ type UpsertChatUserModelOverrideParams struct {
 	ReasoningEffort sql.NullString `db:"reasoning_effort" json:"reasoning_effort"`
 }
 
-func (q *sqlQuerier) UpsertChatUserModelOverride(ctx context.Context, arg UpsertChatUserModelOverrideParams) error {
-	_, err := q.db.ExecContext(ctx, upsertChatUserModelOverride,
+func (q *sqlQuerier) UpsertChatUserModelOverride(ctx context.Context, arg UpsertChatUserModelOverrideParams) (ChatUserModelOverride, error) {
+	row := q.db.QueryRowContext(ctx, upsertChatUserModelOverride,
 		arg.UserID,
 		arg.OrganizationID,
 		arg.Context,
@@ -9351,7 +9370,17 @@ func (q *sqlQuerier) UpsertChatUserModelOverride(ctx context.Context, arg Upsert
 		arg.ModelConfigID,
 		arg.ReasoningEffort,
 	)
-	return err
+	var i ChatUserModelOverride
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.OrganizationID,
+		&i.Context,
+		&i.Mode,
+		&i.ModelConfigID,
+		&i.ReasoningEffort,
+	)
+	return i, err
 }
 
 const getChatOrganizationSystemPrompt = `-- name: GetChatOrganizationSystemPrompt :one
@@ -18842,6 +18871,93 @@ func (q *sqlQuerier) UpdateCryptoKeyDeletesAt(ctx context.Context, arg UpdateCry
 		&i.DeletesAt,
 	)
 	return i, err
+}
+
+const updateInterruptedDatabaseMigrationAttempts = `-- name: UpdateInterruptedDatabaseMigrationAttempts :exec
+UPDATE database_migration_attempts
+SET transaction_status = pg_xact_status(transaction_id)
+WHERE transaction_status IS NULL
+	-- A transaction ID is only looked up on the server that ran the
+	-- migration: on another server it belongs to an unrelated transaction,
+	-- or is in the future, which pg_xact_status rejects.
+	AND CASE WHEN system_identifier = (SELECT system_identifier FROM pg_control_system())
+		THEN pg_xact_status(transaction_id) IN ('committed', 'aborted')
+	END
+`
+
+// Sets transaction_status of attempts whose instance stopped before it saved
+// the end. It skips transactions that are still in progress.
+func (q *sqlQuerier) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, updateInterruptedDatabaseMigrationAttempts)
+	return err
+}
+
+const upsertDatabaseMigrationAttempt = `-- name: UpsertDatabaseMigrationAttempt :exec
+WITH attempt AS (
+	INSERT INTO database_migration_attempts (
+		id, coder_version, initial_schema_version, target_schema_version,
+		final_schema_version, started_at, finished_at, lock_wait_ms, applied,
+		failed_version, failed_sqlstate, transaction_id, transaction_status,
+		system_identifier
+	)
+	VALUES (
+		$1, $5, $6, $7,
+		$8, $9, $10, $11, cardinality($2::bigint[]),
+		$12, $13, ($14::text)::xid8, $15,
+		(SELECT system_identifier FROM pg_control_system())
+	)
+	ON CONFLICT (id) DO UPDATE SET
+		final_schema_version = EXCLUDED.final_schema_version,
+		finished_at = EXCLUDED.finished_at,
+		applied = EXCLUDED.applied,
+		failed_version = EXCLUDED.failed_version,
+		failed_sqlstate = EXCLUDED.failed_sqlstate,
+		transaction_status = EXCLUDED.transaction_status
+)
+INSERT INTO database_migration_versions (attempt_id, version, name, duration_ms)
+SELECT $1, unnest($2::bigint[]), unnest($3::text[]), unnest($4::bigint[])
+`
+
+type UpsertDatabaseMigrationAttemptParams struct {
+	ID                   uuid.UUID      `db:"id" json:"id"`
+	Versions             []int64        `db:"versions" json:"versions"`
+	Names                []string       `db:"names" json:"names"`
+	DurationsMs          []int64        `db:"durations_ms" json:"durations_ms"`
+	CoderVersion         string         `db:"coder_version" json:"coder_version"`
+	InitialSchemaVersion int64          `db:"initial_schema_version" json:"initial_schema_version"`
+	TargetSchemaVersion  int64          `db:"target_schema_version" json:"target_schema_version"`
+	FinalSchemaVersion   sql.NullInt64  `db:"final_schema_version" json:"final_schema_version"`
+	StartedAt            time.Time      `db:"started_at" json:"started_at"`
+	FinishedAt           sql.NullTime   `db:"finished_at" json:"finished_at"`
+	LockWaitMs           int64          `db:"lock_wait_ms" json:"lock_wait_ms"`
+	FailedVersion        sql.NullInt64  `db:"failed_version" json:"failed_version"`
+	FailedSqlstate       sql.NullString `db:"failed_sqlstate" json:"failed_sqlstate"`
+	TransactionID        string         `db:"transaction_id" json:"transaction_id"`
+	TransactionStatus    sql.NullString `db:"transaction_status" json:"transaction_status"`
+}
+
+// Inserts the attempt, or updates it with the end of the attempt, and inserts
+// the durations of its migrations. It is one statement, so both tables are
+// saved or neither is.
+func (q *sqlQuerier) UpsertDatabaseMigrationAttempt(ctx context.Context, arg UpsertDatabaseMigrationAttemptParams) error {
+	_, err := q.db.ExecContext(ctx, upsertDatabaseMigrationAttempt,
+		arg.ID,
+		pq.Array(arg.Versions),
+		pq.Array(arg.Names),
+		pq.Array(arg.DurationsMs),
+		arg.CoderVersion,
+		arg.InitialSchemaVersion,
+		arg.TargetSchemaVersion,
+		arg.FinalSchemaVersion,
+		arg.StartedAt,
+		arg.FinishedAt,
+		arg.LockWaitMs,
+		arg.FailedVersion,
+		arg.FailedSqlstate,
+		arg.TransactionID,
+		arg.TransactionStatus,
+	)
+	return err
 }
 
 const getDBCryptKeys = `-- name: GetDBCryptKeys :many

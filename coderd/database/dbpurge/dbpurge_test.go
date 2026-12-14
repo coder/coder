@@ -253,6 +253,7 @@ func TestMetrics(t *testing.T) {
 		mDB.EXPECT().DeleteOldNotificationMessages(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().ExpirePrebuildsAPIKeys(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldTelemetryLocks(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		mDB.EXPECT().UpdateInterruptedDatabaseMigrationAttempts(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldWorkspaceBuildOrchestrations(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldChatAutomationInboxRows(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldAuditLogConnectionEvents(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -307,6 +308,7 @@ func TestMetrics(t *testing.T) {
 		mDB.EXPECT().DeleteOldNotificationMessages(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().ExpirePrebuildsAPIKeys(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldTelemetryLocks(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		mDB.EXPECT().UpdateInterruptedDatabaseMigrationAttempts(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldWorkspaceBuildOrchestrations(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldChatAutomationInboxRows(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldAuditLogConnectionEvents(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -1129,6 +1131,79 @@ func TestDeleteOldTelemetryHeartbeats(t *testing.T) {
 		t.Logf("eventually: total count: %d, old count: %d", totalCount, oldCount)
 		return totalCount == 2 && oldCount == 0
 	}, testutil.WaitShort, testutil.IntervalFast, "it should delete old telemetry heartbeats")
+}
+
+// An attempt whose instance stopped before it saved the end gets its
+// transaction_status, unless the transaction is still in progress or ran on
+// another server.
+func TestUpdateInterruptedDatabaseMigrationAttempts(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t, dbtestutil.WithDumpOnFailure())
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	clk := quartz.NewMock(t)
+
+	insertStarted := func(name, xid string, otherServer bool) {
+		t.Helper()
+		_, err := sqlDB.ExecContext(ctx, `
+			INSERT INTO database_migration_attempts (
+				id, coder_version, initial_schema_version, target_schema_version,
+				started_at, transaction_id, system_identifier
+			)
+			SELECT gen_random_uuid(), $1, 1, 2, now(), $2::xid8,
+				CASE WHEN $3 THEN system_identifier + 1 ELSE system_identifier END
+			FROM pg_control_system()
+		`, name, xid, otherServer)
+		require.NoError(t, err)
+	}
+	xidOf := func(tx *sql.Tx) string {
+		t.Helper()
+		var xid string
+		require.NoError(t, tx.QueryRowContext(ctx, `SELECT pg_current_xact_id()::text`).Scan(&xid))
+		return xid
+	}
+
+	stopped, err := sqlDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	insertStarted("stopped", xidOf(stopped), false)
+	require.NoError(t, stopped.Rollback())
+
+	running, err := sqlDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = running.Rollback() }()
+	insertStarted("running", xidOf(running), false)
+
+	// An ID from another server can be in the future here.
+	insertStarted("other server", "4000000000", true)
+
+	done := awaitDoTick(ctx, t, clk)
+	closer := dbpurge.New(ctx, logger, db, &codersdk.DeploymentValues{}, prometheus.NewRegistry(), dbpurge.WithClock(clk))
+	defer closer.Close()
+	<-done // doTick() has now run.
+
+	// The test database also has the attempt that migrated it.
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT coder_version, transaction_status FROM database_migration_attempts
+		WHERE coder_version IN ('stopped', 'running', 'other server')
+	`)
+	require.NoError(t, err)
+	defer rows.Close()
+	status := map[string]sql.NullString{}
+	for rows.Next() {
+		var (
+			name string
+			s    sql.NullString
+		)
+		require.NoError(t, rows.Scan(&name, &s))
+		status[name] = s
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, map[string]sql.NullString{
+		"stopped":      {String: "aborted", Valid: true},
+		"running":      {},
+		"other server": {},
+	}, status)
 }
 
 func TestDeleteOldWorkspaceBuildOrchestrations(t *testing.T) {

@@ -22057,6 +22057,9 @@ const docTemplate = `{
                 "crypto_key:delete",
                 "crypto_key:read",
                 "crypto_key:update",
+                "database_migration_attempt:*",
+                "database_migration_attempt:read",
+                "database_migration_attempt:update",
                 "debug_info:*",
                 "debug_info:read",
                 "deployment_config:*",
@@ -22337,6 +22340,9 @@ const docTemplate = `{
                 "APIKeyScopeCryptoKeyDelete",
                 "APIKeyScopeCryptoKeyRead",
                 "APIKeyScopeCryptoKeyUpdate",
+                "APIKeyScopeDatabaseMigrationAttemptAll",
+                "APIKeyScopeDatabaseMigrationAttemptRead",
+                "APIKeyScopeDatabaseMigrationAttemptUpdate",
                 "APIKeyScopeDebugInfoAll",
                 "APIKeyScopeDebugInfoRead",
                 "APIKeyScopeDeploymentConfigAll",
@@ -24734,6 +24740,10 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "default_reasoning_effort": {
+                    "description": "The level a request uses when the user selects no level. It is one of\n` + "`" + `reasoning_efforts` + "`" + `.",
+                    "type": "string"
+                },
                 "display_name": {
                     "type": "string"
                 },
@@ -24758,7 +24768,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "reasoning_efforts": {
-                    "description": "Lists selectable reasoning effort values through the model's configured\nmaximum.",
+                    "description": "Lists the reasoning effort levels a user can select: the levels the model\naccepts, up to the model's configured maximum. When every accepted level is\nabove the maximum, it lists the lowest accepted level alone.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -32850,6 +32860,7 @@ const docTemplate = `{
                 "chat_project_memory",
                 "connection_log",
                 "crypto_key",
+                "database_migration_attempt",
                 "debug_info",
                 "deployment_config",
                 "deployment_stats",
@@ -32910,6 +32921,7 @@ const docTemplate = `{
                 "ResourceChatProjectMemory",
                 "ResourceConnectionLog",
                 "ResourceCryptoKey",
+                "ResourceDatabaseMigrationAttempt",
                 "ResourceDebugInfo",
                 "ResourceDeploymentConfig",
                 "ResourceDeploymentStats",
@@ -33184,7 +33196,9 @@ const docTemplate = `{
                 "chat_organization_system_prompt",
                 "chat_project_instructions",
                 "chat_project_skill",
-                "experiment_rule"
+                "experiment_rule",
+                "chat_organization_model_override",
+                "chat_user_model_override"
             ],
             "x-enum-varnames": [
                 "ResourceTypeTemplate",
@@ -33234,7 +33248,9 @@ const docTemplate = `{
                 "ResourceTypeChatOrganizationSystemPrompt",
                 "ResourceTypeChatProjectInstructions",
                 "ResourceTypeChatProjectSkill",
-                "ResourceTypeExperimentRule"
+                "ResourceTypeExperimentRule",
+                "ResourceTypeChatOrganizationModelOverride",
+                "ResourceTypeChatUserModelOverride"
             ]
         },
         "codersdk.Response": {

@@ -919,6 +919,9 @@ export type APIKeyScope =
 	| "crypto_key:delete"
 	| "crypto_key:read"
 	| "crypto_key:update"
+	| "database_migration_attempt:*"
+	| "database_migration_attempt:read"
+	| "database_migration_attempt:update"
 	| "debug_info:*"
 	| "debug_info:read"
 	| "deployment_config:*"
@@ -1199,6 +1202,9 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"crypto_key:delete",
 	"crypto_key:read",
 	"crypto_key:update",
+	"database_migration_attempt:*",
+	"database_migration_attempt:read",
+	"database_migration_attempt:update",
 	"debug_info:*",
 	"debug_info:read",
 	"deployment_config:*",
@@ -3541,10 +3547,16 @@ export interface ChatModel {
 	readonly compression_threshold: number;
 	readonly model_config?: ChatModelCallConfig;
 	/**
-	 * Lists selectable reasoning effort values through the model's configured
-	 * maximum.
+	 * Lists the reasoning effort levels a user can select: the levels the model
+	 * accepts, up to the model's configured maximum. When every accepted level is
+	 * above the maximum, it lists the lowest accepted level alone.
 	 */
 	readonly reasoning_efforts?: readonly string[];
+	/**
+	 * The level a request uses when the user selects no level. It is one of
+	 * `reasoning_efforts`.
+	 */
+	readonly default_reasoning_effort?: string;
 	/**
 	 * Names the computer use tool that Coder sends for this model. It is omitted
 	 * when computer use can't run on the model.
@@ -9984,6 +9996,7 @@ export type RBACResource =
 	| "chat_project_memory"
 	| "connection_log"
 	| "crypto_key"
+	| "database_migration_attempt"
 	| "debug_info"
 	| "deployment_config"
 	| "deployment_stats"
@@ -10044,6 +10057,7 @@ export const RBACResources: RBACResource[] = [
 	"chat_project_memory",
 	"connection_log",
 	"crypto_key",
+	"database_migration_attempt",
 	"debug_info",
 	"deployment_config",
 	"deployment_stats",
@@ -10212,11 +10226,13 @@ export type ResourceType =
 	| "chat_instruction_settings"
 	| "chat_model_config"
 	| "chat_operational_settings"
+	| "chat_organization_model_override"
 	| "chat_organization_system_prompt"
 	| "chat_project"
 	| "chat_project_instructions"
 	| "chat_project_memory"
 	| "chat_project_skill"
+	| "chat_user_model_override"
 	| "convert_login"
 	| "custom_role"
 	| "experiment_rule"
@@ -10262,11 +10278,13 @@ export const ResourceTypes: ResourceType[] = [
 	"chat_instruction_settings",
 	"chat_model_config",
 	"chat_operational_settings",
+	"chat_organization_model_override",
 	"chat_organization_system_prompt",
 	"chat_project",
 	"chat_project_instructions",
 	"chat_project_memory",
 	"chat_project_skill",
+	"chat_user_model_override",
 	"convert_login",
 	"custom_role",
 	"experiment_rule",
