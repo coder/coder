@@ -28,7 +28,7 @@ const renderCards = () => {
 	return { onSelectDocker, onSelectKubernetes };
 };
 
-describe(TemplateCard.name, () => {
+describe("TemplateCard", () => {
 	it("selects once when the radio is clicked", async () => {
 		const { onSelectDocker } = renderCards();
 		await userEvent.click(

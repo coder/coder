@@ -1,4 +1,4 @@
-import { SquarePenIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, SquarePenIcon } from "lucide-react";
 import { Link, type To } from "react-router";
 import type { ChatProjectPermissions } from "#/api/typesGenerated";
 import type {
@@ -22,6 +22,10 @@ type ProjectActionsMenuItemsProps = {
 	/** Adds a "New chat" item linking here. Omit on the project page itself. */
 	readonly projectPath?: To;
 	readonly onNewChatInPlace?: () => void;
+	readonly onPin?: () => void;
+	readonly onUnpin?: () => void;
+	readonly onMoveUp?: () => void;
+	readonly onMoveDown?: () => void;
 	readonly permissions: ChatProjectPermissions;
 	readonly onEdit: () => void;
 	readonly onDelete: () => void;
@@ -40,34 +44,60 @@ export const ProjectActionsMenuItems: React.FC<
 	Separator,
 	projectPath,
 	onNewChatInPlace,
+	onPin,
+	onUnpin,
+	onMoveUp,
+	onMoveDown,
 	permissions,
 	onEdit,
 	onDelete,
-}) => (
-	<>
-		{projectPath !== undefined && (
-			<>
-				<Item asChild>
-					<Link
-						to={projectPath}
-						state={onNewChatInPlace ? highlightComposerState : undefined}
-						onClick={onNewChatInPlace}
-					>
-						<SquarePenIcon />
-						New chat
-					</Link>
+}) => {
+	const hasItemsAboveDelete = onPin || onUnpin || permissions.update;
+	return (
+		<>
+			{projectPath !== undefined && (
+				<>
+					<Item asChild>
+						<Link
+							to={projectPath}
+							state={onNewChatInPlace ? highlightComposerState : undefined}
+							onClick={onNewChatInPlace}
+						>
+							<SquarePenIcon />
+							New chat
+						</Link>
+					</Item>
+					{(onPin ||
+						onUnpin ||
+						hasProjectUpdateOrDeleteAction(permissions)) && <Separator />}
+				</>
+			)}
+			{onPin && <Item onSelect={onPin}>Pin</Item>}
+			{onUnpin && <Item onSelect={onUnpin}>Unpin</Item>}
+			{onMoveUp && (
+				<Item onSelect={onMoveUp}>
+					<ArrowUpIcon />
+					Move up
 				</Item>
-				{hasProjectUpdateOrDeleteAction(permissions) && <Separator />}
-			</>
-		)}
-		{permissions.update && <Item onSelect={onEdit}>Edit project</Item>}
-		{permissions.delete && (
-			<Item
-				className="text-content-destructive focus:text-content-destructive"
-				onSelect={onDelete}
-			>
-				Delete project
-			</Item>
-		)}
-	</>
-);
+			)}
+			{onMoveDown && (
+				<Item onSelect={onMoveDown}>
+					<ArrowDownIcon />
+					Move down
+				</Item>
+			)}
+			{permissions.update && <Item onSelect={onEdit}>Edit</Item>}
+			{permissions.delete && (
+				<>
+					{hasItemsAboveDelete && <Separator />}
+					<Item
+						className="text-content-destructive focus:text-content-destructive"
+						onSelect={onDelete}
+					>
+						Delete
+					</Item>
+				</>
+			)}
+		</>
+	);
+};

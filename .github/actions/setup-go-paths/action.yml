@@ -10,7 +10,7 @@ runs:
           const path = require('path');
 
           // RUNNER_TEMP should be backed by a RAM disk on Windows if
-          // coder/setup-ramdisk-action was used
+          // the setup-ramdisk action was used
           const runnerTemp = process.env.RUNNER_TEMP;
           const gocacheDir = path.join(runnerTemp, 'go-cache');
           const gomodcacheDir = path.join(runnerTemp, 'go-mod-cache');

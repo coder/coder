@@ -4,7 +4,7 @@ import { MockAIBridgeThread, MockSession } from "#/testHelpers/entities";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { SessionTimeline } from "./SessionTimeline";
 
-describe(SessionTimeline.name, () => {
+describe("SessionTimeline", () => {
 	it("exposes threads as an ordered list", () => {
 		renderComponent(
 			<SessionTimeline

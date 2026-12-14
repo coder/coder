@@ -7,7 +7,7 @@ type AbbreviationData = {
 	expectedLabel: string;
 };
 
-describe(Abbr.name, () => {
+describe("Abbr", () => {
 	it("Omits abbreviation from screen-reader output if it is shorthand", () => {
 		const sampleShorthands: AbbreviationData[] = [
 			{

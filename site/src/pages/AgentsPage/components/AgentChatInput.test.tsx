@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { createMemoryRouter, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import { API } from "#/api/api";
 import {
 	organizationSkillPreferencesKey,

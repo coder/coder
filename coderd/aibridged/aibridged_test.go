@@ -24,6 +24,7 @@ import (
 	aibcontext "github.com/coder/coder/v2/aibridge/context"
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/keypool"
+	"github.com/coder/coder/v2/aibridge/routing"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	mock "github.com/coder/coder/v2/coderd/aibridged/aibridgedmock"
@@ -337,8 +338,11 @@ func TestServeHTTP_FailureModes(t *testing.T) {
 					SpendLimitMicros: new(int64(1_000)),
 				}, nil)
 			},
-			expectedErr:    xerrors.New("AI budget of"),
-			expectedStatus: http.StatusForbidden,
+			// The error carries the stable code, not only the message.
+			expectedErr: xerrors.New(routing.ErrorCodeBudgetExceeded),
+			// The request path is OpenAI chat completions, which gets the
+			// OpenAI quota status.
+			expectedStatus: http.StatusTooManyRequests,
 		},
 		{
 			name: "budget check failed",

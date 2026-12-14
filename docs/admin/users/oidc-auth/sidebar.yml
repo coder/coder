@@ -1,0 +1,11 @@
+title: OpenID Connect
+path: ./index.md
+children:
+  - title: Google
+    path: ./google.md
+  - title: Microsoft
+    path: ./microsoft.md
+  - title: Configure OIDC refresh tokens
+    path: ./refresh-tokens.md
+  - title: Configure custom claims/scopes with Okta for group/role
+    path: ./configuring-okta.md

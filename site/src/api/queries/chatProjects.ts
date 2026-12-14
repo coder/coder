@@ -11,13 +11,16 @@ export const chatProjectsKey = ["chat-projects"] as const;
 
 /**
  * Lists chat projects the current user owns or that are shared with them,
- * across all organizations.
+ * across all organizations. Summaries name their projects by ID and refetch
+ * on focus, so the list does too: a project created or shared since the
+ * list loaded would otherwise have a summary without a project.
  * @public
  */
 export const chatProjects = () =>
 	queryOptions({
 		queryKey: chatProjectsKey,
 		queryFn: () => API.experimental.getChatProjects(),
+		refetchOnWindowFocus: true,
 	});
 
 /**
@@ -30,6 +33,206 @@ export const chatProject = (projectId: string | undefined) =>
 		...chatProjects(),
 		select: (projects) =>
 			projects.find((project) => project.id === projectId) ?? null,
+	});
+
+/** Nested under chatProjectsKey, so project list invalidations reach it. */
+export const chatProjectSummariesKey = [
+	...chatProjectsKey,
+	"summaries",
+] as const;
+
+const projectPinsMutationKey = ["chat-project-pins"] as const;
+
+const unpinChatProjectMutationKey = [
+	...projectPinsMutationKey,
+	"unpin",
+] as const;
+
+/**
+ * The user's pin and counts over the user's own chats for each project in
+ * chatProjects(), by project ID. Pins send no watch events, so other tabs
+ * catch up on focus.
+ */
+export const chatProjectSummaries = () =>
+	queryOptions({
+		queryKey: chatProjectSummariesKey,
+		queryFn: async ({ client }) => {
+			const summaries = await API.experimental.getChatProjectSummaries();
+			// A response can predate an unpin still in flight; keep that
+			// project unpinned so the optimistic update holds until it settles.
+			const unpinning = new Set(
+				client
+					.getMutationCache()
+					.findAll({
+						mutationKey: unpinChatProjectMutationKey,
+						status: "pending",
+					})
+					.flatMap(({ state: { variables } }) =>
+						typeof variables === "object" &&
+						variables !== null &&
+						"id" in variables &&
+						typeof variables.id === "string"
+							? [variables.id]
+							: [],
+					),
+			);
+			return summaries.map((summary) =>
+				unpinning.has(summary.project_id)
+					? { ...summary, pinned: false, pin_order: 0 }
+					: summary,
+			);
+		},
+		refetchOnWindowFocus: true,
+	});
+
+/** A summary joined to the project whose ID matches its `project_id`. */
+export type ChatProjectWithSummary = TypesGen.ChatProjectSummary & {
+	readonly project: TypesGen.ChatProject;
+};
+
+/**
+ * Pairs each summary with its project, in the summaries' order. A summary
+ * whose project the list lacks is left out until the list refetches.
+ */
+export const joinChatProjectSummaries = (
+	projects: readonly TypesGen.ChatProject[],
+	summaries: readonly TypesGen.ChatProjectSummary[],
+): ChatProjectWithSummary[] => {
+	const projectsById = new Map(
+		projects.map((project) => [project.id, project]),
+	);
+	return summaries.flatMap((summary) => {
+		const project = projectsById.get(summary.project_id);
+		return project ? [{ ...summary, project }] : [];
+	});
+};
+
+/** The pinned summaries, in pin order. */
+export const getPinnedProjectSummaries = <
+	T extends TypesGen.ChatProjectSummary,
+>(
+	summaries: readonly T[],
+): T[] =>
+	summaries
+		.filter((summary) => summary.pinned)
+		.sort((a, b) => a.pin_order - b.pin_order);
+
+const projectPinsMutationOptions = {
+	mutationKey: projectPinsMutationKey,
+	scope: { id: "chat-project-pins" },
+} as const;
+
+const isLastProjectPinChange = (queryClient: QueryClient) =>
+	queryClient.isMutating({ mutationKey: projectPinsMutationKey }) <= 1;
+
+const invalidateProjectPins = async (
+	queryClient: QueryClient,
+	refetchType: "active" | "none" = "active",
+) => {
+	if (isLastProjectPinChange(queryClient)) {
+		await queryClient.invalidateQueries({
+			queryKey: chatProjectSummariesKey,
+			refetchType,
+		});
+	}
+};
+
+export const pinChatProject = (queryClient: QueryClient) =>
+	mutationOptions({
+		...projectPinsMutationOptions,
+		mutationFn: ({ project }: { project: TypesGen.ChatProject }) =>
+			API.experimental.pinChatProject(project.organization_id, project.id),
+		onSettled: () => invalidateProjectPins(queryClient),
+	});
+
+export const reorderChatProjectPins = (queryClient: QueryClient) =>
+	mutationOptions({
+		...projectPinsMutationOptions,
+		mutationFn: (projectIds: readonly string[]) =>
+			API.experimental.reorderChatProjectPins({ project_ids: projectIds }),
+		onMutate: async (projectIds: readonly string[]) => {
+			await queryClient.cancelQueries({ queryKey: chatProjectSummariesKey });
+			const previousSummaries = queryClient.getQueryData<
+				TypesGen.ChatProjectSummary[]
+			>(chatProjectSummariesKey);
+			const listedAt = new Map(projectIds.map((id, index) => [id, index]));
+			const place = (summary: TypesGen.ChatProjectSummary) =>
+				listedAt.get(summary.project_id) ?? projectIds.length;
+			const pinOrderById = new Map(
+				getPinnedProjectSummaries(previousSummaries ?? [])
+					.sort((a, b) => place(a) - place(b))
+					.map((summary, index) => [summary.project_id, index + 1]),
+			);
+			queryClient.setQueryData<TypesGen.ChatProjectSummary[]>(
+				chatProjectSummariesKey,
+				(summaries) =>
+					summaries?.map((s) => {
+						const order = pinOrderById.get(s.project_id);
+						return order === undefined ? s : { ...s, pin_order: order };
+					}),
+			);
+			return { previousSummaries };
+		},
+		onError: (_error, _projectIds, context) => {
+			if (context?.previousSummaries && isLastProjectPinChange(queryClient)) {
+				queryClient.setQueryData(
+					chatProjectSummariesKey,
+					context.previousSummaries,
+				);
+			}
+		},
+		onSettled: () => invalidateProjectPins(queryClient),
+	});
+
+/** Unpins a project, which also takes its chats out of the sidebar. */
+export const unpinChatProject = (queryClient: QueryClient) =>
+	mutationOptions({
+		...projectPinsMutationOptions,
+		mutationKey: unpinChatProjectMutationKey,
+		mutationFn: (project: TypesGen.ChatProject) =>
+			API.experimental.unpinChatProject(project.organization_id, project.id),
+		// The folder and its chats leave the sidebar at once. chatProjectSummaries
+		// keeps them out of any refetch that lands before the unpin settles.
+		onMutate: async (project: TypesGen.ChatProject) => {
+			await queryClient.cancelQueries({ queryKey: chatProjectSummariesKey });
+			const previous = queryClient
+				.getQueryData<TypesGen.ChatProjectSummary[]>(chatProjectSummariesKey)
+				?.find((s) => s.project_id === project.id);
+			queryClient.setQueryData<TypesGen.ChatProjectSummary[]>(
+				chatProjectSummariesKey,
+				(summaries) =>
+					summaries?.map((s) =>
+						s.project_id === project.id
+							? { ...s, pinned: false, pin_order: 0 }
+							: s,
+					),
+			);
+			return { previous };
+		},
+		// Restores only this project's pin, so another project's unpin that
+		// succeeded meanwhile stays.
+		onError: async (_error, project, context) => {
+			const previous = context?.previous;
+			if (!previous || !isLastProjectPinChange(queryClient)) {
+				return;
+			}
+			// A summaries fetch still in flight would see this unpin as pending
+			// and hide the restored pin again.
+			await queryClient.cancelQueries({ queryKey: chatProjectSummariesKey });
+			queryClient.setQueryData<TypesGen.ChatProjectSummary[]>(
+				chatProjectSummariesKey,
+				(summaries) =>
+					summaries?.map((s) =>
+						s.project_id === project.id
+							? { ...s, pinned: previous.pinned, pin_order: previous.pin_order }
+							: s,
+					),
+			);
+		},
+		// A failed unpin still counts as pending until onSettled returns, so a
+		// refetch now would hide the pin onError just restored.
+		onSettled: (_data, error) =>
+			invalidateProjectPins(queryClient, error ? "none" : "active"),
 	});
 
 export const createChatProject = (queryClient: QueryClient) =>

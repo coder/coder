@@ -208,7 +208,7 @@ export const WorkspaceParametersPageView: React.FC<
 									: "text-content-warning border-border-warning",
 							)}
 						>
-							<div className="flex items-center m-0">
+							<div className="flex items-center">
 								<p className="font-medium">{diagnostic.summary}</p>
 							</div>
 							{diagnostic.detail && (

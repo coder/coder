@@ -1,19 +1,15 @@
 import type { QueryClient } from "react-query";
 import { permittedOrganizations } from "#/api/queries/organizations";
-import type { AuthorizationCheck } from "#/api/typesGenerated";
+import type { AuthorizationCheck, Organization } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
+import { filterOptionsByText } from "./FilterCombobox/filterQuery";
 import type { FilterOption } from "./FilterCombobox/types";
 
-/** Suggests organizations permitted for the requested action, filtered by name. */
-export const getOrganizationFilterOptions = async (
-	query: string,
-	queryClient: Pick<QueryClient, "fetchQuery">,
-	check: AuthorizationCheck,
-): Promise<FilterOption[]> => {
-	const permitted = await queryClient.fetchQuery(permittedOrganizations(check));
-
-	const normalized = query.trim().toLowerCase();
-	const mapped = permitted.map((organization) => ({
+/** Filter options for organizations, labelled by display name and keyed by name. */
+const toOrganizationFilterOptions = (
+	organizations: readonly Organization[],
+): FilterOption[] =>
+	organizations.map((organization) => ({
 		label: organization.display_name || organization.name,
 		value: organization.name,
 		startIcon: (
@@ -26,12 +22,12 @@ export const getOrganizationFilterOptions = async (
 		),
 	}));
 
-	if (normalized.length === 0) {
-		return mapped;
-	}
-	return mapped.filter(
-		(option) =>
-			option.label.toLowerCase().includes(normalized) ||
-			option.value.toLowerCase().includes(normalized),
-	);
+/** Suggests organizations permitted for the requested action, filtered by name. */
+export const getOrganizationFilterOptions = async (
+	query: string,
+	queryClient: Pick<QueryClient, "fetchQuery">,
+	check: AuthorizationCheck,
+): Promise<readonly FilterOption[]> => {
+	const permitted = await queryClient.fetchQuery(permittedOrganizations(check));
+	return filterOptionsByText(toOrganizationFilterOptions(permitted), query);
 };

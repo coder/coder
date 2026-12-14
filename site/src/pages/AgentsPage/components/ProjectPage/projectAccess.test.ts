@@ -6,17 +6,28 @@ import {
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
-import { buildAccessEntries, formatMembersHeading } from "./projectAccess";
+import { buildAccessEntries, formatProjectMembers } from "./projectAccess";
 
-describe("formatMembersHeading", () => {
-	it.each([
-		[1, 0, "1 member"],
-		[3, 0, "3 members"],
-		[1, 1, "1 member, 1 group"],
-		[2, 3, "2 members, 3 groups"],
-	])("formats %i members and %i groups as %s", (members, groups, expected) => {
-		expect(formatMembersHeading(members, groups)).toBe(expected);
-	});
+describe("formatProjectMembers", () => {
+	it.each<[string, number, number, boolean]>([
+		["1 member", 1, 0, false],
+		["3 members", 3, 0, false],
+		["1 member, 1 group", 1, 1, false],
+		["2 members, 3 groups", 2, 3, false],
+		["Everyone, 1 member", 1, 1, true],
+		["Everyone, 2 members, 2 groups", 2, 3, true],
+	])(
+		"returns %s",
+		(expected, member_count, group_count, shared_with_everyone) => {
+			expect(
+				formatProjectMembers({
+					member_count,
+					group_count,
+					shared_with_everyone,
+				}),
+			).toBe(expected);
+		},
+	);
 });
 
 describe("buildAccessEntries", () => {
