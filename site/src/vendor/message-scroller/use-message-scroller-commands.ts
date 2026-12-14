@@ -247,17 +247,30 @@ function useMessageScrollerCommands({
           ? scrollMargin + scrollPreviousItemPeekRef.current
           : scrollMargin,
       }
-      const scrollTop = getElementScrollTop({
-        align,
-        ...target,
-        spacer: spacerRef.current,
-        viewport,
-      })
+      const spacer = spacerRef.current
+      const scrollTop = getElementScrollTop({ align, ...target, spacer, viewport })
 
+      // LOCAL CHANGE: visiting an earlier row must not shorten the way back.
+      // A pending row must yield to the jump so confirmation cannot undo it.
+      const current =
+        align !== "start" || keepPreviousPeek || keepSpacerTarget
+          ? null
+          : spacerTargetRef.current
+      const jumpingBack =
+        current &&
+        current.element.dataset.anchorKind !== "pending" &&
+        content.contains(current.element) &&
+        element.compareDocumentPosition(current.element) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      const reservedTop = jumpingBack
+        ? getElementScrollTop({ align, ...current, spacer, viewport })
+        : null
+      // A row inside the previous-item peek can need more space than the pin.
+      const keepReservation = reservedTop !== null && reservedTop >= scrollTop
       const nextSpacerHeight = getTailSpacerHeight({
         content,
-        scrollTop,
-        spacer: spacerRef.current,
+        scrollTop: keepReservation ? reservedTop : scrollTop,
+        spacer,
         viewport,
       })
 
@@ -276,7 +289,7 @@ function useMessageScrollerCommands({
         : "settling-jump"
       // LOCAL CHANGE: a start-aligned jump may only need space after a
       // block collapses. A temporary reveal must preserve that destination.
-      if (!keepSpacerTarget) {
+      if (!keepSpacerTarget && !keepReservation) {
         spacerTargetRef.current = align === "start" ? target : null
       }
 

@@ -365,26 +365,70 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		},
 	);
 
-	it("preserves a jump to the prompt when the expanded block collapses", async () => {
-		const user = userEvent.setup();
+	const renderJumpTranscript = async (
+		messageId: string,
+		beforePrompt?: React.ReactNode,
+	) => {
 		const update = renderTranscript([history]);
 		await update([
 			history,
+			beforePrompt,
 			prompt,
 			<BlockRow key="block" expandedHeight={350} />,
 			nextRow,
-			<JumpRow key="jump" messageId="prompt" />,
+			<JumpRow key="jump" messageId={messageId} />,
 		]);
-		await user.click(summaryButton());
 		await flushLayout();
-		await user.click(screen.getByRole("button", { name: "Jump to prompt" }));
-		await flushLayout();
-		const jumped = viewport().scrollTop;
+		return screen.getByRole("button", { name: `Jump to ${messageId}` });
+	};
 
-		await user.click(summaryButton());
-		await flushLayout();
-		expect(viewport().scrollTop).toBe(jumped);
-	});
+	it.each([
+		["prompt", null],
+		// The note fits inside the 64px peek above a newly pinned prompt.
+		["note", row("note", 40)],
+	] as const)(
+		"preserves a jump to the %s when the expanded block collapses",
+		async (messageId, beforePrompt) => {
+			const user = userEvent.setup();
+			const jump = await renderJumpTranscript(messageId, beforePrompt);
+			await user.click(summaryButton());
+			await flushLayout();
+			await user.click(jump);
+			await flushLayout();
+			const jumped = viewport().scrollTop;
+
+			await user.click(summaryButton());
+			await flushLayout();
+			expect(viewport().scrollTop).toBe(jumped);
+		},
+	);
+
+	it.each([
+		["stays closed", "history-9", false],
+		["collapses on return", "history-3", true],
+	] as const)(
+		"can scroll back to the pinned prompt after a jump into history if the block %s",
+		async (_, messageId, expand) => {
+			const user = userEvent.setup();
+			const jump = await renderJumpTranscript(messageId);
+			const pinned = viewport().scrollTop;
+			if (expand) {
+				await user.click(summaryButton());
+				await flushLayout();
+			}
+			await user.click(jump);
+			await flushLayout();
+			expect(viewport().scrollTop).toBeLessThan(pinned);
+
+			scrollByWheel(1000);
+			await flushLayout();
+			if (expand) {
+				await user.click(summaryButton());
+				await flushLayout();
+			}
+			expect(viewport().scrollTop).toBe(pinned);
+		},
+	);
 
 	it("keeps the reader above the prompt when a tall block collapses", async () => {
 		const user = userEvent.setup();
