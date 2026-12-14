@@ -554,16 +554,17 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		// prev/next arrow buttons that jump the transcript to the neighbouring
 		// user prompt. The row key doubles as the scroller's message ID.
 		const userRowKeys: string[] = [];
-		let anchorUserRowKey: string | undefined;
-		let latestUserRowIsPending = false;
+		let latestUserMessageId = -1;
 		for (const row of renderRows) {
 			if (row.type === "message" && row.entry.message.role === "user") {
 				userRowKeys.push(row.key);
-				anchorUserRowKey =
-					row.entry.message.id > initialMaxMessageId ? row.key : undefined;
-				latestUserRowIsPending = isPendingRowID(row.entry.message.id);
+				latestUserMessageId = row.entry.message.id;
 			}
 		}
+		const anchorUserRowKey =
+			latestUserMessageId > initialMaxMessageId
+				? userRowKeys.at(-1)
+				: undefined;
 		const userNeighborsByKey = new Map<
 			string,
 			{ prevKey?: string; nextKey?: string }
@@ -776,7 +777,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 								messageId={slice.key}
 								scrollAnchor={
 									slice.key === anchorUserRowKey &&
-									(latestUserRowIsPending ? "pending" : true)
+									(isPendingRowID(latestUserMessageId) ? "pending" : true)
 								}
 							>
 								{renderSlice(slice, { inWorkingBlock: false })}
