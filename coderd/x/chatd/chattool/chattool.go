@@ -26,31 +26,22 @@ func workspaceLoadErrorResponse(err error) fantasy.ToolResponse {
 }
 
 // externalAuthRequiredMessage tells the model how to unblock a request that
-// failed because the workspace owner has not authenticated with a required
-// external auth provider. The login links are in the response detail.
-const externalAuthRequiredMessage = "the workspace owner must authenticate with the listed external auth providers before this template can be used. " +
-	"Show the user the authentication link(s) from detail so they can open them, then retry create_workspace once they confirm they have authenticated"
+// failed because the workspace owner lacks a required external auth provider.
+// The response detail says who must connect it. It has login links only for
+// an owner who can sign in, which a service account cannot.
+const externalAuthRequiredMessage = "the workspace owner is not connected to the listed external auth providers, which this template requires. " +
+	"detail says who must connect them: tell the user. If detail has authentication link(s), show them so the user can open them. " +
+	"If it has none, do not give the user a link. Retry create_workspace once the user confirms the providers are connected"
 
-// externalAuthServiceAccountMessage is the same guidance for an owner that is
-// a service account. Nobody can sign in as it, so the response has no login
-// links and a link would connect the account of the person who opens it.
-const externalAuthServiceAccountMessage = "the workspace owner is a service account and cannot sign in to the listed external auth providers. " +
-	"Do not give the user an authentication link. Tell the user that a Coder administrator must connect these providers for the service account, " +
-	"then retry create_workspace once they confirm it is done"
-
-// externalAuthGuidance returns how to unblock a request that failed because
-// the workspace owner lacks a required external auth provider. It returns an
-// empty string when no validation error identifies such a provider.
-func externalAuthGuidance(validations []codersdk.ValidationError) string {
+// hasExternalAuthValidation reports whether any validation error identifies a
+// missing external auth provider.
+func hasExternalAuthValidation(validations []codersdk.ValidationError) bool {
 	for _, validation := range validations {
-		switch validation.Field {
-		case "external_auth":
-			return externalAuthRequiredMessage
-		case "external_auth_service_account":
-			return externalAuthServiceAccountMessage
+		if validation.Field == "external_auth" {
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 func marshalToolResponse(result any) fantasy.ToolResponse {
@@ -94,8 +85,8 @@ func responseErrorResult(resp codersdk.Response) map[string]any {
 	if len(resp.Validations) > 0 {
 		result["validations"] = resp.Validations
 	}
-	if guidance := externalAuthGuidance(resp.Validations); guidance != "" {
-		result["action_required"] = guidance
+	if hasExternalAuthValidation(resp.Validations) {
+		result["action_required"] = externalAuthRequiredMessage
 	}
 	return result
 }

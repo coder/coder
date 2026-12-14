@@ -1770,7 +1770,7 @@ func TestCreateWorkspaceExternalAuth(t *testing.T) {
 					Detail: "The workspace owner is a service account and cannot sign in. " +
 						"An administrator must connect the following external auth providers for it: GitHub.",
 					Validations: []codersdk.ValidationError{{
-						Field:  "external_auth_service_account",
+						Field:  "external_auth",
 						Detail: "github",
 					}},
 				}, apiErr.Response)

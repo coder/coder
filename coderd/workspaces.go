@@ -1041,10 +1041,8 @@ func (api *API) requireWorkspaceOwnerExternalAuth(ctx context.Context, templateV
 		return err
 	}
 
-	field := "external_auth"
 	detail := "The workspace owner must authenticate with the following external auth providers: %s."
 	if owner.IsServiceAccount {
-		field = "external_auth_service_account"
 		detail = "The workspace owner is a service account and cannot sign in. " +
 			"An administrator must connect the following external auth providers for it: %s."
 	}
@@ -1069,7 +1067,7 @@ func (api *API) requireWorkspaceOwnerExternalAuth(ctx context.Context, templateV
 		}
 		missingNames = append(missingNames, name)
 		validations = append(validations, codersdk.ValidationError{
-			Field:  field,
+			Field:  "external_auth",
 			Detail: provider.ID,
 		})
 	}
