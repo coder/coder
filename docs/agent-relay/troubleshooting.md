@@ -170,6 +170,20 @@ Add a `sessionStart` hook that checks out the requested ref.
 | A Cursor mention doesn't run on the Agent Relay pool | **Allow Self-Hosted Machines** is off, the message overrides the pool, no default pool applies, or the person's own default worker takes priority.                   |
 | An agent loses its files after a quiet period        | Idle release deleted the workspace, and the next message rebuilt it on a clean disk.                                                                                 |
 
+## Known issues
+
+### Manual workspace stop delays chat recovery
+
+If a user or administrator manually stops an Agent Relay workspace in Coder, the provider UI still shows the environment as ready and accepts the next follow-up message.
+The follow-up then stalls until the provider's internal worker timeout expires:
+
+- **Cursor:** The follow-up hangs for about 15&nbsp;minutes and fails with a busy-worker error.
+  Only after that error clears the stale claim does the next message start a worker again.
+- **Claude Code:** The follow-up hangs for about 10&nbsp;minutes after the stop before Claude Code redelivers the session and Agent Relay starts the workspace again.
+
+Do not stop or delete Agent Relay workspaces manually while a session is active or expecting follow-ups.
+To end a session early, archive or close it in the provider UI.
+
 ## Learn more
 
 - [Set up Agent Relay](./setup.md)
