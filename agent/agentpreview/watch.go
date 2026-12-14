@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -268,9 +269,33 @@ func (c *pendingChange) add(resync bool) {
 	c.flushAt = time.After(max(time.Until(c.earliest), delay))
 }
 
+func resolveWatchRoot(dir string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if runtime.GOOS != "windows" || !errors.Is(err, syscall.ENOTDIR) {
+		return resolved, err
+	}
+
+	// Windows volume mounts can look like non-directories to EvalSymlinks.
+	// Follow just the final links, using the same hop limit as EvalSymlinks.
+	for range 255 {
+		target, linkErr := os.Readlink(dir)
+		if linkErr != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(dir), target)
+		}
+		if info, statErr := os.Lstat(target); statErr == nil && info.IsDir() {
+			return target, nil
+		}
+		dir = target
+	}
+	return "", err
+}
+
 func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger slog.Logger, earliest time.Time) error {
 	// kqueue can register a symlink as a file when watching its parent.
-	resolved, err := filepath.EvalSymlinks(p.dir)
+	resolved, err := resolveWatchRoot(p.dir)
 	root := resolved
 	if err != nil {
 		// A dangling link needs a retry. Ordinary directories can be watched as given.
@@ -289,7 +314,7 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 	}()
 
 	rootChanged := func() bool {
-		target, err := filepath.EvalSymlinks(p.dir)
+		target, err := resolveWatchRoot(p.dir)
 		if err != nil {
 			return resolved != ""
 		}
