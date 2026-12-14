@@ -714,37 +714,13 @@ func billableBatchIntervals(
 }
 
 // BilledInterval is one billed tool call's execution window.
-type BilledInterval struct {
-	Start time.Time
-	End   time.Time
-}
+type BilledInterval = chatprompt.BilledInterval
 
 // BilledIntervalsDuration returns the union duration of valid intervals.
 // Overlaps count once, gaps do not, and inverted intervals are ignored.
 // Committed and interrupted batches share this helper.
 func BilledIntervalsDuration(intervals []BilledInterval) time.Duration {
-	valid := slices.DeleteFunc(slices.Clone(intervals), func(iv BilledInterval) bool {
-		return iv.End.Before(iv.Start)
-	})
-	if len(valid) == 0 {
-		return 0
-	}
-	slices.SortFunc(valid, func(a, b BilledInterval) int {
-		return a.Start.Compare(b.Start)
-	})
-	curStart, curEnd := valid[0].Start, valid[0].End
-	var total time.Duration
-	for _, iv := range valid[1:] {
-		if iv.Start.After(curEnd) {
-			total += curEnd.Sub(curStart)
-			curStart, curEnd = iv.Start, iv.End
-			continue
-		}
-		if iv.End.After(curEnd) {
-			curEnd = iv.End
-		}
-	}
-	return total + curEnd.Sub(curStart)
+	return chatprompt.BilledIntervalsDuration(intervals)
 }
 
 // prepareMessagesForRequest applies the prompt preparation pipeline used
