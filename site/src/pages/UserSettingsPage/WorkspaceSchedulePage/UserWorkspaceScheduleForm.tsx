@@ -27,7 +27,7 @@ import { scheduleToFormValues } from "./userWorkspaceSchedule";
 const SAVE_DELAY_MS = 1000;
 
 type FormValues = WorkspaceScheduleFormValues & {
-	applyToExisting: boolean;
+	applyToExistingWorkspaces: boolean;
 };
 
 type UserWorkspaceScheduleFormProps = {
@@ -48,7 +48,8 @@ export const UserWorkspaceScheduleForm: React.FC<
 	// Seeded once, so the refetch after a save keeps edits made since.
 	const [values, setValues] = useState<FormValues>(() => ({
 		...scheduleToFormValues(initialSchedule),
-		applyToExisting: initialSchedule.apply_to_existing_workspaces ?? false,
+		applyToExistingWorkspaces:
+			initialSchedule.apply_to_existing_workspaces ?? false,
 	}));
 	const { debounced: saveLater } = useDebouncedFunction((next: FormValues) => {
 		if (isMissingAutostartDays(next)) {
@@ -57,7 +58,9 @@ export const UserWorkspaceScheduleForm: React.FC<
 		onSave({
 			autostart_schedule: formValuesToAutostartRequest(next).schedule ?? "",
 			ttl_ms: formValuesToTTLRequest(next).ttl_ms ?? undefined,
-			...(next.applyToExisting && { apply_to_existing_workspaces: true }),
+			...(next.applyToExistingWorkspaces && {
+				apply_to_existing_workspaces: true,
+			}),
 		});
 	}, SAVE_DELAY_MS);
 
@@ -136,9 +139,9 @@ export const UserWorkspaceScheduleForm: React.FC<
 					<Checkbox
 						id={applyId}
 						aria-describedby={`${applyId}-help`}
-						checked={values.applyToExisting}
+						checked={values.applyToExistingWorkspaces}
 						onCheckedChange={(checked) =>
-							edit({ applyToExisting: checked === true })
+							edit({ applyToExistingWorkspaces: checked === true })
 						}
 					/>
 					<div className="flex flex-col">
