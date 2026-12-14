@@ -48,6 +48,7 @@ type WorkspaceAbilities = {
 	canAcceptJobs: boolean;
 };
 
+// fallow-ignore-next-line complexity -- returns no abilities without template access
 export const abilitiesByWorkspaceStatus = (
 	workspace: Workspace,
 	permissions: ActionPermissions,

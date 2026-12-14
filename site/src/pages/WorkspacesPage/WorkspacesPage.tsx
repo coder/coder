@@ -44,6 +44,7 @@ function useSafeSearchParams() {
 
 type BatchAction = "delete" | "stop" | "update";
 
+// fallow-ignore-next-line complexity -- batch actions skip rows without template access
 const WorkspacesPage: React.FC = () => {
 	const queryClient = useQueryClient();
 	// We have to be careful with how we use useSearchParams or any other

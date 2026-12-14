@@ -184,6 +184,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 						</TableCell>
 					</TableRow>
 				)}
+				{/* fallow-ignore-next-line complexity -- hides the sharing link without template access */}
 				{workspaces?.map((workspace) => {
 					const activeOrg = dashboard.organizations.find(
 						(o) => o.id === workspace.organization_id,
@@ -443,6 +444,7 @@ type WorkspaceActionsCellProps = {
 	onActionError: (error: unknown) => void;
 };
 
+// fallow-ignore-next-line complexity -- hides app links without template access
 const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 	workspace,
 	onActionSuccess,
