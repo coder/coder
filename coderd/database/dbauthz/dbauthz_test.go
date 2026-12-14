@@ -6050,6 +6050,15 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		dbm.EXPECT().UpsertBoundaryUsageStats(gomock.Any(), arg).Return(false, nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceBoundaryUsage, policy.ActionUpdate)
 	}))
+	s.Run("UpsertDatabaseMigrationAttempt", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.UpsertDatabaseMigrationAttemptParams{ID: uuid.New()}
+		dbm.EXPECT().UpsertDatabaseMigrationAttempt(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceDatabaseMigrationAttempt, policy.ActionUpdate)
+	}))
+	s.Run("UpdateInterruptedDatabaseMigrationAttempts", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().UpdateInterruptedDatabaseMigrationAttempts(gomock.Any()).Return(nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceDatabaseMigrationAttempt, policy.ActionUpdate)
+	}))
 	s.Run("GetHealthSettings", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().GetHealthSettings(gomock.Any()).Return("{}", nil).AnyTimes()
 		check.Args().Asserts()

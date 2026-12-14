@@ -789,6 +789,8 @@ var (
 					rbac.ResourceChat.Type: {policy.ActionRead, policy.ActionUpdate},
 					// Purge old boundary logs past the retention period.
 					rbac.ResourceBoundaryLog.Type: {policy.ActionDelete},
+					// Set the transaction status of interrupted migration attempts.
+					rbac.ResourceDatabaseMigrationAttempt.Type: {policy.ActionUpdate},
 				}),
 				User:    []rbac.Permission{},
 				ByOrgID: map[string]rbac.OrgPermissions{},
@@ -8787,6 +8789,13 @@ func (q *querier) UpdateInboxNotificationReadStatus(ctx context.Context, args da
 	return update(q.log, q.auth, fetchFunc, q.db.UpdateInboxNotificationReadStatus)(ctx, args)
 }
 
+func (q *querier) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return err
+	}
+	return q.db.UpdateInterruptedDatabaseMigrationAttempts(ctx)
+}
+
 func (q *querier) UpdateMCPServerConfig(ctx context.Context, arg database.UpdateMCPServerConfigParams) (database.MCPServerConfig, error) {
 	config, err := q.db.GetMCPServerConfigByID(ctx, arg.ID)
 	if err != nil {
@@ -10204,6 +10213,13 @@ func (q *querier) UpsertCodernautsEnabled(ctx context.Context, enabled bool) err
 		return err
 	}
 	return q.db.UpsertCodernautsEnabled(ctx, enabled)
+}
+
+func (q *querier) UpsertDatabaseMigrationAttempt(ctx context.Context, arg database.UpsertDatabaseMigrationAttemptParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return err
+	}
+	return q.db.UpsertDatabaseMigrationAttempt(ctx, arg)
 }
 
 func (q *querier) UpsertDefaultProxy(ctx context.Context, arg database.UpsertDefaultProxyParams) error {
