@@ -291,7 +291,7 @@ The agent operates with the exact same permissions as the user who submitted the
 If a user cannot access a template, workspace, or API endpoint through the Coder dashboard or CLI, the agent cannot access it either.
 There is no privilege escalation.
 
-This extends to workspace isolation: the agent can only interact with workspaces the user who started the chat can access, such as workspaces they own or workspaces another user shared with them.
+This extends to workspace isolation: the agent can only interact with workspaces the user who started the chat can access, such as workspaces they own or workspaces shared with them directly or through a group.
 It cannot read files, execute commands, or connect to workspaces the user cannot access.
 
 Template visibility follows the same rule.
