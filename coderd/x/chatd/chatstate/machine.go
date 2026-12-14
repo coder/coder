@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
 )
@@ -31,6 +32,14 @@ type ChatMachine struct {
 	store     database.Store
 	publisher Publisher
 	chatID    uuid.UUID
+	logger    slog.Logger
+}
+
+// WithLogger sets the logger used for warning diagnostics inside transitions
+// (such as malformed persisted tool-call receipts). Returns m for chaining.
+func (m *ChatMachine) WithLogger(logger slog.Logger) *ChatMachine {
+	m.logger = logger
+	return m
 }
 
 // NewChatMachine constructs a chat-scoped state machine handle. The
@@ -57,6 +66,7 @@ type Tx struct {
 	ctx    context.Context
 	store  database.Store
 	chatID uuid.UUID
+	logger slog.Logger
 }
 
 // ChatSnapshot is the locked chat row and its queue state, read by
@@ -215,6 +225,7 @@ func (m *ChatMachine) Update(
 			ctx:    ctx,
 			store:  store,
 			chatID: m.chatID,
+			logger: m.logger,
 		}
 		if err := fn(tx, store, &ChatSnapshot{Chat: locked, Queue: queue}); err != nil {
 			return err

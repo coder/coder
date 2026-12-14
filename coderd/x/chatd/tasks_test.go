@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/fantasy"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -648,6 +649,110 @@ func TestInterruptTask_RunningBilledToolBillsUpToInterrupt(t *testing.T) {
 	requireSingleBatchUsageRecord(t, f, batch.chat.ID, 7_000, 1)
 }
 
+func TestInterruptTask_BufferedAttachmentHandling(t *testing.T) {
+	t.Parallel()
+
+	countFileParts := func(t *testing.T, messages []database.ChatMessage, wantFileID uuid.UUID) int {
+		t.Helper()
+		count := 0
+		for _, msg := range messages {
+			if msg.Role != database.ChatMessageRoleAssistant {
+				continue
+			}
+			parts, err := chatprompt.ParseContent(msg)
+			require.NoError(t, err)
+			for _, p := range parts {
+				if p.Type == codersdk.ChatMessagePartTypeFile && p.FileID.Valid && p.FileID.UUID == wantFileID {
+					count++
+				}
+			}
+		}
+		return count
+	}
+
+	t.Run("PreservesBufferedAttachmentWithoutJournalReceipt", func(t *testing.T) {
+		t.Parallel()
+		f := newWorkerTestFixture(t)
+		callID := "call_" + uuid.NewString()
+		fileID := uuid.New()
+		batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
+			{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: callID, ToolName: "attach_file", Args: json.RawMessage(`{}`)},
+		})
+		require.NoError(t, batch.starter.opts.MessagePartBuffer.AddPart(
+			batch.key,
+			codersdk.ChatMessageRoleAssistant,
+			codersdk.ChatMessagePart{
+				Type:      codersdk.ChatMessagePartTypeFile,
+				FileID:    uuid.NullUUID{UUID: fileID, Valid: true},
+				MediaType: "text/plain",
+				Name:      "buffered.txt",
+			},
+		))
+
+		messages := batch.interrupt(t, f)
+		require.Equal(t, 1, countFileParts(t, messages, fileID))
+	})
+
+	t.Run("DeduplicatesBufferedAttachmentWhenJournalPromotesIt", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		f := newWorkerTestFixture(t)
+		callID := "call_" + uuid.NewString()
+		fileID := uuid.New()
+		batch := interruptedBatchFixture(t, f, []codersdk.ChatMessagePart{
+			{Type: codersdk.ChatMessagePartTypeToolCall, ToolCallID: callID, ToolName: "attach_file", Args: json.RawMessage(`{}`)},
+		})
+		msgs, err := f.db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: batch.chat.ID})
+		require.NoError(t, err)
+		assistantID := msgs[len(msgs)-1].ID
+		journalID := chattool.ToolCallID(batch.chat.ID, assistantID, callID)
+		now := batch.clock.Now().UTC()
+		_, err = f.db.DispatchChatToolCall(ctx, database.DispatchChatToolCallParams{
+			ID:             journalID,
+			MessageID:      assistantID,
+			ToolName:       "attach_file",
+			RecoveryClass:  chatprompt.ToolCallRecoveryClassAtMostOnce,
+			BudgetMs:       (15 * time.Minute).Milliseconds(),
+			StartedAt:      now,
+			ChatID:         batch.chat.ID,
+			RunnerID:       batch.runnerID,
+			HistoryVersion: batch.key.HistoryVersion,
+			AllowInsert:    true,
+		})
+		require.NoError(t, err)
+		attachResp := chattool.WithAttachments(
+			fantasy.NewTextResponse(`{"attached":true}`),
+			chattool.AttachmentMetadata{FileID: fileID, MediaType: "text/plain", Name: "journal.txt"},
+		)
+		encoded, err := chatprompt.MarshalToolCallRecord(chatprompt.ToolCallRecord{
+			Version:  chatprompt.ToolCallRecordVersion,
+			Response: attachResp,
+		})
+		require.NoError(t, err)
+		res, err := f.db.CompleteChatToolCall(ctx, database.CompleteChatToolCallParams{
+			Result:      json.RawMessage(encoded),
+			CompletedAt: sql.NullTime{Time: now.Add(time.Second), Valid: true},
+			ID:          journalID,
+		})
+		require.NoError(t, err)
+		require.True(t, res.Applied)
+
+		require.NoError(t, batch.starter.opts.MessagePartBuffer.AddPart(
+			batch.key,
+			codersdk.ChatMessageRoleAssistant,
+			codersdk.ChatMessagePart{
+				Type:      codersdk.ChatMessagePartTypeFile,
+				FileID:    uuid.NullUUID{UUID: fileID, Valid: true},
+				MediaType: "text/plain",
+				Name:      "journal.txt",
+			},
+		))
+
+		messages := batch.interrupt(t, f)
+		require.Equal(t, 1, countFileParts(t, messages, fileID))
+	})
+}
+
 func TestInterruptTask_UnbilledOnlyBatchBillsNothingOnInterrupt(t *testing.T) {
 	t.Parallel()
 
@@ -859,22 +964,25 @@ func TestInterruptTask_CancelsUnresolvedToolCallsOnAgent(t *testing.T) {
 	}
 	exitCode := 0
 	tests := []struct {
-		name          string
-		toolName      string
-		notCancelable bool
-		cancel        workspacesdk.CancelToolCallResponse
-		cancelErr     error
-		cancelPanics  bool
-		output        *workspacesdk.ProcessOutputResponse
-		outputErr     error
-		wantError     bool
-		want          string
+		name           string
+		toolName       string
+		notCancelable  bool
+		seedDispatched bool
+		cancel         workspacesdk.CancelToolCallResponse
+		cancelErr      error
+		cancelPanics   bool
+		output         *workspacesdk.ProcessOutputResponse
+		outputErr      error
+		wantError      bool
+		want           string
+		notWant        string
 	}{
 		{name: "ExecuteNotReceived", toolName: "execute", outputErr: codersdk.NewError(http.StatusNotFound, codersdk.Response{}), wantError: true, want: `{"error":"tool call was canceled before it ran; no changes were made"}`},
 		// The agent has no record, but the cancel stopped the call's process.
 		{name: "ExecuteNoRecordProcessCanceled", toolName: "execute", output: &workspacesdk.ProcessOutputResponse{Output: "partial", Canceled: true}, want: `{"canceled":true,"error":"tool call was canceled while running","exit_code":-1,"output":"partial","success":false}`},
 		{name: "ExecuteNoRecordOutputError", toolName: "execute", outputErr: xerrors.New("connection reset"), wantError: true, want: interruptedToolResultErrorMessage},
 		{name: "EditNotReceived", toolName: "edit_files", wantError: true, want: "tool call was canceled before it ran; no changes were made"},
+		{name: "WriteDispatchedNotReceived", toolName: "write_file", seedDispatched: true, wantError: true, want: chatprompt.InterruptedAtMostOnceToolMessage, notWant: "no changes were made"},
 		{name: "ExecuteStartError", toolName: "execute", cancel: saved(http.StatusInternalServerError, `{"message":"no shell"}`), want: `"error":"start process: unexpected status code 500: no shell"`},
 		{name: "EditError", toolName: "edit_files", cancel: saved(http.StatusBadRequest, `{"message":"old_text not found"}`), wantError: true, want: "old_text not found"},
 		{name: "ExecuteExited", toolName: "execute", cancel: saved(http.StatusOK, `{}`), output: &workspacesdk.ProcessOutputResponse{Output: "done", ExitCode: &exitCode}, want: `{"exit_code":0,"output":"done","success":true}`},
@@ -904,6 +1012,25 @@ func TestInterruptTask_CancelsUnresolvedToolCallsOnAgent(t *testing.T) {
 	messages, err := f.db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: batch.chat.ID})
 	require.NoError(t, err)
 	assistantID := messages[len(messages)-1].ID
+
+	for _, tc := range tests {
+		if !tc.seedDispatched {
+			continue
+		}
+		_, err := f.db.DispatchChatToolCall(ctx, database.DispatchChatToolCallParams{
+			ID:             chattool.ToolCallID(batch.chat.ID, assistantID, "call_"+tc.name),
+			MessageID:      assistantID,
+			ToolName:       tc.toolName,
+			RecoveryClass:  "agent_deduped",
+			BudgetMs:       (15 * time.Minute).Milliseconds(),
+			StartedAt:      time.Now().UTC(),
+			ChatID:         batch.chat.ID,
+			RunnerID:       batch.runnerID,
+			HistoryVersion: batch.key.HistoryVersion,
+			AllowInsert:    true,
+		})
+		require.NoError(t, err)
+	}
 
 	// Each cancel waits until all cancels arrive, so sequential cancels
 	// would time out.
@@ -959,6 +1086,9 @@ func TestInterruptTask_CancelsUnresolvedToolCallsOnAgent(t *testing.T) {
 		got, err := json.Marshal(result)
 		require.NoError(t, err)
 		assert.Contains(t, string(got), tc.want, tc.name)
+		if tc.notWant != "" {
+			assert.NotContains(t, string(got), tc.notWant, tc.name)
+		}
 	}
 }
 

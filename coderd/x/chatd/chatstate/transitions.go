@@ -695,7 +695,7 @@ func sendMessageQueueCapacityError(from ExecutionState, queue QueueState, busy B
 }
 
 func (tx *Tx) sendMessageDirect(chat database.Chat, input SendMessageInput) (SendMessageResult, error) {
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, "Tool execution interrupted by new user message", false)
+	cancels, err := tx.synthesizePendingToolCancellations(chat, "Tool execution interrupted by new user message", false)
 	if err != nil {
 		return SendMessageResult{}, err
 	}
@@ -866,7 +866,17 @@ func (tx *Tx) EditMessage(input EditMessageInput) (EditMessageResult, error) {
 	}); err != nil {
 		return EditMessageResult{}, xerrors.Errorf("soft-delete suffix: %w", err)
 	}
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, "Tool execution interrupted by message edit", false)
+	// Cancel any open journal rows attached to the deleted suffix. No
+	// tool-batch-usage row is emitted for canceled unprojected receipts here
+	// because the deleted suffix removes their anchoring assistant step and
+	// inserting an orphan role='tool' row would break prompt conversion.
+	if err := tx.store.CancelChatToolCallsForChatAfterMessage(tx.ctx, database.CancelChatToolCallsForChatAfterMessageParams{
+		ChatID:       tx.chatID,
+		MinMessageID: target.ID,
+	}); err != nil {
+		return EditMessageResult{}, xerrors.Errorf("cancel chat tool calls after edited message: %w", err)
+	}
+	cancels, err := tx.synthesizePendingToolCancellations(chat, "Tool execution interrupted by message edit", false)
 	if err != nil {
 		return EditMessageResult{}, err
 	}
@@ -1006,6 +1016,16 @@ func (tx *Tx) ClearContext(input ClearContextInput) (ClearContextResult, error) 
 			TransitionClearContext, from,
 			"ClearContext requires boundary messages",
 		)
+	}
+	// Cancel any remaining open journal rows before inserting the clear
+	// boundary. Unprojected receipts are not billed here because no
+	// assistant step remains in active history to anchor a tool-batch-usage
+	// row and we avoid inserting orphan role='tool' rows.
+	if err := tx.store.CancelChatToolCallsForChatAfterMessage(tx.ctx, database.CancelChatToolCallsForChatAfterMessageParams{
+		ChatID:       tx.chatID,
+		MinMessageID: 0,
+	}); err != nil {
+		return ClearContextResult{}, xerrors.Errorf("cancel open chat tool calls on clear context: %w", err)
 	}
 	inserted, err := tx.insertMessages(input.Messages)
 	if err != nil {
@@ -1277,7 +1297,7 @@ func (tx *Tx) advanceQueue(chat database.Chat) (database.Chat, queuedDelivery, e
 // sets the chat running with last_error cleared. Every outstanding tool
 // call, dynamic or not, is closed first so the LLM history stays valid.
 func (tx *Tx) promoteQueuedRows(chat database.Chat, rows []database.ChatQueuedMessage) (database.Chat, queuedDelivery, error) {
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, "Tool execution interrupted by queued message promotion", false)
+	cancels, err := tx.synthesizePendingToolCancellations(chat, "Tool execution interrupted by queued message promotion", false)
 	if err != nil {
 		return database.Chat{}, queuedDelivery{}, err
 	}
@@ -1452,7 +1472,7 @@ func (tx *Tx) Interrupt(input InterruptInput) (InterruptResult, error) {
 			FinishedInterruption: true,
 		}, nil
 	case StateA0, StateA1, StateA1P:
-		cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, reason, true)
+		cancels, err := tx.synthesizePendingToolCancellations(chat, reason, true)
 		if err != nil {
 			return InterruptResult{}, err
 		}
@@ -1490,7 +1510,7 @@ func (tx *Tx) finishUnownedInterruption(chat database.Chat, reason string) (unow
 	if chat.WorkerID.Valid {
 		return unownedInterruption{}, xerrors.New("finish unowned interruption: chat is owned")
 	}
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, reason, false)
+	cancels, err := tx.synthesizePendingToolCancellations(chat, reason, false)
 	if err != nil {
 		return unownedInterruption{}, err
 	}
@@ -1822,6 +1842,9 @@ type CommitStepInput struct {
 	// set this so a request is consumed exactly once and never
 	// replays on a later turn.
 	ConsumeCompactionRequest bool
+	// ToolCallMessageID, when positive, marks chat_tool_calls rows for that
+	// assistant message as 'committed' atomically with the step's message inserts.
+	ToolCallMessageID int64
 }
 
 // CommitStepResult is returned by [Tx.CommitStep].
@@ -1845,6 +1868,14 @@ func (tx *Tx) CommitStep(input CommitStepInput) (CommitStepResult, error) {
 	inserted, err := tx.insertMessages(input.Messages)
 	if err != nil {
 		return CommitStepResult{}, xerrors.Errorf("insert commit step messages: %w", err)
+	}
+	if input.ToolCallMessageID > 0 {
+		if err := tx.store.CommitChatToolCallsByMessage(tx.ctx, database.CommitChatToolCallsByMessageParams{
+			ChatID:    tx.chatID,
+			MessageID: input.ToolCallMessageID,
+		}); err != nil {
+			return CommitStepResult{}, xerrors.Errorf("commit chat tool calls: %w", err)
+		}
 	}
 	if input.ConsumeCompactionRequest && chat.CompactionRequestedAt.Valid {
 		if _, err := tx.applyExecutionState(executionStateUpdate{
@@ -2054,7 +2085,7 @@ func (tx *Tx) CancelRequiresAction(input CancelRequiresActionInput) (CancelRequi
 	if reason == "" {
 		reason = "Tool execution timed out"
 	}
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, reason, true)
+	cancels, err := tx.synthesizePendingToolCancellations(chat, reason, true)
 	if err != nil {
 		return CancelRequiresActionResult{}, err
 	}
@@ -2114,7 +2145,7 @@ func (tx *Tx) ReconcileInvalidState(input ReconcileInvalidStateInput) (Reconcile
 	if reason == "" {
 		reason = "Tool execution canceled due to invalid chat state"
 	}
-	cancels, err := synthesizePendingToolCancellations(tx.ctx, tx.store, chat, reason, true)
+	cancels, err := tx.synthesizePendingToolCancellations(chat, reason, true)
 	if err != nil {
 		return ReconcileInvalidStateResult{}, err
 	}
