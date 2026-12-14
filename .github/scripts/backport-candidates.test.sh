@@ -244,7 +244,7 @@ expect ""
 
 begin "the title reaches the output unchanged"
 # shellcheck disable=SC2016 # The title is literal text, not a command.
-title='fix: "quote" \back $(touch pwned) `id` ${{ x }}'
+title='fix: "Quote" \back $(touch pwned) `id` ${{ x }}'
 pr 109 1 ".title = $(jq -Rn --arg t "${title}" '$t')"
 labeled 109 1 alice
 run
