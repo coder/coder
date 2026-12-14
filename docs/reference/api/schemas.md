@@ -4250,6 +4250,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "computer_use_provider": "anthropic",
   "context_limit": 0,
   "created_at": "2019-08-24T14:15:22Z",
+  "default_reasoning_effort": "string",
   "display_name": "string",
   "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -4423,22 +4424,23 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name                    | Type                                                                 | Required | Restrictions | Description                                                                                                          |
-|-------------------------|----------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------|
-| `ai_provider_id`        | string                                                               | false    |              |                                                                                                                      |
-| `compression_threshold` | integer                                                              | false    |              |                                                                                                                      |
-| `computer_use_provider` | [codersdk.ChatComputerUseProvider](#codersdkchatcomputeruseprovider) | false    |              | Names the computer use tool that Coder sends for this model. It is omitted when computer use can't run on the model. |
-| `context_limit`         | integer                                                              | false    |              |                                                                                                                      |
-| `created_at`            | string                                                               | false    |              |                                                                                                                      |
-| `display_name`          | string                                                               | false    |              |                                                                                                                      |
-| `enabled`               | boolean                                                              | false    |              |                                                                                                                      |
-| `id`                    | string                                                               | false    |              |                                                                                                                      |
-| `is_default`            | boolean                                                              | false    |              |                                                                                                                      |
-| `model`                 | string                                                               | false    |              |                                                                                                                      |
-| `model_config`          | [codersdk.ChatModelCallConfig](#codersdkchatmodelcallconfig)         | false    |              |                                                                                                                      |
-| `organization_id`       | string                                                               | false    |              |                                                                                                                      |
-| `reasoning_efforts`     | array of string                                                      | false    |              | Lists selectable reasoning effort values through the model's configured maximum.                                     |
-| `updated_at`            | string                                                               | false    |              |                                                                                                                      |
+| Name                       | Type                                                                 | Required | Restrictions | Description                                                                                                                                                                                                        |
+|----------------------------|----------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ai_provider_id`           | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `compression_threshold`    | integer                                                              | false    |              |                                                                                                                                                                                                                    |
+| `computer_use_provider`    | [codersdk.ChatComputerUseProvider](#codersdkchatcomputeruseprovider) | false    |              | Names the computer use tool that Coder sends for this model. It is omitted when computer use can't run on the model.                                                                                               |
+| `context_limit`            | integer                                                              | false    |              |                                                                                                                                                                                                                    |
+| `created_at`               | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `default_reasoning_effort` | string                                                               | false    |              | The level a request uses when the user selects no level. It is one of `reasoning_efforts`.                                                                                                                         |
+| `display_name`             | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `enabled`                  | boolean                                                              | false    |              |                                                                                                                                                                                                                    |
+| `id`                       | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `is_default`               | boolean                                                              | false    |              |                                                                                                                                                                                                                    |
+| `model`                    | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `model_config`             | [codersdk.ChatModelCallConfig](#codersdkchatmodelcallconfig)         | false    |              |                                                                                                                                                                                                                    |
+| `organization_id`          | string                                                               | false    |              |                                                                                                                                                                                                                    |
+| `reasoning_efforts`        | array of string                                                      | false    |              | Lists the reasoning effort levels a user can select: the levels the model accepts, up to the model's configured maximum. When every accepted level is above the maximum, it lists the lowest accepted level alone. |
+| `updated_at`               | string                                                               | false    |              |                                                                                                                                                                                                                    |
 
 ## codersdk.ChatModelACL
 
@@ -13526,6 +13528,7 @@ Deprecated: Use `mapping` instead.|
       "computer_use_provider": "anthropic",
       "context_limit": 0,
       "created_at": "2019-08-24T14:15:22Z",
+      "default_reasoning_effort": "string",
       "display_name": "string",
       "enabled": true,
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
@@ -15624,9 +15627,9 @@ Deprecated: Use `mapping` instead.|
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `ai_gateway_key`, `ai_provider`, `ai_provider_key`, `ai_seat`, `api_key`, `chat`, `chat_automation`, `chat_instruction_settings`, `chat_model_config`, `chat_operational_settings`, `chat_organization_system_prompt`, `chat_project`, `chat_project_instructions`, `chat_project_memory`, `chat_project_skill`, `convert_login`, `custom_role`, `experiment_rule`, `git_ssh_key`, `group`, `group_ai_budget`, `health_settings`, `idp_sync_settings_group`, `idp_sync_settings_organization`, `idp_sync_settings_role`, `license`, `mcp_server_config`, `notification_template`, `notifications_settings`, `oauth2_provider_app`, `oauth2_provider_app_secret`, `oauth2_provider_settings`, `organization`, `organization_member`, `organization_skill`, `prebuilds_settings`, `task`, `template`, `template_version`, `user`, `user_ai_budget_override`, `user_secret`, `user_skill`, `workspace`, `workspace_agent`, `workspace_app`, `workspace_build`, `workspace_proxy` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ai_gateway_key`, `ai_provider`, `ai_provider_key`, `ai_seat`, `api_key`, `chat`, `chat_automation`, `chat_instruction_settings`, `chat_model_config`, `chat_operational_settings`, `chat_organization_model_override`, `chat_organization_system_prompt`, `chat_project`, `chat_project_instructions`, `chat_project_memory`, `chat_project_skill`, `chat_user_model_override`, `convert_login`, `custom_role`, `experiment_rule`, `git_ssh_key`, `group`, `group_ai_budget`, `health_settings`, `idp_sync_settings_group`, `idp_sync_settings_organization`, `idp_sync_settings_role`, `license`, `mcp_server_config`, `notification_template`, `notifications_settings`, `oauth2_provider_app`, `oauth2_provider_app_secret`, `oauth2_provider_settings`, `organization`, `organization_member`, `organization_skill`, `prebuilds_settings`, `task`, `template`, `template_version`, `user`, `user_ai_budget_override`, `user_secret`, `user_skill`, `workspace`, `workspace_agent`, `workspace_app`, `workspace_build`, `workspace_proxy` |
 
 ## codersdk.Response
 
@@ -18722,6 +18725,22 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `model_config_id`  | string                                                                           | false    |              |             |
 | `reasoning_effort` | string                                                                           | false    |              |             |
 
+## codersdk.UpdateUserDefaultWorkspaceScheduleRequest
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Properties
+
+| Name                 | Type    | Required | Restrictions | Description |
+|----------------------|---------|----------|--------------|-------------|
+| `autostart_schedule` | string  | false    |              |             |
+| `ttl_ms`             | integer | false    |              |             |
+
 ## codersdk.UpdateUserEmailRequest
 
 ```json
@@ -19503,10 +19522,10 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ### Properties
 
-| Name                 | Type    | Required | Restrictions | Description                                                                                                   |
-|----------------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------|
-| `autostart_schedule` | string  | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.           |
-| `ttl_ms`             | integer | false    |              | Ttl ms is how long a workspace runs after it starts. Nil means the workspace uses the template's default TTL. |
+| Name                 | Type    | Required | Restrictions | Description                                                                                                           |
+|----------------------|---------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------|
+| `autostart_schedule` | string  | false    |              | Autostart schedule is a weekly cron expression with a CRON_TZ prefix. Empty means autostart is off.                   |
+| `ttl_ms`             | integer | false    |              | Ttl ms is how long a workspace runs after it starts. Zero or nil means the workspace uses the template's default TTL. |
 
 ## codersdk.UserLatency
 

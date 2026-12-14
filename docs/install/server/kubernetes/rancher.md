@@ -1,5 +1,5 @@
 ---
-title: Deploy Coder on Rancher
+title: Install Coder on Rancher
 description: Deploy Coder on Rancher as a Kubernetes workload using the Rancher UI and Helm.
 icon_path: ./images/icons/rancher.svg
 ---
@@ -91,7 +91,7 @@ kubectl create secret generic coder-db-url -n coder \
 
 ## Install Coder through the Rancher UI
 
-![Coder installed on Rancher](../../images/install/coder-rancher.png)
+![Coder installed on Rancher](../../../images/install/coder-rancher.png)
 
 1. In the Rancher Manager console, select your target Kubernetes cluster for Coder.
 
@@ -130,7 +130,7 @@ kubectl create secret generic coder-db-url -n coder \
      #    - my-tls-secret-name
    ```
 
-   For available configuration options, refer to the [Helm chart documentation](../../../helm) or [values.yaml file](../../../helm/coder/values.yaml).
+   For available configuration options, refer to the [Helm chart documentation](../../../../helm) or [values.yaml file](../../../../helm/coder/values.yaml).
 
    </details>
 
@@ -141,7 +141,7 @@ kubectl create secret generic coder-db-url -n coder \
    - **Stable**:
      `2.38.6`
 
-   Learn more about release channels in the [Releases documentation](../../reference/releases.md).
+   Learn more about release channels in the [Releases documentation](../../../reference/releases.md).
 
 1. Select **Next** when your configuration is complete.
 
@@ -162,5 +162,5 @@ To update or manage your Coder deployment later:
 
 ## Next steps
 
-- [Create your first template](../../templates/template-from-scratch.md)
-- [Control plane configuration](../../admin/setup/index.md)
+- [Create your first template](../../../templates/template-from-scratch.md)
+- [Control plane configuration](../../../admin/setup/index.md)
