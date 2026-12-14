@@ -208,6 +208,7 @@ export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 		<ACPContext value={acpSessions}>
 			<Profiler id="AgentChat" onRender={onRenderProfiler}>
 				<ChatMessageScroller
+					hasTerminalError={liveStatus.phase === "failed"}
 					hasMoreMessages={hasMoreMessages}
 					isFetchingMoreMessages={isFetchingMoreMessages}
 					hasFetchMoreError={hasFetchMoreError}

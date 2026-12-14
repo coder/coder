@@ -69,7 +69,6 @@ export type SubmitChatTurnParams = {
 	) => Promise<TypesGen.CreateChatMessageResponse>;
 	onRequestError: (error: unknown) => void;
 	invalidateChat: (chatId: string) => void;
-	scrollToEnd: (options: { behavior: "smooth" }) => void;
 	setCachedChatPlanMode: (
 		chatId: string,
 		planMode?: TypesGen.ChatPlanMode,
@@ -224,12 +223,9 @@ export async function submitChatTurn(
 		sendMessage,
 		onRequestError,
 		invalidateChat,
-		scrollToEnd,
 		setCachedChatPlanMode,
 	} = params;
 
-	// A failed send or edit removes what its pending action showed at the
-	// click, so the transcript scrolls to the end, where the latest state is.
 	const runTurnRequest = async (
 		action: PendingAction,
 		request: () => Promise<unknown>,
@@ -239,7 +235,6 @@ export async function submitChatTurn(
 		try {
 			await store.runPendingAction(action, request);
 		} catch (error) {
-			scrollToEnd({ behavior: "smooth" });
 			onRequestError(error);
 			invalidateChat(agentId);
 			throw error;

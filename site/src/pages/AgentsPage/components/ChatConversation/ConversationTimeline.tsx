@@ -406,14 +406,31 @@ type ConversationTimelineProps = {
 	isAwaitingFirstStreamChunk: boolean;
 };
 
-function getPromptAnchor(
+const NO_MESSAGE_ID = -1;
+
+function useNewPrompt(
 	prompt: TimelineMessageRow | undefined,
-	initialMaxMessageId: number,
-	isChatActive: boolean,
+	parsedMessages: readonly ParsedMessageEntry[],
 ) {
-	if (!prompt || prompt.entry.message.id <= initialMaxMessageId) {
-		return false;
+	// A failed edit remounts the prompts it hid. Only a higher durable ID
+	// can confirm the edit, even if the restored prompt arrived this visit.
+	const [latest, setLatest] = useState(() => ({
+		id:
+			parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
+				?.message.id ?? NO_MESSAGE_ID,
+		canAnchor: false,
+	}));
+	const id = prompt?.entry.message.id ?? NO_MESSAGE_ID;
+	const pending = isPendingRowID(id);
+	if (!pending && id > latest.id) {
+		setLatest({ id, canAnchor: true });
+	} else if (latest.canAnchor && id !== latest.id) {
+		setLatest({ ...latest, canAnchor: false });
 	}
+	return pending || latest.canAnchor ? prompt : undefined;
+}
+
+function getPromptAnchor(prompt: TimelineMessageRow, isChatActive: boolean) {
 	if (isPendingRowID(prompt.entry.message.id)) {
 		return "pending";
 	}
@@ -449,14 +466,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const { scrollToMessage } = useMessageScroller();
 		const { handleResize } = useMessageScrollerContext();
 		const committedItemKeys = useRef<readonly string[]>([]);
-		// Truncating history must not pin an older prompt that becomes the
-		// latest again. Durable messages are sorted by ID, but pending rows
-		// use reserved high IDs.
-		const [initialMaxMessageId] = useState(
-			() =>
-				parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
-					?.message.id ?? -1,
-		);
 		const preferences = useQuery(preferenceSettings());
 		const [expandedBlocks, setExpandedBlocks] = useState<
 			ReadonlyMap<string, boolean>
@@ -548,10 +557,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const getItemKey = (block: WorkingBlock) =>
 			nextLiveBlockKeys.itemKeys.get(block.key) ?? block.key;
 
-		if (renderRows.length === 0) {
-			return null;
-		}
-
 		// Build a set of message IDs that appear after the message
 		// currently being edited so they can be visually faded.
 		const afterEditingMessageIds = new Set<number>();
@@ -579,11 +584,11 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				latestPrompt = row;
 			}
 		}
-		const promptAnchor = getPromptAnchor(
-			latestPrompt,
-			initialMaxMessageId,
-			isChatActive,
-		);
+		const newPrompt = useNewPrompt(latestPrompt, parsedMessages);
+		if (renderRows.length === 0) {
+			return null;
+		}
+
 		const userNeighborsByKey = new Map<
 			string,
 			{ prevKey?: string; nextKey?: string }
@@ -794,7 +799,10 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 							<MessageScroller.Item
 								key={slice.key}
 								messageId={slice.key}
-								scrollAnchor={slice.key === latestPrompt?.key && promptAnchor}
+								scrollAnchor={
+									slice.key === newPrompt?.key &&
+									getPromptAnchor(newPrompt, isChatActive)
+								}
 							>
 								{renderSlice(slice, { inWorkingBlock: false })}
 							</MessageScroller.Item>

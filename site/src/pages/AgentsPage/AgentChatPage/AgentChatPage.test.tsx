@@ -48,6 +48,7 @@ import {
 } from "#/testHelpers/entities";
 import {
 	flushLayout,
+	scrollByWheel,
 	setupMessageScrollerLayout,
 } from "#/testHelpers/messageScrollerLayout";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
@@ -286,6 +287,12 @@ describe("AgentChatPage", () => {
 	describe("sending from history", () => {
 		setupMessageScrollerLayout({ rowHeight: () => 100 });
 
+		const expectAtEnd = (viewport: HTMLElement) => {
+			const settled = viewport.scrollTop;
+			scrollByWheel(500);
+			expect(viewport.scrollTop).toBe(settled);
+		};
+
 		it("scrolls once at submit and not again when the stream confirms the prompt", async () => {
 			const page = renderQueuedChat({
 				messages: buildLongConversation(MockChat.id, 8),
@@ -335,6 +342,83 @@ describe("AgentChatPage", () => {
 			await flushLayout();
 			expect(scrollTo).toHaveBeenCalledTimes(1);
 		});
+
+		it("keeps the reader in history until they choose to view the send error", async () => {
+			const page = renderQueuedChat({
+				messages: buildLongConversation(MockChat.id, 8),
+				queuedMessages: [],
+			});
+			const send = createDeferred<TypesGen.CreateChatMessageResponse>();
+			vi.spyOn(API.experimental, "createChatMessage").mockReturnValue(
+				send.promise,
+			);
+			const viewport = await waitForLoadedChat();
+			await page.type("Follow-up question.");
+			await page.user.keyboard("{Enter}");
+			await within(viewport).findByText("Follow-up question.");
+			await flushLayout();
+			scrollByWheel(-500);
+			await flushLayout();
+			const reading = viewport.scrollTop;
+
+			send.reject(mockApiError({ message: "Message rejected." }));
+			await within(viewport).findByText("Message rejected.");
+			await flushLayout();
+			expect(viewport.scrollTop).toBe(reading);
+
+			await page.user.click(
+				page.view.getByRole("button", { name: "View error" }),
+			);
+			expect(viewport.scrollTop).toBeGreaterThan(reading);
+			expectAtEnd(viewport);
+		});
+
+		it.each(["wheel", "Next"])(
+			"follows restored history after returning to the pending edit with %s",
+			async (method) => {
+				const page = renderQueuedChat({
+					messages: buildLongConversation(MockChat.id, 12),
+					queuedMessages: [],
+				});
+				const edit = createDeferred<TypesGen.EditChatMessageResponse>();
+				const editMessage = vi
+					.spyOn(API.experimental, "editChatMessage")
+					.mockReturnValue(edit.promise);
+				const viewport = await waitForLoadedChat();
+				const edits = await page.view.findAllByRole("button", {
+					name: "Edit message",
+				});
+				await page.user.click(edits[2]);
+				await page.user.click(
+					await page.view.findByRole("button", { name: "Save edit" }),
+				);
+				await waitFor(() => expect(editMessage).toHaveBeenCalledTimes(1));
+				await flushLayout();
+				const pinned = viewport.scrollTop;
+				const previous = page.view.getAllByRole("button", {
+					name: "Jump to previous user message",
+				});
+				await page.user.click(previous[previous.length - 1]);
+				await flushLayout();
+				expect(viewport.scrollTop).toBeLessThan(pinned);
+				if (method === "wheel") {
+					scrollByWheel(800);
+				} else {
+					const next = page.view.getAllByRole("button", {
+						name: "Jump to next user message",
+					});
+					await page.user.click(next[next.length - 2]);
+				}
+				await flushLayout();
+				expect(viewport.scrollTop).toBeGreaterThanOrEqual(pinned);
+
+				edit.reject(new Error("Network Error"));
+				await within(viewport).findByText("Network Error");
+				await flushLayout();
+				expect(viewport.scrollTop).toBeGreaterThan(pinned);
+				expectAtEnd(viewport);
+			},
+		);
 	});
 
 	it("refreshes the project actions after a send fails", async () => {
@@ -1136,11 +1220,12 @@ describe("AgentChatPage", () => {
 		vi.spyOn(API.experimental, "getChatProjectSkills").mockResolvedValue([]);
 		const promote = vi
 			.spyOn(API.experimental, "promoteChatQueuedMessage")
-			.mockRejectedValue(mockApiError({ message: "promote failed" }));
+			.mockRejectedValueOnce(mockApiError({ message: "promote failed" }))
+			.mockRejectedValueOnce(new Error("Network Error"));
 		const user = userEvent.setup();
 
 		mockChatPageApi(mockProjectChat, [MockChatQueuedMessage]);
-		renderChatPage(mockProjectChat);
+		const { queryClient } = renderChatPage(mockProjectChat);
 
 		await user.click(await screen.findByRole("button", { name: "Send now" }));
 		await waitFor(() =>
@@ -1152,6 +1237,12 @@ describe("AgentChatPage", () => {
 		// The row is listed again, so it can be promoted again.
 		await user.click(screen.getByRole("button", { name: "Send now" }));
 		await waitFor(() => expect(promote).toHaveBeenCalledTimes(2));
+		const store = queryClient.getQueryData<ChatStore>(
+			chatStoreKey(mockProjectChat.id),
+		);
+		await waitFor(() =>
+			expect(store?.getSnapshot().clientError?.message).toBe("Network Error"),
+		);
 	});
 
 	describe("open_preview results", () => {

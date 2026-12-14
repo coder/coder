@@ -917,6 +917,23 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		);
 	});
 
+	it("does not mistake a restored turn from this session for edit confirmation", async () => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		const messages = [...mockScrollHistory, mockSplitTurn[0], mockSplitTurn[5]];
+		rerenderStage({ messages, chatStatus: "waiting" });
+		const reading = await visibleRowsAfterLayout();
+		rerenderStage({
+			messages: [...mockScrollHistory.slice(0, 4), mockPendingPrompt],
+		});
+		await flushLayout();
+
+		rerenderStage({ messages, chatStatus: "waiting" });
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
 	it("treats a pending edit as a new send, not confirmation of the previous send", async () => {
 		const { rerenderStage } = renderTimeline(
 			{ messages: mockScrollHistory },
@@ -1012,7 +1029,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(reading);
 	});
 
-	it("preserves a jump to the previous prompt while a send is pending", async () => {
+	const jumpBackDuringSend = async () => {
 		const user = userEvent.setup();
 		const { rerenderStage } = renderTimeline(
 			{ messages: mockScrollHistory },
@@ -1020,25 +1037,47 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		);
 		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
 		await flushLayout();
+		const pinned = viewport().scrollTop;
 		const previous = screen.getAllByRole("button", {
 			name: "Jump to previous user message",
 		});
 		await user.click(previous[previous.length - 1]);
-		await flushLayout();
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+		return { rerenderStage, pinned, jumped: viewport().scrollTop };
+	};
 
+	it("stays on the previous prompt through confirmation but lets the reader scroll back to the sent prompt", async () => {
+		const { rerenderStage, pinned, jumped } = await jumpBackDuringSend();
 		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
 		await flushLayout();
+		expect(viewport().scrollTop).toBe(jumped);
+
 		scrollByWheel(800);
 		await flushLayout();
+		expect(viewport().scrollTop).toBe(pinned);
 		rerenderStage(
 			startingStage([...mockScrollHistory, ...mockSplitTurn.slice(0, 3)]),
 		);
-		expect(await visibleRowsAfterLayout()).toEqual([
-			"message:7",
-			"message:8",
-			"message:11",
-			expect.any(String),
-		]);
+		await flushLayout();
+		expect(viewport().scrollTop).toBe(pinned);
+	});
+
+	it("keeps the sent prompt pinned when the reader scrolls back before confirmation", async () => {
+		const { rerenderStage, pinned } = await jumpBackDuringSend();
+		scrollByWheel(800);
+		await flushLayout();
+		expect(viewport().scrollTop).toBe(pinned);
+
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
+		await act(() => Promise.resolve());
+		expect(viewport().scrollTop).toBe(pinned);
+	});
+
+	it("stays on the previous prompt if the pending send fails after a jump", async () => {
+		const { rerenderStage, jumped } = await jumpBackDuringSend();
+		rerenderStage({ messages: mockScrollHistory });
+		await flushLayout();
+		expect(viewport().scrollTop).toBe(jumped);
 	});
 
 	it("keeps the reader's place just above a pinned prompt as the reply grows", async () => {

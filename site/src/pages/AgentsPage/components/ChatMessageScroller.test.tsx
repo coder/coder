@@ -1,5 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	flushLayout,
@@ -13,7 +14,7 @@ import {
 	viewport,
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
-import { MessageScroller } from "#/vendor/message-scroller";
+import { MessageScroller, useMessageScroller } from "#/vendor/message-scroller";
 import { ChatMessageScroller } from "./ChatMessageScroller";
 
 // jsdom does no layout, so give the messages viewport a height and content
@@ -109,8 +110,54 @@ it.each([true, false])(
 	},
 );
 
+type JumpOnCommitProps = {
+	messageId: string;
+};
+
+const JumpOnCommit: React.FC<JumpOnCommitProps> = ({ messageId }) => {
+	const { scrollToMessage } = useMessageScroller();
+	useLayoutEffect(() => {
+		scrollToMessage(messageId);
+	}, [messageId, scrollToMessage]);
+	return null;
+};
+
 describe("following new messages", () => {
 	setupMessageScrollerLayout();
+
+	it("keeps a jump made in the same commit that removes the previous destination", async () => {
+		const last = row("last", 500);
+		const update = renderTranscript([history, nextRow, last]);
+		await update([
+			history,
+			nextRow,
+			last,
+			<JumpOnCommit key="jump" messageId="last" />,
+		]);
+		expect(await visibleRowsAfterLayout()).toEqual(["last"]);
+		scrollByWheel(-600);
+		await flushLayout();
+
+		await update([
+			history,
+			nextRow,
+			<JumpOnCommit key="jump" messageId="next" />,
+		]);
+		expect(await visibleRowsAfterLayout()).toEqual(["next"]);
+	});
+
+	it("pins a new prompt inserted above the last jump destination", async () => {
+		const update = renderTranscript([history, nextRow]);
+		await update([
+			history,
+			nextRow,
+			<JumpOnCommit key="jump" messageId="next" />,
+		]);
+		expect(await visibleRowsAfterLayout()).toEqual(["next"]);
+
+		await update([history, prompt, nextRow]);
+		expect(await visibleRowsAfterLayout()).toEqual(["prompt", "next"]);
+	});
 
 	it("keeps a shorter confirmed prompt in place before the next resize", async () => {
 		const update = renderTranscript([history]);

@@ -49,7 +49,7 @@ import {
 } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { rewriteLocalhostURL } from "#/utils/portForward";
-import { MessageScroller, useMessageScroller } from "#/vendor/message-scroller";
+import { MessageScroller } from "#/vendor/message-scroller";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import type { ChatMessageInputRef } from "../components/AgentChatInput";
 import {
@@ -388,7 +388,6 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const aiGatewayDisabled = !useAIGatewayEnabled();
-	const { scrollToEnd } = useMessageScroller();
 	const {
 		store,
 		loadStatus,
@@ -528,20 +527,17 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const handleRequestError = (error: unknown): void => {
-		if (!isApiError(error)) {
-			return;
-		}
+		const data = isApiError(error) ? error.response.data : undefined;
 		// The request may have invoked a project skill removed elsewhere.
-		if (chatProjectId) {
+		if (data && chatProjectId) {
 			void queryClient.invalidateQueries({
 				queryKey: chatProjectSkillsKey(chatProjectId),
 			});
 		}
-		const detail = error.response?.data?.detail?.trim() || undefined;
-		const kind = isChatHookDeniedResponse(error.response?.data)
-			? "hook_denied"
-			: isChatHookDispatchFailedResponse(error.response?.data)
-				? "hook_dispatch_failed"
+		const detail = data?.detail?.trim();
+		const kind =
+			isChatHookDeniedResponse(data) || isChatHookDispatchFailedResponse(data)
+				? data.kind
 				: "generic";
 		const reason: ChatDetailError = {
 			kind,
@@ -549,7 +545,9 @@ const AgentChatPage: React.FC = () => {
 			...(detail ? { detail } : {}),
 		};
 		store.setClientError(reason);
-		setChatErrorReason(agentId, reason);
+		if (data) {
+			setChatErrorReason(agentId, reason);
+		}
 	};
 
 	const handleInterrupt = () => {
@@ -763,7 +761,6 @@ const AgentChatPage: React.FC = () => {
 		invalidateChat: (chatId: string) => {
 			void invalidateChatEntity(queryClient, chatId);
 		},
-		scrollToEnd,
 		setCachedChatPlanMode,
 	};
 

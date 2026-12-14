@@ -102,12 +102,14 @@ const EarlierMessages: React.FC<EarlierMessagesProps> = ({
 };
 
 type ChatMessageScrollerProps = EarlierMessagesProps & {
+	hasTerminalError?: boolean;
 	/** One `MessageScroller.Item` per transcript row, and nothing else. */
 	children: React.ReactNode;
 };
 
 export const ChatMessageScroller: React.FC<ChatMessageScrollerProps> = ({
 	children,
+	hasTerminalError,
 	...earlierMessages
 }) => {
 	const [chatFullWidth] = useChatFullWidth();
@@ -129,16 +131,17 @@ export const ChatMessageScroller: React.FC<ChatMessageScrollerProps> = ({
 
 			<MessageScroller.Button
 				direction="end"
-				aria-label="Scroll to bottom"
+				aria-label={hasTerminalError ? undefined : "Scroll to bottom"}
 				render={
 					<Button
 						variant="outline"
-						size="icon"
+						size={hasTerminalError ? "sm" : "icon"}
 						className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-surface-primary shadow-md transition-all duration-200 data-[active=false]:translate-y-2 data-[active=false]:opacity-0"
 					/>
 				}
 			>
 				<ArrowDownIcon />
+				{hasTerminalError && "View error"}
 			</MessageScroller.Button>
 
 			<EarlierMessages {...earlierMessages} />

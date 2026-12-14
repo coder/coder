@@ -18,7 +18,7 @@ import type {
   MessageScrollerVisibilityStore,
 } from "./types"
 
-// LOCAL CHANGE: a jump and a new turn can use different top margins.
+/** LOCAL CHANGE: A row and top margin the spacer must keep reachable. */
 type SpacerTarget = { element: HTMLElement; scrollMargin: number }
 
 // LOCAL CHANGE
@@ -37,7 +37,7 @@ type MessageScrollerRefs = {
   autoScrollRef: React.RefObject<boolean>
   autoscrollingRef: React.RefObject<boolean>
   autoscrollingTimeoutRef: React.RefObject<number | null>
-  spacerTargetRef: React.RefObject<SpacerTarget | null> // LOCAL CHANGE
+  spacerTargetsRef: React.RefObject<SpacerTarget[]> // LOCAL CHANGE
   contentRef: React.RefObject<HTMLDivElement | null>
   defaultScrollPositionAppliedRef: React.RefObject<boolean>
   firstItemRef: React.RefObject<HTMLElement | null>
@@ -116,9 +116,9 @@ function useMessageScrollerRefs({
     element: HTMLElement
     viewportTop: number
   } | null>(null)
-  // LOCAL CHANGE: manual scrolling and temporary reveals preserve the target
-  // row and margin so the spacer can grow back after a collapse.
-  const spacerTargetRef = React.useRef<SpacerTarget | null>(null)
+  // LOCAL CHANGE: the latest row first, then the reader's jump to an earlier
+  // row, if any. Either can need more space as the transcript changes.
+  const spacerTargetsRef = React.useRef<SpacerTarget[]>([])
   const scrollPreviousItemPeekRef = React.useRef(scrollPreviousItemPeek)
   const preserveScrollOnPrependRef = React.useRef(true)
   const rootRef = React.useRef<HTMLDivElement | null>(null)
@@ -164,7 +164,7 @@ function useMessageScrollerRefs({
     autoScrollRef,
     autoscrollingRef,
     autoscrollingTimeoutRef,
-    spacerTargetRef, // LOCAL CHANGE
+    spacerTargetsRef, // LOCAL CHANGE
     contentRef,
     defaultScrollPositionAppliedRef,
     firstItemRef,
@@ -198,4 +198,4 @@ function useMessageScrollerRefs({
 }
 
 export { useMessageScrollerRefs }
-export type { MessageScrollerRefs }
+export type { MessageScrollerRefs, SpacerTarget } // LOCAL CHANGE

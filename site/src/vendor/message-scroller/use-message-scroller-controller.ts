@@ -108,7 +108,7 @@ function useMessageScrollerController({
   })
 
   const {
-    spacerTargetRef, // LOCAL CHANGE
+    spacerTargetsRef, // LOCAL CHANGE
     autoScrollRef,
     autoscrollingRef,
     autoscrollingTimeoutRef,
@@ -220,7 +220,7 @@ function useMessageScrollerController({
         modeRef.current !== "anchored-to-message"
       ) {
         modeRef.current =
-          hasSpacer && spacerTargetRef.current
+          hasSpacer && spacerTargetsRef.current.length > 0
             ? "anchored-to-message"
             : "following-bottom"
       } else if (
@@ -468,25 +468,39 @@ function useMessageScrollerController({
       handledScrollAnchorsRef.current
     )
     const pending = pendingAnchorRef.current
+    let replacement: HTMLElement | undefined
     if (pending && !content.contains(pending)) {
       pendingAnchorRef.current = null
-      const replacement = newAnchors[0]
-      if (replacement && replacement.dataset.anchorKind !== "pending") {
-        newAnchors.shift()
-        const target = spacerTargetRef.current
-        if (target?.element === pending) {
-          spacerTargetRef.current = { ...target, element: replacement }
-        }
-        resizeTailSpacer()
+      if (newAnchors[0]?.dataset.anchorKind !== "pending") {
+        replacement = newAnchors.shift()
       }
     }
-    if (
-      spacerTargetRef.current &&
-      !content.contains(spacerTargetRef.current.element)
-    ) {
-      clearTailSpacer()
-      if (modeRef.current === "anchored-to-message") {
-        modeRef.current = "free-scrolling"
+
+    const targets = spacerTargetsRef.current
+    if (targets.some(({ element }) => !content.contains(element))) {
+      const pendingTarget = targets.find(({ element }) => element === pending)
+      if (pendingTarget && replacement) {
+        pendingTarget.element = replacement
+      } else if (
+        pendingTarget &&
+        modeRef.current === "anchored-to-message" &&
+        autoScrollRef.current &&
+        !followSuppressedRef.current
+      ) {
+        // LOCAL CHANGE: follow restored history only if the reader was
+        // still on the pending turn, not on a previous jump.
+        modeRef.current = "following-bottom"
+      }
+      spacerTargetsRef.current = targets.filter(({ element }) =>
+        content.contains(element)
+      )
+      if (spacerTargetsRef.current.length > 0) {
+        resizeTailSpacer()
+      } else {
+        clearTailSpacer()
+        if (modeRef.current === "anchored-to-message") {
+          modeRef.current = "free-scrolling"
+        }
       }
     }
 
@@ -883,7 +897,7 @@ function useMessageScrollerController({
 
       // A toggle above the anchored turn moves the turn, so holding it would
       // scroll the toggled row away.
-      const anchor = spacerTargetRef.current?.element
+      const anchor = spacerTargetsRef.current[0]?.element
 
       if (
         modeRef.current === "anchored-to-message" &&

@@ -1437,6 +1437,24 @@ export const UserPromptsRenderOnce: Story = {
 	},
 };
 
+/** The reader can jump to an error below the visible transcript. */
+export const ErrorBelowViewport: Story = {
+	decorators: scrollStoryDecorators,
+	render: () => (
+		<StoryAgentChatPageView
+			store={buildStoreWithMessages(buildLongConversation(AGENT_ID, 20))}
+			persistedError={{ kind: "generic", message: "Message rejected." }}
+		/>
+	),
+	play: async ({ canvasElement }) => {
+		const viewport = getViewport(within(canvasElement));
+		await settleScroller();
+		fireEvent.wheel(viewport, { deltaY: -500 });
+		scrollTo(viewport, 0);
+		await settleScroller();
+	},
+};
+
 const startEdgeStore = buildStoreWithMessages(
 	buildLongConversation(AGENT_ID, 40).slice(1),
 );
