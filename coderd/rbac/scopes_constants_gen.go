@@ -11,6 +11,10 @@ const (
 	ScopeAiGatewayKeyDelete                  ScopeName = "ai_gateway_key:delete"
 	ScopeAiGatewayKeyRead                    ScopeName = "ai_gateway_key:read"
 	ScopeAiGatewayKeyUpdate                  ScopeName = "ai_gateway_key:update"
+	ScopeAiModelConfigCreate                 ScopeName = "ai_model_config:create"
+	ScopeAiModelConfigDelete                 ScopeName = "ai_model_config:delete"
+	ScopeAiModelConfigRead                   ScopeName = "ai_model_config:read"
+	ScopeAiModelConfigUpdate                 ScopeName = "ai_model_config:update"
 	ScopeAiModelPriceRead                    ScopeName = "ai_model_price:read"
 	ScopeAiModelPriceUpdate                  ScopeName = "ai_model_price:update"
 	ScopeAiProviderCreate                    ScopeName = "ai_provider:create"
@@ -49,6 +53,11 @@ const (
 	ScopeChatRead                            ScopeName = "chat:read"
 	ScopeChatShare                           ScopeName = "chat:share"
 	ScopeChatUpdate                          ScopeName = "chat:update"
+	ScopeChatAutomationCreate                ScopeName = "chat_automation:create"
+	ScopeChatAutomationDelete                ScopeName = "chat_automation:delete"
+	ScopeChatAutomationRead                  ScopeName = "chat_automation:read"
+	ScopeChatAutomationRun                   ScopeName = "chat_automation:run"
+	ScopeChatAutomationUpdate                ScopeName = "chat_automation:update"
 	ScopeChatModelConfigCreate               ScopeName = "chat_model_config:create"
 	ScopeChatModelConfigDelete               ScopeName = "chat_model_config:delete"
 	ScopeChatModelConfigRead                 ScopeName = "chat_model_config:read"
@@ -68,6 +77,8 @@ const (
 	ScopeCryptoKeyDelete                     ScopeName = "crypto_key:delete"
 	ScopeCryptoKeyRead                       ScopeName = "crypto_key:read"
 	ScopeCryptoKeyUpdate                     ScopeName = "crypto_key:update"
+	ScopeDatabaseMigrationAttemptRead        ScopeName = "database_migration_attempt:read"
+	ScopeDatabaseMigrationAttemptUpdate      ScopeName = "database_migration_attempt:update"
 	ScopeDebugInfoRead                       ScopeName = "debug_info:read"
 	ScopeDeploymentConfigRead                ScopeName = "deployment_config:read"
 	ScopeDeploymentConfigUpdate              ScopeName = "deployment_config:update"
@@ -223,6 +234,10 @@ func (e ScopeName) Valid() bool {
 		ScopeAiGatewayKeyDelete,
 		ScopeAiGatewayKeyRead,
 		ScopeAiGatewayKeyUpdate,
+		ScopeAiModelConfigCreate,
+		ScopeAiModelConfigDelete,
+		ScopeAiModelConfigRead,
+		ScopeAiModelConfigUpdate,
 		ScopeAiModelPriceRead,
 		ScopeAiModelPriceUpdate,
 		ScopeAiProviderCreate,
@@ -261,6 +276,11 @@ func (e ScopeName) Valid() bool {
 		ScopeChatRead,
 		ScopeChatShare,
 		ScopeChatUpdate,
+		ScopeChatAutomationCreate,
+		ScopeChatAutomationDelete,
+		ScopeChatAutomationRead,
+		ScopeChatAutomationRun,
+		ScopeChatAutomationUpdate,
 		ScopeChatModelConfigCreate,
 		ScopeChatModelConfigDelete,
 		ScopeChatModelConfigRead,
@@ -280,6 +300,8 @@ func (e ScopeName) Valid() bool {
 		ScopeCryptoKeyDelete,
 		ScopeCryptoKeyRead,
 		ScopeCryptoKeyUpdate,
+		ScopeDatabaseMigrationAttemptRead,
+		ScopeDatabaseMigrationAttemptUpdate,
 		ScopeDebugInfoRead,
 		ScopeDeploymentConfigRead,
 		ScopeDeploymentConfigUpdate,
@@ -436,6 +458,10 @@ func AllScopeNameValues() []ScopeName {
 		ScopeAiGatewayKeyDelete,
 		ScopeAiGatewayKeyRead,
 		ScopeAiGatewayKeyUpdate,
+		ScopeAiModelConfigCreate,
+		ScopeAiModelConfigDelete,
+		ScopeAiModelConfigRead,
+		ScopeAiModelConfigUpdate,
 		ScopeAiModelPriceRead,
 		ScopeAiModelPriceUpdate,
 		ScopeAiProviderCreate,
@@ -474,6 +500,11 @@ func AllScopeNameValues() []ScopeName {
 		ScopeChatRead,
 		ScopeChatShare,
 		ScopeChatUpdate,
+		ScopeChatAutomationCreate,
+		ScopeChatAutomationDelete,
+		ScopeChatAutomationRead,
+		ScopeChatAutomationRun,
+		ScopeChatAutomationUpdate,
 		ScopeChatModelConfigCreate,
 		ScopeChatModelConfigDelete,
 		ScopeChatModelConfigRead,
@@ -493,6 +524,8 @@ func AllScopeNameValues() []ScopeName {
 		ScopeCryptoKeyDelete,
 		ScopeCryptoKeyRead,
 		ScopeCryptoKeyUpdate,
+		ScopeDatabaseMigrationAttemptRead,
+		ScopeDatabaseMigrationAttemptUpdate,
 		ScopeDebugInfoRead,
 		ScopeDeploymentConfigRead,
 		ScopeDeploymentConfigUpdate,

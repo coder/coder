@@ -1,6 +1,11 @@
 [default]
 extend-ignore-identifiers-re = ["gho_.*"]
-extend-ignore-re = ["(#|//)\\s*spellchecker:ignore-next-line\\n.*"]
+extend-ignore-re = [
+	"(#|//)\\s*spellchecker:ignore-next-line\\n.*",
+	# A version of a build between two releases ends in a commit hash,
+	# such as v0.17.0-266-g2abd884, and a hash is not a word.
+	"v\\d+\\.\\d+\\.\\d+-\\d+-g[0-9a-f]+",
+]
 
 [default.extend-identifiers]
 alog = "alog"

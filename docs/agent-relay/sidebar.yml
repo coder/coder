@@ -10,6 +10,8 @@ children:
   - title: Slack
     path: ./slack.md
   - folder: monitoring
+  - title: Scale testing
+    path: ./scale-testing.md
   - title: Troubleshoot
     path: ./troubleshooting.md
   - title: Configuration reference

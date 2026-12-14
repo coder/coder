@@ -117,10 +117,12 @@ type AgentConn interface {
 	ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgentListeningPortsResponse, error)
 	Netcheck(ctx context.Context) (healthsdk.AgentNetcheckReport, error)
 	OpenPreview(ctx context.Context, request OpenPreviewRequest) (OpenPreviewResponse, error)
+	WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error)
 	Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error)
 	ProcessOutput(ctx context.Context, id string, opts *ProcessOutputOptions) (ProcessOutputResponse, error)
 	PrometheusMetrics(ctx context.Context) ([]byte, error)
 	ReconnectingPTY(ctx context.Context, id uuid.UUID, height uint16, width uint16, command string, initOpts ...AgentReconnectingPTYInitOption) (net.Conn, error)
+	ReconnectingPTYStatus(ctx context.Context, id uuid.UUID) (ReconnectingPTYStatus, error)
 	DeleteDevcontainer(ctx context.Context, devcontainerID string) error
 	RecreateDevcontainer(ctx context.Context, devcontainerID string) (codersdk.Response, error)
 	SignalProcess(ctx context.Context, id string, signal string) error
@@ -252,6 +254,16 @@ type ReconnectingPTYRequest struct {
 	Data   string `json:"data,omitempty"`
 	Height uint16 `json:"height,omitempty"`
 	Width  uint16 `json:"width,omitempty"`
+}
+
+// ReconnectingPTYStatus describes a reconnecting PTY session on the agent.
+// @typescript-ignore ReconnectingPTYStatus
+type ReconnectingPTYStatus struct {
+	// Exited is true once the session's process has exited on its own. An
+	// exited session does not start its command again on reconnect.
+	Exited bool `json:"exited"`
+	// ExitCode is the process's exit code, if known.
+	ExitCode *int `json:"exit_code,omitempty"`
 }
 
 // ReconnectingPTY spawns a new reconnecting terminal session.
@@ -553,6 +565,25 @@ func (c *agentConn) ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgent
 	}
 
 	var resp codersdk.WorkspaceAgentListeningPortsResponse
+	return resp, decodeAgentJSON(res, &resp)
+}
+
+// ReconnectingPTYStatus reports whether the reconnecting PTY session with the
+// given ID has exited. Agents without the endpoint, and sessions the agent does
+// not know about, return an error.
+func (c *agentConn) ReconnectingPTYStatus(ctx context.Context, id uuid.UUID) (ReconnectingPTYStatus, error) {
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
+	res, err := c.apiRequest(ctx, http.MethodGet, "/api/v0/reconnecting-pty/"+id.String(), nil)
+	if err != nil {
+		return ReconnectingPTYStatus{}, xerrors.Errorf("do request: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ReconnectingPTYStatus{}, readAgentError(res)
+	}
+
+	var resp ReconnectingPTYStatus
 	return resp, decodeAgentJSON(res, &resp)
 }
 
@@ -1537,6 +1568,35 @@ func (c *agentConn) OpenPreview(ctx context.Context, req OpenPreviewRequest) (Op
 	}
 	var resp OpenPreviewResponse
 	return resp, decodeAgentJSON(res, &resp)
+}
+
+// WatchPreview opens a WebSocket to the agent's preview file watcher and
+// streams change events. The first event carries the current revision. ctx
+// bounds only the dial; callers must close the returned io.Closer to stop the
+// stream and release the agent watcher.
+func (c *agentConn) WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error) {
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
+
+	host := net.JoinHostPort(c.agentAddress().String(), strconv.Itoa(AgentHTTPAPIServerPort))
+	url := fmt.Sprintf("http://%s/api/v0/previews/watch/%s", host, id)
+
+	conn, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient:      c.apiClient(ctx),
+		CompressionMode: websocket.CompressionNoContextTakeover,
+	})
+	if err != nil {
+		if res == nil {
+			return nil, nil, err
+		}
+		return nil, nil, readAgentError(res)
+	}
+	if res != nil && res.Body != nil {
+		defer res.Body.Close()
+	}
+
+	d := wsjson.NewDecoder[codersdk.AppPreviewWatchEvent](conn, websocket.MessageText, logger)
+	return d.Chan(), d, nil
 }
 
 // StartProcess starts a new process on the workspace agent.

@@ -1,12 +1,8 @@
 import { cn } from "cn";
-import { RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceAgent } from "#/api/typesGenerated";
-import {
-	Alert,
-	type AlertColor,
-	type AlertProps,
-} from "#/components/Alert/Alert";
+import { type AlertColor, severityIcons } from "#/components/Alert/Alert";
 import { Button } from "#/components/Button/Button";
 import { Link } from "#/components/Link/Link";
 import { docs } from "#/utils/docs";
@@ -15,12 +11,18 @@ import type { ConnectionStatus } from "./types";
 type WorkspaceTerminalAlertsProps = {
 	agent: WorkspaceAgent | undefined;
 	status: ConnectionStatus;
+	/** Exit code of the session's process, when it has exited and it is known. */
+	exitCode: number | undefined;
+	/** Omit to leave the Restart button out of the exited notice. */
+	onRestart?: () => void;
 	onAlertChange: () => void;
 };
 
 export const WorkspaceTerminalAlerts = ({
 	agent,
 	status,
+	exitCode,
+	onRestart,
 	onAlertChange,
 }: WorkspaceTerminalAlertsProps) => {
 	const lifecycleState = agent?.lifecycle_state;
@@ -50,7 +52,9 @@ export const WorkspaceTerminalAlerts = ({
 
 	return (
 		<div ref={wrapperRef}>
-			{status === "disconnected" ? (
+			{status === "exited" ? (
+				<ExitedAlert exitCode={exitCode} onRestart={onRestart} />
+			) : status === "disconnected" ? (
 				<DisconnectedAlert />
 			) : lifecycleState === "start_error" ? (
 				<ErrorScriptAlert />
@@ -60,6 +64,33 @@ export const WorkspaceTerminalAlerts = ({
 				<LoadedScriptsAlert />
 			) : null}
 		</div>
+	);
+};
+
+type ExitedAlertProps = {
+	exitCode: number | undefined;
+	onRestart: (() => void) | undefined;
+};
+
+const ExitedAlert: React.FC<ExitedAlertProps> = ({ exitCode, onRestart }) => {
+	return (
+		<TerminalAlert
+			severity={
+				exitCode === undefined ? "info" : exitCode === 0 ? "success" : "error"
+			}
+			actions={
+				onRestart && (
+					<Button variant="outline" size="sm" onClick={onRestart}>
+						<RotateCcwIcon />
+						Restart
+					</Button>
+				)
+			}
+		>
+			{exitCode === undefined
+				? "The process exited."
+				: `The process exited with code ${exitCode}.`}
+		</TerminalAlert>
 	);
 };
 
@@ -137,53 +168,67 @@ const LoadedScriptsAlert: React.FC = () => {
 			dismissible
 			actions={<RefreshSessionButton />}
 		>
-			Startup scripts have completed successfully. The workspace is ready but
-			this{" "}
-			<Link
-				title="session was started before the startup scripts finished"
-				href={docs(
-					"/templates/troubleshooting#your-workspace-may-be-incomplete",
-				)}
-				target="_blank"
-				rel="noreferrer"
-			>
-				session was started before the startup script finished.
-			</Link>{" "}
-			To ensure your shell environment is up-to-date, we recommend reloading
-			this session.
+			Startup scripts finished. Refresh to load the updated environment.
 		</TerminalAlert>
 	);
 };
 
-const severityBorderColors: Record<AlertColor, string> = {
-	info: "border-l-highlight-sky",
-	success: "border-l-content-success",
-	warning: "border-l-border-warning",
-	error: "border-l-content-destructive",
+type TerminalAlertProps = {
+	severity: AlertColor;
+	dismissible?: boolean;
+	actions?: React.ReactNode;
+	children: React.ReactNode;
 };
 
-const TerminalAlert: React.FC<AlertProps> = (props) => {
-	const severity = props.severity ?? "info";
+const TerminalAlert: React.FC<TerminalAlertProps> = ({
+	severity,
+	dismissible,
+	actions,
+	children,
+}) => {
+	const [dismissed, setDismissed] = useState(false);
+	if (dismissed) {
+		return null;
+	}
+
+	const {
+		icon: Icon,
+		className: iconClassName,
+		label,
+	} = severityIcons[severity];
 	return (
-		<Alert
-			{...props}
+		<div
+			role="alert"
 			className={cn(
-				"rounded-none border-0 border-b border-l-[3px] border-b-border bg-surface-primary mb-px",
-				severityBorderColors[severity],
+				"flex items-center gap-3 px-4 py-2 text-sm",
+				"border-t border-border bg-surface-secondary",
 			)}
-		/>
+		>
+			<Icon className={cn("size-icon-sm shrink-0", iconClassName)} />
+			<div className="min-w-0 flex-1">
+				<span className="sr-only">{label}: </span>
+				{children}
+			</div>
+			{actions}
+			{dismissible && (
+				<Button
+					variant="subtle"
+					size="icon"
+					onClick={() => setDismissed(true)}
+					aria-label="Dismiss"
+				>
+					<XIcon />
+				</Button>
+			)}
+		</div>
 	);
 };
 
 // Since the terminal connection is always trying to reconnect, we show this
 // alert to indicate that the terminal is trying to connect.
-const DisconnectedAlert: React.FC<AlertProps> = (props) => {
+const DisconnectedAlert: React.FC = () => {
 	return (
-		<TerminalAlert
-			{...props}
-			severity="info"
-			actions={<RefreshSessionButton />}
-		>
+		<TerminalAlert severity="info" actions={<RefreshSessionButton />}>
 			Trying to connect...
 		</TerminalAlert>
 	);
@@ -195,6 +240,7 @@ const RefreshSessionButton: React.FC = () => {
 	return (
 		<Button
 			disabled={isRefreshing}
+			variant="outline"
 			size="sm"
 			onClick={() => {
 				setIsRefreshing(true);
