@@ -79,17 +79,32 @@ const outletContext: Partial<AgentsPageOutletContext> = {
 	onChatReady: vi.fn(),
 };
 
-const mockChatPageApi = (
-	chat: Chat,
-	queuedMessages: readonly TypesGen.ChatQueuedMessage[] = [],
-) => {
+const mockChatStream = (chat: Chat) => {
+	let server: MockWebSocketServer | undefined;
 	vi.spyOn(apiModule, "watchChat").mockImplementation(
 		() =>
 			new OneWayWebSocket({
 				apiRoute: `/api/experimental/chats/${chat.id}/stream`,
-				websocketInit: (url, protocol) => createMockWebSocket(url, protocol)[0],
+				websocketInit: (url, protocol) => {
+					const [socket, socketServer] = createMockWebSocket(url, protocol);
+					server = socketServer;
+					return socket;
+				},
 			}),
 	);
+	return (event: TypesGen.ChatStreamEvent) =>
+		act(() =>
+			server?.publishMessage(
+				new MessageEvent("message", { data: JSON.stringify([event]) }),
+			),
+		);
+};
+
+const mockChatPageApi = (
+	chat: Chat,
+	queuedMessages: readonly TypesGen.ChatQueuedMessage[] = [],
+) => {
+	const publish = mockChatStream(chat);
 	vi.spyOn(API.experimental, "getChat").mockResolvedValue(chat);
 	vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
 		messages: [],
@@ -116,6 +131,7 @@ const mockChatPageApi = (
 		Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
 	);
 	vi.spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([]);
+	return publish;
 };
 
 /** The transcript has messages before the loaded page. */
@@ -178,18 +194,7 @@ const renderQueuedChat = ({
 	chat?: TypesGen.Chat;
 	models?: readonly TypesGen.ChatModel[];
 }) => {
-	let server: MockWebSocketServer | undefined;
-	vi.spyOn(apiModule, "watchChat").mockImplementation(
-		() =>
-			new OneWayWebSocket({
-				apiRoute: `/api/experimental/chats/${chat.id}/stream`,
-				websocketInit: (url, protocol) => {
-					const [socket, socketServer] = createMockWebSocket(url, protocol);
-					server = socketServer;
-					return socket;
-				},
-			}),
-	);
+	const publish = mockChatStream(chat);
 	vi.spyOn(API.experimental, "getChat").mockResolvedValue(chat);
 	vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
 		messages: [],
@@ -246,12 +251,7 @@ const renderQueuedChat = ({
 	const rowAction = async (action: string) => {
 		await user.click(await view.findByRole("button", { name: action }));
 	};
-	const publish = (event: TypesGen.ChatStreamEvent) =>
-		act(() =>
-			server?.publishMessage(
-				new MessageEvent("message", { data: JSON.stringify([event]) }),
-			),
-		);
+
 	return {
 		user,
 		view,
@@ -1141,7 +1141,7 @@ describe("AgentChatPage", () => {
 			server.use(
 				http.get("/api/v2/experiments", () => HttpResponse.json(experiments)),
 			);
-			mockChatPageApi(chat);
+			const publish = mockChatPageApi(chat);
 			vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue({
 				...MockUserPreferenceSettings,
 				collapse_assistant_steps: collapseAssistantSteps,
@@ -1169,12 +1169,51 @@ describe("AgentChatPage", () => {
 				.mockResolvedValue(MockPreviewSignInResponse);
 			savePersistedDefaultTerminalHidden(chat.id, true);
 			renderChatPage(chat);
-			return { user: userEvent.setup(), getAddress, signIn };
+			return { user: userEvent.setup(), getAddress, signIn, publish };
 		};
 
 		// The dashboard's frame for a preview tab, which a reload replaces.
 		const previewFrame = (label: string) =>
 			within(screen.getByRole("tabpanel", { name: label })).getByTitle(label);
+
+		it("auto-opens only previews received while viewing the chat", async () => {
+			const { publish, getAddress } = renderPreviewChat({
+				messages: previewExchange(10, MockOpenPreviewResult),
+			});
+			await screen.findByRole("button", { name: "Open preview" });
+			const sendPreview = async (id: number, title: string) => {
+				for (const message of previewExchange(id, {
+					...MockOpenPreviewResult,
+					title,
+				})) {
+					await publish({
+						type: "message",
+						chat_id: mockPreviewChat.id,
+						message,
+					});
+				}
+			};
+
+			await sendPreview(12, "Replayed");
+			await publish({
+				type: "status",
+				chat_id: mockPreviewChat.id,
+				status: { status: "running" },
+			});
+			await screen.findByText("Replayed");
+			const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+			await sendPreview(14, "Background");
+			await screen.findByText("Background");
+			hidden.mockRestore();
+			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([]);
+			expect(getAddress).not.toHaveBeenCalled();
+
+			await sendPreview(16, "Live");
+			await waitFor(() => expect(getAddress).toHaveBeenCalledOnce());
+			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([
+				expect.objectContaining({ kind: "preview", label: "Live" }),
+			]);
+		});
 
 		it("opens a result's tab from its row once", async () => {
 			const tab: NewPreviewTab = {

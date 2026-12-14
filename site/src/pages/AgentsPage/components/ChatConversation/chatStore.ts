@@ -146,9 +146,12 @@ export type ChatStoreState = {
 	view: ChatView;
 };
 
+type LiveMessageListener = (messages: readonly TypesGen.ChatMessage[]) => void;
+
 export type ChatStore = {
 	getSnapshot: () => ChatStoreState;
 	subscribe: (listener: () => void) => () => void;
+	subscribeLiveMessages: (listener: LiveMessageListener) => () => void;
 	batch: (fn: () => void) => void;
 	// Fills a new store with the newest messages page. After that, only
 	// stream events and older pages change its messages and queue.
@@ -229,8 +232,20 @@ export const createChatStore = (): ChatStore => {
 	let highestMessageID = 0;
 	const receivedQueuedIDs = new Set<number>();
 	const listeners = new Set<() => void>();
+	const liveMessageListeners = new Set<LiveMessageListener>();
+	const liveMessages: TypesGen.ChatMessage[] = [];
+	// Each connection sends its catch-up messages before its first status.
+	let receivedStatus = false;
 
 	const emit = (): void => {
+		if (liveMessages.length > 0) {
+			const added = liveMessages
+				.splice(0)
+				.filter((message) => state.messagesByID.has(message.id));
+			for (const listener of liveMessageListeners) {
+				listener(added);
+			}
+		}
 		for (const listener of listeners) {
 			listener();
 		}
@@ -419,8 +434,21 @@ export const createChatStore = (): ChatStore => {
 				listeners.delete(listener);
 			};
 		},
+		subscribeLiveMessages: (listener) => {
+			liveMessageListeners.add(listener);
+			return () => {
+				liveMessageListeners.delete(listener);
+			};
+		},
 		batch,
 		upsertDurableMessages: (messages) => {
+			if (receivedStatus && liveMessageListeners.size > 0) {
+				for (const message of messages) {
+					if (!state.messagesByID.has(message.id)) {
+						liveMessages.push(message);
+					}
+				}
+			}
 			batch(() => {
 				writeMessages(messages);
 				endPending(messages);
@@ -478,6 +506,7 @@ export const createChatStore = (): ChatStore => {
 			});
 		},
 		applyServerChatStatus: (status) => {
+			receivedStatus = true;
 			setState((current) => {
 				const turnError = status === "error" ? current.turnError : null;
 				if (current.chatStatus === status && current.turnError === turnError) {
@@ -609,6 +638,7 @@ export const createChatStore = (): ChatStore => {
 			}));
 		},
 		resetTransportReplayState: () => {
+			receivedStatus = false;
 			if (
 				state.reconnectState === null &&
 				state.streamState === null &&
@@ -639,6 +669,7 @@ export const createChatStore = (): ChatStore => {
 			});
 		},
 		resetTransientState: () => {
+			receivedStatus = false;
 			if (
 				state.streamState === null &&
 				state.chatStatus === null &&

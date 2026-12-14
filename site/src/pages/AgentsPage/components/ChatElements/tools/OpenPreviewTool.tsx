@@ -1,7 +1,9 @@
 import type React from "react";
+import type { ChatMessage } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { useChatWorkspace } from "../../../context/ChatWorkspaceContext";
 import type { NewPreviewTab } from "../../../utils/rightPanelTabs";
+import { parseMessageContent } from "../../ChatConversation/messageParsing";
 import { ToolCall } from "./ToolCall";
 import { asRecord, asString, parseArgs, type ToolStatus } from "./utils";
 
@@ -48,6 +50,29 @@ export const parseOpenPreviewResult = (
 		urlPath: rec.url_path,
 	};
 };
+
+/** Returns the last successful built-in preview from a batch of messages. */
+export function latestPreview(
+	messages: readonly ChatMessage[],
+	chatId: string,
+) {
+	let preview: NewPreviewTab | undefined;
+	for (const message of messages) {
+		if (message.role !== "tool" || message.chat_id !== chatId) {
+			continue;
+		}
+		for (const tool of parseMessageContent(message.content).toolResults) {
+			if (
+				tool.name === "open_preview" &&
+				!tool.isError &&
+				!tool.mcpServerConfigId
+			) {
+				preview = parseOpenPreviewResult(tool.result) ?? preview;
+			}
+		}
+	}
+	return preview;
+}
 
 /**
  * Rendering for `open_preview` tool calls. When the chat can show previews,

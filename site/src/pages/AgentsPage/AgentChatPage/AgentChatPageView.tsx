@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ArchiveIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { UrlTransform } from "streamdown";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatMessagePart } from "#/api/typesGenerated";
@@ -29,6 +29,7 @@ import {
 import { QueuedForCapacityCallout } from "../components/ChatConversation/QueuedForCapacityCallout";
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { DesktopPanelContext } from "../components/ChatElements/tools/DesktopPanelContext";
+import { latestPreview } from "../components/ChatElements/tools/OpenPreviewTool";
 import { ChatOverviewCard } from "../components/ChatOverviewCard";
 import { chatOverviewReserveClassName } from "../components/ChatOverviewCardShell";
 import type { OverviewTarget } from "../components/ChatOverviewCardView";
@@ -589,7 +590,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	};
 
 	const openPreviewTab = (preview: NewPreviewTab) => {
-		setPanelFocusRequestId((id) => (id ?? 0) + 1);
 		const existingTab = validatedUserRightPanelTabs.find(
 			(tab): tab is Extract<UserRightPanelTab, { kind: "preview" }> =>
 				tab.kind === "preview" &&
@@ -625,11 +625,33 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		!openPreviewEnabled || !workspace || !workspaceAgent
 			? undefined
 			: workspace.owner_id === currentUser.id
-				? { open: openPreviewTab }
+				? {
+						open: (preview: NewPreviewTab) => {
+							setPanelFocusRequestId((id) => (id ?? 0) + 1);
+							openPreviewTab(preview);
+						},
+					}
 				: {
 						unavailableReason:
 							"Only the workspace owner can open this preview.",
 					};
+
+	const onLiveMessages = useEffectEvent(
+		(messages: readonly TypesGen.ChatMessage[]) => {
+			if (!previewAccess?.open || document.hidden) {
+				return;
+			}
+			const preview = latestPreview(messages, agentId);
+			if (
+				preview &&
+				preview.workspaceId === workspace?.id &&
+				preview.agentName === workspaceAgent?.name
+			) {
+				openPreviewTab(preview);
+			}
+		},
+	);
+	useEffect(() => store.subscribeLiveMessages(onLiveMessages), [store]);
 
 	const handleCloseTab = (
 		tabId: string,
