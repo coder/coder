@@ -665,7 +665,8 @@ offlinedocs/out/index.html: offlinedocs/node_modules/.installed FORCE
 	node scripts/check-toolchain.mjs
 	pnpm install --frozen-lockfile
 	docs_version="$$(node scripts/docs-version.mjs "$(VERSION)")"
-	DOCS_ROOT="$(CURDIR)/docs" DOCS_VERSION="$$docs_version" pnpm export
+	docs_ref="$$(node scripts/docs-version.mjs --ref "$(VERSION)")"
+	DOCS_ROOT="$(CURDIR)/docs" DOCS_VERSION="$$docs_version" DOCS_REF="$$docs_ref" DOCS_SOURCE_REPO=https://github.com/coder/coder pnpm export
 
 build/coder_docs_$(VERSION).tgz: offlinedocs/out/index.html
 	tar -czf "$@" -C offlinedocs/out .
@@ -807,7 +808,7 @@ gen/docs-manifest: fmt/docs-manifest site/node_modules/.installed | _gen
 # GitHub Actions linters are run in a separate CI job (lint-actions) that only
 # triggers when workflow files change, so we skip them here when CI=true.
 LINT_ACTIONS_TARGETS := $(if $(CI),,lint/actions/actionlint)
-lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
+lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/ts/new-code lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
 .PHONY: lint
 
 # Lint subset for manual pre-commit-light runs. Some targets use mise-managed tools.
@@ -823,6 +824,18 @@ lint/ts: site/node_modules/.installed
 	pnpm lint
 .PHONY: lint/ts
 
+# Revision whose merge base with HEAD bounds the files lint/ts/new-code checks.
+# Inherits GO_LINT_NEW_CODE_BASE so CI (ci.yaml) and dogfood test runs pass the
+# PR base revision without separate workflow wiring.
+TS_LINT_NEW_CODE_BASE ?= $(GO_LINT_NEW_CODE_BASE)
+
+# Fails on new dead code, complexity, or worsened complexity in changed site/
+# files. Findings already on the base revision do not fail.
+lint/ts/new-code: site/node_modules/.installed
+	cd site/
+	pnpm exec fallow audit --changed-since "$(TS_LINT_NEW_CODE_BASE)"
+.PHONY: lint/ts/new-code
+
 # Cap cold-cache golangci-lint on high-core hosts to stay below memory limits.
 GO_LINT_CONCURRENCY := $(shell n=$$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1); echo $$(( n < 8 ? n : 8 )))
 GO_LINT_MEMLIMIT ?= 8GiB
@@ -835,6 +848,11 @@ lint/go:
 	paralleltestctx -custom-funcs="testutil.Context,chatdTestContext" ./...
 	go run ./scripts/intxcheck ./...
 .PHONY: lint/go
+
+# `helm dependency update` in lint/helm briefly creates and deletes
+# helm/<chart>/tmpcharts-<pid> inside the Go module, which fails any concurrent
+# Go package walk of ./... that lists the directory before Helm removes it.
+lint/go lint/go/new-code: | lint/helm
 
 # Revision whose merge base with HEAD bounds the lines lint/go/new-code checks.
 GO_LINT_NEW_CODE_BASE ?= origin/main

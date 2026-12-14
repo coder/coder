@@ -25,6 +25,16 @@ var (
 		Type: "ai_gateway_key",
 	}
 
+	// ResourceAIModelConfig
+	// Valid Actions
+	//  - "ActionCreate" :: create an AI Governance model
+	//  - "ActionDelete" :: delete an AI Governance model
+	//  - "ActionRead" :: read AI Governance models and their configuration
+	//  - "ActionUpdate" :: update an AI Governance model and its configuration
+	ResourceAIModelConfig = Object{
+		Type: "ai_model_config",
+	}
+
 	// ResourceAiModelPrice
 	// Valid Actions
 	//  - "ActionRead" :: read AI model prices
@@ -129,6 +139,17 @@ var (
 		Type: "chat",
 	}
 
+	// ResourceChatAutomation
+	// Valid Actions
+	//  - "ActionCreate" :: create a new chat automation
+	//  - "ActionDelete" :: delete a chat automation
+	//  - "ActionRead" :: read chat automations
+	//  - "ActionRun" :: run a chat automation now
+	//  - "ActionUpdate" :: update, enable or disable a chat automation
+	ResourceChatAutomation = Object{
+		Type: "chat_automation",
+	}
+
 	// ResourceChatModelConfig
 	// Valid Actions
 	//  - "ActionCreate" :: create a new chat model config
@@ -176,6 +197,14 @@ var (
 	//  - "ActionUpdate" :: update crypto keys
 	ResourceCryptoKey = Object{
 		Type: "crypto_key",
+	}
+
+	// ResourceDatabaseMigrationAttempt
+	// Valid Actions
+	//  - "ActionRead" :: read database migration attempts
+	//  - "ActionUpdate" :: upsert database migration attempts
+	ResourceDatabaseMigrationAttempt = Object{
+		Type: "database_migration_attempt",
 	}
 
 	// ResourceDebugInfo
@@ -555,6 +584,7 @@ func AllResources() []Objecter {
 	return []Objecter{
 		ResourceWildcard,
 		ResourceAIGatewayKey,
+		ResourceAIModelConfig,
 		ResourceAiModelPrice,
 		ResourceAIProvider,
 		ResourceAiSeat,
@@ -566,11 +596,13 @@ func AllResources() []Objecter {
 		ResourceBoundaryLog,
 		ResourceBoundaryUsage,
 		ResourceChat,
+		ResourceChatAutomation,
 		ResourceChatModelConfig,
 		ResourceChatProject,
 		ResourceChatProjectMemory,
 		ResourceConnectionLog,
 		ResourceCryptoKey,
+		ResourceDatabaseMigrationAttempt,
 		ResourceDebugInfo,
 		ResourceDeploymentConfig,
 		ResourceDeploymentStats,
@@ -623,6 +655,7 @@ func AllActions() []policy.Action {
 		policy.ActionRead,
 		policy.ActionReadPersonal,
 		policy.ActionReadSecret,
+		policy.ActionRun,
 		policy.ActionSSH,
 		policy.ActionShare,
 		policy.ActionUnassign,

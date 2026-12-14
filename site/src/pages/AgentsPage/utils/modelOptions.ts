@@ -208,7 +208,6 @@ export const toEnabledModelSelectorOptions = (
 ): readonly ModelSelectorOption[] =>
 	enabledModels.map((modelConfig) => {
 		const providerInfo = providerInfoByID.get(modelConfig.ai_provider_id);
-		const reasoningEffort = modelConfig.model_config?.reasoning_effort;
 		const reasoningEfforts = modelConfig.reasoning_efforts ?? [];
 		return {
 			id: modelConfig.id,
@@ -219,8 +218,8 @@ export const toEnabledModelSelectorOptions = (
 			model: modelConfig.model,
 			displayName: modelConfig.display_name.trim() || modelConfig.model,
 			contextLimit: modelConfig.context_limit,
-			...(reasoningEffort?.default
-				? { reasoningEffortDefault: reasoningEffort.default }
+			...(modelConfig.default_reasoning_effort
+				? { reasoningEffortDefault: modelConfig.default_reasoning_effort }
 				: {}),
 			...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
 		};
@@ -266,8 +265,7 @@ export const getModelOptionsFromModels = (
 
 		const displayName = model.display_name.trim() || modelName;
 		const contextLimit = asNumber(model.context_limit);
-		const reasoningEffort = model.model_config?.reasoning_effort;
-		const reasoningEffortDefault = asString(reasoningEffort?.default).trim();
+		const reasoningEffortDefault = model.default_reasoning_effort;
 		const reasoningEfforts = model.reasoning_efforts ?? [];
 		options.push({
 			id: modelID,

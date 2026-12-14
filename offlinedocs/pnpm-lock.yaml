@@ -9,29 +9,29 @@ importers:
   .:
     dependencies:
       '@coder/docs-build':
-        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-build-0.1.0.tgz
-        version: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-build-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-build-0.1.2.tgz
+        version: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-build-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@coder/docs-config':
-        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz
-        version: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz
+        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz
+        version: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz
       '@coder/docs-manifest':
-        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-manifest-0.1.0.tgz
-        version: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-manifest-0.1.0.tgz
+        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-manifest-0.1.2.tgz
+        version: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-manifest-0.1.2.tgz
       '@coder/docs-next':
-        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-next-0.1.0.tgz
-        version: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-next-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)
+        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-next-0.1.2.tgz
+        version: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-next-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)
       '@coder/docs-sources':
-        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-sources-0.1.0.tgz
-        version: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-sources-0.1.0.tgz
+        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-sources-0.1.2.tgz
+        version: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-sources-0.1.2.tgz
       '@coder/docs-theme':
-        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-theme-0.1.0.tgz
-        version: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-theme-0.1.0.tgz
+        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-theme-0.1.2.tgz
+        version: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-theme-0.1.2.tgz
       '@coder/docs-transforms':
-        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-transforms-0.1.0.tgz
-        version: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-transforms-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-transforms-0.1.2.tgz
+        version: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-transforms-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@coder/docs-ui':
-        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-ui-0.1.0.tgz
-        version: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-ui-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)
+        specifier: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-ui-0.1.2.tgz
+        version: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-ui-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)
       '@fontsource-variable/geist':
         specifier: 5.3.0
         version: 5.3.0
@@ -124,51 +124,51 @@ packages:
       '@types/react':
         optional: true
 
-  '@coder/docs-build@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-build-0.1.0.tgz':
-    resolution: {tarball: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-build-0.1.0.tgz}
-    version: 0.1.0
+  '@coder/docs-build@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-build-0.1.2.tgz':
+    resolution: {integrity: sha512-Ghv+Kr4cfTVjt2GPueY0/hVdvUR3+9R/YozSFB8BzH3Njk5c2AeENeiNK+0d7P++z5pGhAka11zIrCfkxMnhow==, tarball: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-build-0.1.2.tgz}
+    version: 0.1.2
     engines: {node: '>=22.12'}
 
-  '@coder/docs-config@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz':
-    resolution: {tarball: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz}
-    version: 0.1.0
+  '@coder/docs-config@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz':
+    resolution: {integrity: sha512-J6Fr0fclqAwy26GW0Z3iJq93hBNWwPO01XdRoFO/2BenPPJPbleiWYdUnUKdq9Muiagc1NxRRYiPoM90eAYmYQ==, tarball: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz}
+    version: 0.1.2
     engines: {node: '>=22.12'}
 
-  '@coder/docs-manifest@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-manifest-0.1.0.tgz':
-    resolution: {tarball: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-manifest-0.1.0.tgz}
-    version: 0.1.0
+  '@coder/docs-manifest@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-manifest-0.1.2.tgz':
+    resolution: {integrity: sha512-zXAoGZBNQ+CQ6ksRs11Nt2UQqALdK6lldtdwN5obMmY41o035GMCuGtXIu/M+S1DGynyuOua+L3p5I7dNTk+Tw==, tarball: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-manifest-0.1.2.tgz}
+    version: 0.1.2
     engines: {node: '>=22.12'}
     hasBin: true
 
-  '@coder/docs-next@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-next-0.1.0.tgz':
-    resolution: {tarball: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-next-0.1.0.tgz}
-    version: 0.1.0
+  '@coder/docs-next@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-next-0.1.2.tgz':
+    resolution: {integrity: sha512-1DGsmb9pcAiQjII+RaRbmEPhJK0Y45scsQib8VSzleM56TvjWnsuTIZPvUpjCnRkNMDx/5ixJwgrb5+5qy3aWw==, tarball: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-next-0.1.2.tgz}
+    version: 0.1.2
     engines: {node: '>=22.12'}
     peerDependencies:
       next: '>=16'
       react: '>=19'
       react-dom: '>=19'
 
-  '@coder/docs-sources@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-sources-0.1.0.tgz':
-    resolution: {tarball: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-sources-0.1.0.tgz}
-    version: 0.1.0
+  '@coder/docs-sources@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-sources-0.1.2.tgz':
+    resolution: {integrity: sha512-gR5VdLcQ1b0rnvSDHAoYdbiCgcVIInlHbHoxJf4nKod5oDfZ6luOPYiu398LLAG26/2BWbUnMoZKSi0oJfDSqg==, tarball: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-sources-0.1.2.tgz}
+    version: 0.1.2
     engines: {node: '>=22.12'}
 
-  '@coder/docs-theme@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-theme-0.1.0.tgz':
-    resolution: {tarball: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-theme-0.1.0.tgz}
-    version: 0.1.0
+  '@coder/docs-theme@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-theme-0.1.2.tgz':
+    resolution: {integrity: sha512-hpVle9m08N625XHNxMrGKtc/rPSUHiI1zT82AZILbIIC/DJ6g0c0VsuFweBL1CIk9DYp8eDGGXd/RoVZWavMlQ==, tarball: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-theme-0.1.2.tgz}
+    version: 0.1.2
     engines: {node: '>=22.12'}
 
-  '@coder/docs-transforms@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-transforms-0.1.0.tgz':
-    resolution: {tarball: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-transforms-0.1.0.tgz}
-    version: 0.1.0
+  '@coder/docs-transforms@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-transforms-0.1.2.tgz':
+    resolution: {integrity: sha512-947sq4rZsVGs20PYTEFCIMxuYuzAn/2riGAlR15S3rD2t6W+6e9S8cnY9tDzEsbas27/1qPwcMoAgI70ytdDMA==, tarball: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-transforms-0.1.2.tgz}
+    version: 0.1.2
     engines: {node: '>=22.12'}
     peerDependencies:
       fumadocs-mdx: '>=15'
 
-  '@coder/docs-ui@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-ui-0.1.0.tgz':
-    resolution: {tarball: https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-ui-0.1.0.tgz}
-    version: 0.1.0
+  '@coder/docs-ui@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-ui-0.1.2.tgz':
+    resolution: {integrity: sha512-ijLowBHIqs2TTrB1KZhUZmdi3rR2HcAa9Q3BPfOfx5+O7SIW3Dqp7nM/oWvjMVqQnbBCzTlcf+tpnHOsdXCXuQ==, tarball: https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-ui-0.1.2.tgz}
+    version: 0.1.2
     engines: {node: '>=22.12'}
     peerDependencies:
       react: '>=19'
@@ -2664,11 +2664,11 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.2.17
 
-  '@coder/docs-build@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-build-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@coder/docs-build@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-build-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
-      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz
-      '@coder/docs-manifest': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-manifest-0.1.0.tgz
-      '@coder/docs-transforms': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-transforms-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz
+      '@coder/docs-manifest': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-manifest-0.1.2.tgz
+      '@coder/docs-transforms': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-transforms-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@fumari/image-size': 0.1.1
       github-slugger: 2.0.0
       oas-validator: 5.0.8
@@ -2698,20 +2698,20 @@ snapshots:
       - supports-color
       - waku
 
-  '@coder/docs-config@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz':
+  '@coder/docs-config@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz':
     dependencies:
       zod: 4.6.6
 
-  '@coder/docs-manifest@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-manifest-0.1.0.tgz':
+  '@coder/docs-manifest@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-manifest-0.1.2.tgz':
     dependencies:
-      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz
+      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz
       zod: 4.6.6
 
-  '@coder/docs-next@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-next-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)':
+  '@coder/docs-next@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-next-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)':
     dependencies:
-      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz
-      '@coder/docs-manifest': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-manifest-0.1.0.tgz
-      '@coder/docs-ui': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-ui-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)
+      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz
+      '@coder/docs-manifest': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-manifest-0.1.2.tgz
+      '@coder/docs-ui': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-ui-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)
       '@fumadocs/json-schema': 0.3.5(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@scalar/json-magic': 0.18.0
       es-module-lexer: 1.7.0
@@ -2752,15 +2752,15 @@ snapshots:
       - waku
       - zod
 
-  '@coder/docs-sources@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-sources-0.1.0.tgz':
+  '@coder/docs-sources@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-sources-0.1.2.tgz':
     dependencies:
-      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz
+      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz
 
-  '@coder/docs-theme@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-theme-0.1.0.tgz': {}
+  '@coder/docs-theme@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-theme-0.1.2.tgz': {}
 
-  '@coder/docs-transforms@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-transforms-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@coder/docs-transforms@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-transforms-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(fumadocs-mdx@15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7))(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
-      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz
+      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz
       fumadocs-core: 16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6)
       fumadocs-mdx: 15.6.0(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.17)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)
       github-slugger: 2.0.0
@@ -2796,10 +2796,10 @@ snapshots:
       - supports-color
       - waku
 
-  '@coder/docs-ui@https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-ui-0.1.0.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)':
+  '@coder/docs-ui@https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-ui-0.1.2.tgz(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(tailwindcss@4.3.3)(zod@4.6.6)':
     dependencies:
-      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-config-0.1.0.tgz
-      '@coder/docs-manifest': https://github.com/coder/docs-engine/releases/download/v0.1.0/coder-docs-manifest-0.1.0.tgz
+      '@coder/docs-config': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-config-0.1.2.tgz
+      '@coder/docs-manifest': https://github.com/coder/docs-engine/releases/download/v0.1.2/coder-docs-manifest-0.1.2.tgz
       '@phosphor-icons/react': 2.1.10(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@radix-ui/react-tabs': 1.2.1(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       fumadocs-core: 16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.17)(lucide-react@1.73.0(@types/react@19.2.17)(react@19.2.7))(next@16.4.5(@types/node@24.19.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(zod@4.6.6)
@@ -4187,7 +4187,7 @@ snapshots:
       hast-util-from-parse5: 8.0.4
       hast-util-to-parse5: 8.0.1
       html-void-elements: 3.0.0
-      mdast-util-to-hast: 13.2.1
+      mdast-util-to-hast: 13.2.2
       parse5: 7.3.0
       unist-util-position: 5.0.0
       unist-util-visit: 5.2.0

@@ -853,7 +853,7 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   test-go-pg-17:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     needs:
       - changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
@@ -862,6 +862,8 @@ jobs:
     # Setting this to the timeout +5m should work quite well even if
     # some of the preceding steps are slow.
     timeout-minutes: 30
+    env:
+      PG_WORKERS: ${{ github.repository_owner == 'coder' && '12' || '2' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -911,6 +913,8 @@ jobs:
 
       - name: Test with PostgreSQL Database
         uses: ./.github/actions/test-go-pg
+        env:
+          PG_SOCKETS: ${{ runner.temp }}/pg-sockets
         with:
           postgres-version: "17"
           # Our Linux runners have 16 cores. Other repository owners run on

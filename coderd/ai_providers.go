@@ -46,7 +46,9 @@ func aiProvidersHandler(api *API, middlewares ...func(http.Handler) http.Handler
 }
 
 // @Summary List AI providers
-// @Description Lists AI providers, including disabled ones. The `base_url`, `api_keys`, `settings`, and `status` fields are empty when the caller can't read AI provider configuration.
+// @Description Returns every AI provider configured for the deployment, including disabled ones, with each API key masked.
+// @Description Coder Agents and AI Gateway use these providers to reach model APIs.
+// @Description Any authenticated user can list AI providers, but the `base_url`, `api_keys`, `settings`, and `status` fields are empty unless you have permission to read AI provider configuration.
 // @ID list-ai-providers
 // @Security CoderSessionToken
 // @Produce json
@@ -128,11 +130,13 @@ func (api *API) aiProvidersWithConfig(ctx context.Context) (map[uuid.UUID]coders
 }
 
 // @Summary Get an AI provider
+// @Description Returns an AI provider's configuration and routing warnings, with each API key masked.
+// @Description Requires permission to read AI providers.
 // @ID get-an-ai-provider
 // @Security CoderSessionToken
 // @Produce json
 // @Tags AI Providers
-// @Param idOrName path string true "Provider ID or name"
+// @Param idOrName path string true "AI provider ID, or its name, which is lowercase letters, digits, and hyphens."
 // @Success 200 {object} codersdk.AIProvider
 // @Router /api/v2/ai/providers/{idOrName} [get]
 func (api *API) aiProvidersGet(rw http.ResponseWriter, r *http.Request) {
@@ -168,12 +172,17 @@ func (api *API) aiProvidersGet(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Create an AI provider
+// @Description Creates an AI provider that Coder Agents and AI Gateway can use to reach a model API.
+// @Description Set `type`, `name` (lowercase letters, digits, and single hyphens between words), `enabled`, and `base_url` (an absolute `http` or `https` URL), and optionally `api_keys`.
+// @Description Providers of type `bedrock` use `settings` for credentials, so they don't accept `api_keys`.
+// @Description Returns `409` when a provider with that name exists.
+// @Description Requires permission to create AI providers.
 // @ID create-an-ai-provider
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags AI Providers
-// @Param request body codersdk.CreateAIProviderRequest true "Create AI provider request"
+// @Param request body codersdk.CreateAIProviderRequest true "AI provider to create."
 // @Success 201 {object} codersdk.AIProvider
 // @Router /api/v2/ai/providers [post]
 func (api *API) aiProvidersCreate(rw http.ResponseWriter, r *http.Request) {
@@ -206,16 +215,6 @@ func (api *API) aiProvidersCreate(rw http.ResponseWriter, r *http.Request) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid AI provider request.",
 			Validations: validations,
-		})
-		return
-	}
-
-	// Bedrock providers authenticate via the settings blob, not via a
-	// bearer key, so registering an api_keys list against them would
-	// be silently unused.
-	if req.Settings.Bedrock != nil && len(req.APIKeys) > 0 {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "Bedrock providers do not accept api_keys; configure access credentials via settings.",
 		})
 		return
 	}
@@ -259,7 +258,8 @@ func (api *API) aiProvidersCreate(rw http.ResponseWriter, r *http.Request) {
 			BaseUrl:     req.BaseURL,
 			Settings:    settings,
 			// SettingsKeyID is set by the dbcrypt wrapper.
-			SettingsKeyID: sql.NullString{},
+			SettingsKeyID:       sql.NullString{},
+			SupportsKeylessAuth: req.Settings.KeylessAuth(),
 		})
 		if txErr != nil {
 			return txErr
@@ -308,13 +308,17 @@ func (api *API) aiProvidersCreate(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Update an AI provider
+// @Description Updates the fields you send on an AI provider, and leaves the rest as they are.
+// @Description Send at least one field.
+// @Description In `api_keys`, send the full set of keys to keep, each existing key by `id` and each new key as `api_key`, because Coder removes any existing key you leave out.
+// @Description Requires permission to update AI providers.
 // @ID update-an-ai-provider
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags AI Providers
-// @Param idOrName path string true "Provider ID or name"
-// @Param request body codersdk.UpdateAIProviderRequest true "Update AI provider request"
+// @Param idOrName path string true "AI provider ID, or its name, which is lowercase letters, digits, and hyphens."
+// @Param request body codersdk.UpdateAIProviderRequest true "AI provider fields to change. Fields you leave out stay as they are."
 // @Success 200 {object} codersdk.AIProvider
 // @Router /api/v2/ai/providers/{idOrName} [patch]
 func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
@@ -398,20 +402,6 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 			}
 			applyBedrockResolution(&merged, resolved)
 		}
-		// Bedrock settings are only meaningful for anthropic- or
-		// bedrock-typed providers; rejecting the mismatch keeps a
-		// misconfiguration from sitting silently in the encrypted
-		// blob.
-		if merged.Bedrock != nil &&
-			old.Type != database.AIProviderTypeAnthropic &&
-			old.Type != database.AIProviderTypeBedrock {
-			return errAIProviderBedrockTypeMismatch
-		}
-		// Claude Platform is an authentication method on Anthropic, so it never
-		// belongs on another provider type.
-		if merged.ClaudePlatformAWS != nil && old.Type != database.AIProviderTypeAnthropic {
-			return errAIProviderClaudePlatformTypeMismatch
-		}
 		// Generate the server-owned external ID when the provider assumes a role
 		// and lacks one.
 		ensureBedrockExternalID(&merged)
@@ -420,8 +410,6 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 			return xerrors.Errorf("encode settings: %w", err)
 		}
 
-		// Reject keys against Bedrock providers (whether the existing
-		// row is Bedrock or the patch would make it so).
 		if req.APIKeys != nil && merged.Bedrock != nil && len(*req.APIKeys) > 0 {
 			return errBedrockRejectsAPIKeys
 		}
@@ -444,7 +432,8 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 			BaseUrl:     ptr.NilToDefault(req.BaseURL, old.BaseUrl),
 			Settings:    settings,
 			// SettingsKeyID is set by the dbcrypt wrapper.
-			SettingsKeyID: sql.NullString{},
+			SettingsKeyID:       sql.NullString{},
+			SupportsKeylessAuth: merged.KeylessAuth(),
 		}
 
 		updated, err = tx.UpdateAIProvider(ctx, params)
@@ -478,18 +467,6 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, errCopilotRejectsAPIKeys) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Copilot providers do not accept api_keys; they authenticate via request-time GitHub OAuth tokens.",
-		})
-		return
-	}
-	if errors.Is(err, errAIProviderBedrockTypeMismatch) {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "Bedrock settings are only valid for type=anthropic or type=bedrock.",
-		})
-		return
-	}
-	if errors.Is(err, errAIProviderClaudePlatformTypeMismatch) {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "Claude Platform settings are only valid for type=anthropic.",
 		})
 		return
 	}
@@ -531,10 +508,13 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Delete an AI provider
+// @Description Deletes an AI provider.
+// @Description To stop using a provider without deleting it, update it with `enabled` set to `false`.
+// @Description Requires permission to delete AI providers.
 // @ID delete-an-ai-provider
 // @Security CoderSessionToken
 // @Tags AI Providers
-// @Param idOrName path string true "Provider ID or name"
+// @Param idOrName path string true "AI provider ID, or its name, which is lowercase letters, digits, and hyphens."
 // @Success 204
 // @Router /api/v2/ai/providers/{idOrName} [delete]
 func (api *API) aiProvidersDelete(rw http.ResponseWriter, r *http.Request) {
@@ -594,23 +574,11 @@ func (api *API) publishAIProvidersChanged(ctx context.Context) {
 // Bedrock-typed provider; the outer handler translates it into a 400.
 var errBedrockRejectsAPIKeys = xerrors.New("bedrock providers do not accept api_keys")
 
-// errAIProviderClaudePlatformTypeMismatch is the sentinel returned from inside
-// the update transaction when the post-patch settings carry a Claude Platform
-// block but the provider is not anthropic-typed; the outer handler translates
-// it into a 400.
-var errAIProviderClaudePlatformTypeMismatch = xerrors.New("claude platform settings are only valid for type=anthropic")
-
 // errCopilotRejectsAPIKeys is the sentinel returned from inside the
 // update transaction when a caller attempts to attach api_keys to a
 // Copilot-typed provider; the outer handler translates it into a 400.
 // Copilot authenticates via request-time GitHub OAuth tokens.
 var errCopilotRejectsAPIKeys = xerrors.New("copilot providers do not accept api_keys")
-
-// errAIProviderBedrockTypeMismatch is the sentinel returned from
-// inside the update transaction when the post-merge settings carry a
-// Bedrock block but the provider is not anthropic- or bedrock-typed;
-// the outer handler translates it into a 400.
-var errAIProviderBedrockTypeMismatch = xerrors.New("bedrock settings are only valid for type=anthropic or type=bedrock")
 
 // errAIProviderExternalIDReadOnly is the sentinel returned from inside
 // the update transaction when a patch tries to change the server-owned
@@ -964,10 +932,12 @@ func lookupAndMergeSettings(ctx context.Context, db database.Store, idOrName str
 	}
 	if patch != nil {
 		settings = mergeAIProviderSettings(settings, *patch)
+		validations := settings.ValidateForType(codersdk.AIProviderType(old.Type))
 		if settings.Bedrock != nil {
-			if validations := settings.Bedrock.ValidateCredentials(); len(validations) > 0 {
-				return database.AIProvider{}, codersdk.AIProviderSettings{}, &aiProviderValidationError{Validations: validations}
-			}
+			validations = append(validations, settings.Bedrock.ValidateCredentials()...)
+		}
+		if len(validations) > 0 {
+			return database.AIProvider{}, codersdk.AIProviderSettings{}, &aiProviderValidationError{Validations: validations}
 		}
 	}
 	return old, settings, nil

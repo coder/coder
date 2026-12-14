@@ -62,6 +62,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/x/agenthooks"
 	"github.com/coder/coder/v2/testutil"
@@ -524,14 +525,14 @@ func consumeChatModelConfigHook(hook *atomic.Pointer[uuid.UUID], id uuid.UUID) b
 	return hook.CompareAndSwap(target, nil)
 }
 
-func (s *chatModelConfigHookStore) GetAIProviderByIDForReferenceLock(
+func (s *chatModelConfigHookStore) GetAIProviderSummaryByIDForReferenceLock(
 	ctx context.Context,
 	id uuid.UUID,
-) (database.AIProvider, error) {
+) (database.AIProviderSummary, error) {
 	if consumeChatModelConfigHook(s.failProviderReferenceLock, id) {
-		return database.AIProvider{}, stderrors.New("forced provider reference lock failure")
+		return database.AIProviderSummary{}, stderrors.New("forced provider reference lock failure")
 	}
-	return s.Store.GetAIProviderByIDForReferenceLock(ctx, id)
+	return s.Store.GetAIProviderSummaryByIDForReferenceLock(ctx, id)
 }
 
 func (s *chatModelConfigHookStore) UpdateChatModelConfig(
@@ -4866,6 +4867,30 @@ func TestCreateChatModelConfig(t *testing.T) {
 		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
 		require.Equal(t, "Invalid model config.", sdkErr.Message)
 		require.Contains(t, sdkErr.Detail, "must not exceed")
+	})
+
+	t.Run("ReasoningEfforts", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := newChatClient(t)
+		firstUser := coderdtest.CreateFirstUser(t, client.Client)
+
+		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
+
+		// This model rejects none and minimal on the OpenAI client.
+		contextLimit := int64(4096)
+		model, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+			AIProviderID: &aiProvider.ID,
+			Model:        "gpt-6-astra",
+			ContextLimit: &contextLimit,
+			ModelConfig: &codersdk.ChatModelCallConfig{
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")},
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"low", "medium", "high"}, model.ReasoningEfforts)
+		require.Equal(t, "low", model.DefaultReasoningEffort)
 	})
 
 	t.Run("MissingContextLimit", func(t *testing.T) {
@@ -12093,7 +12118,7 @@ func TestProposeChatTitle(t *testing.T) {
 		_, err = client.ProposeChatTitle(ctx, chat.ID)
 		sdkErr := requireSDKError(t, err, http.StatusConflict)
 		require.Equal(t,
-			"The AI usage limit has been exceeded. Contact an administrator or check the applicable budget and quota settings.",
+			"OpenAI Compatible reports that the account's usage quota or credits are exhausted. Contact your Coder administrator to review billing for the provider account.",
 			sdkErr.Message)
 	})
 }
@@ -16595,6 +16620,16 @@ func TestChatModelOverrides(t *testing.T) {
 				})
 			}
 
+			// This model rejects minimal on the OpenAI client, although the
+			// level is within the configured maximum.
+			refusingModel := createAdditionalChatModelWithReasoningEffort(t, adminClient, "openai", "gpt-6-astra", "low", "high")
+			_, err = adminClient.UpdateOrganizationChatModelOverride(ctx, firstUser.OrganizationID, overrideContext, codersdk.UpdateChatModelOverrideRequest{
+				ModelConfigID:   refusingModel.ID.String(),
+				ReasoningEffort: ptr.Ref("minimal"),
+			})
+			sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+			require.Equal(t, "Must be one of low, medium, high.", sdkErr.Detail)
+
 			// Org members can read overrides (the personal settings page
 			// shows effective defaults) but cannot write them.
 			memberResp, err := memberClient.OrganizationChatModelOverrides(ctx, firstUser.OrganizationID)
@@ -17000,6 +17035,26 @@ func TestUserChatPersonalModelOverrides(t *testing.T) {
 				requireSDKError(t, err, http.StatusBadRequest)
 			})
 		}
+
+		// Claude Opus 5.5 rejects none, although the level is within the
+		// configured maximum.
+		refusingModel, err := adminClient.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+			AIProviderID: &modelProvider.ID,
+			Model:        "claude-opus-5-5",
+			ContextLimit: &contextLimit,
+			ModelConfig: &codersdk.ChatModelCallConfig{ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
+				Default: ptr.Ref("low"),
+				Max:     ptr.Ref("high"),
+			}},
+		})
+		require.NoError(t, err)
+		err = memberClient.UpdateUserChatPersonalModelOverride(ctx, firstUser.OrganizationID, codersdk.Me, codersdk.ChatPersonalModelOverrideContextGeneral, codersdk.UpdateUserChatPersonalModelOverrideRequest{
+			Mode:            codersdk.ChatPersonalModelOverrideModeModel,
+			ModelConfigID:   refusingModel.ID.String(),
+			ReasoningEffort: ptr.Ref("none"),
+		})
+		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+		require.Equal(t, "Must be one of low, medium, high.", sdkErr.Detail)
 	})
 
 	t.Run("RejectsUnavailableModels", func(t *testing.T) {
@@ -17034,7 +17089,7 @@ func TestUserChatPersonalModelOverrides(t *testing.T) {
 
 	t.Run("OrganizationIsolation", func(t *testing.T) {
 		dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: otherOrg.ID, UserID: member.ID})
-		err := db.UpsertChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.UpsertChatUserModelOverrideParams{
+		_, err := db.UpsertChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.UpsertChatUserModelOverrideParams{
 			UserID: member.ID, OrganizationID: otherOrg.ID, Context: string(codersdk.ChatPersonalModelOverrideContextGeneral),
 			Mode: string(codersdk.ChatPersonalModelOverrideModeModel), ModelConfigID: uuid.NullUUID{UUID: otherOrgModel.ID, Valid: true},
 		})
@@ -17115,7 +17170,7 @@ func TestCreateChatPersonalModelOverrideRoot(t *testing.T) {
 	}
 	upsertRootModel := func(userID uuid.UUID, organizationID uuid.UUID, modelConfigID uuid.UUID) {
 		t.Helper()
-		err := db.UpsertChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.UpsertChatUserModelOverrideParams{
+		_, err := db.UpsertChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.UpsertChatUserModelOverrideParams{
 			UserID: userID, OrganizationID: organizationID, Context: string(codersdk.ChatPersonalModelOverrideContextRoot),
 			Mode: string(codersdk.ChatPersonalModelOverrideModeModel), ModelConfigID: uuid.NullUUID{UUID: modelConfigID, Valid: true},
 		})
@@ -17270,7 +17325,7 @@ func TestCreateChatPersonalModelOverrideRoot(t *testing.T) {
 
 		// The composite foreign key makes a root override pointing at
 		// another organization's model unrepresentable at the schema level.
-		err := db.UpsertChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.UpsertChatUserModelOverrideParams{
+		_, err := db.UpsertChatUserModelOverride(dbauthz.AsSystemRestricted(ctx), database.UpsertChatUserModelOverrideParams{
 			UserID:         otherUser.ID,
 			OrganizationID: org.ID,
 			Context:        string(codersdk.ChatPersonalModelOverrideContextRoot),
@@ -19285,6 +19340,55 @@ func TestPostChats_DynamicToolValidation(t *testing.T) {
 		})
 		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
 		require.Equal(t, "Duplicate dynamic tool name.", sdkErr.Message)
+	})
+
+	t.Run("ReservedToolName", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		values := coderdtest.DeploymentValues(t)
+		values.Experiments = serpent.StringArray{string(codersdk.ExperimentOpenPreview)}
+		client := newChatClientWithDeploymentValues(t, values)
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		_ = createChatModel(t, client)
+
+		// Chat turns read dynamic tool names trimmed.
+		for _, name := range []string{chattool.OpenPreviewToolName, " " + chattool.OpenPreviewToolName} {
+			_, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
+				OrganizationID: user.OrganizationID,
+				Content: []codersdk.ChatInputPart{{
+					Type: codersdk.ChatInputPartTypeText,
+					Text: "hello",
+				}},
+				UnsafeDynamicTools: []codersdk.DynamicTool{
+					{Name: name},
+				},
+			})
+			sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+			require.Equal(t, "Dynamic tool name is reserved.", sdkErr.Message, name)
+			require.Contains(t, sdkErr.Detail, chattool.OpenPreviewToolName, name)
+		}
+	})
+
+	t.Run("ToolNameFreeWithoutExperiment", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := newChatClient(t)
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		_ = createChatModel(t, client)
+
+		_, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
+			OrganizationID: user.OrganizationID,
+			Content: []codersdk.ChatInputPart{{
+				Type: codersdk.ChatInputPartTypeText,
+				Text: "hello",
+			}},
+			UnsafeDynamicTools: []codersdk.DynamicTool{
+				{Name: chattool.OpenPreviewToolName},
+			},
+		})
+		require.NoError(t, err)
 	})
 
 	t.Run("CallerSuppliedToolsDisabled", func(t *testing.T) {

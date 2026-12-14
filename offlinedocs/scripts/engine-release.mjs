@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const ENGINE_RELEASE_TAG = "v0.1.0";
+export const ENGINE_RELEASE_TAG = "v0.1.2";
 
 export const ENGINE_PACKAGES = [
   "docs-build",

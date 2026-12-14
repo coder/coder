@@ -283,7 +283,10 @@ func TestModelFromConfig_OpenAIReasoningModelOverride(t *testing.T) {
 					BaseURLByProvider: map[string]string{fantasyopenai.Name: serverURL},
 				},
 				chatprovider.UserAgent(), nil, nil,
-				&codersdk.ChatModelCallConfig{OpenAIConfig: &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: new(true), ReasoningModel: tc.override}},
+				&codersdk.ChatModelCallConfig{
+					OpenAIConfig: &codersdk.ChatModelOpenAIConfig{UseResponsesAPI: new(true)},
+					Capabilities: codersdk.ChatModelCapabilities{Reasoning: tc.override},
+				},
 			)
 			require.NoError(t, err)
 			// Client construction must snapshot the override, not retain its pointer.

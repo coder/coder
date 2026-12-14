@@ -124,6 +124,22 @@ export const watchChatDesktop = (chatId: string): WebSocket => {
 	return socket;
 };
 
+export const watchAppPreview = (
+	workspaceId: string,
+	agentName: string,
+	previewSlug: string,
+): OneWayWebSocket<TypesGen.AppPreviewWatchEvent> => {
+	const token = API.getSessionToken();
+	return new OneWayWebSocket({
+		apiRoute: `/api/experimental/workspaces/${encodePathSegment(workspaceId)}/app-previews/watch`,
+		searchParams: {
+			agent_name: agentName,
+			preview_slug: previewSlug,
+			...(token ? { [SessionTokenCookie]: token } : {}),
+		},
+	});
+};
+
 export const watchAgentContainers = (
 	agentId: string,
 ): OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse> => {
@@ -4528,6 +4544,30 @@ class ExperimentalApiMethods {
 			await this.axios.delete<TypesGen.MCPServerOAuth2DisconnectResponse>(
 				mcpServerOAuth2DisconnectPath(id),
 			);
+		return response.data;
+	};
+
+	/** Returns where a preview loads, without signing in. */
+	getPreviewAddress = async (
+		workspaceId: string,
+		req: TypesGen.AppPreviewSignInRequest,
+	): Promise<TypesGen.AppPreviewSignInResponse> => {
+		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
+			`/api/experimental/workspaces/${workspaceId}/app-previews/address`,
+			req,
+		);
+		return response.data;
+	};
+
+	/** Returns a preview URL that carries a short-lived sign-in token. */
+	signInToPreview = async (
+		workspaceId: string,
+		req: TypesGen.AppPreviewSignInRequest,
+	): Promise<TypesGen.AppPreviewSignInResponse> => {
+		const response = await this.axios.post<TypesGen.AppPreviewSignInResponse>(
+			`/api/experimental/workspaces/${workspaceId}/app-previews/sign-in`,
+			req,
+		);
 		return response.data;
 	};
 }

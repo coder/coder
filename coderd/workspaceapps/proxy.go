@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -815,10 +816,19 @@ func removeCoderdAgentHeaders(h http.Header) {
 // This is used for the web terminal.
 //
 // @Summary Open PTY to workspace agent
+// @Description Upgrades to a WebSocket that opens a terminal session on a workspace agent and copies data between the two, as the web terminal does.
+// @Description Requires permission to SSH to the workspace.
 // @ID open-pty-to-workspace-agent
 // @Security CoderSessionToken
 // @Tags Agents
 // @Param workspaceagent path string true "Workspace agent ID" format(uuid)
+// @Param reconnect query string true "ID that identifies the terminal session, so that a client can reconnect to it." format(uuid)
+// @Param height query int false "Terminal height in rows. The default is `80`."
+// @Param width query int false "Terminal width in columns. The default is `80`."
+// @Param command query string false "Command to run in the session. Without it, the session runs the user's login shell."
+// @Param container query string false "Dev container to open the session in, when the agent has dev containers turned on."
+// @Param container_user query string false "User to run the session as inside `container`."
+// @Param backend_type query string false "Session backend, `screen` or `buffered`. Without it, the agent uses `screen` on Linux when it's installed, and `buffered` otherwise."
 // @Success 101
 // @Router /api/v2/workspaceagents/{workspaceagent}/pty [get]
 func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
@@ -939,8 +949,51 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 		s.collectStats(report)
 	}()
 
-	agentssh.Bicopy(ctx, wsNetConn, ptNetConn)
+	// The agent ends the stream both when the session's process exits and when
+	// something goes wrong. Ask the agent which it was before the websocket
+	// closes, so the browser knows whether to reconnect.
+	ptyConn := &ptyEOFConn{Conn: ptNetConn, onEOF: func() {
+		statusCtx, cancel := context.WithTimeout(ctx, ptyStatusTimeout)
+		defer cancel()
+		status, err := agentConn.ReconnectingPTYStatus(statusCtx, reconnect)
+		if err != nil {
+			// Older agents do not report status. Close as usual and let the
+			// browser reconnect.
+			log.Debug(ctx, "get reconnecting pty status", slog.Error(err))
+			return
+		}
+		if !status.Exited {
+			return
+		}
+		reason := ""
+		if status.ExitCode != nil {
+			reason = strconv.Itoa(*status.ExitCode)
+		}
+		_ = conn.Close(workspacesdk.ReconnectingPTYExitedCloseCode, reason)
+	}}
+
+	agentssh.Bicopy(ctx, wsNetConn, ptyConn)
 	log.Debug(ctx, "pty Bicopy finished")
+}
+
+// ptyStatusTimeout bounds how long closing a terminal websocket waits on the
+// agent to report whether the session's process exited.
+const ptyStatusTimeout = 5 * time.Second
+
+// ptyEOFConn calls onEOF once when the agent ends the stream, before the read
+// returns.
+type ptyEOFConn struct {
+	net.Conn
+	once  sync.Once
+	onEOF func()
+}
+
+func (c *ptyEOFConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if errors.Is(err, io.EOF) {
+		c.once.Do(c.onEOF)
+	}
+	return n, err
 }
 
 func (s *Server) collectStats(stats StatsReport) {

@@ -26,8 +26,8 @@ import { SWAGGER_PATH, createGitRefsProvider, createLocalTreeProvider } from "@c
 import {
   assertDeployHasCorpus,
   OPENAPI_DATA_ID,
+  corpusSourceLink,
   exportVersionFromEnv,
-  githubBlobSourceLink,
   redactRepoUrl,
 } from "./sync-helpers.mjs";
 
@@ -39,7 +39,6 @@ assertDeployHasCorpus(process.env);
 const version = exportVersionFromEnv(process.env);
 
 let provider;
-let sourceLink;
 if (process.env.DOCS_ROOT) {
   provider = createLocalTreeProvider({
     docsRoot: process.env.DOCS_ROOT,
@@ -54,7 +53,6 @@ if (process.env.DOCS_ROOT) {
     cacheDir: path.join(appDir, ".cache", "docs-clone"),
     apiDocument: SWAGGER_PATH,
   });
-  sourceLink = githubBlobSourceLink(process.env.DOCS_REPO, version.ref);
   console.log(`[sync] corpus: git ${redactRepoUrl(process.env.DOCS_REPO)} @ ${version.ref}`);
 } else {
   provider = createLocalTreeProvider({
@@ -63,6 +61,9 @@ if (process.env.DOCS_ROOT) {
   });
   console.log("[sync] corpus: committed fixture (set DOCS_ROOT or DOCS_REPO for the real corpus)");
 }
+
+const sourceLink = corpusSourceLink(process.env, version.ref);
+console.log(`[sync] source links: ${sourceLink ? sourceLink("") : "none"}`);
 
 await clearOpenApi(appDir);
 let source = await provider.loadVersion(version);

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/openai/openai-go/v3"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/xerrors"
@@ -156,11 +157,13 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	return interceptor, nil
 }
 
-// CreateExtractor serves the chat completions route. The responses route has
-// no extractor yet.
-func (p *OpenAI) CreateExtractor(path string) extractors.Extractor {
-	if path == p.RoutePrefix()+routeChatCompletions {
+// CreateExtractor serves the chat completions and responses routes.
+func (p *OpenAI) CreateExtractor(path string, logger slog.Logger) extractors.Extractor {
+	switch path {
+	case p.RoutePrefix() + routeChatCompletions:
 		return extractors.NewChatCompletions()
+	case p.RoutePrefix() + routeResponses:
+		return extractors.NewResponses(logger)
 	}
 	return nil
 }
@@ -220,21 +223,33 @@ func (*OpenAI) CategorizeError(err error) *recorder.ErrorType {
 	return categorizeOpenAIError(err)
 }
 
+// OpenAI stream errors report an error type rather than an HTTP status.
+var openAIStreamErrorCategories = map[string]recorder.ErrorType{
+	intercept.OpenAIErrTypeInvalidRequest: recorder.ErrorTypeBadRequest,
+	intercept.OpenAIErrTypeRateLimit:      recorder.ErrorTypeRateLimited,
+	intercept.OpenAIErrTypeAPI:            recorder.ErrorTypeServerError,
+	intercept.OpenAIErrTypeServer:         recorder.ErrorTypeServerError,
+}
+
 // categorizeOpenAIError categorizes a terminal error from an OpenAI-compatible
 // provider using the OpenAI response envelope and SDK error shapes. It returns
 // nil when err is not an OpenAI-shaped error.
 func categorizeOpenAIError(err error) *recorder.ErrorType {
 	var status int
 	var envErr *intercept.ResponseError
+	var sdkErr *openai.Error
 	switch {
 	case errors.As(err, &envErr):
 		status = envErr.StatusCode
-	default:
-		apiErr := intercept.ResponseErrorFromAPIError(err)
-		if apiErr == nil {
-			return nil
+		if status == 0 && envErr.ErrorObject != nil {
+			if category, ok := openAIStreamErrorCategories[envErr.ErrorObject.Type]; ok {
+				return &category
+			}
 		}
-		status = apiErr.StatusCode
+	case errors.As(err, &sdkErr):
+		status = sdkErr.StatusCode
+	default:
+		return nil
 	}
 	t := recorder.ErrorTypeFromStatus(status)
 	// OpenAI returns 503 when its engine is overloaded, which is a more

@@ -46,7 +46,10 @@ permissions: {}
 
 jobs:
   engine:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Off for now: the VERCEL_PREVIEW_TOKEN secret the deploy job reads is not set,
+    # so it fails on every docs PR. The other jobs need this one and skip with it.
+    # Drop "false && " to turn previews back on.
+    if: false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

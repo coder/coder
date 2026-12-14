@@ -414,7 +414,7 @@ const ThreadItem: React.FC<ThreadItemProps> = ({
 										</p>
 										<Link
 											href={docs(
-												"/ai-governance/ai-gateway/audit#human-vs-agent-attribution",
+												"/ai-governance/capture/ai-sessions#human-vs-agent-attribution",
 											)}
 											target="_blank"
 											className="text-sm"

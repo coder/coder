@@ -117,10 +117,12 @@ type AgentConn interface {
 	ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgentListeningPortsResponse, error)
 	Netcheck(ctx context.Context) (healthsdk.AgentNetcheckReport, error)
 	OpenPreview(ctx context.Context, request OpenPreviewRequest) (OpenPreviewResponse, error)
+	WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error)
 	Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error)
 	ProcessOutput(ctx context.Context, id string, opts *ProcessOutputOptions) (ProcessOutputResponse, error)
 	PrometheusMetrics(ctx context.Context) ([]byte, error)
 	ReconnectingPTY(ctx context.Context, id uuid.UUID, height uint16, width uint16, command string, initOpts ...AgentReconnectingPTYInitOption) (net.Conn, error)
+	ReconnectingPTYStatus(ctx context.Context, id uuid.UUID) (ReconnectingPTYStatus, error)
 	DeleteDevcontainer(ctx context.Context, devcontainerID string) error
 	RecreateDevcontainer(ctx context.Context, devcontainerID string) (codersdk.Response, error)
 	SignalProcess(ctx context.Context, id string, signal string) error
@@ -252,6 +254,16 @@ type ReconnectingPTYRequest struct {
 	Data   string `json:"data,omitempty"`
 	Height uint16 `json:"height,omitempty"`
 	Width  uint16 `json:"width,omitempty"`
+}
+
+// ReconnectingPTYStatus describes a reconnecting PTY session on the agent.
+// @typescript-ignore ReconnectingPTYStatus
+type ReconnectingPTYStatus struct {
+	// Exited is true once the session's process has exited on its own. An
+	// exited session does not start its command again on reconnect.
+	Exited bool `json:"exited"`
+	// ExitCode is the process's exit code, if known.
+	ExitCode *int `json:"exit_code,omitempty"`
 }
 
 // ReconnectingPTY spawns a new reconnecting terminal session.
@@ -553,6 +565,25 @@ func (c *agentConn) ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgent
 	}
 
 	var resp codersdk.WorkspaceAgentListeningPortsResponse
+	return resp, decodeAgentJSON(res, &resp)
+}
+
+// ReconnectingPTYStatus reports whether the reconnecting PTY session with the
+// given ID has exited. Agents without the endpoint, and sessions the agent does
+// not know about, return an error.
+func (c *agentConn) ReconnectingPTYStatus(ctx context.Context, id uuid.UUID) (ReconnectingPTYStatus, error) {
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
+	res, err := c.apiRequest(ctx, http.MethodGet, "/api/v0/reconnecting-pty/"+id.String(), nil)
+	if err != nil {
+		return ReconnectingPTYStatus{}, xerrors.Errorf("do request: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ReconnectingPTYStatus{}, readAgentError(res)
+	}
+
+	var resp ReconnectingPTYStatus
 	return resp, decodeAgentJSON(res, &resp)
 }
 
@@ -887,7 +918,7 @@ type DesktopAction struct {
 	Duration        *int    `json:"duration,omitempty"`
 	ScrollAmount    *int    `json:"scroll_amount,omitempty"`
 	ScrollDirection *string `json:"scroll_direction,omitempty"`
-	// ScaledWidth and ScaledHeight carry the declared model-facing desktop
+	// Along with `scaled_height`, carries the declared model-facing desktop
 	// geometry used for screenshot sizing and coordinate mapping.
 	ScaledWidth  *int `json:"scaled_width,omitempty"`
 	ScaledHeight *int `json:"scaled_height,omitempty"`
@@ -1046,9 +1077,8 @@ type StartProcessRequest struct {
 	WorkDir    string            `json:"workdir,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	Background bool              `json:"background,omitempty"`
-	// TimeoutMs is the wait timeout in milliseconds after the process
-	// starts; see ProcessOutputOptions.TimeoutFromStartProcess. Not allowed
-	// with Background.
+	// The wait timeout in milliseconds after the process starts. See
+	// ProcessOutputOptions.TimeoutFromStartProcess. Not allowed with `background`.
 	TimeoutMs int64 `json:"timeout_ms,omitempty"`
 }
 
@@ -1323,11 +1353,11 @@ type UploadChatFileRequest struct {
 
 // AgentUploadChatFileResponse is the response from uploading to a workspace agent.
 type AgentUploadChatFileResponse struct {
-	// Path is the absolute path where the file was written on the workspace.
+	// The absolute path where the file was written on the workspace.
 	Path string `json:"path"`
-	// Name is the final basename after sanitization and collision suffixing.
+	// The final basename after sanitization and collision suffixing.
 	Name string `json:"name"`
-	// Size is the number of bytes written to the workspace.
+	// The number of bytes written to the workspace.
 	Size int64 `json:"size"`
 }
 
@@ -1419,9 +1449,9 @@ type FileEdits struct {
 
 type FileEditRequest struct {
 	Files []FileEdits `json:"files"`
-	// IncludeDiff asks the agent to compute a unified diff per file
-	// and return it in FileEditResponse.Files[i].Diff. When false
-	// (default) the agent skips diff computation and Files is nil.
+	// Asks the agent to compute a unified diff per file and return it in
+	// FileEditResponse.Files[i].Diff. When false (default) the agent skips diff
+	// computation and Files is nil.
 	IncludeDiff bool `json:"include_diff,omitempty"`
 }
 
@@ -1450,15 +1480,15 @@ type FileEditResult struct {
 // MCPToolInfo describes a single tool discovered from an MCP
 // server configured in the workspace's .mcp.json file.
 type MCPToolInfo struct {
-	// ServerName is the key from .mcp.json (e.g. "github").
+	// The key from .mcp.json (e.g. "github").
 	ServerName string `json:"server_name"`
-	// Name is the prefixed tool name: "serverName__toolName".
+	// The prefixed tool name: "serverName__toolName".
 	Name string `json:"name"`
-	// Description is the tool's human-readable description.
+	// The tool's human-readable description.
 	Description string `json:"description"`
-	// Schema is the JSON Schema for the tool's input parameters.
+	// The JSON Schema for the tool's input parameters.
 	Schema map[string]any `json:"schema"`
-	// Required lists required parameter names.
+	// Lists required parameter names.
 	Required []string `json:"required"`
 }
 
@@ -1472,9 +1502,9 @@ type ContextConfigResponse struct {
 // CallMCPToolRequest is the request body for proxying an MCP
 // tool call through the workspace agent.
 type CallMCPToolRequest struct {
-	// ToolName is the prefixed tool name (e.g. "github__create_issue").
+	// The prefixed tool name (e.g. "github__create_issue").
 	ToolName string `json:"tool_name"`
-	// Arguments is the tool input as key-value pairs.
+	// The tool input as key-value pairs.
 	Arguments map[string]any `json:"arguments"`
 	// IncludeResult asks the agent to return the MCP result in Result
 	// instead of Content. Older agents ignore it and return Content.
@@ -1538,6 +1568,35 @@ func (c *agentConn) OpenPreview(ctx context.Context, req OpenPreviewRequest) (Op
 	}
 	var resp OpenPreviewResponse
 	return resp, decodeAgentJSON(res, &resp)
+}
+
+// WatchPreview opens a WebSocket to the agent's preview file watcher and
+// streams change events. The first event carries the current revision. ctx
+// bounds only the dial; callers must close the returned io.Closer to stop the
+// stream and release the agent watcher.
+func (c *agentConn) WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error) {
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
+
+	host := net.JoinHostPort(c.agentAddress().String(), strconv.Itoa(AgentHTTPAPIServerPort))
+	url := fmt.Sprintf("http://%s/api/v0/previews/watch/%s", host, id)
+
+	conn, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient:      c.apiClient(ctx),
+		CompressionMode: websocket.CompressionNoContextTakeover,
+	})
+	if err != nil {
+		if res == nil {
+			return nil, nil, err
+		}
+		return nil, nil, readAgentError(res)
+	}
+	if res != nil && res.Body != nil {
+		defer res.Body.Close()
+	}
+
+	d := wsjson.NewDecoder[codersdk.AppPreviewWatchEvent](conn, websocket.MessageText, logger)
+	return d.Chan(), d, nil
 }
 
 // StartProcess starts a new process on the workspace agent.

@@ -59,7 +59,7 @@ The token has the owner's full access to the Coder API until the workspace stops
 Its lifetime is `--max-token-lifetime`, and Coder extends it while it's in use, as it does a browser session.
 If you lower `--max-token-lifetime`, the new limit applies to a workspace's token the next time the workspace starts.
 If the template puts the token in the workspace, as the [coder-login module](https://registry.coder.com/modules/coder/coder-login) does, anyone who can open a terminal or SSH session in the workspace can read it, including users the workspace is shared with.
-To keep the token out of the workspace, refer to [Scope the AI Gateway token](../../templates/extending-templates/sandbox-agents.md#scope-the-ai-gateway-token).
+To keep the token out of the workspace, refer to [Scope the AI Gateway token](../../ai-governance/control/sandbox-agents.md#scope-the-ai-gateway-token).
 
 #### Sign-in notices
 

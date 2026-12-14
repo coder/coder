@@ -5,7 +5,6 @@ import {
 	ChevronRightIcon,
 	MaximizeIcon,
 	MinimizeIcon,
-	PanelLeftIcon,
 	XIcon,
 } from "lucide-react";
 import {
@@ -22,6 +21,7 @@ import {
 import { useOutletContext } from "react-router";
 import { Button } from "#/components/Button/Button";
 import type { AgentsPageOutletContext } from "../../../AgentsPageLayout";
+import { LeftSidebarToggle } from "../LeftSidebarToggle";
 import { getEffectiveTabId } from "./getEffectiveTabId";
 
 type SidebarTabProps = {
@@ -32,8 +32,8 @@ type SidebarTabProps = {
 	icon?: React.ReactNode;
 	badge?: React.ReactNode;
 	/**
-	 * Called when the user closes the tab. `nextActiveTabId` is the
-	 * neighbouring tab to select when the closed tab was the active one.
+	 * Called when the tab closes. `nextActiveTabId` is the neighbouring tab to
+	 * select when the closed tab was the active one.
 	 */
 	onClose?: (nextActiveTabId: string | undefined) => void;
 	/** The panel. It stays mounted while the tab is inactive. */
@@ -66,6 +66,7 @@ type SidebarTabViewContextValue = {
 	tabIdPrefix: string;
 	isPanelOpen: boolean;
 	isExpanded: boolean;
+	closeTab: (tabId: string) => string | undefined;
 };
 
 const SidebarTabViewContext = createContext<SidebarTabViewContextValue | null>(
@@ -81,6 +82,12 @@ const useParentTabView = () => {
 
 	return view;
 };
+
+/**
+ * Returns the view's `closeTab`, which closes a tab the same way its close
+ * button does and returns the `nextActiveTabId` it passed to `onClose`.
+ */
+export const useCloseTab = () => useParentTabView().closeTab;
 
 /**
  * One tab of a `SidebarTabView`. It must be a direct child of the view,
@@ -136,6 +143,8 @@ type SidebarTabViewProps = {
 	chatTitle?: string;
 	/** Callback to close the panel (used on mobile). */
 	onClose?: () => void;
+	/** Rendered at the end of the tab bar on large screens. */
+	panelToggle?: React.ReactNode;
 	/**
 	 * Renders the add-tab control. `closeTab` closes a tab the same way its
 	 * close button does, so a menu toggle selects the same neighbour.
@@ -256,6 +265,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 	onToggleExpanded,
 	chatTitle,
 	onClose,
+	panelToggle,
 	addTabControl,
 	focusRequestId,
 	onFocusRequestApplied,
@@ -298,7 +308,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 	const closeTab = (tabId: string) => {
 		const tab = tabs.find((candidate) => candidate.id === tabId);
 		if (!tab?.onClose) {
-			return;
+			return undefined;
 		}
 
 		const remainingTabIds = tabIds.filter((id) => id !== tabId);
@@ -310,14 +320,30 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 				: undefined;
 
 		tab.onClose(nextActiveTabId);
+		return nextActiveTabId;
 	};
+
+	const panelActions = (
+		<div className="ml-auto hidden shrink-0 items-center gap-2 lg:flex">
+			<Button
+				variant="subtle"
+				size="icon"
+				onClick={onToggleExpanded}
+				aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
+				className="size-7 text-content-secondary hover:text-content-primary"
+			>
+				{isExpanded ? <MinimizeIcon /> : <MaximizeIcon />}
+			</Button>
+			{panelToggle}
+		</div>
+	);
 
 	if (tabs.length === 0) {
 		return (
 			<div className="flex h-full min-w-0 flex-col overflow-hidden bg-surface-primary">
 				<div
 					role="tablist"
-					className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 lg:px-3 lg:py-1"
+					className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 lg:py-1 lg:pl-3"
 				>
 					{onClose && (
 						<Button
@@ -338,15 +364,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 						)}
 					</div>
 					{addTabControl?.(closeTab)}
-					<Button
-						variant="subtle"
-						size="icon"
-						onClick={onToggleExpanded}
-						aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
-						className="hidden size-7 shrink-0 text-content-secondary hover:text-content-primary lg:inline-flex"
-					>
-						{isExpanded ? <MinimizeIcon /> : <MaximizeIcon />}
-					</Button>
+					{panelActions}
 				</div>
 				<div className="flex flex-1 items-center justify-center p-6 text-center text-xs text-content-secondary">
 					No panels available.
@@ -359,7 +377,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 		<div className="flex h-full min-w-0 flex-col overflow-hidden bg-surface-primary">
 			<div
 				role="tablist"
-				className="relative flex shrink-0 items-center gap-2 border-b px-4 py-1.5 lg:px-3 lg:py-1"
+				className="relative flex shrink-0 items-center gap-2 border-b px-4 py-1.5 lg:py-1 lg:pl-3"
 			>
 				{onClose && (
 					<Button
@@ -373,15 +391,11 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 					</Button>
 				)}
 				{isExpanded && isSidebarCollapsed && onToggleSidebarCollapsed && (
-					<Button
-						variant="subtle"
-						size="icon"
-						onClick={onToggleSidebarCollapsed}
-						aria-label="Expand sidebar"
-						className="mr-1 size-7 shrink-0"
-					>
-						<PanelLeftIcon />
-					</Button>
+					<LeftSidebarToggle
+						isOpen={false}
+						onToggle={onToggleSidebarCollapsed}
+						className="mx-1"
+					/>
 				)}
 				<div className="relative min-w-0 flex-1">
 					{canScrollLeft && (
@@ -487,15 +501,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 						</span>
 					</div>
 				)}
-				<Button
-					variant="subtle"
-					size="icon"
-					onClick={onToggleExpanded}
-					aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
-					className="hidden size-7 shrink-0 self-start text-content-secondary hover:text-content-primary lg:inline-flex"
-				>
-					{isExpanded ? <MinimizeIcon /> : <MaximizeIcon />}
-				</Button>
+				{panelActions}
 			</div>
 			<div className="relative flex min-h-0 flex-1 flex-col">
 				<SidebarTabViewContext
@@ -504,6 +510,7 @@ export const SidebarTabView: React.FC<SidebarTabViewProps> = ({
 						tabIdPrefix,
 						isPanelOpen,
 						isExpanded,
+						closeTab,
 					}}
 				>
 					{children}

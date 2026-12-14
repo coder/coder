@@ -76,7 +76,7 @@ export const withDashboardProvider = (
 };
 
 type MessageEvent = Record<"data", string | ArrayBuffer>;
-type CallbackFn = (ev?: MessageEvent) => void;
+type CallbackFn = (ev?: MessageEvent | CloseEvent) => void;
 
 // parameters.webSocket accepts two formats:
 //
@@ -89,6 +89,8 @@ type CallbackFn = (ev?: MessageEvent) => void;
 //       "/api/v2/chats/": [{ event: "message", data: "..." }],
 //       "/api/experimental/workspaceagents/": [{ event: "message", data: "..." }],
 //     }
+//
+//   A close event may set `code` and `reason`, which default to 1000 and "".
 export const withWebSocket = (
 	Story: React.FC,
 	{ parameters }: StoryContext,
@@ -150,6 +152,13 @@ export const withWebSocket = (
 										? new TextEncoder().encode(entry.data).buffer
 										: entry.data,
 							});
+						} else if (entry.event === "close") {
+							callback(
+								new CloseEvent("close", {
+									code: entry.code ?? 1000,
+									reason: entry.reason ?? "",
+								}),
+							);
 						} else {
 							callback();
 						}

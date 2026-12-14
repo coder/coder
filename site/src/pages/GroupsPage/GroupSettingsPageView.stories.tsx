@@ -81,7 +81,7 @@ export const AIBudgetUncapped: Story = {
 		).toHaveAttribute(
 			"href",
 			expect.stringContaining(
-				"/ai-governance/ai-gateway/cost-controls#effective-group-resolution",
+				"/ai-governance/control/cost-controls#effective-group-resolution",
 			),
 		);
 	},

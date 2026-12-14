@@ -131,7 +131,7 @@ To keep a claim fast:
 
 The [fast-workspaces-lab](https://github.com/coder-contrib/fast-workspaces-lab/tree/main/templates) repository compares a [standard](https://github.com/coder-contrib/fast-workspaces-lab/tree/main/templates/04-standard-prebuilds) and an [optimized](https://github.com/coder-contrib/fast-workspaces-lab/tree/main/templates/05-optimized-prebuilds) prebuild template.
 
-If a template offers several configurations, such as [sandbox profiles](../templates/extending-templates/sandbox-agents.md#define-sandbox-profiles-as-parameters), add one preset for each configuration that you want to start fast:
+If a template offers several configurations, such as [sandbox profiles](../ai-governance/control/sandbox-agents.md#define-sandbox-profiles-as-parameters), add one preset for each configuration that you want to start fast:
 
 - Each preset keeps its own pool, so size each pool for how often people and agents pick it.
   A configuration without a preset always waits for a full build.
