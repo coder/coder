@@ -108,7 +108,24 @@ func (c *ChatCompletionNewParamsWrapper) applyPreservedFields(body []byte) ([]by
 	return body, nil
 }
 
-func (c *ChatCompletionNewParamsWrapper) lastUserPrompt() (*string, error) {
+// CorrelatingToolCallID returns the tool call ID of the last message when it
+// is a tool result, nil otherwise.
+func (c *ChatCompletionNewParamsWrapper) CorrelatingToolCallID() *string {
+	if len(c.Messages) == 0 {
+		return nil
+	}
+
+	// The tool result should be the last input message.
+	msg := c.Messages[len(c.Messages)-1]
+	if msg.OfTool == nil {
+		return nil
+	}
+	return &msg.OfTool.ToolCallID
+}
+
+// LastUserPrompt returns the last text content of the final message when the
+// user sent it, nil otherwise. It returns an error when there are no messages.
+func (c *ChatCompletionNewParamsWrapper) LastUserPrompt() (*string, error) {
 	if c == nil {
 		return nil, xerrors.New("nil struct")
 	}

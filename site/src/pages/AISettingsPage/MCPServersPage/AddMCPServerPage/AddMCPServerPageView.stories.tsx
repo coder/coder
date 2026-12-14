@@ -95,6 +95,26 @@ export const AutomaticOAuth2Registration: Story = {
 	},
 };
 
+export const MetadataDocumentOAuth2Registration: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const body = within(canvasElement.ownerDocument.body);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /authentication/i }),
+		);
+		await userEvent.click(
+			canvas.getByRole("combobox", { name: /authentication method/i }),
+		);
+		await userEvent.click(body.getByRole("option", { name: "OAuth2" }));
+		await userEvent.click(
+			await canvas.findByRole("combobox", { name: /client registration/i }),
+		);
+		await userEvent.click(
+			body.getByRole("option", { name: "Client ID metadata document" }),
+		);
+	},
+};
+
 export const APIKeyAuthentication: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);

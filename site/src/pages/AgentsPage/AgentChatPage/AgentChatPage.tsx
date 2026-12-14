@@ -102,7 +102,7 @@ import {
 	resolveModelOptionId,
 	resolveModelSelector,
 } from "../utils/modelOptions";
-import { pickReasoningEffort } from "../utils/reasoningEffort";
+import { resolveReasoningEffort } from "../utils/reasoningEffort";
 import { activeOrganizationSkills } from "../utils/skills";
 import { AgentChatPageErrorView } from "./AgentChatPageErrorView";
 import {
@@ -481,9 +481,9 @@ const AgentChatPage: React.FC = () => {
 		(option) => option.id === effectiveSelectedModel,
 	);
 	const effectiveReasoningEffort = effectiveModelOption
-		? pickReasoningEffort(
+		? resolveReasoningEffort(
 				selectedReasoningEffort || chat?.last_reasoning_effort,
-				effectiveModelOption.reasoningEfforts ?? [],
+				effectiveModelOption.reasoningEfforts,
 				effectiveModelOption.reasoningEffortDefault,
 			)
 		: undefined;
@@ -854,6 +854,7 @@ const AgentChatPage: React.FC = () => {
 					persistedError={persistedError}
 					workspace={workspace}
 					workspaceAgent={workspaceAgent}
+					isWorkspaceUnavailable={workspaceQuery.isError}
 					store={store}
 					editing={{ ...editing, handleBeginHistoryEdit, handleCancelEdit }}
 					effectiveSelectedModel={effectiveSelectedModel}
@@ -894,6 +895,7 @@ const AgentChatPage: React.FC = () => {
 					showSidebarPanel={showSidebarPanel}
 					onSetShowSidebarPanel={handleSetShowSidebarPanel}
 					debugLoggingEnabled={debugLoggingEnabled}
+					openPreviewEnabled={experiments.includes("open-preview")}
 					gitWatcher={gitWatcher}
 					handleInterrupt={handleInterrupt}
 					handleDeleteQueuedMessage={handleDeleteQueuedMessage}

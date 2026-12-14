@@ -30,30 +30,39 @@ export const StatusIcon: React.FC<{
 	return <Icon className={className} />;
 };
 
+/**
+ * What the agent's startup adds to a running workspace's status: "active"
+ * while the startup scripts run, "warning" once they fail or time out.
+ */
+export function getAgentStartupStatus(
+	workspace: Workspace,
+	agent?: WorkspaceAgent | null,
+): { type: "active" | "warning"; text: string } | undefined {
+	if (workspace.latest_build.status !== "running") {
+		return undefined;
+	}
+	switch (agent?.lifecycle_state) {
+		case "created":
+		case "starting":
+			return { type: "active", text: "Preparing" };
+		case "start_error":
+		case "start_timeout":
+			return { type: "warning", text: "Startup failed" };
+		default:
+			return undefined;
+	}
+}
+
 export function getWorkspaceStatus(
 	workspace: Workspace,
 	agent?: WorkspaceAgent | null,
 ): { effectiveType: DisplayWorkspaceStatusType; statusLabel: string } {
-	let { type, text } = getDisplayWorkspaceStatus(
-		workspace.latest_build.status,
-		workspace.latest_build.job,
-	);
-
-	const agentPreparing =
-		workspace.latest_build.status === "running" &&
-		(agent?.lifecycle_state === "created" ||
-			agent?.lifecycle_state === "starting");
-	const agentStartupFailed =
-		workspace.latest_build.status === "running" &&
-		(agent?.lifecycle_state === "start_error" ||
-			agent?.lifecycle_state === "start_timeout");
-	if (agentPreparing) {
-		type = "active";
-		text = "Preparing";
-	} else if (agentStartupFailed) {
-		type = "warning";
-		text = "Startup failed";
-	}
+	const { type, text } =
+		getAgentStartupStatus(workspace, agent) ??
+		getDisplayWorkspaceStatus(
+			workspace.latest_build.status,
+			workspace.latest_build.job,
+		);
 
 	const effectiveType = workspace.health.healthy ? type : "warning";
 	const statusLabel = workspace.health.healthy

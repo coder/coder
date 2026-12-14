@@ -146,6 +146,34 @@ func TestValidateRule(t *testing.T) {
 	require.Error(t, experiments.ValidateRule(unscoped, experiments.Rule{Mode: experiments.ModeOn}))
 }
 
+// TestValidateRuleConcurrent validates rules from several goroutines at
+// once, as concurrent API requests do. The first undeclared name that the
+// CEL type checker reports fills in state on the environment that every
+// compile shares, so that check must not overlap with another one.
+//
+//nolint:paralleltest // Runs before the parallel tests so that it is the first to type-check a condition in the process.
+func TestValidateRuleConcurrent(t *testing.T) {
+	undeclared := experiments.Rule{Mode: experiments.ModeCondition, Condition: `request.ip == "x"`}
+	comprehension := experiments.Rule{Mode: experiments.ModeCondition, Condition: `user.roles.exists(r, r == "owner")`}
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			<-start
+			if i%2 == 0 {
+				assert.Error(t, experiments.ValidateRule(scoped, undeclared))
+				return
+			}
+			for range 20 {
+				assert.NoError(t, experiments.ValidateRule(scoped, comprehension))
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+}
+
 func TestDiagnosticsNotLogged(t *testing.T) {
 	t.Parallel()
 

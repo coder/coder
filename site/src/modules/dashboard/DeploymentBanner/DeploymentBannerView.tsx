@@ -118,7 +118,11 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 							className="flex p-3 my-0 bg-content-destructive"
 							showExternalIcon={false}
 						>
-							<RouterLink to="/health" data-testid="deployment-health-trigger">
+							<RouterLink
+								to="/health"
+								aria-label="Deployment health issues"
+								data-testid="deployment-health-trigger"
+							>
 								<CircleAlertIcon className="text-content-primary" />
 							</RouterLink>
 						</Link>
@@ -136,12 +140,7 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 						</button>
 					)}
 				</TooltipTrigger>
-				<TooltipContent
-					className={cn(
-						"ml-3 mb-1 p-4 text-sm text-content-primary",
-						"border pointer-events-none",
-					)}
-				>
+				<TooltipContent className="ml-3 mb-1 p-4 text-sm text-content-primary">
 					{healthErrors.length > 0 ? (
 						<>
 							<HelpPopoverTitle>
@@ -388,7 +387,7 @@ const ActiveConnections = memo(
 										) : apps.length === 0 ? (
 											<div>No active connections</div>
 										) : (
-											<ul className="m-0 grid max-h-64 list-none gap-2 overflow-y-auto p-0">
+											<ul className="grid max-h-64 gap-2 overflow-y-auto">
 												{apps.map((app) => (
 													<li key={app.id} className="flex items-center gap-2">
 														<AppLabel icon={app.icon} name={app.display_name} />

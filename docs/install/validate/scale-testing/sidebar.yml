@@ -1,0 +1,7 @@
+title: Scale testing
+path: ../scale-testing.md
+children:
+  - title: Scale tests and utilities
+    path: ./utility.md
+  - title: Scale Coder
+    path: ../scale-coder.md

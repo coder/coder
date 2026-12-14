@@ -476,7 +476,7 @@ describe("providerFormValuesToCreate", () => {
 			// to refuse to send a malformed payload if a caller bypasses it.
 			expect(() =>
 				providerFormValuesToCreate({ ...baseOpenAIFormValues, type: "" }),
-			).toThrowError(/provider type is required/);
+			).toThrow(/provider type is required/);
 		});
 	});
 
