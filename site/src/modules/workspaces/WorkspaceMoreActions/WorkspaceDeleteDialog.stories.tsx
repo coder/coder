@@ -1,6 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { MockFailedWorkspace, MockWorkspace } from "#/testHelpers/entities";
+import {
+	MockFailedWorkspace,
+	MockUserMember,
+	MockUserOwner,
+	MockWorkspace,
+} from "#/testHelpers/entities";
+import { withAuthProvider } from "#/testHelpers/storybook";
 import { daysAgo } from "#/utils/time";
 import { WorkspaceDeleteDialog } from "./WorkspaceDeleteDialog";
 
@@ -16,11 +22,14 @@ const meta: Meta<typeof WorkspaceDeleteDialog> = {
 			},
 		},
 		canDeleteFailedWorkspace: false,
-		showOwner: false,
 		isOpen: true,
 		onCancel: fn(),
 		onConfirm: fn(),
 	},
+	parameters: {
+		user: MockUserOwner,
+	},
+	decorators: [withAuthProvider],
 };
 
 export default meta;
@@ -73,8 +82,8 @@ export const UnhealthyAdminView: Story = {
 };
 
 export const OtherUsersWorkspace: Story = {
-	args: {
-		showOwner: true,
+	parameters: {
+		user: MockUserMember,
 	},
 };
 

@@ -33,7 +33,6 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { toast } from "#/components/Toaster/toast";
-import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { WorkspaceErrorDialog } from "../ErrorDialog/WorkspaceErrorDialog";
 import { UpdateBuildParametersDialog } from "../WorkspaceUpdateDialogs";
 import { ChangeWorkspaceVersionDialog } from "./ChangeWorkspaceVersionDialog";
@@ -61,7 +60,6 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 	onActionSuccess,
 }) => {
 	const queryClient = useQueryClient();
-	const { user } = useAuthenticated();
 
 	// The dialogs below have no DialogTrigger, so Radix would return focus to
 	// the body when they close.
@@ -254,7 +252,6 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 
 			<WorkspaceDeleteDialog
 				workspace={workspace}
-				showOwner={workspace.owner_id !== user.id}
 				canDeleteFailedWorkspace={Boolean(permissions?.deleteFailedWorkspace)}
 				isOpen={isConfirmingDelete}
 				onCancel={() => {
