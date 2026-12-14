@@ -5,9 +5,9 @@
 # request that bumps it. The bump is done by scripts/update_terraform_version.sh,
 # which takes every checksum from HashiCorp's GPG-verified SHA256SUMS and
 # regenerates the Terraform fixture fingerprint. The planning and PR logic live
-# in scripts/terraform_bump_plan.sh and scripts/terraform_bump_pr.sh. The copies
-# on the ref this workflow runs on are used, so a manual run can test them from
-# a branch.
+# in scripts/terraform_bump_plan.sh and scripts/terraform_bump_pr.sh. If main
+# already ships the newest release, for example after a hand-made bump, the
+# bot's open PR is closed.
 #
 # Release branches are handled by the backport workflow, not here:
 #   - A patch bump gets the "backport" label, so merging it opens cherry-pick
@@ -16,7 +16,8 @@
 #     customers on a release branch must not get from a routine bump.
 #
 # The workflow signs in as the coder-automations GitHub App, which only a run
-# on main in the main environment can do, so run it manually from main.
+# of this workflow on main, in the main environment, can do. So it always runs
+# from main, and manual runs must be started from main too.
 #
 # Nothing is merged automatically. The PR comes from one bot branch
 # (bot/terraform-bump) that is force-pushed when a newer release appears, so
@@ -93,7 +94,6 @@ jobs:
       # opened with GITHUB_TOKEN do not trigger workflow runs, so the bump
       # would arrive without CI signal.
       - name: Generate coder-automations App token
-        if: steps.plan.outputs.needed == 'true'
         id: app_token
         # The App's key is a non-exportable Cloud KMS key; only this workflow, in this environment,
         # may sign with it.
@@ -118,3 +118,12 @@ jobs:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ../tools/scripts/terraform_bump_pr.sh
+
+      - name: Close a stale bump pull request
+        if: steps.plan.outputs.needed == 'false'
+        env:
+          CURRENT_VERSION: ${{ steps.plan.outputs.current }}
+          TARGET_VERSION: ${{ steps.plan.outputs.target }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./tools/scripts/terraform_bump_pr.sh close
