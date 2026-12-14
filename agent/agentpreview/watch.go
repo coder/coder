@@ -270,12 +270,14 @@ func (c *pendingChange) add(resync bool) {
 
 func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger slog.Logger, earliest time.Time) error {
 	// kqueue can register a symlink as a file when watching its parent.
-	root := p.dir
-	if resolved, err := filepath.EvalSymlinks(p.dir); err == nil {
-		root = resolved
-	} else if _, statErr := os.Lstat(p.dir); !errors.Is(statErr, fs.ErrNotExist) {
-		// A dangling link needs a retry, not a watch on the link's parent.
-		return err
+	resolved, err := filepath.EvalSymlinks(p.dir)
+	root := resolved
+	if err != nil {
+		// A dangling link needs a retry. Ordinary directories can be watched as given.
+		if info, statErr := os.Lstat(p.dir); statErr == nil && info.Mode()&fs.ModeSymlink != 0 {
+			return err
+		}
+		root = p.dir
 	}
 	// On Windows, Add waits for the same goroutine that delivers events.
 	var truncated bool
@@ -286,6 +288,14 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 		registered <- err
 	}()
 
+	rootChanged := func() bool {
+		target, err := filepath.EvalSymlinks(p.dir)
+		if err != nil {
+			return resolved != ""
+		}
+		return target != resolved
+	}
+	var checkLink <-chan time.Time
 	pending := pendingChange{earliest: earliest}
 	for {
 		stop, flush := w.stop, pending.flushAt
@@ -301,6 +311,14 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 				return err
 			}
 			registered = nil
+			// A link can change between resolving the root and installing watches.
+			if rootChanged() {
+				return nil
+			}
+			// kqueue and indirect symlink chains can miss link replacement events.
+			if resolved != p.dir {
+				checkLink = time.After(watchMinInterval)
+			}
 			// The initial revision covers writes, but not a changed directory tree.
 			if pending.needsResync {
 				pending.add(true)
@@ -308,6 +326,12 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 				pending = pendingChange{earliest: earliest}
 			}
 			w.publish(truncated)
+		case <-checkLink:
+			if rootChanged() {
+				pending.add(true)
+			} else {
+				checkLink = time.After(watchMinInterval)
+			}
 		case event, ok := <-watcher.Events:
 			if !ok {
 				return net.ErrClosed
@@ -335,12 +359,26 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 
 func syncPreviewWatches(w *fsnotify.Watcher, p preview, root string) (bool, error) {
 	truncated := false
-	for dir := filepath.Dir(p.dir); ; dir = filepath.Dir(dir) {
-		err := w.Add(dir)
-		if !errors.Is(err, fs.ErrNotExist) || dir == filepath.Dir(dir) {
+	ancestor := filepath.Dir(p.dir)
+	for ; ; ancestor = filepath.Dir(ancestor) {
+		err := w.Add(ancestor)
+		if !errors.Is(err, fs.ErrNotExist) || ancestor == filepath.Dir(ancestor) {
 			truncated = err != nil
 			break
 		}
+	}
+	// Replacing a symlink changes its containing directory, not its target.
+	visitedDirs := 0
+	for dir := ancestor; runtime.GOOS != "darwin" && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		info, err := os.Lstat(dir)
+		if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+			continue
+		}
+		if visitedDirs >= maxWatchedDirs-1 || w.Add(filepath.Dir(dir)) != nil {
+			truncated = true
+			continue
+		}
+		visitedDirs++
 	}
 	if p.file != "" {
 		if err := w.Add(root); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -351,7 +389,6 @@ func syncPreviewWatches(w *fsnotify.Watcher, p preview, root string) (bool, erro
 	}
 
 	// Follow the published root, but not symlinks inside it.
-	visitedDirs := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err == nil {
 			if path != root && !isServedComponent(d.Name()) {

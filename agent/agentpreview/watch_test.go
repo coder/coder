@@ -3,6 +3,7 @@ package agentpreview_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/agent/agentpreview"
 	"github.com/coder/coder/v2/codersdk"
@@ -52,6 +54,11 @@ func tryDialWatch(ctx context.Context, t *testing.T, srv *httptest.Server, id st
 		return conn, 0, err
 	}
 	if resp.Body != nil {
+		if err != nil {
+			if body, readErr := io.ReadAll(resp.Body); readErr == nil {
+				err = xerrors.Errorf("%w: %s", err, body)
+			}
+		}
 		_ = resp.Body.Close()
 	}
 	return conn, resp.StatusCode, err
