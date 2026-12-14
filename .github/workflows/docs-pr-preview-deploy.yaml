@@ -10,7 +10,7 @@
 # each changed page to the first and keeps a collapsible list of the second
 # for every commit built, in the PR's only preview comment. It posts nothing
 # when only generated reference pages changed. docs-pr-preview-cleanup.yaml
-# deletes the previews when the PR closes.
+# deletes the previews within an hour of the PR closing.
 #
 # Only PRs from a branch in this repository build. Fork PRs get no preview:
 # their build would share the base branch's Actions cache scope.

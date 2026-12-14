@@ -1,33 +1,31 @@
 # Deletes the docs previews that docs-pr-preview-deploy.yaml publishes.
 #
-# On merge or close it deletes every deployment of that PR (tagged with the
-# deployment meta pr=<number>), and with them their
-# pr-<number>[-<sha>].<DOCS_PREVIEW_DOMAIN> aliases. Once a week, and on
-# demand, it grooms the whole preview project: any deployment whose PR is
-# closed goes, which catches a close event this workflow missed.
+# Every hour, and on demand, it grooms the whole preview project: every
+# deployment whose PR is closed goes (tagged with the deployment meta
+# pr=<number>), and with it its pr-<number>[-<sha>].<DOCS_PREVIEW_DOMAIN>
+# aliases. A merged or closed PR's previews are gone within the hour.
+#
+# It runs on a schedule and not on the PR's close event, so it always runs the
+# default branch's copy: a PR can't change its own cleanup, and the Vercel
+# token never reaches a workflow file a PR edited.
 #
 # Only the Vercel and GitHub APIs are called; nothing is checked out and no
-# PR content runs. Fork PRs never get a preview, so their close is skipped.
+# PR content runs.
 name: docs-pr-preview-cleanup
 
 on:
-  # zizmor: ignore[dangerous-triggers] Runs from the base branch so a PR cannot change its own cleanup. Nothing from the PR is checked out or run.
-  pull_request_target:
-    types:
-      - closed
   schedule:
-    - cron: "23 7 * * 1"
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'groom' }}
+  group: ${{ github.workflow }}
   cancel-in-progress: false
 
 permissions: {}
 
 jobs:
   cleanup:
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: docs-preview
@@ -43,7 +41,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          CLOSED_PR: ${{ github.event.pull_request.number }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_PREVIEW_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_PREVIEW_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PREVIEW_PROJECT_ID }}
@@ -89,19 +86,15 @@ jobs:
 
           deployments=$(list_deployments)
 
-          if [ -n "$CLOSED_PR" ]; then
-            closed="$CLOSED_PR"
-          else
-            closed=""
-            for pr in $(printf '%s\n' "$deployments" | cut -f2 | grep -E '^[0-9]+$' | sort -un); do
-              state=$(gh api "repos/${REPO}/pulls/${pr}" --jq '.state' || echo unknown)
-              if [ "$state" = "closed" ]; then
-                closed="${closed} ${pr}"
-              elif [ "$state" = "unknown" ]; then
-                echo "::warning::Could not read #${pr}; keeping its previews until the next run."
-              fi
-            done
-          fi
+          closed=""
+          for pr in $(printf '%s\n' "$deployments" | cut -f2 | grep -E '^[0-9]+$' | sort -un); do
+            state=$(gh api "repos/${REPO}/pulls/${pr}" --jq '.state' || echo unknown)
+            if [ "$state" = "closed" ]; then
+              closed="${closed} ${pr}"
+            elif [ "$state" = "unknown" ]; then
+              echo "::warning::Could not read #${pr}; keeping its previews until the next run."
+            fi
+          done
 
           failed=0
           for pr in $closed; do
