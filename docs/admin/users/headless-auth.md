@@ -42,7 +42,9 @@ To make API or CLI requests on behalf of the headless user, learn how to [genera
 ## Connect external authentication for a service account
 
 A service account cannot log in to the web UI, so it cannot connect an [external authentication](../external-auth.md) provider itself.
-A user with the User Admin role or above connects the provider for it through the API:
+A user with the User Admin role or above connects the provider for it through the API.
+Before you start, log in to the provider as the account that the service account must use, not as your own account.
+Coder connects whichever provider account approves the code.
 
 - For a provider that uses the device flow, get a code from `GET /api/v2/external-auth/{externalauth}/device`, enter its `user_code` at its `verification_uri`, then send its `device_code` to `POST /api/v2/users/{user}/external-auth/{externalauth}/device`.
 
