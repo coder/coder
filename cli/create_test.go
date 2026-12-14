@@ -16,6 +16,9 @@ import (
 	"github.com/coder/coder/v2/cli"
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisioner/echo"
@@ -2120,8 +2123,6 @@ func TestCreateValidateRichParameters(t *testing.T) {
 
 func TestCreateWithGitAuth(t *testing.T) {
 	t.Parallel()
-	logger := testutil.Logger(t)
-	ctx := testutil.Context(t, testutil.WaitMedium)
 	echoResponses := &echo.Responses{
 		Parse:         echo.ParseComplete,
 		ProvisionInit: echo.InitComplete,
@@ -2138,7 +2139,7 @@ func TestCreateWithGitAuth(t *testing.T) {
 		ProvisionApply: echo.ApplyComplete,
 	}
 
-	client := coderdtest.New(t, &coderdtest.Options{
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
 		ExternalAuthConfigs: []*externalauth.Config{{
 			InstrumentedOAuth2Config: &testutil.OAuth2Config{},
 			ID:                       "github",
@@ -2155,16 +2156,90 @@ func TestCreateWithGitAuth(t *testing.T) {
 	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
 
-	inv, root := clitest.New(t, "create", "my-workspace", "--template", template.Name)
-	clitest.SetupConfig(t, member, root)
-	stdout := expecter.NewAttachedToInvocation(t, inv)
-	stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
-	clitest.Start(t, inv)
+	t.Run("WaitsForOwnSignIn", func(t *testing.T) {
+		t.Parallel()
 
-	stdout.ExpectMatch(ctx, "You must authenticate with GitHub to create a workspace")
-	resp := coderdtest.RequestExternalAuthCallback(t, "github", member)
-	_ = resp.Body.Close()
-	require.Equal(t, http.StatusTemporaryRedirect, resp.StatusCode)
-	stdout.ExpectMatch(ctx, "Confirm create?")
-	stdin.WriteLine("yes")
+		logger := testutil.Logger(t)
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		inv, root := clitest.New(t, "create", "my-workspace", "--template", template.Name)
+		clitest.SetupConfig(t, member, root)
+		stdout := expecter.NewAttachedToInvocation(t, inv)
+		stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
+		clitest.Start(t, inv)
+
+		stdout.ExpectMatch(ctx, "You must authenticate with GitHub to create a workspace")
+		resp := coderdtest.RequestExternalAuthCallback(t, "github", member)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusTemporaryRedirect, resp.StatusCode)
+		stdout.ExpectMatch(ctx, "Confirm create?")
+		stdin.WriteLine("yes")
+	})
+
+	// Create can name the caller by username, and start names the owner by
+	// ID. Both are still the caller's own workspace.
+	t.Run("WaitsForOwnSignInWhenNamed", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name  string
+			start bool
+		}{
+			{"CreateByUsername", false},
+			{"Start", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t, testutil.WaitMedium)
+				namedClient, named := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+				args := []string{"create", named.Username + "/my-workspace", "--template", template.Name}
+				if tc.start {
+					workspace := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+						OwnerID:        named.ID,
+						OrganizationID: owner.OrganizationID,
+						TemplateID:     template.ID,
+					}).Seed(database.WorkspaceBuild{Transition: database.WorkspaceTransitionStop}).Do().Workspace
+					args = []string{"start", workspace.Name}
+				}
+				inv, root := clitest.New(t, args...)
+				clitest.SetupConfig(t, namedClient, root)
+				stdout := expecter.NewAttachedToInvocation(t, inv)
+				clitest.Start(t, inv)
+
+				stdout.ExpectMatch(ctx, "You must authenticate with GitHub")
+			})
+		}
+	})
+
+	// Nobody at the terminal can sign in for these owners, so the command
+	// must end with the server's refusal and not wait for a sign-in.
+	t.Run("OwnerCannotSignIn", func(t *testing.T) {
+		t.Parallel()
+
+		// The API creates a service account only with a license.
+		serviceAccount := dbgen.User(t, db, database.User{IsServiceAccount: true})
+		dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: owner.OrganizationID, UserID: serviceAccount.ID})
+		_, token := dbgen.APIKey(t, db, database.APIKey{UserID: serviceAccount.ID})
+		serviceAccountClient := codersdk.New(client.URL, codersdk.WithSessionToken(token))
+		_, anotherUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+
+		for _, tc := range []struct {
+			name      string
+			caller    *codersdk.Client
+			workspace string
+			wantErr   string
+		}{
+			{"ServiceAccountForItself", serviceAccountClient, "my-workspace", "An administrator must connect the following external auth providers for it: GitHub."},
+			{"AdminForAnotherUser", client, anotherUser.Username + "/my-workspace", "The workspace owner must authenticate with the following external auth providers: GitHub"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t, testutil.WaitLong)
+				inv, root := clitest.New(t, "create", tc.workspace, "--template", template.Name, "--yes")
+				clitest.SetupConfig(t, tc.caller, root)
+				require.ErrorContains(t, inv.WithContext(ctx).Run(), tc.wantErr)
+			})
+		}
+	})
 }

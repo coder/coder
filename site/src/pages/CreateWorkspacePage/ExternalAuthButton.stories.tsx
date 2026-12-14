@@ -120,9 +120,9 @@ export const BitbucketAuthenticated: Story = {
 	},
 };
 
-// When an admin creates a workspace for another user, the requester cannot
-// authenticate on the owner's behalf, so the login action is hidden and the
-// unconnected state is read-only.
+// When an admin creates a workspace for another user, the login action would
+// connect the admin's own account, so it is hidden and the unconnected state
+// is read-only.
 export const ForAnotherUserNotConnected: Story = {
 	args: {
 		auth: MockExternalAuth,

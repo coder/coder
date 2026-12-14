@@ -672,13 +672,24 @@ func prepWorkspaceBuild(inv *serpent.Invocation, client *codersdk.Client, args p
 		return nil, err
 	}
 
-	err = cliui.ExternalAuth(ctx, inv.Stdout, cliui.ExternalAuthOptions{
-		Fetch: func(ctx context.Context) ([]codersdk.TemplateVersionExternalAuth, error) {
-			return client.TemplateVersionExternalAuth(ctx, templateVersion.ID)
-		},
-	})
+	// The build uses the workspace owner's external auth, and only a person
+	// can open a sign-in link, so a link helps only a caller who can sign in
+	// as the owner. On create, the server refuses any other owner that lacks
+	// a required provider and says who has to connect it.
+	me, err := client.User(ctx, codersdk.Me)
 	if err != nil {
-		return nil, xerrors.Errorf("template version git auth: %w", err)
+		return nil, xerrors.Errorf("get user: %w", err)
+	}
+	ownsWorkspace := args.Owner == codersdk.Me || args.Owner == me.ID.String() || strings.EqualFold(args.Owner, me.Username)
+	if ownsWorkspace && !me.IsServiceAccount {
+		err = cliui.ExternalAuth(ctx, inv.Stdout, cliui.ExternalAuthOptions{
+			Fetch: func(ctx context.Context) ([]codersdk.TemplateVersionExternalAuth, error) {
+				return client.TemplateVersionExternalAuth(ctx, templateVersion.ID)
+			},
+		})
+		if err != nil {
+			return nil, xerrors.Errorf("template version git auth: %w", err)
+		}
 	}
 
 	// Only perform dry-run for workspace creation and updates

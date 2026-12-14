@@ -414,7 +414,7 @@ export const CreateWorkspacePageView: React.FC<
 
 	// External auth is connected to the workspace owner. When creating a
 	// workspace for another user, the form reflects that owner's auth state and
-	// the requester cannot authenticate on their behalf.
+	// the requester cannot connect providers for them here.
 	const isCreatingForSelf = owner.id === defaultOwner.id;
 
 	return (
@@ -641,8 +641,8 @@ export const CreateWorkspacePageView: React.FC<
 								{!isCreatingForSelf && (
 									<Alert severity="info">
 										This shows the external authentication state for{" "}
-										{owner.username}. They must connect any required providers
-										themselves; you can't authenticate on their behalf.
+										{owner.username}. Required providers must be connected for{" "}
+										{owner.username} first. You can't do that from this page.
 									</Alert>
 								)}
 								{externalAuth.map((auth) => (
