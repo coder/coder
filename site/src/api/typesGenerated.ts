@@ -1960,6 +1960,24 @@ export interface AppPreviewSignInResponse {
 	readonly sandbox: string;
 }
 
+// From codersdk/apppreviews.go
+/**
+ * AppPreviewWatchEvent is sent over the preview watch WebSocket on connect
+ * and after filesystem changes that may affect the preview.
+ */
+export interface AppPreviewWatchEvent {
+	/**
+	 * Compare revisions only for equality. A new watcher starts with a fresh
+	 * revision even if the files have not changed.
+	 */
+	readonly revision: string;
+	/**
+	 * Some served paths may not trigger updates because of exclusions,
+	 * symlinks, directory limits, or watch errors.
+	 */
+	readonly truncated?: boolean;
+}
+
 // From codersdk/deployment.go
 export interface AppearanceConfig {
 	readonly application_name: string;
@@ -9571,6 +9589,15 @@ export interface PreviewParameterValidation {
  *nolint:gosec // G101: cookie name, not a hardcoded credential.
  */
 export const PreviewSessionTokenCookie = "coder_preview_session_token";
+
+// From codersdk/apppreviews.go
+/**
+ * PreviewWatchUnavailableCloseCode is the WebSocket close status code sent by
+ * coderd when a preview cannot be watched: it is not a published file
+ * preview, or the workspace agent does not support watching. Clients should
+ * not reconnect after receiving this code.
+ */
+export const PreviewWatchUnavailableCloseCode = 4004;
 
 // From codersdk/deployment.go
 export interface PrometheusConfig {

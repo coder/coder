@@ -3039,6 +3039,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/workspaces/{workspace}/app-previews/watch": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Watch a workspace file preview for changes",
+                "operationId": "watch-a-workspace-file-preview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Workspace agent name",
+                        "name": "agent_name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Preview slug (file preview only)",
+                        "name": "preview_slug",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewWatchEvent"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/v2/": {
             "get": {
                 "description": "Returns a short greeting from the API root, which you can use to check that the API is reachable.\nDoesn't require a session token.",
@@ -22780,6 +22832,19 @@ const docTemplate = `{
                 "url": {
                     "description": "URL is the preview URL. From sign-in, it also carries a sign-in token\nfor the preview's host, valid for one minute, plus up to one minute of\nclock leeway between coderd and the server that checks it.",
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AppPreviewWatchEvent": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "description": "Compare revisions only for equality. A new watcher starts with a fresh\nrevision even if the files have not changed.",
+                    "type": "string"
+                },
+                "truncated": {
+                    "description": "Some served paths may not trigger updates because of exclusions,\nsymlinks, directory limits, or watch errors.",
+                    "type": "boolean"
                 }
             }
         },

@@ -1894,6 +1894,22 @@ None
 | `sandbox` | string | false    |              | Sandbox is the iframe sandbox to frame the preview with.                                                                                                                                                |
 | `url`     | string | false    |              | URL is the preview URL. From sign-in, it also carries a sign-in token for the preview's host, valid for one minute, plus up to one minute of clock leeway between coderd and the server that checks it. |
 
+## codersdk.AppPreviewWatchEvent
+
+```json
+{
+  "revision": "string",
+  "truncated": true
+}
+```
+
+### Properties
+
+| Name        | Type    | Required | Restrictions | Description                                                                                                         |
+|-------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------------|
+| `revision`  | string  | false    |              | Compare revisions only for equality. A new watcher starts with a fresh revision even if the files have not changed. |
+| `truncated` | boolean | false    |              | Some served paths may not trigger updates because of exclusions, symlinks, directory limits, or watch errors.       |
+
 ## codersdk.AppearanceConfig
 
 ```json
