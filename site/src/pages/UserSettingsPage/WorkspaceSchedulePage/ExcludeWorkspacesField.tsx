@@ -80,7 +80,7 @@ export const ExcludeWorkspacesField: React.FC<ExcludeWorkspacesFieldProps> = ({
 							aria-describedby={error ? `${id}-help ${id}-error` : `${id}-help`}
 							disabled={disabled}
 							placeholder="Search workspaces to exclude"
-							className="w-115.25 max-w-full grow-0 font-normal"
+							className="w-115 max-w-full grow-0 font-normal"
 						/>
 					</ComboboxTrigger>
 					<ComboboxContent
