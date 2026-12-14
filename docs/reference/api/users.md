@@ -1822,3 +1822,54 @@ Returns the schedule that the user's new workspaces get when created without one
 | 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.UserDefaultWorkspaceSchedule](schemas.md#codersdkuserdefaultworkspaceschedule) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Update user default workspace schedule
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/users/{user}/workspace-schedule \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/users/{user}/workspace-schedule`
+
+Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.
+
+> Body parameter
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                                               | Required | Description                    |
+|--------|------|--------------------------------------------------------------------------------------------------------------------|----------|--------------------------------|
+| `user` | path | string                                                                                                             | true     | User ID, name, or me           |
+| `body` | body | [codersdk.UpdateUserDefaultWorkspaceScheduleRequest](schemas.md#codersdkupdateuserdefaultworkspaceschedulerequest) | true     | New default workspace schedule |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "autostart_schedule": "string",
+  "ttl_ms": 0
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                   |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.UserDefaultWorkspaceSchedule](schemas.md#codersdkuserdefaultworkspaceschedule) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).

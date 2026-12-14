@@ -4869,6 +4869,30 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.Contains(t, sdkErr.Detail, "must not exceed")
 	})
 
+	t.Run("ReasoningEfforts", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := newChatClient(t)
+		firstUser := coderdtest.CreateFirstUser(t, client.Client)
+
+		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
+
+		// This model rejects none and minimal on the OpenAI client.
+		contextLimit := int64(4096)
+		model, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+			AIProviderID: &aiProvider.ID,
+			Model:        "gpt-6-astra",
+			ContextLimit: &contextLimit,
+			ModelConfig: &codersdk.ChatModelCallConfig{
+				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")},
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"low", "medium", "high"}, model.ReasoningEfforts)
+		require.Equal(t, "low", model.DefaultReasoningEffort)
+	})
+
 	t.Run("MissingContextLimit", func(t *testing.T) {
 		t.Parallel()
 
@@ -16596,6 +16620,16 @@ func TestChatModelOverrides(t *testing.T) {
 				})
 			}
 
+			// This model rejects minimal on the OpenAI client, although the
+			// level is within the configured maximum.
+			refusingModel := createAdditionalChatModelWithReasoningEffort(t, adminClient, "openai", "gpt-6-astra", "low", "high")
+			_, err = adminClient.UpdateOrganizationChatModelOverride(ctx, firstUser.OrganizationID, overrideContext, codersdk.UpdateChatModelOverrideRequest{
+				ModelConfigID:   refusingModel.ID.String(),
+				ReasoningEffort: ptr.Ref("minimal"),
+			})
+			sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+			require.Equal(t, "Must be one of low, medium, high.", sdkErr.Detail)
+
 			// Org members can read overrides (the personal settings page
 			// shows effective defaults) but cannot write them.
 			memberResp, err := memberClient.OrganizationChatModelOverrides(ctx, firstUser.OrganizationID)
@@ -17001,6 +17035,26 @@ func TestUserChatPersonalModelOverrides(t *testing.T) {
 				requireSDKError(t, err, http.StatusBadRequest)
 			})
 		}
+
+		// Claude Opus 5.5 rejects none, although the level is within the
+		// configured maximum.
+		refusingModel, err := adminClient.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+			AIProviderID: &modelProvider.ID,
+			Model:        "claude-opus-5-5",
+			ContextLimit: &contextLimit,
+			ModelConfig: &codersdk.ChatModelCallConfig{ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
+				Default: ptr.Ref("low"),
+				Max:     ptr.Ref("high"),
+			}},
+		})
+		require.NoError(t, err)
+		err = memberClient.UpdateUserChatPersonalModelOverride(ctx, firstUser.OrganizationID, codersdk.Me, codersdk.ChatPersonalModelOverrideContextGeneral, codersdk.UpdateUserChatPersonalModelOverrideRequest{
+			Mode:            codersdk.ChatPersonalModelOverrideModeModel,
+			ModelConfigID:   refusingModel.ID.String(),
+			ReasoningEffort: ptr.Ref("none"),
+		})
+		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+		require.Equal(t, "Must be one of low, medium, high.", sdkErr.Detail)
 	})
 
 	t.Run("RejectsUnavailableModels", func(t *testing.T) {
