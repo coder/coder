@@ -82,6 +82,32 @@ export const Selects: Story = {
 	),
 };
 
+/** A template that blocks a setting disables its fields. */
+export const Disabled: Story = {
+	render: () => (
+		<div className="flex flex-col gap-4">
+			<ScheduleSwitch
+				label="Auto-start"
+				description="Start your workspace before you begin your work."
+				checked
+				disabled
+				onCheckedChange={fn()}
+			/>
+			<div className="flex flex-wrap gap-4">
+				<StartTimeSelect value="09:00" disabled onValueChange={fn()} />
+				<TimezoneSelect
+					value="Europe/Berlin"
+					now={new Date("2026-01-15T12:00:00Z")}
+					disabled
+					onValueChange={fn()}
+				/>
+				<StopAfterSelect value={8} disabled onValueChange={fn()} />
+			</div>
+			<DaysOfWeekToggle value={weekdays} disabled onToggle={fn()} />
+		</div>
+	),
+};
+
 /** A saved time that is not on a half hour is added to the options. */
 export const StartTimeOffList: Story = {
 	render: () => <StartTimeSelect value="09:15" onValueChange={fn()} />,
