@@ -453,6 +453,7 @@ function MessageScrollerItem({
       ref={setItemRef}
       data-message-id={messageId}
       data-scroll-anchor={scrollAnchor ? "true" : "false"}
+      data-pending-anchor={scrollAnchor === "pending" || undefined} // LOCAL CHANGE
       {...props}
     />
   )

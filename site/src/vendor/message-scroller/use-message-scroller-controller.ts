@@ -110,7 +110,7 @@ function useMessageScrollerController({
   })
 
   const {
-    streamingTurnRef,
+    spacerTargetRef, // LOCAL CHANGE
     autoScrollRef,
     autoscrollingRef,
     autoscrollingTimeoutRef,
@@ -145,6 +145,8 @@ function useMessageScrollerController({
     revealedItemRef,
   } = refs
 
+  // LOCAL CHANGE: a jump can change the spacer target before a send is confirmed.
+  const pendingAnchorRef = React.useRef<HTMLElement | null>(null)
   const previousDefaultScrollPositionRef = React.useRef(defaultScrollPosition)
   // LOCAL CHANGE: reanchors before paint after a disclosure toggle.
   const userLayoutIntentObserverRef =
@@ -192,7 +194,8 @@ function useMessageScrollerController({
   // hand-back happens.
   const reconcileFollowMode = React.useCallback(
     (scrollable: MessageScrollerScrollable) => {
-      const scrollTop = viewportRef.current?.scrollTop ?? 0
+      const viewport = viewportRef.current
+      const scrollTop = viewport?.scrollTop ?? 0
       // Content growing past the live edge also reads as "not at the end", but
       // only a scrollbar drag moves scrollTop up. Growth must not release
       // follow-output: the resize handler is coalesced onto a frame, so a state
@@ -208,14 +211,24 @@ function useMessageScrollerController({
         revealedItemRef.current = null
       }
 
+      // LOCAL CHANGE: the last row can still be visible after scrolling up.
+      const hasSpacer = spacerHeightRef.current > 0
+      const atEnd =
+        !scrollable.end &&
+        (!hasSpacer ||
+          (viewport !== null &&
+            getMaxScrollTop(viewport) - scrollTop <= SCROLL_POSITION_EPSILON))
       if (
         autoScrollRef.current &&
         !followSuppressedRef.current && // LOCAL CHANGE
-        !scrollable.end &&
+        atEnd &&
         modeRef.current !== "settling-jump" &&
         modeRef.current !== "anchored-to-message"
       ) {
-        modeRef.current = "following-bottom"
+        modeRef.current =
+          hasSpacer && spacerTargetRef.current
+            ? "anchored-to-message"
+            : "following-bottom"
       } else if (
         modeRef.current === "following-bottom" &&
         scrollable.end &&
@@ -296,8 +309,10 @@ function useMessageScrollerController({
   }, [visibilityStore])
 
   const {
+    clearTurnSpacer, // LOCAL CHANGE
     flushPendingScrollToMessage,
     reanchorToAnchoredMessage,
+    resizeTurnSpacer, // LOCAL CHANGE
     scrollToElement,
     scrollToEnd,
     scrollToMessage,
@@ -479,6 +494,34 @@ function useMessageScrollerController({
         return
       }
 
+      // LOCAL CHANGE: confirmation can replace the pending row and append the
+      // first reply in one commit. Only the original send should move the view.
+      const pending = pendingAnchorRef.current
+      const target = spacerTargetRef.current
+      if (pending && !content.contains(pending)) {
+        pendingAnchorRef.current = null
+        const replacement = getUnanchoredScrollAnchor(
+          items,
+          handledScrollAnchorsRef.current
+        )
+        if (replacement && !replacement.dataset.pendingAnchor) {
+          handledScrollAnchorsRef.current.add(replacement)
+          if (target?.element === pending) {
+            spacerTargetRef.current = { ...target, element: replacement }
+          }
+          resizeTurnSpacer()
+        }
+      }
+      if (
+        spacerTargetRef.current &&
+        !content.contains(spacerTargetRef.current.element)
+      ) {
+        clearTurnSpacer()
+        if (modeRef.current === "anchored-to-message") {
+          modeRef.current = "free-scrolling"
+        }
+      }
+
       const previousFirstItemIndex = previousFirstItem
         ? items.indexOf(previousFirstItem)
         : -1
@@ -492,50 +535,28 @@ function useMessageScrollerController({
         return
       }
 
-      if (items.length > previousItemCount) {
-        const anchor = getNewScrollAnchor(items, previousItemCount)
+      // LOCAL CHANGE: editing a prompt can remove more rows than it appends.
+      const anchor =
+        items.length > previousItemCount
+          ? getNewScrollAnchor(items, previousItemCount)
+          : getUnanchoredScrollAnchor(items, handledScrollAnchorsRef.current)
 
-        if (anchor) {
-          // While the reader is following the live end, a batch of several
-          // anchored turns arriving at once should keep following the end — not
-          // yank back to anchor the first turn of the batch. A single new anchor
-          // still moves to the top as usual.
-          if (
-            autoScrollRef.current &&
-            modeRef.current === "following-bottom" &&
-            hasMultipleNewScrollAnchors(items, previousItemCount)
-          ) {
-            scrollToEnd({ behavior: "auto" })
-            return
-          }
-
-          followSuppressedRef.current = false // LOCAL CHANGE
-          scrollToElement(
-            anchor,
-            { align: "start" },
-            { keepPreviousPeek: true }
-          )
-          handledScrollAnchorsRef.current.add(anchor)
+      if (anchor && !handledScrollAnchorsRef.current.has(anchor)) {
+        // Keep following a batch of turns rather than jumping to its first one.
+        if (
+          autoScrollRef.current &&
+          modeRef.current === "following-bottom" &&
+          hasMultipleNewScrollAnchors(items, previousItemCount)
+        ) {
+          scrollToEnd({ behavior: "auto" })
           return
         }
-      }
 
-      if (items.length === previousItemCount) {
-        const anchor = getUnanchoredScrollAnchor(
-          items,
-          handledScrollAnchorsRef.current
-        )
-
-        if (anchor) {
-          followSuppressedRef.current = false // LOCAL CHANGE
-          scrollToElement(
-            anchor,
-            { align: "start" },
-            { keepPreviousPeek: true }
-          )
-          handledScrollAnchorsRef.current.add(anchor)
-          return
-        }
+        followSuppressedRef.current = false
+        scrollToElement(anchor, { align: "start" }, { keepPreviousPeek: true })
+        handledScrollAnchorsRef.current.add(anchor)
+        pendingAnchorRef.current = anchor.dataset.pendingAnchor ? anchor : null
+        return
       }
 
       // Appends with no new anchor (and content-only updates) fall through here:
@@ -553,9 +574,11 @@ function useMessageScrollerController({
   }, [
     applyDefaultScrollPosition,
     capturePrependAnchor,
+    clearTurnSpacer, // LOCAL CHANGE
     commitScrollState,
     flushPendingScrollToMessage,
     restorePrependedAnchor,
+    resizeTurnSpacer, // LOCAL CHANGE
     scheduleVisibilitySync,
     scrollToElement,
     scrollToEnd,
@@ -580,10 +603,14 @@ function useMessageScrollerController({
         rect.height + padding.start + padding.end + 2 * scrollMargin <=
         viewport.clientHeight
 
-      scrollToElement(item, {
-        align: fitsInView ? "end" : "start",
-        behavior: getRevealScrollBehavior(),
-      })
+      scrollToElement(
+        item,
+        {
+          align: fitsInView ? "end" : "start",
+          behavior: getRevealScrollBehavior(),
+        },
+        { reveal: true }
+      )
       revealedItemRef.current = {
         element: item,
         expiresAt: performance.now() + REVEAL_GROWTH_WINDOW_MS,
@@ -636,6 +663,8 @@ function useMessageScrollerController({
       return
     }
 
+    resizeTurnSpacer() // LOCAL CHANGE
+
     // LOCAL CHANGE: a revealed row that grows its end out of view scrolls it
     // back into view, until the reader scrolls or toggles a row, another scroll
     // command runs, the window ends, or the row changes width.
@@ -664,6 +693,7 @@ function useMessageScrollerController({
     scheduleVisibilitySync()
   }, [
     reanchorToAnchoredMessage,
+    resizeTurnSpacer, // LOCAL CHANGE
     scheduleStateCommit,
     scheduleVisibilitySync,
     scrollToEnd,
@@ -776,7 +806,7 @@ function useMessageScrollerController({
     ) {
       // A deliberate gesture releases auto-follow, turn-anchoring, and an in-flight
       // programmatic jump so re-pinning (and re-arming) never fights the reader.
-      streamingTurnRef.current = null
+      // LOCAL CHANGE: release the hold, not the space reserved for this turn.
       modeRef.current = "free-scrolling"
     }
 
@@ -860,15 +890,14 @@ function useMessageScrollerController({
 
       // A toggle above the anchored turn moves the turn, so holding it would
       // scroll the toggled row away.
-      const anchor = streamingTurnRef.current
+      const anchor = spacerTargetRef.current?.element
 
       if (
         modeRef.current === "anchored-to-message" &&
-        anchor !== null &&
+        anchor !== undefined &&
         target.compareDocumentPosition(anchor) &
           Node.DOCUMENT_POSITION_FOLLOWING
       ) {
-        streamingTurnRef.current = null
         modeRef.current = "free-scrolling"
       }
 

@@ -1,4 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { defaultScheduler, notifyManager } from "react-query";
@@ -15,6 +21,7 @@ import {
 import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
+import { chatStoreKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -39,6 +46,10 @@ import {
 	MockWorkspaceAgent,
 	mockApiError,
 } from "#/testHelpers/entities";
+import {
+	flushLayout,
+	setupMessageScrollerLayout,
+} from "#/testHelpers/messageScrollerLayout";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { server } from "#/testHelpers/server";
@@ -50,6 +61,8 @@ import {
 } from "#/testHelpers/websockets";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
+import type { ChatStore } from "../components/ChatConversation/chatStore";
+import { buildLongConversation } from "../components/ChatConversation/storyFixtures";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
 import { parseStoredDraft } from "../utils/draftStorage";
 import {
@@ -171,10 +184,12 @@ beforeAll(() => {
 // to this render, so a test can render the page twice as two tabs.
 const renderQueuedChat = ({
 	queuedMessages,
+	messages = [],
 	chat = MockChat,
 	models = [{ ...MockChatModel, id: chat.last_model_config_id }],
 }: {
 	queuedMessages: readonly TypesGen.ChatQueuedMessage[];
+	messages?: readonly TypesGen.ChatMessage[];
 	chat?: TypesGen.Chat;
 	models?: readonly TypesGen.ChatModel[];
 }) => {
@@ -192,7 +207,7 @@ const renderQueuedChat = ({
 	);
 	vi.spyOn(API.experimental, "getChat").mockResolvedValue(chat);
 	vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
-		messages: [],
+		messages,
 		queued_messages: [...queuedMessages],
 		has_more: false,
 		snapshot_version: 1,
@@ -223,7 +238,7 @@ const renderQueuedChat = ({
 		.mockResolvedValue(undefined);
 	const user = userEvent.setup();
 
-	const { container, unmount } = renderWithAuth(
+	const { container, queryClient, unmount } = renderWithAuth(
 		<Outlet context={outletContext} />,
 		{
 			path: "/agents",
@@ -255,6 +270,7 @@ const renderQueuedChat = ({
 	return {
 		user,
 		view,
+		queryClient,
 		unmount,
 		composer,
 		type,
@@ -267,6 +283,60 @@ const renderQueuedChat = ({
 };
 
 describe("AgentChatPage", () => {
+	describe("sending from history", () => {
+		setupMessageScrollerLayout({ rowHeight: () => 100 });
+
+		it("scrolls once at submit and not again when the stream confirms the prompt", async () => {
+			const page = renderQueuedChat({
+				messages: buildLongConversation(MockChat.id, 8),
+				queuedMessages: [],
+			});
+			const send = createDeferred<TypesGen.CreateChatMessageResponse>();
+			const createMessage = vi
+				.spyOn(API.experimental, "createChatMessage")
+				.mockReturnValue(send.promise);
+			const viewport = await waitForLoadedChat();
+			await page.type("Follow-up question.");
+			await flushLayout();
+			viewport.scrollTop = 0;
+			fireEvent.scroll(viewport);
+			const scrollTo = vi.mocked(Element.prototype.scrollTo);
+			scrollTo.mockClear();
+
+			await page.user.keyboard("{Enter}");
+			await waitFor(() => expect(createMessage).toHaveBeenCalledTimes(1));
+			await flushLayout();
+			expect(scrollTo.mock.calls).toEqual([
+				[expect.objectContaining({ behavior: "auto" })],
+			]);
+
+			await page.publish({
+				type: "message",
+				chat_id: MockChat.id,
+				snapshot_version: 2,
+				message: {
+					...MockChatMessage,
+					id: 9,
+					content: [{ type: "text", text: "Follow-up question." }],
+				},
+			});
+			await page.publish({
+				type: "status",
+				chat_id: MockChat.id,
+				status: { status: "running" },
+			});
+			const store = page.queryClient.getQueryData<ChatStore>(
+				chatStoreKey(MockChat.id),
+			);
+			await waitFor(() =>
+				expect(store?.getSnapshot().orderedMessageIDs.at(-1)).toBe(9),
+			);
+			send.resolve({ queued: false });
+			await flushLayout();
+			expect(scrollTo).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	it("refreshes the project actions after a send fails", async () => {
 		mockChatPageApi(mockProjectChat);
 		const getChatProjectSkills = vi

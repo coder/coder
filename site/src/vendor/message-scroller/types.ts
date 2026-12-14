@@ -118,7 +118,8 @@ type MessageScrollerItemProps = React.ComponentProps<"div"> & {
   // Stable row id for scrollToMessage, visibility, and prepend preservation.
   messageId?: string
   // Marks a turn boundary that newly appended anchors and last-anchor restore use.
-  scrollAnchor?: boolean
+  // LOCAL CHANGE: a pending anchor hands its position to its replacement.
+  scrollAnchor?: boolean | "pending"
 }
 
 // State passed to MessageScrollerButton's render prop.

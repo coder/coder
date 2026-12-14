@@ -333,6 +333,30 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toContain("next");
 	});
 
+	it.each([
+		["fills the view", 296, []],
+		["reveals its end above the answer", 350, [nextRow]],
+	])(
+		"restores the prompt after a block %s and collapses",
+		async (_, height, below) => {
+			const user = userEvent.setup();
+			const update = renderTranscript([history]);
+			await update([
+				history,
+				prompt,
+				<BlockRow key="block" expandedHeight={height} />,
+				below,
+			]);
+			const pinned = await visibleRowsAfterLayout();
+
+			await user.click(summaryButton());
+			await flushLayout();
+			await user.click(summaryButton());
+
+			expect(await visibleRowsAfterLayout()).toEqual(pinned);
+		},
+	);
+
 	it("keeps the reader in place when the last block collapses", async () => {
 		const user = userEvent.setup();
 		const blockRow = (

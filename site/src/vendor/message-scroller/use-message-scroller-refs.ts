@@ -18,6 +18,9 @@ import type {
   MessageScrollerVisibilityStore,
 } from "./types"
 
+// LOCAL CHANGE: a jump and a new turn can use different top margins.
+type SpacerTarget = { element: HTMLElement; scrollMargin: number }
+
 // LOCAL CHANGE
 type RevealedItem = {
   element: HTMLElement
@@ -34,7 +37,7 @@ type MessageScrollerRefs = {
   autoScrollRef: React.RefObject<boolean>
   autoscrollingRef: React.RefObject<boolean>
   autoscrollingTimeoutRef: React.RefObject<number | null>
-  streamingTurnRef: React.RefObject<HTMLElement | null>
+  spacerTargetRef: React.RefObject<SpacerTarget | null> // LOCAL CHANGE
   contentRef: React.RefObject<HTMLDivElement | null>
   defaultScrollPositionAppliedRef: React.RefObject<boolean>
   firstItemRef: React.RefObject<HTMLElement | null>
@@ -113,9 +116,8 @@ function useMessageScrollerRefs({
     element: HTMLElement
     viewportTop: number
   } | null>(null)
-  // The turn held at the reading line so a reply streaming in below it can re-pin
-  // it instead of letting scrollTop clamp it loose.
-  const streamingTurnRef = React.useRef<HTMLElement | null>(null)
+  // LOCAL CHANGE: resizing the spacer is independent of following the end.
+  const spacerTargetRef = React.useRef<SpacerTarget | null>(null)
   const scrollPreviousItemPeekRef = React.useRef(scrollPreviousItemPeek)
   const preserveScrollOnPrependRef = React.useRef(true)
   const rootRef = React.useRef<HTMLDivElement | null>(null)
@@ -161,7 +163,7 @@ function useMessageScrollerRefs({
     autoScrollRef,
     autoscrollingRef,
     autoscrollingTimeoutRef,
-    streamingTurnRef,
+    spacerTargetRef, // LOCAL CHANGE
     contentRef,
     defaultScrollPositionAppliedRef,
     firstItemRef,

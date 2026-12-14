@@ -56,7 +56,8 @@ export const nextRow = row("next", 100);
 
 let visibleRows: readonly string[] = [];
 
-const VisibleRows: React.FC = () => {
+/** Captures the scroller's published reading position for visibleRowsAfterLayout. */
+export const VisibleRows: React.FC = () => {
 	visibleRows = useMessageScrollerVisibility().visibleMessageIds;
 	return null;
 };

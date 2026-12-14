@@ -24,7 +24,9 @@ import { MockPngBase64 } from "#/testHelpers/files";
 import {
 	flushLayout,
 	setupMessageScrollerLayout,
+	VisibleRows,
 	viewport,
+	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
 import {
 	createTestQueryClient,
@@ -769,6 +771,7 @@ const mockSplitTurn: ChatMessage[] = [
 	MockTextBeforeSecondStepMessage,
 	...MockWorkingMessages.slice(4),
 ].map((message) => ({ ...message, id: message.id + 10 }));
+const mockPendingPrompt = { ...mockSplitTurn[0], id: Number.MAX_SAFE_INTEGER };
 const historyRowIds = new Set(
 	mockScrollHistory.map((message) => `message:${message.id}`),
 );
@@ -829,6 +832,93 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		});
 
 		expect(committedScrollTops).toEqual([anchoredScrollTop]);
+	});
+
+	it.each([
+		[
+			"a prompt that arrives before the running status",
+			mockScrollHistory,
+			mockSplitTurn[0],
+		],
+		[
+			"an edit that replaces several rows",
+			mockScrollHistory.slice(0, 6),
+			mockPendingPrompt,
+		],
+	] as const)("pins %s", async (_, history, message) => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		await flushLayout();
+		rerenderStage({ messages: [...history, message] });
+		expect(await visibleRowsAfterLayout()).toEqual([`message:${message.id}`]);
+	});
+
+	it("does not pull a reader back to the prompt when the first tool replaces Thinking", async () => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		rerenderStage({
+			messages: [...mockScrollHistory, mockPendingPrompt],
+		});
+		await flushLayout();
+		fireEvent.wheel(viewport(), { deltaY: -400 });
+		viewport().scrollTop -= 400;
+		fireEvent.scroll(viewport());
+		const reading = await visibleRowsAfterLayout();
+
+		rerenderStage({
+			messages: [...mockScrollHistory, mockSplitTurn[0]],
+			chatStatus: "running",
+			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
+		});
+		await flushLayout();
+		rerenderStage({
+			messages: [...mockScrollHistory, ...mockSplitTurn.slice(0, 3)],
+			chatStatus: "running",
+			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
+		});
+		expect(await visibleRowsAfterLayout()).toEqual(reading);
+	});
+
+	it("preserves a jump to the previous prompt while a send is pending", async () => {
+		const user = userEvent.setup();
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
+		await flushLayout();
+		const previous = screen.getAllByRole("button", {
+			name: "Jump to previous user message",
+		});
+		await user.click(previous[previous.length - 1]);
+		await flushLayout();
+
+		rerenderStage({ messages: [...mockScrollHistory, mockSplitTurn[0]] });
+		expect(await visibleRowsAfterLayout()).toContain("message:7");
+	});
+
+	it("keeps the reader's place just above a pinned prompt as the reply grows", async () => {
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => <VisibleRows />,
+		);
+		const messages = [...mockScrollHistory, mockSplitTurn[0]];
+		rerenderStage({
+			messages,
+			chatStatus: "running",
+			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
+		});
+		await flushLayout();
+		fireEvent.wheel(viewport(), { deltaY: -100 });
+		viewport().scrollTop -= 100;
+		fireEvent.scroll(viewport());
+		rerenderStage({ messages: [...messages, mockSplitTurn[5]] });
+
+		expect((await visibleRowsAfterLayout())[0]).toBe("message:8");
 	});
 
 	it("scrolls a prompt sent from the end of the transcript straight to its anchor", async () => {

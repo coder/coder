@@ -388,7 +388,6 @@ type ConversationTimelineProps = {
 	organizationId: string;
 	parsedMessages: readonly ParsedMessageEntry[];
 	chatFiles?: readonly TypesGen.ChatFileMetadata[];
-	initialActiveTurnMaxMessageId?: number;
 	streamState?: StreamState | null;
 	streamTools: readonly MergedTool[];
 	liveStatus: LiveStatusModel;
@@ -414,7 +413,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		organizationId,
 		parsedMessages,
 		chatFiles,
-		initialActiveTurnMaxMessageId,
 		streamState,
 		streamTools,
 		liveStatus,
@@ -435,6 +433,13 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const { scrollToMessage } = useMessageScroller();
 		const { handleResize } = useMessageScrollerContext();
 		const committedItemKeys = useRef<readonly string[]>([]);
+		// A prompt can arrive before the running status. IDs distinguish new
+		// turns from history, even when the first page starts mid-turn.
+		const [initialMaxMessageId] = useState(
+			() =>
+				parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
+					?.message.id ?? -1,
+		);
 		const preferences = useQuery(preferenceSettings());
 		const [expandedBlocks, setExpandedBlocks] = useState<
 			ReadonlyMap<string, boolean>
@@ -549,22 +554,16 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		// prev/next arrow buttons that jump the transcript to the neighbouring
 		// user prompt. The row key doubles as the scroller's message ID.
 		const userRowKeys: string[] = [];
+		let anchorUserRowKey: string | undefined;
 		let latestUserRowIsPending = false;
 		for (const row of renderRows) {
 			if (row.type === "message" && row.entry.message.role === "user") {
 				userRowKeys.push(row.key);
+				anchorUserRowKey =
+					row.entry.message.id > initialMaxMessageId ? row.key : undefined;
 				latestUserRowIsPending = isPendingRowID(row.entry.message.id);
 			}
 		}
-		// Only the latest user row anchors the scroller, and only while its turn
-		// is active or the row is pending. The scroller never marks initially
-		// rendered anchors as handled, and its fallback for mutations that are
-		// neither clean appends nor clean prepends jumps to the oldest unhandled
-		// anchor, so historical rows must not be anchors at all.
-		const anchorUserRowKey =
-			hasLiveAssistant || isAwaitingFirstStreamChunk || latestUserRowIsPending
-				? userRowKeys[userRowKeys.length - 1]
-				: undefined;
 		const userNeighborsByKey = new Map<
 			string,
 			{ prevKey?: string; nextKey?: string }
@@ -771,16 +770,13 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 						if (collapseSteps && isAgentAttachmentOnlyRow(row)) {
 							return null;
 						}
-						const suppressInitialAnchor =
-							row.type === "message" &&
-							initialActiveTurnMaxMessageId !== undefined &&
-							row.entry.message.id <= initialActiveTurnMaxMessageId;
 						return (
 							<MessageScroller.Item
 								key={slice.key}
 								messageId={slice.key}
 								scrollAnchor={
-									slice.key === anchorUserRowKey && !suppressInitialAnchor
+									slice.key === anchorUserRowKey &&
+									(latestUserRowIsPending ? "pending" : true)
 								}
 							>
 								{renderSlice(slice, { inWorkingBlock: false })}
