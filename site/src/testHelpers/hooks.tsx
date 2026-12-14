@@ -13,7 +13,7 @@ import {
 	RouterProvider,
 	useLocation,
 } from "react-router";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import { RequireAuth } from "#/contexts/auth/RequireAuth";
 import {
 	createTestQueryClient,

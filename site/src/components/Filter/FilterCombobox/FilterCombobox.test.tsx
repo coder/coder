@@ -669,9 +669,17 @@ describe("FilterCombobox", () => {
 
 		await user.tab();
 		expect(filtersButton).toHaveFocus();
+		expect(input).toHaveAttribute("aria-expanded", "false");
+		expect(input).not.toHaveAttribute("aria-controls");
 		await user.keyboard("{Enter}");
 		expect(input).toHaveFocus();
-		await user.keyboard("{ArrowDown}{ArrowRight}");
+		await user.keyboard("{ArrowDown}");
+		expect(input).toHaveAttribute("aria-expanded", "true");
+		expect(input).toHaveAttribute(
+			"aria-controls",
+			screen.getByRole("listbox").id,
+		);
+		await user.keyboard("{ArrowRight}");
 		await screen.findByRole("option", { name: "alice" });
 		await user.keyboard("{ArrowDown}{Enter}");
 
@@ -749,6 +757,37 @@ describe("FilterCombobox", () => {
 		);
 
 		await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+	});
+
+	it("keeps every picked value of a multiSelect category and toggles one off", async () => {
+		const organizationCategory: FilterCategory = {
+			key: "organization",
+			optionsKey: "organization",
+			label: "Organization",
+			multiSelect: true,
+			getOptions: async () => [
+				{ label: "Alpha", value: "alpha" },
+				{ label: "Beta", value: "beta" },
+			],
+		};
+		const { user, onChange, input } = setup([organizationCategory], {
+			initialValue: "organization:alpha",
+		});
+
+		await user.type(input, "organization:");
+		await user.click(await screen.findByRole("option", { name: "Beta" }));
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith(
+				"organization:alpha organization:beta",
+			),
+		);
+		await user.click(
+			screen.getByRole("button", { name: "Remove organization:alpha" }),
+		);
+
+		await waitFor(() =>
+			expect(onChange).toHaveBeenLastCalledWith("organization:beta"),
+		);
 	});
 
 	it("keeps a just-added chip when removing another before the parent applies it", async () => {
@@ -1723,6 +1762,8 @@ describe("FilterCombobox", () => {
 		await waitFor(() =>
 			expect(screen.getByRole("status")).toHaveTextContent("No filters found"),
 		);
+		expect(input).toHaveAttribute("aria-expanded", "false");
+		expect(input).not.toHaveAttribute("aria-controls");
 	});
 
 	it("announces a category search with no match", async () => {

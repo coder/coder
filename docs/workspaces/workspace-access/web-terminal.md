@@ -1,5 +1,6 @@
 ---
 title: Web Terminal
+description: Use the browser-based web terminal to run commands in your workspace without any local setup.
 ---
 
 The Web Terminal is a browser-based terminal interface that provides instant access to your workspace's shell environment directly from the Coder dashboard.
@@ -7,7 +8,7 @@ It's automatically enabled for all workspaces and requires no additional configu
 
 ![Terminal Access](../../images/user-guides/terminal-access.png)
 
-## Overview
+## What the Web Terminal provides
 
 The Web Terminal leverages [xterm.js](https://xtermjs.org/), an industry-standard terminal emulator, combined with WebSocket technology to provide a responsive and feature-rich terminal experience in your browser.
 

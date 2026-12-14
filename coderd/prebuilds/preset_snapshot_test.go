@@ -787,7 +787,7 @@ func TestExpiredPrebuilds(t *testing.T) {
 			running := make([]database.GetRunningPrebuiltWorkspacesRow, 0, tc.running)
 			expiredCount := 0
 			invalidatedCount := 0
-			ttlDuration := time.Duration(defaultPreset.Ttl.Int32)
+			ttlDuration := time.Duration(defaultPreset.TTL.Int32)
 			for range tc.running {
 				name, err := prebuilds.GenerateName()
 				require.NoError(t, err)
@@ -1808,7 +1808,7 @@ func preset(active bool, instances int32, opts options, muts ...func(row databas
 		},
 		Deleted:    false,
 		Deprecated: false,
-		Ttl:        ttl,
+		TTL:        ttl,
 	}
 
 	for _, mut := range muts {

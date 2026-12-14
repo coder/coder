@@ -4,12 +4,15 @@ import {
 	render,
 	screen,
 	waitFor,
-	within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
-import { QueryClientProvider } from "react-query";
+import {
+	focusManager,
+	type QueryClient,
+	QueryClientProvider,
+} from "react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import {
 	afterEach,
@@ -21,6 +24,7 @@ import {
 	vi,
 } from "vitest";
 import { API } from "#/api/api";
+import { chatEntityKey, projectChatsKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -30,10 +34,12 @@ import { COPY_FAILED_MESSAGE } from "#/hooks/useClipboard";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
 	MockChatProject,
+	MockChatProjectSummary,
 	MockDefaultOrganization,
 	MockEntitlements,
 	MockOrganization2,
@@ -48,7 +54,6 @@ import {
 	type AgentSidebarFilters,
 } from "../../utils/agentSidebarFilters";
 import { NIL_UUID } from "../../utils/modelOptions";
-import { projectsSectionCollapsedStorageKey } from "../../utils/projectsSectionStorage";
 import { draftStorageKeys } from "../AgentCreateForm";
 import { ChatsSidebar } from "./ChatsSidebar";
 
@@ -98,14 +103,15 @@ const buildChat = (overrides: Partial<Chat> = {}): Chat => ({
 type WrapperProps = React.PropsWithChildren<{
 	organizations?: TypesGen.Organization[];
 	initialEntry?: string;
+	queryClient?: QueryClient;
 }>;
 
 const Wrapper: React.FC<WrapperProps> = ({
 	children,
 	organizations = [MockDefaultOrganization],
 	initialEntry = "/agents",
+	queryClient = createTestQueryClient(),
 }) => {
-	const queryClient = createTestQueryClient();
 	const dashboardValue = {
 		entitlements: MockEntitlements,
 		experiments: [],
@@ -159,6 +165,32 @@ const defaultProps: React.ComponentProps<typeof ChatsSidebar> = {
 	currentUserId: MockUserOwner.id,
 };
 
+// The sidebar lists pinned projects from their summaries. Unless a test
+// mocks the summaries, every project in the projects list is pinned.
+beforeEach(() => {
+	server.use(
+		http.get(
+			"/api/experimental/chats/projects/summaries",
+			async ({ request }) => {
+				const response = await fetch(
+					new URL("/api/experimental/chats/projects", request.url),
+				);
+				if (!response.ok) {
+					return response;
+				}
+				const projects: TypesGen.ChatProject[] = await response.json();
+				return HttpResponse.json(
+					projects.map((project, index) => ({
+						...MockChatProjectSummary,
+						project_id: project.id,
+						pin_order: index + 1,
+					})),
+				);
+			},
+		),
+	);
+});
+
 describe("ChatsSidebar projects", () => {
 	beforeEach(() => {
 		server.use(http.get("/api/v2/chats", () => HttpResponse.json([])));
@@ -185,6 +217,134 @@ describe("ChatsSidebar projects", () => {
 		await waitFor(() => expect(requests).toHaveLength(1));
 		expect(requests[0].get("project_id")).toBe(MockChatProject.id);
 		expect(requests[0].get("q")).toBe("archived:false source:created_by_me");
+		expect(requests[0].has("exclude_own_project_chats")).toBe(false);
+	});
+
+	it("opens the folder of an active chat that the sidebar's list leaves out", async () => {
+		const requests: URLSearchParams[] = [];
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+			http.get("/api/v2/chats", ({ request }) => {
+				requests.push(new URL(request.url).searchParams);
+				return HttpResponse.json([]);
+			}),
+		);
+		const mockActiveProjectChat = buildChat({
+			id: "project-chat",
+			project_id: MockChatProject.id,
+		});
+		// The chat page loads the active chat into the cache.
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryDefaults(chatEntityKey(mockActiveProjectChat.id), {
+			gcTime: Number.POSITIVE_INFINITY,
+		});
+		queryClient.setQueryData(
+			chatEntityKey(mockActiveProjectChat.id),
+			mockActiveProjectChat,
+		);
+
+		render(
+			<Wrapper
+				initialEntry={`/agents/${mockActiveProjectChat.id}`}
+				queryClient={queryClient}
+			>
+				<Routes>
+					<Route
+						path="/agents/:agentId"
+						element={<ChatsSidebar {...defaultProps} chats={[]} />}
+					/>
+				</Routes>
+			</Wrapper>,
+		);
+
+		await waitFor(() =>
+			expect(requests.map((params) => params.get("project_id"))).toEqual([
+				MockChatProject.id,
+			]),
+		);
+	});
+
+	it.each(["hover", "focus"])(
+		"loads a closed folder's chats on %s, so opening it sends no request",
+		async (trigger) => {
+			const user = userEvent.setup();
+			const requests: URLSearchParams[] = [];
+			server.use(
+				http.get("/api/experimental/chats/projects", () =>
+					HttpResponse.json([MockChatProject]),
+				),
+				http.get("/api/v2/chats", ({ request }) => {
+					requests.push(new URL(request.url).searchParams);
+					return HttpResponse.json([
+						buildChat({
+							id: "folder-chat",
+							title: "Folder chat",
+							project_id: MockChatProject.id,
+						}),
+					]);
+				}),
+			);
+
+			// Test clients drop unobserved data at once, unlike the app's.
+			const queryClient = createTestQueryClient();
+			queryClient.setQueryDefaults(projectChatsKey(MockChatProject.id), {
+				gcTime: Number.POSITIVE_INFINITY,
+			});
+
+			render(
+				<Wrapper queryClient={queryClient}>
+					<ChatsSidebar {...defaultProps} />
+				</Wrapper>,
+			);
+			const toggle = await screen.findByRole("button", {
+				name: `Expand ${MockChatProject.name}`,
+			});
+			if (trigger === "hover") {
+				await user.hover(toggle);
+			} else {
+				act(() => toggle.focus());
+			}
+			await waitFor(() => expect(requests).toHaveLength(1));
+			expect(requests[0].get("project_id")).toBe(MockChatProject.id);
+
+			await user.click(toggle);
+			await screen.findByRole("link", { name: /Folder chat/ });
+			expect(requests).toHaveLength(1);
+		},
+	);
+
+	it("does not load a closed folder's chats when the pointer only passes over it", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		const requests: URLSearchParams[] = [];
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+			http.get("/api/v2/chats", ({ request }) => {
+				requests.push(new URL(request.url).searchParams);
+				return HttpResponse.json([]);
+			}),
+		);
+
+		render(
+			<Wrapper>
+				<ChatsSidebar {...defaultProps} />
+			</Wrapper>,
+		);
+		const toggle = await screen.findByRole("button", {
+			name: `Expand ${MockChatProject.name}`,
+		});
+		await user.hover(toggle);
+		await user.unhover(toggle);
+		await act(() => vi.advanceTimersByTimeAsync(1000));
+
+		expect(requests).toHaveLength(0);
 	});
 
 	it("keeps a newer delete dialog open when an earlier delete finishes", async () => {
@@ -228,9 +388,7 @@ describe("ChatsSidebar projects", () => {
 					name: `Open project actions for ${name}`,
 				}),
 			);
-			await user.click(
-				screen.getByRole("menuitem", { name: "Delete project" }),
-			);
+			await user.click(screen.getByRole("menuitem", { name: "Delete" }));
 			await user.type(await screen.findByRole("textbox"), name);
 		};
 
@@ -334,132 +492,37 @@ describe("ChatsSidebar projects", () => {
 		expect(screen.queryByRole("link", { name: /Project chat/ })).toBeNull();
 	});
 
-	it.each([false, true])(
-		"creates a project when there are no chats (select another organization: %s)",
-		async (selectAnotherOrganization) => {
-			const user = userEvent.setup();
-			let requestBody: unknown;
-			let requestOrganizationID: string | undefined;
-			let isProjectCreated = false;
-			server.use(
-				http.get("/api/experimental/chats/projects", () =>
-					HttpResponse.json(isProjectCreated ? [MockChatProject] : []),
-				),
-				http.post(
-					"/api/experimental/organizations/:organizationId/chats/projects",
-					async ({ request, params }) => {
-						requestOrganizationID = String(params.organizationId);
-						requestBody = await request.json();
-						isProjectCreated = true;
-						return HttpResponse.json(MockChatProject);
-					},
-				),
-			);
-
-			render(
-				<Wrapper organizations={[MockOrganization2, MockDefaultOrganization]}>
-					<ChatsSidebar {...defaultProps} chats={[]} />
-					<ProjectLocationProbe />
-				</Wrapper>,
-			);
-
-			await user.click(
-				await screen.findByRole("button", { name: "New project" }),
-			);
-			const dialog = await screen.findByRole("dialog", {
-				name: "Create a project",
-			});
-			await user.type(
-				within(dialog).getByRole("textbox", { name: /Project name/ }),
-				"New project name",
-			);
-			await user.type(
-				within(dialog).getByRole("textbox", { name: "Description" }),
-				"Project description",
-			);
-			if (selectAnotherOrganization) {
-				await user.click(
-					within(dialog).getByRole("combobox", { name: /Organization/ }),
-				);
-				await user.click(
-					screen.getByRole("option", {
-						name: new RegExp(MockOrganization2.display_name),
-					}),
-				);
-			}
-			await user.click(screen.getByRole("button", { name: "Create project" }));
-
-			await waitFor(() => {
-				expect(requestOrganizationID).toBe(
-					selectAnotherOrganization
-						? MockOrganization2.id
-						: MockDefaultOrganization.id,
-				);
-				expect(requestBody).toEqual({
-					name: "New project name",
-					description: "Project description",
-					icon: "",
-				});
-			});
-			await waitFor(() =>
-				expect(screen.getByTestId("location-pathname")).toHaveTextContent(
-					`/agents/projects/${MockChatProject.id}`,
-				),
-			);
-			expect(
-				await screen.findByRole("link", { name: MockChatProject.name }),
-			).toHaveAttribute("aria-current", "page");
-		},
-	);
-
-	it("uses the first accessible organization when no default is available", async () => {
+	it("counts a collapsed folder's unread chats and hides the count while open", async () => {
 		const user = userEvent.setup();
-		let requestBody: unknown;
-		let requestOrganizationID: string | undefined;
 		server.use(
-			http.get("/api/experimental/chats/projects", () => HttpResponse.json([])),
-			http.post(
-				"/api/experimental/organizations/:organizationId/chats/projects",
-				async ({ request, params }) => {
-					requestOrganizationID = String(params.organizationId);
-					requestBody = await request.json();
-					return HttpResponse.json({
-						...MockChatProject,
-						organization_id: MockOrganization2.id,
-					});
-				},
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+			http.get("/api/experimental/chats/projects/summaries", () =>
+				HttpResponse.json([{ ...MockChatProjectSummary, own_unread_count: 3 }]),
 			),
 		);
-
 		render(
-			<Wrapper organizations={[MockOrganization2]}>
+			<Wrapper>
 				<ChatsSidebar {...defaultProps} />
 			</Wrapper>,
 		);
 
-		await user.click(
-			await screen.findByRole("button", { name: "New project" }),
-		);
-		const dialog = await screen.findByRole("dialog", {
-			name: "Create a project",
+		const projectLink = await screen.findByRole("link", {
+			name: `${MockChatProject.name}, 3 unread chats`,
 		});
-		await user.type(
-			within(dialog).getByRole("textbox", { name: /Project name/ }),
-			"Accessible project",
-		);
-		await user.click(screen.getByRole("button", { name: "Create project" }));
 
-		await waitFor(() => {
-			expect(requestOrganizationID).toBe(MockOrganization2.id);
-			expect(requestBody).toMatchObject({ name: "Accessible project" });
-		});
+		await user.click(
+			screen.getByRole("button", { name: `Expand ${MockChatProject.name}` }),
+		);
+		expect(projectLink).toHaveAccessibleName(MockChatProject.name);
 	});
 
 	it("retries a failed projects request", async () => {
 		const user = userEvent.setup();
 		let requestCount = 0;
 		server.use(
-			http.get("/api/experimental/chats/projects", () => {
+			http.get("/api/experimental/chats/projects/summaries", () => {
 				requestCount++;
 				return requestCount === 1
 					? HttpResponse.json(
@@ -479,6 +542,29 @@ describe("ChatsSidebar projects", () => {
 		await user.click(await screen.findByRole("button", { name: "Retry" }));
 
 		await waitFor(() => expect(requestCount).toBe(2));
+	});
+
+	it("refetches the project list when the window regains focus", async () => {
+		const getProjects = vi
+			.spyOn(API.experimental, "getChatProjects")
+			.mockResolvedValue([]);
+		onTestFinished(() => {
+			focusManager.setFocused(undefined);
+			vi.restoreAllMocks();
+		});
+		render(
+			<Wrapper>
+				<ChatsSidebar {...defaultProps} />
+			</Wrapper>,
+		);
+		await waitFor(() => expect(getProjects).toHaveBeenCalledTimes(1));
+
+		act(() => {
+			focusManager.setFocused(false);
+			focusManager.setFocused(true);
+		});
+
+		await waitFor(() => expect(getProjects).toHaveBeenCalledTimes(2));
 	});
 
 	it("moves focus to the folder toggle when a folder retry succeeds", async () => {
@@ -528,6 +614,70 @@ describe("ChatsSidebar projects", () => {
 		);
 	});
 
+	it("moves focus to the Projects link when a load empties the focused Pinned section", async () => {
+		let finishLoad = () => {};
+		const loaded = new Promise<void>((resolve) => {
+			finishLoad = resolve;
+		});
+		server.use(
+			http.get("/api/experimental/chats/projects", async () => {
+				await loaded;
+				return HttpResponse.json([]);
+			}),
+		);
+		render(
+			<Wrapper>
+				<ChatsSidebar {...defaultProps} chats={[]} />
+			</Wrapper>,
+		);
+		const pinnedToggle = await screen.findByRole("button", {
+			name: "Collapse Pinned section",
+		});
+		act(() => pinnedToggle.focus());
+
+		finishLoad();
+
+		await waitFor(() =>
+			expect(screen.getByRole("link", { name: "Projects" })).toHaveFocus(),
+		);
+	});
+
+	it("moves focus to the Pinned toggle when the last folder below pinned chats is unpinned", async () => {
+		const user = userEvent.setup();
+		const unpin = vi
+			.spyOn(API.experimental, "unpinChatProject")
+			.mockResolvedValue();
+		onTestFinished(() => unpin.mockRestore());
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject]),
+			),
+		);
+		render(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[
+						buildChat({ id: "pinned", title: "Pinned chat", pin_order: 1 }),
+					]}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: `Open project actions for ${MockChatProject.name}`,
+			}),
+		);
+		await user.click(screen.getByRole("menuitem", { name: "Unpin" }));
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Collapse Pinned section" }),
+			).toHaveFocus(),
+		);
+	});
+
 	it("deletes the viewed project and its drafts, then leaves its page", async () => {
 		const user = userEvent.setup();
 		const draftKeys = draftStorageKeys(MockChatProject.id);
@@ -559,7 +709,7 @@ describe("ChatsSidebar projects", () => {
 				name: `Open project actions for ${MockChatProject.name}`,
 			}),
 		);
-		await user.click(screen.getByRole("menuitem", { name: "Delete project" }));
+		await user.click(screen.getByRole("menuitem", { name: "Delete" }));
 		await user.type(
 			screen.getByLabelText("Name of the project to delete"),
 			MockChatProject.name,
@@ -605,7 +755,7 @@ describe("ChatsSidebar projects", () => {
 				name: `Open project actions for ${MockChatProject.name}`,
 			}),
 		);
-		await user.click(screen.getByRole("menuitem", { name: "Delete project" }));
+		await user.click(screen.getByRole("menuitem", { name: "Delete" }));
 		await user.type(
 			screen.getByLabelText("Name of the project to delete"),
 			MockChatProject.name,
@@ -641,13 +791,50 @@ describe("ChatsSidebar projects", () => {
 				name: `Open project actions for ${MockChatProject.name} (${MockOrganization2.display_name})`,
 			}),
 		);
-		await user.click(screen.getByRole("menuitem", { name: "Delete project" }));
+		await user.click(screen.getByRole("menuitem", { name: "Delete" }));
 
 		expect(
 			await screen.findByRole("dialog", {
 				name: `Delete "${MockChatProject.name}" from ${MockOrganization2.display_name}`,
 			}),
 		).toBeInTheDocument();
+	});
+
+	it("names a pinned chat's project, with its organization when its name is shared", async () => {
+		const mockOtherProject = {
+			...MockChatProject,
+			id: "other-project",
+			organization_id: MockOrganization2.id,
+		};
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject, mockOtherProject]),
+			),
+		);
+		const label = `${MockChatProject.name} (${MockOrganization2.display_name})`;
+
+		render(
+			<Wrapper organizations={[MockDefaultOrganization, MockOrganization2]}>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[
+						buildChat({
+							id: "pinned-chat",
+							title: "Pinned chat",
+							project_id: mockOtherProject.id,
+							pin_order: 1,
+						}),
+					]}
+				/>
+			</Wrapper>,
+		);
+
+		const pinnedLink = await screen.findByRole("link", { name: /Pinned chat/ });
+		await waitFor(() =>
+			expect(pinnedLink).toHaveAccessibleDescription(
+				expect.stringContaining(`In project ${label}`),
+			),
+		);
 	});
 
 	it("opens the folder of the project being viewed until the user collapses it", async () => {
@@ -739,6 +926,131 @@ describe("ChatsSidebar projects", () => {
 		expect(
 			screen.getByRole("button", { name: `Collapse ${mockOtherProject.name}` }),
 		).toBeInTheDocument();
+	});
+});
+
+describe("ChatsSidebar unpin focus", () => {
+	const mockOpsProject = { ...MockChatProject, id: "ops", name: "Ops" };
+	const renderPinnedProjects = (projects: TypesGen.ChatProject[]) => {
+		let pinnedProjects = projects;
+		server.use(
+			http.get("/api/v2/chats", () => HttpResponse.json([])),
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json(projects),
+			),
+			http.get("/api/experimental/chats/projects/summaries", () =>
+				HttpResponse.json(
+					pinnedProjects.map((project, index) => ({
+						...MockChatProjectSummary,
+						project_id: project.id,
+						pin_order: index + 1,
+					})),
+				),
+			),
+			http.delete(
+				"/api/experimental/organizations/:organization/chats/projects/:project/pin",
+				({ params }) => {
+					pinnedProjects = pinnedProjects.filter(
+						(project) => project.id !== params.project,
+					);
+					return new HttpResponse(null, { status: 204 });
+				},
+			),
+		);
+		render(
+			<Wrapper>
+				<ChatsSidebar {...defaultProps} />
+			</Wrapper>,
+		);
+	};
+	const unpinWithKeyboard = async (projectName: string) => {
+		const user = userEvent.setup();
+		const link = await screen.findByRole("link", { name: projectName });
+		act(() => {
+			link.focus();
+		});
+		await user.tab();
+		await user.keyboard("{Enter}");
+		await user.click(await screen.findByRole("menuitem", { name: "Unpin" }));
+	};
+
+	it("removes the folder before the unpin request settles", async () => {
+		renderPinnedProjects([MockChatProject]);
+		server.use(
+			http.delete(
+				"/api/experimental/organizations/:organization/chats/projects/:project/pin",
+				() => new Promise<never>(() => {}),
+			),
+		);
+		await unpinWithKeyboard(MockChatProject.name);
+
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("link", { name: MockChatProject.name }),
+			).toBeNull(),
+		);
+	});
+
+	it.each([
+		{ unpinned: MockChatProject.name, next: mockOpsProject.name },
+		{ unpinned: mockOpsProject.name, next: MockChatProject.name },
+	])(
+		"moves focus from unpinned $unpinned to the folder of $next",
+		async ({ unpinned, next }) => {
+			renderPinnedProjects([MockChatProject, mockOpsProject]);
+			await unpinWithKeyboard(unpinned);
+
+			await waitFor(() =>
+				expect(
+					screen.getByRole("button", { name: `Expand ${next}` }),
+				).toHaveFocus(),
+			);
+		},
+	);
+
+	it("moves focus to the Projects nav item after unpinning the last project", async () => {
+		renderPinnedProjects([MockChatProject]);
+		await unpinWithKeyboard(MockChatProject.name);
+
+		await waitFor(() =>
+			expect(screen.getByRole("link", { name: "Projects" })).toHaveFocus(),
+		);
+	});
+
+	it("moves focus to the chat filters after unpinning the last project on a small screen", async () => {
+		Element.prototype.checkVisibility = function () {
+			return !this.closest("nav");
+		};
+		onTestFinished(() => {
+			Reflect.deleteProperty(Element.prototype, "checkVisibility");
+		});
+		renderPinnedProjects([MockChatProject]);
+		await unpinWithKeyboard(MockChatProject.name);
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Filter agents" }),
+			).toHaveFocus(),
+		);
+	});
+});
+
+describe("ChatsSidebar Projects link", () => {
+	it("opens the projects page", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper initialEntry={`/agents/projects/${MockChatProject.id}`}>
+				<ChatsSidebar {...defaultProps} />
+				<ProjectLocationProbe />
+			</Wrapper>,
+		);
+
+		await user.click(screen.getByRole("link", { name: "Projects" }));
+		await waitFor(() =>
+			expect(screen.getByTestId("location-pathname").textContent).toBe(
+				"/agents/projects",
+			),
+		);
 	});
 });
 
@@ -956,6 +1268,9 @@ describe("ChatsSidebar move to project", () => {
 				projectRequests += 1;
 				return HttpResponse.json([MockChatProject, mockBillingProject]);
 			}),
+			http.get("/api/experimental/chats/projects/summaries", () =>
+				HttpResponse.json([MockChatProjectSummary]),
+			),
 		);
 	});
 
@@ -1101,61 +1416,11 @@ describe("ChatsSidebar move to project", () => {
 	});
 });
 
-// dnd-kit uses browser APIs that jsdom lacks. spyOn cannot stub a missing
-// member, so stubDragDom adds them and removes them after each test.
-const stubDragDom = () => {
-	vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
-	const stubs = [
-		[document, { getAnimations: () => [], elementFromPoint: () => null }],
-		[
-			Element.prototype,
-			{
-				getAnimations: () => [],
-				animate: () => ({ finished: Promise.resolve() }),
-			},
-		],
-	] as const;
-	for (const [target, members] of stubs) {
-		Object.assign(target, members);
-	}
-	return () => {
-		for (const [target, members] of stubs) {
-			for (const key of Object.keys(members)) {
-				Reflect.deleteProperty(target, key);
-			}
-		}
-		vi.unstubAllGlobals();
-	};
-};
-
 const nextFrame = () =>
 	act(
 		() =>
 			new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
 	);
-
-// jsdom has no layout. dnd-kit measures the dragged element on each move to
-// find the target under it, so its box follows dnd-kit's --dnd-* properties.
-const mockLayout = (layout: (element: Element) => DOMRect) => {
-	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-		function (this: Element) {
-			if (!(this instanceof HTMLElement) || !this.dataset.dndDragging) {
-				return layout(this);
-			}
-			const px = (name: string) =>
-				Number.parseFloat(this.style.getPropertyValue(`--dnd-${name}`)) || 0;
-			const [, translateY = "0"] = this.style
-				.getPropertyValue("--dnd-translate")
-				.split(" ");
-			return DOMRect.fromRect({
-				x: px("left"),
-				y: px("top") + Number.parseFloat(translateY),
-				width: px("width"),
-				height: px("height"),
-			});
-		},
-	);
-};
 
 describe("ChatsSidebar project drops", () => {
 	beforeEach(stubDragDom);
@@ -1209,10 +1474,10 @@ describe("ChatsSidebar project drops", () => {
 				height: 300,
 			},
 		];
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			const held = targets.filter(({ node }) => element.contains(node));
 			if (held.length > 1) {
-				return box(0, 600);
+				return box(-40 - scrollTop(), 640);
 			}
 			if (held.length === 1) {
 				return box(held[0].top - scrollTop(), held[0].height);
@@ -1325,6 +1590,38 @@ describe("ChatsSidebar project drops", () => {
 		);
 	});
 
+	it("moves nothing on a mouse drag of a project chat onto its own folder", async () => {
+		server.use(http.get("/api/v2/chats", () => HttpResponse.json([])));
+		const update = vi
+			.spyOn(API.experimental, "updateChat")
+			.mockResolvedValue(undefined);
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([mockBillingProject, mockOpsProject]),
+			),
+		);
+		render(
+			<Wrapper initialEntry={`/agents/projects/${mockBillingProject.id}`}>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[
+						buildChat({
+							id: "c1",
+							title: "Fix invoice dates",
+							organization_id: mockBillingProject.organization_id,
+							project_id: mockBillingProject.id,
+						}),
+					]}
+				/>
+			</Wrapper>,
+		);
+		await screen.findByRole("link", { name: /Fix invoice dates/ });
+		layoutDropTargets("Fix invoice dates", 240);
+
+		await mouseDragRow("Fix invoice dates", 40);
+		expect(update).not.toHaveBeenCalled();
+	});
+
 	// A failed projects request shows project chats under Chats, where a drop
 	// would remove them from their project.
 	it("moves nothing on a mouse drag into Chats of a chat whose project did not load", async () => {
@@ -1355,7 +1652,7 @@ describe("ChatsSidebar project drops", () => {
 		const chatsHeading = screen.getByRole("heading", { name: "Chats" });
 		// Chats holds the row here and needs its own box, and the folder links
 		// that layoutDropTargets needs do not render.
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			if (element.contains(chatsHeading)) {
 				return box(200, 300);
 			}
@@ -1464,8 +1761,6 @@ describe("ChatsSidebar project drops", () => {
 		expect(screen.getByRole("link", { name: /Fix invoice dates/ })).toBe(link);
 	});
 
-	// Ops sits between Billing and Chats but belongs to another organization,
-	// so each key must skip it.
 	it.each([
 		{
 			rowTop: 240,
@@ -1476,12 +1771,12 @@ describe("ChatsSidebar project drops", () => {
 		},
 		{
 			rowTop: 40,
-			key: "[ArrowDown]",
+			key: "[ArrowUp]",
 			projectId: mockBillingProject.id,
 			body: NIL_UUID,
 			to: "Chats",
 		},
-	])("drops a chat with $key", async ({ rowTop, key, projectId, body, to }) => {
+	])("drops a chat on $to", async ({ rowTop, key, projectId, body, to }) => {
 		const user = userEvent.setup();
 		const update = vi
 			.spyOn(API.experimental, "updateChat")
@@ -1502,7 +1797,12 @@ describe("ChatsSidebar project drops", () => {
 		);
 		layoutDropTargets("Fix invoice dates", rowTop);
 
-		screen.getByRole("link", { description: DRAG_INSTRUCTIONS }).focus();
+		screen
+			.getByRole("link", {
+				name: /Fix invoice dates/,
+				description: DRAG_INSTRUCTIONS,
+			})
+			.focus();
 		await user.keyboard("[Space]");
 		await user.keyboard(key);
 		await waitFor(() =>
@@ -1523,9 +1823,7 @@ describe("ChatsSidebar project drops", () => {
 		expect(update).toHaveBeenCalledTimes(1);
 	});
 
-	// A long Chats section can start below the window, so the key scrolls it
-	// into view before the drag moves onto it.
-	it("drops a chat on Chats that the key scrolls into view", async () => {
+	it("drops a chat on a folder that the key scrolls into view", async () => {
 		const user = userEvent.setup();
 		const update = vi
 			.spyOn(API.experimental, "updateChat")
@@ -1536,7 +1834,6 @@ describe("ChatsSidebar project drops", () => {
 					id: "c1",
 					title: "Fix invoice dates",
 					organization_id: mockBillingProject.organization_id,
-					project_id: mockBillingProject.id,
 				}),
 			],
 			[mockBillingProject, mockOpsProject],
@@ -1545,36 +1842,36 @@ describe("ChatsSidebar project drops", () => {
 			await screen.findByRole("button", { name: "Expand Billing" }),
 		);
 		let scrollTop = 0;
-		layoutDropTargets("Fix invoice dates", 40, () => scrollTop);
+		layoutDropTargets("Fix invoice dates", 400, () => scrollTop);
 		vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {
-			scrollTop = 150;
+			scrollTop = -150;
 		});
 
-		screen.getByRole("link", { description: DRAG_INSTRUCTIONS }).focus();
+		screen
+			.getByRole("link", {
+				name: /Fix invoice dates/,
+				description: DRAG_INSTRUCTIONS,
+			})
+			.focus();
 		await user.keyboard("[Space]");
-		await user.keyboard("[ArrowDown]");
+		await user.keyboard("[ArrowUp]");
 		await waitFor(() =>
 			expect(screen.getByRole("status")).toHaveTextContent(
-				"Chat Fix invoice dates is over Chats.",
+				"Chat Fix invoice dates is over project Billing.",
 			),
 		);
 		await user.keyboard("[Space]");
 
 		await waitFor(() =>
-			expect(update).toHaveBeenCalledWith("c1", { project_id: NIL_UUID }),
+			expect(update).toHaveBeenCalledWith("c1", {
+				project_id: mockBillingProject.id,
+			}),
 		);
 	});
 
-	// A drag over the collapsed Projects section opens it, so that its folders
-	// can take the drop.
-	describe("with Projects collapsed", () => {
-		const collapsedKey = projectsSectionCollapsedStorageKey(MockUserOwner.id);
-		beforeEach(() => {
-			localStorage.setItem(collapsedKey, "true");
-			return () => localStorage.removeItem(collapsedKey);
-		});
-
-		const renderCollapsedProjects = async () => {
+	describe("with Pinned collapsed", () => {
+		const renderCollapsedPinned = async () => {
+			const user = userEvent.setup();
 			const update = vi
 				.spyOn(API.experimental, "updateChat")
 				.mockResolvedValue(undefined);
@@ -1588,62 +1885,65 @@ describe("ChatsSidebar project drops", () => {
 				],
 				[mockBillingProject],
 			);
-			const sectionToggle = await screen.findByRole("button", {
-				name: "Projects",
+			await user.click(
+				await screen.findByRole("button", { name: "Collapse Pinned section" }),
+			);
+			const pinnedToggle = screen.getByRole("button", {
+				name: "Expand Pinned section",
 			});
 			const chatsHeading = screen.getByRole("heading", { name: "Chats" });
 			const rowLink = screen.getByRole("link", { name: /Free chat/ });
 			// The Billing folder renders only once the section opens.
-			mockLayout((element) => {
+			mockDragLayout((element) => {
 				const billing = screen.queryByRole("link", { name: "Billing" });
-				const held = [sectionToggle, billing, chatsHeading].filter(
+				const held = [pinnedToggle, billing, chatsHeading].filter(
 					(node) => node && element.contains(node),
 				);
 				if (held.length > 1) {
 					return box(0, 600);
 				}
-				if (element.contains(sectionToggle)) {
+				if (element.contains(pinnedToggle)) {
 					return box(0, 50);
 				}
 				if (billing && element.contains(billing)) {
 					return box(60, 40);
 				}
-				if (element.contains(chatsHeading)) {
-					return box(200, 300);
-				}
 				return element.contains(rowLink) ? box(240, 40) : box(0, 0);
 			});
-			return { update, sectionToggle };
+			return { user, update };
 		};
 
-		it("opens on a mouse drag over its header, where a drop moves nothing", async () => {
-			const { update, sectionToggle } = await renderCollapsedProjects();
+		it("opens on a mouse drag over its header, so the drag reaches a folder", async () => {
+			const { update } = await renderCollapsedPinned();
 
-			await mouseDragRow("Free chat", 25);
+			await mouseDragRow("Free chat", 25, () => {
+				fireEvent.pointerMove(document, {
+					pointerId: 1,
+					isPrimary: true,
+					pointerType: "mouse",
+					clientX: 10,
+					clientY: 80,
+				});
+			});
+
 			await waitFor(() =>
-				expect(screen.getByRole("status")).toHaveTextContent(
-					"Chat Free chat was dropped. It did not move.",
-				),
+				expect(update).toHaveBeenCalledWith("c1", {
+					project_id: mockBillingProject.id,
+				}),
 			);
-
-			expect(sectionToggle).toHaveAttribute("aria-expanded", "true");
-			expect(localStorage.getItem(collapsedKey)).toBeNull();
-			expect(update).not.toHaveBeenCalled();
 		});
 
 		it("lets a keyboard drag reach a folder through its header", async () => {
-			const user = userEvent.setup();
-			const { update, sectionToggle } = await renderCollapsedProjects();
+			const { user, update } = await renderCollapsedPinned();
 
 			screen.getByRole("link", { description: DRAG_INSTRUCTIONS }).focus();
 			await user.keyboard("[Space]");
 			await user.keyboard("[ArrowUp]");
 			await waitFor(() =>
 				expect(screen.getByRole("status")).toHaveTextContent(
-					"Chat Free chat is over Projects.",
+					"Chat Free chat is over Pinned.",
 				),
 			);
-			expect(sectionToggle).toHaveAttribute("aria-expanded", "true");
 			await user.keyboard("[ArrowDown]");
 			await waitFor(() =>
 				expect(screen.getByRole("status")).toHaveTextContent(
@@ -1733,17 +2033,22 @@ describe("ChatsSidebar project drops", () => {
 });
 
 describe("ChatsSidebar pinned reordering", () => {
+	const mockOpsProject = {
+		...MockChatProject,
+		id: "ops",
+		organization_id: MockOrganization2.id,
+	};
+
 	beforeEach(stubDragDom);
 
 	const ROW_HEIGHT = 40;
 
 	// dnd-kit's keyboard sensor picks the drop target from measured rects, so
 	// the rows stack in document order and ArrowDown reaches the next row.
-	const layoutSortableRows = () => {
-		const rows = screen.getAllByRole("link", {
-			description: DRAG_INSTRUCTIONS,
-		});
-		mockLayout((element) => {
+	const layoutSortableRows = (
+		rows = screen.getAllByRole("link", { description: DRAG_INSTRUCTIONS }),
+	) => {
+		mockDragLayout((element) => {
 			const held = rows.filter((row) => element.contains(row));
 			if (held.length > 1) {
 				return DOMRect.fromRect({ width: 300, height: 600 });
@@ -1821,6 +2126,95 @@ describe("ChatsSidebar pinned reordering", () => {
 					expect(errorToast).toHaveBeenCalledWith("Reorder rejected"),
 				);
 			}
+		},
+	);
+
+	it("reorders pinned projects apart from pinned chats, by their full names", async () => {
+		const user = userEvent.setup();
+		const launchName = `Launch (${MockDefaultOrganization.display_name})`;
+		const orders: unknown[] = [];
+		server.use(
+			http.get("/api/experimental/chats/projects", () =>
+				HttpResponse.json([MockChatProject, mockOpsProject]),
+			),
+			http.put(
+				"/api/experimental/chats/projects/pins/order",
+				async ({ request }) => {
+					orders.push(await request.json());
+					return new HttpResponse(null, { status: 204 });
+				},
+			),
+		);
+		render(
+			<Wrapper organizations={[MockDefaultOrganization, MockOrganization2]}>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[buildChat({ id: "pinned", title: "Pinned", pin_order: 1 })]}
+				/>
+			</Wrapper>,
+		);
+
+		const launch = await screen.findByRole("link", { name: launchName });
+		layoutSortableRows([
+			launch,
+			screen.getByRole("link", { name: /My Organization 2/ }),
+		]);
+		launch.focus();
+		await user.keyboard("[Space]");
+		await user.keyboard("[ArrowDown]");
+		await waitFor(() =>
+			expect(screen.getByRole("status")).toHaveTextContent(
+				`Project ${launchName} is at position 2 of 2.`,
+			),
+		);
+		await waitFor(() => expect(launch).toHaveFocus());
+		await user.keyboard("[Space]");
+
+		await waitFor(() =>
+			expect(orders).toEqual([
+				{ project_ids: [mockOpsProject.id, MockChatProject.id] },
+			]),
+		);
+	});
+
+	it.each([
+		{ organization: MockDefaultOrganization, action: "Move down" },
+		{ organization: MockOrganization2, action: "Move up" },
+	])(
+		"$action on a pinned project reorders the projects without dragging",
+		async ({ organization, action }) => {
+			const user = userEvent.setup();
+			const orders: unknown[] = [];
+			server.use(
+				http.get("/api/experimental/chats/projects", () =>
+					HttpResponse.json([MockChatProject, mockOpsProject]),
+				),
+				http.put(
+					"/api/experimental/chats/projects/pins/order",
+					async ({ request }) => {
+						orders.push(await request.json());
+						return new HttpResponse(null, { status: 204 });
+					},
+				),
+			);
+			render(
+				<Wrapper organizations={[MockDefaultOrganization, MockOrganization2]}>
+					<ChatsSidebar {...defaultProps} />
+				</Wrapper>,
+			);
+
+			await user.click(
+				await screen.findByRole("button", {
+					name: `Open project actions for Launch (${organization.display_name})`,
+				}),
+			);
+			await user.click(await screen.findByRole("menuitem", { name: action }));
+
+			await waitFor(() =>
+				expect(orders).toEqual([
+					{ project_ids: [mockOpsProject.id, MockChatProject.id] },
+				]),
+			);
 		},
 	);
 
@@ -2717,6 +3111,9 @@ describe("ChatsSidebar read state actions", () => {
 			const user = userEvent.setup();
 			const update = vi.spyOn(API.experimental, "updateChat");
 			const errorToast = vi.spyOn(toast, "error");
+			const getSummaries = vi
+				.spyOn(API.experimental, "getChatProjectSummaries")
+				.mockResolvedValue([]);
 			if (fails) {
 				update.mockRejectedValue(new Error("Read state rejected"));
 			} else {
@@ -2736,6 +3133,7 @@ describe("ChatsSidebar read state actions", () => {
 					/>
 				</Wrapper>,
 			);
+			await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
 			await user.click(
 				screen.getByRole("button", {
 					name: "Open actions for Read state chat",
@@ -2749,6 +3147,9 @@ describe("ChatsSidebar read state actions", () => {
 				await waitFor(() =>
 					expect(errorToast).toHaveBeenCalledWith("Read state rejected"),
 				);
+			} else {
+				// The chat's project counts its unread chats.
+				await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(2));
 			}
 		},
 	);

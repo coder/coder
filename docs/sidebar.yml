@@ -1,0 +1,42 @@
+# Sidebar for coder.com/docs, compiled into docs/manifest.json.
+#
+# Edit the sidebar.yml files, not docs/manifest.json. After editing, run
+# "make gen/docs-manifest" to format the sources and rebuild docs/manifest.json.
+#
+# Each docs folder holds a sidebar.yml next to the pages it orders. This root
+# file lists the manifest versions and the top-level routes in sidebar order.
+# Every other sidebar.yml holds one route and its direct children.
+#
+# A child that has children of its own lives in a sidebar.yml in a subfolder,
+# and the parent lists it as "- folder: admin/users". A folder entry sets no
+# other key. The folder is relative to the folder of the file that lists it, so
+# moving a folder carries its sidebar with it.
+#
+# Paths name pages relative to the folder of the file that holds them.
+#
+# Keys appear in this order: title, path, folder, children. Descriptions,
+# icon_path, and state do not go here. A page sets them in its own front
+# matter, and a generated route takes them from its generator's overlays.yml.
+# A route that sets folder and other keys gets its children from the
+# sidebar.yml that a doc generator writes in that folder, so it sets no
+# children list of its own.
+#
+# make lint/docs-manifest fails when a folder with pages has no sidebar.yml or
+# when a sidebar.yml leaves out a page in its folder.
+
+versions: [main]
+routes:
+  - title: Home
+    path: ./README.md
+  - folder: get-started
+  - folder: install
+  - folder: templates
+  - folder: workspaces
+  - folder: coder-agents
+  - folder: ai-governance
+  - folder: agent-relay
+  - title: MCP server
+    path: ./mcp-server.md
+  - folder: admin
+  - folder: reference
+  - folder: support

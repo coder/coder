@@ -1,17 +1,9 @@
 ---
 title: Test and publish Coder templates through CI/CD
+description: Test and publish your Coder templates automatically through a CI/CD pipeline.
 ---
 
-<div>
-  <a href="https://github.com/matifali" style="text-decoration: none; color: inherit;">
-    <span style="vertical-align:middle;">Muhammad Atif Ali</span>
-  </a>
-</div>
-November 15, 2024
-
----
-
-## Overview
+## What this guide covers
 
 This guide demonstrates how to test and publish Coder templates in a Continuous Integration (CI) pipeline using the [coder/setup-action](https://github.com/coder/setup-coder).
 This workflow makes sure your templates are validated, tested, and promoted seamlessly.

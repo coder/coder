@@ -1,0 +1,7 @@
+title: Agent API
+path: ./index.md
+children:
+  - title: Debug
+    path: ./debug.md
+  - title: Schemas
+    path: ./schemas.md

@@ -10,6 +10,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
@@ -48,8 +49,11 @@ WHERE application_name = $1 AND datname = current_database() AND wait_event_type
 }
 
 // blockingObserver is a database whose queries block until released and
-// ignore cancellation, like a PostgreSQL driver in the middle of a query.
+// ignore cancellation, like a PostgreSQL driver in the middle of a query. With
+// heartbeatErr set, they fail at once instead. Record writes fail like a
+// database without the attempt tables.
 type blockingObserver struct {
+	heartbeatErr error
 	entered      chan struct{}
 	release      chan struct{}
 	returned     chan struct{}
@@ -83,13 +87,24 @@ func (d blockingObserverDriver) Open(string) (driver.Conn, error) {
 
 type blockingObserverConn struct{ o *blockingObserver }
 
+// errNoAttemptTables is what PostgreSQL returns before the attempt tables
+// exist.
+var errNoAttemptTables = &pq.Error{Code: "42P01"}
+
 func (blockingObserverConn) Prepare(string) (driver.Stmt, error) {
 	return nil, xerrors.New("not supported")
 }
 func (blockingObserverConn) Close() error              { return nil }
 func (blockingObserverConn) Begin() (driver.Tx, error) { return nil, xerrors.New("not supported") }
 
+func (blockingObserverConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	return nil, errNoAttemptTables
+}
+
 func (c blockingObserverConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	if c.o.heartbeatErr != nil {
+		return nil, c.o.heartbeatErr
+	}
 	c.o.enteredOnce.Do(func() { close(c.o.entered) })
 	<-c.o.release
 	c.o.returnedOnce.Do(func() { close(c.o.returned) })
@@ -224,10 +239,8 @@ func TestReporter(t *testing.T) {
 		db := testSQLDB(t)
 		const appName = "test/heartbeat-check-fails"
 
-		// A closed pool fails every reporting query.
-		observer, err := sql.Open("postgres", "")
-		require.NoError(t, err)
-		require.NoError(t, observer.Close())
+		failing, observer := newBlockingObserver(t)
+		failing.heartbeatErr = sql.ErrConnDone
 
 		holder, err := db.BeginTx(ctx, nil)
 		require.NoError(t, err)

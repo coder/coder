@@ -16,6 +16,7 @@ const mockDefaultSystemPrompt = "You are Coder, an AI coding assistant.";
 const saveOrder: string[] = [];
 
 const baseArgs: InstructionsPageViewProps = {
+	canViewDeploymentConfig: true,
 	canEditDeploymentConfig: true,
 	systemPromptData: {
 		system_prompt: "Always explain tradeoffs before proposing a change.",
@@ -502,20 +503,25 @@ export const PartialSaveFailureCancelResyncsToServer: Story = {
 	},
 };
 
+const organizationInstructionsSettingsProps = {
+	systemPrompt:
+		"Use the platform team's templates and run make lint before opening a pull request.",
+	isLoading: false,
+	loadError: null,
+	refetchError: null,
+	onSave: fn(),
+	isSaving: false,
+	saveError: null,
+	onResetSave: fn(),
+};
+
 const organizationInstructionsArgs = {
 	organization: MockDefaultOrganization,
 	organizations: [MockDefaultOrganization, MockOrganization2],
 	organizationInstructions: (
 		<OrganizationInstructionsSettings
-			systemPrompt="Use the platform team's templates and run make lint before opening a pull request."
-			isLoading={false}
-			loadError={null}
-			refetchError={null}
+			{...organizationInstructionsSettingsProps}
 			canEdit
-			onSave={fn()}
-			isSaving={false}
-			saveError={null}
-			onResetSave={fn()}
 		/>
 	),
 } satisfies Partial<InstructionsPageViewProps>;
@@ -537,7 +543,26 @@ export const SingleOrganization: Story = {
 };
 
 export const OrganizationInstructionsOnly: Story = {
-	args: { ...organizationInstructionsArgs, canEditDeploymentConfig: false },
+	args: {
+		...organizationInstructionsArgs,
+		canViewDeploymentConfig: false,
+		canEditDeploymentConfig: false,
+	},
+	parameters: pixelCapture,
+};
+
+export const DeploymentInstructionsReadOnly: Story = {
+	args: {
+		...organizationInstructionsArgs,
+		canEditDeploymentConfig: false,
+		planModeInstructionsData: { plan_mode_instructions: "" },
+		organizationInstructions: (
+			<OrganizationInstructionsSettings
+				{...organizationInstructionsSettingsProps}
+				canEdit={false}
+			/>
+		),
+	},
 	parameters: pixelCapture,
 };
 
