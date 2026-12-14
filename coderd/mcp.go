@@ -1433,6 +1433,19 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	aReq, commitAudit := audit.InitRequest[database.AuditableMCPServerUserToken](rw, &audit.RequestParams{
+		Audit:          *api.Auditor.Load(),
+		Log:            api.Logger,
+		OrganizationID: config.OrganizationID,
+		Request:        r,
+		Action:         database.AuditActionCreate,
+		AdditionalFields: mcpServerUserTokenAuditFields{
+			MCPServerConfigID:   config.ID,
+			MCPServerConfigSlug: config.Slug,
+		},
+	})
+	defer commitAudit()
+
 	if !config.Enabled {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "MCP server is not enabled.",
@@ -1601,8 +1614,6 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	aReq, commitAudit := api.auditMCPServerUserToken(rw, r, database.AuditActionCreate, config)
-	defer commitAudit()
 	if oldToken.ID != uuid.Nil {
 		aReq.Action = database.AuditActionWrite
 		aReq.Old = oldToken.Auditable(username)
@@ -1633,20 +1644,6 @@ func writeMCPConfigSupersededDuringAuth(ctx context.Context, rw http.ResponseWri
 type mcpServerUserTokenAuditFields struct {
 	MCPServerConfigID   uuid.UUID `json:"mcp_server_config_id"`
 	MCPServerConfigSlug string    `json:"mcp_server_config_slug"`
-}
-
-func (api *API) auditMCPServerUserToken(rw http.ResponseWriter, r *http.Request, action database.AuditAction, config database.MCPServerConfig) (*audit.Request[database.AuditableMCPServerUserToken], func()) {
-	return audit.InitRequest[database.AuditableMCPServerUserToken](rw, &audit.RequestParams{
-		Audit:          *api.Auditor.Load(),
-		Log:            api.Logger,
-		OrganizationID: config.OrganizationID,
-		Request:        r,
-		Action:         action,
-		AdditionalFields: mcpServerUserTokenAuditFields{
-			MCPServerConfigID:   config.ID,
-			MCPServerConfigSlug: config.Slug,
-		},
-	})
 }
 
 // Removes the user's stored OAuth2 token for an MCP server.
@@ -1706,9 +1703,18 @@ func (api *API) disconnectMCPServerOAuth2(rw http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 
 	var (
-		config database.MCPServerConfig
-		token  database.MCPServerUserToken
+		config            database.MCPServerConfig
+		token             database.MCPServerUserToken
+		auditFields       = &mcpServerUserTokenAuditFields{}
+		aReq, commitAudit = audit.InitRequest[database.AuditableMCPServerUserToken](rw, &audit.RequestParams{
+			Audit:            *api.Auditor.Load(),
+			Log:              api.Logger,
+			Request:          r,
+			Action:           database.AuditActionDelete,
+			AdditionalFields: auditFields,
+		})
 	)
+	defer commitAudit()
 	// Serializable isolation keeps the revoked token aligned with the row deleted locally.
 	err := api.Database.InTx(func(tx database.Store) error {
 		//nolint:gocritic // Update permission permits this revocation read.
@@ -1757,9 +1763,9 @@ func (api *API) disconnectMCPServerOAuth2(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	aReq, commitAudit := api.auditMCPServerUserToken(rw, r, database.AuditActionDelete, config)
-	defer commitAudit()
 	aReq.Old = token.Auditable(username)
+	aReq.UpdateOrganizationID(config.OrganizationID)
+	*auditFields = mcpServerUserTokenAuditFields{MCPServerConfigID: config.ID, MCPServerConfigSlug: config.Slug}
 
 	resp := codersdk.MCPServerOAuth2DisconnectResponse{}
 	if config.AuthType == "oauth2" {
