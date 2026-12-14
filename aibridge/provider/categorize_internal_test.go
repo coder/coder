@@ -1,9 +1,13 @@
 package provider
 
 import (
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/anthropics/anthropic-sdk-go/shared"
+	"github.com/openai/openai-go/v3"
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/xerrors"
 
@@ -94,6 +98,18 @@ func TestOpenAICategorizeError(t *testing.T) {
 	t.Parallel()
 
 	p := &OpenAI{}
+	t.Run("SDK status without reading the body", func(t *testing.T) {
+		t.Parallel()
+		const payload = "upstream unavailable"
+		body := strings.NewReader(payload)
+		err := &openai.Error{
+			StatusCode: http.StatusServiceUnavailable,
+			Response:   &http.Response{Body: io.NopCloser(body)},
+		}
+		assert.Equal(t, ptr(recorder.ErrorTypeOverloaded), p.CategorizeError(err))
+		assert.Equal(t, len(payload), body.Len())
+	})
+
 	envelope := func(status int, typ string) *intercept.ResponseError {
 		return intercept.NewResponseError("", typ, "", status, 0)
 	}

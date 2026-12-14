@@ -1,11 +1,13 @@
 import { useState } from "react";
-import type { WorkspaceAgent } from "#/api/typesGenerated";
+import type { Workspace, WorkspaceAgent } from "#/api/typesGenerated";
 import type { UserRightPanelTab } from "../../utils/rightPanelTabs";
 import { useTabPanelState } from "../ChatsSidebar/tabs/SidebarTabView";
 import { PreviewFrame } from "./PreviewFrame";
+import { getPreviewUnavailableMessage } from "./previewAvailability";
 
 type PreviewPanelProps = {
-	agent: WorkspaceAgent;
+	workspace: Workspace;
+	agent: WorkspaceAgent | undefined;
 	tab: Extract<UserRightPanelTab, { kind: "preview" }>;
 	/** Changing it loads the preview again. */
 	reloadCount: number;
@@ -13,6 +15,7 @@ type PreviewPanelProps = {
 
 /** Shows a port or file preview that the agent opened with `open_preview`. */
 export const PreviewPanel: React.FC<PreviewPanelProps> = ({
+	workspace,
 	agent,
 	tab,
 	reloadCount,
@@ -25,10 +28,14 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 		setActivated(true);
 	}
 
-	if (agent.status !== "connected") {
+	const unavailableMessage = getPreviewUnavailableMessage({
+		workspaceStatus: workspace.latest_build.status,
+		agentStatus: agent?.status,
+	});
+	if (unavailableMessage) {
 		return (
 			<div className="flex h-full items-center justify-center px-6 text-center text-xs text-content-secondary">
-				The preview will be available once the workspace agent reconnects.
+				{unavailableMessage}
 			</div>
 		);
 	}

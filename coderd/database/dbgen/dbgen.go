@@ -992,7 +992,7 @@ func Workspace(t testing.TB, db database.Store, orig database.WorkspaceTable) da
 		LastUsedAt:        takeFirst(orig.LastUsedAt, dbtime.Now()),
 		Name:              takeFirst(orig.Name, testutil.GetRandomName(t)),
 		AutostartSchedule: orig.AutostartSchedule,
-		Ttl:               orig.Ttl,
+		TTL:               orig.TTL,
 		AutomaticUpdates:  takeFirst(orig.AutomaticUpdates, database.AutomaticUpdatesNever),
 		NextStartAt:       orig.NextStartAt,
 	})

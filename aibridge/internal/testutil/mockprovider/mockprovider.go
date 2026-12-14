@@ -58,4 +58,4 @@ func (m *MockProvider) CreateInterceptor(w http.ResponseWriter, r *http.Request,
 }
 
 // CreateExtractor returns nil, so proxied requests forward without extraction.
-func (*MockProvider) CreateExtractor(string) extractors.Extractor { return nil }
+func (*MockProvider) CreateExtractor(string, slog.Logger) extractors.Extractor { return nil }
