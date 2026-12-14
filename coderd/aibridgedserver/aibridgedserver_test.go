@@ -128,6 +128,27 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
+			// The secret is checked first: the OAuth2 token is never looked up.
+			name:        "invalid key secret on OAuth2 key",
+			expectedErr: aibridgedserver.ErrInvalidKey,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.HashedSecret = []byte("differentsecret")
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), gomock.Any()).Times(0)
+			},
+		},
+		{
+			// The secret is checked before the key's scopes.
+			name:        "invalid key secret on application connect key",
+			expectedErr: aibridgedserver.ErrInvalidKey,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.HashedSecret = []byte("differentsecret")
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
 			name:        "unknown user",
 			expectedErr: aibridgedserver.ErrUnknownUser,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
