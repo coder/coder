@@ -3490,6 +3490,104 @@ func TestUserOIDCMergeStateParam(t *testing.T) {
 	})
 }
 
+// TestUserOAuth2GithubMergeStateParam covers how the GitHub login callback
+// handles an oidc_merge_state value when the browser has no conversion
+// cookie. The test OAuth2 config accepts any code and doesn't verify PKCE,
+// so the callback relies on the state check alone.
+//
+//nolint:bodyclose // oauth2BrowserGet closes response bodies in t.Cleanup.
+func TestUserOAuth2GithubMergeStateParam(t *testing.T) {
+	t.Parallel()
+
+	const callbackPath = "/api/v2/users/oauth2/github/callback"
+
+	setup := func(t *testing.T, email string) (*codersdk.Client, codersdk.CreateFirstUserResponse) {
+		t.Helper()
+		client := coderdtest.New(t, &coderdtest.Options{
+			GithubOAuth2Config: &coderd.GithubOAuth2Config{
+				OAuth2Config:  &testutil.OAuth2Config{},
+				AllowSignups:  true,
+				AllowEveryone: true,
+				ListOrganizationMemberships: func(context.Context, *http.Client) ([]*github.Membership, error) {
+					return []*github.Membership{}, nil
+				},
+				TeamMembership: func(context.Context, *http.Client, string, string, string) (*github.Membership, error) {
+					return nil, xerrors.New("no teams")
+				},
+				AuthenticatedUser: func(context.Context, *http.Client) (*github.User, error) {
+					return &github.User{
+						ID:    github.Int64(5454),
+						Login: github.String("merge-state"),
+					}, nil
+				},
+				ListEmails: func(context.Context, *http.Client) ([]*github.UserEmail, error) {
+					return []*github.UserEmail{{
+						Email:    github.String(email),
+						Verified: github.Bool(true),
+						Primary:  github.Bool(true),
+					}}, nil
+				},
+			},
+		})
+		return client, coderdtest.CreateFirstUser(t, client)
+	}
+
+	loginWithMergeState := func(t *testing.T, client *codersdk.Client, state string) (*http.Response, string) {
+		t.Helper()
+		browser := newOAuth2Browser(t)
+		res := oauth2BrowserGet(t, browser, client, callbackPath, url.Values{"oidc_merge_state": {state}}, "")
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+
+		res = oauth2BrowserGet(t, browser, client, callbackPath, url.Values{"code": {"code"}, "state": {state}}, "")
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Empty(t, authCookieValue(res.Cookies()), "no session cookie")
+		for _, cookie := range browser.Jar.Cookies(client.URL) {
+			require.NotEqual(t, codersdk.OAuth2StateCookie, cookie.Name, "state cookie must not outlive the callback")
+		}
+		return res, string(body)
+	}
+
+	// The login route ignores a state without the merge prefix and
+	// generates its own, so the callback state no longer matches the cookie.
+	t.Run("UnprefixedIgnored", func(t *testing.T) {
+		t.Parallel()
+		email := "github-unprefixed@coder.com"
+		client, _ := setup(t, email)
+
+		res, body := loginWithMergeState(t, client, "state-"+uuid.NewString())
+		require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+		require.Contains(t, body, "State mismatched.")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		users, err := client.Users(ctx, codersdk.UsersRequest{Search: email})
+		require.NoError(t, err)
+		require.Empty(t, users.Users, "account must not be created")
+	})
+
+	// The login route accepts a prefixed state, and the handler then
+	// requires the signed conversion cookie. The GitHub identity maps to an
+	// existing password account so the request reaches the conversion
+	// check.
+	t.Run("PrefixedRequiresConvertCookie", func(t *testing.T) {
+		t.Parallel()
+		email := "github-prefixed@coder.com"
+		client, owner := setup(t, email)
+		_, user := coderdtest.CreateAnotherUserMutators(t, client, owner.OrganizationID, nil, func(r *codersdk.CreateUserRequestWithOrgs) {
+			r.Email = email
+		})
+
+		res, body := loginWithMergeState(t, client, httpmw.OAuth2MergeStatePrefix+uuid.NewString())
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		require.Contains(t, body, "Convert to oauth cookie not found")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		info, err := client.User(ctx, user.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.LoginTypePassword, info.LoginType, "login type must not change")
+	})
+}
+
 func authCookieValue(cookies []*http.Cookie) string {
 	for _, cookie := range cookies {
 		if cookie.Name == codersdk.SessionTokenCookie {

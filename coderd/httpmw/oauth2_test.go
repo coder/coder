@@ -419,12 +419,13 @@ func TestOAuth2HostPrefixFlowCookies(t *testing.T) {
 
 	// An unprefixed state cookie, as left from before the host prefix was
 	// enabled, must be ignored.
+	// It is sent first because r.Cookie returns the first match.
 	req = httptest.NewRequest("GET", callbackPath+"?code=test&state="+url.QueryEscape(state), nil)
 	req.Host = host
+	req.AddCookie(&http.Cookie{Name: codersdk.OAuth2StateCookie, Value: "other-state"})
 	for _, c := range res.Result().Cookies() {
 		req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
 	}
-	req.AddCookie(&http.Cookie{Name: codersdk.OAuth2StateCookie, Value: "other-state"})
 	res = httptest.NewRecorder()
 	handler.ServeHTTP(res, req)
 	require.Equal(t, http.StatusOK, res.Result().StatusCode)
