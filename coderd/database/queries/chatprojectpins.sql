@@ -53,7 +53,7 @@ WITH own_chats AS (
         )) AS unread_count,
         bool_or(c.status IN ('running', 'interrupting')) AS running,
         bool_or(c.status IN ('requires_action', 'error', 'paused')) AS needs_attention,
-        MAX(c.updated_at)::timestamptz AS last_activity_at
+        MAX(c.turn_started_at)::timestamptz AS last_activity_at
     FROM chats c
     WHERE c.owner_id = @user_id::uuid AND c.project_id IS NOT NULL AND c.parent_chat_id IS NULL AND c.archived = false
     GROUP BY c.project_id

@@ -14,6 +14,7 @@ import {
 import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatListSources } from "#/api/typesGenerated";
+import { compareTimestamps } from "#/utils/time";
 import { authorizationKey } from "./authCheck";
 import { organizationsPermissions } from "./organizations";
 import { workspaceQuotaKey } from "./workspaceQuota";
@@ -702,36 +703,6 @@ export const applyWatchedChatCreatedOrUnarchived = (
 	void invalidateChatSearches(queryClient);
 };
 
-const parseUpdatedAtInstant = (updatedAt: string) => {
-	const match = updatedAt.match(/^(.*?)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/);
-	if (!match) {
-		const epochMs = Date.parse(updatedAt);
-		return Number.isNaN(epochMs) ? undefined : { epochMs, fractionalNanos: 0 };
-	}
-
-	const [, timestampWithoutFraction, fractionalSeconds = "", timezone] = match;
-	const epochMs = Date.parse(`${timestampWithoutFraction}${timezone}`);
-	if (Number.isNaN(epochMs)) {
-		return undefined;
-	}
-	return {
-		epochMs,
-		fractionalNanos: Number(fractionalSeconds.slice(0, 9).padEnd(9, "0")),
-	};
-};
-
-const compareUpdatedAtInstants = (a: string, b: string): number => {
-	const parsedA = parseUpdatedAtInstant(a);
-	const parsedB = parseUpdatedAtInstant(b);
-	if (!parsedA || !parsedB) {
-		return a.localeCompare(b);
-	}
-	if (parsedA.epochMs !== parsedB.epochMs) {
-		return parsedA.epochMs - parsedB.epochMs;
-	}
-	return parsedA.fractionalNanos - parsedB.fractionalNanos;
-};
-
 type MergeWatchedChatOptions = {
 	readonly eventKind: TypesGen.ChatWatchEventKind;
 	readonly activeChatId?: string;
@@ -860,7 +831,7 @@ export const mergeWatchedChatSummary = (
 	const isDiffStatusEvent = eventKind === "diff_status_change";
 	const isContextDirtyEvent = eventKind === "context_dirty";
 	const isProjectEvent = eventKind === "project_change";
-	const updatedAtComparison = compareUpdatedAtInstants(
+	const updatedAtComparison = compareTimestamps(
 		cachedChat.updated_at,
 		watchedChat.updated_at,
 	);
@@ -877,7 +848,7 @@ export const mergeWatchedChatSummary = (
 		isTitleEvent &&
 		(!cachedChat.title_updated_at ||
 			!watchedChat.title_updated_at ||
-			compareUpdatedAtInstants(
+			compareTimestamps(
 				cachedChat.title_updated_at,
 				watchedChat.title_updated_at,
 			) < 0);
@@ -971,6 +942,9 @@ export const mergeWatchedChatSummary = (
 	const nextUpdatedAt = adoptsRowFields
 		? watchedChat.updated_at
 		: cachedChat.updated_at;
+	const nextTurnStartedAt = adoptsRowFields
+		? watchedChat.turn_started_at
+		: cachedChat.turn_started_at;
 	// A move does not change updated_at, so only its own event can order it.
 	const nextProjectId = isProjectEvent
 		? watchedChat.project_id
@@ -991,6 +965,7 @@ export const mergeWatchedChatSummary = (
 		nextSummary === cachedChat.summary &&
 		nextHasUnread === cachedChat.has_unread &&
 		nextUpdatedAt === cachedChat.updated_at &&
+		nextTurnStartedAt === cachedChat.turn_started_at &&
 		nextContext === cachedChat.context &&
 		nextProjectId === cachedChat.project_id &&
 		nextQueuedForCapacity === (cachedChat.queued_for_capacity ?? false)
@@ -1011,6 +986,7 @@ export const mergeWatchedChatSummary = (
 		summary: nextSummary,
 		has_unread: nextHasUnread,
 		updated_at: nextUpdatedAt,
+		turn_started_at: nextTurnStartedAt,
 		context: nextContext,
 		project_id: nextProjectId,
 		queued_for_capacity: nextQueuedForCapacity,
@@ -1158,18 +1134,44 @@ export const removeInactiveStatusFilteredChatLists = (
 };
 
 /**
- * Refetches the shown chat lists that could list a root chat but have not
- * loaded it. A watch event cannot add the row itself: it carries no
- * subagents or unread state, and the server applies the list's filters.
+ * Refetches the shown chat lists that should list a root chat among their
+ * loaded rows but have not loaded it. A watch event cannot add the row: it
+ * carries no subagents or unread state, and the server applies the filters.
  */
 export const invalidateChatListsMissingChat = (
 	queryClient: QueryClient,
 	chat: TypesGen.Chat,
 	{ isOwnProjectChat }: { isOwnProjectChat: boolean },
 ) => {
-	const hasLoadedWithoutChat = (data: unknown): boolean =>
-		isInfiniteChatsCacheData(data) &&
-		!data.pages.some((page) => page.some((c) => c.id === chat.id));
+	// Watch events reach only a chat's owner (the server's
+	// ChatWatchEventChannel), so the chat's owner is the viewer, whose pins
+	// the server lists first.
+	const isViewerPin = (c: TypesGen.Chat) =>
+		c.owner_id === chat.owner_id && c.pin_order > 0;
+	const isMissingFromLoadedRows = (data: unknown): boolean => {
+		if (!isInfiniteChatsCacheData(data)) {
+			return false;
+		}
+		const rows = data.pages.flat();
+		if (rows.some((row) => row.id === chat.id)) {
+			return false;
+		}
+		// A pin sorts above the unpinned rows, and a short last page means
+		// the list has no further page for the chat to be on.
+		if (
+			isViewerPin(chat) ||
+			(data.pages.at(-1)?.length ?? 0) < DEFAULT_CHAT_PAGE_LIMIT
+		) {
+			return true;
+		}
+		// Unpinned rows sort by turn_started_at, newest first. The server
+		// breaks a tie by ID, so a tie refetches too.
+		return rows.some(
+			(row) =>
+				!isViewerPin(row) &&
+				compareTimestamps(chat.turn_started_at, row.turn_started_at) >= 0,
+		);
+	};
 	const invalidations = [
 		queryClient.invalidateQueries({
 			queryKey: chatListFamilyKey,
@@ -1179,7 +1181,7 @@ export const invalidateChatListsMissingChat = (
 					(archived === undefined || archived === chat.archived) &&
 					!leavesOutOwnChats(queryKey[chatListFamilyKey.length]) &&
 					!(isOwnProjectChat && excludesOwnProjectChats(queryKey)) &&
-					hasLoadedWithoutChat(state.data)
+					isMissingFromLoadedRows(state.data)
 				);
 			},
 		}),
@@ -1191,7 +1193,7 @@ export const invalidateChatListsMissingChat = (
 				predicate: ({ queryKey, state }) =>
 					archivedFilterForProjectListKey(queryKey) === chat.archived &&
 					!leavesOutOwnChats(queryKey[chatProjectListFamilyKey.length + 1]) &&
-					hasLoadedWithoutChat(state.data),
+					isMissingFromLoadedRows(state.data),
 			}),
 		);
 	}

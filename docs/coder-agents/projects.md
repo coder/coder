@@ -16,7 +16,7 @@ The **Your projects** tab lists the projects you own.
 The **Shared with you** tab lists projects that other users own and you can use.
 Each card shows **Needs attention** or **Thinking** if one of your chats in the project is in that state, or else how many of your chats are unread or read.
 It also shows who the project is shared with, such as **2 members, 1 group**, counting the owner as a member, and starts with **Everyone** when the project is shared with the whole organization.
-Last, it shows when your chats in the project last changed.
+Last, it shows when a turn last started in one of your chats in the project.
 [Pinned projects](#pin-a-project) also appear in the sidebar.
 
 ## What a project provides

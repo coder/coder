@@ -224,6 +224,7 @@ const makeChat = (
 	status: "running",
 	created_at: "2025-01-01T00:00:00.000Z",
 	updated_at: "2025-01-01T00:00:00.000Z",
+	turn_started_at: "2025-01-01T00:00:00.000Z",
 	archived: false,
 	shared: false,
 	pin_order: 0,
@@ -846,6 +847,67 @@ describe("invalidateChatListsMissingChat", () => {
 				.filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
 				.map(([name]) => name);
 			expect(invalidated).toEqual(expected);
+		},
+	);
+
+	it.each([
+		// The loaded unpinned rows run from ...000009Z down to ...000001Z, so
+		// this chat sorts below the top row and above the last one. One
+		// microsecond is below the millisecond that Date.parse keeps.
+		{
+			turnStartedAt: "2025-01-01T00:00:00.000002Z",
+			pinOrder: 0,
+			isRefetched: true,
+		},
+		// The server breaks a tie by ID, so the chat may sort above the row.
+		{
+			turnStartedAt: "2025-01-01T00:00:00.000001Z",
+			pinOrder: 0,
+			isRefetched: true,
+		},
+		{
+			turnStartedAt: "2025-01-01T00:00:00.000000Z",
+			pinOrder: 0,
+			isRefetched: false,
+		},
+		// The viewer's pin sorts first whatever its turn start.
+		{
+			turnStartedAt: "2025-01-01T00:00:00.000000Z",
+			pinOrder: 2,
+			isRefetched: true,
+		},
+	])(
+		"refetches a full list only for a chat that sorts among its loaded rows ($turnStartedAt, pin $pinOrder)",
+		async ({ turnStartedAt, pinOrder, isRefetched }) => {
+			const queryClient = createTestQueryClient();
+			const key = chatListKey(toChatListParams());
+			const fullPage = [
+				// A loaded pin is not compared, whatever its turn start.
+				makeChat("pinned", {
+					pin_order: 1,
+					turn_started_at: "2024-01-01T00:00:00.000000Z",
+				}),
+				makeChat("newest", {
+					turn_started_at: "2025-01-01T00:00:00.000009Z",
+				}),
+				...Array.from({ length: 48 }, (_, i) =>
+					makeChat(`chat-${i}`, {
+						turn_started_at: "2025-01-01T00:00:00.000001Z",
+					}),
+				),
+			];
+			queryClient.setQueryData(key, { pages: [fullPage], pageParams: [0] });
+
+			await invalidateChatListsMissingChat(
+				queryClient,
+				makeChat("unloaded-chat", {
+					turn_started_at: turnStartedAt,
+					pin_order: pinOrder,
+				}),
+				{ isOwnProjectChat: false },
+			);
+
+			expect(queryClient.getQueryState(key)?.isInvalidated).toBe(isRefetched);
 		},
 	);
 });
@@ -3391,6 +3453,48 @@ describe("mergeWatchedChatSummary", () => {
 				eventKind: "status_change",
 			}).queued_for_capacity,
 		).toBe(false);
+	});
+
+	it.each<{
+		name: string;
+		eventKind: TypesGen.ChatWatchEventKind;
+		watchedUpdatedAt: string;
+		want: string;
+	}>([
+		{
+			name: "adopts the turn start of a fresh status event",
+			eventKind: "status_change",
+			watchedUpdatedAt: "2025-01-01T00:05:00.000Z",
+			want: "2025-01-01T00:05:00.000Z",
+		},
+		{
+			name: "keeps the cached turn start for a stale event",
+			eventKind: "status_change",
+			watchedUpdatedAt: "2024-12-31T00:00:00.000Z",
+			want: "2025-01-01T00:00:00.000Z",
+		},
+		{
+			name: "keeps the cached turn start for a title event",
+			eventKind: "title_change",
+			watchedUpdatedAt: "2025-01-01T00:05:00.000Z",
+			want: "2025-01-01T00:00:00.000Z",
+		},
+	])("$name", ({ eventKind, watchedUpdatedAt, want }) => {
+		const mockCachedChat = makeChat("chat-1", {
+			status: "waiting",
+			updated_at: "2025-01-01T00:00:00.000Z",
+			turn_started_at: "2025-01-01T00:00:00.000Z",
+		});
+		const mockWatchedChat = makeChat("chat-1", {
+			status: "running",
+			updated_at: watchedUpdatedAt,
+			turn_started_at: "2025-01-01T00:05:00.000Z",
+		});
+
+		expect(
+			mergeWatchedChatSummary(mockCachedChat, mockWatchedChat, { eventKind })
+				.turn_started_at,
+		).toBe(want);
 	});
 
 	it("leaves context untouched for non-context events", () => {

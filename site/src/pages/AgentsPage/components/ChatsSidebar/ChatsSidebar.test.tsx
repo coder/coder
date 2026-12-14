@@ -101,6 +101,7 @@ const buildChat = (overrides: Partial<Chat> = {}): Chat => ({
 	last_model_config_id: "model-1",
 	created_at: oneWeekAgo,
 	updated_at: oneWeekAgo,
+	turn_started_at: oneWeekAgo,
 	...overrides,
 });
 
@@ -231,13 +232,13 @@ describe("ChatsSidebar projects", () => {
 			id: "recent-chat",
 			title: "Recent chat",
 			project_id: MockChatProject.id,
-			updated_at: new Date(now - 1000).toISOString(),
+			turn_started_at: new Date(now - 1000).toISOString(),
 		});
 		const mockOlderChat = buildChat({
 			id: "older-chat",
 			title: "Older chat",
 			project_id: MockChatProject.id,
-			updated_at: new Date(now - 2000).toISOString(),
+			turn_started_at: new Date(now - 2000).toISOString(),
 		});
 		server.use(
 			http.get("/api/experimental/chats/projects", () =>
@@ -275,7 +276,7 @@ describe("ChatsSidebar projects", () => {
 						? {
 								...chat,
 								title: "Older chat with new activity",
-								updated_at: new Date(now).toISOString(),
+								turn_started_at: new Date(now).toISOString(),
 							}
 						: chat,
 				),
@@ -1225,12 +1226,12 @@ describe("ChatsSidebar sections", () => {
 							id: "owned-shared-chat",
 							title: "Owned shared chat",
 							shared: true,
-							updated_at: new Date().toISOString(),
+							turn_started_at: new Date().toISOString(),
 						}),
 						buildChat({
 							id: "owned-chat",
 							title: "Owned chat",
-							updated_at: new Date().toISOString(),
+							turn_started_at: new Date().toISOString(),
 						}),
 					]}
 				/>
@@ -1280,7 +1281,7 @@ describe("ChatsSidebar sections", () => {
 		const mockRecentChat = buildChat({
 			id: "recent-chat",
 			title: "Recent chat",
-			updated_at: new Date(now - 1000).toISOString(),
+			turn_started_at: new Date(now - 1000).toISOString(),
 		});
 		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
 		const renderChats = (chats: readonly Chat[]) => (
@@ -1295,7 +1296,7 @@ describe("ChatsSidebar sections", () => {
 		// A watch event or refetch moves the older chat to the top of Today.
 		const mockUpdatedOlderChat = {
 			...mockOlderChat,
-			updated_at: new Date(now).toISOString(),
+			turn_started_at: new Date(now).toISOString(),
 		};
 		rerender(renderChats([mockUpdatedOlderChat, mockRecentChat]));
 
@@ -1323,7 +1324,7 @@ describe("ChatsSidebar sections", () => {
 		const mockNewChat = buildChat({
 			id: "new-chat",
 			title: "New chat",
-			updated_at: new Date(now + 1000).toISOString(),
+			turn_started_at: new Date(now + 1000).toISOString(),
 		});
 		rerender(renderChats([mockNewChat, mockUpdatedOlderChat, mockRecentChat]));
 
@@ -1356,7 +1357,7 @@ describe("ChatsSidebar sections", () => {
 		const mockRecentChat = buildChat({
 			id: "recent-chat",
 			title: "Recent chat",
-			updated_at: new Date(now - 1000).toISOString(),
+			turn_started_at: new Date(now - 1000).toISOString(),
 		});
 		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
 		const renderChats = (chats: readonly Chat[]) => (
@@ -1371,7 +1372,7 @@ describe("ChatsSidebar sections", () => {
 		await act(async () => {});
 		rerender(
 			renderChats([
-				{ ...mockOlderChat, updated_at: new Date(now).toISOString() },
+				{ ...mockOlderChat, turn_started_at: new Date(now).toISOString() },
 				mockRecentChat,
 			]),
 		);
@@ -1394,7 +1395,7 @@ describe("ChatsSidebar sections", () => {
 			id: "idle-chat",
 			title: "Idle chat",
 			status: "waiting",
-			updated_at: new Date(Date.now() - 1000).toISOString(),
+			turn_started_at: new Date(Date.now() - 1000).toISOString(),
 		});
 		const mockPausedChat = buildChat({
 			id: "paused-chat",
@@ -1434,7 +1435,7 @@ describe("ChatsSidebar sections", () => {
 		const mockCreatedChat = buildChat({
 			id: "created-chat",
 			title: "Created",
-			updated_at: new Date(Date.now() + 1000).toISOString(),
+			turn_started_at: new Date(Date.now() + 1000).toISOString(),
 		});
 		const renderChats = (chats: readonly Chat[]) => (
 			// The user just created the chat, so the route already names it.
@@ -1468,7 +1469,7 @@ describe("ChatsSidebar sections", () => {
 		const mockRecentChat = buildChat({
 			id: "recent-chat",
 			title: "Recent chat",
-			updated_at: new Date(now - 1000).toISOString(),
+			turn_started_at: new Date(now - 1000).toISOString(),
 		});
 		const mockOlderChat = buildChat({ id: "older-chat", title: "Older chat" });
 		const renderChats = (
@@ -1493,7 +1494,7 @@ describe("ChatsSidebar sections", () => {
 		rerender(
 			renderChats(
 				[
-					{ ...mockOlderChat, updated_at: new Date(now).toISOString() },
+					{ ...mockOlderChat, turn_started_at: new Date(now).toISOString() },
 					mockRecentChat,
 				],
 				{ ...defaultSidebarFilters, prStatuses: ["open"] },

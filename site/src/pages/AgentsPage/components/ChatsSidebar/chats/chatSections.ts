@@ -31,6 +31,7 @@ const sectionKeysOf = (groupBy: AgentSidebarGroupBy): readonly string[] =>
 /**
  * Pairs each chat's ID with its section: Shared with you for the shared
  * chats, then the user's own chats by date or status, in display order.
+ * Date sections follow turn_started_at, the key the server sorts by.
  */
 export const toSectionedChatIds = (
 	ownChats: readonly Chat[],
@@ -40,7 +41,7 @@ export const toSectionedChatIds = (
 	const sectionKeyOf = (chat: Chat) =>
 		groupBy === "chat_status"
 			? getChatStatusDisplay(chat.status).label
-			: getTimeGroup(chat.updated_at);
+			: getTimeGroup(chat.turn_started_at);
 	return [
 		...sharedChats.map((chat) => ({
 			id: chat.id,

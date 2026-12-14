@@ -1210,6 +1210,112 @@ func TestAutoPromoteQueuedMessagesPreservesPerTurnModelOrder(t *testing.T) {
 	require.Equal(t, []uuid.UUID{modelConfigA.ID, modelConfigB.ID, modelConfigC.ID}, userModelConfigIDs)
 }
 
+// A chat that works through its queue stays in one turn, so chat lists
+// keep it in place. Only a message that wakes an idle chat starts a new
+// turn.
+func TestQueueDrainKeepsTurnStartedAt(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	firstRunStarted := make(chan struct{})
+	secondRunStarted := make(chan struct{}, 1)
+	allowFirstRunFinish := make(chan struct{})
+	allowSecondRunFinish := make(chan struct{})
+	var requestCount atomic.Int32
+	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		if !req.Stream {
+			return chattest.OpenAINonStreamingResponse("title")
+		}
+		switch requestCount.Add(1) {
+		case 1:
+			chunks := make(chan chattest.OpenAIChunk, 1)
+			go func() {
+				defer close(chunks)
+				chunks <- chattest.OpenAITextChunks("first run partial")[0]
+				close(firstRunStarted)
+				<-allowFirstRunFinish
+			}()
+			return chattest.OpenAIResponse{StreamingChunks: chunks}
+		case 2:
+			chunks := make(chan chattest.OpenAIChunk, 1)
+			go func() {
+				defer close(chunks)
+				chunks <- chattest.OpenAITextChunks("second run partial")[0]
+				secondRunStarted <- struct{}{}
+				<-allowSecondRunFinish
+			}()
+			return chattest.OpenAIResponse{StreamingChunks: chunks}
+		default:
+			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
+		}
+	})
+
+	factory := chattest.NewMockAIBridgeTransport(t, openAIURL)
+	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(factory)
+	})
+	user, org, modelConfig := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+
+	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+		OrganizationID:     org.ID,
+		OwnerID:            user.ID,
+		Title:              "queue drain keeps turn_started_at",
+		ModelConfigID:      modelConfig.ID,
+		InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello")},
+	})
+	require.NoError(t, err)
+	turnStartedAt := chat.TurnStartedAt
+
+	requireTurnStartedAt := func(when string) database.Chat {
+		t.Helper()
+		stored, err := db.GetChatByID(ctx, chat.ID)
+		require.NoError(t, err)
+		require.True(t, turnStartedAt.Equal(stored.TurnStartedAt),
+			"%s: turn_started_at %s, want %s", when, stored.TurnStartedAt, turnStartedAt)
+		return stored
+	}
+
+	testutil.TryReceive(ctx, t, firstRunStarted)
+	requireTurnStartedAt("first run started")
+
+	for _, text := range []string{"queued b", "queued c"} {
+		queued, err := server.SendMessage(ctx, chatd.SendMessageOptions{
+			ChatID:       chat.ID,
+			Content:      []codersdk.ChatMessagePart{codersdk.ChatMessageText(text)},
+			BusyBehavior: chatd.SendMessageBusyBehaviorQueue,
+		})
+		require.NoError(t, err)
+		require.True(t, queued.Queued)
+	}
+	requireTurnStartedAt("messages queued")
+
+	close(allowFirstRunFinish)
+	testutil.TryReceive(ctx, t, secondRunStarted)
+	requireTurnStartedAt("first queued message delivered")
+
+	close(allowSecondRunFinish)
+	require.NoError(t, chatd.WaitUntilIdleForTest(ctx, server))
+	stored := requireTurnStartedAt("queue drained")
+	require.Equal(t, database.ChatStatusWaiting, stored.Status)
+	require.Equal(t, []string{"hello", "queued b", "queued c"}, chatUserTexts(ctx, t, db, chat.ID))
+
+	// A message to the idle chat starts the next turn.
+	sent, err := server.SendMessage(ctx, chatd.SendMessageOptions{
+		ChatID:       chat.ID,
+		Content:      []codersdk.ChatMessagePart{codersdk.ChatMessageText("next turn")},
+		BusyBehavior: chatd.SendMessageBusyBehaviorQueue,
+	})
+	require.NoError(t, err)
+	require.False(t, sent.Queued)
+	require.NoError(t, chatd.WaitUntilIdleForTest(ctx, server))
+	stored, err = db.GetChatByID(ctx, chat.ID)
+	require.NoError(t, err)
+	require.True(t, stored.TurnStartedAt.After(turnStartedAt),
+		"a message to an idle chat must start a turn: turn_started_at %s, was %s", stored.TurnStartedAt, turnStartedAt)
+}
+
 type openAIRequestRecorder struct {
 	mu       sync.Mutex
 	requests [][]chattest.OpenAIMessage

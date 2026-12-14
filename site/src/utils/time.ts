@@ -34,6 +34,40 @@ export const parseDate = (value: string | undefined): Date | undefined => {
 	return Number.isNaN(date.getTime()) ? undefined : date;
 };
 
+const parseInstant = (timestamp: string) => {
+	const match = timestamp.match(/^(.*?)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/);
+	if (!match) {
+		const epochMs = Date.parse(timestamp);
+		return Number.isNaN(epochMs) ? undefined : { epochMs, fractionalNanos: 0 };
+	}
+
+	const [, timestampWithoutFraction, fractionalSeconds = "", timezone] = match;
+	const epochMs = Date.parse(`${timestampWithoutFraction}${timezone}`);
+	if (Number.isNaN(epochMs)) {
+		return undefined;
+	}
+	return {
+		epochMs,
+		fractionalNanos: Number(fractionalSeconds.slice(0, 9).padEnd(9, "0")),
+	};
+};
+
+/**
+ * Orders two server timestamps down to the nanosecond, which Date.parse
+ * rounds to the millisecond. Values that do not parse compare as strings.
+ */
+export const compareTimestamps = (a: string, b: string): number => {
+	const parsedA = parseInstant(a);
+	const parsedB = parseInstant(b);
+	if (!parsedA || !parsedB) {
+		return a.localeCompare(b);
+	}
+	if (parsedA.epochMs !== parsedB.epochMs) {
+		return parsedA.epochMs - parsedB.epochMs;
+	}
+	return parsedA.fractionalNanos - parsedB.fractionalNanos;
+};
+
 type DateTimeInput = Date | string | number | Dayjs | null | undefined;
 
 // Standard format strings

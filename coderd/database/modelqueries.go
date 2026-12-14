@@ -860,6 +860,7 @@ func (q *sqlQuerier) GetAuthorizedChats(ctx context.Context, arg GetChatsParams,
 		arg.ExcludeOwnProjectChats,
 		arg.ACLEnabled,
 		arg.AfterID,
+		arg.Search,
 		arg.LabelFilter,
 		arg.DiffURL,
 		arg.TitleQuery,
@@ -869,7 +870,6 @@ func (q *sqlQuerier) GetAuthorizedChats(ctx context.Context, arg GetChatsParams,
 		arg.PrNumber,
 		arg.RepoQuery,
 		arg.PrTitleQuery,
-		arg.Search,
 		arg.OffsetOpt,
 		arg.LimitOpt,
 	)
@@ -932,6 +932,7 @@ func (q *sqlQuerier) GetAuthorizedChats(ctx context.Context, arg GetChatsParams,
 			&i.Chat.TitleSource,
 			&i.Chat.TitleUpdatedAt,
 			&i.Chat.AutomationID,
+			&i.Chat.TurnStartedAt,
 			&i.HasUnread); err != nil {
 			return nil, err
 		}
@@ -1017,7 +1018,8 @@ func (q *sqlQuerier) GetAuthorizedChatsByChatFileID(ctx context.Context, fileID 
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
-			&i.AutomationID); err != nil {
+			&i.AutomationID,
+			&i.TurnStartedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

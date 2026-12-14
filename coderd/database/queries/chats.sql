@@ -57,7 +57,8 @@ chats_expanded AS (
         updated_chats.compaction_requested_at,
         updated_chats.title_source,
         updated_chats.title_updated_at,
-        updated_chats.automation_id
+        updated_chats.automation_id,
+        updated_chats.turn_started_at
     FROM
         updated_chats
     LEFT JOIN chats root ON root.id = COALESCE(updated_chats.root_chat_id, updated_chats.parent_chat_id)
@@ -127,7 +128,8 @@ chats_expanded AS (
         updated_chats.compaction_requested_at,
         updated_chats.title_source,
         updated_chats.title_updated_at,
-        updated_chats.automation_id
+        updated_chats.automation_id,
+        updated_chats.turn_started_at
     FROM
         updated_chats
     LEFT JOIN chats root ON root.id = COALESCE(updated_chats.root_chat_id, updated_chats.parent_chat_id)
@@ -637,6 +639,7 @@ WITH cursor_chat AS (
     SELECT
         owner_id,
         pin_order,
+        turn_started_at,
         updated_at,
         id
     FROM chats
@@ -702,13 +705,13 @@ WHERE
             (
                 CASE WHEN chats_expanded.owner_id = @viewer_id::uuid AND chats_expanded.pin_order > 0 THEN 1 ELSE 0 END,
                 CASE WHEN chats_expanded.owner_id = @viewer_id::uuid THEN -chats_expanded.pin_order ELSE 0 END,
-                chats_expanded.updated_at,
+                CASE WHEN @search::text = '' THEN chats_expanded.turn_started_at ELSE chats_expanded.updated_at END,
                 chats_expanded.id
             ) < (
                 SELECT
                     CASE WHEN cursor_chat.owner_id = @viewer_id::uuid AND cursor_chat.pin_order > 0 THEN 1 ELSE 0 END,
                     CASE WHEN cursor_chat.owner_id = @viewer_id::uuid THEN -cursor_chat.pin_order ELSE 0 END,
-                    cursor_chat.updated_at,
+                    CASE WHEN @search::text = '' THEN cursor_chat.turn_started_at ELSE cursor_chat.updated_at END,
                     cursor_chat.id
                 FROM
                     cursor_chat
@@ -880,7 +883,10 @@ ORDER BY
     -- the chat's owner, so another user's pinned chat sorts as unpinned.
     CASE WHEN chats_expanded.owner_id = @viewer_id::uuid AND chats_expanded.pin_order > 0 THEN 1 ELSE 0 END DESC,
     CASE WHEN chats_expanded.owner_id = @viewer_id::uuid THEN -chats_expanded.pin_order ELSE 0 END DESC,
-    chats_expanded.updated_at DESC,
+    -- Unpinned chats list the most recently started turn first. Unlike
+    -- updated_at, turn_started_at does not move on retries, ownership
+    -- changes or label edits. Search results keep ranking by updated_at.
+    CASE WHEN @search::text = '' THEN chats_expanded.turn_started_at ELSE chats_expanded.updated_at END DESC,
     chats_expanded.id DESC
 OFFSET @offset_opt
 LIMIT
@@ -1013,7 +1019,8 @@ chats_expanded AS (
         inserted_chat.compaction_requested_at,
         inserted_chat.title_source,
         inserted_chat.title_updated_at,
-        inserted_chat.automation_id
+        inserted_chat.automation_id,
+        inserted_chat.turn_started_at
     FROM
         inserted_chat
     LEFT JOIN chats root ON root.id = COALESCE(inserted_chat.root_chat_id, inserted_chat.parent_chat_id)
@@ -1196,7 +1203,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1268,7 +1276,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1351,7 +1360,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1423,7 +1433,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1515,7 +1526,8 @@ chats_expanded AS (
         result_chat.compaction_requested_at,
         result_chat.title_source,
         result_chat.title_updated_at,
-        result_chat.automation_id
+        result_chat.automation_id,
+        result_chat.turn_started_at
     FROM
         result_chat
     LEFT JOIN chats root ON root.id = COALESCE(result_chat.root_chat_id, result_chat.parent_chat_id)
@@ -1586,7 +1598,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1686,7 +1699,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1938,6 +1952,13 @@ SET
     started_at = sqlc.narg('started_at')::timestamptz,
     heartbeat_at = sqlc.narg('heartbeat_at')::timestamptz,
     last_error = sqlc.narg('last_error')::jsonb,
+    -- Same rule as UpdateChatExecutionState.
+    turn_started_at = CASE
+        WHEN status IN ('waiting'::chat_status, 'error'::chat_status, 'paused'::chat_status)
+            AND @status::chat_status IN ('running'::chat_status, 'interrupting'::chat_status, 'requires_action'::chat_status)
+        THEN NOW()
+        ELSE turn_started_at
+    END,
     updated_at = NOW()
 WHERE
     id = @id::uuid
@@ -1995,7 +2016,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -2264,7 +2286,8 @@ chats_expanded AS (
         locked_chat.compaction_requested_at,
         locked_chat.title_source,
         locked_chat.title_updated_at,
-        locked_chat.automation_id
+        locked_chat.automation_id,
+        locked_chat.turn_started_at
     FROM
         locked_chat
     LEFT JOIN chats root ON root.id = COALESCE(locked_chat.root_chat_id, locked_chat.parent_chat_id)
@@ -2332,7 +2355,8 @@ chats_expanded AS (
         shared_chat.compaction_requested_at,
         shared_chat.title_source,
         shared_chat.title_updated_at,
-        shared_chat.automation_id
+        shared_chat.automation_id,
+        shared_chat.turn_started_at
     FROM
         shared_chat
     LEFT JOIN chats root ON root.id = COALESCE(shared_chat.root_chat_id, shared_chat.parent_chat_id)
@@ -2817,7 +2841,8 @@ chats_expanded AS (
         bumped_chat.compaction_requested_at,
         bumped_chat.title_source,
         bumped_chat.title_updated_at,
-        bumped_chat.automation_id
+        bumped_chat.automation_id,
+        bumped_chat.turn_started_at
     FROM bumped_chat
     LEFT JOIN chats root ON root.id = COALESCE(bumped_chat.root_chat_id, bumped_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = bumped_chat.owner_id
@@ -2856,6 +2881,16 @@ WITH updated_chat AS (
             ELSE retry_state
         END,
         pin_order = CASE WHEN @archived::boolean THEN 0 ELSE pin_order END,
+        -- A chat starts a new turn only when it goes from idle to active.
+        -- Ownership changes, retries and steps between active statuses
+        -- keep the turn, so chat lists do not reorder on them. status on
+        -- the right side is the value before this update.
+        turn_started_at = CASE
+            WHEN status IN ('waiting'::chat_status, 'error'::chat_status, 'paused'::chat_status)
+                AND @status::chat_status IN ('running'::chat_status, 'interrupting'::chat_status, 'requires_action'::chat_status)
+            THEN NOW()
+            ELSE turn_started_at
+        END,
         updated_at = NOW()
     WHERE id = @id::uuid
     RETURNING *
@@ -2912,7 +2947,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
@@ -2983,7 +3019,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.turn_started_at
     FROM updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id

@@ -47,7 +47,7 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 		infiniteProjectFolderChats(projectId, chatListInput),
 	);
 	const fetchedChats = folderQuery.data?.pages.flat() ?? [];
-	// The folder sorts by updated_at, which watch events and refetches change.
+	// The folder sorts by turn_started_at, which watch events and refetches change.
 	const chats = useStableOrder(
 		mergeProjectFolderChats({
 			projectId,

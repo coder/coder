@@ -2551,14 +2551,12 @@ func TestListChats(t *testing.T) {
 		require.Equal(t, "first owner chat", chatsByID[firstChatA.ID].Title)
 		require.Equal(t, "second owner chat", chatsByID[firstChatB.ID].Title)
 
+		// The list sorts by TurnStartedAt descending. UpdatedAt can
+		// run the other way: the chat worker may pick up a chat and
+		// change it between CreateChat and ListChats.
 		for i := 1; i < len(chats); i++ {
-			require.False(t, chats[i-1].UpdatedAt.Before(chats[i].UpdatedAt))
+			require.False(t, chats[i-1].TurnStartedAt.Before(chats[i].TurnStartedAt))
 		}
-		// The list is already verified as sorted by UpdatedAt
-		// descending (loop above). We intentionally do NOT
-		// compare positions using the creation-time UpdatedAt
-		// values because the chat worker may pick up a chat and
-		// mutate UpdatedAt between CreateChat and ListChats.
 
 		memberChats, err := memberClient.ListChats(ctx, nil)
 		require.NoError(t, err)
@@ -2703,11 +2701,10 @@ func TestListChats(t *testing.T) {
 		firstUser := coderdtest.CreateFirstUser(t, client.Client)
 		modelConfig := createChatModel(t, client)
 
-		// Insert chats with a terminal status so the chatd
-		// processor never acquires them and never bumps
-		// updated_at. The GetChats cursor subquery re-reads the
-		// cursor row's updated_at, so a concurrent bump would
-		// shift the cursor position between page requests.
+		// Insert idle chats so the chatd processor never runs
+		// them. The GetChats cursor subquery re-reads the cursor
+		// row's sort key, so a concurrent change would shift the
+		// cursor position between page requests.
 		const totalChats = 5
 		createdChatIDs := make([]uuid.UUID, 0, totalChats)
 		for i := range totalChats {

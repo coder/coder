@@ -1259,3 +1259,28 @@ func TestTransitionAcquire_ExecutionStateOrthogonal(t *testing.T) {
 		})
 	}
 }
+
+// Acquire and Abandon change who runs the turn, not the turn itself, so
+// they keep turn_started_at. The matrix covers the other transitions.
+func TestOwnershipKeepsTurnStartedAt(t *testing.T) {
+	t.Parallel()
+	f := newTestFixture(t)
+	ctx := testutil.Context(t, testutil.WaitShort)
+	created := createTestChat(t, f)
+	m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID)
+	want := f.readChat(ctx, t, created.Chat.ID).TurnStartedAt
+
+	_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: uuid.New(), RunnerID: uuid.New()})
+		return err
+	})
+	require.NoError(t, err)
+	require.True(t, want.Equal(f.readChat(ctx, t, created.Chat.ID).TurnStartedAt), "Acquire must keep turn_started_at")
+
+	_, err = m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+		_, err := tx.Abandon(chatstate.AbandonInput{})
+		return err
+	})
+	require.NoError(t, err)
+	require.True(t, want.Equal(f.readChat(ctx, t, created.Chat.ID).TurnStartedAt), "Abandon must keep turn_started_at")
+}
