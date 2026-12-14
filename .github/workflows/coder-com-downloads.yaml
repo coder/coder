@@ -1,0 +1,149 @@
+# Keeps coder.com/downloads in step with coder/coder's releases.
+#
+# coder.com (coder/coder-site) reads the releases from GitHub's API and falls
+# back to a committed snapshot when it can't, so /downloads can fall behind
+# without anyone noticing. This compares the mainline and stable versions the
+# live page shows (https://coder.com/downloads.md) with the ones GitHub has.
+# Only when the page is behind does it start a coder.com production build
+# through its Vercel deploy hook, then wait for the page to catch up and fail
+# if it doesn't, so a page stuck on old releases is noticed.
+#
+# It checks on every published release, whatever its channel, and daily in
+# case a run was missed. Mainline is the newest vX.Y.Z release and stable the
+# newest patch of the minor before it: the rule coder.com uses (channels() in
+# coder/coder-site's packages/ui/content/releases/types.ts).
+#
+# Nothing is checked out. The deploy hook URL is a bearer secret: it lives in
+# the coder-com-deploy environment, never as a repository secret, and that
+# environment should admit only main and v* tags (a release event runs on its
+# tag's ref). Only the rebuild job names it, and only after check finds the
+# page behind.
+name: coder-com-downloads
+
+on:
+  release:
+    types:
+      - released
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'coder/coder'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      behind: ${{ steps.compare.outputs.behind }}
+      mainline: ${{ steps.compare.outputs.mainline }}
+      stable: ${{ steps.compare.outputs.stable }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Compare coder.com/downloads with GitHub
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # What the page should show, from the 30 newest releases. The jq
+          # program is single-quoted on purpose: its $ names are jq's.
+          # shellcheck disable=SC2016
+          expected="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq '
+            [.[] | select((.draft or .prerelease) | not) | .tag_name
+              | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              | ltrimstr("v") | split(".") | map(tonumber)]
+            | sort | reverse
+            | .[0] as $m
+            | (map(select(.[0] == $m[0] and .[1] == $m[1] - 1)) | .[0]) as $s
+            | if $m == null or $s == null then error("no mainline and stable releases")
+              else "\($m | map(tostring) | join(".")) \($s | map(tostring) | join("."))" end
+          ')"
+          read -r mainline stable <<<"$expected"
+
+          # What the page shows: its "## Mainline: vX.Y.Z" and "## Stable: vX.Y.Z" headings.
+          page="$(curl -fsSL --retry 3 --retry-all-errors --max-time 30 https://coder.com/downloads.md)"
+          live_mainline="$(sed -nE 's/^## Mainline: v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' <<<"$page" | head -n1)"
+          live_stable="$(sed -nE 's/^## Stable: v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' <<<"$page" | head -n1)"
+          if [[ -z "$live_mainline" || -z "$live_stable" ]]; then
+            echo "::error::coder.com/downloads.md has no '## Mainline: vX.Y.Z' or '## Stable: vX.Y.Z' heading; update this workflow to match the page." >&2
+            exit 1
+          fi
+
+          echo "GitHub:     mainline v${mainline}, stable v${stable}"
+          echo "coder.com:  mainline v${live_mainline}, stable v${live_stable}"
+          {
+            echo "mainline=${mainline}"
+            echo "stable=${stable}"
+          } >>"$GITHUB_OUTPUT"
+          if [[ "$live_mainline" == "$mainline" && "$live_stable" == "$stable" ]]; then
+            echo "coder.com/downloads is current; nothing to rebuild."
+            echo "behind=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "coder.com/downloads is behind; rebuilding coder.com."
+            echo "behind=true" >>"$GITHUB_OUTPUT"
+          fi
+
+  rebuild:
+    needs: check
+    if: needs.check.outputs.behind == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: coder-com-deploy
+    permissions: {}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Check the deploy hook secret
+        env:
+          HAS_HOOK: ${{ secrets.CODER_COM_DEPLOY_HOOK != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_HOOK" != true ]]; then
+            echo "::error::Set CODER_COM_DEPLOY_HOOK (the Vercel deploy hook URL of coder.com's production project) in the coder-com-deploy environment, never as a repository secret." >&2
+            exit 1
+          fi
+
+      - name: Start a coder.com production build
+        env:
+          DEPLOY_HOOK: ${{ secrets.CODER_COM_DEPLOY_HOOK }}
+        run: |
+          set -euo pipefail
+          curl -fsS -X POST --retry 3 --max-time 30 -o /dev/null "$DEPLOY_HOOK"
+          echo "Started a coder.com production build."
+
+      - name: Wait for coder.com/downloads to catch up
+        env:
+          MAINLINE: ${{ needs.check.outputs.mainline }}
+          STABLE: ${{ needs.check.outputs.stable }}
+        run: |
+          set -euo pipefail
+          # Up to 30 minutes, checking each minute.
+          for _ in $(seq 30); do
+            sleep 60
+            page="$(curl -fsSL --retry 3 --retry-all-errors --max-time 30 https://coder.com/downloads.md || true)"
+            live_mainline="$(sed -nE 's/^## Mainline: v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' <<<"$page" | head -n1)"
+            live_stable="$(sed -nE 's/^## Stable: v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' <<<"$page" | head -n1)"
+            if [[ "$live_mainline" == "$MAINLINE" && "$live_stable" == "$STABLE" ]]; then
+              echo "coder.com/downloads shows mainline v${MAINLINE}, stable v${STABLE}."
+              exit 0
+            fi
+            echo "Still showing mainline v${live_mainline:-?}, stable v${live_stable:-?}; waiting."
+          done
+          echo "::error::coder.com/downloads still isn't showing mainline v${MAINLINE} and stable v${STABLE} 30 minutes after the rebuild. Its GitHub fetch is probably failing and it's showing its fallback snapshot (coder/coder-site packages/ui/content/releases/snapshot.ts)." >&2
+          exit 1
