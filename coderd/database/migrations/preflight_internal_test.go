@@ -6,10 +6,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNameHistory(t *testing.T) {
+func TestTableHistory(t *testing.T) {
 	t.Parallel()
 
-	h := newNameHistory(map[int][]Change{
+	h := newTableHistory(map[int][]Change{
 		1: {{Kind: "CREATE TABLE", Table: "a"}, {Kind: "CREATE TABLE", Table: "t"}},
 		2: {{Kind: "RENAME TABLE", Table: "a", NewTable: "b"}, {Kind: "ALTER TABLE", Table: "b"}},
 		3: {{Kind: "RENAME TABLE", Table: "b", NewTable: "c"}, {Kind: "ALTER TABLE", Table: "c"}},

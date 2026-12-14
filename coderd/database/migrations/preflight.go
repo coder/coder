@@ -19,8 +19,8 @@ import (
 	"cdr.dev/slog/v3"
 )
 
-// PreflightReport is what Up would apply to a database.
-type PreflightReport struct {
+// PreflightCheck is what Up would apply to a database.
+type PreflightCheck struct {
 	Conditions Conditions
 	// Dirty is set when the database's schema is dirty at FromVersion.
 	Dirty bool
@@ -60,8 +60,8 @@ type TableChange struct {
 // Preflight reads which migrations Up would apply to db and the size of the
 // tables they change. It only reads: it doesn't take the migration lock and
 // stops if another process holds it. A table size it can't read is logged.
-func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightReport, error) {
-	var report PreflightReport
+func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCheck, error) {
+	var check PreflightCheck
 
 	// Every query runs in its own transaction, so the check holds a table
 	// lock only while one query runs. A query that waits for a lock held by
@@ -69,12 +69,12 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightRe
 	// migration to end.
 	conn, err := db.Conn(ctx)
 	if err != nil {
-		return report, xerrors.Errorf("get connection: %w", err)
+		return check, xerrors.Errorf("get connection: %w", err)
 	}
 	defer conn.Close()
 	_, err = conn.ExecContext(ctx, `SET default_transaction_read_only = on; SET lock_timeout = '1s'; SET statement_timeout = '5s'`)
 	if err != nil {
-		return report, xerrors.Errorf("set session limits: %w", err)
+		return check, xerrors.Errorf("set session limits: %w", err)
 	}
 	// The connection goes back to db's pool.
 	defer func() {
@@ -85,49 +85,49 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightRe
 
 	held, err := migrationLockHeld(ctx, conn)
 	if err != nil {
-		return report, xerrors.Errorf("check migration lock: %w", err)
+		return check, xerrors.Errorf("check migration lock: %w", err)
 	}
 	if held {
-		report.Conditions.MigrationLockHeld = true
-		return report, nil
+		check.Conditions.MigrationLockHeld = true
+		return check, nil
 	}
 
 	version, dirty, err := scanVersion(conn.QueryRowContext(ctx, versionQuery))
 	if err != nil {
-		return report, xerrors.Errorf("read schema version: %w", err)
+		return check, xerrors.Errorf("read schema version: %w", err)
 	}
-	report.FromVersion = version
+	check.FromVersion = version
 	if dirty {
-		report.Dirty = true
-		return report, nil
+		check.Dirty = true
+		return check, nil
 	}
 
 	src, err := iofs.New(migrations, ".")
 	if err != nil {
-		return report, xerrors.Errorf("create iofs: %w", err)
+		return check, xerrors.Errorf("create iofs: %w", err)
 	}
 	if version != database.NilVersion {
 		if _, ok := migrationName(src, version); !ok {
-			return report, xerrors.Errorf("database schema version %d is not a migration of this Coder version", version)
+			return check, xerrors.Errorf("database schema version %d is not a migration of this Coder version", version)
 		}
 	}
 
 	changes, err := loadChanges()
 	if err != nil {
-		return report, err
+		return check, err
 	}
-	names := newNameHistory(changes)
+	history := newTableHistory(changes)
 	type tableStats struct{ size, rows int64 }
 	stats := map[string]tableStats{}
 	for _, m := range pendingFrom(src, version) {
 		// Stop instead of logging a failed lookup for every remaining table.
 		if err := ctx.Err(); err != nil {
-			return report, err
+			return check, err
 		}
 		pending := PendingMigration{Version: m.version, Name: m.name}
 		for i, c := range changes[m.version] {
 			change := TableChange{Change: c, Size: -1, Rows: -1}
-			if name := names.preUpgradeName(m.version, i, version); name != "" {
+			if name := history.preUpgradeName(m.version, i, version); name != "" {
 				s, ok := stats[name]
 				if !ok {
 					s.size, s.rows = tableSize(ctx, logger, conn, name)
@@ -137,27 +137,27 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightRe
 			}
 			pending.Changes = append(pending.Changes, change)
 		}
-		report.Pending = append(report.Pending, pending)
+		check.Pending = append(check.Pending, pending)
 	}
 
-	report.Conditions.ConnectedVersions, err = connectedVersions(ctx, conn)
+	check.Conditions.ConnectedVersions, err = connectedVersions(ctx, conn)
 	if err != nil {
-		return report, xerrors.Errorf("read connected versions: %w", err)
+		return check, xerrors.Errorf("read connected versions: %w", err)
 	}
-	return report, nil
+	return check, nil
 }
 
 // TargetVersion is the version of the last pending migration, or FromVersion
 // when nothing is pending.
-func (r PreflightReport) TargetVersion() int {
+func (r PreflightCheck) TargetVersion() int {
 	if len(r.Pending) == 0 {
 		return r.FromVersion
 	}
 	return r.Pending[len(r.Pending)-1].Version
 }
 
-// Render writes the report as text for administrators.
-func (r PreflightReport) Render(w io.Writer) error {
+// Render writes the check as text for administrators.
+func (r PreflightCheck) Render(w io.Writer) error {
 	var b strings.Builder
 	switch {
 	case r.Conditions.MigrationLockHeld:
@@ -277,10 +277,10 @@ func connectedVersions(ctx context.Context, conn *sql.Conn) ([]string, error) {
 	return versions, rows.Err()
 }
 
-// nameHistory resolves the table of each change in changes.json to the name
+// tableHistory resolves the table of each change in changes.json to the name
 // the table had at an earlier version. Changes after a table rename use the
 // new name, but the database before the upgrade still has an older one.
-type nameHistory struct {
+type tableHistory struct {
 	// names are the names of each table ID in migration order. An empty
 	// name means the table was dropped.
 	names [][]versionedName
@@ -294,14 +294,14 @@ type versionedName struct {
 	name    string
 }
 
-func newNameHistory(changes map[int][]Change) nameHistory {
+func newTableHistory(changes map[int][]Change) tableHistory {
 	versions := make([]int, 0, len(changes))
 	for v := range changes {
 		versions = append(versions, v)
 	}
 	sort.Ints(versions)
 
-	h := nameHistory{refs: make(map[int][]int, len(changes))}
+	h := tableHistory{refs: make(map[int][]int, len(changes))}
 	active := map[string]int{}
 	idOf := func(table string) int {
 		if id, ok := active[table]; ok {
@@ -339,7 +339,7 @@ func newNameHistory(changes map[int][]Change) nameHistory {
 
 // preUpgradeName returns the name that the table of change i of migration
 // version had at dbVersion, or "" when the table is unknown or didn't exist at dbVersion.
-func (h nameHistory) preUpgradeName(version, i, dbVersion int) string {
+func (h tableHistory) preUpgradeName(version, i, dbVersion int) string {
 	id := h.refs[version][i]
 	if id == -1 {
 		return ""
