@@ -14,7 +14,7 @@
 # coder/coder-site's packages/ui/content/releases/types.ts).
 #
 # Nothing is checked out. The deploy hook URL is a bearer secret: it lives in
-# the coder-com-deploy environment, never as a repository secret, and that
+# the coder-site-deploy environment, never as a repository secret, and that
 # environment should admit only main and v* tags (a release event runs on its
 # tag's ref). Only the rebuild job names it, and only after check finds the
 # page behind.
@@ -101,7 +101,7 @@ jobs:
     if: needs.check.outputs.behind == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    environment: coder-com-deploy
+    environment: coder-site-deploy
     permissions: {}
     steps:
       - name: Harden Runner
@@ -111,17 +111,17 @@ jobs:
 
       - name: Check the deploy hook secret
         env:
-          HAS_HOOK: ${{ secrets.CODER_COM_DEPLOY_HOOK != '' }}
+          HAS_HOOK: ${{ secrets.CODER_SITE_DEPLOY_HOOK != '' }}
         run: |
           set -euo pipefail
           if [[ "$HAS_HOOK" != true ]]; then
-            echo "::error::Set CODER_COM_DEPLOY_HOOK (the Vercel deploy hook URL of coder.com's production project) in the coder-com-deploy environment, never as a repository secret." >&2
+            echo "::error::Set CODER_SITE_DEPLOY_HOOK (the deploy hook URL of the coder-site Vercel project, branch main) in the coder-site-deploy environment, never as a repository secret." >&2
             exit 1
           fi
 
       - name: Start a coder.com production build
         env:
-          DEPLOY_HOOK: ${{ secrets.CODER_COM_DEPLOY_HOOK }}
+          DEPLOY_HOOK: ${{ secrets.CODER_SITE_DEPLOY_HOOK }}
         run: |
           set -euo pipefail
           curl -fsS -X POST --retry 3 --max-time 30 -o /dev/null "$DEPLOY_HOOK"
