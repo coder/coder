@@ -77,10 +77,10 @@ Agent Relay is not:
 
 ## Supported providers
 
-| Provider                        | Provider feature                                                                     | Required plan                |
-|---------------------------------|--------------------------------------------------------------------------------------|------------------------------|
-| [Claude Code](./claude-code.md) | [Self-hosted environments](https://code.claude.com/docs/en/self-hosted-environments) | Anthropic Team or Enterprise |
-| [Cursor](./cursor.md)           | [Self-hosted machines](https://cursor.com/docs/cloud-agent/self-hosted)              | Cursor Enterprise            |
+| Provider                                    | Provider feature                                                                          | Required plan                |
+|---------------------------------------------|-------------------------------------------------------------------------------------------|------------------------------|
+| [Claude Code](./claude-code.md)             | [Self-hosted environments](https://code.claude.com/docs/en/self-hosted-environments)      | Anthropic Team or Enterprise |
+| [Grok Build](./cursor.md) (formerly Cursor) | [Self-hosted machines](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted) | Grok Build Enterprise        |
 
 One Agent Relay process can serve pools for both providers.
 
@@ -100,7 +100,7 @@ For the full list, refer to [Before you begin](./setup.md#before-you-begin).
 - Each pool maps to one template.
   Agent Relay doesn't select templates by repository.
 - When Agent Relay rejects a Claude Code session, the reason appears in Agent Relay's logs but not in the Claude client.
-  Cursor shows the reason in the developer's chat.
+  Grok Build shows the reason in the developer's chat.
 - Run only one relay for a given set of pools.
   Agent Relay doesn't support running more than one replica for the same pools.
 
@@ -108,7 +108,7 @@ For the full list, refer to [Before you begin](./setup.md#before-you-begin).
 
 - [Set up Agent Relay](./setup.md)
 - [Agent Relay for Claude Code](./claude-code.md)
-- [Agent Relay for Cursor](./cursor.md)
+- [Agent Relay for Grok Build](./cursor.md)
 - [Configure Slack for Agent Relay](./slack.md)
 - [Monitor Agent Relay](./monitoring/index.md)
 - [Troubleshoot Agent Relay](./troubleshooting.md)
