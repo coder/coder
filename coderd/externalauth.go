@@ -123,7 +123,11 @@ func (api *API) externalAuthByID(w http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Connect external auth for user
-// @Description Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser. The user must be you or a service account. A service account cannot log in to the dashboard, so you connect the provider for the service account. The response sets a cookie that the callback needs. For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
+// @Description Starts the OAuth2 flow that connects an external authentication provider for the user and returns the URL to open in a browser.
+// @Description The user must be you or a service account.
+// @Description A service account cannot log in to the dashboard, so you connect the provider for the service account.
+// @Description The response sets a cookie that the callback needs.
+// @Description For a provider that uses the device flow, the route returns a 400 status code: use the device route instead.
 // @ID connect-external-auth-for-user
 // @Security CoderSessionToken
 // @Accept json
@@ -228,7 +232,9 @@ func (api *API) deleteExternalAuthByID(w http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Delete external auth link for user
-// @Description Deletes the user's link to the external authentication provider and, when the provider supports it, revokes the token at the provider. The response reports whether the token was revoked. Use it to disconnect a provider for another user, such as a service account.
+// @Description Deletes the user's link to the external authentication provider and, when the provider supports it, revokes the token at the provider.
+// @Description The response reports whether the token was revoked.
+// @Description Use it to disconnect a provider for another user, such as a service account.
 // @ID delete-external-auth-link-for-user
 // @Security CoderSessionToken
 // @Tags Git
@@ -309,7 +315,10 @@ func (api *API) postExternalAuthDeviceByID(rw http.ResponseWriter, r *http.Reque
 }
 
 // @Summary Post external auth device for user
-// @Description Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider. The user must be you or a service account. Use this route to finish a device flow for a service account after you enter the user code at the provider. For a provider that does not use the device flow, the route returns a 400 status code.
+// @Description Exchanges a device code for a token of the external authentication provider and saves the token as the user's link to the provider.
+// @Description The user must be you or a service account.
+// @Description Use this route to finish a device flow for a service account after you enter the user code at the provider.
+// @Description For a provider that does not use the device flow, the route returns a 400 status code.
 // @ID post-external-auth-device-for-user
 // @Security CoderSessionToken
 // @Accept json
