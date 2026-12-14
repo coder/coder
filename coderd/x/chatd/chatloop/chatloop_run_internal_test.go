@@ -10,6 +10,7 @@ import (
 	"iter"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -26,6 +27,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatsanitize"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/codersdk"
@@ -1626,4 +1628,91 @@ func TestExecuteLocalTools_ProviderToolRunner(t *testing.T) {
 	require.Equal(t, "call-computer", result.ToolCallID)
 	require.Equal(t, fantasy.ToolResultOutputContentText{Text: "screenshot taken"}, result.Result)
 	require.Equal(t, metadata, result.ProviderMetadata)
+}
+
+func TestExecuteLocalTools_JournalNormalizesTruncationMediaAndMetadata(t *testing.T) {
+	t.Parallel()
+
+	pngBytes := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	}
+	oversized := strings.Repeat("a", 50000)
+	expectedMeta := fantasy.ProviderMetadata{
+		fantasyopenai.Name: &fantasyopenai.ComputerCallOutputOptions{Detail: "original"},
+	}
+	truncTool := fantasy.NewAgentTool("trunc", "trunc", func(_ context.Context, _ struct{}, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
+		return fantasy.NewTextResponse(oversized), nil
+	})
+	mediaTool := fantasy.NewAgentTool("computer", "computer", func(_ context.Context, _ struct{}, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
+		return fantasy.ToolResponse{
+			Type:      "image",
+			Content:   "ok",
+			Data:      pngBytes,
+			MediaType: "image/jpeg",
+			Filename:  "shot.png",
+		}, nil
+	})
+
+	journal := &inMemoryTestJournal{}
+	step, err := ExecuteLocalTools(context.Background(), ExecuteLocalToolsOptions{
+		Tools:        []fantasy.AgentTool{truncTool},
+		ActiveTools:  []string{"trunc"},
+		ContextLimit: 1000,
+		ProviderTools: []ProviderTool{
+			{
+				Runner: mediaTool,
+				ResultProviderMetadata: func(fantasy.ToolResponse) fantasy.ProviderMetadata {
+					return expectedMeta
+				},
+			},
+		},
+		ToolCalls: []fantasy.ToolCallContent{
+			{ToolCallID: "c-trunc", ToolName: "trunc", Input: "{}"},
+			{ToolCallID: "c-media", ToolName: "computer", Input: "{}"},
+		},
+		Journal: journal,
+		Clock:   quartz.NewReal(),
+	})
+	require.NoError(t, err)
+	require.Len(t, step.Content, 2)
+
+	byID := make(map[string]fantasy.ToolResultContent, 2)
+	for _, c := range step.Content {
+		tr, ok := c.(fantasy.ToolResultContent)
+		require.True(t, ok)
+		byID[tr.ToolCallID] = tr
+	}
+
+	truncText, ok := byID["c-trunc"].Result.(fantasy.ToolResultOutputContentText)
+	require.True(t, ok)
+	require.Less(t, len(truncText.Text), len(oversized))
+	require.Contains(t, truncText.Text, "truncated")
+
+	mediaOut, ok := byID["c-media"].Result.(fantasy.ToolResultOutputContentMedia)
+	require.True(t, ok)
+	require.Equal(t, "image/png", mediaOut.MediaType, "image MIME type must be sniffed and normalized")
+	require.Equal(t, expectedMeta, byID["c-media"].ProviderMetadata)
+}
+
+type inMemoryTestJournal struct{}
+
+func (*inMemoryTestJournal) Begin(ctx context.Context, in JournalBeginInput) (JournalBeginResult, error) {
+	return JournalBeginResult{
+		Action:      JournalActionRun,
+		CallContext: ctx,
+		StartedAt:   in.StartedAt,
+	}, nil
+}
+
+func (*inMemoryTestJournal) Finish(_ context.Context, in JournalFinishInput) (JournalFinishResult, error) {
+	resp, meta := in.Normalize(in.Response)
+	return JournalFinishResult{
+		Record: chatprompt.ToolCallRecord{
+			Version:          chatprompt.ToolCallRecordVersion,
+			Response:         resp,
+			ProviderMetadata: meta,
+		},
+		CompletedAt: in.CompletedAt,
+	}, nil
 }

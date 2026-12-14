@@ -1181,6 +1181,7 @@ type mcpToolWrapper struct {
 	parameters   map[string]any
 	required     []string
 	modelIntent  bool
+	readOnly     bool
 	session      *mcp.ClientSession
 	redactor     secretRedactor
 	// maxResultBytes caps the serialized tool result; 0 means no cap.
@@ -1194,6 +1195,12 @@ type mcpToolWrapper struct {
 // config that this tool originates from.
 func (t *mcpToolWrapper) MCPServerConfigID() uuid.UUID {
 	return t.configID
+}
+
+// IsReadOnlyMCPTool reports whether the MCP server annotated this tool with
+// ReadOnlyHint == true.
+func (t *mcpToolWrapper) IsReadOnlyMCPTool() bool {
+	return t.readOnly
 }
 
 // newMCPTool creates an mcpToolWrapper from an mcp.Tool
@@ -1220,6 +1227,7 @@ func newMCPTool(
 		parameters:     redactor.redactMap(properties),
 		required:       redactor.redactStrings(required),
 		modelIntent:    modelIntent,
+		readOnly:       tool.Annotations != nil && tool.Annotations.ReadOnlyHint,
 		session:        session,
 		redactor:       redactor,
 		maxResultBytes: maxResultBytes,

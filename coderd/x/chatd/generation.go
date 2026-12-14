@@ -723,7 +723,7 @@ func (s *taskStarter) runGenerationStep(
 	if ctx.Err() != nil && errors.Is(actionErr, context.Canceled) {
 		return input, false, errors.Join(errTaskExpectedExit, xerrors.Errorf("generation action: %w", actionErr), ctx.Err())
 	}
-	if errors.Is(actionErr, errTaskExpectedExit) {
+	if errors.Is(actionErr, errTaskExpectedExit) || errors.Is(actionErr, errTaskRetryable) {
 		return input, false, xerrors.Errorf("generation action: %w", actionErr)
 	}
 	classified := chaterror.Classify(actionErr)
@@ -1156,6 +1156,21 @@ func (s *taskStarter) executeLocalTools(
 			}
 		}
 		toolCallIDs := chattool.ToolCallIDs(input.ChatID, decision.toolCallMessageID, decision.localToolCalls)
+		var journal chatloop.ToolCallJournal
+		if !exclusiveRejected && decision.toolCallMessageID > 0 {
+			journal = newDBToolCallJournal(
+				s.opts.Store,
+				s.opts.Clock,
+				s.opts.Logger,
+				prepared.Chat,
+				input.RunnerID,
+				input.HistoryVersion,
+				decision.toolCallMessageID,
+				toolCallIDs,
+				prepared.ToolNameToConfigID,
+				s.server.agentConnFn,
+			)
+		}
 		outcome, err = chatloop.ExecuteLocalTools(ctx, chatloop.ExecuteLocalToolsOptions{
 			Tools:              prepared.Tools,
 			ActiveTools:        prepared.ActiveTools,
@@ -1176,6 +1191,7 @@ func (s *taskStarter) executeLocalTools(
 				}
 				return ctx
 			},
+			Journal:            journal,
 			Stages:             s.server.stages,
 			StageModel:         prepared.StageModel,
 			PublishMessagePart: attempt.publish,
@@ -1232,7 +1248,8 @@ func (s *taskStarter) executeLocalTools(
 		postCommitErr = chathooks.GenerationDispatchError(agenthooks.EventPostToolUse, postDispatchErr)
 	}
 	return s.commitGenerationStep(ctx, machine, input, attempt.number, generationActionExecuteLocalTools, messages, generationCommitHooks{
-		PostCommitError: postCommitErr,
+		PostCommitError:   postCommitErr,
+		ToolCallMessageID: decision.toolCallMessageID,
 	})
 }
 
@@ -1530,7 +1547,8 @@ func (s *taskStarter) openGenerationAttempt(
 }
 
 type generationCommitHooks struct {
-	PostCommitError error
+	PostCommitError   error
+	ToolCallMessageID int64
 }
 
 func (s *taskStarter) commitGenerationStep(
@@ -1577,6 +1595,7 @@ func (s *taskStarter) commitGenerationStep(
 			Snapshot:                 snapshot,
 			Messages:                 messages.Messages,
 			ConsumeCompactionRequest: messages.ConsumeCompactionRequest,
+			ToolCallMessageID:        commitHooks.ToolCallMessageID,
 		}); err != nil {
 			return xerrors.Errorf("tx.CommitStep: %w", err)
 		}
@@ -1912,16 +1931,17 @@ func (s *taskStarter) afterGenerationOutcome(ctx context.Context, outcome genera
 
 func stepDataFromPersisted(step chatloop.PersistedStep) stepData {
 	return stepData{
-		Content:              step.Content,
-		Usage:                step.Usage,
-		ContextLimit:         step.ContextLimit,
-		Runtime:              step.Runtime,
-		ProviderResponseID:   step.ProviderResponseID,
-		BatchRuntime:         step.BatchRuntime,
-		BatchBilledCalls:     step.BatchBilledCalls,
-		ToolCallCreatedAt:    step.ToolCallCreatedAt,
-		ToolResultCreatedAt:  step.ToolResultCreatedAt,
-		ReasoningStartedAt:   step.ReasoningStartedAt,
-		ReasoningCompletedAt: step.ReasoningCompletedAt,
+		Content:                     step.Content,
+		Usage:                       step.Usage,
+		ContextLimit:                step.ContextLimit,
+		Runtime:                     step.Runtime,
+		ProviderResponseID:          step.ProviderResponseID,
+		BatchRuntime:                step.BatchRuntime,
+		BatchBilledCalls:            step.BatchBilledCalls,
+		ToolCallCreatedAt:           step.ToolCallCreatedAt,
+		ToolResultCreatedAt:         step.ToolResultCreatedAt,
+		ToolResultMCPServerConfigID: step.ToolResultMCPServerConfigID,
+		ReasoningStartedAt:          step.ReasoningStartedAt,
+		ReasoningCompletedAt:        step.ReasoningCompletedAt,
 	}
 }
