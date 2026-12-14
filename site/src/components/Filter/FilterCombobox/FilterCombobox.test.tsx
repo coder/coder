@@ -1109,7 +1109,11 @@ describe("FilterCombobox", () => {
 
 		await user.click(input);
 		await user.keyboard(
-			"{End}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}",
+			"{End}" +
+				// Deletes "zzz".
+				"{Backspace}{Backspace}{Backspace}" +
+				// Highlights the chip, then removes it.
+				"{Backspace}{Backspace}",
 		);
 		await settleTypedText();
 

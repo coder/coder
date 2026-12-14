@@ -36,9 +36,12 @@ type ChipHighlight =
 	| { kind: "all" }
 	| { kind: "part"; token: string; pill: boolean };
 
+/** One chip, or the scope pill on it when `pill` is set. */
+type ChipPart = Extract<ChipHighlight, { kind: "part" }>;
+
 const isSameChipPart = (
-	part: { token: string; pill: boolean },
-	other: { token: string; pill: boolean },
+	part: Pick<ChipPart, "token" | "pill">,
+	other: Pick<ChipPart, "token" | "pill">,
 ) => part.token === other.token && part.pill === other.pill;
 
 /**
@@ -408,6 +411,9 @@ export const useFilterCombobox = ({
 		typedFreeText,
 		typedScopeWidened,
 	} = state;
+	const [chipHighlightState, setChipHighlight] = useState<ChipHighlight | null>(
+		null,
+	);
 	const open = mode !== "closed";
 	const isBrowsing = mode === "browsing";
 
@@ -1534,16 +1540,13 @@ export const useFilterCombobox = ({
 
 	// Chips and scope pills in the order they render, which Backspace and the
 	// arrow keys step through.
-	const chipParts = (chips: string[]) =>
+	const chipParts = (chips: string[]): ChipPart[] =>
 		chips.flatMap((token) => {
-			const chip = { kind: "part" as const, token, pill: false };
+			const chip: ChipPart = { kind: "part", token, pill: false };
 			return scopePillCategoryKey(token, chips)
 				? [chip, { ...chip, pill: true }]
 				: [chip];
 		});
-	const [chipHighlightState, setChipHighlight] = useState<ChipHighlight | null>(
-		null,
-	);
 	// A highlight whose chip is gone, such as after a click removes it, lapses,
 	// as does a single chip's once a category opens.
 	const chipHighlightLive =
@@ -1555,9 +1558,10 @@ export const useFilterCombobox = ({
 			: chipValues.length > 0;
 	const chipHighlight = chipHighlightLive ? chipHighlightState : null;
 
-	// Returns whether the key was handled. Modifier keys keep the highlight;
-	// other unhandled keys drop it.
-	const handleChipSelectionKey = (
+	// Handles a key that selects, moves between, or removes highlighted chips,
+	// and returns whether it did. Modifier keys keep the highlight; other
+	// unhandled keys drop it.
+	const wasChipSelectionKeyHandled = (
 		event: React.KeyboardEvent<HTMLInputElement>,
 	) => {
 		const chips = lastEmittedChips();
@@ -1626,7 +1630,7 @@ export const useFilterCombobox = ({
 			event.key === "Backspace" || event.key === "Delete";
 		setChipRemoval(null);
 
-		if (handleChipSelectionKey(event)) {
+		if (wasChipSelectionKeyHandled(event)) {
 			return;
 		}
 
