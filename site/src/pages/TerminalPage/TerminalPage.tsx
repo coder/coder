@@ -9,6 +9,7 @@ import {
 } from "#/api/queries/workspaces";
 import { useProxy } from "#/contexts/ProxyContext";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useEmbeddedMetadata } from "#/hooks/useEmbeddedMetadata";
 import { getTerminalConfig } from "#/modules/terminal/terminalConfig";
 import type { ConnectionStatus } from "#/modules/terminal/types";
@@ -31,11 +32,13 @@ const TerminalPage: React.FC = () => {
 	const theme = themes.dark;
 	const navigate = useNavigate();
 	const { proxy, proxyLatencies } = useProxy();
+	const { user } = useAuthenticated();
 	const params = useParams() as { username: string; workspace: string };
 	const username = params.username.replace("@", "");
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
+	const [exitCode, setExitCode] = useState<number>();
 	const [commandConfirmed, setCommandConfirmed] = useState(false);
 	const [searchParams] = useSearchParams();
 	const isDebugging = searchParams.has("debug");
@@ -62,18 +65,24 @@ const TerminalPage: React.FC = () => {
 		? getMatchingAgentOrFirst(workspace.data, workspaceNameParts?.[1])
 		: undefined;
 
+	const urlOwner = username === "me" ? user.username : username;
+	const workspaceMatchesUrl =
+		workspace.data?.owner_name.toLowerCase() === urlOwner.toLowerCase() &&
+		workspace.data.name.toLowerCase() ===
+			workspaceNameParts?.[0]?.toLowerCase();
+
 	// Resolve the ?app= slug to a command app from the agent's app list.
 	// Only command apps run in this terminal, so other apps don't label
 	// the page. The command is admin-configured in the template and
 	// trusted, so it skips the confirmation dialog.
 	const app = useMemo(() => {
-		if (!appSlug || !workspaceAgent) {
+		if (!appSlug || !workspaceAgent || !workspaceMatchesUrl) {
 			return undefined;
 		}
 		return workspaceAgent.apps.find(
 			(a) => a.slug === appSlug && Boolean(a.command),
 		);
-	}, [appSlug, workspaceAgent]);
+	}, [appSlug, workspaceAgent, workspaceMatchesUrl]);
 	const appCommand = app?.command || undefined;
 
 	// Raw ?command= params require explicit user confirmation.
@@ -153,6 +162,15 @@ const TerminalPage: React.FC = () => {
 		);
 	}, [navigate, reconnectionToken, searchParams]);
 
+	// A restart runs a ?command= command again, so it needs confirming again.
+	const restartSession = () => {
+		const nextSearchParams = new URLSearchParams(searchParams);
+		nextSearchParams.set("reconnect", generateUUID());
+		navigate({ search: nextSearchParams.toString() }, { replace: true });
+		setCommandConfirmed(false);
+		setConnectionStatus("initializing");
+	};
+
 	// Use the app's icon as the page icon, so a PWA installed from an
 	// app's terminal page carries the app's icon. Chrome keeps using the
 	// static icons from index.html over an icon added later, so take them
@@ -190,13 +208,6 @@ const TerminalPage: React.FC = () => {
 			)}
 
 			<div className="flex flex-col h-screen" data-status={connectionStatus}>
-				<WorkspaceTerminalAlerts
-					agent={workspaceAgent}
-					status={connectionStatus}
-					onAlertChange={() => {
-						terminalRef.current?.refit();
-					}}
-				/>
 				<WorkspaceTerminal
 					ref={terminalRef}
 					agentId={workspaceAgent?.id}
@@ -205,11 +216,13 @@ const TerminalPage: React.FC = () => {
 					containerName={containerName}
 					containerUser={containerUser}
 					onStatusChange={setConnectionStatus}
+					onExit={setExitCode}
 					onError={handleTerminalError}
 					reconnectionToken={reconnectionToken}
 					sessionId={sessionId}
 					baseUrl={terminalConfig.baseUrl}
 					terminalFontFamily={terminalConfig.fontFamily}
+					terminalFontSize={terminalConfig.fontSize}
 					renderer={terminalConfig.renderer}
 					onOpenLink={handleWebLink}
 					loading={
@@ -220,6 +233,15 @@ const TerminalPage: React.FC = () => {
 					}
 					errorMessage={terminalErrorMessage}
 					testId="terminal"
+				/>
+				<WorkspaceTerminalAlerts
+					agent={workspaceAgent}
+					status={connectionStatus}
+					exitCode={exitCode}
+					onRestart={restartSession}
+					onAlertChange={() => {
+						terminalRef.current?.refit();
+					}}
 				/>
 			</div>
 

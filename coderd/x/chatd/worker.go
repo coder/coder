@@ -2,7 +2,6 @@ package chatd
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"sync"
 
@@ -91,6 +90,11 @@ func (w *chatWorker) Start(ctx context.Context) error {
 	w.wg.Go(func() {
 		w.archiveLoop(workerCtx)
 	})
+	if w.server.automationsEnabled != nil {
+		w.wg.Go(func() {
+			w.automationLoop(workerCtx)
+		})
+	}
 	if w.opts.CapacityMetrics != nil {
 		w.wg.Go(func() {
 			w.capacityMetricsLoop(workerCtx)
@@ -241,19 +245,9 @@ func (w *chatWorker) acquireCandidate(
 	runnerID := uuid.New()
 	var takenOver bool
 	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)
-	err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := store.GetChatByID(ctx, chatID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errSkipAcquire
-		}
-		if err != nil {
-			return xerrors.Errorf("load chat: %w", err)
-		}
-		queue, err := chatstate.LoadQueueState(ctx, store, chatID)
-		if err != nil {
-			return xerrors.Errorf("load queue state: %w", err)
-		}
-		if !chatstate.ClassifyExecutionState(chat, queue, true).IsRunnable() || chat.Archived {
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat, state := snapshot.Chat, snapshot.State()
+		if !state.IsRunnable() || chat.Archived {
 			return errSkipAcquire
 		}
 		if chat.WorkerID.Valid && chat.RunnerID.Valid {
@@ -291,7 +285,7 @@ func (w *chatWorker) acquireCandidate(
 				return errSkipAcquire
 			}
 		}
-		_, err = tx.Acquire(chatstate.AcquireInput{WorkerID: workerID, RunnerID: runnerID})
+		_, err = tx.Acquire(chatstate.AcquireInput{Snapshot: snapshot, WorkerID: workerID, RunnerID: runnerID})
 		return err
 	})
 	if errors.Is(err, errCapacityRefused) {
@@ -338,18 +332,12 @@ func (w *chatWorker) abandonAcquiredChat(ctx context.Context, workerID uuid.UUID
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownCleanupTimeout)
 	defer cancel()
 	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)
-	err := machine.Update(cleanupCtx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := store.GetChatByID(cleanupCtx, chatID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errSkipAcquire
-		}
-		if err != nil {
-			return xerrors.Errorf("load chat: %w", err)
-		}
+	_, err := machine.Update(cleanupCtx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat := snapshot.Chat
 		if !chat.WorkerID.Valid || chat.WorkerID.UUID != workerID || !chat.RunnerID.Valid || chat.RunnerID.UUID != runnerID {
 			return errSkipAcquire
 		}
-		_, err = tx.Abandon(chatstate.AbandonInput{})
+		_, err := tx.Abandon(chatstate.AbandonInput{Snapshot: snapshot})
 		return err
 	})
 	if errors.Is(err, errSkipAcquire) || errors.Is(err, chatstate.ErrChatNotFound) {

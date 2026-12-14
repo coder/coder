@@ -6,7 +6,7 @@ import {
 	SquareTerminalIcon,
 	UnlinkIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "react-query";
 import { Link } from "react-router";
 import { API } from "#/api/api";
@@ -109,13 +109,6 @@ export const WorkspacePill: React.FC<WorkspacePillProps> = ({
 		open && agent.status === "connected" && portForwardingEnabled,
 	);
 
-	useEffect(() => {
-		if (!isBelowMd && view === "ports") {
-			setView("main");
-			setFocusPortsOnMain(false);
-		}
-	}, [isBelowMd, view]);
-
 	return (
 		<DropdownMenu
 			open={open}
@@ -129,7 +122,7 @@ export const WorkspacePill: React.FC<WorkspacePillProps> = ({
 			}}
 		>
 			{/* Sizing (floor, growth, natural-width cap) is owned by the
-			 * wrapper in AgentChatInput; this span just fills it. */}
+			 * wrapper in ChatToolBadges; this span just fills it. */}
 			<span className="inline-flex w-full min-w-0 items-center overflow-hidden rounded-full bg-surface-secondary text-xs text-content-secondary">
 				<Tooltip
 					open={!inOverflowPopover && tooltipOpen}
@@ -259,7 +252,7 @@ export const WorkspacePill: React.FC<WorkspacePillProps> = ({
 							<DropdownMenuItem asChild>
 								<Link to={route} target="_blank" rel="noreferrer">
 									<MonitorIcon className="size-3.5" />
-									View Workspace
+									View workspace
 								</Link>
 							</DropdownMenuItem>
 							{onRemoveWorkspace && (
@@ -380,7 +373,7 @@ const CopySSHMenuItem: React.FC<{
 			}}
 		>
 			<CopyIcon className="size-3.5" />
-			Copy SSH Command
+			Copy SSH command
 		</DropdownMenuItem>
 	);
 };

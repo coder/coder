@@ -86,16 +86,14 @@ type ProvisionerDaemonJob struct {
 // available to take a job at a specific point in time.
 // Introduced in Coder version 2.18.0.
 type MatchedProvisioners struct {
-	// Count is the number of provisioner daemons that matched the given
-	// tags. If the count is 0, it means no provisioner daemons matched the
-	// requested tags.
+	// The number of provisioner daemons that matched the given tags. If the count
+	// is 0, it means no provisioner daemons matched the requested tags.
 	Count int `json:"count"`
-	// Available is the number of provisioner daemons that are available to
-	// take jobs. This may be less than the count if some provisioners are
-	// busy or have been stopped.
+	// The number of provisioner daemons that are available to take jobs. This may
+	// be less than `count` if some provisioners are busy or have been stopped.
 	Available int `json:"available"`
-	// MostRecentlySeen is the most recently seen time of the set of matched
-	// provisioners. If no provisioners matched, this field will be null.
+	// The most recently seen time of the set of matched provisioners. If no
+	// provisioners matched, this field will be null.
 	MostRecentlySeen NullTime `json:"most_recently_seen,omitempty" format:"date-time"`
 }
 
@@ -191,27 +189,27 @@ func JobIsInsufficientQuotaErrorCode(code JobErrorCode) bool {
 
 // ProvisionerJob describes the job executed by the provisioning daemon.
 type ProvisionerJob struct {
-	ID               uuid.UUID              `json:"id" format:"uuid" table:"id"`
-	CreatedAt        time.Time              `json:"created_at" format:"date-time" table:"created at"`
-	StartedAt        *time.Time             `json:"started_at,omitempty" format:"date-time" table:"started at"`
-	CompletedAt      *time.Time             `json:"completed_at,omitempty" format:"date-time" table:"completed at"`
-	CanceledAt       *time.Time             `json:"canceled_at,omitempty" format:"date-time" table:"canceled at"`
-	Error            string                 `json:"error,omitempty" table:"error"`
-	ErrorCode        JobErrorCode           `json:"error_code,omitempty" table:"error code"`
-	Status           ProvisionerJobStatus   `json:"status" table:"status"`
-	WorkerID         *uuid.UUID             `json:"worker_id,omitempty" format:"uuid" table:"worker id"`
+	ID               uuid.UUID              `json:"id" format:"uuid" table:"id" wsrelated:"latest_build.job"`
+	CreatedAt        time.Time              `json:"created_at" format:"date-time" table:"created at" wsrelated:"latest_build.job"`
+	StartedAt        *time.Time             `json:"started_at,omitempty" format:"date-time" table:"started at" wsrelated:"latest_build.job"`
+	CompletedAt      *time.Time             `json:"completed_at,omitempty" format:"date-time" table:"completed at" wsrelated:"latest_build.job"`
+	CanceledAt       *time.Time             `json:"canceled_at,omitempty" format:"date-time" table:"canceled at" wsrelated:"latest_build.job"`
+	Error            string                 `json:"error,omitempty" table:"error" wsrelated:"latest_build.job"`
+	ErrorCode        JobErrorCode           `json:"error_code,omitempty" table:"error code" wsrelated:"latest_build.job"`
+	Status           ProvisionerJobStatus   `json:"status" table:"status" wsrelated:"latest_build.job"`
+	WorkerID         *uuid.UUID             `json:"worker_id,omitempty" format:"uuid" table:"worker id" wsrelated:"latest_build.job"`
 	WorkerName       string                 `json:"worker_name,omitempty" table:"worker name"`
-	FileID           uuid.UUID              `json:"file_id" format:"uuid" table:"file id"`
-	Tags             map[string]string      `json:"tags" table:"tags"`
-	QueuePosition    int                    `json:"queue_position" table:"queue position"`
-	QueueSize        int                    `json:"queue_size" table:"queue size"`
-	OrganizationID   uuid.UUID              `json:"organization_id" format:"uuid" table:"organization id"`
-	InitiatorID      uuid.UUID              `json:"initiator_id" format:"uuid" table:"initiator id"`
-	Input            ProvisionerJobInput    `json:"input" table:"input,recursive_inline"`
-	Type             ProvisionerJobType     `json:"type" table:"type"`
+	FileID           uuid.UUID              `json:"file_id" format:"uuid" table:"file id" wsrelated:"latest_build.job"`
+	Tags             map[string]string      `json:"tags" table:"tags" wsrelated:"latest_build.job"`
+	QueuePosition    int                    `json:"queue_position" table:"queue position" wsrelated:"latest_build.job.queue_position"`
+	QueueSize        int                    `json:"queue_size" table:"queue size" wsrelated:"latest_build.job.queue_position"`
+	OrganizationID   uuid.UUID              `json:"organization_id" format:"uuid" table:"organization id" wsrelated:"latest_build.job"`
+	InitiatorID      uuid.UUID              `json:"initiator_id" format:"uuid" table:"initiator id" wsrelated:"latest_build.job"`
+	Input            ProvisionerJobInput    `json:"input" table:"input,recursive_inline" wsrelated:"latest_build.job"`
+	Type             ProvisionerJobType     `json:"type" table:"type" wsrelated:"latest_build.job"`
 	AvailableWorkers []uuid.UUID            `json:"available_workers,omitempty" format:"uuid" table:"available workers"`
 	Metadata         ProvisionerJobMetadata `json:"metadata" table:"metadata,recursive_inline"`
-	LogsOverflowed   bool                   `json:"logs_overflowed" table:"logs overflowed"`
+	LogsOverflowed   bool                   `json:"logs_overflowed" table:"logs overflowed" wsrelated:"latest_build.job"`
 }
 
 // ProvisionerJobLog represents the provisioner log entry annotated with source and level.
@@ -270,21 +268,25 @@ func (c *Client) provisionerJobLogsAfter(ctx context.Context, path string, after
 // ServeProvisionerDaemonRequest are the parameters to call ServeProvisionerDaemon with
 // @typescript-ignore ServeProvisionerDaemonRequest
 type ServeProvisionerDaemonRequest struct {
-	// ID is a unique ID for a provisioner daemon.
+	// A unique ID for a provisioner daemon.
+	//
 	// Deprecated: this field has always been ignored.
 	ID uuid.UUID `json:"id" format:"uuid"`
-	// Name is the human-readable unique identifier for the daemon.
+	// The human-readable unique identifier for the daemon.
 	Name string `json:"name" example:"my-cool-provisioner-daemon"`
-	// Organization is the organization for the URL. If no orgID is provided,
-	// then it is assumed to use the default organization.
+	// The organization for the URL. If no orgID is provided, then it is assumed to
+	// use the default organization.
 	Organization uuid.UUID `json:"organization" format:"uuid"`
-	// Provisioners is a list of provisioner types hosted by the provisioner daemon
+	// A list of provisioner types hosted by the provisioner daemon
 	Provisioners []ProvisionerType `json:"provisioners"`
-	// Tags is a map of key-value pairs that tag the jobs this provisioner daemon can handle
+	// A map of key-value pairs that tag the jobs this provisioner daemon can
+	// handle
 	Tags map[string]string `json:"tags"`
-	// PreSharedKey is an authentication key to use on the API instead of the normal session token from the client.
+	// An authentication key to use on the API instead of the normal session token
+	// from the client.
 	PreSharedKey string `json:"pre_shared_key"`
-	// ProvisionerKey is an authentication key to use on the API instead of the normal session token from the client.
+	// An authentication key to use on the API instead of the normal session token
+	// from the client.
 	ProvisionerKey string `json:"provisioner_key"`
 }
 
@@ -473,10 +475,12 @@ func (c *Client) ListProvisionerKeys(ctx context.Context, organizationID uuid.UU
 	return resp, ReadBodyAsJSON(res, &resp)
 }
 
-// GetProvisionerKey returns the provisioner key.
+// GetProvisionerKey returns the provisioner key. The key is authenticated by
+// the header only; the path segment is a fixed placeholder (the server ignores
+// it) so the secret never appears in URLs or request logs.
 func (c *Client) GetProvisionerKey(ctx context.Context, pk string) (ProvisionerKey, error) {
 	res, err := c.Request(ctx, http.MethodGet,
-		fmt.Sprintf("/api/v2/provisionerkeys/%s", pk), nil,
+		"/api/v2/provisionerkeys/me", nil,
 		func(req *http.Request) {
 			req.Header.Add(ProvisionerDaemonKey, pk)
 		},

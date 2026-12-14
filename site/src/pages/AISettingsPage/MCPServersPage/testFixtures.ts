@@ -15,7 +15,7 @@ export const MockCoderMCPServer: TypesGen.MCPServerConfig = {
 	display_name: "Coder",
 	slug: "coder",
 	icon_url: "/icon/coder.svg",
-	url: "https://dev.coder.com/api/experimental/mcp/http",
+	url: "https://coder.example.com/api/experimental/mcp/http",
 	transport: "streamable_http",
 	auth_type: "oauth2",
 	oauth2_client_registration: "manual",
@@ -36,6 +36,13 @@ export const MockDynamicMCPServer: TypesGen.MCPServerConfig = {
 		"18ea34fc0ff4136437145221f81860922852d7a801db15c598cc89ce3a516b8d7a30ce78077d6dad4dcf903a537fe65e5310e94bec06f729861fa04d1527616ce7a286166f276d3f9e786208fd23e0be91161427ff3efdb25c97b06a9cb13eee",
 	oauth2_scopes: "openid profile",
 	oauth2_resource: "https://mcp.example.com/mcp",
+};
+
+export const MockMetadataDocumentMCPServer: TypesGen.MCPServerConfig = {
+	...MockDynamicMCPServer,
+	oauth2_client_registration: "metadata_document",
+	oauth2_client_id:
+		"https://coder.example.com/api/experimental/mcp/servers/mcp-coder/oauth2/client-metadata.json",
 };
 
 export const MockGitHubMCPServer: TypesGen.MCPServerConfig = {

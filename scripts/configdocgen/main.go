@@ -25,6 +25,7 @@ import (
 
 const header = `---
 toc_depth: 2
+description: Searchable list of every Coder server setting with its environment variable, CLI flag, and YAML key.
 ---
 
 <!-- DO NOT EDIT | GENERATED CONTENT -->
@@ -51,7 +52,7 @@ Deprecated options are listed at the end of each section.
 `
 
 // generalSection holds options that do not belong to a serpent group.
-const generalSection = "General"
+const generalSection = "Core server options"
 
 // option is the normalized data needed to render one deployment option.
 type option struct {

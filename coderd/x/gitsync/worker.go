@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math/rand/v2"
 	"regexp"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/quartz"
 )
@@ -28,6 +30,19 @@ const (
 	// run. Decoupled from the polling interval so that a batch
 	// of concurrent HTTP calls has enough headroom to complete.
 	defaultTickTimeout = 30 * time.Second
+
+	// maxRateLimitRetryDelay bounds how long a rate-limited row waits before
+	// retrying so a far-future provider header cannot stall refreshes
+	// indefinitely. GitHub's primary REST rate limit is per hour, so its reset
+	// is at most an hour away; capping the padded delay at one hour can drop
+	// some padding but never retries before the reset.
+	maxRateLimitRetryDelay = time.Hour
+
+	// maxRateLimitJitter is the upper bound on per-row random jitter added to
+	// a rate-limit backoff so rows sharing one reset time do not all become due
+	// in the same tick. Matching DiffStatusTTL spreads retries across one
+	// normal refresh window without delaying recovery much further.
+	maxRateLimitJitter = DiffStatusTTL
 
 	// NoTokenBackoff is the backoff duration applied to rows
 	// whose owner has no linked external-auth token. Much longer
@@ -224,20 +239,33 @@ func (w *Worker) tick(ctx context.Context) {
 			w.logger.Debug(ctx, "refresh chat diff status",
 				slog.F("chat_id", res.Request.Row.ChatID),
 				slog.Error(res.Error))
-			// Apply a longer backoff for rows whose owner has
-			// no linked token — retrying every 2 minutes is
-			// pointless until the user links their account.
-			backoff := DiffStatusTTL
-			if errors.Is(res.Error, ErrNoTokenAvailable) {
+
+			now := w.clock.Now().UTC()
+			rateLimit, isRateLimited := errors.AsType[*gitprovider.RateLimitError](res.Error)
+			var backoff time.Duration
+			switch {
+			case errors.Is(res.Error, ErrNoTokenAvailable):
 				backoff = NoTokenBackoff
+			case isRateLimited:
+				// Clamp to [0, maxRateLimitRetryDelay] before adding jitter so
+				// past retry times do not leave stale_at in the past and capped
+				// rows still spread across ticks.
+				backoff = min(max(rateLimit.RetryAfter.Sub(now), 0), maxRateLimitRetryDelay)
+				//nolint:gosec // Jitter does not need cryptographic randomness.
+				backoff += rand.N(maxRateLimitJitter)
+			default:
+				// RejectedError (403/429 without a positive retry delay) and
+				// other errors use DiffStatusTTL so permission failures and
+				// transient errors are not held back for a rate-limit window.
+				backoff = DiffStatusTTL
 			}
-			// Back off so the row isn't retried immediately.
+
 			if err := w.store.BackoffChatDiffStatus(ctx,
 				database.BackoffChatDiffStatusParams{
 					ChatID:          res.Request.Row.ChatID,
 					GitRemoteOrigin: res.Request.Row.GitRemoteOrigin,
 					GitBranch:       res.Request.Row.GitBranch,
-					StaleAt:         w.clock.Now().UTC().Add(backoff),
+					StaleAt:         now.Add(backoff),
 				},
 			); err != nil {
 				w.logger.Warn(ctx, "backoff failed chat diff status",

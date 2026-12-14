@@ -74,11 +74,11 @@ export const EditFilesTool: React.FC<{
 							<ToolCall.Scrollable
 								key={files[i].path}
 								data-testid="edit-file-diff"
-								className="rounded-md border border-solid text-2xs"
+								className="rounded-md border text-2xs"
 								viewportClassName={
 									isAgentDisplayFullyExpanded(displayState)
-										? "max-h-[80vh] [&>div]:block!"
-										: "max-h-64 [&>div]:block!"
+										? "max-h-[80vh]"
+										: "max-h-64"
 								}
 								ariaLabel={`Diff of ${files[i].path}`}
 							>

@@ -5,6 +5,7 @@ import type { ChatProjectInstructions } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { Button } from "#/components/Button/Button";
+import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import {
 	Tooltip,
@@ -12,8 +13,7 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { DATE_FORMAT, formatDateTime } from "#/utils/time";
-import { RetryButton } from "../RetryButton";
-import { formatMembersHeading, type ProjectAccessEntry } from "./projectAccess";
+import { formatProjectMembers, type ProjectAccessEntry } from "./projectAccess";
 
 /** The most avatar tiles the members row shows, including the "+K" tile. */
 const MAX_MEMBER_TILES = 8;
@@ -113,7 +113,7 @@ export const ProjectDetailsPanelView: React.FC<
 				Details
 			</h2>
 			<div className="rounded-lg border">
-				<dl className="m-0 flex flex-col gap-2 border-b border-solid p-4 text-sm">
+				<dl className="m-0 flex flex-col gap-2 border-b p-4 text-sm">
 					<DetailRow label="Project owner">
 						{ownerLabel !== undefined ? (
 							<AvatarValue
@@ -268,8 +268,12 @@ const MembersSection: React.FC<MembersSectionProps> = ({
 	};
 	let heading = "Members";
 	if (entries) {
-		const groupCount = entries.filter((entry) => entry.kind === "group").length;
-		heading = formatMembersHeading(entries.length - groupCount, groupCount);
+		const groups = entries.filter((entry) => entry.kind === "group");
+		heading = formatProjectMembers({
+			member_count: entries.length - groups.length,
+			group_count: groups.length,
+			shared_with_everyone: groups.some((group) => group.isEveryone),
+		});
 	}
 	const maxTiles = rowWidth
 		? Math.min(MAX_MEMBER_TILES, Math.max(1, Math.floor((rowWidth + 4) / 28)))
@@ -282,7 +286,7 @@ const MembersSection: React.FC<MembersSectionProps> = ({
 		<section
 			ref={observeRowWidth}
 			aria-labelledby={headingId}
-			className="flex flex-col gap-3 border-t border-solid p-4"
+			className="flex flex-col gap-3 border-t p-4"
 		>
 			<div className="flex items-center justify-between gap-4">
 				<h3

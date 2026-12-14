@@ -1,6 +1,10 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import * as Diff from "diff";
 import * as Yup from "yup";
+import {
+	DIFFS_GIT_COLOR_CSS,
+	DIFFS_GIT_COLOR_STYLE,
+} from "#/components/SyntaxHighlighter/diffsGitColors";
 import { parseDiffString, stampCacheKey } from "../../DiffViewer/parseDiff";
 import { asRecord, asString, isValid } from "../runtimeTypeUtils";
 
@@ -347,6 +351,7 @@ export const SEPARATOR_CSS = [
 export const diffViewerCSS = [
 	"pre, [data-line]:not([data-line-type='change-addition']):not([data-line-type='change-deletion']) { background-color: transparent !important; }",
 	SEPARATOR_CSS,
+	DIFFS_GIT_COLOR_CSS,
 ].join(" ");
 
 // Theme-aware option factories shared across tool renderers.
@@ -417,19 +422,6 @@ export function getFileViewerOptionsMinimal(isDark: boolean) {
 export const stripSvnIndexHeaders = (patch: string): string =>
 	patch.replace(/^Index: .*\n={3,}\n/gm, "");
 
-/**
- * Diff addition and deletion colors from the dashboard theme, so diffs follow
- * the active theme variant, including the colorblind ones.
- */
-export const DIFFS_GIT_COLOR_STYLE = {
-	"--diffs-addition-color-override": "hsl(var(--git-added))",
-	"--diffs-deletion-color-override": "hsl(var(--git-deleted))",
-	"--diffs-bg-addition-override": "hsl(var(--surface-git-added))",
-	"--diffs-bg-deletion-override": "hsl(var(--surface-git-deleted))",
-	"--diffs-bg-addition-number-override": "hsl(var(--surface-git-added))",
-	"--diffs-bg-deletion-number-override": "hsl(var(--surface-git-deleted))",
-};
-
 export const DIFFS_FONT_STYLE = {
 	"--diffs-font-family": '"Geist Mono Variable", monospace, monospace',
 	"--diffs-header-font-family": '"Geist Variable", system-ui, sans-serif',
@@ -440,56 +432,6 @@ export const DIFFS_FONT_STYLE = {
 	"--diffs-bg-selection-number-override": "hsl(var(--content-link) / 0.13)",
 	"--diffs-selection-number-fg": "hsl(var(--content-link))",
 	"--diffs-gap-style": "1px solid hsl(var(--border-default))",
-};
-
-/**
- * Checks whether a tool result should be rendered as a syntax-highlighted
- * file viewer. Returns the file path, content, and whether the header
- * should be hidden.
- */
-export const getFileContentForViewer = (
-	toolName: string,
-	args: unknown,
-	result: unknown,
-): {
-	path: string;
-	content: string;
-	disableHeader?: boolean;
-	disableLineNumbers?: boolean;
-} | null => {
-	if (toolName === "execute") {
-		const rec = asRecord(result);
-		if (!rec) {
-			return null;
-		}
-		const output = asString(rec.output).trim();
-		if (!output) {
-			return null;
-		}
-		return {
-			path: "output.sh",
-			content: output,
-			disableHeader: true,
-			disableLineNumbers: true,
-		};
-	}
-	if (toolName !== "read_file") {
-		return null;
-	}
-	const parsed = parseArgs(args);
-	const path = parsed ? asString(parsed.path).trim() : "";
-	if (!path) {
-		return null;
-	}
-	const rec = asRecord(result);
-	if (!rec) {
-		return null;
-	}
-	const content = asString(rec.content).trim();
-	if (!content) {
-		return null;
-	}
-	return { path, content };
 };
 
 /**
@@ -539,9 +481,6 @@ export const getWriteFileDiff = (
 	}
 	return buildWriteFileDiff(path, content);
 };
-
-/** Height for the collapsed report preview (~3 lines of rendered markdown). */
-export const COLLAPSED_REPORT_HEIGHT = 72;
 
 /**
  * Parses the args of an edit_files tool call into a typed array

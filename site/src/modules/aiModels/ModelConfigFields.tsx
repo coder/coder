@@ -49,11 +49,11 @@ import {
 	type ModelFormValues,
 } from "./modelConfigFormLogic";
 
-const booleanFieldOptions = [
+const booleanFieldOptions = (unsetLabel = "Default") => [
 	{ label: "Off", value: "false" },
 	{ label: "On", value: "true" },
-	{ label: "Default", value: "" },
-] as const;
+	{ label: unsetLabel, value: "" },
+];
 
 /** Sentinel value for Select components to represent "no selection". */
 const unsetSelectValue = "__unset__";
@@ -355,7 +355,7 @@ const SegmentedField: React.FC<
 				role="radiogroup"
 				aria-label={label}
 				className={cn(
-					"flex w-full items-center rounded-lg border border-solid p-2",
+					"flex w-full items-center rounded-lg border p-2",
 					fieldError && "border-content-destructive",
 				)}
 			>
@@ -496,7 +496,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 						errorKey={errorKey}
 						label={label}
 						description={field.description}
-						options={booleanFieldOptions}
+						options={booleanFieldOptions(field.unset_label)}
 					/>
 				);
 			}
@@ -509,6 +509,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 					label={label}
 					description={field.description}
 					options={options}
+					placeholderLabel={field.unset_label}
 				/>
 			);
 		}
@@ -812,7 +813,9 @@ export const PricingEstimateFields: React.FC<{
 									className="min-w-0 cursor-not-allowed text-content-secondary"
 									value={price?.value ?? ""}
 									aria-describedby={
-										price?.belowThreshold ? `${fieldId}-threshold` : undefined
+										price?.belowThreshold
+											? `${fieldId}-threshold`
+											: `${fieldId}-unit`
 									}
 									readOnly
 								/>
@@ -822,12 +825,13 @@ export const PricingEstimateFields: React.FC<{
 									{`less than $${price.value} USD per million tokens`}
 								</span>
 							)}
-							<InputGroupAddon align="inline-end">
-								<span className="text-xs text-content-secondary">
-									USD/1M tokens
-								</span>
-							</InputGroupAddon>
 						</InputGroup>
+						<p
+							id={`${fieldId}-unit`}
+							className="m-0 text-xs text-content-secondary"
+						>
+							USD per 1M tokens
+						</p>
 					</div>
 				);
 			})}

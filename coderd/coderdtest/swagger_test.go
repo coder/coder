@@ -25,7 +25,7 @@ var swaggerDoc = sync.OnceValue(apidoc.SwaggerInfo.ReadDoc)
 func TestEndpointsDocumented(t *testing.T) {
 	t.Parallel()
 
-	swaggerComments, err := coderdtest.ParseSwaggerComments("..", "../workspaceconnwatcher")
+	swaggerComments, err := coderdtest.ParseSwaggerComments("..", "../workspaceconnwatcher", "../workspaceapps")
 	require.NoError(t, err, "can't parse swagger comments")
 	require.NotEmpty(t, swaggerComments, "swagger comments must be present")
 
@@ -200,7 +200,7 @@ func TestSwaggerEnumsNotNarrowed(t *testing.T) {
 			} `json:"parameters"`
 		} `json:"paths"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(apidoc.SwaggerInfo.ReadDoc()), &swagger))
+	require.NoError(t, json.Unmarshal([]byte(swaggerDoc()), &swagger))
 
 	assertNoDuplicates := func(where string, values []any) {
 		t.Helper()

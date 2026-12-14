@@ -1,5 +1,6 @@
 ---
 title: Chat debug logging
+description: Record detailed traces of each Coder Agents chat turn to troubleshoot agent behavior.
 ---
 
 Records a detailed trace of each chat turn for troubleshooting: the normalized request sent to the large language model (LLM) provider, the full response, token usage, retry attempts, and errors.
@@ -23,10 +24,11 @@ Three layers control whether it runs for a given chat:
 > [!IMPORTANT]
 > Debug logs can contain sensitive content from prompts, responses, tool calls, and errors.
 > Treat them with the same care as conversation history.
-> Only the chat owner (or a user with read access to the chat) can fetch a chat's debug runs through the API.
-> Administrators do not get blanket access to all users' debug data.
+> Anyone who can read a chat can fetch its debug runs through the API: the user who created it, users and groups the chat is [shared](../chat-sharing.md) with, Owners anywhere in the deployment, and Organization Admins in the chat's organization.
 
-When debug logging is active for a chat, a **Debug** tab appears in the right panel of the Agents page (alongside Git, Terminal, and Desktop) for that chat's owner.
+When debug logging is on for you, through the deployment override or your own toggle, you can add a **Debug** tab to the right panel of any chat you can open.
+The tab starts hidden: open the **Add panel** menu (the arrow next to **+** at the end of the right panel's tabs) and select **Debug**.
+Coder records runs only when debug logging is on for the user who created the chat, so the tab can be empty for other users' chats.
 The tab lists recent debug runs and lets you expand a run into its per-step request, response, token usage, retry attempts, errors, and policy metadata.
 
 ## Export debug logs
@@ -35,7 +37,8 @@ You can export the same captured debug data from the UI:
 
 1. Navigate to **Agents**.
 1. Open a chat with debug logging enabled.
-1. Open the **Debug** tab in the right panel.
+1. If the right panel has no **Debug** tab, select **Add panel** > **Debug** at the end of the panel's tabs.
+1. Select the **Debug** tab.
 1. Select **Export debug logs** to download the chat's recent debug runs as JSON.
 
    To download one run instead, expand the run and select **Export this run**.
@@ -45,10 +48,13 @@ The current list endpoint returns up to 100 of the newest runs.
 
 ### API access
 
+> [!NOTE]
+> These endpoints are experimental and might change in a future release.
+
 The same data is available through the API:
 
-- `GET /api/v2/chats/{chat}/debug/runs` lists the most recent runs for a chat (up to 100, newest first).
-- `GET /api/v2/chats/{chat}/debug/runs/{debugRun}` returns a single run with all of its steps, including normalized request and response bodies.
+- `GET /api/experimental/chats/{chat}/debug/runs` lists the most recent runs for a chat (up to 100, newest first).
+- `GET /api/experimental/chats/{chat}/debug/runs/{debugRun}` returns a single run with all of its steps, including normalized request and response bodies.
 
 Fetch a single run and save it as JSON:
 
@@ -60,7 +66,7 @@ export RUN_ID="11111111-1111-1111-1111-111111111111"
 
 curl -fsS \
   -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
-  "$CODER_URL/api/v2/chats/$CHAT_ID/debug/runs/$RUN_ID" \
+  "$CODER_URL/api/experimental/chats/$CHAT_ID/debug/runs/$RUN_ID" \
   | jq . > "coder-agents-debug-run-$RUN_ID.json"
 ```
 
@@ -70,7 +76,7 @@ Using the same `CODER_URL`, `CODER_SESSION_TOKEN`, and `CHAT_ID` variables from 
 ```sh
 RUN_IDS=$(curl -fsS \
   -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
-  "$CODER_URL/api/v2/chats/$CHAT_ID/debug/runs" \
+  "$CODER_URL/api/experimental/chats/$CHAT_ID/debug/runs" \
   | jq -r '.[].id') || {
   echo "Failed to list debug runs" >&2
   exit 1
@@ -82,7 +88,7 @@ trap 'rm -f "$RUN_EXPORTS"' EXIT
 for RUN_ID in $RUN_IDS; do
   curl -fsS \
     -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
-    "$CODER_URL/api/v2/chats/$CHAT_ID/debug/runs/$RUN_ID" \
+    "$CODER_URL/api/experimental/chats/$CHAT_ID/debug/runs/$RUN_ID" \
     >> "$RUN_EXPORTS" || {
       echo "Failed to fetch debug run $RUN_ID" >&2
       exit 1

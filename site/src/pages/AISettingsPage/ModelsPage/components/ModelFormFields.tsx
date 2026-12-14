@@ -191,7 +191,7 @@ export const ModelFormFields: React.FC<{
 		getVisibleProviderFields(selectedProviderState.provider).length > 0;
 
 	return (
-		<div className="border border-solid p-6 rounded-lg">
+		<div className="border p-6 rounded-lg">
 			<form
 				onSubmit={form.handleSubmit}
 				spellCheck={false}
@@ -306,7 +306,7 @@ export const ModelFormFields: React.FC<{
 					{organizationField}
 				</div>
 
-				<div className="overflow-hidden rounded-lg border border-solid">
+				<div className="overflow-hidden rounded-lg border">
 					<CollapsibleSection
 						title="Cost estimate"
 						description={
@@ -315,7 +315,7 @@ export const ModelFormFields: React.FC<{
 								Model prices are managed by AI Gateway.{" "}
 								<Link
 									href={docs(
-										"/ai-governance/ai-gateway/cost-controls#configure-model-prices",
+										"/ai-governance/control/cost-controls#configure-model-prices",
 									)}
 									size="sm"
 									target="_blank"
@@ -327,7 +327,7 @@ export const ModelFormFields: React.FC<{
 						}
 						open={showCostEstimate}
 						onOpenChange={setShowCostEstimate}
-						contentClassName="grid grid-cols-2 gap-3 pt-3 pl-6 sm:grid-cols-4"
+						contentClassName="grid grid-cols-2 gap-3 pt-3 pl-6 md:grid-cols-4"
 					>
 						<PricingEstimateFields
 							provider={selectedProviderType}
@@ -341,7 +341,7 @@ export const ModelFormFields: React.FC<{
 							description="Tune provider-specific behavior like reasoning, tool calling, and web search."
 							open={showProviderConfig}
 							onOpenChange={setShowProviderConfig}
-							className="border-t border-solid"
+							className="border-t"
 							contentClassName="pt-3 pl-6"
 						>
 							<ModelConfigFields
@@ -365,7 +365,7 @@ export const ModelFormFields: React.FC<{
 						description="Low-level parameters like temperature and penalties. Rarely need changing."
 						open={showAdvanced}
 						onOpenChange={setShowAdvanced}
-						className="border-t border-solid"
+						className="border-t"
 						contentClassName="grid grid-cols-2 gap-3 pt-3 pl-6 sm:grid-cols-3"
 					>
 						<GeneralModelConfigFields
@@ -436,7 +436,7 @@ export const ModelFormFields: React.FC<{
 								? "Update model"
 								: isDuplicating
 									? "Create duplicate"
-									: "Add Model"}
+									: "Add model"}
 						</Button>
 					)}
 				</div>

@@ -25,6 +25,16 @@ var (
 		Type: "ai_gateway_key",
 	}
 
+	// ResourceAIModelConfig
+	// Valid Actions
+	//  - "ActionCreate" :: create an AI Governance model
+	//  - "ActionDelete" :: delete an AI Governance model
+	//  - "ActionRead" :: read AI Governance models and their configuration
+	//  - "ActionUpdate" :: update an AI Governance model and its configuration
+	ResourceAIModelConfig = Object{
+		Type: "ai_model_config",
+	}
+
 	// ResourceAiModelPrice
 	// Valid Actions
 	//  - "ActionRead" :: read AI model prices
@@ -37,7 +47,8 @@ var (
 	// Valid Actions
 	//  - "ActionCreate" :: create an AI provider
 	//  - "ActionDelete" :: delete an AI provider
-	//  - "ActionRead" :: read AI provider configuration
+	//  - "ActionRead" :: read AI provider metadata, never the configuration
+	//  - "ActionReadSecret" :: read AI provider configuration and keys
 	//  - "ActionUpdate" :: update an AI provider
 	ResourceAIProvider = Object{
 		Type: "ai_provider",
@@ -128,6 +139,17 @@ var (
 		Type: "chat",
 	}
 
+	// ResourceChatAutomation
+	// Valid Actions
+	//  - "ActionCreate" :: create a new chat automation
+	//  - "ActionDelete" :: delete a chat automation
+	//  - "ActionRead" :: read chat automations
+	//  - "ActionRun" :: run a chat automation now
+	//  - "ActionUpdate" :: update, enable or disable a chat automation
+	ResourceChatAutomation = Object{
+		Type: "chat_automation",
+	}
+
 	// ResourceChatModelConfig
 	// Valid Actions
 	//  - "ActionCreate" :: create a new chat model config
@@ -177,6 +199,14 @@ var (
 		Type: "crypto_key",
 	}
 
+	// ResourceDatabaseMigrationAttempt
+	// Valid Actions
+	//  - "ActionRead" :: read database migration attempts
+	//  - "ActionUpdate" :: upsert database migration attempts
+	ResourceDatabaseMigrationAttempt = Object{
+		Type: "database_migration_attempt",
+	}
+
 	// ResourceDebugInfo
 	// Valid Actions
 	//  - "ActionRead" :: access to debug routes
@@ -187,7 +217,7 @@ var (
 	// ResourceDeploymentConfig
 	// Valid Actions
 	//  - "ActionRead" :: read deployment config
-	//  - "ActionUpdate" :: updating health information
+	//  - "ActionUpdate" :: update deployment config
 	ResourceDeploymentConfig = Object{
 		Type: "deployment_config",
 	}
@@ -554,6 +584,7 @@ func AllResources() []Objecter {
 	return []Objecter{
 		ResourceWildcard,
 		ResourceAIGatewayKey,
+		ResourceAIModelConfig,
 		ResourceAiModelPrice,
 		ResourceAIProvider,
 		ResourceAiSeat,
@@ -565,11 +596,13 @@ func AllResources() []Objecter {
 		ResourceBoundaryLog,
 		ResourceBoundaryUsage,
 		ResourceChat,
+		ResourceChatAutomation,
 		ResourceChatModelConfig,
 		ResourceChatProject,
 		ResourceChatProjectMemory,
 		ResourceConnectionLog,
 		ResourceCryptoKey,
+		ResourceDatabaseMigrationAttempt,
 		ResourceDebugInfo,
 		ResourceDeploymentConfig,
 		ResourceDeploymentStats,
@@ -622,6 +655,7 @@ func AllActions() []policy.Action {
 		policy.ActionRead,
 		policy.ActionReadPersonal,
 		policy.ActionReadSecret,
+		policy.ActionRun,
 		policy.ActionSSH,
 		policy.ActionShare,
 		policy.ActionUnassign,

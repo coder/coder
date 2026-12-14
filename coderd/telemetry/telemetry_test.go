@@ -290,6 +290,13 @@ func TestTelemetry(t *testing.T) {
 		require.Len(t, snapshot.WorkspaceProxies, 1)
 		require.Len(t, snapshot.WorkspaceModules, 1)
 		require.Len(t, snapshot.Organizations, 1)
+		// The test database was migrated from empty, which left one attempt.
+		require.Len(t, snapshot.DatabaseMigrationAttempts, 1)
+		attempt := snapshot.DatabaseMigrationAttempts[0]
+		require.NotNil(t, attempt.TransactionStatus)
+		require.Equal(t, "committed", *attempt.TransactionStatus)
+		require.Len(t, snapshot.DatabaseMigrationVersions, int(attempt.Applied))
+		require.Equal(t, attempt.ID, snapshot.DatabaseMigrationVersions[0].AttemptID)
 		telemetryItemKeys := slice.Convert(snapshot.TelemetryItems, func(item telemetry.TelemetryItem) string {
 			return item.Key
 		})
@@ -1195,7 +1202,10 @@ func TestChatsTelemetry(t *testing.T) {
 		ContextLimit:        sql.NullInt64{Int64: 200000, Valid: true},
 		RuntimeMs:           sql.NullInt64{Int64: 999999, Valid: true},
 	})
-	err = db.SoftDeleteChatMessageByID(ctx, poisonMsg.ID)
+	err = db.SoftDeleteChatMessagesAfterID(ctx, database.SoftDeleteChatMessagesAfterIDParams{
+		ChatID:  rootChat.ID,
+		AfterID: poisonMsg.ID - 1,
+	})
 	require.NoError(t, err)
 
 	_, snapshot := collectSnapshot(ctx, t, db, nil)

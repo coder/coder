@@ -655,7 +655,7 @@ export const CostEstimateFieldsAreImmutable: Story = {
 	parameters: {
 		queries: [
 			{
-				key: aiModelPrices("anthropic", "claude-sonnet-4-5").queryKey,
+				key: aiModelPrices("anthropic", "claude-sonnet-4-6").queryKey,
 				data: [],
 			},
 		],
@@ -675,7 +675,7 @@ export const CostEstimateFieldsAreImmutable: Story = {
 		).toHaveAttribute(
 			"href",
 			expect.stringContaining(
-				"/ai-governance/ai-gateway/cost-controls#configure-model-prices",
+				"/ai-governance/control/cost-controls#configure-model-prices",
 			),
 		);
 
@@ -699,7 +699,7 @@ export const CostEstimateFieldsAreImmutable: Story = {
 		);
 		await expect(onUpdateModel).toHaveBeenCalledTimes(1);
 		expect(onUpdateModel.mock.calls[0]?.[1]).toStrictEqual({
-			display_name: "Claude Sonnet 4.5 (updated)",
+			display_name: "Claude Sonnet 4.6 (updated)",
 			model_config: {},
 		});
 	},
@@ -731,6 +731,29 @@ export const CostEstimateFromLivePriceBook: Story = {
 		await expect(canvas.getByLabelText(/^output$/i)).toHaveValue("10");
 		await expect(canvas.getByLabelText(/cache read/i)).toHaveValue("0.125");
 		await expect(canvas.getByLabelText(/cache write/i)).toHaveValue("");
+	},
+};
+
+export const CostEstimateTwoColumns: Story = {
+	args: {
+		editingModel: mockGPT5,
+		onDeleteModel: fn(async () => undefined),
+	},
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+		queries: [
+			{
+				key: aiModelPrices("openai", "gpt-5").queryKey,
+				data: [MockGPT5ModelPrice],
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /cost estimate/i }),
+		);
 	},
 };
 
@@ -869,11 +892,11 @@ export const CostEstimateRowWinsOverCatalog: Story = {
 	parameters: {
 		queries: [
 			{
-				key: aiModelPrices("anthropic", "claude-sonnet-4-5").queryKey,
+				key: aiModelPrices("anthropic", "claude-sonnet-4-6").queryKey,
 				data: [
 					{
 						provider: "anthropic",
-						model: "claude-sonnet-4-5",
+						model: "claude-sonnet-4-6",
 						input_price: 4000000,
 						output_price: null,
 						cache_read_price: null,

@@ -135,7 +135,8 @@ SELECT
 	COALESCE(MAX(value) FILTER (WHERE key = 'theme_mode'), '')::text AS theme_mode,
 	COALESCE(MAX(value) FILTER (WHERE key = 'theme_light'), '')::text AS theme_light,
 	COALESCE(MAX(value) FILTER (WHERE key = 'theme_dark'), '')::text AS theme_dark,
-	COALESCE(MAX(value) FILTER (WHERE key = 'terminal_font'), '')::text AS terminal_font
+	COALESCE(MAX(value) FILTER (WHERE key = 'terminal_font'), '')::text AS terminal_font,
+	COALESCE(MAX(value) FILTER (WHERE key = 'terminal_font_size'), '0')::int AS terminal_font_size
 FROM
 	user_configs
 WHERE
@@ -145,7 +146,8 @@ WHERE
 		'theme_mode',
 		'theme_light',
 		'theme_dark',
-		'terminal_font'
+		'terminal_font',
+		'terminal_font_size'
 	);
 
 -- name: UpdateUserThemePreference :one
@@ -174,6 +176,20 @@ SET
 	value = @terminal_font
 WHERE user_configs.user_id = @user_id
 	AND user_configs.key = 'terminal_font'
+RETURNING *;
+
+-- name: UpdateUserTerminalFontSize :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	(@user_id, 'terminal_font_size', (@terminal_font_size::int)::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = (@terminal_font_size::int)::text
+WHERE user_configs.user_id = @user_id
+	AND user_configs.key = 'terminal_font_size'
 RETURNING *;
 
 -- name: UpdateUserThemeMode :one
@@ -380,6 +396,29 @@ WHERE user_configs.user_id = @user_id
 	AND user_configs.key = 'preference_agent_chat_send_shortcut'
 RETURNING value AS agent_chat_send_shortcut;
 
+-- name: GetUserChatOverviewSectionOrder :one
+SELECT
+	value AS chat_overview_section_order
+FROM
+	user_configs
+WHERE
+	user_id = @user_id
+	AND key = 'preference_chat_overview_section_order';
+
+-- name: UpdateUserChatOverviewSectionOrder :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	(@user_id, 'preference_chat_overview_section_order', @chat_overview_section_order::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = @chat_overview_section_order
+WHERE user_configs.user_id = @user_id
+	AND user_configs.key = 'preference_chat_overview_section_order'
+RETURNING value AS chat_overview_section_order;
+
 -- name: GetUserCollapseAssistantSteps :one
 SELECT
 	value::boolean as collapse_assistant_steps
@@ -402,6 +441,31 @@ SET
 WHERE user_configs.user_id = @user_id
 	AND user_configs.key = 'preference_collapse_assistant_steps'
 RETURNING value::boolean AS collapse_assistant_steps;
+
+-- name: GetUserAgentChatOverviewOpen :one
+-- The overview card is open until the user closes it, so a user without a
+-- stored choice reads as open.
+SELECT
+	COALESCE((
+		SELECT value::boolean
+		FROM user_configs
+		WHERE user_id = @user_id
+			AND key = 'preference_agent_chat_overview_open'
+	), true)::boolean AS agent_chat_overview_open;
+
+-- name: UpdateUserAgentChatOverviewOpen :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	(@user_id, 'preference_agent_chat_overview_open', (@agent_chat_overview_open::boolean)::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = (@agent_chat_overview_open::boolean)::text
+WHERE user_configs.user_id = @user_id
+	AND user_configs.key = 'preference_agent_chat_overview_open'
+RETURNING value::boolean AS agent_chat_overview_open;
 
 -- name: UpdateUserRoles :one
 UPDATE
@@ -766,3 +830,26 @@ WHERE
 SELECT *
 FROM users
 WHERE id = @id::uuid;
+
+-- name: GetUserDefaultWorkspaceSchedule :one
+SELECT
+	value AS default_workspace_schedule
+FROM
+	user_configs
+WHERE
+	user_id = @user_id
+	AND key = 'default_workspace_schedule';
+
+-- name: UpdateUserDefaultWorkspaceSchedule :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	(@user_id, 'default_workspace_schedule', @default_workspace_schedule)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = @default_workspace_schedule
+WHERE user_configs.user_id = @user_id
+	AND user_configs.key = 'default_workspace_schedule'
+RETURNING *;

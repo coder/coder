@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -488,6 +489,109 @@ func TestWorker_RefresherError_BacksOffRow(t *testing.T) {
 	assert.Equal(t, int32(1), upsertCount.Load())
 	// PublishDiffStatusChange was called only for the successful row.
 	assert.Equal(t, int32(1), publishCount.Load())
+}
+
+// TestWorker_RateLimitAndRejectedBackoff proves that both a directly
+// rate-limited row and a row skipped in the same batch wait for the provider's
+// RetryAfter (clamped to [0, one hour]) with distinct per-row jitter, while a
+// RejectedError keeps the shorter DiffStatusTTL without jitter.
+func TestWorker_RateLimitAndRejectedBackoff(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		retryDelay time.Duration
+		minBackoff time.Duration
+		rejected   bool
+	}{
+		{name: "RetryAfter", retryDelay: 30 * time.Minute, minBackoff: 30 * time.Minute},
+		{name: "AtOneHourCap", retryDelay: time.Hour, minBackoff: time.Hour},
+		{name: "CappedAtOneHour", retryDelay: 24 * time.Hour, minBackoff: time.Hour},
+		{name: "MaxDurationCapped", retryDelay: math.MaxInt64, minBackoff: time.Hour},
+		{name: "PastRetryAfter", retryDelay: -5 * time.Minute, minBackoff: 0},
+		{name: "Rejected", rejected: true, minBackoff: gitsync.DiffStatusTTL},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			clock := quartz.NewMock(t)
+			ownerID := uuid.New()
+
+			// Same owner and origin with concurrency 1 guarantees the second
+			// row takes the in-batch skip path so both error paths are verified.
+			// Distinct branches ensure the skip cannot be explained by
+			// branch-level deduplication.
+			rows := []database.AcquireStaleChatDiffStatusesRow{
+				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature-a"),
+				makeAcquiredRowWithBranch(uuid.New(), ownerID, "feature-b"),
+			}
+
+			store := dbmock.NewMockStore(gomock.NewController(t))
+			store.EXPECT().AcquireStaleChatDiffStatuses(gomock.Any(), gomock.Any()).Return(rows, nil)
+			var backoffs []database.BackoffChatDiffStatusParams
+			tickDone := make(chan struct{})
+			store.EXPECT().BackoffChatDiffStatus(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, arg database.BackoffChatDiffStatusParams) error {
+					backoffs = append(backoffs, arg)
+					if len(backoffs) == len(rows) {
+						close(tickDone)
+					}
+					return nil
+				},
+			).Times(len(rows))
+
+			var calls atomic.Int32
+			provider := &mockProvider{
+				parseRepositoryOrigin: func(string) (string, string, string, bool) {
+					return "owner", "repo", rows[0].GitRemoteOrigin, true
+				},
+				resolveBranchPR: func(context.Context, string, gitprovider.BranchRef) (*gitprovider.PRRef, error) {
+					calls.Add(1)
+					if tc.rejected {
+						return nil, gitprovider.RejectedError("permission denied")
+					}
+					return nil, &gitprovider.RateLimitError{RetryAfter: clock.Now().Add(tc.retryDelay)}
+				},
+			}
+
+			providers := func(context.Context, string) gitprovider.Provider {
+				return provider
+			}
+			tokens := func(context.Context, uuid.UUID, string) (*string, error) {
+				return new("test-token"), nil
+			}
+
+			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+			refresher := gitsync.NewRefresher(
+				providers,
+				tokens,
+				logger,
+				clock,
+				gitsync.WithConcurrency(1),
+			)
+			worker := gitsync.NewWorker(store, refresher, nil, clock, logger)
+
+			tickOnce(ctx, t, clock, worker, tickDone)
+
+			require.Equal(t, int32(1), calls.Load(), "the other row must be skipped within its group")
+			require.Len(t, backoffs, len(rows))
+			earliest := clock.Now().UTC().Add(tc.minBackoff)
+			for i, backoff := range backoffs {
+				require.Equal(t, rows[i].ChatID, backoff.ChatID)
+				if tc.rejected {
+					require.Equal(t, earliest, backoff.StaleAt)
+					continue
+				}
+
+				require.WithinRange(t, backoff.StaleAt, earliest,
+					earliest.Add(gitsync.DiffStatusTTL-time.Nanosecond))
+			}
+			if !tc.rejected {
+				require.NotEqual(t, backoffs[0].StaleAt, backoffs[1].StaleAt,
+					"each rate-limited row must get its own jitter")
+			}
+		})
+	}
 }
 
 func TestWorker_UpsertError_ContinuesNextRow(t *testing.T) {
@@ -1245,6 +1349,116 @@ func TestWorker(t *testing.T) {
 	// The mock clock's Now() + DiffStatusTTL determines stale_at.
 	expectedStaleAt := mClock.Now().Add(gitsync.DiffStatusTTL)
 	assert.WithinDuration(t, expectedStaleAt, status.StaleAt, time.Second)
+}
+
+func TestWorker_MarkStaleRefreshesMergedPR(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	user := dbgen.User(t, db, database.User{})
+	org := dbgen.Organization(t, db, database.Organization{})
+	modelCfg := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
+
+	templateVersion := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+	})
+	template := dbgen.Template(t, db, database.Template{
+		CreatedBy:       user.ID,
+		OrganizationID:  org.ID,
+		ActiveVersionID: templateVersion.ID,
+	})
+
+	workspace := dbgen.Workspace(t, db, database.WorkspaceTable{
+		OwnerID:        user.ID,
+		OrganizationID: org.ID,
+		TemplateID:     template.ID,
+	})
+
+	chat := dbgen.Chat(t, db, database.Chat{
+		OrganizationID:    org.ID,
+		OwnerID:           user.ID,
+		WorkspaceID:       uuid.NullUUID{UUID: workspace.ID, Valid: true},
+		LastModelConfigID: modelCfg.ID,
+	})
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// PostgreSQL stores timestamps at microsecond precision.
+	wallNow := time.Now().UTC().Truncate(time.Microsecond)
+
+	// Keep invalidation behind PostgreSQL NOW() despite small clock skew.
+	now := wallNow.Add(-time.Minute)
+	mClock := quartz.NewMock(t)
+	mClock.Set(now)
+
+	prURL := "https://github.com/o/r/pull/1"
+	_, err := db.UpsertChatDiffStatus(ctx, database.UpsertChatDiffStatusParams{
+		ChatID:           chat.ID,
+		GitRemoteOrigin:  "https://github.com/o/r",
+		GitBranch:        "feature",
+		Url:              sql.NullString{String: prURL, Valid: true},
+		PullRequestState: sql.NullString{String: string(gitprovider.PRStateMerged), Valid: true},
+		PullRequestTitle: "Original title",
+		RefreshedAt:      now,
+		StaleAt:          now.Add(gitsync.MergedDiffStatusTTL),
+	})
+	require.NoError(t, err)
+
+	acquired, err := db.AcquireStaleChatDiffStatuses(ctx, 1)
+	require.NoError(t, err)
+	require.Empty(t, acquired, "a fresh merged diff-status row must not be acquired")
+
+	refresher := newTestRefresher(t, mClock, func(cfg *testRefresherCfg) {
+		cfg.fetchPRStatus = func(context.Context, string, gitprovider.PRRef) (*gitprovider.PRStatus, error) {
+			return &gitprovider.PRStatus{
+				State:      gitprovider.PRStateMerged,
+				HeadBranch: "feature",
+				Title:      "Updated title",
+			}, nil
+		}
+	})
+
+	// MarkStale publishes once; the diff-status refresh publishes again.
+	const wantPublishes int32 = 2
+	tickDone := make(chan struct{})
+	var publishCount atomic.Int32
+	pub := func(_ context.Context, chatID uuid.UUID, _ codersdk.DiffStatusRef) error {
+		assert.Equal(t, chat.ID, chatID)
+		if publishCount.Add(1) == wantPublishes {
+			close(tickDone)
+		}
+		return nil
+	}
+	logger := slogtest.Make(t, nil)
+	worker := gitsync.NewWorker(db, refresher, pub, mClock, logger)
+
+	// MarkStale makes the merged diff-status row eligible immediately.
+	worker.MarkStale(ctx, gitsync.MarkStaleParams{
+		WorkspaceID: workspace.ID,
+		ChatID:      chat.ID,
+		Origin:      "https://github.com/o/r",
+		Branch:      "feature",
+	})
+
+	statuses, err := db.GetChatDiffStatusesByChatID(ctx, chat.ID)
+	require.NoError(t, err)
+	require.Len(t, statuses, 1)
+	require.True(t, statuses[0].StaleAt.Before(mClock.Now()))
+	assert.Equal(t, prURL, statuses[0].Url.String)
+	assert.Equal(t, string(gitprovider.PRStateMerged), statuses[0].PullRequestState.String)
+	require.Equal(t, int32(1), publishCount.Load())
+
+	// The next tick updates metadata and sets stale_at using the hourly TTL.
+	tickOnce(ctx, t, mClock, worker, tickDone)
+
+	statuses, err = db.GetChatDiffStatusesByChatID(ctx, chat.ID)
+	require.NoError(t, err)
+	require.Len(t, statuses, 1)
+	assert.Equal(t, "Updated title", statuses[0].PullRequestTitle)
+	assert.Equal(t, mClock.Now(), statuses[0].RefreshedAt.Time.UTC())
+	assert.Equal(t, mClock.Now().Add(gitsync.MergedDiffStatusTTL), statuses[0].StaleAt.UTC())
+	require.Equal(t, wantPublishes, publishCount.Load())
 }
 
 func TestWorker_RefreshDoesNotReorderPrimary(t *testing.T) {

@@ -14,7 +14,6 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/quartz"
 )
@@ -31,7 +30,7 @@ func TestServerStageMetricsFollowExperiment(t *testing.T) {
 			if enabled {
 				experiments = codersdk.Experiments{codersdk.ExperimentChatStageMetrics}
 			}
-			server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+			server := newInternalTestServer(t, db, ps,
 				withInternalTestServerExperiments(experiments),
 				withInternalTestServerRegistry(registry),
 			)
@@ -57,7 +56,7 @@ func TestServerStageTracerUsesServerConfig(t *testing.T) {
 		require.NoError(t, provider.Shutdown(context.Background()))
 	})
 	clock := quartz.NewMock(t)
-	server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+	server := newInternalTestServer(t, db, ps,
 		withInternalTestServerClock(clock),
 		withInternalTestServerTracerProvider(provider),
 	)

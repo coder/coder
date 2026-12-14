@@ -54,13 +54,13 @@ export const GatewayKeysPageView: React.FC<GatewayKeysPageViewProps> = ({
 					)
 				}
 			>
-				<SettingsHeaderTitle>AI Gateway Keys</SettingsHeaderTitle>
+				<SettingsHeaderTitle>AI Gateway keys</SettingsHeaderTitle>
 				<SettingsHeaderDescription>
 					Keys authenticate standalone AI Gateway replicas to this deployment.
 					The key value is shown only once when created.{" "}
 					<SettingsHeaderDocsLink
 						href={docs(
-							"/ai-governance/ai-gateway/standalone#create-a-gateway-key",
+							"/ai-governance/connect/standalone#create-a-gateway-key",
 						)}
 					/>
 				</SettingsHeaderDescription>

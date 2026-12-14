@@ -1,11 +1,11 @@
-import { cn } from "cn";
 import {
 	type EmojiPickerListCategoryHeaderProps,
 	type EmojiPickerListEmojiProps,
 	type EmojiPickerListRowProps,
 	EmojiPicker as Frimousse,
 	useSkinTone,
-} from "frimousse";
+} from "@coder/frimousse";
+import { cn } from "cn";
 import {
 	AppleIcon,
 	BlocksIcon,
@@ -59,11 +59,10 @@ const CategoryHeader: React.FC<EmojiPickerListCategoryHeaderProps> = ({
 	category,
 	...props
 }) => (
-	<div
-		className="bg-surface-primary px-3 pt-3 pb-1.5 text-xs font-medium text-content-secondary"
-		{...props}
-	>
-		{category.label}
+	<div className="bg-surface-primary px-3 pt-3 pb-1.5" {...props}>
+		<h2 className="m-0 text-xs font-medium text-content-secondary">
+			{category.label}
+		</h2>
 	</div>
 );
 
@@ -194,7 +193,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
 		>
 			<nav
 				aria-label="Emoji categories"
-				className="flex justify-between border-b border-solid px-1.5"
+				className="flex justify-between border-b px-1.5"
 			>
 				{emojiData.categories.map((category, i) => {
 					const isCurrent = search === "" && activeCategory === i;
@@ -207,7 +206,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
 							title={category.label}
 							onClick={() => scrollToCategory(i)}
 							className={cn(
-								"flex size-8 cursor-pointer items-center justify-center rounded-md border-b-2 border-solid border-transparent bg-transparent p-0 text-content-secondary",
+								"flex size-8 cursor-pointer items-center justify-center rounded-md border-b-2 border-transparent bg-transparent p-0 text-content-secondary",
 								"hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ring-inset",
 								"aria-[current]:rounded-b-none aria-[current]:border-content-link aria-[current]:text-content-primary [&_svg]:size-4",
 							)}
@@ -222,6 +221,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
 					<SearchIcon className="size-icon-sm" />
 				</InputGroupAddon>
 				<Frimousse.Search
+					// oxlint-disable-next-line jsx-a11y/no-autofocus -- Opening the emoji picker places focus in its search field.
 					autoFocus={autoFocus}
 					value={search}
 					onChange={(event) => setSearch(event.target.value)}

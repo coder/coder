@@ -56,7 +56,7 @@ func (e *conditionError) Error() string { return e.diag.Error() }
 func (e *conditionError) Unwrap() error { return e.diag }
 
 // celEnv is shared by every compile. A *cel.Env is safe for concurrent
-// use.
+// use, except for type-checking. See celCheckMu.
 var celEnv = sync.OnceValues(func() (*cel.Env, error) {
 	// The user variable's type name is "<package>.<type>", as named by
 	// ext.NativeTypes.
@@ -66,6 +66,13 @@ var celEnv = sync.OnceValues(func() (*cel.Env, error) {
 		cel.ParserExpressionSizeLimit(MaxConditionSize),
 	)
 })
+
+// celCheckMu serializes type-checks on celEnv. The first check that reports
+// an undeclared name makes cel-go build its symbol catalog and store it on
+// the shared environment, and cel-go does not synchronize that write with
+// other checks reading the environment (cel-go v0.33.4 and earlier).
+// Compiled conditions are cached, so checks are rare.
+var celCheckMu sync.Mutex
 
 // compileCondition parses, type-checks and plans source. It requires a
 // bool result.
@@ -84,7 +91,9 @@ func compileCondition(source string) (cel.Program, error) {
 	if iss.Err() != nil {
 		return nil, issuesError(categorySyntax, iss)
 	}
+	celCheckMu.Lock()
 	checked, iss := env.Check(parsed)
+	celCheckMu.Unlock()
 	if iss.Err() != nil {
 		return nil, issuesError(categoryType, iss)
 	}

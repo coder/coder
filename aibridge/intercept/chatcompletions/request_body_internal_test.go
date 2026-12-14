@@ -106,6 +106,7 @@ func TestGoogleOpenAICompatExtraBodySurvivesParamRoundTrip(t *testing.T) {
 	raw := []byte(`{
 		"model":"gemini-3-flash-preview",
 		"stream":true,
+		"reasoning_effort":"high",
 		"extra_body":{"google":{"thinking_config":{"include_thoughts":true,"thinking_level":"high"}}},
 		"messages":[{"role":"user","content":"current turn"}]
 	}`)
@@ -134,6 +135,8 @@ func TestGoogleOpenAICompatExtraBodySurvivesParamRoundTrip(t *testing.T) {
 			},
 		},
 	}, payload["extra_body"])
+	require.NotContains(t, payload, "reasoning_effort",
+		"Google rejects reasoning_effort next to a thinking_config")
 }
 
 func TestGoogleOpenAICompatExtraBodyAndCacheControlCoexist(t *testing.T) {
@@ -161,6 +164,7 @@ func TestGoogleOpenAICompatExtraBodyNotForwardedToOtherUpstreams(t *testing.T) {
 	var req ChatCompletionNewParamsWrapper
 	require.NoError(t, json.Unmarshal([]byte(`{
 		"model":"gpt-4o",
+		"reasoning_effort":"high",
 		"extra_body":{"google":{"thinking_config":{"include_thoughts":true}}},
 		"messages":[{"role":"user","content":"current turn"}]
 	}`), &req))
@@ -171,4 +175,5 @@ func TestGoogleOpenAICompatExtraBodyNotForwardedToOtherUpstreams(t *testing.T) {
 	}).chatCompletionRequestBody()
 	require.NoError(t, err)
 	require.NotContains(t, string(body), "extra_body")
+	require.Equal(t, "high", gjson.GetBytes(body, "reasoning_effort").String())
 }

@@ -106,6 +106,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
@@ -158,6 +159,10 @@ var expDERPOnce = sync.Once{}
 // Options are requires parameters for Coder to start.
 type Options struct {
 	AccessURL *url.URL
+	// SetupToken, when not empty, must be sent to create the first user.
+	// The server command sets it only when it opened a tunnel and no user
+	// exists.
+	SetupToken string
 	// AppHostname should be the wildcard hostname to use for workspace
 	// applications INCLUDING the asterisk, (optional) suffix and leading dot.
 	// It will use the same scheme and port number as the access URL.
@@ -169,7 +174,8 @@ type Options struct {
 	AppHostnameRegex *regexp.Regexp
 	Logger           slog.Logger
 	Database         database.Store
-	Pubsub           pubsub.Pubsub
+	// Note that a _reporting_ pubsub here is just one that can generate a health check of itself.
+	Pubsub pubsub.ReportingPubsub
 	// ReplicaSyncPubsub is used explicitly to instantiate the replicasync manager downstream if it exists.
 	// All other consumers of pubsub should reference Options.Pubsub.
 	ReplicaSyncPubsub pubsub.Pubsub
@@ -730,6 +736,23 @@ func New(options *Options) *API {
 		AISeatTracker:               aiseats.Noop{},
 	}
 
+	api.previewsUnavailable = previewhost.CheckCookieConfig(options.DeploymentValues.HTTPCookies)
+	switch {
+	case !experiments.Enabled(codersdk.ExperimentOpenPreview):
+		// Without the experiment, preview hosts answer as main's app routing
+		// does.
+		api.previewsUnavailable = xerrors.New("the open-preview experiment is not enabled")
+	case api.previewsUnavailable != nil:
+		options.Logger.Warn(ctx, "workspace previews are unavailable", slog.Error(api.previewsUnavailable))
+	case options.AppHostname == "":
+		api.previewsUnavailable = xerrors.New("the deployment has no wildcard app hostname")
+	default:
+		api.previewHosts, err = previewhost.Strict(options.AppHostname, options.AccessURL, options.AccessURL)
+		if err != nil {
+			panic(xerrors.Errorf("create preview hosts: %w", err))
+		}
+	}
+
 	api.ExperimentEvaluator, err = experimentrules.New(
 		options.Logger.Named("experiments"),
 		experimentrules.NewDBStore(options.Database),
@@ -752,6 +775,7 @@ func New(options *Options) *API {
 		options.WorkspaceAppAuditSessionTimeout,
 		options.AppSigningKeyCache,
 		options.PrometheusRegistry,
+		experiments,
 	)
 
 	f := appearance.NewDefaultFetcher(options.Database, api.DeploymentValues.DocsURL.String())
@@ -835,6 +859,9 @@ func New(options *Options) *API {
 					StaleInterval:          provisionerdserver.StaleInterval,
 					// TimeNow set to default, see healthcheck/provisioner.go
 				},
+				Pubsub: healthcheck.PubsubReportOptions{
+					Pubsub: options.Pubsub,
+				},
 				Progress: progress,
 			})
 		}
@@ -873,6 +900,7 @@ func New(options *Options) *API {
 		options.DeploymentValues.DERP.Config.ForceWebSockets.Value(),
 		options.DeploymentValues.DERP.Config.BlockDirect.Value(),
 		api.TracerProvider,
+		api.Experiments,
 	)
 	if err != nil {
 		panic("failed to setup server tailnet: " + err.Error())
@@ -945,12 +973,15 @@ func New(options *Options) *API {
 				AlwaysEnableDebugLogs:          options.DeploymentValues.AI.Chat.DebugLoggingEnabled.Value(),
 				StreamSilenceTimeout:           streamSilenceTimeout,
 				DisableCallerSuppliedTools:     options.DeploymentValues.DisableChatCallerSuppliedTools.Value(),
+				PreviewsUnavailable:            api.previewsUnavailable,
+				PreviewHosts:                   api.previewHosts,
 				Experiments:                    experiments,
+				AutomationsEnabled:             api.chatAutomationsEnabled,
+				AccessURL:                      options.AccessURL,
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,
 				CreateWorkspace:                api.chatCreateWorkspace,
-				StartWorkspace:                 api.chatStartWorkspace,
-				StopWorkspace:                  api.chatStopWorkspace,
+				BuildWorkspace:                 api.chatBuildWorkspace,
 				RenderTemplateParameters:       api.chatRenderTemplateParameters,
 				WebpushDispatcher:              options.WebPushDispatcher,
 				HookDispatcher:                 hookDispatcher,
@@ -1070,6 +1101,7 @@ func New(options *Options) *API {
 		AccessURL:     api.AccessURL,
 		Hostname:      api.AppHostname,
 		HostnameRegex: api.AppHostnameRegex,
+		PreviewHosts:  api.previewHosts,
 		RealIPConfig:  options.RealIPConfig,
 
 		SignedTokenProvider: api.WorkspaceAppsProvider,
@@ -1351,6 +1383,12 @@ func New(options *Options) *API {
 			r.Use(apiKeyMiddleware)
 			r.Put("/", api.putUserEmailExperimental)
 		})
+		r.Route("/workspaces/{workspace}/app-previews", func(r chi.Router) {
+			r.Use(apiKeyMiddleware, httpmw.ExtractWorkspaceParam(options.Database))
+			r.Post("/address", api.postAppPreviewAddress)
+			r.Post("/sign-in", api.postAppPreviewSignIn)
+			r.Get("/watch", api.watchAppPreview)
+		})
 
 		// NOTE(DanielleMaywood):
 		r.Route("/users/{user}/skills", func(r chi.Router) {
@@ -1415,6 +1453,9 @@ func New(options *Options) *API {
 			// so the callback URL cannot change for existing sessions without
 			// breaking token refresh and forcing a re-auth.
 			r.With(apiKeyMiddleware).Get("/servers/{mcpServer}/oauth2/callback", api.mcpServerOAuth2Callback)
+			// Authorization servers fetch this client ID metadata document
+			// without a session; the URL is the stored client ID.
+			r.Get("/servers/{mcpServer}/oauth2/client-metadata.json", api.mcpServerOAuth2ClientMetadata)
 			// MCP HTTP transport endpoint with mandatory authentication.
 			r.Route("/http", func(r chi.Router) {
 				r.Use(func(next http.Handler) http.Handler {
@@ -1770,6 +1811,8 @@ func New(options *Options) *API {
 						r.Put("/appearance", api.putUserAppearanceSettings)
 						r.Get("/preferences", api.userPreferenceSettings)
 						r.Put("/preferences", api.putUserPreferenceSettings)
+						r.Get("/workspace-schedule", api.userDefaultWorkspaceSchedule)
+						r.Put("/workspace-schedule", api.putUserDefaultWorkspaceSchedule)
 
 						r.Route("/password", func(r chi.Router) {
 							r.Use(httpmw.RateLimit(options.LoginRateLimit, time.Minute))
@@ -2246,6 +2289,10 @@ type API struct {
 
 	*Options
 	mcpHTTPClient *http.Client
+	// previewHosts is how this server hosts agent-authored previews. It is
+	// nil when previewsUnavailable says why not.
+	previewHosts        *previewhost.Hosts
+	previewsUnavailable error
 	// ID is a uniquely generated ID on initialization.
 	// This is used to associate objects with a specific
 	// Coder API instance, like workspace agents to a

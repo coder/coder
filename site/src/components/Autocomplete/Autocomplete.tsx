@@ -48,6 +48,11 @@ type AutocompleteProps<TOption> = {
 	"data-testid"?: string;
 };
 
+// cmdk keys its item bookkeeping on this id, so it must not change while the
+// option stays mounted, which an index-based id would when options filter.
+const getOptionId = (listboxId: string, optionValue: string) =>
+	`${listboxId}-option-${encodeURIComponent(optionValue)}`;
+
 export function Autocomplete<TOption>({
 	value,
 	onChange,
@@ -78,6 +83,7 @@ export function Autocomplete<TOption>({
 	"data-testid": testId,
 }: AutocompleteProps<TOption>) {
 	const inlineInputRef = useRef<HTMLInputElement>(null);
+	const popoverTriggerRef = useRef<HTMLButtonElement>(null);
 	const [managedOpen, setManagedOpen] = useState(false);
 	const [managedInputValue, setManagedInputValue] = useState("");
 	const [highlightedValue, setHighlightedValue] = useState<string | null>(null);
@@ -138,6 +144,9 @@ export function Autocomplete<TOption>({
 	const handleClear = useCallback(() => {
 		onChange(null);
 		handleInputChange("");
+		// The clear button unmounts once the value is null, which would drop
+		// focus to the document body.
+		popoverTriggerRef.current?.focus();
 	}, [onChange, handleInputChange]);
 
 	const handleKeyDown = useCallback(
@@ -163,8 +172,8 @@ export function Autocomplete<TOption>({
 	const effectiveHighlightedValue =
 		highlightedIndex >= 0 ? highlightedValue : null;
 	const activeDescendant =
-		highlightedIndex >= 0
-			? `${listboxId}-option-${highlightedIndex}`
+		effectiveHighlightedValue !== null
+			? getOptionId(listboxId, effectiveHighlightedValue)
 			: undefined;
 
 	const handleInlineKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -245,6 +254,13 @@ export function Autocomplete<TOption>({
 		inlineInputRef.current !== null &&
 		inlineInputRef.current.contains(target);
 
+	// Mounted outside the popover so it exists before the results load.
+	const loadingStatus = (
+		<span role="status" className="sr-only">
+			{isOpen && loading && "Loading"}
+		</span>
+	);
+
 	if (inlineSearch) {
 		const inlineInputValue = isOpen ? inputValue : displayValue;
 		const hasResults = loading || options.length > 0;
@@ -252,6 +268,7 @@ export function Autocomplete<TOption>({
 
 		return (
 			<Popover open={showPopover} onOpenChange={handleOpenChange}>
+				{loadingStatus}
 				<PopoverAnchor asChild>
 					<input
 						ref={inlineInputRef}
@@ -290,7 +307,7 @@ export function Autocomplete<TOption>({
 						}}
 						onKeyDownCapture={handleInlineKeyDown}
 						className={cn(
-							"flex h-10 w-full items-center rounded-md border border-solid",
+							"flex h-10 w-full items-center rounded-md border",
 							"bg-transparent px-3 py-2 text-sm shadow-xs transition-colors",
 							"placeholder:text-content-secondary text-content-primary",
 							"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
@@ -331,14 +348,14 @@ export function Autocomplete<TOption>({
 								<>
 									<CommandEmpty>{noOptionsText}</CommandEmpty>
 									<CommandGroup>
-										{options.map((option, index) => {
+										{options.map((option) => {
 											const optionValue = getOptionValue(option);
 
 											return (
 												<CommandItem
 													role="option"
-													aria-selected={index === highlightedIndex}
-													id={`${listboxId}-option-${index}`}
+													aria-selected={isSelected(option)}
+													id={getOptionId(listboxId, optionValue)}
 													key={optionValue}
 													value={optionValue}
 													onSelect={() => handleSelect(option)}
@@ -361,20 +378,21 @@ export function Autocomplete<TOption>({
 	return (
 		<Popover open={isOpen} onOpenChange={handleOpenChange}>
 			<div className={cn("relative w-full", className)}>
-				<PopoverTrigger asChild disabled={disabled}>
+				{loadingStatus}
+				{/* The asChild slot merges this ref with triggerRef on the button. */}
+				<PopoverTrigger asChild disabled={disabled} ref={popoverTriggerRef}>
 					<button
 						type="button"
 						ref={triggerRef}
 						id={id}
 						data-testid={testId}
 						aria-expanded={isOpen}
-						aria-haspopup="listbox"
 						aria-describedby={triggerAriaDescribedBy}
 						aria-labelledby={triggerAriaLabelledBy}
 						disabled={disabled}
 						className={cn(
 							"flex h-10 w-full items-center justify-between gap-2",
-							"rounded-md border border-solid bg-transparent px-3 py-2",
+							"rounded-md border bg-transparent px-3 py-2",
 							"text-sm shadow-xs transition-colors",
 							"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
 							"disabled:cursor-not-allowed disabled:opacity-50",
@@ -425,6 +443,7 @@ export function Autocomplete<TOption>({
 			<PopoverContent
 				className="w-(--radix-popover-trigger-width) p-0"
 				align="start"
+				aria-label={placeholder}
 				onKeyDownCapture={handleKeyDown}
 			>
 				<Command
@@ -455,6 +474,7 @@ export function Autocomplete<TOption>({
 												key={optionValue}
 												value={optionValue}
 												keywords={[optionLabel]}
+												aria-selected={selected}
 												onSelect={() => handleSelect(option)}
 												className="cursor-pointer"
 											>

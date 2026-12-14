@@ -1,5 +1,7 @@
 ---
 title: Coder Agents
+description: Delegate development work to coding agents in your deployment with Coder Agents, a chat interface and API.
+icon_path: ./images/icons/wand.svg
 ---
 
 Coder Agents is a chat interface and API for delegating development work and research to coding agents in your Coder deployment.
@@ -85,6 +87,7 @@ This means:
 When a workspace _is_ needed, the agent reads the templates available to that user (including their descriptions and parameters), selects the appropriate one, and creates a workspace automatically.
 Template visibility is scoped to the user's role and permissions, so the agent can only select templates the user is authorized to use.
 Users can also manually choose which workspace is used when starting a new chat.
+Before you attach a workspace to more than one chat, refer to [Chats that share a workspace are not isolated](./architecture.md#chats-that-share-a-workspace-are-not-isolated).
 
 Platform teams control template routing by writing clear template descriptions.
 For example, a description like "Use this template for Python backend services in the payments repo" helps the agent select the correct infrastructure.
@@ -162,6 +165,50 @@ The agent can also attach files to its messages (for example, with the `attach_f
 After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.
 The **Attachments** section of the chat's **Summary** tab lists the files the agent attached across the chat.
 In either list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+
+### Chat overview
+
+A chat has an overview card.
+The top of the card shows the chat's cost and its workspace.
+Below them, the card lists the uncommitted changes in each repository, the pull requests, the sub-agents, and the attachments.
+The cost appears when the deployment has the AI Gateway entitlement and the chat has sent at least one model request.
+The workspace appears when the chat has one, with its status under its name, such as **Running**, **Starting**, or **Stopped**.
+A running workspace reads **Preparing** while its agent connects or runs its startup scripts, and **Unhealthy** when an agent has a problem, such as a lost connection.
+A running workspace shows the time left, such as **Stops in 58m**, when it stops within the hour or its [required stop](../workspaces/workspace-scheduling.md#autostop-requirement) is less than two hours away.
+Select the workspace name to open the workspace in a new tab.
+A repository without uncommitted changes shows zero added and zero deleted lines, and you cannot select it.
+The card lists up to five sub-agents and shows the ones that are not idle first.
+
+To show or hide the card, select **Toggle overview** (the list icon) in the chat top bar.
+Where the card appears depends on the room the chat has:
+
+- **Beside the conversation.**
+  A wide chat has room for the card beside the conversation, where the card covers nothing.
+  The card shows by default.
+  When you hide or show the card, Coder saves the choice to your account, so the choice applies to every chat in every browser.
+- **Over the conversation.**
+  A narrow chat and a chat that uses the full width start with the card hidden.
+  The right panel takes its width from the chat, so a chat with the right panel open can be too narrow on a display where the chat alone is wide enough.
+  **Toggle overview** shows the card over the conversation, which keeps its width.
+  To hide the card again, select **Toggle overview**, press <kbd>Esc</kbd>, or select anywhere outside the card.
+  Coder doesn't save this choice.
+
+Select a row to open the matching tab in the right panel, or select a sub-agent to open its chat.
+A pull request row opens that pull request's diff in the **Git** tab, and a repository row with uncommitted changes opens those changes.
+What the card does when a row opens the right panel depends on where the card is:
+
+- A card beside the conversation stays if the chat still has room for it.
+  If the chat is now too narrow, the card hides, and it returns when you close the right panel.
+- A card over the conversation hides.
+  If the right panel is already open, the card stays, so you can select another row.
+
+Select a section's heading to collapse or expand that section.
+Your browser remembers the collapsed sections of each chat.
+
+To reorder the sections, point to a section and use the controls that appear at the right of its heading.
+Select the up or down arrow to move the section one place, or drag the handle to move it to any place.
+With the keyboard, move focus from the heading to the handle, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
+Coder saves the order to your account and uses it for every chat.
 
 ## Security benefits of the control plane architecture
 
@@ -265,7 +312,7 @@ The agent has access to a set of workspace tools that it uses to accomplish task
 | `interrupt_agent`                           | Halt a sub-agent's current turn; it transitions to waiting, to running if there are queued messages, or to paused if the next queued message, or any message under **Next step**, is being edited |
 | `spawn_agent` (`type=computer_use`)         | Spawn a sub-agent with desktop interaction (screenshot, mouse, keyboard)                                                                                                                          |
 | `list_agents`                               | List spawned child agents, most recently active first                                                                                                                                             |
-| `read_skill`                                | Read the instructions for a workspace skill by name                                                                                                                                               |
+| `read_skill`                                | Read the instructions for a skill by name                                                                                                                                                         |
 | `read_skill_file`                           | Read a supporting file from a skill's directory                                                                                                                                                   |
 | `web_search`                                | Search the internet (provider-native, when enabled)                                                                                                                                               |
 | `find_tools`                                | Search the deferred MCP tool catalog and activate matching tools. Only available when the turn has MCP tools to defer                                                                             |
@@ -278,7 +325,7 @@ Sub-agents do not have access to these tools and cannot create workspaces or spa
 
 `spawn_agent` with `type=computer_use` works only after an administrator enables the [virtual desktop](./platform-controls/virtual-desktop.md) feature.
 It also requires a model from an Anthropic, OpenAI, or OpenAI-compatible AI provider, or a Claude model from an AWS Bedrock AI provider.
-`read_skill` and `read_skill_file` are available when the workspace contains skills in its `.agents/skills/` directory.
+`read_skill` is available when personal, organization, project, or workspace skills exist, and `read_skill_file` is available when the workspace has skills.
 
 `propose_plan` and `ask_user_question` are only available while plan mode is active.
 In plan mode, the agent can still inspect the workspace and template metadata, execute shell commands for exploration, and read process output.

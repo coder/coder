@@ -1,5 +1,6 @@
 import type {
 	AdvisorConfig,
+	AppPreviewSignInResponse,
 	Chat,
 	ChatAttachment,
 	ChatContext,
@@ -11,7 +12,7 @@ import type {
 	ChatQueuedMessage,
 	MCPServerConfig,
 } from "#/api/typesGenerated";
-import { MockUserOwner } from "./entities";
+import { MockUserOwner, MockWorkspace, MockWorkspaceAgent } from "./entities";
 
 export const MOCK_TIMESTAMP = "2024-01-01T00:00:00Z";
 
@@ -234,6 +235,31 @@ export const MockChatMessage: ChatMessage = {
 	created_at: MOCK_TIMESTAMP,
 	role: "user",
 	content: [{ type: "text", text: "Hello" }],
+};
+
+/** A stored open_preview tool result for a port on MockWorkspaceAgent. */
+export const MockOpenPreviewResult = {
+	title: "Docs site",
+	workspace_id: MockWorkspace.id,
+	agent_name: MockWorkspaceAgent.name,
+	port: 3000,
+	preview_slug: "preview--3000",
+};
+
+/** The address of MockOpenPreviewResult's preview. */
+export const MockPreviewAddressResponse: AppPreviewSignInResponse = {
+	url: "https://preview--3000--a-workspace-agent--test-workspace--admin.apps.example.com/",
+	origin:
+		"https://preview--3000--a-workspace-agent--test-workspace--admin.apps.example.com",
+	sandbox: "allow-scripts allow-same-origin allow-forms",
+};
+
+/** A sign-in response for MockOpenPreviewResult's preview. */
+export const MockPreviewSignInResponse: AppPreviewSignInResponse = {
+	url: "https://preview--3000--a-workspace-agent--test-workspace--admin.apps.example.com/?coder_preview_sign_in=token",
+	origin:
+		"https://preview--3000--a-workspace-agent--test-workspace--admin.apps.example.com",
+	sandbox: "allow-scripts allow-same-origin allow-forms",
 };
 
 export const MockChatFileMetadata: ChatFileMetadata = {

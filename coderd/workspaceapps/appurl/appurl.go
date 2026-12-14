@@ -11,6 +11,13 @@ import (
 	"golang.org/x/xerrors"
 )
 
+// SubdomainProxyAPIKeyParam carries the encrypted API key that signs a browser
+// in to a subdomain app. This needs to be a super unique query parameter
+// because we don't want to conflict with query parameters that users may use.
+//
+//nolint:gosec // A query parameter name, not a credential.
+const SubdomainProxyAPIKeyParam = "coder_application_connect_api_key_35e783"
+
 var (
 	// nameRegex is the same as our UsernameRegex without the ^ and $.
 	nameRegex = "[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*"
@@ -154,6 +161,7 @@ func (a *ApplicationURL) ChangePortProtocol(target string) ApplicationURL {
 //
 // Where agent name is:
 //   - REQUIRED for ports: 8080--agent--workspace--user, 8080s--agent--workspace--user
+//   - REQUIRED for previews: preview--0123abcd--agent--workspace--user, preview--8080--agent--workspace--user
 //   - OPTIONAL for app slugs: myapp--workspace--user (agent name omitted)
 //
 // Examples:
@@ -177,6 +185,23 @@ func ParseSubdomainAppURL(subdomain string) (ApplicationURL, error) {
 	if len(prefixSegments) > 1 {
 		prefix = strings.Join(prefixSegments[:len(prefixSegments)-1], "---") + "---"
 		subdomain = prefixSegments[len(prefixSegments)-1]
+	}
+
+	if rest, ok := strings.CutPrefix(subdomain, PreviewSlugPrefix); ok {
+		matches := appURL.FindStringSubmatch(rest)
+		if matches != nil {
+			slug := PreviewSlugPrefix + matches[appURL.SubexpIndex("AppSlug")]
+			agentName := matches[appURL.SubexpIndex("AgentName")]
+			if _, ok := ParsePreviewSlug(slug); ok && agentName != "" {
+				return ApplicationURL{
+					Prefix:        prefix,
+					AppSlugOrPort: slug,
+					AgentName:     agentName,
+					WorkspaceName: matches[appURL.SubexpIndex("WorkspaceName")],
+					Username:      matches[appURL.SubexpIndex("Username")],
+				}, nil
+			}
+		}
 	}
 
 	matches := appURL.FindStringSubmatch(subdomain)

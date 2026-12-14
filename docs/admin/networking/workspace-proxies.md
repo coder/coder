@@ -1,5 +1,7 @@
 ---
 title: Workspace proxies
+description: Run geo-distributed workspace proxies to give distributed teams low-latency workspace access.
+state: [premium]
 ---
 
 Workspace proxies provide low-latency experiences for geo-distributed teams.
@@ -30,7 +32,7 @@ Workspace proxies can be used in the browser by navigating to the user `Account 
 ## Step 1: Create the proxy
 
 Create the workspace proxy and make sure to save the returned authentication token for said proxy.
-This is the token the workspace proxy will use to authenticate back to primary coderd.
+This is the token the workspace proxy will use to authenticate back to the control plane.
 
 ```sh
 $ coder wsproxy create --name=newyork --display-name="USA East" --icon="/emojis/2194.png"
@@ -54,7 +56,7 @@ If the proxy deployment is successful, `coder wsproxy ls` will show an `ok` stat
 ```sh
 $ coder wsproxy ls
 NAME              URL                         STATUS STATUS
-primary           https://dev.coder.com        ok
+primary           https://coder.example.com   ok
 brazil-saopaulo   https://brazil.example.com   ok
 europe-frankfurt  https://europe.example.com   ok
 sydney            https://sydney.example.com   ok

@@ -1,5 +1,6 @@
 ---
 title: Glossary
+description: Definitions of Coder terms and product names.
 ---
 
 This glossary defines the Coder-specific terms and product names you encounter across the documentation.
@@ -32,14 +33,17 @@ Refer to the [Agent API reference](./agent-api/index.md).
 A process-level firewall that enforces domain and verb allowlists on AI agent processes inside a workspace and streams audit logs to `coderd`.
 It was previously named Agent Boundaries and uses a sandbox backend, `nsjail` by default or `landjail`.
 This feature requires a Premium license.
-Refer to [Agent Firewall](../ai-governance/agent-firewall/index.md).
+Agent Firewall is being phased out.
+To sandbox AI agents, refer to [Sandbox agents](../ai-governance/control/sandbox-agents.md).
+Refer to [Agent Firewall](../ai-governance/control/agent-firewall/index.md).
 
 ### Agent Relay
 
 A feature that connects a supported cloud-hosted AI agent provider's hosted sessions to self-hosted [workspaces](#workspace).
 The provider's orchestration and AI inference stay cloud-hosted.
 A worker process inside the workspace executes the agent's tool calls.
-In [early access](./feature-stages.md#early-access-features).
+In [beta](./feature-stages.md#beta).
+This feature requires a Premium license.
 Refer to [Agent Relay](../agent-relay/index.md).
 
 ### AI Gateway
@@ -47,13 +51,13 @@ Refer to [Agent Relay](../agent-relay/index.md).
 A large language model (LLM) gateway in `coderd` that authenticates users, forwards traffic to providers such as OpenAI and Anthropic, audits prompts and tool invocations, and centralizes Model Context Protocol (MCP) administration.
 It was previously named AI Bridge and runs the `aibridged` component in memory inside `coderd`.
 This feature requires a Premium license.
-Refer to [AI Gateway](../ai-governance/ai-gateway/index.md).
+Refer to [AI Gateway](../ai-governance/connect/ai-gateway.md).
 
 ### AI Gateway Proxy
 
 An HTTP proxy component, `aibridgeproxyd`, for AI clients that cannot override their base URL, such as GitHub Copilot.
 This feature requires a Premium license.
-Refer to [AI Gateway Proxy](../ai-governance/ai-gateway/ai-gateway-proxy/index.md).
+Refer to [AI Gateway Proxy](../ai-governance/connect/ai-gateway-proxy/index.md).
 
 ### AI Governance
 
@@ -109,7 +113,7 @@ The self-hosted platform that provisions and manages remote development environm
 ### Coder Agents
 
 The native, self-hosted AI product for delegating development work and research to coding agents.
-The agent loop runs in the control plane, and developers work through the dashboard, the `coder agents` CLI, or the Representational State Transfer (REST) API.
+The agent loop runs in the control plane, and developers work through the dashboard or the Representational State Transfer (REST) API.
 Not to be confused with a [workspace agent](#workspace-agent) or the [`coder_agent`](#coder_agent) resource.
 Refer to [Coder Agents](../coder-agents/index.md).
 
@@ -388,7 +392,6 @@ Refer to [OIDC authentication](../admin/users/oidc-auth/index.md).
 
 An open-source alternative to Terraform.
 Coder deployments can run a custom Terraform binary such as OpenTofu, though custom Terraform binaries are not officially supported.
-Refer to [Provisioning with OpenTofu](../admin/integrations/opentofu.md).
 
 ### Organization
 
@@ -470,7 +473,8 @@ Refer to [External provisioners](../install/operate/provisioners/index.md).
 
 ### Quiet hours
 
-A window during which forced autostops do not run, so they do not interrupt a developer who is working.
+A daily time, from the user's own schedule or the deployment default, when Coder runs the forced stops that a template's autostop requirement calls for.
+Forced stops run at the start of the user's quiet hours, so that they do not interrupt a developer who is working.
 Refer to [Workspace scheduling](../workspaces/workspace-scheduling.md).
 
 ## R
