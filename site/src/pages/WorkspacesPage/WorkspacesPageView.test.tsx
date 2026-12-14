@@ -62,9 +62,6 @@ const templateInaccessibleWorkspace = {
 	id: "ws-template-inaccessible",
 	name: "template-inaccessible",
 	template_loaded: false,
-	template_name: "",
-	template_display_name: "",
-	template_icon: "",
 };
 const mockCancelableWorkspace = {
 	...MockStartingWorkspace,

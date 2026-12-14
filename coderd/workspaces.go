@@ -3063,15 +3063,7 @@ func convertWorkspaces(
 		// it is deleted. Return the workspace anyway so the response
 		// matches the count from GetWorkspaces; convertWorkspace
 		// reports the missing template through TemplateLoaded.
-		template, templateLoaded := templateByID[workspace.TemplateID]
-		if !templateLoaded {
-			// GetWorkspaces joins in the template's name, display name, and
-			// icon with only workspace:read. No other endpoint returns them
-			// without template:read, so leave them out.
-			workspace.TemplateName = ""
-			workspace.TemplateDisplayName = ""
-			workspace.TemplateIcon = ""
-		}
+		template := templateByID[workspace.TemplateID]
 		appStatus := appStatusesByWorkspaceID[workspace.ID]
 
 		w, err := convertWorkspace(

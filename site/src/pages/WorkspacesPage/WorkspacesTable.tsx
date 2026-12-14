@@ -189,8 +189,6 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 						(o) => o.id === workspace.organization_id,
 					);
 					const workspacePageLink = `/@${workspace.owner_name}/${workspace.name}`;
-					// Empty when the requester can't read the template.
-					const templateName = getDisplayWorkspaceTemplateName(workspace);
 
 					return (
 						<WorkspacesRow
@@ -268,13 +266,8 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 							<TableCell>
 								<AvatarData
 									title={
-										<span
-											className={cn(
-												"truncate block max-w-52",
-												!templateName && "text-content-secondary",
-											)}
-										>
-											{templateName || "Unknown"}
+										<span className="truncate block max-w-52">
+											{getDisplayWorkspaceTemplateName(workspace)}
 										</span>
 									}
 									subtitle={
@@ -289,7 +282,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 										<Avatar
 											variant="icon"
 											src={workspace.template_icon}
-											fallback={templateName}
+											fallback={getDisplayWorkspaceTemplateName(workspace)}
 											size="lg"
 										/>
 									}

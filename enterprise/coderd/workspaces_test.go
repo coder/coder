@@ -4333,9 +4333,7 @@ func TestWorkspacesWithoutTemplatePerms(t *testing.T) {
 		assert.False(t, ws.Outdated)
 		assert.Equal(t, uuid.Nil, ws.TemplateActiveVersionID)
 		assert.Nil(t, ws.TTLMillis)
-		assert.Empty(t, ws.TemplateName)
-		assert.Empty(t, ws.TemplateDisplayName)
-		assert.Empty(t, ws.TemplateIcon)
+		assert.Equal(t, templateInaccessible.Template.Name, ws.TemplateName)
 
 		// shareeNoTemplates can read no templates, so outdated: matches nothing.
 		for _, query := range []string{"outdated:true", "outdated:false"} {
@@ -4390,7 +4388,6 @@ func TestWorkspacesWithoutTemplatePerms(t *testing.T) {
 		require.Equal(t, templateInaccessible.Workspace.ID, ws.ID)
 		assert.True(t, ws.TemplateLoaded)
 		assert.Equal(t, templateInaccessible.Template.ActiveVersionID, ws.TemplateActiveVersionID)
-		assert.Equal(t, templateInaccessible.Template.Name, ws.TemplateName)
 	})
 }
 

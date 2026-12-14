@@ -241,9 +241,6 @@ export const TemplateInaccessible: Story = {
 			{
 				...createWorkspace("inaccessible", "running"),
 				template_loaded: false,
-				template_name: "",
-				template_display_name: "",
-				template_icon: "",
 			},
 		],
 		count: 2,
