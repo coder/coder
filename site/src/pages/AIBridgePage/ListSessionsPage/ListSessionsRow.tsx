@@ -78,14 +78,10 @@ export const ListSessionsRow: React.FC<ListSessionsRowProps> = ({
 				</div>
 			</TableCell>
 			<TableCell className="w-40 max-w-40">
-				<div className="min-w-0 overflow-hidden">
-					<ProvidersBadge providers={session.providers} />
-				</div>
+				<ProvidersBadge providers={session.providers} />
 			</TableCell>
 			<TableCell className="w-40 max-w-40">
-				<div className="min-w-0 overflow-hidden">
-					<ClientsBadge clients={[session.client ?? "Unknown"]} />
-				</div>
+				<ClientsBadge clients={[session.client ?? "Unknown"]} />
 			</TableCell>
 			<TableCell className="w-32">
 				<div className="flex items-center">
