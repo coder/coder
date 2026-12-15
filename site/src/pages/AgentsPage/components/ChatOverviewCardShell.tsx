@@ -74,8 +74,6 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 				// As a table, Radix's content wrapper grows to fit its rows, so
 				// they would not truncate.
 				viewportClassName="[&>div]:block!"
-				// The right padding of the sections and of the workspace cell
-				// suits this width, so a wider scrollbar needs more of it.
 				scrollBarClassName="w-1.5"
 				// The thumb's default hit-target would cover the controls at the
 				// right of each section.
