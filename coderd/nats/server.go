@@ -105,12 +105,11 @@ func waitForReady(ns *natsserver.Server, wantRoutes bool, timeout time.Duration)
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		if ns.Addr() != nil && (!wantRoutes || ns.ClusterAddr() != nil) {
-			break
+			return ns.ReadyForConnections(time.Until(deadline))
 		}
 		time.Sleep(readyPollInterval)
 	}
-	// ReadyForConnections checks nothing when given a non-positive duration.
-	return ns.ReadyForConnections(max(time.Until(deadline), readyPollInterval))
+	return false
 }
 
 var _ natsserver.Logger = serverLogger{}
