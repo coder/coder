@@ -48,6 +48,12 @@ export const NarrowViewport: Story = {
 	},
 };
 
+const tallContent = Array.from({ length: 60 }, (_, index) => (
+	<p key={index} className="m-0">
+		Line {index + 1} of a tooltip taller than the viewport.
+	</p>
+));
+
 export const TallerThanViewport: Story = {
 	args: {
 		children: (
@@ -55,13 +61,7 @@ export const TallerThanViewport: Story = {
 				<TooltipTrigger asChild>
 					<Button variant="outline">Hover</Button>
 				</TooltipTrigger>
-				<TooltipContent>
-					{Array.from({ length: 60 }, (_, index) => (
-						<p key={index} className="m-0">
-							Line {index + 1} of a tooltip taller than the viewport.
-						</p>
-					))}
-				</TooltipContent>
+				<TooltipContent>{tallContent}</TooltipContent>
 			</Tooltip>
 		),
 	},
@@ -83,13 +83,7 @@ export const InteractiveTallerThanViewport: Story = {
 		children: (
 			<Tooltip interactive>
 				<TooltipTrigger>Details</TooltipTrigger>
-				<TooltipContent>
-					{Array.from({ length: 60 }, (_, index) => (
-						<p key={index} className="m-0">
-							Line {index + 1} of a tooltip taller than the viewport.
-						</p>
-					))}
-				</TooltipContent>
+				<TooltipContent>{tallContent}</TooltipContent>
 			</Tooltip>
 		),
 	},

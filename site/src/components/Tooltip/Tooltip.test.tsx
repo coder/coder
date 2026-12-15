@@ -129,9 +129,9 @@ describe("Tooltip interactive with text only", () => {
 		renderTextOnly({ withAfter: false });
 
 		await user.tab();
-		const dialog = await screen.findByRole("dialog");
+		await screen.findByRole("dialog");
 		await user.tab();
-		expect(dialog).not.toHaveFocus();
+		expect(document.body).toHaveFocus();
 	});
 });
 
