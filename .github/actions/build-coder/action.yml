@@ -3,7 +3,7 @@ description: |
   Install the build toolchain and run `make` for the given targets, optionally
   signing every binary the same way for main builds and releases: darwin with
   the Apple Developer ID key in Cloud KMS, Windows with the EV certificate, and
-  GPG with the release key plus the optional Cloud KMS key.
+  GPG with the release key in Cloud KMS.
 
   Composite actions cannot read secrets, so callers pass them as inputs. Only
   jobs in the `ci-signing` or `release` environment have them, and the Google
@@ -82,12 +82,8 @@ inputs:
     description: release-signer service account (secrets.GPG_KMS_SERVICE_ACCOUNT).
     required: false
     default: ""
-  gpg-release-key:
-    description: secrets.GPG_RELEASE_KEY_BASE64
-    required: false
-    default: ""
   gpg-kms-key:
-    description: secrets.GPG_KMS_KEY. When empty, only the legacy GPG signature is made.
+    description: secrets.GPG_KMS_KEY. Required when sign is true.
     required: false
     default: ""
   ac-certificate-pem:
@@ -138,9 +134,22 @@ runs:
           echo "::error::notarize requires sign"
           exit 1
         fi
+        if [[ "$INPUT_SIGN" == "true" ]]; then
+          if [[ -z "$GPG_KMS_KEY" ]]; then
+            echo "::error::sign requires gpg-kms-key"
+            exit 1
+          fi
+          if [[ -z "$RELEASE_SIGNER_WORKLOAD_IDENTITY_PROVIDER" || -z "$RELEASE_SIGNER_SERVICE_ACCOUNT" ]]; then
+            echo "::error::sign requires the release-signer inputs"
+            exit 1
+          fi
+        fi
       env:
         INPUT_SIGN: ${{ inputs.sign }}
         INPUT_NOTARIZE: ${{ inputs.notarize }}
+        GPG_KMS_KEY: ${{ inputs.gpg-kms-key }}
+        RELEASE_SIGNER_WORKLOAD_IDENTITY_PROVIDER: ${{ inputs.release-signer-workload-identity-provider }}
+        RELEASE_SIGNER_SERVICE_ACCOUNT: ${{ inputs.release-signer-service-account }}
 
     - name: Compute mise tools
       id: tools
@@ -297,7 +306,7 @@ runs:
             unset AC_APIKEY_ISSUER_ID AC_APIKEY_ID
           fi
         else
-          unset CODER_GPG_RELEASE_KEY_BASE64 CODER_GPG_KMS_KEY AC_PKCS11_KEY_LABEL \
+          unset CODER_GPG_KMS_KEY AC_PKCS11_KEY_LABEL \
             AC_APIKEY_ISSUER_ID AC_APIKEY_ID EV_KEY EV_KEYSTORE EV_TSA_URL GCLOUD_ACCESS_TOKEN
         fi
         if [[ "$INPUT_REACT_PROFILING" == "true" ]]; then
@@ -322,7 +331,6 @@ runs:
         APPLE_CERTIFICATE_FILE: ${{ steps.apple_signing.outputs.certificate-file }}
         APPLE_PKCS11_LIBRARY: ${{ steps.apple_signing.outputs.pkcs11-library }}
         APPLE_PKCS11_CONFIG: ${{ steps.apple_signing.outputs.pkcs11-config }}
-        CODER_GPG_RELEASE_KEY_BASE64: ${{ inputs.gpg-release-key }}
         CODER_GPG_KMS_KEY: ${{ inputs.gpg-kms-key }}
         AC_PKCS11_KEY_LABEL: ${{ inputs.ac-kms-key }}
         AC_APIKEY_ISSUER_ID: ${{ inputs.ac-apikey-issuer-id }}

@@ -1601,6 +1601,7 @@ const WorkspacePickerList: React.FC<WorkspacePickerListProps> = ({
 								key={workspace.id}
 								value={workspace.name}
 								aria-selected={isSelected}
+								aria-current={isSelected}
 								disabled={isUnavailable}
 								onSelect={() => {
 									if (!isUnavailable) {

@@ -3039,6 +3039,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/workspaces/{workspace}/app-previews/watch": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Watch a workspace file preview for changes",
+                "operationId": "watch-a-workspace-file-preview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Workspace agent name",
+                        "name": "agent_name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Preview slug (file preview only)",
+                        "name": "preview_slug",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewWatchEvent"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/v2/": {
             "get": {
                 "description": "Returns a short greeting from the API root, which you can use to check that the API is reachable.\nDoesn't require a session token.",
@@ -16939,6 +16991,51 @@ const docTemplate = `{
                         "CoderSessionToken": []
                     }
                 ]
+            },
+            "put": {
+                "description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Update user default workspace schedule",
+                "operationId": "update-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New default workspace schedule",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateUserDefaultWorkspaceScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
             }
         },
         "/api/v2/users/{user}/workspace/{workspacename}": {
@@ -22012,6 +22109,9 @@ const docTemplate = `{
                 "crypto_key:delete",
                 "crypto_key:read",
                 "crypto_key:update",
+                "database_migration_attempt:*",
+                "database_migration_attempt:read",
+                "database_migration_attempt:update",
                 "debug_info:*",
                 "debug_info:read",
                 "deployment_config:*",
@@ -22292,6 +22392,9 @@ const docTemplate = `{
                 "APIKeyScopeCryptoKeyDelete",
                 "APIKeyScopeCryptoKeyRead",
                 "APIKeyScopeCryptoKeyUpdate",
+                "APIKeyScopeDatabaseMigrationAttemptAll",
+                "APIKeyScopeDatabaseMigrationAttemptRead",
+                "APIKeyScopeDatabaseMigrationAttemptUpdate",
                 "APIKeyScopeDebugInfoAll",
                 "APIKeyScopeDebugInfoRead",
                 "APIKeyScopeDeploymentConfigAll",
@@ -22729,6 +22832,19 @@ const docTemplate = `{
                 "url": {
                     "description": "URL is the preview URL. From sign-in, it also carries a sign-in token\nfor the preview's host, valid for one minute, plus up to one minute of\nclock leeway between coderd and the server that checks it.",
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AppPreviewWatchEvent": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "description": "Compare revisions only for equality. A new watcher starts with a fresh\nrevision even if the files have not changed.",
+                    "type": "string"
+                },
+                "truncated": {
+                    "description": "Some served paths may not trigger updates because of exclusions,\nsymlinks, directory limits, or watch errors.",
+                    "type": "boolean"
                 }
             }
         },
@@ -24689,6 +24805,10 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "default_reasoning_effort": {
+                    "description": "The level a request uses when the user selects no level. It is one of\n` + "`" + `reasoning_efforts` + "`" + `.",
+                    "type": "string"
+                },
                 "display_name": {
                     "type": "string"
                 },
@@ -24713,7 +24833,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "reasoning_efforts": {
-                    "description": "Lists selectable reasoning effort values through the model's configured\nmaximum.",
+                    "description": "Lists the reasoning effort levels a user can select: the levels the model\naccepts, up to the model's configured maximum. When every accepted level is\nabove the maximum, it lists the lowest accepted level alone.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -32805,6 +32925,7 @@ const docTemplate = `{
                 "chat_project_memory",
                 "connection_log",
                 "crypto_key",
+                "database_migration_attempt",
                 "debug_info",
                 "deployment_config",
                 "deployment_stats",
@@ -32865,6 +32986,7 @@ const docTemplate = `{
                 "ResourceChatProjectMemory",
                 "ResourceConnectionLog",
                 "ResourceCryptoKey",
+                "ResourceDatabaseMigrationAttempt",
                 "ResourceDebugInfo",
                 "ResourceDeploymentConfig",
                 "ResourceDeploymentStats",
@@ -33140,6 +33262,8 @@ const docTemplate = `{
                 "chat_project_instructions",
                 "chat_project_skill",
                 "experiment_rule",
+                "chat_organization_model_override",
+                "chat_user_model_override",
                 "ai_model"
             ],
             "x-enum-varnames": [
@@ -33191,6 +33315,8 @@ const docTemplate = `{
                 "ResourceTypeChatProjectInstructions",
                 "ResourceTypeChatProjectSkill",
                 "ResourceTypeExperimentRule",
+                "ResourceTypeChatOrganizationModelOverride",
+                "ResourceTypeChatUserModelOverride",
                 "ResourceTypeAIModel"
             ]
         },
@@ -35778,6 +35904,17 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "type": "string"
+                },
+                "ttl_ms": {
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.UpdateUserEmailRequest": {
             "type": "object",
             "required": [
@@ -35823,6 +35960,9 @@ const docTemplate = `{
         "codersdk.UpdateUserPreferenceSettingsRequest": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
                 },
@@ -36419,7 +36559,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ttl_ms": {
-                    "description": "TTLMillis is how long a workspace runs after it starts. Nil means the\nworkspace uses the template's default TTL.",
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
                     "type": "integer"
                 }
             }
@@ -36547,6 +36687,10 @@ const docTemplate = `{
         "codersdk.UserPreferenceSettings": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "description": "AgentChatOverviewOpen is whether the chat overview card shows when the\nchat has room for it. It is true until the user closes the card.",
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
                 },

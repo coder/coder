@@ -77,6 +77,8 @@ const (
 	ScopeCryptoKeyDelete                     ScopeName = "crypto_key:delete"
 	ScopeCryptoKeyRead                       ScopeName = "crypto_key:read"
 	ScopeCryptoKeyUpdate                     ScopeName = "crypto_key:update"
+	ScopeDatabaseMigrationAttemptRead        ScopeName = "database_migration_attempt:read"
+	ScopeDatabaseMigrationAttemptUpdate      ScopeName = "database_migration_attempt:update"
 	ScopeDebugInfoRead                       ScopeName = "debug_info:read"
 	ScopeDeploymentConfigRead                ScopeName = "deployment_config:read"
 	ScopeDeploymentConfigUpdate              ScopeName = "deployment_config:update"
@@ -298,6 +300,8 @@ func (e ScopeName) Valid() bool {
 		ScopeCryptoKeyDelete,
 		ScopeCryptoKeyRead,
 		ScopeCryptoKeyUpdate,
+		ScopeDatabaseMigrationAttemptRead,
+		ScopeDatabaseMigrationAttemptUpdate,
 		ScopeDebugInfoRead,
 		ScopeDeploymentConfigRead,
 		ScopeDeploymentConfigUpdate,
@@ -520,6 +524,8 @@ func AllScopeNameValues() []ScopeName {
 		ScopeCryptoKeyDelete,
 		ScopeCryptoKeyRead,
 		ScopeCryptoKeyUpdate,
+		ScopeDatabaseMigrationAttemptRead,
+		ScopeDatabaseMigrationAttemptUpdate,
 		ScopeDebugInfoRead,
 		ScopeDeploymentConfigRead,
 		ScopeDeploymentConfigUpdate,
