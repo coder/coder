@@ -217,6 +217,9 @@ type Options struct {
 	TLSCertificates    []tls.Certificate
 	TailnetCoordinator tailnet.Coordinator
 	DERPServer         *derp.Server
+	// LazyServerTailnet lets coderdtest avoid opening sockets for tests
+	// that never contact an agent.
+	LazyServerTailnet bool
 	// ClusterHost is this replica's routable cluster address (IP or hostname),
 	// resolved from DeploymentValues.Cluster.Host, falling back to the DERP
 	// relay host for older HA deployments that predate the setting. It is used
@@ -893,7 +896,7 @@ func New(options *Options) *API {
 		ClientID:            uuid.New(),
 		DatabaseHealthCheck: api.Database,
 	}
-	stn, err := NewServerTailnet(api.ctx,
+	stn := newLazyServerTailnet(api.ctx,
 		options.Logger,
 		options.DERPServer,
 		dialer,
@@ -902,8 +905,10 @@ func New(options *Options) *API {
 		api.TracerProvider,
 		api.Experiments,
 	)
-	if err != nil {
-		panic("failed to setup server tailnet: " + err.Error())
+	if !options.LazyServerTailnet {
+		if err := stn.ensureStarted(); err != nil {
+			panic("failed to setup server tailnet: " + err.Error())
+		}
 	}
 	api.agentProvider = stn
 

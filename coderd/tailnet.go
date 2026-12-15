@@ -64,16 +64,19 @@ func NewServerTailnet(
 	traceProvider trace.TracerProvider,
 	experiments codersdk.Experiments,
 ) (*ServerTailnet, error) {
-	logger = logger.Named("servertailnet")
-	conn, err := tailnet.NewConn(&tailnet.Options{
-		Addresses:           []netip.Prefix{tailnet.TailscaleServicePrefix.RandomPrefix()},
-		DERPForceWebSockets: derpForceWebSockets,
-		Logger:              logger,
-		BlockEndpoints:      blockEndpoints,
-	})
-	if err != nil {
-		return nil, xerrors.Errorf("create tailnet conn: %w", err)
+	tn := newLazyServerTailnet(ctx, logger, derpServer, dialer, derpForceWebSockets, blockEndpoints, traceProvider, experiments)
+	if err := tn.ensureStarted(); err != nil {
+		return nil, err
 	}
+	return tn, nil
+}
+
+// Build the transport and metrics up front so registration and scrapes never
+// start networking. Only agent dials and the magicsock debug handler need it.
+func newLazyServerTailnet(ctx context.Context, logger slog.Logger, derpServer *derp.Server, dialer tailnet.ControlProtocolDialer,
+	derpForceWebSockets, blockEndpoints bool, traceProvider trace.TracerProvider, experiments codersdk.Experiments,
+) *ServerTailnet {
+	logger = logger.Named("servertailnet")
 	serverCtx, cancel := context.WithCancel(ctx)
 
 	derpConnects := prometheus.NewCounter(prometheus.CounterOpts{
@@ -83,36 +86,16 @@ func NewServerTailnet(
 		Help:      "Number of times the server tailnet connected to the embedded DERP relay. Stays 0 when the embedded relay is disabled.",
 	})
 
-	// This is set to allow local DERP traffic to be proxied through memory
-	// instead of needing to hit the external access URL. Don't use the ctx
-	// given in this callback, it's only valid while connecting.
-	if derpServer != nil {
-		conn.SetDERPRegionDialer(embeddedDERPRegionDialer(ctx, logger, derpServer, derpConnects))
-	}
-
 	tracer := traceProvider.Tracer(tracing.TracerName)
-
-	controller := tailnet.NewController(logger, dialer)
-	// it's important to set the DERPRegionDialer above _before_ we set the DERP map so that if
-	// there is an embedded relay, we use the local in-memory dialer.
-	controller.DERPCtrl = tailnet.NewBasicDERPController(logger, nil, conn)
-	coordCtrl := NewMultiAgentController(serverCtx, logger, tracer, conn)
-	controller.CoordCtrl = coordCtrl
-	// TODO: support controller.TelemetryCtrl
 
 	tn := &ServerTailnet{
 		ctx:                 serverCtx,
 		cancel:              cancel,
 		logger:              logger,
 		tracer:              tracer,
-		conn:                conn,
-		coordinatee:         conn,
-		controller:          controller,
-		coordCtrl:           coordCtrl,
 		transport:           tailnetTransport.Clone(),
 		clock:               quartz.NewReal(),
 		experiments:         experiments,
-		readPeerDiagnostics: conn.GetPeerDiagnostics,
 		peerDiagnosticsSlot: make(chan struct{}, 1),
 		connsPerAgent: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Namespace: "coder",
@@ -161,13 +144,58 @@ func NewServerTailnet(
 		InsecureSkipVerify: true,
 	}
 
-	tn.controller.Run(tn.ctx)
-	return tn, nil
+	tn.start = func() error {
+		conn, err := tailnet.NewConn(&tailnet.Options{
+			Addresses:           []netip.Prefix{tailnet.TailscaleServicePrefix.RandomPrefix()},
+			DERPForceWebSockets: derpForceWebSockets,
+			Logger:              logger,
+			BlockEndpoints:      blockEndpoints,
+		})
+		if err != nil {
+			return xerrors.Errorf("create tailnet conn: %w", err)
+		}
+		// Install the in-memory dialer before the controller sets the DERP map.
+		if derpServer != nil {
+			conn.SetDERPRegionDialer(embeddedDERPRegionDialer(ctx, logger, derpServer, derpConnects))
+		}
+		tn.conn = conn
+		tn.coordinatee = conn
+		tn.readPeerDiagnostics = conn.GetPeerDiagnostics
+		tn.controller = tailnet.NewController(logger, dialer)
+		tn.controller.DERPCtrl = tailnet.NewBasicDERPController(logger, nil, conn)
+		tn.coordCtrl = NewMultiAgentController(serverCtx, logger, tracer, conn)
+		tn.controller.CoordCtrl = tn.coordCtrl
+		// TODO: support controller.TelemetryCtrl
+		tn.controller.Run(tn.ctx)
+		return nil
+	}
+	return tn
+}
+
+func (s *ServerTailnet) ensureStarted() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return net.ErrClosed
+	}
+	if s.start != nil {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
+		s.startErr = s.start()
+		s.start = nil
+		if s.startErr != nil {
+			s.cancel()
+		}
+	}
+	return s.startErr
 }
 
 // Conn is used to access the underlying tailnet conn of the ServerTailnet. It
 // should only be used for read-only purposes.
 func (s *ServerTailnet) Conn() *tailnet.Conn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.conn
 }
 
@@ -188,6 +216,12 @@ func (s *ServerTailnet) Collect(metrics chan<- prometheus.Metric) {
 }
 
 type ServerTailnet struct {
+	// Serialize startup and shutdown without locking across agent dials.
+	mu       sync.Mutex
+	start    func() error
+	startErr error
+	closed   bool
+
 	ctx    context.Context
 	cancel func()
 
@@ -427,6 +461,9 @@ func (s *ServerTailnet) dialContext(ctx context.Context, network, addr string) (
 	// The reverse proxy's error handler records unreachable agents on the
 	// request goroutine when the request ends, which can be before this dial
 	// returns, so this path uses acquireAgent, which neither logs nor counts.
+	if err := s.ensureStarted(); err != nil {
+		return nil, err
+	}
 	ds := dialStateFromContext(ctx)
 	ds.set(dialPhaseAwaitReachable)
 	conn, release, err := s.acquireAgent(ctx, agentID)
@@ -501,6 +538,9 @@ func (s *ServerTailnet) reportProxyDialFailure(ctx context.Context, agentID uuid
 var errAgentUnreachable = xerrors.New("agent is unreachable")
 
 func (s *ServerTailnet) AgentConn(ctx context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+	if err := s.ensureStarted(); err != nil {
+		return nil, nil, err
+	}
 	start := s.clock.Now()
 	conn, release, err := s.acquireAgent(ctx, agentID)
 	cause := context.Cause(ctx)
@@ -671,6 +711,11 @@ func unreachableReason(d tailnet.PeerDiagnostics, now time.Time) string {
 }
 
 func (s *ServerTailnet) ServeHTTPDebug(w http.ResponseWriter, r *http.Request) {
+	if err := s.ensureStarted(); err != nil {
+		s.logger.Error(r.Context(), "start server tailnet", slog.Error(err))
+		http.Error(w, "Failed to start server tailnet", http.StatusInternalServerError)
+		return
+	}
 	s.conn.MagicsockServeHTTPDebug(w, r)
 }
 
@@ -710,6 +755,16 @@ func (c *netConnCloser) Close() error {
 }
 
 func (s *ServerTailnet) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil
+	}
+	s.closed = true
+	if s.conn == nil {
+		s.cancel()
+		return nil
+	}
 	s.logger.Info(s.ctx, "closing server tailnet")
 	defer s.logger.Debug(s.ctx, "server tailnet close complete")
 	s.cancel()

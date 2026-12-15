@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"github.com/tailscale/wireguard-go/device"
+	"go.opentelemetry.io/otel/trace/noop"
 	"golang.org/x/xerrors"
 	"tailscale.com/derp"
 	"tailscale.com/tailcfg"
@@ -22,11 +25,87 @@ import (
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogjson"
+	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/tailnet"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
+
+func TestLazyServerTailnet(t *testing.T) {
+	t.Parallel()
+
+	newServer := func(t *testing.T) *ServerTailnet {
+		t.Helper()
+		logger := testutil.Logger(t)
+		coord := tailnet.NewCoordinator(logger)
+		t.Cleanup(func() { _ = coord.Close() })
+		dialer := &InmemTailnetDialer{
+			CoordPtr: new(atomic.Pointer[tailnet.Coordinator]),
+			DERPFn:   func() *tailcfg.DERPMap { return &tailcfg.DERPMap{} },
+			Logger:   logger,
+			ClientID: uuid.New(),
+		}
+		dialer.CoordPtr.Store(&coord)
+		s := newLazyServerTailnet(t.Context(), logger, nil, dialer, false, true, noop.NewTracerProvider(), nil)
+		t.Cleanup(func() { require.NoError(t, s.Close()) })
+		return s
+	}
+
+	t.Run("Unused", func(t *testing.T) {
+		t.Parallel()
+		s := newServer(t)
+		registry := prometheus.NewPedanticRegistry()
+		require.NoError(t, registry.Register(s))
+		metrics, err := registry.Gather()
+		require.NoError(t, err)
+		require.NotEmpty(t, metrics)
+		require.NoError(t, s.Close())
+		_, _, err = s.AgentConn(t.Context(), uuid.New())
+		require.ErrorIs(t, err, net.ErrClosed)
+		require.Nil(t, s.Conn(), "metrics and shutdown must not open sockets")
+	})
+
+	t.Run("ConcurrentDebug", func(t *testing.T) {
+		t.Parallel()
+		s := newServer(t)
+		var wg sync.WaitGroup
+		var responses [8]*httptest.ResponseRecorder
+		for i := range responses {
+			wg.Go(func() {
+				responses[i] = httptest.NewRecorder()
+				s.ServeHTTPDebug(responses[i], httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+			})
+		}
+		wg.Wait()
+		for _, response := range responses {
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Contains(t, response.Body.String(), "magicsock")
+		}
+		conn := s.Conn()
+		require.True(t, conn.GetBlockEndpoints())
+		require.NoError(t, s.Close())
+		select {
+		case <-conn.Closed():
+		default:
+			t.Fatal("Close returned before closing the connection")
+		}
+	})
+
+	t.Run("StartupError", func(t *testing.T) {
+		t.Parallel()
+		s := newServer(t)
+		// The debug handler logs the expected startup error.
+		s.logger = slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+		want := xerrors.New("cannot open socket")
+		s.start = func() error { return want }
+		_, _, err := s.AgentConn(t.Context(), uuid.New())
+		require.ErrorIs(t, err, want)
+		rw := httptest.NewRecorder()
+		s.ServeHTTPDebug(rw, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+		require.Equal(t, http.StatusInternalServerError, rw.Code)
+	})
+}
 
 func TestEmbeddedDERPRegionDialer(t *testing.T) {
 	t.Parallel()
