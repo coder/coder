@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"golang.org/x/xerrors"
 	protobufproto "google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -47,11 +48,27 @@ var requiredExperiments = []codersdk.Experiment{
 	codersdk.ExperimentMCPServerHTTP, codersdk.ExperimentOAuth2,
 }
 
+// testAccessURL is the access URL given to servers whose tests check OAuth2
+// token audiences.
+const testAccessURL = "https://coder.example.com"
+
+// oauth2Token returns an OAuth2 provider app token for apiKey with the given
+// audience. An empty audience means the token has none.
+func oauth2Token(apiKey database.APIKey, audience string) database.OAuth2ProviderAppToken {
+	return database.OAuth2ProviderAppToken{
+		ID:       uuid.New(),
+		APIKeyID: apiKey.ID,
+		Audience: sql.NullString{String: audience, Valid: audience != ""},
+	}
+}
+
 // TestAuthorization validates the authorization logic.
 // No other tests are explicitly defined in this package because aibridgedserver is
 // tested via integration tests in the aibridged package (see aibridged/aibridged_integration_test.go).
 func TestAuthorization(t *testing.T) {
 	t.Parallel()
+
+	errDB := xerrors.New("connection refused")
 
 	cases := []struct {
 		name string
@@ -87,6 +104,27 @@ func TestAuthorization(t *testing.T) {
 			expectedErr: aibridgedserver.ErrInvalidKey,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				apiKey.HashedSecret = []byte("differentsecret")
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			// The secret is checked first: the OAuth2 token is never looked up.
+			name:        "invalid key secret on OAuth2 key",
+			expectedErr: aibridgedserver.ErrInvalidKey,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.HashedSecret = []byte("differentsecret")
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), gomock.Any()).Times(0)
+			},
+		},
+		{
+			// The secret is checked before the key's scopes.
+			name:        "invalid key secret on application connect key",
+			expectedErr: aibridgedserver.ErrInvalidKey,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.HashedSecret = []byte("differentsecret")
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 			},
 		},
@@ -139,6 +177,76 @@ func TestAuthorization(t *testing.T) {
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+			},
+		},
+		{
+			// user:read_personal keys are accepted (documented setup).
+			name: "user:read_personal key",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserReadPersonal}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+			},
+		},
+		{
+			name:        "application connect key",
+			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			// Matching is on the normalized URI, so case and a trailing slash
+			// don't matter.
+			name: "OAuth2 token for the deployment",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, "HTTPS://Coder.Example.com/"), nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+			},
+		},
+		{
+			// Tokens without an audience are accepted, as on other routes.
+			name: "OAuth2 token without audience",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, ""), nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+			},
+		},
+		{
+			name:        "OAuth2 token for another resource",
+			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, testAccessURL+"/api/experimental/mcp/http"), nil)
+			},
+		},
+		{
+			name:        "OAuth2 key without token",
+			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(database.OAuth2ProviderAppToken{}, sql.ErrNoRows)
+			},
+		},
+		{
+			name:        "OAuth2 token lookup fails",
+			expectedErr: errDB,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(database.OAuth2ProviderAppToken{}, errDB)
 			},
 		},
 	}
@@ -198,7 +306,7 @@ func TestAuthorization(t *testing.T) {
 				tc.mocksFn(db, apiKey, user)
 			}
 
-			srv, err := aibridgedserver.NewServer(t.Context(), db, logger, "/", codersdk.AIBridgeConfig{}, nil, requiredExperiments, agplaiseats.Noop{})
+			srv, err := aibridgedserver.NewServer(t.Context(), db, logger, testAccessURL, codersdk.AIBridgeConfig{}, nil, requiredExperiments, agplaiseats.Noop{})
 			require.NoError(t, err)
 			require.NotNil(t, srv)
 
@@ -318,6 +426,25 @@ func TestAuthorization_Delegated(t *testing.T) {
 				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
 			},
 		},
+		{
+			// Delegated requests get the same key checks as direct ones.
+			name:        "application connect key",
+			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			name:        "OAuth2 token for another resource",
+			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, "https://other.example.com"), nil)
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -360,7 +487,7 @@ func TestAuthorization_Delegated(t *testing.T) {
 				tc.mocksFn(db, apiKey, user)
 			}
 
-			srv, err := aibridgedserver.NewServer(t.Context(), db, logger, "/", codersdk.AIBridgeConfig{}, nil, requiredExperiments, agplaiseats.Noop{})
+			srv, err := aibridgedserver.NewServer(t.Context(), db, logger, testAccessURL, codersdk.AIBridgeConfig{}, nil, requiredExperiments, agplaiseats.Noop{})
 			require.NoError(t, err)
 			require.NotNil(t, srv)
 
