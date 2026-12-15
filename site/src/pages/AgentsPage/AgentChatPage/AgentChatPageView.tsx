@@ -69,8 +69,9 @@ import {
 } from "../utils/rightPanelTabStorage";
 import {
 	isSingletonRightPanelTabId,
-	type NewPreviewTab,
+	openPreviewTab,
 	type PortSelection,
+	type RightPanelTabState,
 	type SingletonRightPanelTabId,
 	singletonRightPanelTabIds,
 	type UserRightPanelTab,
@@ -288,12 +289,22 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const visualExpanded =
 		showSidebarPanel && (dragVisualExpanded ?? isRightPanelExpanded);
 
-	const [sidebarTabId, setSidebarTabIdState] = useState<string | null>(() =>
-		getPersistedSidebarTabId(agentId),
-	);
-	const [userRightPanelTabs, setUserRightPanelTabsState] = useState<
-		UserRightPanelTab[]
-	>(() => getPersistedRightPanelTabs(agentId));
+	const [
+		{ sidebarTabId, userRightPanelTabs, previewReloadCounts },
+		setPanelTabs,
+	] = useState<RightPanelTabState>(() => ({
+		sidebarTabId: getPersistedSidebarTabId(agentId),
+		userRightPanelTabs: getPersistedRightPanelTabs(agentId),
+		previewReloadCounts: {},
+	}));
+	const setUserRightPanelTabsState = (
+		update: (tabs: UserRightPanelTab[]) => UserRightPanelTab[],
+	) => {
+		setPanelTabs((state) => ({
+			...state,
+			userRightPanelTabs: update(state.userRightPanelTabs),
+		}));
+	};
 	const [defaultTerminalHidden, setDefaultTerminalHiddenState] =
 		useState<boolean>(() => getPersistedDefaultTerminalHidden(agentId));
 	// Falls back to the chat ID, which keeps existing sessions.
@@ -307,11 +318,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		SingletonRightPanelTabId[]
 	>(() => getPersistedVisibleSingletonTabs(agentId));
 	const [pendingTabId, setPendingTabId] = useState<string | null>(null);
-	// Counts how often each preview tab was opened again, so its frame
-	// reloads. Not persisted: after a page load each preview frame mounts fresh.
-	const [previewReloadCounts, setPreviewReloadCounts] = useState<
-		Record<string, number>
-	>({});
+
 	const [autoFocusBlockedTabId, setAutoFocusBlockedTabId] = useState<string>();
 	// One client session ID per page visit, shared by every terminal in this
 	// chat. It regenerates when this view remounts (switching chats or
@@ -319,12 +326,15 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const [clientSessionId] = useState(generateConnectionSessionId);
 
 	const setSidebarTabId = (tabId: string) => {
-		setSidebarTabIdState(tabId);
+		setPanelTabs((state) => ({ ...state, sidebarTabId: tabId }));
 		setAutoFocusBlockedTabId(undefined);
-		if (!isArchived) {
-			savePersistedSidebarTabId(agentId, tabId);
-		}
 	};
+
+	useEffect(() => {
+		if (!isArchived && sidebarTabId) {
+			savePersistedSidebarTabId(agentId, sidebarTabId);
+		}
+	}, [agentId, isArchived, sidebarTabId]);
 
 	useEffect(() => {
 		if (!isArchived) {
@@ -589,45 +599,22 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		activateRightPanelTab(tab.id);
 	};
 
-	const openPreviewTab = (preview: NewPreviewTab) => {
-		const existingTab = validatedUserRightPanelTabs.find(
-			(tab): tab is Extract<UserRightPanelTab, { kind: "preview" }> =>
-				tab.kind === "preview" &&
-				tab.agentName === preview.agentName &&
-				tab.slug === preview.slug &&
-				tab.urlPath === preview.urlPath,
-		);
-		if (existingTab) {
-			// Opening a preview again renames its tab and reloads its frame, so
-			// the tab shows what the agent last opened.
-			setUserRightPanelTabsState((currentTabs) =>
-				currentTabs.map((tab) =>
-					tab.id === existingTab.id ? { ...tab, label: preview.label } : tab,
-				),
-			);
-			setPreviewReloadCounts((counts) => ({
-				...counts,
-				[existingTab.id]: (counts[existingTab.id] ?? 0) + 1,
-			}));
-			activateRightPanelTab(existingTab.id);
-			return;
-		}
-
-		const tab: UserRightPanelTab = {
-			...preview,
-			id: createUserRightPanelTabId("preview"),
-		};
-		setUserRightPanelTabsState((currentTabs) => [...currentTabs, tab]);
-		activateRightPanelTab(tab.id);
-	};
-
 	const previewAccess = getPreviewAccess({
 		enabled: openPreviewEnabled,
 		workspace,
 		agent: workspaceAgent,
 		userId: currentUser.id,
-		chatId: agentId,
-		openTab: openPreviewTab,
+		chatId: chat.id,
+		panelExpanded: dragVisualExpanded ?? isRightPanelExpanded,
+		openTab: (preview, activate) => {
+			const tab = { ...preview, id: createUserRightPanelTabId("preview") };
+			setPanelTabs((state) => openPreviewTab(state, tab, activate));
+			if (activate) {
+				onSetShowSidebarPanel(true);
+				setPendingTabId(null);
+				setAutoFocusBlockedTabId(undefined);
+			}
+		},
 		requestFocus: () => setPanelFocusRequestId((id) => (id ?? 0) + 1),
 	});
 	const onLiveMessages = useEffectEvent(

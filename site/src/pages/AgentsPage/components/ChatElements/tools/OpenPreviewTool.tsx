@@ -5,6 +5,7 @@ import type {
 	WorkspaceAgent,
 } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
+import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { useChatWorkspace } from "../../../context/ChatWorkspaceContext";
 import type { NewPreviewTab } from "../../../utils/rightPanelTabs";
 import { parseMessageContent } from "../../ChatConversation/messageParsing";
@@ -55,13 +56,32 @@ export const parseOpenPreviewResult = (
 	};
 };
 
-/** Resolves manual and live preview actions for the current workspace. */
+function previewUnavailableReason(
+	preview: NewPreviewTab,
+	workspaceId: string | undefined,
+	agentName: string | undefined,
+	mcpServerConfigId: string | undefined,
+) {
+	if (mcpServerConfigId) {
+		return "Only the built-in preview tool can open a preview.";
+	}
+	if (preview.workspaceId !== workspaceId || preview.agentName !== agentName) {
+		return "This preview belongs to a different workspace.";
+	}
+}
+
+/**
+ * Returns nothing when previews are unavailable, a reason for non-owners, or
+ * actions for the owner. Only manual opens request focus. Pass live messages
+ * after catch-up, never stored history, to avoid reopening old previews.
+ */
 export function getPreviewAccess({
 	enabled,
 	workspace,
 	agent,
 	userId,
 	chatId,
+	panelExpanded,
 	openTab,
 	requestFocus,
 }: {
@@ -70,7 +90,8 @@ export function getPreviewAccess({
 	agent: WorkspaceAgent | undefined;
 	userId: string;
 	chatId: string;
-	openTab: (preview: NewPreviewTab) => void;
+	panelExpanded: boolean;
+	openTab: (preview: NewPreviewTab, activate: boolean) => void;
 	requestFocus: () => void;
 }) {
 	if (!enabled || !workspace || !agent) {
@@ -84,41 +105,57 @@ export function getPreviewAccess({
 	return {
 		open(preview: NewPreviewTab) {
 			requestFocus();
-			openTab(preview);
+			openTab(preview, true);
 		},
 		onLiveMessages(messages: readonly ChatMessage[]) {
-			if (document.hidden) {
+			if (
+				document.hidden ||
+				panelExpanded ||
+				window.matchMedia(belowLgViewportMediaQuery).matches
+			) {
 				return;
 			}
-			const preview = latestPreview(messages, chatId);
-			if (
-				preview &&
-				preview.workspaceId === workspace.id &&
-				preview.agentName === agent.name
-			) {
-				openTab(preview);
+			const activate = !document.activeElement?.closest('[role="tabpanel"]');
+			for (const preview of livePreviews(
+				messages,
+				chatId,
+				workspace.id,
+				agent.name,
+			)) {
+				openTab({ ...preview, autoOpened: true }, activate);
 			}
 		},
 	};
 }
 
-function latestPreview(messages: readonly ChatMessage[], chatId: string) {
-	let preview: NewPreviewTab | undefined;
+function* livePreviews(
+	messages: readonly ChatMessage[],
+	chatId: string,
+	workspaceId: string,
+	agentName: string,
+) {
 	for (const message of messages) {
 		if (message.role !== "tool" || message.chat_id !== chatId) {
 			continue;
 		}
 		for (const tool of parseMessageContent(message.content).toolResults) {
+			if (tool.name !== "open_preview" || tool.isError) {
+				continue;
+			}
+			const preview = parseOpenPreviewResult(tool.result);
 			if (
-				tool.name === "open_preview" &&
-				!tool.isError &&
-				!tool.mcpServerConfigId
+				preview &&
+				!previewUnavailableReason(
+					preview,
+					workspaceId,
+					agentName,
+					tool.mcpServerConfigId,
+				)
 			) {
-				preview = parseOpenPreviewResult(tool.result) ?? preview;
+				yield preview;
 			}
 		}
 	}
-	return preview;
 }
 
 /**
@@ -131,16 +168,21 @@ export const OpenPreviewTool: React.FC<{
 	result: unknown;
 	status: ToolStatus;
 	isError: boolean;
-}> = ({ args, result, status, isError }) => {
+	mcpServerConfigId?: string;
+}> = ({ args, result, status, isError, mcpServerConfigId }) => {
 	const { workspaceId, agentName, previewAccess } = useChatWorkspace();
 	const failed = status !== "running" && (isError || status === "error");
 	const preview = failed ? undefined : parseOpenPreviewResult(result);
-	const access =
+	const unavailableReason =
 		preview &&
 		previewAccess &&
-		(preview.workspaceId !== workspaceId || preview.agentName !== agentName)
-			? { unavailableReason: "This preview belongs to a different workspace." }
-			: previewAccess;
+		previewUnavailableReason(
+			preview,
+			workspaceId,
+			agentName,
+			mcpServerConfigId,
+		);
+	const access = unavailableReason ? { unavailableReason } : previewAccess;
 	const title =
 		preview?.label || asString(parseArgs(args)?.title).trim() || "preview";
 

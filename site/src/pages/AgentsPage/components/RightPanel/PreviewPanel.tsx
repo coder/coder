@@ -52,6 +52,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 				url_path: tab.urlPath,
 			}}
 			title={tab.label}
+			autoOpened={tab.autoOpened ?? false}
 			visible={isActive && isPanelOpen}
 			reloadCount={reloadCount}
 		/>

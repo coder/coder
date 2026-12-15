@@ -77,6 +77,8 @@ export type UserRightPanelTab =
 			agentName: string;
 			slug: string;
 			urlPath?: string;
+			/** Restrict dialogs and downloads until the user explicitly opens the preview. */
+			autoOpened?: boolean;
 	  };
 
 /** A preview tab before it has an ID. */
@@ -85,12 +87,57 @@ export type NewPreviewTab = Omit<
 	"id"
 >;
 
+/** Keeps tab identity, selection and frame reloads consistent across batched opens. */
+export type RightPanelTabState = {
+	userRightPanelTabs: UserRightPanelTab[];
+	sidebarTabId: string | null;
+	previewReloadCounts: Record<string, number>;
+};
+
+/** Reuses a matching tab without reloading a focused preview in the background. */
+export function openPreviewTab(
+	state: RightPanelTabState,
+	preview: Extract<UserRightPanelTab, { kind: "preview" }>,
+	activate: boolean,
+): RightPanelTabState {
+	const existing = state.userRightPanelTabs.find(
+		(tab) =>
+			tab.kind === "preview" &&
+			tab.workspaceId === preview.workspaceId &&
+			tab.agentName === preview.agentName &&
+			tab.slug === preview.slug &&
+			tab.urlPath === preview.urlPath,
+	);
+	if (!activate && existing?.id === state.sidebarTabId) {
+		return state;
+	}
+	const id = existing?.id ?? preview.id;
+	return {
+		sidebarTabId: activate ? id : state.sidebarTabId,
+		userRightPanelTabs: existing
+			? state.userRightPanelTabs.map((tab) =>
+					tab.id === id ? { ...preview, id } : tab,
+				)
+			: [...state.userRightPanelTabs, preview],
+		previewReloadCounts: existing
+			? {
+					...state.previewReloadCounts,
+					[id]: (state.previewReloadCounts[id] ?? 0) + 1,
+				}
+			: state.previewReloadCounts,
+	};
+}
+
 type ValidateUserRightPanelTabsOptions = {
 	workspace: Workspace | undefined;
 	workspaceAgent: WorkspaceAgent | undefined;
 	wildcardHostname: string;
 	openPreviewEnabled: boolean;
 };
+
+function isOptionalString(value: unknown): boolean {
+	return value === undefined || typeof value === "string";
+}
 
 export function isUserRightPanelTab(
 	value: unknown,
@@ -106,11 +153,9 @@ export function isUserRightPanelTab(
 	if (record.kind === "terminal") {
 		return (
 			typeof record.reconnectionToken === "string" &&
-			(record.label === undefined || typeof record.label === "string") &&
-			(record.initialCommand === undefined ||
-				typeof record.initialCommand === "string") &&
-			(record.sourceAppId === undefined ||
-				typeof record.sourceAppId === "string")
+			isOptionalString(record.label) &&
+			isOptionalString(record.initialCommand) &&
+			isOptionalString(record.sourceAppId)
 		);
 	}
 
@@ -141,7 +186,9 @@ export function isUserRightPanelTab(
 			typeof record.agentName === "string" &&
 			record.agentName !== "" &&
 			typeof record.slug === "string" &&
-			(record.urlPath === undefined || typeof record.urlPath === "string")
+			isOptionalString(record.urlPath) &&
+			(record.autoOpened === undefined ||
+				typeof record.autoOpened === "boolean")
 		);
 	}
 

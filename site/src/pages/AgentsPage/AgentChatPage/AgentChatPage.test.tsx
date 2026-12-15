@@ -48,6 +48,7 @@ import {
 	createMockWebSocket,
 	type MockWebSocketServer,
 } from "#/testHelpers/websockets";
+import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
@@ -92,12 +93,16 @@ const mockChatStream = (chat: Chat) => {
 				},
 			}),
 	);
-	return (event: TypesGen.ChatStreamEvent) =>
-		act(() =>
-			server?.publishMessage(
-				new MessageEvent("message", { data: JSON.stringify([event]) }),
-			),
-		);
+	// Deliver all frames before React commits the first frame's updates.
+	return (
+		...frames: (TypesGen.ChatStreamEvent | TypesGen.ChatStreamEvent[])[]
+	) =>
+		act(() => {
+			for (const frame of frames) {
+				const data = JSON.stringify(Array.isArray(frame) ? frame : [frame]);
+				server?.publishMessage(new MessageEvent("message", { data }));
+			}
+		});
 };
 
 const mockChatPageApi = (
@@ -1125,14 +1130,31 @@ describe("AgentChatPage", () => {
 			},
 		];
 
+		const previewEvents = (
+			id: number,
+			title: string,
+			overrides: Record<string, unknown> = {},
+		): TypesGen.ChatStreamEvent[] =>
+			previewExchange(id, {
+				...MockOpenPreviewResult,
+				title,
+				...overrides,
+			}).map((message) => ({
+				type: "message",
+				chat_id: mockPreviewChat.id,
+				message,
+			}));
+
 		const renderPreviewChat = ({
 			messages = [],
+			showTerminal = false,
 			chat = mockPreviewChat,
 			workspace = MockWorkspace,
 			experiments = ["open-preview"],
 			collapseAssistantSteps = false,
 		}: {
 			messages?: readonly TypesGen.ChatMessage[];
+			showTerminal?: boolean;
 			chat?: Chat;
 			workspace?: TypesGen.Workspace;
 			experiments?: readonly string[];
@@ -1167,7 +1189,7 @@ describe("AgentChatPage", () => {
 			const signIn = vi
 				.spyOn(API.experimental, "signInToPreview")
 				.mockResolvedValue(MockPreviewSignInResponse);
-			savePersistedDefaultTerminalHidden(chat.id, true);
+			savePersistedDefaultTerminalHidden(chat.id, !showTerminal);
 			renderChatPage(chat);
 			return { user: userEvent.setup(), getAddress, signIn, publish };
 		};
@@ -1176,43 +1198,133 @@ describe("AgentChatPage", () => {
 		const previewFrame = (label: string) =>
 			within(screen.getByRole("tabpanel", { name: label })).getByTitle(label);
 
+		const mockRunningStatus = {
+			type: "status",
+			chat_id: mockPreviewChat.id,
+			status: { status: "running" },
+		} satisfies TypesGen.ChatStreamEvent;
+		const renderLiveChat = async (showTerminal = false) => {
+			const page = renderPreviewChat({
+				messages: previewExchange(10, MockOpenPreviewResult),
+				showTerminal,
+			});
+			await screen.findByRole("button", { name: "Open preview" });
+			await page.publish(mockRunningStatus);
+			return page;
+		};
+
 		it("auto-opens only previews received while viewing the chat", async () => {
 			const { publish, getAddress } = renderPreviewChat({
 				messages: previewExchange(10, MockOpenPreviewResult),
 			});
 			await screen.findByRole("button", { name: "Open preview" });
-			const sendPreview = async (id: number, title: string) => {
-				for (const message of previewExchange(id, {
-					...MockOpenPreviewResult,
-					title,
-				})) {
-					await publish({
-						type: "message",
-						chat_id: mockPreviewChat.id,
-						message,
-					});
-				}
-			};
-
-			await sendPreview(12, "Replayed");
-			await publish({
-				type: "status",
-				chat_id: mockPreviewChat.id,
-				status: { status: "running" },
-			});
+			await publish(previewEvents(12, "Replayed"), mockRunningStatus);
 			await screen.findByText("Replayed");
 			const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-			await sendPreview(14, "Background");
+			await publish(previewEvents(14, "Background"));
 			await screen.findByText("Background");
 			hidden.mockRestore();
 			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([]);
 			expect(getAddress).not.toHaveBeenCalled();
 
-			await sendPreview(16, "Live");
+			const composer = screen.getByRole("textbox", { name: "Chat message" });
+			composer.focus();
+			await publish(previewEvents(16, "Live"));
 			await waitFor(() => expect(getAddress).toHaveBeenCalledOnce());
 			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([
 				expect.objectContaining({ kind: "preview", label: "Live" }),
 			]);
+			expect(composer).toHaveFocus();
+		});
+
+		it("reloads an auto-opened preview as a manual tab when opened from the transcript", async () => {
+			const { publish, user } = await renderLiveChat();
+			await publish(previewEvents(12, "Live"));
+			const frame = await waitFor(() => previewFrame("Live"));
+			const [autoTab] = getPersistedRightPanelTabs(mockPreviewChat.id);
+			const [, liveButton] = screen.getAllByRole("button", {
+				name: "Open preview",
+			});
+			await user.click(liveButton);
+			await waitFor(() => expect(previewFrame("Live")).not.toBe(frame));
+			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
+			expect(autoTab).toMatchObject({ autoOpened: true });
+			expect(tabs.map((tab) => tab.id)).toEqual([autoTab.id]);
+			expect(tabs[0]).not.toMatchObject({ autoOpened: true });
+		});
+
+		it("keeps the focused preview mounted when the same URL arrives again", async () => {
+			const { publish } = await renderLiveChat();
+			await publish(previewEvents(12, "Live"));
+			const frame = await waitFor(() => previewFrame("Live"));
+			frame.focus();
+			await publish(previewEvents(14, "Updated"));
+			await screen.findAllByText("Updated");
+			expect(frame).toHaveFocus();
+		});
+
+		it("relabels one preview when two frames open the same URL before a render", async () => {
+			const { publish } = await renderLiveChat();
+			await publish(previewEvents(12, "First"), previewEvents(14, "Second"));
+			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
+			expect(tabs.map((tab) => tab.label)).toEqual(["Second"]);
+			expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe(tabs[0].id);
+		});
+
+		it("opens each matching URL in a frame and selects the last matching preview", async () => {
+			const { publish } = await renderLiveChat();
+			await publish([
+				...previewEvents(12, "First"),
+				...previewEvents(14, "Second", { url_path: "/admin" }),
+				...previewEvents(16, "Other workspace", {
+					workspace_id: "other-workspace",
+				}),
+				...previewEvents(18, "Other agent", { agent_name: "other-agent" }),
+			]);
+			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
+			expect(tabs.map((tab) => tab.label)).toEqual(["First", "Second"]);
+			expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe(tabs[1].id);
+		});
+
+		it.each(["narrow", "expanded"])(
+			"skips live previews when the %s layout would hide the chat",
+			async (mode) => {
+				if (mode === "narrow") {
+					const matchMedia = window.matchMedia.bind(window);
+					vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+						query === belowLgViewportMediaQuery
+							? { ...matchMedia(query), matches: true }
+							: matchMedia(query),
+					);
+				}
+				localStorage.setItem(RIGHT_PANEL_OPEN_KEY, String(mode === "expanded"));
+				const { publish, user } = await renderLiveChat();
+				if (mode === "expanded") {
+					await user.click(await screen.findByLabelText("Expand panel"));
+					await user.click(screen.getByLabelText("Toggle panel"));
+				}
+				await publish(previewEvents(12, "Live"));
+				await screen.findAllByText("Live");
+				expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([]);
+				expect(localStorage.getItem(RIGHT_PANEL_OPEN_KEY)).toBe("false");
+			},
+		);
+
+		it("adds a live preview without switching away from a focused terminal", async () => {
+			mockWebSocketServer(
+				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/pty`,
+			);
+			localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
+			savePersistedSidebarTabId(mockPreviewChat.id, "terminal");
+			const { publish } = await renderLiveChat(true);
+			const input = await screen.findByLabelText("Terminal input");
+			input.focus();
+			await publish(previewEvents(12, "Live"));
+			expect(
+				getPersistedRightPanelTabs(mockPreviewChat.id).map((tab) => tab.label),
+			).toEqual(["Live"]);
+			expect(getPersistedSidebarTabId(mockPreviewChat.id)).toBe("terminal");
+			expect(input).toHaveFocus();
 		});
 
 		it("opens a result's tab from its row once", async () => {

@@ -68,15 +68,25 @@ const renderPreviewFrame = (title: string) =>
 			workspaceId={workspaceId}
 			preview={mockPreviewRequest}
 			title={title}
+			autoOpened={false}
 		/>,
 	);
 
-const watchedFrame = (visible: boolean, reloadCount: number) => (
+const watchedFrame = ({
+	visible = true,
+	reloadCount = 0,
+	autoOpened = false,
+}: {
+	visible?: boolean;
+	reloadCount?: number;
+	autoOpened?: boolean;
+} = {}) => (
 	<WatchedPreviewFrame
 		workspaceId={workspaceId}
 		preview={mockPreviewRequest}
 		title="Docs site"
 		visible={visible}
+		autoOpened={autoOpened}
 		reloadCount={reloadCount}
 	/>
 );
@@ -98,7 +108,7 @@ const renderWatchedFrame = () => {
 				},
 			}),
 	);
-	return { servers, ...renderWithProviders(watchedFrame(true, 0)) };
+	return { servers, ...renderWithProviders(watchedFrame()) };
 };
 
 const sendEvent = (server: MockWebSocketServer, event: AppPreviewWatchEvent) =>
@@ -308,6 +318,37 @@ describe("PreviewFrame", () => {
 });
 
 describe("WatchedPreviewFrame", () => {
+	it("blocks dialogs and downloads through sign-in until the preview is opened explicitly", async () => {
+		const restricted = MockPreviewAddressResponse.sandbox;
+		const sandbox = `${restricted} allow-downloads allow-modals`;
+		vi.spyOn(API.experimental, "getPreviewAddress").mockResolvedValue({
+			...MockPreviewAddressResponse,
+			sandbox,
+		});
+		vi.spyOn(API.experimental, "signInToPreview").mockResolvedValue({
+			...MockPreviewSignInResponse,
+			sandbox,
+		});
+		const { rerender } = renderWithProviders(
+			watchedFrame({ visible: false, autoOpened: true }),
+		);
+		const frame = await screen.findByTitle("Docs site");
+		expect(frame.getAttribute("sandbox")).toBe(restricted);
+		post(signInNeeded, origin, previewWindow(frame));
+		await waitFor(() =>
+			expect(innerFrameSrc(screen.getByTitle("Docs site"))).toBe(
+				MockPreviewSignInResponse.url,
+			),
+		);
+		const signedIn = screen.getByTitle("Docs site");
+		expect(signedIn.getAttribute("sandbox")).toBe(restricted);
+
+		rerender(watchedFrame({ visible: false }));
+		const reopened = screen.getByTitle("Docs site");
+		expect(reopened).not.toBe(signedIn);
+		expect(reopened.getAttribute("sandbox")).toBe(sandbox);
+	});
+
 	it("reloads only on a changed revision, retries disconnects, and stops while unavailable until reopened", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		const { servers, rerender } = renderWatchedFrame();
@@ -342,7 +383,7 @@ describe("WatchedPreviewFrame", () => {
 		expect(screen.queryByRole("switch")).toBeNull();
 
 		// Reopening watches again; a preview that can't be watched shows no switch.
-		rerender(watchedFrame(true, 1));
+		rerender(watchedFrame({ reloadCount: 1 }));
 		closeWith(servers[3], PreviewWatchUnavailableCloseCode);
 		act(() => vi.advanceTimersByTime(15_000));
 		expect(servers).toHaveLength(4);
@@ -354,9 +395,9 @@ describe("WatchedPreviewFrame", () => {
 		const initialFrame = await screen.findByTitle("Docs site");
 		sendEvent(servers[0], { revision: "rev-1" });
 
-		rerender(watchedFrame(false, 0));
+		rerender(watchedFrame({ visible: false }));
 		expect(servers[0].isConnectionOpen).toBe(false);
-		rerender(watchedFrame(true, 0));
+		rerender(watchedFrame());
 		sendEvent(servers[1], { revision: "rev-2", truncated: true });
 		const returnedFrame = screen.getByTitle("Docs site");
 		expect(returnedFrame).not.toBe(initialFrame);
@@ -370,7 +411,7 @@ describe("WatchedPreviewFrame", () => {
 
 		// Reopening while off reloads and refetches; an unchanged revision then
 		// keeps the frame.
-		rerender(watchedFrame(true, 1));
+		rerender(watchedFrame({ reloadCount: 1 }));
 		const reopenedFrame = screen.getByTitle("Docs site");
 		expect(reopenedFrame).not.toBe(returnedFrame);
 		await waitFor(() =>
@@ -385,7 +426,7 @@ describe("WatchedPreviewFrame", () => {
 		expect(editedFrame).not.toBe(reopenedFrame);
 
 		// Reopening while connected keeps the socket and the next edit.
-		rerender(watchedFrame(true, 2));
+		rerender(watchedFrame({ reloadCount: 2 }));
 		const reopenedAgainFrame = screen.getByTitle("Docs site");
 		expect(reopenedAgainFrame).not.toBe(editedFrame);
 		sendEvent(servers[2], { revision: "rev-5" });
@@ -394,10 +435,10 @@ describe("WatchedPreviewFrame", () => {
 		expect(editedAgainFrame).not.toBe(reopenedAgainFrame);
 
 		// An edit made while hidden after a reopen still reloads on return.
-		rerender(watchedFrame(true, 3));
+		rerender(watchedFrame({ reloadCount: 3 }));
 		const reopenedThirdFrame = screen.getByTitle("Docs site");
-		rerender(watchedFrame(false, 3));
-		rerender(watchedFrame(true, 3));
+		rerender(watchedFrame({ visible: false, reloadCount: 3 }));
+		rerender(watchedFrame({ reloadCount: 3 }));
 		sendEvent(servers[3], { revision: "rev-6" });
 		expect(screen.getByTitle("Docs site")).not.toBe(reopenedThirdFrame);
 	});

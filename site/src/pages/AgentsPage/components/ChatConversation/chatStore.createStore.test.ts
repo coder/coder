@@ -143,6 +143,44 @@ describe("upsertDurableMessages", () => {
 	});
 });
 
+describe("subscribeLiveMessages", () => {
+	it("skips reconnect catch-up and revisions but reports new messages", () => {
+		const store = createChatStore();
+		const received: TypesGen.ChatMessage[] = [];
+		store.subscribeLiveMessages((messages) => received.push(...messages));
+		store.applyServerChatStatus("running");
+
+		store.resetTransportReplayState();
+		store.upsertDurableMessages([makeMessage(1, "tool", "catch-up")]);
+		store.applyServerChatStatus("running");
+		const mockLiveMessage = makeMessage(2, "tool", "live");
+		store.upsertDurableMessages([
+			makeMessage(1, "tool", "revised"),
+			mockLiveMessage,
+		]);
+
+		expect(received).toEqual([mockLiveMessage]);
+	});
+
+	it("omits messages deleted by a history reset in the same batch", () => {
+		const store = createChatStore();
+		const received: TypesGen.ChatMessage[] = [];
+		store.subscribeLiveMessages((messages) => received.push(...messages));
+		store.applyServerChatStatus("running");
+
+		const mockKeptMessage = makeMessage(4, "tool", "kept");
+		store.batch(() => {
+			store.upsertDurableMessages([
+				mockKeptMessage,
+				makeMessage(5, "tool", "deleted"),
+			]);
+			store.resetHistoryFrom(5, 2);
+		});
+
+		expect(received).toEqual([mockKeptMessage]);
+	});
+});
+
 // ---------------------------------------------------------------------------
 // applyServerChatStatus
 // ---------------------------------------------------------------------------

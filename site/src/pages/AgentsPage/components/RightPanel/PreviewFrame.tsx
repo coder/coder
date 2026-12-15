@@ -21,6 +21,7 @@ type PreviewFrameProps = {
 	/** The preview to show, through the selected workspace proxy. */
 	preview: Omit<AppPreviewSignInRequest, "region_id">;
 	title: string;
+	autoOpened: boolean;
 	/** Changing it reloads the frame. */
 	revision?: number;
 	/** Optional controls rendered in the toolbar next to Reload. */
@@ -36,6 +37,7 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 	workspaceId,
 	preview,
 	title,
+	autoOpened,
 	revision,
 	toolbarActions,
 }) => {
@@ -72,7 +74,8 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 			</div>
 			{address ? (
 				<SignInOnRequestFrame
-					key={`${reloadCount}-${revision}`}
+					key={`${reloadCount}-${revision}-${autoOpened ? "auto" : "manual"}`}
+					autoOpened={autoOpened}
 					address={address}
 					workspaceId={workspaceId}
 					request={request}
@@ -90,6 +93,7 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 };
 
 type SignInOnRequestFrameProps = {
+	autoOpened: boolean;
 	address: AppPreviewSignInResponse;
 	workspaceId: string;
 	request: AppPreviewSignInRequest;
@@ -98,6 +102,7 @@ type SignInOnRequestFrameProps = {
 
 const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 	address,
+	autoOpened,
 	workspaceId,
 	request,
 	title,
@@ -137,12 +142,19 @@ const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 		return <PreviewLoading />;
 	}
 	const frame = signInMutation.data ?? address;
+	// Agent-written pages can trigger dialogs and downloads without a click.
+	const sandbox = autoOpened
+		? frame.sandbox
+				.split(/\s+/)
+				.filter((token) => !/^allow-(downloads|modals)$/i.test(token))
+				.join(" ")
+		: frame.sandbox;
 	return (
 		<iframe
 			ref={frameRef}
 			srcDoc={wrapperHTML(frame, title)}
 			title={title}
-			sandbox={frame.sandbox}
+			sandbox={sandbox}
 			className="min-h-0 w-full flex-1"
 		/>
 	);
