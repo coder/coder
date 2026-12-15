@@ -130,7 +130,7 @@ func (api *API) organizationAIModel(rw http.ResponseWriter, r *http.Request) {
 	logger := api.Logger.With(slog.F("organization_id", org.ID), slog.F("ai_model_id", id))
 
 	// A model is named by its ID here, so every state is selected.
-	models, err := api.organizationAIModels(ctx, database.GetAIModelsParams{
+	rows, err := api.Database.GetAIModels(ctx, database.GetAIModelsParams{
 		OrganizationID: org.ID,
 		States:         []string{string(codersdk.AIModelStateActive), string(codersdk.AIModelStateRetired)},
 		ID:             uuid.NullUUID{UUID: id, Valid: true},
@@ -146,11 +146,19 @@ func (api *API) organizationAIModel(rw http.ResponseWriter, r *http.Request) {
 		httpapi.InternalServerError(rw, err)
 		return
 	}
-	if len(models) == 0 {
+	if len(rows) == 0 {
 		httpapi.ResourceNotFound(rw)
 		return
 	}
-	httpapi.Write(ctx, rw, http.StatusOK, models[0])
+	// GetChatModelConfigsByAIModelID returns only the configurations the
+	// caller can read.
+	configs, err := api.Database.GetChatModelConfigsByAIModelID(ctx, id)
+	if err != nil {
+		logger.Error(ctx, "failed to get coder agents configurations", slog.Error(err))
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, convertAIModel(rows[0], configs))
 }
 
 // organizationAIModels returns the models that match params, each with the
@@ -199,6 +207,7 @@ func convertAIModel(row database.GetAIModelsRow, configs []database.ChatModelCon
 			DisplayName: row.ProviderDisplayName.String,
 			Type:        codersdk.AIProviderType(row.ProviderType),
 			Deleted:     row.ProviderDeleted,
+			Enabled:     row.ProviderEnabled,
 		},
 		Model:       row.AIModel.Model,
 		DisplayName: row.AIModel.DisplayName,

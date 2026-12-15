@@ -462,8 +462,10 @@ export interface AIModel {
 	readonly display_name: string;
 	readonly state: AIModelState;
 	/**
-	 * OrgPriceID identifies the organization price in effect. It is nil when
-	 * the organization never set a price for the model.
+	 * OrgPriceID identifies the organization's latest price row. It is nil
+	 * when the organization never set a price for the model, and it stays set
+	 * after the price is cleared, so read PriceSource to tell whether the
+	 * organization price applies.
 	 */
 	readonly org_price_id: string | null;
 	/**
@@ -565,9 +567,14 @@ export interface AIModelProvider {
 	readonly display_name: string;
 	readonly type: AIProviderType;
 	/**
-	 * Deleted is true when the provider is deleted. Its models stay listed.
+	 * Deleted is true when the provider is deleted. Its models stay listed
+	 * only while a Coder Agents configuration serves them.
 	 */
 	readonly deleted: boolean;
+	/**
+	 * Enabled is false when the provider is disabled. Its models stay listed.
+	 */
+	readonly enabled: boolean;
 }
 
 // From codersdk/aimodels.go

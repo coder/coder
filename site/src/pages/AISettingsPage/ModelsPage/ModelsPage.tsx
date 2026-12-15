@@ -5,7 +5,6 @@ import {
 	aiProvidersIncludingDeleted,
 } from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
-import type { ChatModelProviderDescriptor } from "#/api/typesGenerated";
 import { useFilter } from "#/components/Filter/Filter";
 import { stringifyFilter } from "#/components/Filter/filterQuery";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
@@ -13,11 +12,28 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { ORGANIZATION_FILTER_KEY } from "./components/ModelsFilter";
 import ModelsPageView, { MODELS_PAGE_PARAM } from "./ModelsPageView";
-import { parseModelsFilter, sortAIModels, sortModels } from "./modelsList";
 import {
-	creatableModelOrganizations,
+	listedOrganizations,
+	parseModelsFilter,
+	sortAIModels,
+	sortModels,
+} from "./modelsList";
+import {
+	addModelOrganizationFor,
 	useOrganizationModels,
 } from "./organizationModels";
+
+/**
+ * The page waits for the providers request only when the provider filter is
+ * set, because only that filter needs provider names.
+ */
+const isModelsPageLoading = (
+	listQueries: readonly { isLoading: boolean }[],
+	providersLoading: boolean,
+	providerFilter: string | undefined,
+): boolean =>
+	listQueries.some((query) => query.isLoading) ||
+	(providersLoading && providerFilter !== undefined);
 
 const ModelsPage: React.FC = () => {
 	const {
@@ -42,12 +58,10 @@ const ModelsPage: React.FC = () => {
 	const organizationFilter = showOrganizations
 		? parsedFilter.organizations
 		: [];
-	const selectedOrganizations =
-		organizationFilter.length === 0
-			? accessibleOrganizations
-			: accessibleOrganizations.filter((org) =>
-					organizationFilter.includes(org.name.toLowerCase()),
-				);
+	const selectedOrganizations = listedOrganizations(
+		organizationFilter,
+		accessibleOrganizations,
+	);
 	// The admin view needs the AI Governance license, whose endpoints refuse
 	// requests without it, and AI Governance read access in every listed
 	// organization, so one table never mixes the two kinds of rows.
@@ -57,16 +71,12 @@ const ModelsPage: React.FC = () => {
 		selectedOrganizations.every(
 			(org) => permissionsByOrganization?.[org.id]?.viewAIModelConfigs,
 		);
-	// Add model targets a listed organization: the active one when it is
-	// listed and allows it, otherwise the first listed one that does.
-	const addModelOrganization =
-		permissions?.createChatModelConfigs &&
-		selectedOrganizations.some((org) => org.id === organization.id)
-			? organization
-			: creatableModelOrganizations(
-					selectedOrganizations,
-					permissionsByOrganization,
-				)[0];
+	const addModelOrganization = addModelOrganizationFor(
+		organization,
+		permissions,
+		selectedOrganizations,
+		permissionsByOrganization,
+	);
 	const modelQueries = useQueries({
 		queries: selectedOrganizations.map((org) => chatModels(org.id)),
 	});
@@ -83,26 +93,29 @@ const ModelsPage: React.FC = () => {
 	);
 
 	// AI providers are deployment-wide, so each organization lists the same ones.
-	const providersByID = new Map<string, ChatModelProviderDescriptor>();
-	for (const modelQuery of modelQueries) {
-		for (const provider of modelQuery.data?.providers ?? []) {
-			providersByID.set(provider.id, provider);
-		}
-	}
-	const providers = [...providersByID.values()];
+	const providers = [
+		...new Map(
+			modelQueries
+				.flatMap((modelQuery) => modelQuery.data?.providers ?? [])
+				.map((provider) => [provider.id, provider]),
+		).values(),
+	];
 	const providerTypeByID = new Map(
 		providers.map((provider) => [provider.id, provider.type]),
 	);
+	const unsortedModels = modelQueries.flatMap(
+		(modelQuery) => modelQuery.data?.models ?? [],
+	);
+	const providerStates = deriveProviderStates(unsortedModels, providers);
 	const models = sortModels(
-		modelQueries.flatMap((modelQuery) => modelQuery.data?.models ?? []),
+		unsortedModels,
 		selectedOrganizations,
-		providerTypeByID,
+		new Map(providerStates.map((state) => [state.key, state.label])),
 	);
 	const aiModelList = sortAIModels(
 		aiModelQueries.flatMap((query) => query.data ?? []),
 		selectedOrganizations,
 	);
-	const providerStates = deriveProviderStates(models, providers);
 
 	// The layout reports organizations whose Coder Agents models failed to
 	// load, so the page reports the providers request and, in the admin view,
@@ -120,10 +133,11 @@ const ModelsPage: React.FC = () => {
 			<ModelsPageView
 				filter={filter}
 				showOrganizations={showOrganizations}
-				isLoading={
-					listQueries.some((query) => query.isLoading) ||
-					providersQuery.isLoading
-				}
+				isLoading={isModelsPageLoading(
+					listQueries,
+					providersQuery.isLoading,
+					parsedFilter.provider,
+				)}
 				loadError={loadError}
 				modelsFailed={modelsFailed}
 				partialError={

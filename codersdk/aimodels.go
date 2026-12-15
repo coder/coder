@@ -21,8 +21,10 @@ type AIModel struct {
 	// DisplayName is empty when the model has none.
 	DisplayName string       `json:"display_name"`
 	State       AIModelState `json:"state"`
-	// OrgPriceID identifies the organization price in effect. It is nil when
-	// the organization never set a price for the model.
+	// OrgPriceID identifies the organization's latest price row. It is nil
+	// when the organization never set a price for the model, and it stays set
+	// after the price is cleared, so read PriceSource to tell whether the
+	// organization price applies.
 	OrgPriceID *uuid.UUID `json:"org_price_id" format:"uuid"`
 	// OrgPrice is the organization's price. When every price is nil, the
 	// site-wide price applies.
@@ -63,8 +65,11 @@ type AIModelProvider struct {
 	// DisplayName is empty when the provider has none.
 	DisplayName string         `json:"display_name"`
 	Type        AIProviderType `json:"type"`
-	// Deleted is true when the provider is deleted. Its models stay listed.
+	// Deleted is true when the provider is deleted. Its models stay listed
+	// only while a Coder Agents configuration serves them.
 	Deleted bool `json:"deleted"`
+	// Enabled is false when the provider is disabled. Its models stay listed.
+	Enabled bool `json:"enabled"`
 }
 
 // AIModelTokenPrices are a model's token prices, in integer micro-units per

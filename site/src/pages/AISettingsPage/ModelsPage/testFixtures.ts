@@ -235,6 +235,7 @@ const MockOpenAIAIModelProvider: AIModelProvider = {
 	display_name: "OpenAI",
 	type: "openai",
 	deleted: false,
+	enabled: true,
 };
 
 export const mockAIModelGPT5: AIModel = {
@@ -269,6 +270,8 @@ export const mockAIModelProviderDeleted: AIModel = {
 		name: "openai-old",
 		display_name: "OpenAI (old)",
 		deleted: true,
+		// Deleting a provider also disables it.
+		enabled: false,
 	},
 };
 

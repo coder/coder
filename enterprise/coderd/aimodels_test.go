@@ -118,18 +118,35 @@ func TestListOrganizationAIModels(t *testing.T) {
 		Model:          "claude-agents",
 	})
 	s.insertSiteWidePrice(t, "claude-agents", database.AIModelPriceSourceDefault, 1_000_000)
-	// Models of deleted providers stay listed, with their recorded price but
-	// no price in effect.
+	// A model of a deleted provider stays listed while a Coder Agents
+	// configuration serves it, with its recorded price but no price in
+	// effect. Without one, it is not listed.
 	deletedProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-old", Type: database.AIProviderTypeAnthropic})
-	deletedModel := s.insertModel(t, s.orgID, deletedProvider.ID, "claude-none")
-	deletedPrice := s.insertOrgPrice(t, deletedModel.ID, price(4_000_000))
+	deletedServed := dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
+		OrganizationID: s.orgID,
+		AIProviderID:   uuid.NullUUID{UUID: deletedProvider.ID, Valid: true},
+		Model:          "claude-none",
+	})
+	deletedPrice := s.insertOrgPrice(t, deletedServed.AIModelID.UUID, price(4_000_000))
+	s.insertModel(t, s.orgID, deletedProvider.ID, "claude-unserved")
 	require.NoError(t, s.db.DeleteAIProviderByID(ctx, deletedProvider.ID))
+	// Models of disabled providers stay listed, marked by their provider.
+	disabledProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-off", Type: database.AIProviderTypeAnthropic})
+	_, err := s.db.UpdateAIProvider(ctx, database.UpdateAIProviderParams{
+		ID:      disabledProvider.ID,
+		Type:    disabledProvider.Type,
+		Icon:    disabledProvider.Icon,
+		BaseUrl: disabledProvider.BaseUrl,
+		Enabled: false,
+	})
+	require.NoError(t, err)
+	s.insertModel(t, s.orgID, disabledProvider.ID, "claude-disabled")
 	// Retired models are listed only on request. Their organization price is
 	// kept but no longer applies, so the site-wide price does.
 	retired := s.insertModel(t, s.orgID, s.provider.ID, "claude-retired")
 	retiredPrice := s.insertOrgPrice(t, retired.ID, price(6_000_000))
 	s.insertSiteWidePrice(t, "claude-retired", database.AIModelPriceSourceDefault, 1_000_000)
-	_, err := s.db.RetireAIModel(ctx, retired.ID)
+	_, err = s.db.RetireAIModel(ctx, retired.ID)
 	require.NoError(t, err)
 	// Another organization's models are not listed.
 	elsewhere := s.insertModel(t, s.otherOrgID, s.provider.ID, "claude-elsewhere")
@@ -140,7 +157,7 @@ func TestListOrganizationAIModels(t *testing.T) {
 	for _, model := range models {
 		byModel[model.Model] = model
 	}
-	require.Len(t, byModel, 4)
+	require.Len(t, byModel, 5)
 
 	got := byModel["claude-org"]
 	require.Equal(t, orgPriced.ID, got.ID)
@@ -171,6 +188,11 @@ func TestListOrganizationAIModels(t *testing.T) {
 	require.Equal(t, ptr.Ref[int64](4_000_000), got.OrgPrice.InputPrice)
 	require.Nil(t, got.SiteWidePrice)
 	require.True(t, got.Provider.Deleted)
+	require.Len(t, got.CoderAgentsConfigurations, 1)
+	require.NotContains(t, byModel, "claude-unserved")
+
+	require.False(t, byModel["claude-disabled"].Provider.Enabled)
+	require.True(t, byModel["claude-org"].Provider.Enabled)
 
 	t.Run("Retired", func(t *testing.T) {
 		t.Parallel()
@@ -249,6 +271,7 @@ func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
 	t.Parallel()
 	s := setupAIModelsTest(t)
 	model := s.insertModel(t, s.orgID, s.provider.ID, "claude-roles")
+	orgAdminClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.ScopedRoleOrgAdmin(s.orgID))
 	orgAuditorClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.ScopedRoleOrgAuditor(s.orgID))
 	memberClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID)
 	otherOrgAdminClient, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.otherOrgID, rbac.ScopedRoleOrgAdmin(s.otherOrgID))
@@ -258,6 +281,7 @@ func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
 		client     *codersdk.Client
 		wantStatus int // zero means the request succeeds
 	}{
+		{name: "OrgAdmin", client: orgAdminClient},
 		{name: "OrgAuditor", client: orgAuditorClient},
 		{name: "Member", client: memberClient, wantStatus: http.StatusForbidden},
 		// An admin of another organization cannot see this one, so it is not found.

@@ -118,9 +118,11 @@ WHERE organization_id = @organization_id::uuid
 -- Lists the organization's models in the given states, each with its latest
 -- organization price. The price columns are NULL when the model has no price
 -- row, and org_price_id tells that apart from a row that clears the price.
--- Each row also carries its provider, soft-deleted or not, and the site-wide
--- price for the provider's type, preferring a custom price over the price
--- book. site_wide_source is empty when there is no site-wide price.
+-- Each row also carries its provider, whether deleted, disabled or neither,
+-- and the site-wide price for the provider's type, preferring a custom price
+-- over the price book. site_wide_source is empty when there is no site-wide
+-- price. Models of deleted providers are skipped unless a live Coder Agents
+-- configuration still serves them.
 -- sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
 -- sqlc.narg('model') selects one provider and model. NULL skips a filter.
 SELECT
@@ -134,6 +136,7 @@ SELECT
 	providers.display_name AS provider_display_name,
 	providers.type AS provider_type,
 	providers.deleted AS provider_deleted,
+	providers.enabled AS provider_enabled,
 	COALESCE(site_wide.source::text, '')::text AS site_wide_source,
 	site_wide.input_price AS site_wide_input_price,
 	site_wide.output_price AS site_wide_output_price,
@@ -165,6 +168,15 @@ LEFT JOIN LATERAL (
 ) AS site_wide ON TRUE
 WHERE ai_models.organization_id = @organization_id::uuid
 	AND ai_models.state = ANY(@states::text[])
+	AND (
+		providers.deleted = FALSE
+		OR EXISTS (
+			SELECT 1
+			FROM chat_model_configs AS configs
+			WHERE configs.ai_model_id = ai_models.id
+				AND configs.deleted = FALSE
+		)
+	)
 	AND (sqlc.narg('id')::uuid IS NULL OR ai_models.id = sqlc.narg('id')::uuid)
 	AND (sqlc.narg('provider_id')::uuid IS NULL OR ai_models.provider_id = sqlc.narg('provider_id')::uuid)
 	AND (sqlc.narg('model')::text IS NULL OR ai_models.model = sqlc.narg('model')::text)

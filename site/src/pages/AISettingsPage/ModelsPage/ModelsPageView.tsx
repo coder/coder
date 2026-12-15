@@ -1,15 +1,8 @@
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { Button } from "#/components/Button/Button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "#/components/DropdownMenu/DropdownMenu";
+import { DropdownMenuItem } from "#/components/DropdownMenu/DropdownMenu";
 import type { UseFilterResult } from "#/components/Filter/Filter";
 import { PaginationWidgetBase } from "#/components/PaginationWidget/PaginationWidgetBase";
 import {
@@ -33,6 +26,7 @@ import {
 	canManageProviderModels,
 	type ProviderState,
 } from "#/modules/aiModels/providerStates";
+import { SelectProviderDropdown } from "#/pages/AISettingsPage/components/SelectProviderDropdown";
 import { docs } from "#/utils/docs";
 import { paginateItems } from "#/utils/paginateItems";
 import { AIModelRow } from "./components/AIModelRow";
@@ -81,7 +75,8 @@ const getProviderIconByModelId = (
 	);
 
 type AddModelDropdownProps = {
-	organization: Organization;
+	/** Organization the model is created in. Nothing renders when undefined. */
+	organization: Organization | undefined;
 	providerStates: readonly ProviderState[];
 	align?: "start" | "end";
 };
@@ -93,46 +88,99 @@ const AddModelDropdown: React.FC<AddModelDropdownProps> = ({
 }) => {
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
+	if (!organization) {
+		return null;
+	}
 	const manageableProviderStates = providerStates.filter(
 		canManageProviderModels,
 	);
 
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button variant="outline">
-					<PlusIcon />
-					<span>Add model</span>
-					<ChevronDownIcon className="ml-1 size-icon-xs" />
-				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align={align} className="min-w-56">
-				<div className="px-2 py-1.5 text-xs text-content-secondary">
-					Select a provider
-				</div>
-				{manageableProviderStates.length === 0 ? (
-					<DropdownMenuItem disabled>No providers available</DropdownMenuItem>
-				) : (
-					manageableProviderStates.map((providerState) => (
-						<DropdownMenuItem
-							key={providerState.key}
-							onSelect={() => {
-								const next = new URLSearchParams(searchParams);
-								next.set("provider", providerState.key);
-								void navigate(organizationAddModelPath(organization, next));
-							}}
-						>
-							<ProviderIcon
-								provider={providerState.provider}
-								icon={providerState.providerDescriptor.icon}
-							/>
-							<span>{providerState.label}</span>
-						</DropdownMenuItem>
-					))
-				)}
-			</DropdownMenuContent>
-		</DropdownMenu>
+		<SelectProviderDropdown label="Add model" align={align}>
+			{manageableProviderStates.length === 0 ? (
+				<DropdownMenuItem disabled>No providers available</DropdownMenuItem>
+			) : (
+				manageableProviderStates.map((providerState) => (
+					<DropdownMenuItem
+						key={providerState.key}
+						onSelect={() => {
+							const next = new URLSearchParams(searchParams);
+							next.set("provider", providerState.key);
+							void navigate(organizationAddModelPath(organization, next));
+						}}
+					>
+						<ProviderIcon
+							provider={providerState.provider}
+							icon={providerState.providerDescriptor.icon}
+						/>
+						<span>{providerState.label}</span>
+					</DropdownMenuItem>
+				))
+			)}
+		</SelectProviderDropdown>
 	);
+};
+
+type ModelsTableContentProps = {
+	isLoading: boolean;
+	/** The list failed to load. The error is shown above the table. */
+	failed: boolean;
+	/** No models are configured in the listed organizations. */
+	isEmpty: boolean;
+	/** Models are configured, but none match the filter. */
+	noMatches: boolean;
+	showOrganizations: boolean;
+	/** The list shows retired AI Governance models, so the empty state names them. */
+	isRetiredView: boolean;
+	/** Action offered when no models are configured. */
+	emptyCta: React.ReactNode;
+	/** The rows of the current page. */
+	children: React.ReactNode;
+};
+
+/** The models table's rows, or its loading, empty, or no-match state. */
+const ModelsTableContent: React.FC<ModelsTableContentProps> = ({
+	isLoading,
+	failed,
+	isEmpty,
+	noMatches,
+	showOrganizations,
+	isRetiredView,
+	emptyCta,
+	children,
+}) => {
+	if (isLoading) {
+		return <TableLoader />;
+	}
+	if (failed) {
+		return null;
+	}
+	if (isEmpty) {
+		return (
+			<TableEmpty
+				message={isRetiredView ? "No retired models" : "No models configured"}
+				description={
+					isRetiredView
+						? "Models you retire will appear here."
+						: "Configured models will appear here."
+				}
+				cta={emptyCta}
+			/>
+		);
+	}
+	if (noMatches) {
+		return (
+			<TableEmpty
+				message="No models match your filters"
+				description={
+					showOrganizations
+						? "Try a different search term, organization, or provider."
+						: "Try a different search term or provider."
+				}
+			/>
+		);
+	}
+	return children;
 };
 
 type ModelsPageViewProps = {
@@ -300,12 +348,10 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		<div>
 			<SettingsHeader
 				actions={
-					addModelOrganization ? (
-						<AddModelDropdown
-							organization={addModelOrganization}
-							providerStates={providerStates}
-						/>
-					) : undefined
+					<AddModelDropdown
+						organization={addModelOrganization}
+						providerStates={providerStates}
+					/>
 				}
 			>
 				<SettingsHeaderTitle>Models</SettingsHeaderTitle>
@@ -346,41 +392,25 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 					</TableRow>
 				</TableHeader>
 				<TableBody size="lg">
-					{isLoading ? (
-						<TableLoader />
-					) : Boolean(loadError) || modelsFailed ? null : listing.totalCount ===
-							0 && !organizationFilterMatchesNone ? (
-						<TableEmpty
-							message={
-								isRetiredView ? "No retired models" : "No models configured"
-							}
-							description={
-								isRetiredView
-									? "Models you retire will appear here."
-									: "Configured models will appear here."
-							}
-							cta={
-								!isRetiredView && addModelOrganization ? (
-									<AddModelDropdown
-										organization={addModelOrganization}
-										providerStates={providerStates}
-										align="start"
-									/>
-								) : undefined
-							}
-						/>
-					) : listing.filteredCount === 0 ? (
-						<TableEmpty
-							message="No models match your filters"
-							description={
-								showOrganizations
-									? "Try a different search term, organization, or provider."
-									: "Try a different search term or provider."
-							}
-						/>
-					) : (
-						listing.rows
-					)}
+					<ModelsTableContent
+						isLoading={isLoading}
+						failed={Boolean(loadError) || modelsFailed}
+						isEmpty={listing.totalCount === 0 && !organizationFilterMatchesNone}
+						noMatches={listing.filteredCount === 0}
+						showOrganizations={showOrganizations}
+						isRetiredView={isRetiredView}
+						emptyCta={
+							!isRetiredView && addModelOrganization ? (
+								<AddModelDropdown
+									organization={addModelOrganization}
+									providerStates={providerStates}
+									align="start"
+								/>
+							) : undefined
+						}
+					>
+						{listing.rows}
+					</ModelsTableContent>
 				</TableBody>
 			</Table>
 			{listing.filteredCount > 0 && (

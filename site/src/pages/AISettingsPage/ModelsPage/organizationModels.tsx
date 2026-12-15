@@ -142,6 +142,26 @@ export const creatableModelOrganizations = (
 			permissionsByOrganization?.[organization.id]?.createChatModelConfigs,
 	);
 
+/**
+ * The organization Add model creates in: the active one when it is listed and
+ * allows it, otherwise the first listed one that does.
+ */
+export const addModelOrganizationFor = (
+	activeOrganization: Organization,
+	activePermissions: OrganizationPermissions | undefined,
+	listedOrganizations: readonly Organization[],
+	permissionsByOrganization?: Readonly<
+		Record<string, OrganizationPermissions | undefined>
+	>,
+): Organization | undefined =>
+	activePermissions?.createChatModelConfigs &&
+	listedOrganizations.some((org) => org.id === activeOrganization.id)
+		? activeOrganization
+		: creatableModelOrganizations(
+				listedOrganizations,
+				permissionsByOrganization,
+			)[0];
+
 const organizationModelSettingsPath = (
 	organization: Organization,
 	suffix: string,

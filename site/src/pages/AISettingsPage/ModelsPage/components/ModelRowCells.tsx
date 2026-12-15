@@ -96,13 +96,16 @@ export const ModelNameCell: React.FC<ModelNameCellProps> = ({
 	</TableCell>
 );
 
-/** The Organization cell of a models table row. */
-export const OrganizationCell: React.FC<{ organization: Organization }> = ({
-	organization,
-}) => {
+/** The Organization cell of a models table row. Nothing renders when the organization is undefined. */
+export const OrganizationCell: React.FC<{
+	organization: Organization | undefined;
+}> = ({ organization }) => {
+	if (!organization) {
+		return null;
+	}
 	const organizationName = organization.display_name || organization.name;
 	return (
-		<TableCell>
+		<TableCell className="min-w-0">
 			<AvatarData
 				truncate
 				title={<span title={organizationName}>{organizationName}</span>}

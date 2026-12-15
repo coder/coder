@@ -65,7 +65,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 				}
 				unavailableReason={providerNotice}
 			/>
-			{organization && <OrganizationCell organization={organization} />}
+			<OrganizationCell organization={organization} />
 			<TableCell>
 				{hasProvider ? (
 					<ModelCellText muted={!model.enabled} title={providerLabel}>
