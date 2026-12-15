@@ -1,31 +1,12 @@
-/**
- * @file A wrapper over WebSockets that (1) enforces one-way communication, and
- * (2) supports automatically parsing JSON messages as they come in.
- *
- * This should ALWAYS be favored in favor of using Server-Sent Events and the
- * built-in EventSource class for doing one-way communication. SSEs have a hard
- * limitation on HTTP/1.1 and below where there is a maximum number of 6 ports
- * that can ever be used for a domain (sometimes less depending on the browser).
- * Not only is this limit shared with short-lived REST requests, but it also
- * applies across tabs and windows. So if a user opens Coder in multiple tabs,
- * there is a very real possibility that parts of the app will start to lock up
- * without it being clear why.
- *
- * WebSockets do not have this limitation, even on HTTP/1.1 – all modern
- * browsers implement at least some degree of multiplexing for them.
- */
-
 import {
 	type ParsedMessage,
 	parseWebSocketMessage,
 } from "./parseWebSocketMessage";
 
-// Not bothering with trying to borrow methods from the base WebSocket type
-// because it's already a mess of inheritance and generics, and we're going to
-// have to add a few more
+/** Connection events and incoming messages available to a one-way subscriber. */
 export type WebSocketEventType = "close" | "error" | "message" | "open";
 
-/** A decoded message paired with the original browser event. */
+/** The original browser event with its decoded JSON value or parse error. */
 export type OneWayMessageEvent<TData> = ParsedMessage<TData> & {
 	readonly sourceEvent: MessageEvent<string>;
 };
@@ -43,6 +24,7 @@ type OneWayEventCallback<TData, TEvent extends WebSocketEventType> = (
 	payload: OneWayEventPayloadMap<TData>[TEvent],
 ) => void;
 
+/** A read-only JSON stream with removable listeners and explicit connection cleanup. */
 export type OneWayWebSocketApi<TData> = {
 	get url(): string;
 
@@ -75,7 +57,7 @@ function defaultInit(url: string, protocols?: string | string[]): WebSocket {
 	return new WebSocket(url, protocols);
 }
 
-/** Open a same-origin API socket for both native and one-way browser callers. */
+/** Open a WebSocket for an API route on the supplied host or the current page's host. */
 export function openBrowserWebSocket({
 	apiRoute,
 	searchParams,
@@ -106,6 +88,7 @@ export function openBrowserWebSocket({
 	return socket;
 }
 
+/** Receive JSON messages from a browser WebSocket without exposing a send method. */
 export class OneWayWebSocket<TData = unknown>
 	implements OneWayWebSocketApi<TData>
 {

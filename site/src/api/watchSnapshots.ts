@@ -29,7 +29,10 @@ type SnapshotWatchOptions<T> = {
 	retryPolicy?: RetryPolicy;
 };
 
-/** Workspace and metadata streams send event envelopes. Containers send bare snapshots. */
+/**
+ * Reconnect to a snapshot stream, ignoring pings and reporting errors separately.
+ * Workspace and metadata snapshots retain their event envelopes. Container snapshots do not use envelopes.
+ */
 export function watchSnapshots<
 	T extends ServerSentEvent | WorkspaceAgentListContainersResponse,
 >(watch: SnapshotWatchOptions<T>) {

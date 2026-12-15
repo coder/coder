@@ -41,59 +41,57 @@ import type {
 import * as TypesGen from "./typesGenerated";
 import {
 	type InboxWatchOptions,
+	type WatchOptions,
 	WebSocketApi,
-	type WebSocketTransport,
+	type WebSocketRequest,
 } from "./webSocketApi";
 
 export { encodePathSegment };
 
 /**
- * Originally from codersdk/client.go.
- * The below declaration is required to stop Knip from complaining.
+ * Session cookie name and query parameter used by embedded WebSocket clients.
  * @public
  */
 export const SessionTokenCookie = "coder_session_token";
 
-type WebSocketAuth = "cookie" | "sessionToken";
-
-function browserTransport(auth: WebSocketAuth): WebSocketTransport<WebSocket> {
-	return ({ apiRoute, searchParams, onText }) => {
-		const socket = createWebSocket(
-			apiRoute,
-			new URLSearchParams(searchParams),
-			auth,
+function openBrowserStream(
+	{ apiRoute, searchParams, onText }: WebSocketRequest,
+	token?: string,
+) {
+	const socket = createWebSocket(
+		apiRoute,
+		token,
+		new URLSearchParams(searchParams),
+	);
+	if (onText) {
+		socket.addEventListener("message", (event: MessageEvent<string>) =>
+			onText(event.data),
 		);
-		if (onText) {
-			socket.addEventListener("message", (event: MessageEvent<string>) =>
-				onText(event.data),
-			);
-		}
-		return socket;
-	};
+	}
+	return socket;
 }
 
-const streams = new WebSocketApi(browserTransport("cookie"));
-const buildStreams = new WebSocketApi(browserTransport("sessionToken"));
+const streams = new WebSocketApi(openBrowserStream);
+const buildStreams = new WebSocketApi((request) =>
+	openBrowserStream(request, API.getSessionToken()),
+);
 
-/** Browser callers retain synchronous one-way sockets with the original source event. */
-export const watchWorkspace = (workspaceId: string) =>
-	new OneWayWebSocket<TypesGen.ServerSentEvent>(
-		streams.watchWorkspace(workspaceId),
-	);
+function oneWayWatch<T>(
+	watch: (id: string, options?: WatchOptions<T>) => WebSocket,
+) {
+	return (id: string) => new OneWayWebSocket<T>(watch(id));
+}
 
-/** Each data event replaces the agent's complete metadata list. */
-export const watchAgentMetadata = (agentId: string) =>
-	new OneWayWebSocket<TypesGen.ServerSentEvent>(
-		streams.watchAgentMetadata(agentId),
-	);
+/** Watch the current workspace and subsequent changes as full workspace snapshots. */
+export const watchWorkspace = oneWayWatch(streams.watchWorkspace);
 
-/** Subscribe to container snapshots for a connected agent. */
-export const watchAgentContainers = (agentId: string) =>
-	new OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse>(
-		streams.watchAgentContainers(agentId),
-	);
+/** Each data event contains the agent's complete metadata list. */
+export const watchAgentMetadata = oneWayWatch(streams.watchAgentMetadata);
 
-/** Follow agent log batches after the last received ID. */
+/** Each frame contains the connected agent's complete container list. */
+export const watchAgentContainers = oneWayWatch(streams.watchAgentContainers);
+
+/** Follow batches of agent logs after the supplied log ID. */
 export const watchWorkspaceAgentLogs = (
 	agentId: string,
 	options?: { after?: number },
@@ -139,12 +137,14 @@ export const watchChats = (): OneWayWebSocket<TypesGen.ChatWatchEvent> => {
 export const watchChatGit = (chatId: string): WebSocket => {
 	return createWebSocket(
 		`/api/v2/chats/${encodePathSegment(chatId)}/stream/git`,
+		API.getSessionToken(),
 	);
 };
 
 export const watchChatDesktop = (chatId: string): WebSocket => {
 	const socket = createWebSocket(
 		`/api/experimental/chats/${encodePathSegment(chatId)}/stream/desktop`,
+		API.getSessionToken(),
 	);
 	// RFB is a binary protocol — noVNC expects arraybuffer, not blob.
 	socket.binaryType = "arraybuffer";
@@ -229,6 +229,7 @@ export const watchBuildLogsByTemplateVersionId = (
 
 	const socket = createWebSocket(
 		`/api/v2/templateversions/${encodePathSegment(versionId)}/logs`,
+		API.getSessionToken(),
 		searchParams,
 	);
 
@@ -1180,6 +1181,7 @@ class ApiMethods {
 	): WebSocket => {
 		const socket = createWebSocket(
 			`/api/v2/templateversions/${encodePathSegment(versionId)}/dynamic-parameters`,
+			API.getSessionToken(),
 			new URLSearchParams({ user_id: userId }),
 		);
 
@@ -4633,19 +4635,12 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 	return instance;
 }
 
-/**
- * Utility function to help create a WebSocket connection with Coder's API.
- */
 function createWebSocket(
 	path: string,
-	params: URLSearchParams = new URLSearchParams(),
-	auth: WebSocketAuth = "sessionToken",
+	token: string | undefined,
+	params = new URLSearchParams(),
 ) {
-	// When running in an embedded context (e.g. VS Code webview),
-	// the session token is set via the API header but browsers
-	// cannot attach custom headers to WebSocket connections.
-	// Pass it as a query parameter instead.
-	const token = auth === "sessionToken" && API.getSessionToken();
+	// Browser WebSockets cannot send the embedded session header.
 	if (token) {
 		params.set(SessionTokenCookie, token);
 	}

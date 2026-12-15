@@ -1,10 +1,10 @@
-/** A decoded frame or its parse error, independent of the transport's event type. */
+/** The decoded JSON value of a WebSocket frame or the error that prevented decoding. */
 export type ParsedMessage<T> = Readonly<
 	| { parsedMessage: T; parseError: undefined }
 	| { parsedMessage: undefined; parseError: Error }
 >;
 
-/** Decode text frames without treating exceptions from listeners as malformed JSON. */
+/** Parse a JSON text frame, returning a parse error for non-text or malformed input. */
 export function parseWebSocketMessage<T>(text: unknown): ParsedMessage<T> {
 	if (typeof text !== "string") {
 		return {

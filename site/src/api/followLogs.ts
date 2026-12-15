@@ -26,7 +26,10 @@ function isPermanentHttpError(error: unknown) {
 	return status !== undefined && [400, 401, 403, 404, 410].includes(status);
 }
 
-/** Follow a build or agent. Final reads can fill gaps, so callers own display order. */
+/**
+ * Resume build or agent logs after the highest ID seen and emit each new ID once.
+ * The final read can fill earlier gaps, so callers control display order.
+ */
 export function followLogs<T extends { id: number }>(
 	stream: FollowLogsOptions<T>,
 ) {
@@ -49,7 +52,7 @@ export function followLogs<T extends { id: number }>(
 		if (fresh.length > 0) stream.onLogs(fresh);
 	}
 
-	return createWebSocketReconnectController({
+	const controller = createWebSocketReconnectController({
 		...retryPolicy,
 		connect(signal) {
 			return stream.connect(
@@ -86,4 +89,11 @@ export function followLogs<T extends { id: number }>(
 			return false;
 		},
 	});
+
+	return {
+		...controller,
+		reconnect() {
+			if (!finished) controller.reconnect();
+		},
+	};
 }

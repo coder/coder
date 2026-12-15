@@ -1,13 +1,16 @@
-import { onTestFinished } from "vitest";
 import { MockWorkspaceBuildLogs, mockAxiosError } from "#/testHelpers/entities";
 import { createMockWebSocket } from "#/testHelpers/websockets";
 import { followLogs } from "./followLogs";
+
+let dispose: (() => void) | undefined;
 
 beforeEach(() => {
 	vi.useFakeTimers();
 });
 
 afterEach(() => {
+	dispose?.();
+	dispose = undefined;
 	vi.useRealTimers();
 });
 
@@ -37,17 +40,17 @@ function setup() {
 		},
 	);
 	async function start() {
-		onTestFinished(
-			followLogs<typeof first>({
-				initialAfter: first.id,
-				connect,
-				isActive,
-				fetchFinalLogs,
-				onError,
-				onLogs: (logs) => received.push(...logs),
-			}).dispose,
-		);
+		const subscription = followLogs<typeof first>({
+			initialAfter: first.id,
+			connect,
+			isActive,
+			fetchFinalLogs,
+			onError,
+			onLogs: (logs) => received.push(...logs),
+		});
+		dispose = subscription.dispose;
 		await vi.advanceTimersByTimeAsync(0);
+		return subscription;
 	}
 	return {
 		start,
@@ -64,11 +67,12 @@ it("retries only the final read and excludes history before the initial cursor",
 	const { start, isActive, fetchFinalLogs, received, connections } = setup();
 	isActive.mockResolvedValue(false);
 	fetchFinalLogs.mockRejectedValueOnce(mockAxiosError({ status: 502 }));
-	await start();
+	const { reconnect } = await start();
 	connections[0].send([second]);
 	connections[0].close();
 	await vi.advanceTimersByTimeAsync(5000);
 	expect(received).toEqual([second, third]);
+	reconnect();
 	expect(isActive).toHaveBeenCalledOnce();
 	expect(connections).toHaveLength(1);
 });

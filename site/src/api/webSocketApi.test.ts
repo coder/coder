@@ -9,15 +9,17 @@ import {
 } from "./api";
 import type { ServerSentEvent } from "./typesGenerated";
 import { watchSnapshots } from "./watchSnapshots";
-import { WebSocketApi, type WebSocketRequest } from "./webSocketApi";
+import { WebSocketApi, type WebSocketTransport } from "./webSocketApi";
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 it("delivers the first snapshot from an asynchronous transport on every connection", async ({
 	onTestFinished,
 }) => {
 	vi.useFakeTimers();
-	onTestFinished(() => {
-		vi.useRealTimers();
-	});
 	const [first, original] = createMockWebSocket("ws://watch");
 	const [second, retry] = createMockWebSocket("ws://watch");
 	const workspace = vi.fn(async () => second).mockResolvedValueOnce(first);
@@ -51,7 +53,7 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	]);
 });
 
-it("limits embedded credentials to the native build stream and recovers from malformed frames", async ({
+it("uses the current embedded token only for build logs and recovers from malformed frames", async ({
 	onTestFinished,
 }) => {
 	const agents = mockWebSocketServer("/api/v2/workspaceagents/agent/logs");
@@ -59,22 +61,21 @@ it("limits embedded credentials to the native build stream and recovers from mal
 	const token = vi
 		.spyOn(API, "getSessionToken")
 		.mockReturnValue("test-session");
-	const ua = vi
-		.spyOn(navigator, "userAgent", "get")
-		.mockReturnValue(
-			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Safari/605.1.15",
-		);
-	onTestFinished(() => {
-		token.mockRestore();
-		ua.mockRestore();
-	});
+	vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Safari/605.1.15",
+	);
 	const agent = watchWorkspaceAgentLogs("agent", { after: 0 });
+	onTestFinished(() => agent.close());
 	const params = (await agents.connection()).url.searchParams;
 	expect(params.has(SessionTokenCookie)).toBe(false);
 	expect(params.has("no_compression")).toBe(true);
 	const onMessage = vi.fn();
 	const onError = vi.fn();
-	const build = watchBuildLogsByBuildId("build", { onMessage, onError });
+	function openBuildLogs() {
+		const socket = watchBuildLogsByBuildId("build", { onMessage, onError });
+		onTestFinished(() => socket.close());
+	}
+	openBuildLogs();
 	const server = await builds.connection();
 	expect(server.url.searchParams.get(SessionTokenCookie)).toBe("test-session");
 	server.send("{");
@@ -85,14 +86,18 @@ it("limits embedded credentials to the native build stream and recovers from mal
 		),
 	);
 	expect(onError).toHaveBeenCalledOnce();
-	agent.close();
-	build.close();
+	token.mockReturnValue("refreshed-session");
+	openBuildLogs();
+	const refreshed = await builds.connection(1);
+	expect(refreshed.url.searchParams.get(SessionTokenCookie)).toBe(
+		"refreshed-session",
+	);
 });
 
 function setup() {
-	const transport = vi.fn(
-		async (request: WebSocketRequest) =>
-			createMockWebSocket(`wss://example.test${request.apiRoute}`)[0],
+	const transport = vi.fn<WebSocketTransport<Promise<WebSocket>>>(
+		async ({ apiRoute }) =>
+			createMockWebSocket(`wss://example.test${apiRoute}`)[0],
 	);
 	return { api: new WebSocketApi(transport), transport };
 }

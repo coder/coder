@@ -13,7 +13,7 @@ type BrowserWatch<TSocket> = Omit<RetryPolicy, "onRetryScheduled"> & {
 	onDisconnect?: (schedule: ReconnectSchedule) => void;
 };
 
-/** Preserve the dashboard's retry notification and React effect cleanup contract. */
+/** Connect immediately, notify on each scheduled retry, and return a function to stop watching. */
 export function createReconnectingWebSocket<TSocket extends ReconnectSocket>({
 	onDisconnect,
 	...options

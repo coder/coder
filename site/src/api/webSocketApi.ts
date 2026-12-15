@@ -12,7 +12,7 @@ import type {
 	WorkspaceAgentLog,
 } from "./typesGenerated";
 
-/** Hosts and credentials belong to the transport, not the API routes. */
+/** A relative stream request. The transport supplies the host and credentials. */
 export type WebSocketRequest = {
 	readonly apiRoute: string;
 	readonly searchParams?: Readonly<Record<string, string>>;
@@ -20,10 +20,11 @@ export type WebSocketRequest = {
 	readonly onText?: (text: string) => void;
 };
 
-/** Attach onText before open and return the connecting socket, not an open promise. */
+/** Attach onText and return the connecting socket before it opens, even after async setup. */
 export type WebSocketTransport<T> = (request: WebSocketRequest) => T;
 
-type WatchOptions<T> = {
+/** Receive decoded frames or parse errors until the subscription is aborted. */
+export type WatchOptions<T> = {
 	signal?: AbortSignal;
 	onMessage?: (message: ParsedMessage<T>) => void;
 };
@@ -44,7 +45,7 @@ function followParams(after?: number) {
 	return params;
 }
 
-/** A single transport opens every stream, synchronously or asynchronously. */
+/** Open one connection per watch using a synchronous or asynchronous transport. */
 export class WebSocketApi<
 	TSocket extends ReconnectSocket | Promise<ReconnectSocket>,
 > {
@@ -67,7 +68,7 @@ export class WebSocketApi<
 		});
 	}
 
-	/** Watch the current workspace and subsequent changes. */
+	/** Each data event contains the full workspace, initially and after each change. */
 	watchWorkspace = (
 		workspaceId: string,
 		options?: WatchOptions<ServerSentEvent>,
@@ -77,7 +78,7 @@ export class WebSocketApi<
 			options,
 		);
 
-	/** Each data event contains a complete metadata snapshot, not a delta. */
+	/** Each data event contains the agent's complete metadata list. */
 	watchAgentMetadata = (
 		agentId: string,
 		options?: WatchOptions<ServerSentEvent>,
@@ -127,7 +128,7 @@ export class WebSocketApi<
 		);
 	};
 
-	/** Follow provisioner log entries for a specific build, not the latest build. */
+	/** Follow individual provisioner log entries for the specified workspace build. */
 	watchWorkspaceBuildLogs = (
 		buildId: string,
 		options?: LogWatchOptions<ProvisionerJobLog>,

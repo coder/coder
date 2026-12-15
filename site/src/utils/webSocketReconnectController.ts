@@ -1,4 +1,4 @@
-/** The lifecycle shared by browser WebSockets and Node one-way streams. */
+/** The socket lifecycle required for retries, independent of how messages are decoded. */
 export type ReconnectSocket = {
 	addEventListener(
 		event: "open" | "close" | "error",
@@ -7,7 +7,7 @@ export type ReconnectSocket = {
 	close(): void;
 };
 
-/** Timing of a pending retry. Attempts start at one and reset on open. */
+/** Timing of the next retry. Attempts start at one and reset on open or manual reconnect. */
 export type ReconnectSchedule = {
 	attempt: number;
 	delayMs: number;
@@ -18,7 +18,7 @@ type ConnectionFailure =
 	| { type: "factory"; error: unknown }
 	| { type: "close" | "error"; event: unknown };
 
-/** Client-specific decisions and backoff, independent of the stream protocol. */
+/** Decide which failures to retry and how long to wait between attempts. */
 export type RetryPolicy = {
 	/** Return false to pause. A rejected check retries the check, not the socket. */
 	shouldRetry?: (
@@ -67,7 +67,10 @@ function retryDelay(
 	return cap === "beforeJitter" ? delay : Math.min(delay, max);
 }
 
-/** Starts a subscription. Disconnect pauses it, reconnect restarts it, and dispose is permanent. */
+/**
+ * Connect immediately and retry failures with exponential backoff.
+ * disconnect pauses retries, reconnect starts a fresh attempt, and dispose stops permanently.
+ */
 export function createWebSocketReconnectController<
 	TSocket extends ReconnectSocket,
 >(options: ReconnectOptions<TSocket>) {
