@@ -241,10 +241,9 @@ func tableSize(ctx context.Context, logger slog.Logger, conn *sql.Conn, table st
 }
 
 // connectedVersions returns the distinct versions of the running coder server
-// replicas. Like replicasync, it counts a replica as running while it updated
-// within the last three update intervals of 5 seconds. Workspace proxies
-// aren't primary replicas. Before migration 142 replicas has no primary column
-// and every replica is a coder server, so the column is read through to_jsonb.
+// replicas, using replicasync's 15 second liveness window. Workspace proxies
+// aren't primary replicas. primary is read through to_jsonb because it
+// doesn't exist before migration 142.
 func connectedVersions(ctx context.Context, conn *sql.Conn) ([]string, error) {
 	rows, err := conn.QueryContext(ctx, `
 		SELECT DISTINCT version FROM replicas
