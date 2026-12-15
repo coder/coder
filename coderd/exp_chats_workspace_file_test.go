@@ -17,7 +17,6 @@ import (
 	"github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agenttest"
 	"github.com/coder/coder/v2/agent/usershell"
-	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
@@ -52,107 +51,6 @@ func uploadChatWorkspaceFile(
 			}
 		},
 	)
-}
-
-func TestNormalizeWorkspaceFileReference(t *testing.T) {
-	t.Parallel()
-
-	chatID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	otherChatID := uuid.MustParse("00000000-0000-0000-0000-000000000002")
-	tests := []struct {
-		name     string
-		chatID   uuid.UUID
-		path     string
-		fileName string
-		want     string
-	}{
-		{
-			name:     "LinuxPath",
-			chatID:   chatID,
-			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
-			fileName: "data.csv",
-			want:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
-		},
-		{
-			name:     "WindowsPath",
-			chatID:   chatID,
-			path:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
-			fileName: "data.csv",
-			want:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
-		},
-		{
-			name:     "NilChatID",
-			chatID:   uuid.Nil,
-			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
-			fileName: "data.csv",
-		},
-		{
-			name:     "Traversal",
-			chatID:   chatID,
-			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/../data.csv",
-			fileName: "data.csv",
-		},
-		{
-			name:     "MismatchedChatID",
-			chatID:   otherChatID,
-			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
-			fileName: "data.csv",
-		},
-		{
-			name:     "NULInPath",
-			chatID:   chatID,
-			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data\x00.csv",
-			fileName: "data\x00.csv",
-		},
-		{
-			name:     "NameWithSeparator",
-			chatID:   chatID,
-			path:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
-			fileName: "nested/data.csv",
-		},
-		{
-			name:     "UncleanPrefixIsCleaned",
-			chatID:   chatID,
-			path:     " /home/coder/./tmp/../.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv ",
-			fileName: "data.csv",
-			want:     "/home/coder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
-		},
-		{
-			name:     "WindowsUncleanPrefixIsCleaned",
-			chatID:   chatID,
-			path:     `C:\Users\coder\tmp\..\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
-			fileName: "data.csv",
-			want:     `C:\Users\coder\.coder\chats\00000000-0000-0000-0000-000000000001\files\data.csv`,
-		},
-		{
-			name:     "NewlineInPrefix",
-			chatID:   chatID,
-			path:     "/home/co\nder/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
-			fileName: "data.csv",
-		},
-		{
-			name:     "PathTooLong",
-			chatID:   chatID,
-			path:     "/" + strings.Repeat("a", 4096) + "/.coder/chats/00000000-0000-0000-0000-000000000001/files/data.csv",
-			fileName: "data.csv",
-		},
-		{
-			name:     "ArbitraryAbsolutePath",
-			chatID:   chatID,
-			path:     "/etc/passwd",
-			fileName: "passwd",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, ok := coderd.NormalizeWorkspaceFileReference(tt.chatID, tt.path, tt.fileName)
-			require.Equal(t, tt.want != "", ok)
-			require.Equal(t, tt.want, got)
-		})
-	}
 }
 
 func TestCreateChatWorkspaceFilePartValidation(t *testing.T) {
@@ -378,7 +276,7 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		client, chat := newBoundChat(ctx, t)
 
-		for _, name := range []string{" data.csv", "da\u202eta.csv", "da|ta.csv"} {
+		for _, name := range []string{" data.csv", "da\u202eta.csv", "da|ta.csv", "a$(b);c'd.txt"} {
 			part := validPart(chat.ID)
 			part.WorkspaceFileWorkspaceID = *chat.WorkspaceID
 			part.WorkspaceFileName = name
@@ -388,6 +286,29 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 			})
 			sdkErr := requireSDKError(t, err, http.StatusBadRequest)
 			require.Equal(t, "content[0].workspace_file_name must be a name returned by the workspace file upload endpoint.", sdkErr.Detail, "name %q", name)
+		}
+	})
+
+	t.Run("InvalidMediaType", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client, chat := newBoundChat(ctx, t)
+
+		for _, mediaType := range []string{
+			"garbage",
+			"text/plain\x00",
+			"text/plain; charset=\"\x01\"",
+			"text/plain; x=" + strings.Repeat("a", 255),
+		} {
+			part := validPart(chat.ID)
+			part.WorkspaceFileWorkspaceID = *chat.WorkspaceID
+			part.WorkspaceFileMediaType = mediaType
+			_, err := client.CreateChatMessage(ctx, chat.ID, codersdk.CreateChatMessageRequest{
+				Content: []codersdk.ChatInputPart{part},
+			})
+			sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+			require.Equal(t, "content[0].workspace_file_media_type must be a valid media type of at most 255 bytes without control characters.", sdkErr.Detail, "media type %q", mediaType)
 		}
 	})
 
@@ -697,6 +618,28 @@ func TestPostChatWorkspaceFile(t *testing.T) {
 		require.Equal(t, uploaded.Name, filepath.Base(uploaded.Path))
 	})
 
+	t.Run("InvalidContentType", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client, db := newChatClientWithDatabase(t)
+		firstUser := coderdtest.CreateFirstUser(t, client.Client)
+		_ = createChatModel(t, client)
+
+		workspaceBuild := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OrganizationID: firstUser.OrganizationID,
+			OwnerID:        firstUser.UserID,
+		}).WithAgent().Do()
+		_ = startChatUploadAgent(t, client, workspaceBuild)
+		chat := createBoundChat(ctx, t, client, firstUser.OrganizationID, workspaceBuild.Workspace.ID)
+
+		// The client sends the returned media type back as
+		// workspace_file_media_type, so it must pass message validation.
+		resp, err := client.UploadChatWorkspaceFile(ctx, chat.ID, "text/plain; bogus", "notes.txt", bytes.NewReader([]byte("hi")))
+		require.NoError(t, err)
+		require.Equal(t, "application/octet-stream", resp.MediaType)
+	})
+
 	t.Run("MissingFilename", func(t *testing.T) {
 		t.Parallel()
 
@@ -711,10 +654,19 @@ func TestPostChatWorkspaceFile(t *testing.T) {
 		}).WithAgent().Do()
 		chat := createBoundChat(ctx, t, client, firstUser.OrganizationID, workspaceBuild.Workspace.ID)
 
-		res, err := uploadChatWorkspaceFile(ctx, t, client, chat.ID.String(), "", "application/zip", []byte("PK"))
-		require.NoError(t, err)
-		defer res.Body.Close()
-		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		for _, tc := range []struct {
+			contentDisposition string
+			detail             string
+		}{
+			{"", "Provide a filename via the Content-Disposition header."},
+			{`attachment; filename="$()"`, "The provided filename has no safe characters left after sanitization or is a reserved device name."},
+		} {
+			res, err := uploadChatWorkspaceFile(ctx, t, client, chat.ID.String(), tc.contentDisposition, "application/zip", []byte("PK"))
+			require.NoError(t, err)
+			sdkErr := requireSDKError(t, codersdk.ReadBodyAsError(res), http.StatusBadRequest)
+			_ = res.Body.Close()
+			require.Equal(t, tc.detail, sdkErr.Detail, tc.contentDisposition)
+		}
 	})
 
 	t.Run("NoWorkspace", func(t *testing.T) {
@@ -756,9 +708,19 @@ func TestPostChatWorkspaceFile(t *testing.T) {
 		})
 		require.NoError(t, err)
 
+		otherChat, err := client.CreateChat(ctx, codersdk.CreateChatRequest{
+			OrganizationID: firstUser.OrganizationID,
+			Content: []codersdk.ChatInputPart{
+				{Type: codersdk.ChatInputPartTypeText, Text: "rate limited too"},
+			},
+		})
+		require.NoError(t, err)
+
+		// The budget is per user, so a different chat ID does not get a
+		// fresh bucket.
 		_, err = client.UploadChatWorkspaceFile(ctx, chat.ID, "application/zip", "data.zip", bytes.NewReader([]byte("PK")))
 		requireSDKError(t, err, http.StatusConflict)
-		_, err = client.UploadChatWorkspaceFile(ctx, chat.ID, "application/zip", "data.zip", bytes.NewReader([]byte("PK")))
+		_, err = client.UploadChatWorkspaceFile(ctx, otherChat.ID, "application/zip", "data.zip", bytes.NewReader([]byte("PK")))
 		requireSDKError(t, err, http.StatusTooManyRequests)
 	})
 

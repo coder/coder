@@ -17,7 +17,6 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/util/ptr"
-	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -27,9 +26,8 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 		t.Run(fmt.Sprintf("Stream=%t", stream), func(t *testing.T) {
 			t.Parallel()
 			db := dbmock.NewMockStore(gomock.NewController(t))
-			provider := aibridgeTestAIProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
-			db.EXPECT().GetAIProviderByID(gomock.Any(), provider.ID).Return(provider, nil).AnyTimes()
-			db.EXPECT().GetAIProviders(gomock.Any(), gomock.Any()).Return([]database.AIProvider{provider}, nil).AnyTimes()
+			provider := aibridgeTestProvider(uuid.New(), "primary-openai", database.AIProviderTypeOpenai)
+			expectAIProvider(db, provider)
 			server := titleOverrideTestServer(db, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}))
 			seen := make(chan map[string]any, 1)
 			factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -57,10 +55,15 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 			server.aibridgeTransportFactory = aibridgeTestFactoryPointer(factory)
 			chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
 			var baseline map[string]any
-			for _, mode := range []string{"", "pro", ""} {
+			for _, tc := range []struct {
+				mode      string
+				reasoning *bool
+			}{{}, {mode: "pro"}, {}, {mode: "pro", reasoning: ptr.Ref(false)}} {
+				mode := tc.mode
 				config := titleOverrideModelConfig("gpt-5.6-sol", true)
 				config.AIProviderID = uuid.NullUUID{UUID: provider.ID, Valid: true}
 				callConfig := codersdk.ChatModelCallConfig{
+					Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tc.reasoning},
 					ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref(codersdk.ChatModelReasoningEffortHigh), Max: ptr.Ref(codersdk.ChatModelReasoningEffortHigh)},
 					ProviderOptions: &codersdk.ChatModelProviderOptions{OpenAI: &codersdk.ChatModelOpenAIProviderOptions{
 						ReasoningSummary: ptr.Ref("detailed"), ServiceTier: ptr.Ref("priority"),
@@ -94,6 +97,10 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 					require.NoError(t, err)
 				}
 				got := <-seen
+				if tc.reasoning != nil {
+					require.NotContains(t, got, "reasoning")
+					continue
+				}
 				reasoning, ok := got["reasoning"].(map[string]any)
 				require.True(t, ok)
 				require.Equal(t, "medium", reasoning["effort"])
@@ -111,26 +118,6 @@ func TestResolveModelCallReasoningModeWire(t *testing.T) {
 					baseline = got
 				} else {
 					require.Equal(t, baseline, got)
-				}
-
-				if mode == "pro" {
-					modelProvider, modelName, ok := chattool.DefaultComputerUseModel(codersdk.ChatComputerUseProviderOpenAI)
-					require.True(t, ok)
-					fixed, err := server.resolveModelCall(t.Context(), modelCallSpec{
-						purpose: "computer_use", chat: chat,
-						fixedModel:   &fixedModelCall{providerType: modelProvider, modelName: modelName, callConfig: callConfig},
-						buildOptions: modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
-					})
-					require.NoError(t, err)
-					fixedCall := fixed.newCall()
-					fixedCall.Prompt = call.Prompt
-					_, err = fixed.model.LanguageModel().Generate(t.Context(), fixedCall)
-					require.NoError(t, err)
-					got := <-seen
-					reasoning, ok := got["reasoning"].(map[string]any)
-					require.True(t, ok)
-					require.NotContains(t, reasoning, "mode")
-					require.Equal(t, modelName, got["model"])
 				}
 			}
 		})

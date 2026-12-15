@@ -99,6 +99,10 @@
 		"object": { "resource_type": "mcp_server_config", "any_org": true },
 		"action": "read"
 	},
+	"viewAnyOrganizationSkills": {
+		"object": { "resource_type": "organization_skill", "any_org": true },
+		"action": "read"
+	},
 	"createAnyMCPServerConfig": {
 		"object": { "resource_type": "mcp_server_config", "any_org": true },
 		"action": "create"
@@ -128,12 +132,12 @@
 		"action": "read"
 	},
 	"viewAnyAIBridgeInterception": {
-		"object": { "resource_type": "aibridge_interception", "any_org": true },
+		"object": { "resource_type": "aibridge_interception" },
 		"action": "read"
 	},
-	"viewAnyAIProvider": {
+	"viewAnyAIProviderConfig": {
 		"object": { "resource_type": "ai_provider" },
-		"action": "read"
+		"action": "read_secret"
 	},
 	"viewAIGatewayKeys": {
 		"object": { "resource_type": "ai_gateway_key" },

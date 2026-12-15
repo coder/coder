@@ -265,7 +265,7 @@ func (s *taskStarter) StartInterrupt(ctx context.Context, input chatWorkerTaskSt
 		cancelable  []fantasy.ToolCallContent
 		toolCallIDs map[string]uuid.UUID
 	)
-	err := machine.ReadLock(ctx, func(store database.Store) error {
+	err := machine.ReadSnapshot(func(store database.Store) error {
 		loadedChat, err := loadChatForTask(ctx, store, input, database.ChatStatusInterrupting, taskFenceOptions{requireHistory: true})
 		if err != nil {
 			return xerrors.Errorf("load chat for task: %w", err)
@@ -325,14 +325,11 @@ func (s *taskStarter) StartInterrupt(ctx context.Context, input chatWorkerTaskSt
 
 	canceled := s.cancelUnresolvedToolCalls(ctx, chat, cancelable, toolCallIDs)
 
-	var (
-		committed        database.Chat
-		promotedQueuedAt time.Time
-	)
-	err = machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := loadChatForTask(ctx, store, input, database.ChatStatusInterrupting, taskFenceOptions{requireHistory: true})
+	var promotedQueuedAt time.Time
+	committed, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat, err := verifyLockedTaskFence(snapshot, input, database.ChatStatusInterrupting, taskFenceOptions{requireHistory: true})
 		if err != nil {
-			return xerrors.Errorf("load chat for task: %w", err)
+			return xerrors.Errorf("verify task fence: %w", err)
 		}
 		messages := partialMessages
 		// Reuse the captured interrupt instant so database delay does not
@@ -345,16 +342,13 @@ func (s *taskStarter) StartInterrupt(ctx context.Context, input chatWorkerTaskSt
 			messages = append(append([]chatstate.Message{}, partialMessages...), committedCancels...)
 		}
 		finishResult, err := tx.FinishInterruption(chatstate.FinishInterruptionInput{
+			Snapshot:        snapshot,
 			PartialMessages: messages,
 		})
 		if err != nil {
 			return xerrors.Errorf("finish interruption: %w", err)
 		}
 		promotedQueuedAt = finishResult.PromotedQueuedAt
-		committed, err = store.GetChatByID(ctx, input.ChatID)
-		if err != nil {
-			return xerrors.Errorf("load committed chat: %w", err)
-		}
 		return nil
 	})
 	if err != nil {
@@ -425,7 +419,7 @@ func decideRequiresActionTimeout(
 	input chatWorkerTaskStartInput,
 ) (requiresActionTimeoutDecision, error) {
 	var decision requiresActionTimeoutDecision
-	err := machine.ReadLock(ctx, func(store database.Store) error {
+	err := machine.ReadSnapshot(func(store database.Store) error {
 		chat, err := loadChatForTask(ctx, store, input, database.ChatStatusRequiresAction, taskFenceOptions{requireHistory: true})
 		if err != nil {
 			return xerrors.Errorf("load chat for task: %w", err)
@@ -474,11 +468,10 @@ func (s *taskStarter) cancelRequiresAction(
 	input chatWorkerTaskStartInput,
 	reason string,
 ) error {
-	var committed database.Chat
-	err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := loadChatForTask(ctx, store, input, database.ChatStatusRequiresAction, taskFenceOptions{requireHistory: true})
+	committed, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat, err := verifyLockedTaskFence(snapshot, input, database.ChatStatusRequiresAction, taskFenceOptions{requireHistory: true})
 		if err != nil {
-			return xerrors.Errorf("load chat for task: %w", err)
+			return xerrors.Errorf("verify task fence: %w", err)
 		}
 		if !s.server.disableCallerSuppliedTools && chat.RequiresActionDeadlineAt.Valid {
 			now, err := store.GetDatabaseNow(ctx)
@@ -489,12 +482,8 @@ func (s *taskStarter) cancelRequiresAction(
 				return errors.Join(errTaskExpectedExit, xerrors.Errorf("requires action deadline is in the future"))
 			}
 		}
-		if _, err := tx.CancelRequiresAction(chatstate.CancelRequiresActionInput{Reason: reason}); err != nil {
+		if _, err := tx.CancelRequiresAction(chatstate.CancelRequiresActionInput{Snapshot: snapshot, Reason: reason}); err != nil {
 			return xerrors.Errorf("cancel requires action: %w", err)
-		}
-		committed, err = store.GetChatByID(ctx, input.ChatID)
-		if err != nil {
-			return xerrors.Errorf("load committed chat: %w", err)
 		}
 		return nil
 	})
@@ -510,15 +499,8 @@ func (s *taskStarter) cancelRequiresAction(
 func (s *taskStarter) StartAbandon(ctx context.Context, input chatWorkerTaskStartInput) error {
 	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID).WithMetrics(s.opts.TransitionMetrics)
 	mismatch := false
-	err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := store.GetChatByID(ctx, input.ChatID)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				mismatch = true
-				return errors.Join(errTaskExpectedExit, xerrors.Errorf("load chat: %w", err))
-			}
-			return xerrors.Errorf("load chat: %w", err)
-		}
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat := snapshot.Chat
 		if !ownedByTask(chat, input) {
 			mismatch = true
 			return errors.Join(errTaskExpectedExit, xerrors.Errorf("chat not owned by task"))
@@ -526,7 +508,7 @@ func (s *taskStarter) StartAbandon(ctx context.Context, input chatWorkerTaskStar
 		if err := verifyTaskFence(chat, input, input.Status, taskFenceOptions{requireHistory: true, allowArchived: true}); err != nil {
 			return xerrors.Errorf("task fence mismatch: %w", err)
 		}
-		if _, err := tx.Abandon(chatstate.AbandonInput{}); err != nil {
+		if _, err := tx.Abandon(chatstate.AbandonInput{Snapshot: snapshot}); err != nil {
 			return xerrors.Errorf("abandon chat: %w", err)
 		}
 		return nil
@@ -650,6 +632,22 @@ func loadChatForTask(
 	return chat, nil
 }
 
+// verifyLockedTaskFence is loadChatForTask for [chatstate.ChatMachine.Update]
+// callbacks: it fences against the snapshot of the locked row instead of
+// reading the chat again while the lock is held.
+func verifyLockedTaskFence(
+	snapshot *chatstate.ChatSnapshot,
+	input chatWorkerTaskStartInput,
+	status database.ChatStatus,
+	opts taskFenceOptions,
+) (database.Chat, error) {
+	chat := snapshot.Chat
+	if err := verifyTaskFence(chat, input, status, opts); err != nil {
+		return database.Chat{}, xerrors.Errorf("verifyTaskFence: %w", err)
+	}
+	return chat, nil
+}
+
 func verifyTaskFence(
 	chat database.Chat,
 	input chatWorkerTaskStartInput,
@@ -736,24 +734,36 @@ func (s *taskStarter) cancelableToolCalls(ctx context.Context, store database.St
 	if err != nil {
 		return nil, nil, xerrors.Errorf("load messages to cancel tool calls on agent: %w", err)
 	}
-	calls, _, messageID, err := unresolvedToolCallsFromHistory(messages, dynamicToolNamesFromChat(chat))
+	calls, ids := s.cancelableToolCallsFromHistory(ctx, chat, messages)
+	return calls, ids, nil
+}
+
+// cancelableToolCallsFromHistory returns the unresolved tool calls of the
+// last assistant message in messages that can be canceled on the chat's
+// agent, and their tool call IDs. Unparsable history yields no calls.
+func (s *taskStarter) cancelableToolCallsFromHistory(ctx context.Context, chat database.Chat, messages []database.ChatMessage) ([]fantasy.ToolCallContent, map[string]uuid.UUID) {
+	// Every turn that offers dynamic tools also offers the cancelable
+	// built-ins, and a built-in takes precedence over a dynamic tool with
+	// the same name. So a call to a cancelable tool ran as the built-in even
+	// if the chat declares a dynamic tool with that name.
+	calls, _, messageID, err := unresolvedToolCallsFromHistory(messages, nil)
 	if err != nil {
 		s.opts.Logger.Warn(ctx, "find tool calls to cancel on agent", slog.F("chat_id", chat.ID), slog.Error(err))
-		return nil, nil, nil
+		return nil, nil
 	}
-	// Keep only cancelable calls with an ID, so an interrupt without them
-	// does not dial the agent.
+	// Keep only cancelable calls with an ID, so the agent is not dialed
+	// without them.
 	ids := chattool.ToolCallIDs(chat.ID, messageID, calls)
 	calls = slices.DeleteFunc(calls, func(call fantasy.ToolCallContent) bool {
 		_, ok := ids[call.ToolCallID]
 		return !ok || !chattool.CanCancelToolCall(call.ToolName)
 	})
-	return calls, ids, nil
+	return calls, ids
 }
 
-// cancelUnresolvedToolCalls cancels calls on the chat's agent and returns
-// their results by provider tool call ID. It logs a warning for each call
-// without a result.
+// cancelUnresolvedToolCalls sends the chat's agent a cancel request for each
+// call and returns the calls' results by provider tool call ID. It logs a
+// warning for each call without a result.
 func (s *taskStarter) cancelUnresolvedToolCalls(ctx context.Context, chat database.Chat, calls []fantasy.ToolCallContent, ids map[string]uuid.UUID) map[string]fantasy.ToolResponse {
 	if len(calls) == 0 {
 		return nil

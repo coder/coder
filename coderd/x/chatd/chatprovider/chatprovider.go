@@ -2,7 +2,6 @@ package chatprovider
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	fantasyopenaicompat "charm.land/fantasy/providers/openaicompat"
 	fantasyopenrouter "charm.land/fantasy/providers/openrouter"
 	fantasyvercel "charm.land/fantasy/providers/vercel"
-	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3/option"
 	"golang.org/x/xerrors"
 
@@ -65,26 +63,23 @@ func AgentsSupportsProvider(provider string) bool {
 	return NormalizeProvider(provider) != ""
 }
 
-// UnsupportedProviders returns the configured providers the Agents harness
-// cannot use, deduplicated by provider type.
-func UnsupportedProviders(configured []ConfiguredProvider) []codersdk.ChatUnsupportedProvider {
-	seen := make(map[string]struct{}, len(configured))
+// UnsupportedProviders returns the provider types the Agents harness cannot
+// use, deduplicated.
+func UnsupportedProviders(providerTypes []database.AIProviderType) []codersdk.ChatUnsupportedProvider {
+	seen := make(map[string]struct{}, len(providerTypes))
 	unsupported := make([]codersdk.ChatUnsupportedProvider, 0)
-	for _, provider := range configured {
-		if AgentsSupportsProvider(provider.Provider) {
+	for _, providerType := range providerTypes {
+		provider := string(providerType)
+		if AgentsSupportsProvider(provider) {
 			continue
 		}
-		key := strings.ToLower(strings.TrimSpace(provider.Provider))
-		if key == "" {
+		if _, ok := seen[provider]; ok {
 			continue
 		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
+		seen[provider] = struct{}{}
 		unsupported = append(unsupported, codersdk.ChatUnsupportedProvider{
-			Provider:    key,
-			DisplayName: ProviderDisplayName(provider.Provider),
+			Provider:    provider,
+			DisplayName: ProviderDisplayName(provider),
 		})
 	}
 	slices.SortFunc(unsupported, func(a, b codersdk.ChatUnsupportedProvider) int {
@@ -93,94 +88,115 @@ func UnsupportedProviders(configured []ConfiguredProvider) []codersdk.ChatUnsupp
 	return unsupported
 }
 
-// ProviderAllowsAmbientCredentials reports whether a direct client for
-// the provider type can use ambient credentials from the Coder server
-// instead of an explicit API key. Individual provider configs can also
-// support ambient credentials through ConfiguredProvider.SupportsAmbientCredentials.
-func ProviderAllowsAmbientCredentials(provider string) bool {
-	return NormalizeProvider(provider) == fantasybedrock.Name
+// mediaRoute identifies a request path: the configured provider type, the
+// fantasy client that carries its requests, and whether that client speaks
+// the OpenAI Responses API.
+type mediaRoute struct {
+	provider  database.AIProviderType
+	transport string
+	responses bool
 }
 
-// InlineImageCapBytes returns the per-image byte cap for inline
-// image parts, or (0, false) when no documented cap applies.
-// Bedrock shares Anthropic's cap because fantasy's bedrock provider
-// wraps the anthropic client.
-func InlineImageCapBytes(provider string) (int, bool) {
-	switch NormalizeProvider(provider) {
-	case fantasyanthropic.Name, fantasybedrock.Name:
-		return codersdk.AnthropicInlineImageCapBytes, true
-	default:
-		return 0, false
-	}
+// routeMedia lists the media types a route accepts as file parts. The same
+// rule applies to user attachments and to tool result media.
+type routeMedia struct {
+	// images lists the accepted raster image types. anyImage accepts all
+	// raster image types.
+	images   []string
+	anyImage bool
+	// imageCapBytes is the per-image inline limit. Zero means no limit.
+	imageCapBytes int
+	pdf           bool
+	text          bool
+	audio         bool
 }
 
-// ToolResultMediaOmission reports media unsupported by the transport or upstream
-// provider. configuredProvider supplies vendor limits hidden by a shared
-// OpenAI-compatible transport.
-func ToolResultMediaOmission(transportProvider, configuredProvider, mediaType string, size int) (string, bool) {
-	provider := NormalizeProvider(transportProvider)
-	if provider == fantasyopenaicompat.Name {
-		provider = NormalizeProvider(configuredProvider)
-	}
+var (
+	commonImageTypes = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
+	googleImageTypes = []string{"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
+	audioTypes       = []string{"audio/wav", "audio/mpeg", "audio/mp3"}
+)
+
+// mediaByRoute lists every route that chatd builds through aibridge. Other
+// routes, such as fantasy clients that chatd never builds, accept no media.
+var mediaByRoute = map[mediaRoute]routeMedia{
+	{provider: database.AIProviderTypeAnthropic, transport: fantasyanthropic.Name}: {
+		images: commonImageTypes, imageCapBytes: codersdk.AnthropicInlineImageCapBytes, pdf: true, text: true,
+	},
+	{provider: database.AIProviderTypeBedrock, transport: fantasyanthropic.Name}: {
+		images: commonImageTypes, imageCapBytes: codersdk.AnthropicInlineImageCapBytes, pdf: true, text: true,
+	},
+	{provider: database.AIProviderTypeBedrock, transport: fantasyopenai.Name, responses: true}: {
+		images: commonImageTypes, pdf: true,
+	},
+	// Bedrock uses Chat Completions only when a model config forces it.
+	{provider: database.AIProviderTypeBedrock, transport: fantasyopenai.Name}: {
+		images: commonImageTypes, pdf: true, audio: true,
+	},
+	{provider: database.AIProviderTypeOpenai, transport: fantasyopenai.Name, responses: true}: {
+		images: commonImageTypes, pdf: true,
+	},
+	{provider: database.AIProviderTypeOpenai, transport: fantasyopenai.Name}: {
+		images: commonImageTypes, pdf: true, audio: true,
+	},
+	// Azure Chat Completions rejects file content parts with HTTP 400, and
+	// Gemini's OpenAI-compatible endpoint does not process them, so neither
+	// route takes PDFs.
+	{provider: database.AIProviderTypeAzure, transport: fantasyopenaicompat.Name}: {
+		images: commonImageTypes, audio: true,
+	},
+	{provider: database.AIProviderTypeGoogle, transport: fantasyopenaicompat.Name}: {
+		images: googleImageTypes, audio: true,
+	},
+	{provider: database.AIProviderTypeVercel, transport: fantasyopenaicompat.Name}: {
+		anyImage: true, pdf: true, audio: true,
+	},
+	{provider: database.AIProviderTypeOpenrouter, transport: fantasyopenaicompat.Name}: {
+		anyImage: true, pdf: true, audio: true,
+	},
+	{provider: database.AIProviderTypeOpenaiCompat, transport: fantasyopenaicompat.Name}: {
+		anyImage: true, pdf: true, audio: true,
+	},
+}
+
+func (r routeMedia) accepts(mediaType string) bool {
 	baseType := chatfiles.BaseMediaType(mediaType)
-	isImage := strings.HasPrefix(baseType, "image/")
-	accepted := true
-	switch provider {
-	case fantasyanthropic.Name, fantasybedrock.Name:
-		accepted = slices.Contains([]string{"image/jpeg", "image/png", "image/gif", "image/webp"}, baseType)
-	case fantasyopenai.Name, fantasyazure.Name:
-		accepted = !isImage || slices.Contains([]string{"image/jpeg", "image/png", "image/gif", "image/webp"}, baseType)
-	case fantasygoogle.Name:
-		accepted = !isImage || slices.Contains([]string{"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}, baseType)
+	switch {
+	// SVG is not a raster image. No route accepts it as a file part, so
+	// user attachments inline it as text.
+	case chatfiles.IsRasterImageMediaType(baseType):
+		return r.anyImage || slices.Contains(r.images, baseType)
+	case baseType == "application/pdf":
+		return r.pdf
+	case strings.HasPrefix(baseType, "text/"):
+		return r.text
+	default:
+		return r.audio && slices.Contains(audioTypes, baseType)
 	}
-	if !accepted {
-		return fmt.Sprintf("[%s content omitted: unsupported tool result media type]", mediaType), true
-	}
-	if imageCap, hasCap := InlineImageCapBytes(provider); hasCap && size >= imageCap {
-		return fmt.Sprintf("[image omitted: %d bytes exceeds the inline image limit of %d bytes]", size, imageCap), true
-	}
-	return "", false
 }
 
-// AcceptsFilePartMediaType reports whether m's provider accepts mediaType as a
-// file content part rather than silently dropping it. Callers replace rejected
+func (m Model) routeMedia() routeMedia {
+	return mediaByRoute[mediaRoute{
+		provider:  database.AIProviderType(m.RouteProvider()),
+		transport: NormalizeProvider(m.Provider()),
+		responses: m.transport.UsesResponses(),
+	}]
+}
+
+// AcceptsFilePartMediaType reports whether m's route accepts mediaType as a
+// file part, in a user message or in a tool result. Callers replace rejected
 // parts with text, so a false negative costs fidelity while a false positive
-// loses the attachment entirely. Unknown providers therefore return false.
+// loses the part or fails the request. Unknown routes therefore accept
+// nothing.
 func (m Model) AcceptsFilePartMediaType(mediaType string) bool {
-	baseType := chatfiles.BaseMediaType(mediaType)
-	// No provider accepts SVG as a native part; it is inlined as text.
-	if baseType == string(codersdk.ChatAttachmentMediaTypeImageSVG) {
-		return false
-	}
-	isImage := strings.HasPrefix(baseType, "image/")
-	isText := strings.HasPrefix(baseType, "text/")
-	// Audio types are included for matrix completeness but are not
-	// currently reachable: no audio type is in the storable attachment
-	// allowlist (codersdk.AllChatAttachmentMediaTypes).
-	isAudio := baseType == "audio/wav" || baseType == "audio/mpeg" || baseType == "audio/mp3"
-	isPDF := baseType == "application/pdf"
+	return m.routeMedia().accepts(mediaType)
+}
 
-	switch NormalizeProvider(m.Provider()) {
-	case fantasygoogle.Name:
-		// Google passes any file part through unfiltered.
-		return true
-	case fantasyanthropic.Name, fantasybedrock.Name:
-		// Bedrock wraps the anthropic client, so it shares the same
-		// file-part acceptance, including text/* as native documents.
-		return isImage || isText || isPDF
-	case fantasyopenai.Name, fantasyazure.Name:
-		// Chat Completions accepts text and audio as native file parts.
-		if m.transport.UsesResponses() {
-			return isImage || isPDF
-		}
-		return isImage || isText || isAudio || isPDF
-	case fantasyopenaicompat.Name:
-		return isImage || isText || isAudio || isPDF
-	case fantasyopenrouter.Name, fantasyvercel.Name:
-		return isImage || isAudio || isPDF
-	default:
-		return false
-	}
+// InlineImageCapBytes returns the per-image byte cap of m's route, or
+// (0, false) when no documented cap applies.
+func (m Model) InlineImageCapBytes() (int, bool) {
+	imageCap := m.routeMedia().imageCapBytes
+	return imageCap, imageCap > 0
 }
 
 // ProviderAPIKeys contains API keys for provider calls.
@@ -189,22 +205,6 @@ type ProviderAPIKeys struct {
 	Anthropic         string
 	ByProvider        map[string]string
 	BaseURLByProvider map[string]string
-	RegionByProvider  map[string]string
-}
-
-// Empty reports whether no provider keys or base URL overrides are set.
-func (k ProviderAPIKeys) Empty() bool {
-	return k.OpenAI == "" &&
-		k.Anthropic == "" &&
-		len(k.ByProvider) == 0 &&
-		len(k.BaseURLByProvider) == 0 &&
-		len(k.RegionByProvider) == 0
-}
-
-// UserProviderKey is a user-supplied API key for a specific provider.
-type UserProviderKey struct {
-	ChatProviderID uuid.UUID
-	APIKey         string
 }
 
 // ProviderAvailability describes whether a provider has a usable
@@ -212,21 +212,6 @@ type UserProviderKey struct {
 type ProviderAvailability struct {
 	Available         bool
 	UnavailableReason codersdk.ChatModelProviderUnavailableReason
-}
-
-// ConfiguredProvider is an enabled provider loaded from database config.
-type ConfiguredProvider struct {
-	ProviderID                 uuid.UUID
-	Provider                   string
-	APIKey                     string
-	BaseURL                    string
-	Region                     string
-	CentralAPIKeyEnabled       bool
-	AllowUserAPIKey            bool
-	AllowCentralAPIKeyFallback bool
-	// SupportsAmbientCredentials reports that the provider configuration supports
-	// ambient credentials. It does not verify that credentials are available.
-	SupportsAmbientCredentials bool
 }
 
 // APIKey returns the effective API key for a provider.
@@ -252,17 +237,6 @@ func (k ProviderAPIKeys) APIKey(provider string) string {
 	}
 }
 
-// HasProvider reports whether a provider has an explicit resolved entry
-// in the provider key map, even when the resolved key is empty.
-func (k ProviderAPIKeys) HasProvider(provider string) bool {
-	normalized := NormalizeProvider(provider)
-	if normalized == "" || k.ByProvider == nil {
-		return false
-	}
-	_, ok := k.ByProvider[normalized]
-	return ok
-}
-
 // BaseURL returns the configured base URL for a provider.
 func (k ProviderAPIKeys) BaseURL(provider string) string {
 	normalized := NormalizeProvider(provider)
@@ -270,213 +244,6 @@ func (k ProviderAPIKeys) BaseURL(provider string) string {
 		return ""
 	}
 	return strings.TrimSpace(k.BaseURLByProvider[normalized])
-}
-
-// Region returns the configured region for a provider.
-func (k ProviderAPIKeys) Region(provider string) string {
-	normalized := NormalizeProvider(provider)
-	if normalized == "" || k.RegionByProvider == nil {
-		return ""
-	}
-	return strings.TrimSpace(k.RegionByProvider[normalized])
-}
-
-// setRegion records a normalized, non-empty region for a provider. The
-// RegionByProvider map is allocated lazily so an unused set stays nil, which
-// keeps Empty() and value comparisons stable.
-func (k *ProviderAPIKeys) setRegion(provider, region string) {
-	if provider == "" {
-		return
-	}
-	if region = strings.TrimSpace(region); region == "" {
-		return
-	}
-	if k.RegionByProvider == nil {
-		k.RegionByProvider = map[string]string{}
-	}
-	k.RegionByProvider[provider] = region
-}
-
-// mergedFromFallback seeds a ProviderAPIKeys from a fallback set, normalizing
-// provider names and dropping blank values. ByProvider and BaseURLByProvider
-// are always non-nil; RegionByProvider stays nil until a region is set. The
-// legacy OpenAI/Anthropic keys are mirrored into ByProvider so callers can
-// look them up by provider name.
-func mergedFromFallback(fallback ProviderAPIKeys) ProviderAPIKeys {
-	merged := ProviderAPIKeys{
-		OpenAI:            strings.TrimSpace(fallback.OpenAI),
-		Anthropic:         strings.TrimSpace(fallback.Anthropic),
-		ByProvider:        map[string]string{},
-		BaseURLByProvider: map[string]string{},
-	}
-	for provider, apiKey := range fallback.ByProvider {
-		if normalized := NormalizeProvider(provider); normalized != "" {
-			if key := strings.TrimSpace(apiKey); key != "" {
-				merged.ByProvider[normalized] = key
-			}
-		}
-	}
-	for provider, baseURL := range fallback.BaseURLByProvider {
-		if normalized := NormalizeProvider(provider); normalized != "" {
-			if url := strings.TrimSpace(baseURL); url != "" {
-				merged.BaseURLByProvider[normalized] = url
-			}
-		}
-	}
-	for provider, region := range fallback.RegionByProvider {
-		merged.setRegion(NormalizeProvider(provider), region)
-	}
-	if merged.OpenAI != "" {
-		merged.ByProvider[fantasyopenai.Name] = merged.OpenAI
-	}
-	if merged.Anthropic != "" {
-		merged.ByProvider[fantasyanthropic.Name] = merged.Anthropic
-	}
-	return merged
-}
-
-// ResolveUserProviderKeys computes effective API keys and per-provider
-// availability for a given user. It considers the provider's credential
-// policy flags alongside central (DB/deployment) keys and the user's
-// personal keys.
-func ResolveUserProviderKeys(
-	fallback ProviderAPIKeys,
-	providers []ConfiguredProvider,
-	userKeys []UserProviderKey,
-) (ProviderAPIKeys, map[string]ProviderAvailability) {
-	merged := mergedFromFallback(fallback)
-
-	userKeyByProviderID := make(map[uuid.UUID]string, len(userKeys))
-	for _, userKey := range userKeys {
-		if userKey.ChatProviderID == uuid.Nil {
-			continue
-		}
-		if key := strings.TrimSpace(userKey.APIKey); key != "" {
-			userKeyByProviderID[userKey.ChatProviderID] = key
-		}
-	}
-
-	availabilityByProvider := make(map[string]ProviderAvailability, len(providers))
-	for _, provider := range providers {
-		normalizedProvider := NormalizeProvider(provider.Provider)
-		if normalizedProvider == "" {
-			continue
-		}
-
-		if url := strings.TrimSpace(provider.BaseURL); url != "" {
-			merged.BaseURLByProvider[normalizedProvider] = url
-		}
-		merged.setRegion(normalizedProvider, provider.Region)
-
-		var userKey string
-		if provider.ProviderID != uuid.Nil {
-			userKey = userKeyByProviderID[provider.ProviderID]
-		}
-
-		var centralKey string
-		if provider.CentralAPIKeyEnabled {
-			if key := strings.TrimSpace(provider.APIKey); key != "" {
-				centralKey = key
-			} else {
-				centralKey = fallback.APIKey(normalizedProvider)
-			}
-		}
-
-		resolved := ProviderAvailability{}
-		chosenKey := ""
-		switch {
-		case provider.AllowUserAPIKey && userKey != "":
-			chosenKey = userKey
-			resolved.Available = true
-		case centralKey != "":
-			if !provider.AllowUserAPIKey || provider.AllowCentralAPIKeyFallback {
-				chosenKey = centralKey
-				resolved.Available = true
-			} else {
-				resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-			}
-		case (normalizedProvider == fantasybedrock.Name || provider.SupportsAmbientCredentials) && provider.CentralAPIKeyEnabled:
-			// These provider configurations support ambient credentials without an
-			// explicit key, but only when the credential policy allows central
-			// credentials to satisfy the request.
-			if !provider.AllowUserAPIKey || provider.AllowCentralAPIKeyFallback {
-				resolved.Available = true
-			} else {
-				resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-			}
-		case provider.AllowUserAPIKey && provider.AllowCentralAPIKeyFallback && provider.CentralAPIKeyEnabled:
-			// When users can add their own key, a missing central fallback key is
-			// still something the user can remedy.
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-		case provider.AllowUserAPIKey:
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableReasonUserAPIKeyRequired
-		default:
-			resolved.UnavailableReason = codersdk.ChatModelProviderUnavailableMissingAPIKey
-		}
-
-		setResolvedProviderAPIKey(&merged, normalizedProvider, chosenKey, resolved)
-		availabilityByProvider[normalizedProvider] = resolved
-	}
-
-	return merged, availabilityByProvider
-}
-
-// setResolvedProviderAPIKey keeps ByProvider presence aligned with
-// resolved provider availability. An empty value means ambient
-// credentials may satisfy the provider. An absent entry means the
-// provider is not resolvable.
-func setResolvedProviderAPIKey(keys *ProviderAPIKeys, provider string, apiKey string, availability ProviderAvailability) {
-	normalizedProvider := NormalizeProvider(provider)
-	if normalizedProvider == "" {
-		return
-	}
-	if keys.ByProvider == nil {
-		keys.ByProvider = map[string]string{}
-	}
-
-	delete(keys.ByProvider, normalizedProvider)
-	trimmedKey := strings.TrimSpace(apiKey)
-	switch normalizedProvider {
-	case fantasyopenai.Name:
-		keys.OpenAI = trimmedKey
-	case fantasyanthropic.Name:
-		keys.Anthropic = trimmedKey
-	}
-	if trimmedKey != "" || availability.Available {
-		keys.ByProvider[normalizedProvider] = trimmedKey
-	}
-}
-
-// PruneDisabledProviderKeys removes entries from keys that do not
-// belong to an enabled provider. It clears ByProvider,
-// BaseURLByProvider, and RegionByProvider entries for disabled
-// providers and zeroes the legacy OpenAI and Anthropic fields when
-// those providers are not enabled.
-func PruneDisabledProviderKeys(keys *ProviderAPIKeys, enabledProviders map[string]struct{}) {
-	for provider := range keys.ByProvider {
-		if _, ok := enabledProviders[provider]; ok {
-			continue
-		}
-		delete(keys.ByProvider, provider)
-	}
-	for provider := range keys.BaseURLByProvider {
-		if _, ok := enabledProviders[provider]; ok {
-			continue
-		}
-		delete(keys.BaseURLByProvider, provider)
-	}
-	for provider := range keys.RegionByProvider {
-		if _, ok := enabledProviders[provider]; ok {
-			continue
-		}
-		delete(keys.RegionByProvider, provider)
-	}
-	if _, ok := enabledProviders[NormalizeProvider("openai")]; !ok {
-		keys.OpenAI = ""
-	}
-	if _, ok := enabledProviders[NormalizeProvider("anthropic")]; !ok {
-		keys.Anthropic = ""
-	}
 }
 
 // NormalizeProvider canonicalizes a provider name.
@@ -562,6 +329,145 @@ func parseCanonicalModelRef(modelRef string) (provider string, model string, ok 
 	}
 
 	return "", "", false
+}
+
+// IsAnthropicFamilyModelID reports whether a model ID names a Claude
+// model regardless of the transport it is served through: OpenRouter and
+// Vercel namespaces ("anthropic/claude-haiku-4.5"), Bedrock IDs
+// ("anthropic.claude-...", "us.anthropic.claude-..."), and bare Claude
+// IDs on generic OpenAI-compatible gateways.
+func IsAnthropicFamilyModelID(modelID string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(modelID))
+	return strings.HasPrefix(normalized, "anthropic/") ||
+		strings.HasPrefix(normalized, "anthropic.") ||
+		strings.Contains(normalized, ".anthropic.") ||
+		strings.Contains(normalized, "claude")
+}
+
+// bedrockIsAnthropicModel reports whether a model ID on a bedrock provider
+// uses the Anthropic Messages wire shape. InvokeModel configurations can use a
+// client-facing Claude alias while remapping it to an AWS model ID upstream.
+func bedrockIsAnthropicModel(model string) bool {
+	return strings.HasPrefix(model, "claude-") ||
+		strings.HasPrefix(model, "anthropic.") ||
+		strings.Contains(model, ".anthropic.") ||
+		strings.Contains(model, "/anthropic.")
+}
+
+// ClientProvider returns the fantasy provider whose client chatd builds for a
+// model on an AI provider of the given type. Bedrock serves Claude models in
+// the Anthropic Messages format and other models through the OpenAI Responses
+// API.
+func ClientProvider(providerType database.AIProviderType, model string) string {
+	switch providerType {
+	case database.AIProviderTypeAnthropic:
+		return fantasyanthropic.Name
+	case database.AIProviderTypeBedrock:
+		// Bedrock Mantle serves both Anthropic Messages and OpenAI Responses
+		// shapes; the model ID vendor prefix picks the wire format.
+		if bedrockIsAnthropicModel(model) {
+			return fantasyanthropic.Name
+		}
+		return fantasyopenai.Name
+	case database.AIProviderTypeOpenai:
+		return fantasyopenai.Name
+	default:
+		return fantasyopenaicompat.Name
+	}
+}
+
+// UsesOpenAIReasoningShape reports whether the client chatd builds for a model
+// can apply OpenAI's reasoning-model request shape: the OpenAI client, and
+// Azure OpenAI on the OpenAI-compatible client.
+func UsesOpenAIReasoningShape(providerType database.AIProviderType, model string) bool {
+	return providerType == database.AIProviderTypeAzure ||
+		ClientProvider(providerType, model) == fantasyopenai.Name
+}
+
+// MoveReasoningModelOverride returns config with the deprecated
+// openai_config.reasoning_model moved to capabilities.reasoning, which wins
+// when both are set. The old field had no effect on a model that does not take
+// OpenAI's reasoning-model request shape, so its value is dropped there.
+func MoveReasoningModelOverride(
+	config codersdk.ChatModelCallConfig,
+	providerType database.AIProviderType,
+	model string,
+) codersdk.ChatModelCallConfig {
+	if config.OpenAIConfig == nil || config.OpenAIConfig.ReasoningModel == nil {
+		return config
+	}
+	if config.Capabilities.Reasoning == nil && UsesOpenAIReasoningShape(providerType, model) {
+		config.Capabilities.Reasoning = config.OpenAIConfig.ReasoningModel
+	}
+	openAIConfig := *config.OpenAIConfig
+	openAIConfig.ReasoningModel = nil
+	config.OpenAIConfig = &openAIConfig
+	if openAIConfig == (codersdk.ChatModelOpenAIConfig{}) {
+		config.OpenAIConfig = nil
+	}
+	return config
+}
+
+// DropReasoningSettingsWhenOff returns config as a model call uses it. With
+// capabilities.reasoning set to false, the reasoning settings stay stored but
+// none of them reaches a request.
+func DropReasoningSettingsWhenOff(config codersdk.ChatModelCallConfig) codersdk.ChatModelCallConfig {
+	if reasoning := config.Capabilities.Reasoning; reasoning == nil || *reasoning {
+		return config
+	}
+	config.ReasoningEffort = nil
+	if config.ProviderOptions == nil {
+		return config
+	}
+	options := *config.ProviderOptions
+	if options.OpenAI != nil {
+		openAI := *options.OpenAI
+		openAI.ReasoningMode, openAI.ReasoningSummary = nil, nil
+		options.OpenAI = &openAI
+	}
+	if options.Anthropic != nil {
+		anthropic := *options.Anthropic
+		anthropic.Thinking = nil
+		options.Anthropic = &anthropic
+	}
+	if options.Google != nil {
+		google := *options.Google
+		google.ThinkingConfig = nil
+		options.Google = &google
+	}
+	config.ProviderOptions = &options
+	return config
+}
+
+// ComputerUseModelRequirement describes the models that ComputerUseProvider
+// accepts.
+const ComputerUseModelRequirement = "a model from an Anthropic or OpenAI AI provider, a Claude model from an AWS Bedrock AI provider, or a model from an OpenAI-compatible AI provider"
+
+// ComputerUseProvider returns the computer use tool flavor for a model on an
+// AI provider of the given type. The flavor follows the API format of the
+// client that chatd builds for the model:
+//   - Anthropic Messages gets the Anthropic tool, so a Claude model on AWS
+//     Bedrock gets it too.
+//   - OpenAI Responses gets the hosted OpenAI tool, but only on OpenAI: it is
+//     untested on Bedrock Mantle.
+//   - Chat completions has no hosted computer tool, so it gets the
+//     openai-compat flavor, an ordinary function tool, but only on
+//     OpenAI-compatible providers. The other provider types that use this
+//     client stay unsupported until each is verified.
+func ComputerUseProvider(providerType database.AIProviderType, model string) (codersdk.ChatComputerUseProvider, bool) {
+	switch ClientProvider(providerType, model) {
+	case fantasyanthropic.Name:
+		return codersdk.ChatComputerUseProviderAnthropic, true
+	case fantasyopenai.Name:
+		if providerType == database.AIProviderTypeOpenai {
+			return codersdk.ChatComputerUseProviderOpenAI, true
+		}
+	case fantasyopenaicompat.Name:
+		if providerType == database.AIProviderTypeOpenaiCompat {
+			return codersdk.ChatComputerUseProviderOpenAICompat, true
+		}
+	}
+	return "", false
 }
 
 func isChatModelForProvider(provider, modelID string) bool {
@@ -671,8 +577,7 @@ const AnthropicBetaContext1M = "context-1m-2025-08-07"
 // HeaderAnthropicBeta names Anthropic's beta feature header.
 const HeaderAnthropicBeta = "Anthropic-Beta"
 
-// BetaHeadersFromCallConfig returns beta feature headers for Anthropic and
-// Bedrock calls.
+// BetaHeadersFromCallConfig returns beta feature headers for Anthropic calls.
 func BetaHeadersFromCallConfig(providerName string, config *codersdk.ChatModelCallConfig) map[string]string {
 	if config == nil || config.ProviderOptions == nil || config.ProviderOptions.Anthropic == nil {
 		return nil
@@ -681,12 +586,10 @@ func BetaHeadersFromCallConfig(providerName string, config *codersdk.ChatModelCa
 	if enabled == nil || !*enabled {
 		return nil
 	}
-	switch NormalizeProvider(providerName) {
-	case fantasyanthropic.Name, fantasybedrock.Name:
-		return map[string]string{HeaderAnthropicBeta: AnthropicBetaContext1M}
-	default:
+	if NormalizeProvider(providerName) != fantasyanthropic.Name {
 		return nil
 	}
+	return map[string]string{HeaderAnthropicBeta: AnthropicBetaContext1M}
 }
 
 // openAIResponsesAPIOverride returns the configured OpenAI Responses API
@@ -703,12 +606,13 @@ func openAIResponsesAPIOverride(config *codersdk.ChatModelOpenAIConfig) *bool {
 // effectiveOpenAIConfig fills the Responses API and reasoning-model overrides
 // a configured reasoning mode implies when the config leaves them unset,
 // because the SDK's known-model list cannot vouch for an alias it has never seen.
-func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) *codersdk.ChatModelOpenAIConfig {
+func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) (openAIConfig *codersdk.ChatModelOpenAIConfig, reasoning *bool) {
 	if callConfig == nil {
-		return nil
+		return nil, nil
 	}
+	reasoning = callConfig.Capabilities.Reasoning
 	if chatopenai.ReasoningMode(callConfig) == nil {
-		return callConfig.OpenAIConfig
+		return callConfig.OpenAIConfig, reasoning
 	}
 	var config codersdk.ChatModelOpenAIConfig
 	if callConfig.OpenAIConfig != nil {
@@ -717,10 +621,10 @@ func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) *codersdk.C
 	if config.UseResponsesAPI == nil {
 		config.UseResponsesAPI = ptr.Ref(true)
 	}
-	if config.ReasoningModel == nil {
-		config.ReasoningModel = ptr.Ref(true)
+	if reasoning == nil {
+		reasoning = ptr.Ref(true)
 	}
-	return &config
+	return &config, reasoning
 }
 
 // ModelFromConfig resolves a provider/model pair and constructs a fantasy
@@ -729,7 +633,8 @@ func effectiveOpenAIConfig(callConfig *codersdk.ChatModelCallConfig) *codersdk.C
 // API request. extraHeaders, when non-nil, are sent as additional
 // HTTP headers on every request. httpClient, when non-nil, is used for
 // all provider HTTP requests. callConfig carries the model's client-scoped
-// OpenAI settings applied here: the transport override and reasoning mode.
+// settings applied here: the transport override, the reasoning mode, and the
+// reasoning override.
 func ModelFromConfig(
 	providerHint string,
 	modelName string,
@@ -747,11 +652,10 @@ func ModelFromConfig(
 	if err := chatopenai.ValidateReasoningMode(provider, callConfig); err != nil {
 		return Model{}, err
 	}
-	openAIConfig := effectiveOpenAIConfig(callConfig)
+	openAIConfig, reasoning := effectiveOpenAIConfig(callConfig)
 
 	apiKey := providerKeys.APIKey(provider)
-	if apiKey == "" &&
-		(!ProviderAllowsAmbientCredentials(provider) || !providerKeys.HasProvider(provider)) {
+	if apiKey == "" {
 		return Model{}, missingProviderAPIKeyError(provider)
 	}
 	baseURL := providerKeys.BaseURL(provider)
@@ -773,58 +677,6 @@ func ModelFromConfig(
 			options = append(options, fantasyanthropic.WithHTTPClient(httpClient))
 		}
 		providerClient, err = fantasyanthropic.New(options...)
-	case fantasyazure.Name:
-		if baseURL == "" {
-			return Model{}, xerrors.New("AZURE_OPENAI_BASE_URL is not set")
-		}
-		azureOpts := []fantasyazure.Option{
-			fantasyazure.WithAPIKey(apiKey),
-			fantasyazure.WithBaseURL(baseURL),
-			fantasyazure.WithUseResponsesAPI(),
-			fantasyazure.WithUserAgent(userAgent),
-		}
-		if len(extraHeaders) > 0 {
-			azureOpts = append(azureOpts, fantasyazure.WithHeaders(extraHeaders))
-		}
-		if httpClient != nil {
-			azureOpts = append(azureOpts, fantasyazure.WithHTTPClient(httpClient))
-		}
-		providerClient, err = fantasyazure.New(azureOpts...)
-	case fantasybedrock.Name:
-		bedrockOpts := []fantasybedrock.Option{
-			fantasybedrock.WithUserAgent(userAgent),
-		}
-		if region := providerKeys.Region(provider); region != "" {
-			bedrockOpts = append(bedrockOpts, fantasybedrock.WithRegion(region))
-		}
-		if apiKey != "" {
-			bedrockOpts = append(bedrockOpts, fantasybedrock.WithAPIKey(apiKey))
-		}
-		if len(extraHeaders) > 0 {
-			bedrockOpts = append(bedrockOpts, fantasybedrock.WithHeaders(extraHeaders))
-		}
-		if baseURL != "" {
-			bedrockOpts = append(bedrockOpts, fantasybedrock.WithBaseURL(baseURL))
-		}
-		if httpClient != nil {
-			bedrockOpts = append(bedrockOpts, fantasybedrock.WithHTTPClient(httpClient))
-		}
-		providerClient, err = fantasybedrock.New(bedrockOpts...)
-	case fantasygoogle.Name:
-		options := []fantasygoogle.Option{
-			fantasygoogle.WithGeminiAPIKey(apiKey),
-			fantasygoogle.WithUserAgent(userAgent),
-		}
-		if len(extraHeaders) > 0 {
-			options = append(options, fantasygoogle.WithHeaders(extraHeaders))
-		}
-		if baseURL != "" {
-			options = append(options, fantasygoogle.WithBaseURL(baseURL))
-		}
-		if httpClient != nil {
-			options = append(options, fantasygoogle.WithHTTPClient(httpClient))
-		}
-		providerClient, err = fantasygoogle.New(options...)
 	case fantasyopenai.Name:
 		// Resolved once here so a later mutation of the config cannot move
 		// the client off the transport NewModel records.
@@ -844,8 +696,8 @@ func ModelFromConfig(
 		if httpClient != nil {
 			options = append(options, fantasyopenai.WithHTTPClient(httpClient))
 		}
-		if openAIConfig != nil && openAIConfig.ReasoningModel != nil {
-			reasoningModel := *openAIConfig.ReasoningModel
+		if reasoning != nil {
+			reasoningModel := *reasoning
 			options = append(options, fantasyopenai.WithReasoningModelFunc(func(string) bool { return reasoningModel }))
 		}
 		// The pinned SDK reinterprets pre-serialization overlay keys as JSON paths.
@@ -855,7 +707,7 @@ func ModelFromConfig(
 		}
 		providerClient, err = fantasyopenai.New(options...)
 	case fantasyopenaicompat.Name:
-		httpClient = withOpenAICompatRequestPatches(httpClient, baseURL, modelID)
+		httpClient = withOpenAICompatRequestPatches(httpClient)
 		options := []fantasyopenaicompat.Option{
 			fantasyopenaicompat.WithAPIKey(apiKey),
 			fantasyopenaicompat.WithUserAgent(userAgent),
@@ -869,34 +721,13 @@ func ModelFromConfig(
 		if httpClient != nil {
 			options = append(options, fantasyopenaicompat.WithHTTPClient(httpClient))
 		}
+		if reasoning != nil {
+			reasoningModel := *reasoning
+			options = append(options, fantasyopenaicompat.WithLanguageModelOptions(
+				fantasyopenai.WithLanguageModelReasoningModelFunc(func(string) bool { return reasoningModel }),
+			))
+		}
 		providerClient, err = fantasyopenaicompat.New(options...)
-	case fantasyopenrouter.Name:
-		routerOpts := []fantasyopenrouter.Option{
-			fantasyopenrouter.WithAPIKey(apiKey),
-			fantasyopenrouter.WithUserAgent(userAgent),
-		}
-		if len(extraHeaders) > 0 {
-			routerOpts = append(routerOpts, fantasyopenrouter.WithHeaders(extraHeaders))
-		}
-		if httpClient != nil {
-			routerOpts = append(routerOpts, fantasyopenrouter.WithHTTPClient(httpClient))
-		}
-		providerClient, err = fantasyopenrouter.New(routerOpts...)
-	case fantasyvercel.Name:
-		options := []fantasyvercel.Option{
-			fantasyvercel.WithAPIKey(apiKey),
-			fantasyvercel.WithUserAgent(userAgent),
-		}
-		if len(extraHeaders) > 0 {
-			options = append(options, fantasyvercel.WithHeaders(extraHeaders))
-		}
-		if baseURL != "" {
-			options = append(options, fantasyvercel.WithBaseURL(baseURL))
-		}
-		if httpClient != nil {
-			options = append(options, fantasyvercel.WithHTTPClient(httpClient))
-		}
-		providerClient, err = fantasyvercel.New(options...)
 	default:
 		return Model{}, xerrors.Errorf("unsupported model provider %q", provider)
 	}
@@ -911,25 +742,14 @@ func ModelFromConfig(
 	return NewModel(model, openAIConfig), nil
 }
 
-// Providers that allow ambient credentials, such as Bedrock, bypass
-// this helper only after ResolveUserProviderKeys marks them
-// available.
 func missingProviderAPIKeyError(provider string) error {
 	switch provider {
 	case fantasyanthropic.Name:
 		return xerrors.New("ANTHROPIC_API_KEY is not set")
-	case fantasyazure.Name:
-		return xerrors.New("AZURE_OPENAI_API_KEY is not set")
-	case fantasygoogle.Name:
-		return xerrors.New("GOOGLE_API_KEY is not set")
 	case fantasyopenai.Name:
 		return xerrors.New("OPENAI_API_KEY is not set")
 	case fantasyopenaicompat.Name:
 		return xerrors.New("OPENAI_COMPAT_API_KEY is not set")
-	case fantasyopenrouter.Name:
-		return xerrors.New("OPENROUTER_API_KEY is not set")
-	case fantasyvercel.Name:
-		return xerrors.New("VERCEL_API_KEY is not set")
 	default:
 		return xerrors.Errorf("API key for provider %q is not set", provider)
 	}
@@ -938,16 +758,41 @@ func missingProviderAPIKeyError(provider string) error {
 // ProviderOptionsForCall builds the provider options for one inference call.
 // Config conversion and reasoning effort both create OpenAI option structs, so
 // owning them together is what keeps their type aligned with the model's
-// transport. requestedEffort is the caller's per-turn choice, which the
-// config's bounds clamp.
+// transport. requestedEffort is the caller's per-turn choice, which moves to
+// the nearest level the model's reasoning effort setting allows.
 func ProviderOptionsForCall(
 	model Model,
 	config codersdk.ChatModelCallConfig,
 	requestedEffort *string,
 ) fantasy.ProviderOptions {
 	options := providerOptionsFromChatModelConfig(model, config.ProviderOptions)
-	effort := ResolveReasoningEffort(requestedEffort, config.ReasoningEffort)
-	return applyReasoningEffort(model, options, effort)
+	if !model.Valid() {
+		return options
+	}
+	efforts := reasoningEfforts(NormalizeProvider(model.Provider()), model.ModelID(), config)
+	effort := efforts.Resolve(requestedEffort)
+	options = applyReasoningEffort(model, options, effort)
+	options = applyGoogleCompatThinkingConfig(model, options, config, effort)
+	return ensureOpenAIResponsesIncludes(model, options)
+}
+
+// ensureOpenAIResponsesIncludes requests encrypted reasoning on every
+// Responses call, so reasoning can be replayed without provider-side storage.
+// An options block created here leaves Store unset, keeping the provider's
+// default.
+func ensureOpenAIResponsesIncludes(
+	model Model,
+	options fantasy.ProviderOptions,
+) fantasy.ProviderOptions {
+	if !model.transport.UsesResponses() {
+		return options
+	}
+	if options == nil {
+		options = fantasy.ProviderOptions{}
+	}
+	responsesOptions := ensureProviderOptions[fantasyopenai.ResponsesProviderOptions](options, fantasyopenai.Name)
+	responsesOptions.Include = chatopenai.EnsureResponseIncludes(responsesOptions.Include)
+	return options
 }
 
 func providerOptionsFromChatModelConfig(
@@ -971,42 +816,10 @@ func providerOptionsFromChatModelConfig(
 			options.Anthropic,
 		)
 	}
-	if options.Google != nil {
-		var modelID string
-		if model.Valid() {
-			modelID = model.ModelID()
-		}
-		result[fantasygoogle.Name] = googleProviderOptionsFromChatConfig(
-			modelID,
-			options.Google,
-		)
-	}
 	if options.OpenAICompat != nil {
 		result[fantasyopenaicompat.Name] = openAICompatProviderOptionsFromChatConfig(
 			options.OpenAICompat,
 		)
-	}
-	if options.OpenRouter != nil {
-		result[fantasyopenrouter.Name] = openRouterProviderOptionsFromChatConfig(
-			options.OpenRouter,
-		)
-	}
-	if options.Vercel != nil {
-		result[fantasyvercel.Name] = vercelProviderOptionsFromChatConfig(
-			options.Vercel,
-		)
-	}
-
-	// Google models backed by an AI Provider route through the
-	// OpenAI-compatible client, which ignores the fantasygoogle options key,
-	// so a pinned thinking configuration must also travel as the compat
-	// request's extra_body for the transport patch to honor it.
-	if options.Google != nil && options.Google.ThinkingConfig != nil &&
-		model.Valid() && NormalizeProvider(model.Provider()) == fantasyopenaicompat.Name {
-		if extraBody := googleCompatExtraBodyFromThinkingConfig(model.ModelID(), options.Google.ThinkingConfig); extraBody != nil {
-			compatOptions := ensureProviderOptions[fantasyopenaicompat.ProviderOptions](result, fantasyopenaicompat.Name)
-			compatOptions.ExtraBody = extraBody
-		}
 	}
 
 	if len(result) == 0 {
@@ -1031,112 +844,10 @@ func anthropicProviderOptionsFromChatConfig(
 	return result
 }
 
-func googleProviderOptionsFromChatConfig(
-	modelID string,
-	options *codersdk.ChatModelGoogleProviderOptions,
-) *fantasygoogle.ProviderOptions {
-	result := &fantasygoogle.ProviderOptions{
-		CachedContent: strings.TrimSpace(options.CachedContent),
-		Threshold:     strings.TrimSpace(options.Threshold),
-	}
-	if options.ThinkingConfig != nil {
-		result.ThinkingConfig = &fantasygoogle.ThinkingConfig{
-			ThinkingBudget:  options.ThinkingConfig.ThinkingBudget,
-			IncludeThoughts: options.ThinkingConfig.IncludeThoughts,
-		}
-		// Each Gemini model accepts a different thinking_level subset and
-		// pre-Gemini-3 models reject the field entirely, so clamp a pinned
-		// level into the model's supported set and drop it for models
-		// without support. Gating here rather than at config save time
-		// also covers updates that switch a config's model without
-		// resubmitting options.
-		if pinned := GoogleThinkingLevelFromChat(options.ThinkingConfig.ThinkingLevel); pinned != nil {
-			if supported := googleSupportedThinkingLevels(modelID); len(supported) > 0 {
-				level := clampGoogleThinkingLevel(*pinned, supported)
-				result.ThinkingConfig.ThinkingLevel = &level
-			}
-		}
-	}
-	if options.SafetySettings != nil {
-		result.SafetySettings = make(
-			[]fantasygoogle.SafetySetting,
-			0,
-			len(options.SafetySettings),
-		)
-		for _, setting := range options.SafetySettings {
-			result.SafetySettings = append(result.SafetySettings, fantasygoogle.SafetySetting{
-				Category:  strings.TrimSpace(setting.Category),
-				Threshold: strings.TrimSpace(setting.Threshold),
-			})
-		}
-	}
-	return result
-}
-
 func openAICompatProviderOptionsFromChatConfig(
 	options *codersdk.ChatModelOpenAICompatProviderOptions,
 ) *fantasyopenaicompat.ProviderOptions {
 	return &fantasyopenaicompat.ProviderOptions{
 		User: chatutil.NormalizedStringPointer(options.User),
 	}
-}
-
-func openRouterProviderOptionsFromChatConfig(
-	options *codersdk.ChatModelOpenRouterProviderOptions,
-) *fantasyopenrouter.ProviderOptions {
-	result := &fantasyopenrouter.ProviderOptions{
-		ExtraBody:         options.ExtraBody,
-		IncludeUsage:      options.IncludeUsage,
-		LogitBias:         options.LogitBias,
-		LogProbs:          options.LogProbs,
-		ParallelToolCalls: options.ParallelToolCalls,
-		User:              chatutil.NormalizedStringPointer(options.User),
-	}
-	if options.Reasoning != nil {
-		result.Reasoning = &fantasyopenrouter.ReasoningOptions{
-			Enabled:   options.Reasoning.Enabled,
-			Exclude:   options.Reasoning.Exclude,
-			MaxTokens: options.Reasoning.MaxTokens,
-		}
-	}
-	if options.Provider != nil {
-		result.Provider = &fantasyopenrouter.Provider{
-			Order:             options.Provider.Order,
-			AllowFallbacks:    options.Provider.AllowFallbacks,
-			RequireParameters: options.Provider.RequireParameters,
-			DataCollection:    chatutil.NormalizedStringPointer(options.Provider.DataCollection),
-			Only:              options.Provider.Only,
-			Ignore:            options.Provider.Ignore,
-			Quantizations:     options.Provider.Quantizations,
-			Sort:              chatutil.NormalizedStringPointer(options.Provider.Sort),
-		}
-	}
-	return result
-}
-
-func vercelProviderOptionsFromChatConfig(
-	options *codersdk.ChatModelVercelProviderOptions,
-) *fantasyvercel.ProviderOptions {
-	result := &fantasyvercel.ProviderOptions{
-		User:              chatutil.NormalizedStringPointer(options.User),
-		LogitBias:         options.LogitBias,
-		LogProbs:          options.LogProbs,
-		TopLogProbs:       options.TopLogProbs,
-		ParallelToolCalls: options.ParallelToolCalls,
-		ExtraBody:         options.ExtraBody,
-	}
-	if options.Reasoning != nil {
-		result.Reasoning = &fantasyvercel.ReasoningOptions{
-			Enabled:   options.Reasoning.Enabled,
-			MaxTokens: options.Reasoning.MaxTokens,
-			Exclude:   options.Reasoning.Exclude,
-		}
-	}
-	if options.ProviderOptions != nil {
-		result.ProviderOptions = &fantasyvercel.GatewayProviderOptions{
-			Order:  options.ProviderOptions.Order,
-			Models: options.ProviderOptions.Models,
-		}
-	}
-	return result
 }

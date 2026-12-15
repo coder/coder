@@ -30,56 +30,55 @@ const (
 // Workspace is a deployment of a template. It references a specific
 // version and can be updated.
 type Workspace struct {
-	ID        uuid.UUID `json:"id" format:"uuid"`
-	CreatedAt time.Time `json:"created_at" format:"date-time"`
-	UpdatedAt time.Time `json:"updated_at" format:"date-time"`
-	OwnerID   uuid.UUID `json:"owner_id" format:"uuid"`
-	// OwnerName is the username of the owner of the workspace.
-	OwnerName                            string              `json:"owner_name"`
-	OwnerAvatarURL                       string              `json:"owner_avatar_url"`
-	OrganizationID                       uuid.UUID           `json:"organization_id" format:"uuid"`
-	OrganizationName                     string              `json:"organization_name"`
-	TemplateID                           uuid.UUID           `json:"template_id" format:"uuid"`
-	TemplateName                         string              `json:"template_name"`
-	TemplateDisplayName                  string              `json:"template_display_name"`
-	TemplateIcon                         string              `json:"template_icon"`
-	TemplateAllowUserCancelWorkspaceJobs bool                `json:"template_allow_user_cancel_workspace_jobs"`
-	TemplateActiveVersionID              uuid.UUID           `json:"template_active_version_id" format:"uuid"`
-	TemplateRequireActiveVersion         bool                `json:"template_require_active_version"`
-	TemplateUseClassicParameterFlow      bool                `json:"template_use_classic_parameter_flow"`
-	LatestBuild                          WorkspaceBuild      `json:"latest_build"`
-	LatestAppStatus                      *WorkspaceAppStatus `json:"latest_app_status"`
-	Outdated                             bool                `json:"outdated"`
-	Name                                 string              `json:"name"`
-	AutostartSchedule                    *string             `json:"autostart_schedule,omitempty"`
-	TTLMillis                            *int64              `json:"ttl_ms,omitempty"`
-	LastUsedAt                           time.Time           `json:"last_used_at" format:"date-time"`
-	// DeletingAt indicates the time at which the workspace will be permanently deleted.
-	// A workspace is eligible for deletion if it is dormant (a non-nil dormant_at value)
-	// and a value has been specified for time_til_dormant_autodelete on its template.
-	DeletingAt *time.Time `json:"deleting_at" format:"date-time"`
-	// DormantAt being non-nil indicates a workspace that is dormant.
-	// A dormant workspace is no longer accessible must be activated.
-	// It is subject to deletion if it breaches
-	// the duration of the time_til_ field on its template.
-	DormantAt *time.Time `json:"dormant_at" format:"date-time"`
-	// Health shows the health of the workspace and information about
-	// what is causing an unhealthy status.
-	Health           WorkspaceHealth  `json:"health"`
-	AutomaticUpdates AutomaticUpdates `json:"automatic_updates" enums:"always,never"`
-	// AllowRenames is the effective rename permission for this workspace,
-	// derived from the template's allow_workspace_renames setting and the
-	// deprecated deployment-wide flag.
-	AllowRenames bool       `json:"allow_renames"`
-	Favorite     bool       `json:"favorite"`
-	NextStartAt  *time.Time `json:"next_start_at" format:"date-time"`
-	// IsPrebuild indicates whether the workspace is a prebuilt workspace.
-	// Prebuilt workspaces are owned by the prebuilds system user and have specific behavior,
-	// such as being managed differently from regular workspaces.
-	// Once a prebuilt workspace is claimed by a user, it transitions to a regular workspace,
-	// and IsPrebuild returns false.
-	IsPrebuild bool                   `json:"is_prebuild"`
-	SharedWith []SharedWorkspaceActor `json:"shared_with,omitempty"`
+	ID        uuid.UUID `json:"id" format:"uuid" wsrelated:""`
+	CreatedAt time.Time `json:"created_at" format:"date-time" wsrelated:""`
+	UpdatedAt time.Time `json:"updated_at" format:"date-time" wsrelated:""`
+	OwnerID   uuid.UUID `json:"owner_id" format:"uuid" wsrelated:""`
+	// The username of the owner of the workspace.
+	OwnerName                            string              `json:"owner_name" wsrelated:""`
+	OwnerAvatarURL                       string              `json:"owner_avatar_url" wsrelated:""`
+	OrganizationID                       uuid.UUID           `json:"organization_id" format:"uuid" wsrelated:""`
+	OrganizationName                     string              `json:"organization_name" wsrelated:""`
+	TemplateID                           uuid.UUID           `json:"template_id" format:"uuid" wsrelated:""`
+	TemplateName                         string              `json:"template_name" wsrelated:""`
+	TemplateDisplayName                  string              `json:"template_display_name" wsrelated:""`
+	TemplateIcon                         string              `json:"template_icon" wsrelated:""`
+	TemplateAllowUserCancelWorkspaceJobs bool                `json:"template_allow_user_cancel_workspace_jobs" wsrelated:"template"`
+	TemplateActiveVersionID              uuid.UUID           `json:"template_active_version_id" format:"uuid" wsrelated:"template"`
+	TemplateRequireActiveVersion         bool                `json:"template_require_active_version" wsrelated:"template"`
+	TemplateUseClassicParameterFlow      bool                `json:"template_use_classic_parameter_flow" wsrelated:"template"`
+	LatestBuild                          WorkspaceBuild      `json:"latest_build" wsrelated:"latest_build"`
+	LatestAppStatus                      *WorkspaceAppStatus `json:"latest_app_status" wsrelated:"latest_build.resources.agents.apps.statuses"`
+	Outdated                             bool                `json:"outdated" wsrelated:"template,latest_build"`
+	Name                                 string              `json:"name" wsrelated:""`
+	AutostartSchedule                    *string             `json:"autostart_schedule,omitempty" wsrelated:""`
+	TTLMillis                            *int64              `json:"ttl_ms,omitempty" wsrelated:"template"`
+	LastUsedAt                           time.Time           `json:"last_used_at" format:"date-time" wsrelated:""`
+	// When the workspace will be permanently deleted. A workspace is eligible for
+	// deletion if it is dormant (a non-nil `dormant_at` value) and a value has
+	// been specified for time_til_dormant_autodelete on its template.
+	DeletingAt *time.Time `json:"deleting_at" format:"date-time" wsrelated:""`
+	// A non-nil value indicates a workspace that is dormant. A dormant workspace
+	// is no longer accessible and must be activated. It is subject to deletion if
+	// it breaches the duration of the time_til_ field on its template.
+	DormantAt *time.Time `json:"dormant_at" format:"date-time" wsrelated:""`
+	// Shows the health of the workspace and information about what is causing an
+	// unhealthy status.
+	Health           WorkspaceHealth  `json:"health" wsrelated:"latest_build.resources.agents"`
+	AutomaticUpdates AutomaticUpdates `json:"automatic_updates" wsrelated:""`
+	// The effective rename permission for this workspace, derived from the
+	// template's allow_workspace_renames setting and the deprecated
+	// deployment-wide flag.
+	AllowRenames bool       `json:"allow_renames" wsrelated:"template"`
+	Favorite     bool       `json:"favorite" wsrelated:""`
+	NextStartAt  *time.Time `json:"next_start_at" format:"date-time" wsrelated:""`
+	// Whether the workspace is a prebuilt workspace. Prebuilt workspaces are owned
+	// by the prebuilds system user and have specific behavior, such as being
+	// managed differently from regular workspaces. Once a prebuilt workspace is
+	// claimed by a user, it transitions to a regular workspace, and `is_prebuild`
+	// returns false.
+	IsPrebuild bool                   `json:"is_prebuild" wsrelated:""`
+	SharedWith []SharedWorkspaceActor `json:"shared_with,omitempty" wsrelated:""`
 }
 
 func (w Workspace) FullName() string {
@@ -122,23 +121,29 @@ type CreateWorkspaceBuildRequest struct {
 	TemplateVersionID uuid.UUID           `json:"template_version_id,omitempty" format:"uuid"`
 	Transition        WorkspaceTransition `json:"transition" validate:"oneof=start stop delete,required"`
 	DryRun            bool                `json:"dry_run,omitempty"`
-	ProvisionerState  []byte              `json:"state,omitempty"`
-	// Orphan may be set for the Destroy transition.
+	// Overrides the provisioner state for this build. JSON carries it as a
+	// base64 string.
+	ProvisionerState []byte `json:"state,omitempty" swaggertype:"string" format:"byte"`
+	// May be set for the Destroy transition.
 	Orphan bool `json:"orphan,omitempty"`
 	// ParameterValues are optional. It will write params to the 'workspace' scope.
 	// This will overwrite any existing parameters with the same name.
 	// This will not delete old params not included in this list.
 	RichParameterValues []WorkspaceBuildParameter `json:"rich_parameter_values,omitempty"`
+	// Sets or removes workspace secrets for this build. Previous secrets that are
+	// not listed carry forward unless they were ephemeral or a listed secret uses
+	// their env_name or file_path.
+	Secrets []WorkspaceSecretInput `json:"secrets,omitempty"`
 
 	// Log level changes the default logging verbosity of a provider ("info" if empty).
 	LogLevel ProvisionerLogLevel `json:"log_level,omitempty" validate:"omitempty,oneof=debug"`
-	// TemplateVersionPresetID is the ID of the template version preset to use for the build.
+	// The ID of the template version preset to use for the build.
 	TemplateVersionPresetID uuid.UUID `json:"template_version_preset_id,omitempty" format:"uuid"`
-	// Reason sets the reason for the workspace build.
+	// Sets the reason for the workspace build.
 	Reason CreateWorkspaceBuildReason `json:"reason,omitempty" validate:"omitempty,oneof=dashboard cli ssh_connection vscode_connection jetbrains_connection"`
-	// OnSuccess queues a follow-up workspace build after this build succeeds.
-	// It currently supports restarting a workspace by starting it after a
-	// successful stop build.
+	// Queues a follow-up workspace build after this build succeeds. It currently
+	// supports restarting a workspace by starting it after a successful stop
+	// build.
 	OnSuccess *CreateWorkspaceBuildOnSuccessRequest `json:"on_success,omitempty"`
 }
 
@@ -148,29 +153,27 @@ type CreateWorkspaceBuildRequest struct {
 // child build a "start". The child build inherits LogLevel and Reason
 // from the parent CreateWorkspaceBuildRequest.
 type CreateWorkspaceBuildOnSuccessRequest struct {
-	// TemplateVersionID pins the child build to a specific template
-	// version. Pinning requires permission to update the template,
-	// since the active version may change before the child build
-	// runs. When empty, the child build uses the template's active
-	// version at the time it runs.
+	// Pins the child build to a specific template version. Pinning requires
+	// permission to update the template, since the active version may change
+	// before the child build runs. When empty, the child build uses the template's
+	// active version at the time it runs.
 	TemplateVersionID uuid.UUID `json:"template_version_id,omitempty" format:"uuid"`
-	// Transition must be "start". The parent build's transition must
-	// be "stop".
+	// Must be "start". The parent build's transition must be "stop".
 	Transition WorkspaceTransition `json:"transition" validate:"oneof=start,required"`
-	// RichParameterValues are applied to the child build. Parameters
-	// not listed here fall back to their values from the previous
-	// build, matching normal build behavior.
+	// Parameter values applied to the child build. Parameters not listed here fall
+	// back to their values from the previous build, matching normal build
+	// behavior.
 	RichParameterValues []WorkspaceBuildParameter `json:"rich_parameter_values,omitempty"`
-	// TemplateVersionPresetID selects a preset for the child build.
-	// It requires TemplateVersionID to also be set.
+	// Selects a preset for the child build. It requires `template_version_id` to
+	// also be set.
 	TemplateVersionPresetID uuid.UUID `json:"template_version_preset_id,omitempty" format:"uuid"`
 }
 
 type WorkspaceOptions struct {
 	IncludeDeleted bool `json:"include_deleted,omitempty"`
-	// IncludeRelated selects which related data to load alongside the workspace.
-	// A nil value loads everything; a non-nil value is encoded into the
-	// include_related query parameter and loads only the selected data.
+	// Selects which related data to load alongside the workspace. A nil value
+	// loads everything. A non-nil value is encoded into the include_related query
+	// parameter and loads only the selected data.
 	IncludeRelated *wsrelated.Config `json:"include_related,omitempty"`
 }
 
@@ -326,9 +329,9 @@ func (c *Client) UpdateWorkspace(ctx context.Context, id uuid.UUID, req UpdateWo
 
 // UpdateWorkspaceAutostartRequest is a request to update a workspace's autostart schedule.
 type UpdateWorkspaceAutostartRequest struct {
-	// Schedule is expected to be of the form `CRON_TZ=<IANA Timezone> <min> <hour> * * <dow>`
-	// Example: `CRON_TZ=US/Central 30 9 * * 1-5` represents 0930 in the timezone US/Central
-	// on weekdays (Mon-Fri). `CRON_TZ` defaults to UTC if not present.
+	// Expected to be of the form `CRON_TZ=<IANA Timezone> <min> <hour> * * <dow>`
+	// Example: `CRON_TZ=US/Central 30 9 * * 1-5` represents 0930 in the timezone
+	// US/Central on weekdays (Mon-Fri). `CRON_TZ` defaults to UTC if not present.
 	Schedule *string `json:"schedule,omitempty"`
 }
 
@@ -389,9 +392,9 @@ func (c *Client) PutExtendWorkspace(ctx context.Context, id uuid.UUID, req PutEx
 
 type PostWorkspaceUsageRequest struct {
 	AgentID uuid.UUID `json:"agent_id" format:"uuid"`
-	// AppName is any name for the app reporting usage. The server normalizes
-	// it at ingestion, so a new app needs no server change. The UsageAppName
-	// constants are the well-known names.
+	// Any name for the app reporting usage. The server normalizes it at ingestion,
+	// so a new app needs no server change. The UsageAppName constants are the
+	// well-known names.
 	AppName string `json:"app_name"`
 }
 
@@ -405,6 +408,7 @@ const (
 	UsageAppNameJetbrains       UsageAppName = "jetbrains"
 	UsageAppNameReconnectingPty UsageAppName = "reconnecting-pty"
 	UsageAppNameSSH             UsageAppName = "ssh"
+	UsageAppNamePortForwarding  UsageAppName = "port_forwarding"
 )
 
 // PostWorkspaceUsage marks the workspace as having been used recently and records an app stat.
@@ -550,33 +554,35 @@ func (c *Client) UpdateWorkspaceAutomaticUpdates(ctx context.Context, id uuid.UU
 }
 
 type WorkspaceFilter struct {
-	// Owner can be "me" or a username
+	// Can be "me" or a username, or a comma-separated list of them to match any of.
 	Owner string `json:"owner,omitempty" typescript:"-"`
-	// Template is a template name
+	// A template name, or a comma-separated list of names to match any of
 	Template string `json:"template,omitempty" typescript:"-"`
-	// Name will return partial matches
+	// Returns partial matches.
 	Name string `json:"name,omitempty" typescript:"-"`
-	// Status is a workspace status, which is really the status of the latest build
+	// A workspace status, which is really the status of the latest build, or a
+	// comma-separated list of statuses to match any of
 	Status string `json:"status,omitempty" typescript:"-"`
-	// Organization is an organization name or ID
+	// An organization name or ID
 	Organization string `json:"organization,omitempty" typescript:"-"`
-	// Offset is the number of workspaces to skip before returning results.
+	// The number of workspaces to skip before returning results.
 	Offset int `json:"offset,omitempty" typescript:"-"`
-	// Limit is a limit on the number of workspaces returned.
+	// A limit on the number of workspaces returned.
 	Limit int `json:"limit,omitempty" typescript:"-"`
-	// Shared is a whether the workspace is shared with any users or groups
+	// Whether the workspace is shared with any users or groups.
 	Shared *bool `json:"shared,omitempty" typescript:"-"`
-	// SharedWithUser is the username or ID of the user that the workspace is shared with
+	// The username or ID of the user that the workspace is shared with
 	SharedWithUser string `json:"shared_with_user,omitempty" typescript:"-"`
-	// SharedWithGroup is the group name, group ID, or <org name>/<group name> of the group that the workspace is shared with
+	// The group name, group ID, or `<org name>/<group name>` of the group that the
+	// workspace is shared with
 	SharedWithGroup string `json:"shared_with_group,omitempty" typescript:"-"`
-	// User is "me", a username, or a user ID. It matches workspaces the user
-	// owns or that are shared with them directly or through a group.
+	// "me", a username, or a user ID. It matches workspaces the user owns or that
+	// are shared with them directly or through a group.
 	User string `json:"user,omitempty" typescript:"-"`
-	// IncludeAgentMetadata expands each agent in the response with the
-	// named metadata keys. It does not filter the returned workspaces.
+	// Expands each agent in the response with the named metadata keys. It does not
+	// filter the returned workspaces.
 	IncludeAgentMetadata []string `json:"include_agent_metadata,omitempty" typescript:"-"`
-	// FilterQuery supports a raw filter query string
+	// Supports a raw filter query string.
 	FilterQuery string `json:"q,omitempty"`
 }
 
@@ -649,12 +655,20 @@ func (c *Client) Workspaces(ctx context.Context, filter WorkspaceFilter) (Worksp
 }
 
 // WorkspaceByOwnerAndName returns a workspace by the owner's UUID and the workspace's name.
-func (c *Client) WorkspaceByOwnerAndName(ctx context.Context, owner string, name string, params WorkspaceOptions) (Workspace, error) {
-	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/users/%s/workspace/%s", owner, name), nil, func(r *http.Request) {
-		q := r.URL.Query()
-		q.Set("include_deleted", fmt.Sprintf("%t", params.IncludeDeleted))
-		r.URL.RawQuery = q.Encode()
-	})
+func (c *Client) WorkspaceByOwnerAndName(ctx context.Context, owner string, name string, opts ...WorkspaceOptions) (Workspace, error) {
+	// These identifiers must remain individual path segments during URL resolution.
+	if err := validateWorkspacePathSegment(owner); err != nil {
+		return Workspace{}, xerrors.Errorf("invalid workspace owner: %w", err)
+	}
+	if err := validateWorkspacePathSegment(name); err != nil {
+		return Workspace{}, xerrors.Errorf("invalid workspace name: %w", err)
+	}
+	reqOpts := make([]RequestOption, 0, len(opts)+1)
+	reqOpts = append(reqOpts, WithQueryParam("include_deleted", "false"))
+	for _, o := range opts {
+		reqOpts = append(reqOpts, o.asRequestOption())
+	}
+	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/users/%s/workspace/%s", owner, name), nil, reqOpts...)
 	if err != nil {
 		return Workspace{}, err
 	}
@@ -666,6 +680,15 @@ func (c *Client) WorkspaceByOwnerAndName(ctx context.Context, owner string, name
 
 	var workspace Workspace
 	return workspace, ReadBodyAsJSON(res, &workspace)
+}
+
+// validateWorkspacePathSegment prevents workspace and user identifiers from
+// changing the endpoint during URL resolution, without restricting legacy names.
+func validateWorkspacePathSegment(identifier string) error {
+	if identifier == "" || identifier == "." || identifier == ".." || strings.ContainsAny(identifier, `/\%?#`) {
+		return xerrors.New("must be a non-empty path segment without slashes, escapes, query, fragment, or dot segments")
+	}
+	return nil
 }
 
 // SplitWorkspaceIdentifier splits an identifier into owner and
@@ -688,9 +711,13 @@ func SplitWorkspaceIdentifier(identifier string) (owner, name string, err error)
 // pair. When the identifier parses as a valid UUID but no workspace
 // exists with that ID, the function falls back to a name-based
 // lookup because workspace names can be valid UUID strings.
-func (c *Client) ResolveWorkspace(ctx context.Context, identifier string) (Workspace, error) {
+//
+// An optional WorkspaceOptions is forwarded to the underlying lookup,
+// so callers can request deleted workspaces or narrow the related data
+// loaded. All options are applied in order, matching Workspace.
+func (c *Client) ResolveWorkspace(ctx context.Context, identifier string, opts ...WorkspaceOptions) (Workspace, error) {
 	if uid, err := uuid.Parse(identifier); err == nil {
-		ws, err := c.Workspace(ctx, uid)
+		ws, err := c.Workspace(ctx, uid, opts...)
 		if err == nil {
 			return ws, nil
 		}
@@ -712,7 +739,7 @@ func (c *Client) ResolveWorkspace(ctx context.Context, identifier string) (Works
 	if err != nil {
 		return Workspace{}, err
 	}
-	return c.WorkspaceByOwnerAndName(ctx, owner, name, WorkspaceOptions{})
+	return c.WorkspaceByOwnerAndName(ctx, owner, name, opts...)
 }
 
 type WorkspaceQuota struct {
@@ -805,7 +832,7 @@ type WorkspaceUser struct {
 
 type SharedWorkspaceActor struct {
 	ID        uuid.UUID                `json:"id" format:"uuid"`
-	ActorType SharedWorkspaceActorType `json:"actor_type" enums:"group,user"`
+	ActorType SharedWorkspaceActorType `json:"actor_type"`
 	Name      string                   `json:"name"`
 	AvatarURL string                   `json:"avatar_url,omitempty" format:"uri"`
 	Roles     []WorkspaceRole          `json:"roles"`
@@ -840,13 +867,13 @@ func (c *Client) WorkspaceACL(ctx context.Context, workspaceID uuid.UUID) (Works
 }
 
 type UpdateWorkspaceACL struct {
-	// UserRoles is a mapping from valid user UUIDs to the workspace role they
-	// should be granted. To remove a user from the workspace, use "" as the role
-	// (available as a constant named codersdk.WorkspaceRoleDeleted)
+	// A mapping from valid user UUIDs to the workspace role they should be
+	// granted. To remove a user from the workspace, use "" as the role (available
+	// as a constant named codersdk.WorkspaceRoleDeleted)
 	UserRoles map[string]WorkspaceRole `json:"user_roles,omitempty"`
-	// GroupRoles is a mapping from valid group UUIDs to the workspace role they
-	// should be granted. To remove a group from the workspace, use "" as the role
-	// (available as a constant named codersdk.WorkspaceRoleDeleted)
+	// A mapping from valid group UUIDs to the workspace role they should be
+	// granted. To remove a group from the workspace, use "" as the role (available
+	// as a constant named codersdk.WorkspaceRoleDeleted)
 	GroupRoles map[string]WorkspaceRole `json:"group_roles,omitempty"`
 }
 
@@ -901,10 +928,10 @@ type WorkspaceBuildUpdate struct {
 	WorkspaceID   uuid.UUID `json:"workspace_id" format:"uuid"`
 	WorkspaceName string    `json:"workspace_name"`
 	BuildID       uuid.UUID `json:"build_id" format:"uuid"`
-	// Transition is the workspace transition type: "start", "stop", or "delete".
+	// The workspace transition type: "start", "stop", or "delete".
 	Transition string `json:"transition"`
-	// JobStatus is the provisioner job status: "pending", "running",
-	// "succeeded", "canceling", "canceled", or "failed".
+	// The provisioner job status: "pending", "running", "succeeded", "canceling",
+	// "canceled", or "failed".
 	JobStatus   string `json:"job_status"`
 	BuildNumber int32  `json:"build_number"`
 }

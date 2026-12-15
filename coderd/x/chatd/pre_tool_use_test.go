@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -245,6 +245,94 @@ func TestPreToolUseHookMalformedToolInputStaysRecoverable(t *testing.T) {
 	require.False(t, failed.LastError.Valid, "the turn must not fail as a hook dispatch error")
 }
 
+// A rejected call still replays with the {} placeholder, while its tool result
+// describes the malformed input that arrived.
+func TestMalformedToolInputReplayDescribesReceivedInput(t *testing.T) {
+	t.Parallel()
+
+	const input = `{"path":"a"}{"path":"b"}`
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, ps := dbtestutil.NewDB(t)
+	var modelCalls atomic.Int32
+	var replay atomic.Pointer[chattest.OpenAIRequest]
+	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+		if !req.Stream {
+			return chattest.OpenAINonStreamingResponse("title")
+		}
+		if modelCalls.Add(1) == 1 {
+			chunk := chattest.OpenAIToolCallChunk("read_file", input)
+			chunk.Choices[0].ToolCalls[0].ID = "call_concatenated"
+			return chattest.OpenAIStreamingResponse(chunk)
+		}
+		replay.CompareAndSwap(nil, req)
+		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("recovered")...)
+	})
+	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+	ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+
+	ctrl := gomock.NewController(t)
+	mockConn := agentconnmock.NewMockAgentConn(ctrl)
+	setupToolExecutionAgentConn(t, mockConn)
+
+	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+		cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+			require.Equal(t, dbAgent.ID, agentID)
+			return mockConn, func() {}, nil
+		}
+	})
+	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+		OrganizationID: org.ID,
+		OwnerID:        user.ID,
+		WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+		AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
+		Title:          "malformed-input-replay",
+		ModelConfigID:  model.ID,
+		InitialUserContent: []codersdk.ChatMessagePart{
+			codersdk.ChatMessageText("read both files"),
+		},
+	})
+	require.NoError(t, err)
+	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+	req := replay.Load()
+	require.NotNil(t, req, "the model must be called again after the rejected call")
+	var body struct {
+		Messages []struct {
+			Role       string `json:"role"`
+			ToolCallID string `json:"tool_call_id"`
+			ToolCalls  []struct {
+				ID       string `json:"id"`
+				Function struct {
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
+	}
+	require.NoError(t, json.Unmarshal(req.RawBody, &body))
+	require.Len(t, body.Messages, len(req.Messages))
+
+	var replayedArgs, toolResult []string
+	for i, message := range body.Messages {
+		for _, call := range message.ToolCalls {
+			if call.ID == "call_concatenated" {
+				replayedArgs = append(replayedArgs, call.Function.Arguments)
+			}
+		}
+		if message.Role == "tool" && message.ToolCallID == "call_concatenated" {
+			toolResult = append(toolResult, req.Messages[i].Content)
+		}
+	}
+	require.Equal(t, []string{`{}`}, replayedArgs, "the rejected call replays with the placeholder input")
+	require.Len(t, toolResult, 1)
+	require.Regexp(t, `\b`+strconv.Itoa(len(input))+`\b`, toolResult[0], "the result reports the byte length received")
+	require.Regexp(t, `\b2\b`, toolResult[0], "the result reports the concatenated value count")
+	require.Contains(t, toolResult[0], "byte offset 13", "the result reports the parse error offset")
+	require.Contains(t, toolResult[0], "placeholder", "the result explains the {} replay")
+	require.Contains(t, toolResult[0], "after top-level value", "the result carries the parse error")
+}
+
 // A tool call cut off by the output token limit gets exactly one error result,
 // never a second malformed-input result from hook admission.
 func TestPreToolUseHookOutputLimitTruncatedToolCallResolvedOnce(t *testing.T) {
@@ -397,64 +485,79 @@ func TestPreToolUseHookOutputLimitTruncatedToolCallResolvedOnce(t *testing.T) {
 	}
 }
 
-// Duplicate tool-use IDs make a hook decision unattributable, so the batch
-// must be rejected even when filtering would otherwise hide the duplication.
+// Duplicate tool-use IDs make results and hook decisions unattributable,
+// so filtering invalid inputs must not hide a collision.
 func TestPreToolUseHookDuplicateToolUseIDWithMalformedSiblingFailsClosed(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		first := chattest.OpenAIToolCallChunk("read_file", `{"path":`)
-		first.Choices[0].ToolCalls[0].ID = "call_duplicate"
-		second := chattest.OpenAIToolCallChunk("read_file", `{"path":"/tmp/allowed.txt"}`).Choices[0].ToolCalls[0]
-		second.ID = "call_duplicate"
-		second.Index = 1
-		first.Choices[0].ToolCalls = append(first.Choices[0].ToolCalls, second)
-		return chattest.OpenAIStreamingResponse(first)
-	})
-	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
-	ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+	for _, tt := range []struct {
+		name         string
+		input        string
+		hooksEnabled bool
+	}{
+		{name: "malformed with hooks", input: `{"path":`, hooksEnabled: true},
+		{name: "schema mismatch without hooks", input: `{}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	var hookCalls atomic.Int32
-	consumer := preToolUseConsumer(t, func(agenthooks.PreToolUseData) string {
-		hookCalls.Add(1)
-		return `{}`
-	})
+			ctx := testutil.Context(t, testutil.WaitLong)
+			db, ps := dbtestutil.NewDB(t)
+			openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				first := chattest.OpenAIToolCallChunk("read_file", tt.input)
+				first.Choices[0].ToolCalls[0].ID = "call_duplicate"
+				second := chattest.OpenAIToolCallChunk("read_file", `{"path":"/tmp/allowed.txt"}`).Choices[0].ToolCalls[0]
+				second.ID = "call_duplicate"
+				second.Index = 1
+				first.Choices[0].ToolCalls = append(first.Choices[0].ToolCalls, second)
+				return chattest.OpenAIStreamingResponse(first)
+			})
+			user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+			ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
 
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-	setupToolExecutionAgentConn(t, mockConn)
+			var hookCalls atomic.Int32
+			consumer := preToolUseConsumer(t, func(agenthooks.PreToolUseData) string {
+				hookCalls.Add(1)
+				return `{}`
+			})
 
-	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
-		cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
-		cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			require.Equal(t, dbAgent.ID, agentID)
-			return mockConn, func() {}, nil
-		}
-	})
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
-		AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
-		Title:          "pre-tool-use-duplicate-id",
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("read the files"),
-		},
-	})
-	require.NoError(t, err)
-	failed := waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusError)
+			ctrl := gomock.NewController(t)
+			mockConn := agentconnmock.NewMockAgentConn(ctrl)
+			setupToolExecutionAgentConn(t, mockConn)
 
-	require.Zero(t, hookCalls.Load(), "a duplicated ID must be rejected before any dispatch")
-	var chatErr codersdk.ChatError
-	require.NoError(t, json.Unmarshal(failed.LastError.RawMessage, &chatErr))
-	require.Contains(t, chatErr.Message, "duplicate tool use ID")
+			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+				if tt.hooksEnabled {
+					cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
+				}
+				cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+					require.Equal(t, dbAgent.ID, agentID)
+					return mockConn, func() {}, nil
+				}
+			})
+			chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+				OrganizationID: org.ID,
+				OwnerID:        user.ID,
+				WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+				AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
+				Title:          "pre-tool-use-duplicate-id",
+				ModelConfigID:  model.ID,
+				InitialUserContent: []codersdk.ChatMessagePart{
+					codersdk.ChatMessageText("read the files"),
+				},
+			})
+			require.NoError(t, err)
+			failed := waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusError)
+
+			require.Zero(t, hookCalls.Load(), "a duplicated ID must be rejected before any dispatch")
+			var chatErr codersdk.ChatError
+			require.NoError(t, json.Unmarshal(failed.LastError.RawMessage, &chatErr))
+			require.Contains(t, chatErr.Message, "duplicate tool use ID")
+		})
+	}
 }
 
 func TestPreToolUseHookDeny(t *testing.T) {
@@ -754,7 +857,7 @@ func TestPreToolUseHookDispatchFailure(t *testing.T) {
 				return chattest.OpenAIStreamingResponse(chunk)
 			})
 			user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
-			consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 				var request agenthooks.Request
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 				if request.Type != agenthooks.EventPreToolUse {
@@ -768,8 +871,7 @@ func TestPreToolUseHookDispatchFailure(t *testing.T) {
 				}
 				_, err := w.Write([]byte(tt.response))
 				require.NoError(t, err)
-			}))
-			t.Cleanup(consumer.Close)
+			})
 
 			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
 				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
@@ -827,7 +929,7 @@ func TestPreToolUseHookErrorRetryRedispatchesSiblings(t *testing.T) {
 	var secondCalls atomic.Int32
 	var failSecond atomic.Bool
 	failSecond.Store(true)
-	consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 		var request agenthooks.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 		if request.Type != agenthooks.EventPreToolUse {
@@ -852,8 +954,7 @@ func TestPreToolUseHookErrorRetryRedispatchesSiblings(t *testing.T) {
 		default:
 			t.Fatalf("unexpected tool use ID %q", data.ToolUseID)
 		}
-	}))
-	t.Cleanup(consumer.Close)
+	})
 
 	ctrl := gomock.NewController(t)
 	mockConn := agentconnmock.NewMockAgentConn(ctrl)
@@ -1096,7 +1197,7 @@ func seedPendingToolCall(
 	})
 	require.NoError(t, err)
 	machine := chatstate.NewChatMachine(db, ps, created.Chat.ID)
-	require.NoError(t, machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+	_, err = machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		_, err := tx.CommitStep(chatstate.CommitStepInput{Messages: []chatstate.Message{
 			{
 				Role:           database.ChatMessageRoleAssistant,
@@ -1107,7 +1208,8 @@ func seedPendingToolCall(
 			},
 		}})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 	return created.Chat.ID
 }
 
@@ -1160,120 +1262,178 @@ func TestPreToolUseHookDynamicDeny(t *testing.T) {
 	require.Contains(t, string(result.Result), "Reason: dynamic denied.")
 }
 
-func TestPreToolUseHookRejectsAmbiguousToolInput(t *testing.T) {
+func TestPreToolUseHookRejectsInvalidToolInput(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
-	var modelCalls atomic.Int32
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		if modelCalls.Add(1) == 1 {
-			chunk := chattest.OpenAIToolCallChunk("read_file",
-				`{"path":"/tmp/allowed.txt","PATH":"/tmp/secret.txt"}`)
-			chunk.Choices[0].ToolCalls[0].ID = "call_ambiguous"
-			return chattest.OpenAIStreamingResponse(chunk)
-		}
-		return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
-	})
-	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
-	ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+	for _, tt := range []struct {
+		name         string
+		input        string
+		wantErr      string
+		hooksEnabled bool
+	}{
+		{name: "case mismatch", input: `{"path":"/tmp/allowed.txt","PATH":"/tmp/secret.txt"}`, wantErr: "only by case", hooksEnabled: true},
+		{name: "duplicate key without hooks", input: `{"path":"/tmp/allowed.txt","path":"/tmp/secret.txt"}`, wantErr: "repeats the key"},
+		{name: "schema mismatch", input: `{}`, wantErr: "missing properties", hooksEnabled: true},
+		{name: "schema mismatch without hooks", input: `{}`, wantErr: "missing properties"},
+		// null decodes into a nil offset and lets read_file run, but the
+		// schema requires an integer when offset is present.
+		{name: "null offset", input: `{"path":"/tmp/allowed.txt","offset":null}`, wantErr: `want "integer"`, hooksEnabled: true},
+		{name: "null offset without hooks", input: `{"path":"/tmp/allowed.txt","offset":null}`, wantErr: `want "integer"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	var hookCalls atomic.Int32
-	consumer := preToolUseConsumer(t, func(agenthooks.PreToolUseData) string {
-		hookCalls.Add(1)
-		return `{}`
-	})
+			ctx := testutil.Context(t, testutil.WaitLong)
+			db, ps := dbtestutil.NewDB(t)
+			var modelCalls atomic.Int32
+			var modelSawValidationError atomic.Bool
+			openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				if modelCalls.Add(1) == 1 {
+					chunk := chattest.OpenAIToolCallChunk("read_file", tt.input)
+					chunk.Choices[0].ToolCalls[0].ID = "call_invalid"
+					return chattest.OpenAIStreamingResponse(chunk)
+				}
+				for _, message := range req.Messages {
+					if message.Role == "tool" && strings.Contains(message.Content, "input is invalid") {
+						modelSawValidationError.Store(true)
+					}
+				}
+				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("done")...)
+			})
+			user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+			ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
 
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-	setupToolExecutionAgentConn(t, mockConn)
-	mockConn.EXPECT().ReadFileLines(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		Times(0)
+			var hookCalls atomic.Int32
+			consumer := preToolUseConsumer(t, func(agenthooks.PreToolUseData) string {
+				hookCalls.Add(1)
+				return `{}`
+			})
 
-	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
-		cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
-		cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			require.Equal(t, dbAgent.ID, agentID)
-			return mockConn, func() {}, nil
-		}
-	})
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
-		AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
-		Title:          "pre-tool-use-ambiguous",
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("read the file"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+			ctrl := gomock.NewController(t)
+			mockConn := agentconnmock.NewMockAgentConn(ctrl)
+			setupToolExecutionAgentConn(t, mockConn)
+			var toolCalls atomic.Int32
+			mockConn.EXPECT().ReadFileLines(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Do(func(_ context.Context, path string, offset, limit int64, _ workspacesdk.ReadFileLinesLimits) {
+					t.Logf("read_file executed: path=%q offset=%d limit=%d", path, offset, limit)
+					toolCalls.Add(1)
+				}).
+				Return(workspacesdk.ReadFileLinesResponse{
+					Success: true, FileSize: 4, TotalLines: 1, LinesRead: 1, Content: "data",
+				}, nil).
+				AnyTimes()
 
-	require.Zero(t, hookCalls.Load())
-	result := requireToolResultPart(t, chatToolParts(ctx, t, db, chat.ID), "read_file")
-	require.True(t, result.IsError)
-	require.Contains(t, string(result.Result), "input is ambiguous")
-	require.Contains(t, string(result.Result), "only by case")
+			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+				if tt.hooksEnabled {
+					cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
+				}
+				cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+					require.Equal(t, dbAgent.ID, agentID)
+					return mockConn, func() {}, nil
+				}
+			})
+			chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+				OrganizationID: org.ID,
+				OwnerID:        user.ID,
+				WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+				AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
+				Title:          "pre-tool-use-invalid",
+				ModelConfigID:  model.ID,
+				InitialUserContent: []codersdk.ChatMessagePart{
+					codersdk.ChatMessageText("read the file"),
+				},
+			})
+			require.NoError(t, err)
+			waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+			require.Zero(t, toolCalls.Load(), "schema-invalid input must not reach the workspace tool")
+			require.Zero(t, hookCalls.Load())
+			result := requireToolResultPart(t, chatToolParts(ctx, t, db, chat.ID), "read_file")
+			require.True(t, result.IsError)
+			var failure struct {
+				Error string `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(result.Result, &failure))
+			require.Contains(t, failure.Error, "input is invalid")
+			require.Contains(t, failure.Error, tt.wantErr)
+			require.Equal(t, int32(2), modelCalls.Load())
+			require.True(t, modelSawValidationError.Load(), "the model must receive the validation error")
+			updated, err := db.GetChatByID(ctx, chat.ID)
+			require.NoError(t, err)
+			require.False(t, updated.LastError.Valid)
+		})
+	}
 }
 
-func TestPreToolUseHookRejectsAmbiguousInputOverride(t *testing.T) {
+func TestPreToolUseHookRejectsInvalidInputOverride(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitLong)
-	db, ps := dbtestutil.NewDB(t)
-	openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
-		if !req.Stream {
-			return chattest.OpenAINonStreamingResponse("title")
-		}
-		chunk := chattest.OpenAIToolCallChunk("read_file", `{"path":"/tmp/before.txt"}`)
-		chunk.Choices[0].ToolCalls[0].ID = "call_override"
-		return chattest.OpenAIStreamingResponse(chunk)
-	})
-	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
-	ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
+	for _, tt := range []struct {
+		input   string
+		wantErr string
+	}{
+		{input: `{"path":"/tmp/after.txt","PATH":"/tmp/secret.txt"}`, wantErr: `input key "PATH" differs from schema property "path" only by case`},
+		{input: `{}`, wantErr: `missing properties: ["path"]`},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			t.Parallel()
 
-	consumer := preToolUseConsumer(t, func(agenthooks.PreToolUseData) string {
-		return `{"permission":{"decision":"allow","input_override":{"path":"/tmp/after.txt","PATH":"/tmp/secret.txt"}}}`
-	})
+			ctx := testutil.Context(t, testutil.WaitLong)
+			db, ps := dbtestutil.NewDB(t)
+			openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				chunk := chattest.OpenAIToolCallChunk("read_file", `{"path":"/tmp/before.txt"}`)
+				chunk.Choices[0].ToolCalls[0].ID = "call_override"
+				return chattest.OpenAIStreamingResponse(chunk)
+			})
+			user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
+			ws, dbAgent := seedWorkspaceWithAgent(t, db, user.ID)
 
-	ctrl := gomock.NewController(t)
-	mockConn := agentconnmock.NewMockAgentConn(ctrl)
-	setupToolExecutionAgentConn(t, mockConn)
-	mockConn.EXPECT().ReadFileLines(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		Times(0)
+			consumer := preToolUseConsumer(t, func(agenthooks.PreToolUseData) string {
+				return `{"permission":{"decision":"allow","input_override":` + tt.input + `}}`
+			})
 
-	server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
-		cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
-		cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
-		cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
-			require.Equal(t, dbAgent.ID, agentID)
-			return mockConn, func() {}, nil
-		}
-	})
-	chat, err := server.CreateChat(ctx, chatd.CreateOptions{
-		OrganizationID: org.ID,
-		OwnerID:        user.ID,
-		WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
-		AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
-		Title:          "pre-tool-use-ambiguous-override",
-		ModelConfigID:  model.ID,
-		InitialUserContent: []codersdk.ChatMessagePart{
-			codersdk.ChatMessageText("read the file"),
-		},
-	})
-	require.NoError(t, err)
-	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusError)
+			ctrl := gomock.NewController(t)
+			mockConn := agentconnmock.NewMockAgentConn(ctrl)
+			setupToolExecutionAgentConn(t, mockConn)
+			mockConn.EXPECT().ReadFileLines(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Times(0)
 
-	failed, err := db.GetChatByID(ctx, chat.ID)
-	require.NoError(t, err)
-	require.Contains(t, chatLastErrorMessage(failed.LastError),
-		`hook input override for tool read_file: input key "PATH" differs from schema property "path" only by case`)
+			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+				cfg.HookDispatcher = newHookDispatcher(t, db, consumer)
+				cfg.AgentConn = func(_ context.Context, agentID uuid.UUID) (workspacesdk.AgentConn, func(), error) {
+					require.Equal(t, dbAgent.ID, agentID)
+					return mockConn, func() {}, nil
+				}
+			})
+			chat, err := server.CreateChat(ctx, chatd.CreateOptions{
+				OrganizationID: org.ID,
+				OwnerID:        user.ID,
+				WorkspaceID:    uuid.NullUUID{UUID: ws.ID, Valid: true},
+				AgentID:        uuid.NullUUID{UUID: dbAgent.ID, Valid: true},
+				Title:          "pre-tool-use-invalid-override",
+				ModelConfigID:  model.ID,
+				InitialUserContent: []codersdk.ChatMessagePart{
+					codersdk.ChatMessageText("read the file"),
+				},
+			})
+			require.NoError(t, err)
+			waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusError)
+
+			failed, err := db.GetChatByID(ctx, chat.ID)
+			require.NoError(t, err)
+			require.Contains(t, chatLastErrorMessage(failed.LastError),
+				"hook input override for tool read_file:")
+			require.Contains(t, chatLastErrorMessage(failed.LastError), tt.wantErr)
+		})
+	}
 }
 
 func requireNoClientVisibleText(ctx context.Context, t *testing.T, db database.Store, chatID uuid.UUID, text string) {
@@ -1309,9 +1469,9 @@ func requireModelOnlyTextCount(ctx context.Context, t *testing.T, db database.St
 	require.Equal(t, count, found)
 }
 
-func preToolUseConsumer(t *testing.T, response func(agenthooks.PreToolUseData) string) *httptest.Server {
+func preToolUseConsumer(t *testing.T, response func(agenthooks.PreToolUseData) string) *hookConsumer {
 	t.Helper()
-	consumer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 		var request agenthooks.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 		if request.Type != agenthooks.EventPreToolUse {
@@ -1323,7 +1483,6 @@ func preToolUseConsumer(t *testing.T, response func(agenthooks.PreToolUseData) s
 		var err error
 		_, err = w.Write([]byte(response(data)))
 		require.NoError(t, err)
-	}))
-	t.Cleanup(consumer.Close)
+	})
 	return consumer
 }

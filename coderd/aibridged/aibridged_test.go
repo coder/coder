@@ -16,12 +16,15 @@ import (
 	"go.uber.org/mock/gomock"
 	"golang.org/x/xerrors"
 	"storj.io/drpc"
+	"storj.io/drpc/drpcerr"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/aibridge"
 	"github.com/coder/coder/v2/aibridge/aibridgetest"
+	aibcontext "github.com/coder/coder/v2/aibridge/context"
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/keypool"
+	"github.com/coder/coder/v2/aibridge/routing"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	mock "github.com/coder/coder/v2/coderd/aibridged/aibridgedmock"
@@ -37,6 +40,21 @@ func singleKeyPool(t *testing.T, name, key string) *keypool.Pool {
 	pool, err := keypool.New(name, []string{key}, quartz.NewReal(), nil)
 	require.NoError(t, err)
 	return pool
+}
+
+// testOrganizationID is the organization the mocked IsAuthorized resolves.
+// coderd sends one with every authorized response from v1.6.
+var testOrganizationID = uuid.NewString()
+
+// authorizedResponse returns an IsAuthorized response for a fresh user and key
+// that carries a resolved organization.
+func authorizedResponse() *proto.IsAuthorizedResponse {
+	return &proto.IsAuthorizedResponse{
+		OwnerId:            uuid.NewString(),
+		ApiKeyId:           uuid.NewString(),
+		OrganizationId:     testOrganizationID,
+		OrganizationSource: "effective_group",
+	}
 }
 
 func newTestServer(t *testing.T) (*aibridged.Server, *mock.MockDRPCClient, *mock.MockPooler) {
@@ -252,6 +270,26 @@ func TestServeHTTP_FailureModes(t *testing.T) {
 			expectedStatus: http.StatusForbidden,
 		},
 		{
+			// coderd marks its own failures, such as a database error, so they
+			// are not reported to the client as a rejected request.
+			name: "authorization check failed internally",
+			applyMocksFn: func(client *mock.MockDRPCClient, _ *mock.MockPooler) {
+				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(nil, drpcerr.WithCode(xerrors.New("database is down"), proto.ErrCodeInternal))
+			},
+			expectedErr:    aibridged.ErrAuthorizationCheck,
+			expectedStatus: http.StatusInternalServerError,
+		},
+		{
+			// Only the internal code changes the status. Any other code is a
+			// rejection.
+			name: "unauthorized with another error code",
+			applyMocksFn: func(client *mock.MockDRPCClient, _ *mock.MockPooler) {
+				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(nil, drpcerr.WithCode(xerrors.New("not authorized"), drpcerr.Unimplemented))
+			},
+			expectedErr:    aibridged.ErrUnauthorized,
+			expectedStatus: http.StatusForbidden,
+		},
+		{
 			name: "invalid key owner ID",
 			applyMocksFn: func(client *mock.MockDRPCClient, _ *mock.MockPooler) {
 				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsAuthorizedResponse{OwnerId: "oops"}, nil)
@@ -294,20 +332,23 @@ func TestServeHTTP_FailureModes(t *testing.T) {
 			name: "budget exceeded",
 			applyMocksFn: func(client *mock.MockDRPCClient, _ *mock.MockPooler) {
 				// Authorization passes.
-				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsAuthorizedResponse{OwnerId: uuid.NewString()}, nil)
+				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(authorizedResponse(), nil)
 				client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsBudgetExceededResponse{
 					Exceeded:         true,
 					SpendLimitMicros: new(int64(1_000)),
 				}, nil)
 			},
-			expectedErr:    xerrors.New("AI budget of"),
-			expectedStatus: http.StatusForbidden,
+			// The error carries the stable code, not only the message.
+			expectedErr: xerrors.New(routing.ErrorCodeBudgetExceeded),
+			// The request path is OpenAI chat completions, which gets the
+			// OpenAI quota status.
+			expectedStatus: http.StatusTooManyRequests,
 		},
 		{
 			name: "budget check failed",
 			applyMocksFn: func(client *mock.MockDRPCClient, _ *mock.MockPooler) {
 				// Authorization passes.
-				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsAuthorizedResponse{OwnerId: uuid.NewString()}, nil)
+				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(authorizedResponse(), nil)
 				client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).AnyTimes().Return(nil, xerrors.New("oops"))
 			},
 			expectedErr:    aibridged.ErrBudgetCheck,
@@ -319,7 +360,7 @@ func TestServeHTTP_FailureModes(t *testing.T) {
 			name: "pool instance",
 			applyMocksFn: func(client *mock.MockDRPCClient, pool *mock.MockPooler) {
 				// Should pass authorization and budget check.
-				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsAuthorizedResponse{OwnerId: uuid.NewString()}, nil)
+				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(authorizedResponse(), nil)
 				client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsBudgetExceededResponse{}, nil)
 				// But fail when acquiring a pool instance.
 				pool.EXPECT().Acquire(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes().Return(nil, xerrors.New("oops"))
@@ -376,6 +417,192 @@ func TestServeHTTP_FailureModes(t *testing.T) {
 	}
 }
 
+func TestServeHTTP_ActorIdentity(t *testing.T) {
+	t.Parallel()
+	for _, delegated := range []bool{false, true} {
+		name := "Direct"
+		if delegated {
+			name = "Delegated"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, client, pool := newTestServer(t)
+			ownerID := uuid.New()
+			verified := aibridge.Actor{
+				ID:       ownerID,
+				APIKeyID: uuid.NewString(),
+				Username: "verified-user",
+				Email:    "verified@example.test",
+			}
+			client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).Return(&proto.IsAuthorizedResponse{
+				OwnerId:            ownerID.String(),
+				ApiKeyId:           verified.APIKeyID,
+				Username:           verified.Username,
+				Email:              verified.Email,
+				OrganizationId:     testOrganizationID,
+				OrganizationSource: "effective_group",
+			}, nil)
+			client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).Return(&proto.IsBudgetExceededResponse{}, nil)
+			pool.EXPECT().Acquire(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+				func(ctx context.Context, request aibridged.Request, _ aibridged.ClientFunc, _ aibridged.MCPProxyBuilder) (http.Handler, error) {
+					require.Equal(t, verified, *aibcontext.ActorFromContext(ctx))
+					require.Equal(t, verified.APIKeyID, request.APIKeyID)
+					return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						require.Equal(t, verified, *aibcontext.ActorFromContext(r.Context()))
+						w.WriteHeader(http.StatusNoContent)
+					}), nil
+				})
+			ctx := aibridge.AsActor(t.Context(), aibridge.Actor{ID: uuid.New(), APIKeyID: "unverified-key", Username: "unverified"})
+			if delegated {
+				ctx = agplaibridge.WithDelegatedAPIKeyID(ctx, "delegated-key")
+			}
+			req := httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil).WithContext(ctx)
+			if !delegated {
+				req.Header.Set("Authorization", "Bearer coder-secret")
+			}
+			rw := httptest.NewRecorder()
+			srv.ServeHTTP(rw, req)
+			require.Equal(t, http.StatusNoContent, rw.Code)
+		})
+	}
+}
+
+// TestServeHTTP_ResolvedOrganization verifies that aibridged passes the
+// organization coderd resolved in IsAuthorized to the budget check and onto
+// the handler context, and rejects a missing, malformed or half-set
+// organization before the budget check, so no request falls back to site-wide
+// budget and cost.
+func TestServeHTTP_ResolvedOrganization(t *testing.T) {
+	t.Parallel()
+
+	orgID := uuid.New()
+	tests := []struct {
+		name      string
+		delegated bool
+		// delegatedOrgID is the organization chatd sets on a delegated
+		// request. It must be forwarded to IsAuthorized.
+		delegatedOrgID uuid.UUID
+		orgID          string
+		source         string
+		// wantOrg is the organization expected on the context. It is ignored
+		// when wantForbidden is set.
+		wantOrg agplaibridge.RequestOrganization
+		// wantForbidden means the request is rejected before the budget check.
+		wantForbidden bool
+	}{
+		{
+			name:    "workspace",
+			orgID:   orgID.String(),
+			source:  "workspace",
+			wantOrg: agplaibridge.RequestOrganization{ID: orgID, Source: "workspace"},
+		},
+		{
+			name:      "delegated effective group",
+			delegated: true,
+			orgID:     orgID.String(),
+			source:    "effective_group",
+			wantOrg:   agplaibridge.RequestOrganization{ID: orgID, Source: "effective_group"},
+		},
+		{
+			name:           "delegated chat",
+			delegated:      true,
+			delegatedOrgID: orgID,
+			orgID:          orgID.String(),
+			source:         "chatd",
+			wantOrg:        agplaibridge.RequestOrganization{ID: orgID, Source: "chatd"},
+		},
+		{
+			name:          "none",
+			wantForbidden: true,
+		},
+		{
+			name:          "delegated none",
+			delegated:     true,
+			wantForbidden: true,
+		},
+		{
+			name:          "id without source",
+			orgID:         orgID.String(),
+			wantForbidden: true,
+		},
+		{
+			name:          "source without id",
+			source:        "workspace",
+			wantForbidden: true,
+		},
+		{
+			name:          "malformed id",
+			orgID:         "not-a-uuid",
+			source:        "workspace",
+			wantForbidden: true,
+		},
+		{
+			name:          "nil id",
+			orgID:         uuid.Nil.String(),
+			source:        "workspace",
+			wantForbidden: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, client, pool := newTestServer(t)
+			ownerID := uuid.New()
+			client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, in *proto.IsAuthorizedRequest) (*proto.IsAuthorizedResponse, error) {
+					wantDelegatedOrgID := ""
+					if tt.delegatedOrgID != uuid.Nil {
+						wantDelegatedOrgID = tt.delegatedOrgID.String()
+					}
+					require.Equal(t, wantDelegatedOrgID, in.GetDelegatedOrganizationId())
+					return &proto.IsAuthorizedResponse{
+						OwnerId:            ownerID.String(),
+						ApiKeyId:           uuid.NewString(),
+						OrganizationId:     tt.orgID,
+						OrganizationSource: tt.source,
+					}, nil
+				})
+			// A rejected request never reaches the budget check or the pool,
+			// so no expectations are set for them.
+			if !tt.wantForbidden {
+				client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).DoAndReturn(
+					func(_ context.Context, in *proto.IsBudgetExceededRequest) (*proto.IsBudgetExceededResponse, error) {
+						require.Equal(t, ownerID.String(), in.GetUserId())
+						require.Equal(t, tt.wantOrg.ID.String(), in.GetOrganizationId())
+						return &proto.IsBudgetExceededResponse{}, nil
+					})
+				pool.EXPECT().Acquire(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(
+					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						got, ok := agplaibridge.RequestOrganizationFromContext(r.Context())
+						require.True(t, ok, "organization expected on the context")
+						require.Equal(t, tt.wantOrg, got)
+						w.WriteHeader(http.StatusNoContent)
+					}), nil)
+			}
+
+			ctx := t.Context()
+			if tt.delegated {
+				ctx = agplaibridge.WithDelegatedAPIKeyID(ctx, "delegated-key")
+				ctx = agplaibridge.WithDelegatedAttribution(ctx, agplaibridge.Attribution{DelegatedOrganizationID: tt.delegatedOrgID})
+			}
+			req := httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil).WithContext(ctx)
+			if !tt.delegated {
+				req.Header.Set("Authorization", "Bearer coder-secret")
+			}
+			rw := httptest.NewRecorder()
+			srv.ServeHTTP(rw, req)
+			if tt.wantForbidden {
+				require.Equal(t, http.StatusForbidden, rw.Code)
+				require.Contains(t, rw.Body.String(), aibridged.ErrUnauthorized.Error())
+				return
+			}
+			require.Equal(t, http.StatusNoContent, rw.Code)
+		})
+	}
+}
+
 // When the request context carries a delegated API key ID (set by the
 // in-process transport on behalf of a trusted caller like chatd), the handler
 // must authenticate via the key_id field, skipping the header-based key
@@ -409,9 +636,11 @@ func TestServeHTTP_DelegatedAPIKey(t *testing.T) {
 						assert.Equal(t, testKeyID, in.GetKeyId(), "handler must use KeyId for delegated requests")
 						assert.Empty(t, in.GetKey(), "handler must not set Key for delegated requests")
 						return &proto.IsAuthorizedResponse{
-							OwnerId:  uuid.NewString(),
-							ApiKeyId: testKeyID,
-							Username: "u",
+							OwnerId:            uuid.NewString(),
+							ApiKeyId:           testKeyID,
+							Username:           "u",
+							OrganizationId:     testOrganizationID,
+							OrganizationSource: "effective_group",
 						}, nil
 					})
 				client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).Return(&proto.IsBudgetExceededResponse{}, nil)
@@ -443,9 +672,11 @@ func TestServeHTTP_DelegatedAPIKey(t *testing.T) {
 			},
 			applyMocks: func(t *testing.T, client *mock.MockDRPCClient, pool *mock.MockPooler, mockH *mockHandler) {
 				client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).Return(&proto.IsAuthorizedResponse{
-					OwnerId:  uuid.NewString(),
-					ApiKeyId: testKeyID,
-					Username: "u",
+					OwnerId:            uuid.NewString(),
+					ApiKeyId:           testKeyID,
+					Username:           "u",
+					OrganizationId:     testOrganizationID,
+					OrganizationSource: "effective_group",
 				}, nil)
 				client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).Return(&proto.IsBudgetExceededResponse{}, nil)
 				pool.EXPECT().Acquire(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
@@ -533,9 +764,11 @@ func TestServeHTTP_DelegatedAPIKey_BYOK_Integration(t *testing.T) {
 			assert.Equal(t, testKeyID, in.GetKeyId(), "delegated identity must be carried in KeyId")
 			assert.Empty(t, in.GetKey(), "Key must not be set on delegated requests")
 			return &proto.IsAuthorizedResponse{
-				OwnerId:  uuid.NewString(),
-				ApiKeyId: testKeyID,
-				Username: "u",
+				OwnerId:            uuid.NewString(),
+				ApiKeyId:           testKeyID,
+				Username:           "u",
+				OrganizationId:     testOrganizationID,
+				OrganizationSource: "effective_group",
 			}, nil
 		})
 	client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).Return(&proto.IsBudgetExceededResponse{}, nil)
@@ -586,9 +819,11 @@ func TestServeHTTP_DelegatedAPIKey_Integration(t *testing.T) {
 			assert.Equal(t, testKeyID, in.GetKeyId())
 			assert.Empty(t, in.GetKey())
 			return &proto.IsAuthorizedResponse{
-				OwnerId:  uuid.NewString(),
-				ApiKeyId: testKeyID,
-				Username: "u",
+				OwnerId:            uuid.NewString(),
+				ApiKeyId:           testKeyID,
+				Username:           "u",
+				OrganizationId:     testOrganizationID,
+				OrganizationSource: "effective_group",
 			}, nil
 		})
 	client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).Return(&proto.IsBudgetExceededResponse{}, nil)
@@ -677,7 +912,7 @@ func TestServeHTTP_StripCoderToken(t *testing.T) {
 			srv, client, pool := newTestServer(t)
 			conn := &mockDRPCConn{}
 			client.EXPECT().DRPCConn().AnyTimes().Return(conn)
-			client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsAuthorizedResponse{OwnerId: uuid.NewString()}, nil)
+			client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(authorizedResponse(), nil)
 			client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsBudgetExceededResponse{}, nil)
 			pool.EXPECT().Acquire(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes().Return(mockH, nil)
 
@@ -873,8 +1108,15 @@ func TestServeHTTP_ActorHeaders(t *testing.T) {
 			conn := &mockDRPCConn{}
 			client.EXPECT().DRPCConn().AnyTimes().Return(conn)
 
-			// Return authorization response with user ID, username, and email.
-			authResponse := &proto.IsAuthorizedResponse{OwnerId: testUserID.String(), Username: testUsername}
+			// Return authorization response with user ID, API key ID, username,
+			// email, and a resolved organization.
+			authResponse := &proto.IsAuthorizedResponse{
+				OwnerId:            testUserID.String(),
+				ApiKeyId:           uuid.NewString(),
+				Username:           testUsername,
+				OrganizationId:     uuid.NewString(),
+				OrganizationSource: "workspace",
+			}
 			if !tc.legacy {
 				authResponse.Email = testEmail
 			}
@@ -924,8 +1166,13 @@ func TestServeHTTP_ActorHeaders(t *testing.T) {
 
 			// Email is forwarded upstream but never recorded.
 			require.NotNil(t, recorded, "interception should be recorded")
+			require.Equal(t, authResponse.ApiKeyId, recorded.GetApiKeyId())
+			require.Equal(t, testUserID.String(), recorded.GetInitiatorId())
 			require.Contains(t, recorded.GetMetadata(), "Username")
 			require.NotContains(t, recorded.GetMetadata(), "Email")
+			// The organization coderd resolved is stamped on the interception.
+			require.Equal(t, authResponse.OrganizationId, recorded.GetOrganizationId())
+			require.Equal(t, authResponse.OrganizationSource, recorded.GetOrganizationSource())
 		})
 	}
 }
@@ -988,7 +1235,7 @@ func TestRouting(t *testing.T) {
 			conn := &mockDRPCConn{}
 			client.EXPECT().DRPCConn().AnyTimes().Return(conn)
 
-			client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsAuthorizedResponse{OwnerId: uuid.NewString()}, nil)
+			client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(authorizedResponse(), nil)
 			client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsBudgetExceededResponse{}, nil)
 			client.EXPECT().GetMCPServerConfigs(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.GetMCPServerConfigsResponse{}, nil)
 			// This is the only recording we really care about in this test. This is called before the provider-specific logic processes
@@ -1066,7 +1313,7 @@ func TestServeHTTP_StripInternalHeaders(t *testing.T) {
 			srv, client, pool := newTestServer(t)
 			conn := &mockDRPCConn{}
 			client.EXPECT().DRPCConn().AnyTimes().Return(conn)
-			client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsAuthorizedResponse{OwnerId: uuid.NewString()}, nil)
+			client.EXPECT().IsAuthorized(gomock.Any(), gomock.Any()).AnyTimes().Return(authorizedResponse(), nil)
 			client.EXPECT().IsBudgetExceeded(gomock.Any(), gomock.Any()).AnyTimes().Return(&proto.IsBudgetExceededResponse{}, nil)
 			pool.EXPECT().Acquire(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes().Return(mockH, nil)
 

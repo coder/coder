@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
 import { Navigate } from "react-router";
 import {
 	expect,
@@ -15,24 +14,35 @@ import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
 import {
+	chatProjectSummariesKey,
+	chatProjectsKey,
+} from "#/api/queries/chatProjects";
+import {
 	chatEntityKey,
-	chatMessagesKey,
 	chatPromptsKey,
+	chatStoreKey,
 } from "#/api/queries/chats";
 import { permittedOrganizations } from "#/api/queries/organizations";
+import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
-import { DeleteDialog } from "#/components/Dialog/DeleteDialog/DeleteDialog";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
-import { MockChat, MockMCPServerConfig } from "#/testHelpers/chatEntities";
+import {
+	MockAdvisorConfig,
+	MockChat,
+	MockMCPServerConfig,
+} from "#/testHelpers/chatEntities";
 import { MockUnsetUserChatPersonalModelOverrides } from "#/testHelpers/chatModels";
 import {
+	MockChatProject,
+	MockChatProjectSummary,
 	MockDefaultOrganization,
 	MockFailedWorkspaceBuild,
 	MockNoPermissions,
 	MockOrganization2,
 	MockPermissions,
 	MockUserOwner,
+	MockUserPreferenceSettings,
 	mockApiError,
 } from "#/testHelpers/entities";
 import {
@@ -42,13 +52,14 @@ import {
 	withWebSocket,
 } from "#/testHelpers/storybook";
 import { CoderAgentsPageView } from "../AISettingsPage/CoderAgentsPage/CoderAgentsPageView";
-import AgentChatPage from "./AgentChatPage";
-import AgentCreatePage from "./AgentCreatePage";
-import AgentSettingsCompactionPage from "./AgentSettingsCompactionPage";
-import AgentSettingsGeneralPage from "./AgentSettingsGeneralPage";
-import AgentSettingsLayout from "./AgentSettingsLayout";
+import AgentChatPage from "./AgentChatPage/AgentChatPage";
+import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
+import AgentSettingsCompactionPage from "./AgentSettingsPage/AgentSettingsCompactionPage/AgentSettingsCompactionPage";
+import AgentSettingsGeneralPage from "./AgentSettingsPage/AgentSettingsGeneralPage/AgentSettingsGeneralPage";
+import AgentSettingsLayout from "./AgentSettingsPage/AgentSettingsLayout";
 import AgentsPageLayout from "./AgentsPageLayout";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
+import { buildLoadedChatStore } from "./components/ChatConversation/storyFixtures";
 import {
 	AGENTS_MAIN_PANEL_MIN_WIDTH,
 	clampLeftSidebarWidth,
@@ -60,6 +71,7 @@ import {
 } from "./components/ChatsSidebar/sidebarWidth";
 import { ChatTopBar } from "./components/ChatTopBar";
 import { RIGHT_PANEL_OPEN_KEY } from "./components/RightPanel/RightPanel";
+import ProjectsPage from "./ProjectsPage/ProjectsPage";
 
 const defaultModelID = "model-config-1";
 
@@ -117,8 +129,7 @@ const AgentsRouteElement = () => (
 		onSaveAdminOverrides={fn()}
 		isSavingAdminOverrides={false}
 		isSaveAdminOverridesError={false}
-		showAdvisorSettings={false}
-		advisorConfigData={undefined}
+		advisorConfigData={MockAdvisorConfig}
 		isAdvisorConfigLoading={false}
 		isAdvisorConfigFetching={false}
 		isAdvisorConfigLoadError={false}
@@ -126,12 +137,6 @@ const AgentsRouteElement = () => (
 		isSavingAdvisorConfig={false}
 		isSaveAdvisorConfigError={false}
 		saveAdvisorConfigError={undefined}
-		showVirtualDesktopSettings={false}
-		computerUseProviderData={undefined}
-		isLoadingComputerUseProvider={false}
-		onSaveComputerUseProvider={fn()}
-		isSavingComputerUseProvider={false}
-		computerUseProviderSaveError={null}
 	/>
 );
 
@@ -168,6 +173,8 @@ const agentsRouting = {
 				},
 			],
 		},
+		{ path: "projects", element: <ProjectsPage /> },
+		{ path: "projects/:projectId", element: <AgentCreatePage /> },
 		{ path: ":agentId", element: <div /> },
 		{ index: true, element: <AgentCreatePage /> },
 	],
@@ -213,14 +220,14 @@ const ChatPaneMinimumRouteElement = () => (
 		<div className="mt-auto px-4 pb-3">
 			<div
 				data-testid="chat-composer"
-				className="flex items-center justify-between rounded-2xl border border-border-default/80 bg-surface-secondary/45 p-2"
+				className="flex items-center justify-between rounded-2xl border border-border/80 bg-surface-secondary/45 p-2"
 			>
 				<span className="truncate text-xs text-content-secondary">
 					Chat message
 				</span>
 				<button
 					type="button"
-					className="size-7 shrink-0 rounded-full border-0 bg-content-link text-content-invert"
+					className="size-7 shrink-0 rounded-full bg-content-link text-content-invert"
 				>
 					Send
 				</button>
@@ -269,6 +276,8 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		localStorage.removeItem(emptyInputStorageKey);
 		// Mocks for the queries AgentsPageLayout runs for the sidebar.
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 		spyOn(
 			API.experimental,
 			"getUserChatPersonalModelOverrides",
@@ -438,6 +447,9 @@ export const OrganizationScopedMCPServers: Story = {
 			);
 		});
 		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
+		await userEvent.click(
+			await body.findByRole("button", { name: /MCP servers/ }),
+		);
 		expect(
 			(await body.findAllByText("Default organization MCP")).length,
 		).toBeGreaterThan(0);
@@ -457,6 +469,9 @@ export const OrganizationScopedMCPServers: Story = {
 			);
 		});
 		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
+		await userEvent.click(
+			await body.findByRole("button", { name: /MCP servers/ }),
+		);
 		expect(
 			(await body.findAllByText("Second organization MCP")).length,
 		).toBeGreaterThan(0);
@@ -511,6 +526,23 @@ export const WithChatList: Story = {
 				updated_at: todayTimestamp,
 			}),
 		]);
+	},
+};
+
+// 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
+// a usable height next to the composer.
+export const ShortMobileViewport: Story = {
+	beforeEach: WithChatList.beforeEach,
+	decorators: [
+		(Story) => (
+			<div style={{ height: 256, width: 320 }}>
+				<Story />
+			</div>
+		),
+	],
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
 	},
 };
 
@@ -715,6 +747,36 @@ export const ResizableSidebarKeyboard: Story = {
 	},
 };
 
+// At the minimum width, so the menu also shows "Decrease width" disabled.
+export const ResizableSidebarContextMenu: Story = {
+	beforeEach: () => {
+		mockChats([
+			buildChat({
+				id: "chat-resize-menu",
+				title: "Resize menu agent",
+				updated_at: todayTimestamp,
+			}),
+		]);
+		localStorage.setItem(
+			LEFT_SIDEBAR_STORAGE_KEY,
+			String(LEFT_SIDEBAR_MIN_WIDTH),
+		);
+	},
+	parameters: {
+		viewport: { defaultViewport: "ipad" },
+	},
+	play: async ({ canvasElement }) => {
+		const handle = within(canvasElement).getByRole("separator", {
+			name: "Resize agents sidebar",
+		});
+		fireEvent.contextMenu(handle, {
+			clientX: handle.getBoundingClientRect().left,
+			clientY: 120,
+		});
+		await screen.findByRole("menuitem", { name: "Reset width" });
+	},
+};
+
 // The layout never resolves the chats query, so the sidebar stays
 // in its loading state.
 export const LoadingChats: Story = {
@@ -745,9 +807,12 @@ export const SidebarCollapsed: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			await canvas.findByRole("button", { name: "Collapse sidebar" }),
+			await canvas.findByRole("button", { name: "Toggle sidebar" }),
 		);
-		await canvas.findByRole("button", { name: "Expand sidebar" });
+		await canvas.findByRole("button", {
+			name: "Toggle sidebar",
+			expanded: false,
+		});
 	},
 };
 
@@ -774,57 +839,12 @@ export const CollapsedSidebarZoom200DesktopWithAgent: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			await canvas.findByRole("button", { name: "Collapse sidebar" }),
+			await canvas.findByRole("button", { name: "Toggle sidebar" }),
 		);
 		await canvas.findByRole("button", {
-			name: "Expand sidebar",
+			name: "Toggle sidebar",
+			expanded: false,
 		});
-	},
-};
-
-/**
- * Standalone story for the delete-confirmation dialog with
- * agents-specific copy (title, verb, info). The dialog now lives in
- * AgentsPageLayout (the container), so we render it directly here to
- * preserve interaction-test coverage.
- */
-export const DeleteConfirmationDialog: Story = {
-	render: function Render() {
-		const [isOpen, setIsOpen] = useState(true);
-		const [isLoading, setIsLoading] = useState(false);
-		const onConfirm = fn();
-		return (
-			<DeleteDialog
-				key="my-workspace"
-				isOpen={isOpen}
-				onConfirm={() => {
-					onConfirm();
-					setIsLoading(true);
-				}}
-				onCancel={() => setIsOpen(false)}
-				entity="workspace"
-				name="my-workspace"
-				confirmLoading={isLoading}
-				title="Archive agent & delete workspace"
-				verb="Archiving and deleting"
-				info="This will archive the agent and permanently delete the associated workspace and all its resources."
-			/>
-		);
-	},
-	play: async () => {
-		const dialog = await screen.findByRole("dialog");
-
-		// Confirm button is disabled before typing the workspace name.
-		const confirmButton = within(dialog).getByRole("button", {
-			name: /delete/i,
-		});
-
-		// Type the workspace name to satisfy the confirmation guard.
-		const input = within(dialog).getByLabelText(/name of the workspace/i);
-		await userEvent.type(input, "my-workspace");
-
-		// Click confirm so the dialog enters its loading state.
-		await userEvent.click(confirmButton);
 	},
 };
 
@@ -887,13 +907,16 @@ const watchedChat = (overrides: Partial<Chat> = {}): Chat => ({
 const watchedChatQueries = (chat: Chat) => [
 	{ key: chatEntityKey(chat.id), data: chat },
 	{
-		key: chatMessagesKey(chat.id),
-		data: {
-			pages: [{ messages: [], queued_messages: [], has_more: false }],
-			pageParams: [undefined],
-		},
+		key: chatStoreKey(chat.id),
+		data: () =>
+			buildLoadedChatStore(chat.id, {
+				messages: [],
+				queued_messages: [],
+				has_more: false,
+			}),
 	},
 	{ key: chatPromptsKey(chat.id), data: { prompts: [] } },
+	{ key: preferenceSettingsKey, data: MockUserPreferenceSettings },
 	{
 		key: getAuthorizationKey({
 			checks: {
@@ -1096,6 +1119,80 @@ const debugWorkspaceBuildRouter = (buildId: string) =>
 		},
 		routing: [agentsRouting, aiSettingsRouting],
 	});
+
+const projectPageParameters = {
+	reactRouter: reactRouterParameters({
+		location: { path: `/agents/projects/${MockChatProject.id}` },
+		routing: [agentsRouting, aiSettingsRouting],
+	}),
+	// On a phone the project page replaces the chat list.
+	pixel: { matrix: { viewports: ["phone", "desktop"] } },
+};
+
+// Each play waits for its state so the Chromatic snapshot captures it.
+export const ProjectLoading: Story = {
+	parameters: projectPageParameters,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatProjects").mockReturnValue(
+			new Promise(() => {}),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByRole("status", { name: "Loading project" });
+	},
+};
+
+export const ProjectLoadError: Story = {
+	parameters: projectPageParameters,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatProjects").mockRejectedValue(
+			mockApiError({ message: "Failed to list chat projects." }),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByText("Failed to load project");
+	},
+};
+
+export const ProjectLoaded: Story = {
+	parameters: projectPageParameters,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatProjects").mockResolvedValue([
+			MockChatProject,
+		]);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByRole("button", { name: "Project actions" });
+	},
+};
+
+export const ProjectNotFound: Story = {
+	parameters: projectPageParameters,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByText("Project not found");
+	},
+};
+
+export const ProjectsList: Story = {
+	parameters: {
+		...projectPageParameters,
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents/projects" },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
+	},
+};
 
 export const PromptLink: Story = {
 	parameters: {

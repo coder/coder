@@ -2,6 +2,8 @@ package dbtestutil_test
 
 import (
 	"database/sql"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +22,30 @@ func TestMain(m *testing.M) {
 
 func TestOpen(t *testing.T) {
 	t.Parallel()
+
+	// Register first so we check the broker's cleanup before the process-level
+	// cleaner can mask a missed drop.
+	var connect string
+	t.Cleanup(func() {
+		if connect == "" {
+			return
+		}
+		u, err := url.Parse(connect)
+		require.NoError(t, err)
+		name := strings.TrimPrefix(u.Path, "/")
+		u.Path = "/" + dbtestutil.CoderTestingDBName
+		admin, err := sql.Open("postgres", u.String())
+		require.NoError(t, err)
+		defer func() {
+			require.NoError(t, admin.Close())
+		}()
+		var dropped, recorded bool
+		err = admin.QueryRow(`SELECT NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1),
+			dropped_at IS NOT NULL FROM test_databases WHERE name = $1`, name).Scan(&dropped, &recorded)
+		require.NoError(t, err)
+		require.True(t, dropped)
+		require.True(t, recorded)
+	})
 
 	connect, err := dbtestutil.Open(t)
 	require.NoError(t, err)

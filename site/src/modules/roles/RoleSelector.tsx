@@ -1,9 +1,8 @@
 import { cn } from "cn";
-import { UserIcon } from "lucide-react";
 import { useId } from "react";
 import { getErrorMessage } from "#/api/errors";
 import type { AssignableRoles } from "#/api/typesGenerated";
-import { Alert, AlertTitle } from "#/components/Alert/Alert";
+import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
 import { CollapsibleSummary } from "#/components/CollapsibleSummary/CollapsibleSummary";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
@@ -56,12 +55,14 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({
 	}
 
 	const impliedRoleNames = new Set(additionalImpliedRoles.map((r) => r.name));
-	const { selectableRoles = [], advancedRoles = [] } = Object.groupBy(
-		availableRoles.filter(
-			(r) => r.name !== "member" && !impliedRoleNames.has(r.name),
-		),
-		(it) =>
-			advancedRoleNames.includes(it.name) ? "advancedRoles" : "selectableRoles",
+	const assignableRoles = availableRoles.filter(
+		(r) => r.name !== "member" && !impliedRoleNames.has(r.name),
+	);
+	const selectableRoles = assignableRoles.filter(
+		(r) => !advancedRoleNames.includes(r.name),
+	);
+	const advancedRoles = assignableRoles.filter((r) =>
+		advancedRoleNames.includes(r.name),
 	);
 
 	if (selectableRoles.length === 0) {
@@ -111,7 +112,7 @@ const RoleSelectorList: React.FC<RoleSelectorListProps> = ({
 	disabledReason,
 }) => {
 	return (
-		<div className="border border-border border-solid rounded-md overflow-y-auto max-h-72 p-3 flex flex-col gap-2">
+		<div className="border rounded-md overflow-y-auto max-h-72 p-3 flex flex-col gap-2">
 			{selectableRoles.map((role) => (
 				<RoleCheckbox
 					key={role.name}
@@ -171,9 +172,7 @@ const RoleCheckbox: React.FC<RoleCheckboxProps> = ({
 				className="mt-1 shrink-0"
 			/>
 			<div className="flex flex-col">
-				<span className="text-sm font-medium">
-					{role.display_name || role.name}
-				</span>
+				<span className="text-sm">{role.display_name || role.name}</span>
 				<span className="text-sm text-content-secondary">
 					{roleDescriptions[role.name] ?? ""}
 				</span>
@@ -198,9 +197,12 @@ const RoleSelectorLayout: React.FC<RoleSelectorLayoutProps> = ({
 	hideLabel,
 	children,
 }) => {
+	const labelId = useId();
 	return (
-		<div className="flex flex-col gap-2">
-			{!hideLabel && <span className="text-sm font-medium">Roles</span>}
+		<div role="group" aria-labelledby={labelId} className="flex flex-col gap-2">
+			<span id={labelId} className={cn("text-sm", hideLabel && "sr-only")}>
+				Roles
+			</span>
 			{children}
 		</div>
 	);
@@ -215,7 +217,7 @@ const ImpliedRolesList: React.FC<ImpliedRolesListProps> = ({
 }) => {
 	return (
 		<>
-			<ImpliedRoleRow title="Member" description={roleDescriptions.member} />
+			<ImpliedRoleRow description={roleDescriptions.member} />
 			{additionalImpliedRoles.map((role) => (
 				<ImpliedRoleRow
 					key={role.name}
@@ -229,7 +231,7 @@ const ImpliedRolesList: React.FC<ImpliedRolesListProps> = ({
 };
 
 type ImpliedRoleRowProps = {
-	title: string;
+	title?: string;
 	description: string;
 	caption?: string;
 };
@@ -240,20 +242,29 @@ const ImpliedRoleRow: React.FC<ImpliedRoleRowProps> = ({
 	caption,
 }) => {
 	return (
-		<div className="border-t border-border py-2 flex items-start gap-2 text-content-disabled">
-			<UserIcon className="size-4 mt-1 shrink-0" />
-			<div className="flex flex-col">
-				<span className="text-sm font-medium">{title}</span>
-				{description && <span className="text-sm">{description}</span>}
-				{caption && <span className="text-xs italic">{caption}</span>}
-			</div>
-		</div>
+		<Alert severity="info">
+			{title && (
+				<AlertTitle className="font-normal text-content-secondary">
+					{title}
+				</AlertTitle>
+			)}
+			{description && (
+				<AlertDescription className="font-normal text-content-secondary">
+					{description}
+				</AlertDescription>
+			)}
+			{caption && (
+				<p className="m-0 mt-1 text-xs font-normal italic text-content-secondary">
+					{caption}
+				</p>
+			)}
+		</Alert>
 	);
 };
 
 const RoleSelectorSkeleton: React.FC = () => {
 	return (
-		<div className="border border-border border-solid rounded-md">
+		<div className="border rounded-md">
 			<div className="p-3 flex flex-col gap-2">
 				{Array.from({ length: 4 }, (_, i) => (
 					<div key={i} className="flex items-start gap-2">

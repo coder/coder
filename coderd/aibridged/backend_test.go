@@ -2,12 +2,14 @@ package aibridged_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
@@ -186,7 +188,7 @@ func TestBackendMode_Interception(t *testing.T) {
 	}
 }
 
-// Proxy mode returns 503 until providers load, then 404 for unregistered routes.
+// Proxy mode returns 503 until providers load, then rejects requests without an actor.
 func TestBackendMode_ProxyWhenNoMCPConfigs(t *testing.T) {
 	t.Parallel()
 
@@ -210,7 +212,8 @@ func TestBackendMode_ProxyWhenNoMCPConfigs(t *testing.T) {
 	h, err = f.srv.GetRequestHandler(ctx, aibridged.Request{})
 	require.NoError(t, err)
 	rec = serveHandler(t, h, "/openai/v1/chat/completions")
-	require.Equal(t, http.StatusNotFound, rec.Code, "the router has no provider routes registered yet")
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Equal(t, "no actor found\n", rec.Body.String(), "bridged routes require an authenticated actor")
 	requireKeyPoolState(t, f.srv, 1, "openai", "valid")
 }
 
@@ -287,7 +290,7 @@ func TestBackendMode_SelectedOnceAcrossReconnects(t *testing.T) {
 			require.NoError(t, err)
 			require.Nil(t, srv.InterceptionPoolForTest())
 			requireKeyPoolState(t, srv, 1, "openai", "valid")
-			require.Equal(t, http.StatusNotFound, serveHandler(t, h, "/openai/v1/chat/completions").Code)
+			require.Equal(t, http.StatusBadRequest, serveHandler(t, h, "/openai/v1/chat/completions").Code)
 		})
 	}
 }
@@ -332,7 +335,7 @@ func TestBackendMode_MCPDiscoveryFailureRetries(t *testing.T) {
 			}))
 			h, err = f.srv.GetRequestHandler(ctx, aibridged.Request{})
 			require.NoError(t, err)
-			require.Equal(t, http.StatusNotFound, serveHandler(t, h, "/openai/v1/chat/completions").Code)
+			require.Equal(t, http.StatusBadRequest, serveHandler(t, h, "/openai/v1/chat/completions").Code)
 		})
 	}
 }
@@ -352,6 +355,9 @@ func TestReplaceProviders_SwapsRouter(t *testing.T) {
 
 	oldHandler, err := f.srv.GetRequestHandler(ctx, aibridged.Request{})
 	require.NoError(t, err)
+	reused, err := f.srv.GetRequestHandler(ctx, aibridged.Request{APIKeyID: uuid.NewString(), InitiatorID: uuid.New()})
+	require.NoError(t, err)
+	require.Same(t, oldHandler, reused, "request identity must not rebuild the proxy router")
 
 	secondPool := singleKeyPool(t, "anthropic", "key")
 	require.NoError(t, f.srv.ReplaceProviders(ctx, []aibridge.Provider{
@@ -364,6 +370,7 @@ func TestReplaceProviders_SwapsRouter(t *testing.T) {
 
 	newHandler, err := f.srv.GetRequestHandler(ctx, aibridged.Request{})
 	require.NoError(t, err)
+	require.NotSame(t, oldHandler, newHandler, "provider reloads replace the router")
 
 	// Handlers already acquired keep serving from the router they hold.
 	require.Equal(t, http.StatusNotFound, serveHandler(t, oldHandler, "/disabled/v1/models").Code)
@@ -396,9 +403,45 @@ func TestReplaceProviders_FailureRetainsRouter(t *testing.T) {
 	requireKeyPoolState(t, f.srv, 1, "openai", "valid")
 	retained, err := f.srv.GetRequestHandler(ctx, aibridged.Request{})
 	require.NoError(t, err)
+	require.Same(t, handler, retained, "invalid providers must retain the existing router")
 	require.Equal(t, http.StatusServiceUnavailable, serveHandler(t, handler, "/disabled/v1/models").Code)
 	require.Equal(t, http.StatusServiceUnavailable, serveHandler(t, retained, "/disabled/v1/models").Code)
-	require.Equal(t, http.StatusNotFound, serveHandler(t, retained, "/openai/v1/chat/completions").Code)
+	require.Equal(t, http.StatusBadRequest, serveHandler(t, retained, "/openai/v1/chat/completions").Code)
+}
+
+// A handler acquired before a provider reload serves its request on the
+// replacement bridge instead of rejecting it from the retired one.
+func TestGetRequestHandler_ServesOnReplacementAfterReload(t *testing.T) {
+	t.Parallel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "upstream")
+	}))
+	t.Cleanup(upstream.Close)
+	providers := []aibridge.Provider{
+		aibridge.NewOpenAIProvider(config.OpenAI{Name: "openai", BaseURL: upstream.URL}),
+	}
+
+	f := newBackendServer(t, nil, staticConfigs(noMCPConfigs()), false)
+	ctx := testutil.Context(t, testutil.WaitShort)
+	waitReady(t, f.srv)
+	require.NoError(t, f.srv.ReplaceProviders(ctx, providers))
+
+	handler, err := f.srv.GetRequestHandler(ctx, aibridged.Request{})
+	require.NoError(t, err)
+	// A cache hit returns the bridge h holds, to observe its retirement.
+	bridge, err := f.srv.InterceptionPoolForTest().Acquire(ctx, aibridged.Request{}, nil, nil)
+	require.NoError(t, err)
+
+	require.NoError(t, f.srv.ReplaceProviders(ctx, providers))
+	require.Eventually(t, func() bool {
+		rec := httptest.NewRecorder()
+		bridge.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openai/v1/models", nil))
+		return rec.Code == http.StatusServiceUnavailable
+	}, testutil.WaitShort, testutil.IntervalFast, "reload never retired the acquired bridge")
+
+	// The handler acquired before the reload must serve on the replacement bridge.
+	assertHandlerBody(t, handler, "/openai/v1/models", "upstream")
 }
 
 // Cancellation and shutdown prevent publication; shutdown also stops serving.
@@ -502,8 +545,7 @@ func TestBackend_ConcurrentUse(t *testing.T) {
 						if err != nil {
 							continue
 						}
-						rec := httptest.NewRecorder()
-						h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil))
+						serveHandler(t, h, "/openai/v1/chat/completions")
 					}
 				})
 

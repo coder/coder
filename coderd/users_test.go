@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +23,6 @@ import (
 	"github.com/coder/coder/v2/coderd/coderdtest/oidctest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
-	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/notifications"
@@ -67,6 +65,51 @@ func TestFirstUser(t *testing.T) {
 			Username: "exampleuser",
 			Password: "SomeSecurePassword!",
 		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusConflict, apiErr.StatusCode())
+	})
+
+	t.Run("SetupToken", func(t *testing.T) {
+		t.Parallel()
+		const token = "0123456789abcdefghijklmnopqrstuv"
+		client := coderdtest.New(t, &coderdtest.Options{SetupToken: token})
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		methods, err := client.AuthMethods(ctx)
+		require.NoError(t, err)
+		require.True(t, methods.SetupTokenRequired)
+
+		req := codersdk.CreateFirstUserRequest{
+			Email:    coderdtest.FirstUserParams.Email,
+			Username: coderdtest.FirstUserParams.Username,
+			Password: coderdtest.FirstUserParams.Password,
+		}
+
+		// A missing token, a token wrong in one character and a token
+		// of the wrong length must look the same to the caller.
+		var refusals []codersdk.Response
+		for _, wrong := range []string{"", "0123456789abcdefghijklmnopqrstuX", "short"} {
+			req.SetupToken = wrong
+			_, err := client.CreateFirstUser(ctx, req)
+			var apiErr *codersdk.Error
+			require.ErrorAs(t, err, &apiErr)
+			require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+			refusals = append(refusals, apiErr.Response)
+		}
+		require.Equal(t, "A setup token is required to create the first user. Find it in the output of coder server.", refusals[0].Message)
+		require.Equal(t, refusals[0], refusals[1])
+		require.Equal(t, refusals[0], refusals[2])
+
+		has, err := client.HasFirstUser(ctx)
+		require.NoError(t, err)
+		require.False(t, has)
+
+		req.SetupToken = token
+		_, err = client.CreateFirstUser(ctx, req)
+		require.NoError(t, err)
+
+		_, err = client.CreateFirstUser(ctx, req)
 		var apiErr *codersdk.Error
 		require.ErrorAs(t, err, &apiErr)
 		require.Equal(t, http.StatusConflict, apiErr.StatusCode())
@@ -1053,7 +1096,7 @@ func TestPostUsers(t *testing.T) {
 		require.NoError(t, err)
 
 		// Try to log in with OIDC.
-		userClient, _ := fake.Login(t, client, jwt.MapClaims{
+		userClient, _ := fake.Login(t, client, map[string]any{
 			"email":          email,
 			"email_verified": true,
 			"sub":            uuid.NewString(),
@@ -2143,7 +2186,7 @@ func TestGetUsersFilter(t *testing.T) {
 	_ = coderdtest.CreateFirstUser(t, client)
 
 	setupCtx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-	defer cancel()
+	t.Cleanup(cancel)
 
 	coderdtest.UsersFilter(setupCtx, t, client, api.Database, nil, nil, func(testCtx context.Context, req codersdk.UsersRequest) []codersdk.ReducedUser {
 		res, err := client.Users(testCtx, req)
@@ -2153,6 +2196,20 @@ func TestGetUsersFilter(t *testing.T) {
 			reduced[i] = user.ReducedUser
 		}
 		return reduced
+	})
+
+	t.Run("IncludeSystem", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		res, err := client.Users(ctx, codersdk.UsersRequest{SearchQuery: "prebuilds"})
+		require.NoError(t, err)
+		require.Empty(t, res.Users)
+
+		res, err = client.Users(ctx, codersdk.UsersRequest{SearchQuery: "prebuilds include_system:true"})
+		require.NoError(t, err)
+		require.Len(t, res.Users, 1)
+		require.Equal(t, database.PrebuildsSystemUserID, res.Users[0].ID)
 	})
 }
 
@@ -2265,6 +2322,76 @@ func TestUserTerminalFont(t *testing.T) {
 
 		// then
 		require.Error(t, err)
+	})
+}
+
+func TestUserTerminalFontSize(t *testing.T) {
+	t.Parallel()
+
+	adminClient := coderdtest.New(t, nil)
+	firstUser := coderdtest.CreateFirstUser(t, adminClient)
+
+	t.Run("valid size", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		initial, err := client.GetUserAppearanceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Zero(t, initial.TerminalFontSize)
+
+		updated, err := client.UpdateUserAppearanceSettings(ctx, codersdk.Me, codersdk.UpdateUserAppearanceSettingsRequest{
+			ThemePreference:  "light",
+			TerminalFont:     codersdk.TerminalFontGeistMono,
+			TerminalFontSize: 18,
+		})
+		require.NoError(t, err)
+		require.Equal(t, int32(18), updated.TerminalFontSize)
+
+		fetched, err := client.GetUserAppearanceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, int32(18), fetched.TerminalFontSize)
+	})
+
+	t.Run("omitted size preserves previous value", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		_, err := client.UpdateUserAppearanceSettings(ctx, codersdk.Me, codersdk.UpdateUserAppearanceSettingsRequest{
+			ThemePreference:  "light",
+			TerminalFont:     codersdk.TerminalFontGeistMono,
+			TerminalFontSize: 14,
+		})
+		require.NoError(t, err)
+
+		updated, err := client.UpdateUserAppearanceSettings(ctx, codersdk.Me, codersdk.UpdateUserAppearanceSettingsRequest{
+			ThemePreference: "dark",
+			TerminalFont:    codersdk.TerminalFontFiraCode,
+		})
+		require.NoError(t, err)
+		require.Equal(t, int32(14), updated.TerminalFontSize)
+	})
+
+	t.Run("out of range size", func(t *testing.T) {
+		t.Parallel()
+
+		client, _ := coderdtest.CreateAnotherUser(t, adminClient, firstUser.OrganizationID)
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		for _, size := range []int32{-1, 7, 33} {
+			_, err := client.UpdateUserAppearanceSettings(ctx, codersdk.Me, codersdk.UpdateUserAppearanceSettingsRequest{
+				ThemePreference:  "light",
+				TerminalFont:     codersdk.TerminalFontGeistMono,
+				TerminalFontSize: size,
+			})
+			require.Error(t, err, "size %d", size)
+		}
 	})
 }
 
@@ -2657,6 +2784,38 @@ func TestUserCollapseAssistantSteps(t *testing.T) {
 	}
 }
 
+func TestUserAgentChatOverviewOpen(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, nil)
+	coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	// A user without a stored choice has the card open.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.True(t, settings.AgentChatOverviewOpen)
+
+	for _, open := range []bool{false, true} {
+		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			AgentChatOverviewOpen: &open,
+		})
+		require.NoError(t, err)
+		require.Equal(t, open, updated.AgentChatOverviewOpen)
+
+		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, open, settings.AgentChatOverviewOpen)
+
+		// An update that leaves the field out keeps the stored choice.
+		updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+		})
+		require.NoError(t, err)
+		require.Equal(t, open, updated.AgentChatOverviewOpen)
+	}
+}
+
 func TestThinkingDisplayMode(t *testing.T) {
 	t.Parallel()
 
@@ -2815,6 +2974,80 @@ func TestAgentChatSendShortcutPreference(t *testing.T) {
 		require.Equal(t, codersdk.ThinkingDisplayModeAlwaysExpanded, updated.ThinkingDisplayMode)
 		require.Equal(t, codersdk.AgentChatSendShortcutModifierEnter, updated.AgentChatSendShortcut)
 	})
+}
+
+func TestChatOverviewSectionOrderPreference(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	// The default is an empty list, not null.
+	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
+
+	order := []string{"subagents", "pull_requests", "attachments"}
+	updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ChatOverviewSectionOrder: order,
+	})
+	require.NoError(t, err)
+	require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+	// Updating another field keeps the stored order.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
+	})
+	require.NoError(t, err)
+	require.Equal(t, order, updated.ChatOverviewSectionOrder)
+
+	tooMany := make([]string, codersdk.ChatOverviewSectionOrderMaxEntries+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("section_%d", i)
+	}
+	for _, tt := range []struct {
+		name  string
+		order []string
+	}{
+		{name: "too many entries", order: tooMany},
+		{name: "invalid characters", order: []string{"Pull-Requests"}},
+		{name: "empty ID", order: []string{""}},
+		{name: "overlong ID", order: []string{strings.Repeat("a", codersdk.ChatOverviewSectionIDMaxLength+1)}},
+		{name: "duplicate", order: []string{"subagents", "attachments", "subagents"}},
+	} {
+		_, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+			ChatOverviewSectionOrder: tt.order,
+		})
+		var sdkErr *codersdk.Error
+		require.ErrorAs(t, err, &sdkErr, tt.name)
+		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode(), tt.name)
+		require.Len(t, sdkErr.Validations, 1, tt.name)
+		require.Equal(t, "chat_overview_section_order", sdkErr.Validations[0].Field, tt.name)
+	}
+
+	// Rejected updates leave the stored order in place.
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, order, settings.ChatOverviewSectionOrder)
+
+	// An empty list resets the order.
+	updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
+		ChatOverviewSectionOrder: []string{},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{}, updated.ChatOverviewSectionOrder)
+
+	// A stored value that no longer validates reads as the default.
+	//nolint:gocritic // The test writes a value the API would reject.
+	_, err = db.UpdateUserChatOverviewSectionOrder(dbauthz.AsSystemRestricted(ctx), database.UpdateUserChatOverviewSectionOrderParams{
+		UserID:                   owner.UserID,
+		ChatOverviewSectionOrder: `["subagents","Not Valid"]`,
+	})
+	require.NoError(t, err)
+	settings, err = client.GetUserPreferenceSettings(ctx, codersdk.Me)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, settings.ChatOverviewSectionOrder)
 }
 
 func TestAgentDisplayModePreferences(t *testing.T) {
@@ -3076,129 +3309,6 @@ func TestDormantUser(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, users.Users, 1)
 	require.Equal(t, codersdk.UserStatusActive, users.Users[0].Status)
-}
-
-func TestUserAutofillParameters(t *testing.T) {
-	t.Parallel()
-	t.Run("NotSelf", func(t *testing.T) {
-		t.Parallel()
-		client1, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-
-		u1 := coderdtest.CreateFirstUser(t, client1)
-
-		client2, u2 := coderdtest.CreateAnotherUser(t, client1, u1.OrganizationID)
-
-		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-		defer cancel()
-
-		db := api.Database
-
-		version := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
-			CreatedBy:      u1.UserID,
-			OrganizationID: u1.OrganizationID,
-		}).Params(database.TemplateVersionParameter{
-			Name:     "param",
-			Required: true,
-		}).Do()
-
-		_, err := client2.UserAutofillParameters(
-			ctx,
-			u1.UserID.String(),
-			version.Template.ID,
-		)
-
-		var apiErr *codersdk.Error
-		require.ErrorAs(t, err, &apiErr)
-		require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
-
-		// u1 should be able to read u2's parameters as u1 is site admin.
-		_, err = client1.UserAutofillParameters(
-			ctx,
-			u2.ID.String(),
-			version.Template.ID,
-		)
-		require.NoError(t, err)
-	})
-
-	t.Run("FindsParameters", func(t *testing.T) {
-		t.Parallel()
-		client1, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{})
-
-		u1 := coderdtest.CreateFirstUser(t, client1)
-
-		client2, u2 := coderdtest.CreateAnotherUser(t, client1, u1.OrganizationID)
-
-		db := api.Database
-
-		version := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
-			CreatedBy:      u1.UserID,
-			OrganizationID: u1.OrganizationID,
-		}).Params(database.TemplateVersionParameter{
-			Name:     "param",
-			Required: true,
-		},
-			database.TemplateVersionParameter{
-				Name:      "param2",
-				Ephemeral: true,
-			},
-		).Do()
-
-		dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-			OwnerID:        u2.ID,
-			TemplateID:     version.Template.ID,
-			OrganizationID: u1.OrganizationID,
-		}).Params(
-			database.WorkspaceBuildParameter{
-				Name:  "param",
-				Value: "foo",
-			},
-			database.WorkspaceBuildParameter{
-				Name:  "param2",
-				Value: "bar",
-			},
-		).Do()
-
-		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-		defer cancel()
-
-		// Use client2 since client1 is site admin, so
-		// we don't get good coverage on RBAC working.
-		params, err := client2.UserAutofillParameters(
-			ctx,
-			u2.ID.String(),
-			version.Template.ID,
-		)
-		require.NoError(t, err)
-
-		require.Equal(t, 1, len(params))
-
-		require.Equal(t, "param", params[0].Name)
-		require.Equal(t, "foo", params[0].Value)
-
-		// Verify that latest parameter value is returned.
-		dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-			OrganizationID: u1.OrganizationID,
-			OwnerID:        u2.ID,
-			TemplateID:     version.Template.ID,
-		}).Params(
-			database.WorkspaceBuildParameter{
-				Name:  "param",
-				Value: "foo_new",
-			},
-		).Do()
-
-		params, err = client2.UserAutofillParameters(
-			ctx,
-			u2.ID.String(),
-			version.Template.ID,
-		)
-		require.NoError(t, err)
-
-		require.Equal(t, 1, len(params))
-
-		require.Equal(t, "param", params[0].Name)
-		require.Equal(t, "foo_new", params[0].Value)
-	})
 }
 
 // TestPaginatedUsers creates a list of users, then tries to paginate through

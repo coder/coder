@@ -122,11 +122,11 @@ export const isUnavailableHistoricalModelID = (
  * The function returns an empty string when the default is unavailable.
  */
 export const getUsableDefaultModelIDForOrganization = (
-	configs: readonly TypesGen.ChatModel[] | null | undefined,
+	configs: readonly TypesGen.ChatModel[],
 	modelOptions: readonly ModelSelectorOption[],
 	organizationID: string,
 ): string => {
-	if (!organizationID || !configs) {
+	if (!organizationID) {
 		return "";
 	}
 	const defaultConfig = configs.find(
@@ -161,6 +161,7 @@ export const providerInfoByIDFromDescriptors = (
 				displayName: providerDescriptor.display_name,
 				icon: providerDescriptor.icon,
 				enabled: providerDescriptor.enabled,
+				available: providerDescriptor.available,
 			},
 		]),
 	);
@@ -183,18 +184,8 @@ export const providerInfoByIDFromUserConfigs = (
 		]),
 	);
 
-export const providerTypeByIDFromUserConfigs = (
-	providerConfigs:
-		| readonly TypesGen.UserChatProviderConfig[]
-		| null
-		| undefined,
-): ReadonlyMap<string, string> =>
-	new Map(
-		Array.from(
-			providerInfoByIDFromUserConfigs(providerConfigs),
-			([id, info]) => [id, info.provider],
-		),
-	);
+export const getModelLabel = (model: TypesGen.ChatModel): string =>
+	model.display_name.trim() || model.model || model.id;
 
 /**
  * Drops models whose provider row is disabled or missing. Provider descriptors
@@ -217,7 +208,6 @@ export const toEnabledModelSelectorOptions = (
 ): readonly ModelSelectorOption[] =>
 	enabledModels.map((modelConfig) => {
 		const providerInfo = providerInfoByID.get(modelConfig.ai_provider_id);
-		const reasoningEffort = modelConfig.model_config?.reasoning_effort;
 		const reasoningEfforts = modelConfig.reasoning_efforts ?? [];
 		return {
 			id: modelConfig.id,
@@ -228,8 +218,8 @@ export const toEnabledModelSelectorOptions = (
 			model: modelConfig.model,
 			displayName: modelConfig.display_name.trim() || modelConfig.model,
 			contextLimit: modelConfig.context_limit,
-			...(reasoningEffort?.default
-				? { reasoningEffortDefault: reasoningEffort.default }
+			...(modelConfig.default_reasoning_effort
+				? { reasoningEffortDefault: modelConfig.default_reasoning_effort }
 				: {}),
 			...(reasoningEfforts.length > 0 ? { reasoningEfforts } : {}),
 		};
@@ -275,8 +265,7 @@ export const getModelOptionsFromModels = (
 
 		const displayName = model.display_name.trim() || modelName;
 		const contextLimit = asNumber(model.context_limit);
-		const reasoningEffort = model.model_config?.reasoning_effort;
-		const reasoningEffortDefault = asString(reasoningEffort?.default).trim();
+		const reasoningEffortDefault = model.default_reasoning_effort;
 		const reasoningEfforts = model.reasoning_efforts ?? [];
 		options.push({
 			id: modelID,
@@ -346,63 +335,6 @@ export const getProviderForModelOption = (
 
 export { formatProviderLabel } from "#/utils/aiProviders";
 
-export function resolveCompactionThreshold(
-	modelID: string | undefined,
-	userThresholds: readonly TypesGen.UserChatCompactionThreshold[] | undefined,
-	models: readonly TypesGen.ChatModel[] | null | undefined,
-): number | undefined {
-	if (!modelID || !Array.isArray(models)) {
-		return undefined;
-	}
-	const model = models.find((model) => model.id === modelID);
-	if (!model) {
-		return undefined;
-	}
-	const userOverride = userThresholds?.find(
-		(threshold) => threshold.model_config_id === modelID,
-	);
-	if (userOverride) {
-		return userOverride.threshold_percent;
-	}
-	return model.compression_threshold;
-}
-
-/**
- * Context window the compaction trigger is measured against. Mirrors the
- * backend: when the organization routes compaction to an override model,
- * the history must also fit that model's window, so the smaller of the
- * two limits wins. Returns 0 when neither limit is known.
- */
-export function resolveCompactionContextLimit(
-	model: TypesGen.ChatModel,
-	models: readonly TypesGen.ChatModel[],
-	compactionModelIDByOrganization: ReadonlyMap<string, string>,
-): number {
-	const chatLimit = model.context_limit > 0 ? model.context_limit : 0;
-	const overrideID = compactionModelIDByOrganization.get(model.organization_id);
-	const overrideLimit =
-		models.find((candidate) => candidate.id === overrideID)?.context_limit ?? 0;
-	if (overrideLimit > 0 && (chatLimit <= 0 || overrideLimit < chatLimit)) {
-		return overrideLimit;
-	}
-	return chatLimit;
-}
-
-/**
- * Token count at which compaction triggers for the given context window and
- * threshold, or undefined when the window is unknown or compaction is
- * disabled (100%).
- */
-export function compactionTriggerTokens(
-	contextLimit: number,
-	thresholdPercent: number,
-): number | undefined {
-	if (contextLimit <= 0 || thresholdPercent >= 100) {
-		return undefined;
-	}
-	return Math.round((contextLimit * thresholdPercent) / 100);
-}
-
 export const getModelSelectorPlaceholder = (
 	modelOptions: readonly ModelSelectorOption[],
 	isModelCatalogLoading: boolean,
@@ -417,8 +349,8 @@ export const getModelSelectorPlaceholder = (
 	}
 	if (hasConfiguredModels) {
 		return hasUserFixableProviders(catalog)
-			? "Configure API Keys"
-			: "No Models Available";
+			? "Configure API keys"
+			: "No models available";
 	}
-	return "No Models Configured";
+	return "No models configured";
 };

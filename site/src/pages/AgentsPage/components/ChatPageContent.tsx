@@ -1,15 +1,19 @@
 import { cn } from "cn";
 import { Profiler, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { toast } from "sonner";
 import type { UrlTransform } from "streamdown";
+import { checkAuthorization } from "#/api/queries/authCheck";
 import {
 	chatPromptsQuery,
+	organizationChatModelOverrides,
 	refreshChatContext,
 	userCompactionThresholds,
 } from "#/api/queries/chats";
 import { workspaces } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
+import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import { Button } from "#/components/Button/Button";
+import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
 import { getWorkspaceAgents } from "#/utils/workspace";
@@ -25,14 +29,14 @@ import {
 	getChatFileURL,
 	isWorkspaceFileReferencePart,
 } from "../utils/chatAttachments";
+import { resolveChatCompactionThreshold } from "../utils/compactionTriggers";
 import {
 	getProviderForModelOption,
-	resolveCompactionThreshold,
+	providerInfoByIDFromDescriptors,
 } from "../utils/modelOptions";
 import { CHAT_SLASH_COMMANDS } from "../utils/slashCommands";
 import {
 	AgentChatInput,
-	type AttachedWorkspaceInfo,
 	type ChatMessageInputRef,
 	isUploadInProgress,
 	type UploadState,
@@ -46,13 +50,13 @@ import {
 	selectHasStreamState,
 	selectIsAwaitingFirstStreamChunk,
 	selectMessagesByID,
-	selectOrderedMessageIDs,
 	selectQueuedMessages,
 	selectReconnectState,
 	selectRetryState,
-	selectStreamError,
+	selectShownError,
 	selectStreamState,
 	selectSubagentStatusOverrides,
+	useChatMessages,
 	useChatSelector,
 	type useChatStore,
 } from "./ChatConversation/chatStore";
@@ -70,16 +74,19 @@ import {
 	buildStreamTools,
 	excludeDurableCallResults,
 } from "./ChatConversation/streamState";
+import type { EditingTarget } from "./ChatConversation/types";
 import { useOnRenderProfiler } from "./ChatConversation/useOnRenderProfiler";
+import {
+	ACPContext,
+	buildACPSessionDescriptors,
+} from "./ChatElements/tools/ACPContext";
 import type { SkillMetadata } from "./ChatMessageInput/SkillsTriggerMenu";
 import { ChatMessageScroller } from "./ChatMessageScroller";
+import type { AttachedWorkspaceInfo } from "./ChatToolBadges";
+import { ReadOnlyChatComposer } from "./ReadOnlyChatComposer";
 import { getWorkspaceOptionsWithLinkedWorkspace } from "./workspaceOptions";
 
 type ChatStoreHandle = ReturnType<typeof useChatStore>["store"];
-
-const isChatMessage = (
-	message: TypesGen.ChatMessage | undefined,
-): message is TypesGen.ChatMessage => Boolean(message);
 
 // A resolved chat with no context (unpinned) or no resources authoritatively
 // has no workspace skills; only an unresolved chat leaves them unknown.
@@ -109,38 +116,37 @@ export const workspaceSkillsFromChat = (
 };
 
 type ChatPageTimelineProps = {
-	organizationId: string | undefined;
+	organizationId: string;
 	store: ChatStoreHandle;
+	// The chat record's status, which the timeline uses until the stream
+	// reports one. Without a status the timeline renders the latest turn as
+	// ended.
+	recordStatus?: TypesGen.ChatStatus;
 	chatFiles?: readonly TypesGen.ChatFileMetadata[];
 	persistedError: ChatDetailError | undefined;
 	initialActiveTurnMaxMessageId?: number;
 	hasMoreMessages: boolean;
 	isFetchingMoreMessages: boolean;
-	isHydratingMessages: boolean;
 	hasFetchMoreError: boolean;
-	onFetchMoreMessages: () => Promise<unknown>;
-	onEditUserMessage?: (
-		messageId: number,
-		text: string,
-		fileBlocks?: readonly TypesGen.ChatMessagePart[],
-	) => void;
+	onFetchMoreMessages: () => void;
+	onEditUserMessage?: (messageId: number) => void;
 	editingMessageId?: number | null;
 	onImplementPlan?: () => Promise<void> | void;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
-	urlTransform?: UrlTransform;
-	mcpServers?: readonly TypesGen.MCPServerConfig[];
+	urlTransform: UrlTransform;
+	mcpServers: readonly TypesGen.MCPServerConfig[];
 	footer?: React.ReactNode;
 };
 
 export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 	organizationId,
 	store,
+	recordStatus,
 	chatFiles,
 	persistedError,
 	initialActiveTurnMaxMessageId,
 	hasMoreMessages,
 	isFetchingMoreMessages,
-	isHydratingMessages,
 	hasFetchMoreError,
 	onFetchMoreMessages,
 	onEditUserMessage,
@@ -153,15 +159,15 @@ export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 }) => {
 	const [chatFullWidth] = useChatFullWidth();
 	const messagesByID = useChatSelector(store, selectMessagesByID);
-	const orderedMessageIDs = useChatSelector(store, selectOrderedMessageIDs);
-	const chatStatus = useChatSelector(store, selectChatStatus);
+	const chatStatus =
+		useChatSelector(store, selectChatStatus) ?? recordStatus ?? null;
 	const hasStream = useChatSelector(store, selectHasStreamState);
 	const isAwaitingFirstStreamChunk = useChatSelector(
 		store,
 		selectIsAwaitingFirstStreamChunk,
 	);
 	const streamState = useChatSelector(store, selectStreamState);
-	const streamError = useChatSelector(store, selectStreamError);
+	const shownError = useChatSelector(store, selectShownError);
 	const retryState = useChatSelector(store, selectRetryState);
 	const reconnectState = useChatSelector(store, selectReconnectState);
 	const subagentStatusOverrides = useChatSelector(
@@ -176,7 +182,7 @@ export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 		streamState: liveStreamState,
 		retryState,
 		reconnectState,
-		streamError,
+		streamError: shownError,
 		persistedError: persistedError ?? null,
 		isAwaitingFirstStreamChunk,
 		chatStatus,
@@ -186,19 +192,7 @@ export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 		liveStreamState?.toolResults,
 	);
 
-	const messages = orderedMessageIDs
-		.map((messageID) => {
-			const message = messagesByID.get(messageID);
-			if (!message && process.env.NODE_ENV !== "production") {
-				console.warn(
-					`[ChatPageContent] orderedMessageIDs contains ID ${messageID} ` +
-						"not found in messagesByID. This may indicate a store/cache " +
-						"desync bug.",
-				);
-			}
-			return message;
-		})
-		.filter(isChatMessage);
+	const messages = useChatMessages(store);
 	const pendingToolCallIDs = getPendingToolCallIDs(messages, chatStatus);
 	const parsedMessages = parseMessagesWithMergedTools(messages, {
 		pendingToolCallIDs,
@@ -206,57 +200,68 @@ export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 	});
 	const { titles: subagentTitles, variants: subagentVariants } =
 		buildSubagentMaps(parsedMessages);
+	const acpSessions = buildACPSessionDescriptors([
+		...parsedMessages.flatMap(({ parsed }) => parsed.tools),
+		...streamTools,
+	]);
 	const onRenderProfiler = useOnRenderProfiler();
 
 	return (
-		<Profiler id="AgentChat" onRender={onRenderProfiler}>
-			<ChatMessageScroller
-				hasMoreMessages={hasMoreMessages}
-				isFetchingMoreMessages={isFetchingMoreMessages}
-				isHydratingMessages={isHydratingMessages}
-				hasFetchMoreError={hasFetchMoreError}
-				hasTranscriptRows={parsedMessages.length > 0}
-				onFetchMoreMessages={onFetchMoreMessages}
-			>
-				{/* VNC sessions for completed agents may already be
+		<ACPContext value={acpSessions}>
+			<Profiler id="AgentChat" onRender={onRenderProfiler}>
+				<ChatMessageScroller
+					hasMoreMessages={hasMoreMessages}
+					isFetchingMoreMessages={isFetchingMoreMessages}
+					hasFetchMoreError={hasFetchMoreError}
+					hasTranscriptRows={parsedMessages.length > 0}
+					onFetchMoreMessages={onFetchMoreMessages}
+				>
+					{/* VNC sessions for completed agents may already be
 					   terminated, so inline desktop previews are disabled
 					   via showDesktopPreviews={false} to avoid a perpetual
 					   "disconnected" state. The MonitorIcon variant still
 					   renders correctly. */}
-				<ConversationTimeline
-					organizationId={organizationId}
-					parsedMessages={parsedMessages}
-					chatFiles={chatFiles}
-					initialActiveTurnMaxMessageId={initialActiveTurnMaxMessageId}
-					streamState={liveStreamState}
-					streamTools={streamTools}
-					liveStatus={liveStatus}
-					subagentStatusOverrides={subagentStatusOverrides}
-					subagentTitles={subagentTitles}
-					subagentVariants={subagentVariants}
-					onEditUserMessage={onEditUserMessage}
-					editingMessageId={editingMessageId}
-					onImplementPlan={onImplementPlan}
-					onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
-					isChatCompleted={isChatCompleted}
-					hasActiveStream={hasStream}
-					isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
-					urlTransform={urlTransform}
-					mcpServers={mcpServers}
-					showDesktopPreviews={false}
-				/>
-				<TerminalStatusRow liveStatus={liveStatus} />
-			</ChatMessageScroller>
-			{/* The empty state sits outside the scroller content, which holds
+					<ConversationTimeline
+						hasMoreMessages={hasMoreMessages}
+						chatStatus={chatStatus}
+						organizationId={organizationId}
+						parsedMessages={parsedMessages}
+						chatFiles={chatFiles}
+						initialActiveTurnMaxMessageId={initialActiveTurnMaxMessageId}
+						streamState={liveStreamState}
+						streamTools={streamTools}
+						liveStatus={liveStatus}
+						subagentStatusOverrides={subagentStatusOverrides}
+						subagentTitles={subagentTitles}
+						subagentVariants={subagentVariants}
+						onEditUserMessage={onEditUserMessage}
+						editingMessageId={editingMessageId}
+						onImplementPlan={onImplementPlan}
+						onSendAskUserQuestionResponse={onSendAskUserQuestionResponse}
+						isChatCompleted={isChatCompleted}
+						hasActiveStream={hasStream}
+						isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
+						urlTransform={urlTransform}
+						mcpServers={mcpServers}
+						showDesktopPreviews={false}
+					/>
+					<TerminalStatusRow liveStatus={liveStatus} />
+				</ChatMessageScroller>
+				{/* The empty state sits outside the scroller content, which holds
 			    transcript rows only. */}
-			<div className={cn("mx-auto w-full px-4", chatWidthClass(chatFullWidth))}>
-				<LiveStreamTailContent
-					isTranscriptEmpty={parsedMessages.length === 0}
-					liveStatus={liveStatus}
-				/>
-				{footer}
-			</div>
-		</Profiler>
+				<div className="pr-[var(--chat-overview-reserve,0px)]">
+					<div
+						className={cn("mx-auto w-full px-4", chatWidthClass(chatFullWidth))}
+					>
+						<LiveStreamTailContent
+							isTranscriptEmpty={parsedMessages.length === 0}
+							liveStatus={liveStatus}
+						/>
+						{footer}
+					</div>
+				</div>
+			</Profiler>
+		</ACPContext>
 	);
 };
 
@@ -279,18 +284,49 @@ export type SendChatMessageOptions = {
 	message: string;
 	attachments?: readonly PendingAttachment[];
 	workspaceUploads?: readonly PendingWorkspaceUpload[];
+	busyBehavior?: TypesGen.ChatBusyBehavior;
+};
+
+// Converts the edited message's workspace file references uploaded to
+// the bound workspace into already-uploaded entries.
+const getPreservedWorkspaceUploads = (
+	blocks: readonly TypesGen.ChatMessagePart[],
+	workspaceId: string,
+): readonly WorkspaceFileUpload[] => {
+	return blocks
+		.filter(isWorkspaceFileReferencePart)
+		.filter((part) => part.workspace_file_workspace_id === workspaceId)
+		.map((part, i): WorkspaceFileUpload => {
+			const mediaType =
+				part.workspace_file_media_type || "application/octet-stream";
+
+			return {
+				id: `preserved-${i}-${part.workspace_file_path}`,
+				file: new File([], part.workspace_file_name, { type: mediaType }),
+				status: "uploaded",
+				response: {
+					path: part.workspace_file_path,
+					name: part.workspace_file_name,
+					size: part.workspace_file_size,
+					media_type: mediaType,
+					workspace_id: part.workspace_file_workspace_id,
+				},
+			};
+		});
 };
 
 type ChatPageInputProps = {
 	chat: TypesGen.Chat;
 	store: ChatStoreHandle;
-	models: readonly TypesGen.ChatModel[] | undefined;
+	modelCatalog: TypesGen.OrganizationChatModelsResponse | undefined;
 	onSend: (options: SendChatMessageOptions) => Promise<void> | void;
 	onDeleteQueuedMessage: (id: number) => Promise<void>;
 	onPromoteQueuedMessage: (id: number) => Promise<void>;
+	onEditQueuedMessage?: (id: number) => void;
+	onEndQueuedMessageEdit?: (id: number) => Promise<void>;
 	onInterrupt: () => void;
 	isInputDisabled: boolean;
-	isReadOnly?: boolean;
+	isReadOnly: boolean;
 	isSendPending: boolean;
 	isInterruptPending: boolean;
 	hasModelOptions: boolean;
@@ -300,40 +336,39 @@ type ChatPageInputProps = {
 	modelSelectorPlaceholder: string;
 	modelSelectorHelp?: React.ReactNode;
 	reasoningEffort?: string;
-	onReasoningEffortChange?: (value: string) => void;
+	onReasoningEffortChange: (value: string) => void;
 	canConfigureAgentSetup: boolean;
 	providerCount?: number;
 	modelCount?: number;
-	unsupportedProviderNames?: readonly string[];
+	unsupportedProviderNames: readonly string[];
 	aiGatewayDisabled?: boolean;
-	onPlanModeToggle?: (enabled: boolean) => void;
-	isModelCatalogLoading?: boolean;
+	onPlanModeToggle: (enabled: boolean) => void;
+	isModelCatalogLoading: boolean;
 	// Imperative editor handle plus the one-time initial draft,
 	// owned by the conversation component.
-	inputRef?: React.Ref<ChatMessageInputRef>;
-	initialValue?: string;
+	inputRef: React.RefObject<ChatMessageInputRef | null>;
+	initialValue: string;
 	initialEditorState?: string;
-	remountKey?: number;
-	onContentChange?: (
+	remountKey: number;
+	onContentChange: (
 		content: string,
 		serializedEditorState: string,
 		hasFileReferences: boolean,
 	) => void;
-	isEditing: boolean;
-	onCancelHistoryEdit: () => void;
+	editingTarget: EditingTarget | null;
+	queuedMessageUnderEditID: number | null;
+	onCancelEdit: () => void;
 	// File parts from the message being edited, converted to
 	// File objects and pre-populated into attachments.
-	editingFileBlocks?: readonly TypesGen.ChatMessagePart[];
+	editingFileBlocks: readonly TypesGen.ChatMessagePart[];
 	// MCP server picker state.
-	mcpServers?: readonly TypesGen.MCPServerConfig[];
-	selectedMCPServerIds?: readonly string[];
-	onMCPSelectionChange?: (ids: string[]) => void;
-	onMCPAuthComplete?: (serverId: string) => void;
+	mcpServers: readonly TypesGen.MCPServerConfig[];
+	selectedMCPServerIds: readonly string[];
+	onMCPSelectionChange: (ids: string[]) => void;
 	onWorkspaceChange?: (workspaceId: string | null) => void;
-	isWorkspaceLoading?: boolean;
+	isWorkspaceLoading: boolean;
 	workspace?: TypesGen.Workspace;
 	workspaceAgent?: TypesGen.WorkspaceAgent;
-	sshCommand?: string;
 	attachedWorkspace?: AttachedWorkspaceInfo;
 	folder?: string;
 };
@@ -341,13 +376,15 @@ type ChatPageInputProps = {
 export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	chat,
 	store,
-	models,
+	modelCatalog,
 	onSend,
 	onDeleteQueuedMessage,
 	onPromoteQueuedMessage,
+	onEditQueuedMessage,
+	onEndQueuedMessageEdit,
 	onInterrupt,
 	isInputDisabled,
-	isReadOnly = false,
+	isReadOnly,
 	isSendPending,
 	isInterruptPending,
 	hasModelOptions,
@@ -364,28 +401,47 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	unsupportedProviderNames,
 	aiGatewayDisabled,
 	onPlanModeToggle,
-	isModelCatalogLoading = false,
+	isModelCatalogLoading,
 	inputRef,
 	initialValue,
 	initialEditorState,
 	remountKey,
 	onContentChange,
-	isEditing,
-	onCancelHistoryEdit,
+	editingTarget,
+	queuedMessageUnderEditID,
+	onCancelEdit,
 	editingFileBlocks,
 	mcpServers,
 	selectedMCPServerIds,
 	onMCPSelectionChange,
-	onMCPAuthComplete,
 	onWorkspaceChange,
-	isWorkspaceLoading = false,
+	isWorkspaceLoading,
 	workspace,
 	workspaceAgent,
-	sshCommand,
 	attachedWorkspace,
 	folder,
 }) => {
 	const { user: currentUser } = useAuthenticated();
+	const queuedMessages = useChatSelector(store, selectQueuedMessages);
+	const chatAuthorizationQuery = useQuery({
+		...checkAuthorization({
+			checks: {
+				canUpdateChat: {
+					object: {
+						resource_type: "chat",
+						owner_id: chat.owner_id,
+						organization_id: chat.organization_id,
+					},
+					action: "update",
+				},
+			},
+		}),
+		enabled: queuedMessages.length > 0,
+	});
+	const canUpdateChatQueue =
+		Boolean(chatAuthorizationQuery.data?.canUpdateChat) &&
+		currentUser.id === chat.owner_id &&
+		!chat.archived;
 	const organizationId = chat.organization_id;
 	const chatId = chat.id;
 	const chatContext = chat.context;
@@ -399,32 +455,25 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		currentUser.id,
 	);
 	const thresholdsQuery = useQuery(userCompactionThresholds());
-	const compressionThreshold = resolveCompactionThreshold(
-		chat.last_model_config_id,
-		thresholdsQuery.data?.thresholds,
-		models,
+	const modelOverridesQuery = useQuery(
+		organizationChatModelOverrides(organizationId),
 	);
-	const messagesByID = useChatSelector(store, selectMessagesByID);
-	const orderedMessageIDs = useChatSelector(store, selectOrderedMessageIDs);
+	const compactionThreshold = modelOverridesQuery.isPending
+		? undefined
+		: resolveChatCompactionThreshold(
+				chat.last_model_config_id,
+				thresholdsQuery.data?.thresholds,
+				modelCatalog?.models,
+				providerInfoByIDFromDescriptors(modelCatalog?.providers),
+				modelOverridesQuery,
+			);
 	const hasStreamState = useChatSelector(store, selectHasStreamState);
-	const chatStatus = useChatSelector(store, selectChatStatus);
-	const queuedMessages = useChatSelector(store, selectQueuedMessages);
+	// The chat record's status stands in until the stream reports one.
+	const chatStatus = useChatSelector(store, selectChatStatus) ?? chat.status;
 
-	const messages = orderedMessageIDs
-		.map((messageID) => {
-			const message = messagesByID.get(messageID);
-			if (!message && process.env.NODE_ENV !== "production") {
-				console.warn(
-					`[ChatPageContent] orderedMessageIDs contains ID ${messageID} ` +
-						"not found in messagesByID. This may indicate a store/cache " +
-						"desync bug.",
-				);
-			}
-			return message;
-		})
-		.filter(isChatMessage);
+	const messages = useChatMessages(store);
 	// Source the composer's prompt-history cycle from the dedicated /prompts endpoint.
-	const { data: promptsData } = useQuery(chatPromptsQuery(chatId ?? ""));
+	const { data: promptsData } = useQuery(chatPromptsQuery(chatId));
 	const userPromptHistory: readonly string[] =
 		promptsData?.prompts.map((prompt) => prompt.text) ?? [];
 
@@ -432,25 +481,20 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		messages,
 		modelOptions.find((option) => option.id === selectedModel)?.contextLimit,
 	);
-	const latestContextUsage =
-		rawUsage || chatContext
-			? {
-					...(rawUsage ?? {}),
-					compressionThreshold,
-					context: chatContext,
-				}
-			: rawUsage;
+	const latestContextUsage = {
+		...rawUsage,
+		compactionThreshold,
+		context: chatContext,
+	};
 	const queryClient = useQueryClient();
 	const refreshContextMutation = useMutation(
-		refreshChatContext(queryClient, chatId ?? ""),
+		refreshChatContext(queryClient, chatId),
 	);
-	const handleRefreshContext = chatId
-		? () =>
-				refreshContextMutation.mutate(undefined, {
-					onSuccess: () => toast.success("Context refreshed."),
-					onError: () => toast.error("Failed to refresh context."),
-				})
-		: undefined;
+	const handleRefreshContext = () =>
+		refreshContextMutation.mutate(undefined, {
+			onSuccess: () => toast.success("Context refreshed."),
+			onError: () => toast.error("Failed to refresh context."),
+		});
 	const composeAttachments = useChatDraftAttachments(organizationId, chatId, {
 		provider: getProviderForModelOption(modelOptions, selectedModel),
 	});
@@ -460,17 +504,17 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	const composeWorkspaceUploads = useWorkspaceFileUploads(
 		chatId,
 		selectedWorkspaceId ?? undefined,
+		{ persist: true },
 	);
 	const editWorkspaceUploads = useWorkspaceFileUploads(
 		chatId,
 		selectedWorkspaceId ?? undefined,
 	);
-	// Workspace file references preserved from the message being
-	// edited. They are already uploaded; editing only re-references
-	// them (or drops them when the chip is removed).
-	const [preservedWorkspaceUploads, setPreservedWorkspaceUploads] = useState<
-		readonly WorkspaceFileUpload[]
-	>([]);
+	// Preserved references the user removed for the current edit.
+	const [removedPreservedUploads, setRemovedPreservedUploads] = useState<{
+		blocks: readonly TypesGen.ChatMessagePart[];
+		ids: readonly string[];
+	} | null>(null);
 	const editAttachments = useFileAttachments(organizationId, {
 		provider: getProviderForModelOption(modelOptions, selectedModel),
 	});
@@ -480,6 +524,7 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		setUploadStates: setEditUploadStates,
 		resetAttachments: resetEditAttachments,
 	} = editAttachments;
+	const isEditing = editingTarget !== null;
 	const wasEditingRef = useRef(isEditing);
 	const modeAttachments = isEditing ? editAttachments : composeAttachments;
 	const {
@@ -504,24 +549,8 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		editScopeRef.current = { organizationId, chatId };
 		if (scopeChanged) {
 			resetEditAttachments();
-			setPreservedWorkspaceUploads([]);
 		}
 	}, [organizationId, chatId, resetEditAttachments]);
-
-	// Preserved references point at files inside the bound workspace's
-	// filesystem. Rebinding or clearing the workspace mid-edit makes
-	// them unreadable for the agent, so drop them (regular attachments
-	// are chat files and survive workspace changes). Scope tracks the
-	// chat's bound workspace ID, not the async-loaded workspace
-	// object, which resolves after mount without a rebind.
-	const editWorkspaceScopeRef = useRef(selectedWorkspaceId);
-	useEffect(() => {
-		if (editWorkspaceScopeRef.current === selectedWorkspaceId) {
-			return;
-		}
-		editWorkspaceScopeRef.current = selectedWorkspaceId;
-		setPreservedWorkspaceUploads([]);
-	}, [selectedWorkspaceId]);
 
 	// Pre-populate the edit bucket from existing file blocks only
 	// while explicitly editing a message.
@@ -529,7 +558,7 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		if (!isEditing) {
 			return;
 		}
-		if (!editingFileBlocks || editingFileBlocks.length === 0) {
+		if (editingFileBlocks.length === 0) {
 			setEditAttachments([]);
 			setEditUploadStates(new Map());
 			setEditPreviewUrls(new Map());
@@ -570,76 +599,33 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		setEditUploadStates,
 	]);
 
-	// Workspace file references from the edited message become
-	// preserved (already-uploaded) entries so they survive the
-	// edit unless explicitly removed. Only references uploaded to
-	// the currently bound workspace qualify: after a rebind the
-	// old paths are unreadable for the agent and the server
-	// rejects them. Compare against the chat's bound workspace ID
-	// (available with the chat record) rather than the
-	// async-loaded workspace object, whose late resolution would
-	// otherwise drop references hydrated before it arrived.
-	// Kept separate from the attachment hydration above and keyed on
-	// the blocks reference plus the workspace binding: a rebind mid-edit
-	// only recomputes the references (ordinary attachments added during
-	// the edit survive), a failed edit submission restores the same
-	// array on rollback (same key, no re-run, so uploads added mid-edit
-	// survive), and rebinding the workspace away and back re-runs
-	// preservation so references valid for the restored binding
-	// reappear. Editing a different message passes a fresh array.
-	const hydratedEditBlocksRef = useRef<{
-		blocks: readonly TypesGen.ChatMessagePart[] | null;
-		workspaceId: string | null;
-	} | null>(null);
+	// Keep file references from the edited message that belong to the bound
+	// workspace, excluding any the user removed during this edit.
+	let removedPreservedIds: readonly string[] = [];
+	if (removedPreservedUploads?.blocks === editingFileBlocks) {
+		removedPreservedIds = removedPreservedUploads.ids;
+	}
+
+	let preservedWorkspaceUploads: readonly WorkspaceFileUpload[] = [];
+	if (isEditing && selectedWorkspaceId !== null) {
+		preservedWorkspaceUploads = getPreservedWorkspaceUploads(
+			editingFileBlocks,
+			selectedWorkspaceId,
+		).filter((upload) => !removedPreservedIds.includes(upload.id));
+	}
+
+	// Uploads added while editing one message are dropped when another
+	// message is edited. A failed edit restores the same blocks, so its
+	// uploads survive for retry.
+	const editUploadsBlocksRef = useRef(editingFileBlocks);
 	useEffect(() => {
-		if (!isEditing) {
+		if (!isEditing || editUploadsBlocksRef.current === editingFileBlocks) {
 			return;
 		}
-		if (
-			hydratedEditBlocksRef.current !== null &&
-			hydratedEditBlocksRef.current.blocks === (editingFileBlocks ?? null) &&
-			hydratedEditBlocksRef.current.workspaceId === selectedWorkspaceId
-		) {
-			return;
-		}
-		hydratedEditBlocksRef.current = {
-			blocks: editingFileBlocks ?? null,
-			workspaceId: selectedWorkspaceId,
-		};
+
+		editUploadsBlocksRef.current = editingFileBlocks;
 		resetEditWorkspaceUploads();
-		setPreservedWorkspaceUploads(
-			(editingFileBlocks ?? [])
-				.filter(isWorkspaceFileReferencePart)
-				.filter(
-					(part) =>
-						selectedWorkspaceId !== null &&
-						part.workspace_file_workspace_id === selectedWorkspaceId,
-				)
-				.map(
-					(part, i): WorkspaceFileUpload => ({
-						id: `preserved-${i}-${part.workspace_file_path}`,
-						file: new File([], part.workspace_file_name, {
-							type:
-								part.workspace_file_media_type || "application/octet-stream",
-						}),
-						status: "uploaded",
-						response: {
-							path: part.workspace_file_path,
-							name: part.workspace_file_name,
-							size: part.workspace_file_size,
-							media_type:
-								part.workspace_file_media_type || "application/octet-stream",
-							workspace_id: part.workspace_file_workspace_id,
-						},
-					}),
-				),
-		);
-	}, [
-		isEditing,
-		editingFileBlocks,
-		selectedWorkspaceId,
-		resetEditWorkspaceUploads,
-	]);
+	}, [isEditing, editingFileBlocks, resetEditWorkspaceUploads]);
 
 	// Exiting edit mode should only clear the edit bucket. Compose draft
 	// attachments must survive canceling or completing an edit.
@@ -659,10 +645,8 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 			return;
 		}
 		wasEditingRef.current = false;
-		hydratedEditBlocksRef.current = null;
 		resetEditAttachments();
 		resetEditWorkspaceUploads();
-		setPreservedWorkspaceUploads([]);
 	}, [
 		isEditing,
 		isSendPending,
@@ -690,6 +674,12 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 	const modeWorkspaceUploads = isEditing
 		? editWorkspaceUploads
 		: composeWorkspaceUploads;
+	// The attachments of a send in flight. Until the send settles, the composer
+	// hides them and all workspace uploads, and shows attachments added since.
+	// An edit sets none, because the composer shows the compose draft during it.
+	const [submittedAttachments, setSubmittedAttachments] = useState<
+		readonly File[] | null
+	>(null);
 	const visibleWorkspaceUploads = isEditing
 		? [...preservedWorkspaceUploads, ...editWorkspaceUploads.uploads]
 		: composeWorkspaceUploads.uploads;
@@ -698,17 +688,45 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 			isEditing &&
 			preservedWorkspaceUploads.some((upload) => upload.id === id)
 		) {
-			setPreservedWorkspaceUploads((current) =>
-				current.filter((upload) => upload.id !== id),
-			);
+			setRemovedPreservedUploads({
+				blocks: editingFileBlocks,
+				ids: [...removedPreservedIds, id],
+			});
 			return;
 		}
 		modeWorkspaceUploads.remove(id);
 	};
 
-	const inputElement = (
+	const inputElement = isReadOnly ? (
+		<ReadOnlyChatComposer
+			chat={chat}
+			model={modelOptions.find((option) => option.id === selectedModel)}
+			modelSelectorPlaceholder={modelSelectorPlaceholder}
+			isModelCatalogLoading={isModelCatalogLoading}
+			contextUsage={latestContextUsage}
+			onRefreshContext={handleRefreshContext}
+			isRefreshingContext={refreshContextMutation.isPending}
+			queuedMessages={queuedMessages}
+			queuedMessageUnderEditID={queuedMessageUnderEditID}
+			isChatPaused={chatStatus === "paused"}
+			mcpServers={mcpServers}
+			selectedMCPServerIds={selectedMCPServerIds}
+			workspace={workspace}
+			workspaceAgent={workspaceAgent}
+			attachedWorkspace={attachedWorkspace}
+			selectedWorkspace={workspaceOptions.find(
+				(workspace) => workspace.id === selectedWorkspaceId,
+			)}
+			folder={folder}
+			canConfigureAgentSetup={canConfigureAgentSetup}
+			providerCount={providerCount}
+			modelCount={modelCount}
+			unsupportedProviderNames={unsupportedProviderNames}
+			aiGatewayDisabled={aiGatewayDisabled}
+		/>
+	) : (
 		<AgentChatInput
-			onSend={(message) => {
+			onSend={(message, busyBehavior) => {
 				void (async () => {
 					const hasActiveUploads =
 						attachments.some((file) =>
@@ -769,34 +787,43 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 						pendingWorkspaceUploads.length > 0
 							? pendingWorkspaceUploads
 							: undefined;
+					setSubmittedAttachments(isEditing ? null : attachments);
 					try {
 						await onSend({
 							message,
 							attachments: attachmentsArg,
 							workspaceUploads: workspaceUploadsArg,
+							busyBehavior,
 						});
 					} catch {
 						// Attachments preserved for retry on failure.
+						setSubmittedAttachments(null);
 						return;
 					}
+					setSubmittedAttachments(null);
 					if (isEditing) {
 						editAttachments.resetAttachments();
 						resetEditWorkspaceUploads();
-						setPreservedWorkspaceUploads([]);
 					} else {
-						composeAttachments.resetAttachments();
+						for (const file of attachments) {
+							composeAttachments.handleRemoveAttachment(file);
+						}
 						composeWorkspaceUploads.reset();
 					}
 				})();
 			}}
-			attachments={attachments}
+			attachments={
+				submittedAttachments
+					? attachments.filter((file) => !submittedAttachments.includes(file))
+					: attachments
+			}
 			onAttach={handleAttach}
 			onRemoveAttachment={handleRemoveAttachment}
 			uploadStates={uploadStates}
 			previewUrls={previewUrls}
 			textContents={textContents}
 			workspaceUploads={{
-				uploads: visibleWorkspaceUploads,
+				uploads: submittedAttachments ? [] : visibleWorkspaceUploads,
 				onAttach: canUploadWorkspaceFiles
 					? modeWorkspaceUploads.attach
 					: undefined,
@@ -808,13 +835,23 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 			remountKey={remountKey}
 			onContentChange={onContentChange}
 			queuedMessages={queuedMessages}
-			onDeleteQueuedMessage={onDeleteQueuedMessage}
-			onPromoteQueuedMessage={onPromoteQueuedMessage}
-			isEditingHistoryMessage={isEditing}
-			onCancelHistoryEdit={onCancelHistoryEdit}
+			onDeleteQueuedMessage={
+				canUpdateChatQueue ? onDeleteQueuedMessage : undefined
+			}
+			onPromoteQueuedMessage={
+				canUpdateChatQueue ? onPromoteQueuedMessage : undefined
+			}
+			onEditQueuedMessage={onEditQueuedMessage}
+			onEndQueuedMessageEdit={onEndQueuedMessageEdit}
+			isChatPaused={chatStatus === "paused"}
+			queuedMessageUnderEditID={queuedMessageUnderEditID}
+			composerQueuedMessageID={
+				editingTarget?.kind === "queued" ? editingTarget.id : null
+			}
+			editingKind={editingTarget?.kind}
+			onCancelEdit={onCancelEdit}
 			userPromptHistory={userPromptHistory}
 			isDisabled={isInputDisabled}
-			isReadOnly={isReadOnly}
 			isLoading={isSendPending}
 			isStreaming={isStreaming}
 			onInterrupt={onInterrupt}
@@ -834,18 +871,18 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 			isModelCatalogLoading={isModelCatalogLoading}
 			workspaceOptions={workspaceOptions}
 			chatOrganizationId={organizationId}
+			chatProjectId={chat.project_id}
+			showProjectActions
 			selectedWorkspaceId={selectedWorkspaceId}
 			onWorkspaceChange={onWorkspaceChange}
 			isWorkspaceLoading={workspacesQuery.isLoading || isWorkspaceLoading}
 			mcpServers={mcpServers}
 			selectedMCPServerIds={selectedMCPServerIds}
 			onMCPSelectionChange={onMCPSelectionChange}
-			onMCPAuthComplete={onMCPAuthComplete}
 			workspaceSkills={workspaceSkills}
 			workspace={workspace}
 			workspaceAgent={workspaceAgent}
 			chatId={chatId}
-			sshCommand={sshCommand}
 			attachedWorkspace={attachedWorkspace}
 			folder={folder}
 			canConfigureAgentSetup={canConfigureAgentSetup}
@@ -859,16 +896,34 @@ export const ChatPageInput: React.FC<ChatPageInputProps> = ({
 		/>
 	);
 
-	if (!modelSelectorHelp) {
-		return inputElement;
-	}
+	const queueAuthorizationError =
+		queuedMessages.length > 0 ? chatAuthorizationQuery.error : null;
 
 	return (
 		<div>
+			{queueAuthorizationError && (
+				<ErrorAlert
+					error={queueAuthorizationError}
+					showDebugDetail={false}
+					className="mb-2"
+					actions={
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={chatAuthorizationQuery.isFetching}
+							onClick={() => void chatAuthorizationQuery.refetch()}
+						>
+							Retry queue permissions
+						</Button>
+					}
+				/>
+			)}
 			{inputElement}
-			<div className="px-3 pt-1 text-2xs text-content-secondary">
-				{modelSelectorHelp}
-			</div>
+			{modelSelectorHelp && (
+				<div className="px-3 pt-1 text-2xs text-content-secondary">
+					{modelSelectorHelp}
+				</div>
+			)}
 		</div>
 	);
 };

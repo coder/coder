@@ -9,6 +9,7 @@ import (
 	"golang.org/x/net/http2"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/aibridge/routing"
 	"github.com/coder/coder/v2/coderd/x/googleopenai"
 	"github.com/coder/coder/v2/codersdk"
 )
@@ -26,6 +27,10 @@ type ClassifiedError struct {
 	Provider   string
 	Retryable  bool
 	StatusCode int
+
+	// AIGatewayBudget marks a usage limit from a Coder AI Gateway budget,
+	// not the provider. The message is built from it, so WithProvider keeps it.
+	AIGatewayBudget bool
 
 	// RetryAfter is a normalized minimum retry delay derived from
 	// provider response metadata when available.
@@ -197,7 +202,12 @@ func Classify(err error) ClassifiedError {
 	providerDisabledMatch := containsAny(combinedText, providerDisabledPatterns...)
 	deadline := errors.Is(err, context.DeadlineExceeded) || strings.Contains(lower, "context deadline exceeded")
 	overloadedMatch := statusCode == 529 || containsAny(combinedText, overloadedPatterns...)
-	usageLimitMatch := containsAny(combinedText, usageLimitAnyStatusPatterns...) ||
+	aiGatewayBudgetMatch := structured.code == routing.ErrorCodeBudgetExceeded
+	// OpenAI reports exhausted credits as a 429 whose insufficient_quota
+	// code may appear only in the structured body, not in the message.
+	usageLimitMatch := aiGatewayBudgetMatch ||
+		containsAny(strings.ToLower(structured.code), usageLimitAnyStatusPatterns...) ||
+		containsAny(combinedText, usageLimitAnyStatusPatterns...) ||
 		(statusCode != 429 && containsAny(combinedText, usageLimitPatterns...))
 	authStrong := statusCode == 401 || containsAny(combinedText, authStrongPatterns...)
 	authWeak := statusCode == 403 || containsAny(combinedText, authWeakPatterns...)
@@ -286,12 +296,13 @@ func Classify(err error) ClassifiedError {
 			detail = resolveDiagnosticDetail(structured.detail, err)
 		}
 		return normalizeClassification(ClassifiedError{
-			Detail:     detail,
-			Kind:       rule.kind,
-			Provider:   provider,
-			Retryable:  rule.retryable,
-			StatusCode: statusCode,
-			RetryAfter: structured.retryAfter,
+			Detail:          detail,
+			Kind:            rule.kind,
+			Provider:        provider,
+			Retryable:       rule.retryable,
+			StatusCode:      statusCode,
+			AIGatewayBudget: rule.kind == codersdk.ChatErrorKindUsageLimit && aiGatewayBudgetMatch,
+			RetryAfter:      structured.retryAfter,
 		})
 	}
 

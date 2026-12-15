@@ -61,12 +61,14 @@ var (
 )
 
 // @Summary Get workspace metadata by ID
+// @Description Returns one workspace, including its latest build and template.
+// @Description Use `include_related` to return only part of the related data.
 // @ID get-workspace-metadata-by-id
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param include_deleted query bool false "Return data instead of HTTP 404 if the workspace is deleted"
+// @Param include_deleted query bool false "Set to `true` to return a deleted workspace. Otherwise the call returns `410` for a deleted workspace."
 // @Param include_related query string false "Comma-separated list of related data to include (e.g. `template,latest_build.resources.agents.*`). Omit to include everything."
 // @Success 200 {object} codersdk.Workspace
 // @Router /api/v2/workspaces/{workspace} [get]
@@ -172,13 +174,15 @@ func (api *API) workspace(rw http.ResponseWriter, r *http.Request) {
 // Optional filters with query params
 //
 // @Summary List workspaces
+// @Description Returns the workspaces you can read, filtered by the `q` search query.
+// @Description Use it to find workspaces by owner, template, or status, for example `owner:me status:running`.
 // @ID list-workspaces
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Workspaces
-// @Param q query string false "Search query in the format `key:value`. Available keys are: owner, template, name, status, has-agent, dormant, last_used_after, last_used_before, has_external_agent, healthy, include_agent_metadata (expands each agent with the named metadata keys rather than filtering; repeat the key for multiple items)."
-// @Param limit query int false "Page limit"
-// @Param offset query int false "Page offset"
+// @Param q query string false "Search query in the format `key:value`. Available keys are: `id`, `owner`, `template`, `name`, `status`, `has-agent`, `dormant`, `outdated`, `last_used_after`, `last_used_before`, `has_external_agent`, `healthy`, `organization`, `user`, `shared`, `shared_with_user`, `shared_with_group`, `param`, and `include_agent_metadata` (expands each agent with the named metadata keys rather than filtering, and you can repeat the key for multiple items). The `owner`, `template`, and `status` keys accept multiple values (repeat the key or comma-separate) and match any of them. Text without a key matches the workspace name, or `owner/name`. Other keys return `400`."
+// @Param limit query int false "Maximum number of results to return. The default, `0`, returns all results."
+// @Param offset query int false "Number of results to skip, for paging through results with `limit`."
 // @Success 200 {object} codersdk.WorkspacesResponse
 // @Router /api/v2/workspaces [get]
 func (api *API) workspaces(rw http.ResponseWriter, r *http.Request) {
@@ -200,9 +204,11 @@ func (api *API) workspaces(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if filter.OwnerUsername == "me" {
+	if slices.Contains(filter.OwnerUsernames, codersdk.Me) {
 		filter.OwnerID = apiKey.UserID
-		filter.OwnerUsername = ""
+		filter.OwnerUsernames = slices.DeleteFunc(filter.OwnerUsernames, func(owner string) bool {
+			return owner == codersdk.Me
+		})
 	}
 
 	// To show the requester's favorite workspaces first, we pass their userID and compare it to
@@ -292,13 +298,15 @@ func (api *API) workspaces(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get workspace metadata by user and workspace name
+// @Description Returns one workspace, found by its owner and name, including its latest build and template.
+// @Description Use it when you know the workspace name but not its ID.
 // @ID get-workspace-metadata-by-user-and-workspace-name
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Workspaces
-// @Param user path string true "User ID, name, or me"
-// @Param workspacename path string true "Workspace name"
-// @Param include_deleted query bool false "Return data instead of HTTP 404 if the workspace is deleted"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
+// @Param workspacename path string true "Name of the workspace, owned by `user`."
+// @Param include_deleted query bool false "Set to `true` to return a deleted workspace. Otherwise the call returns `404` for a deleted workspace."
 // @Param include_related query string false "Comma-separated list of related data to include (e.g. `template,latest_build.resources.agents.*`). Omit to include everything."
 // @Success 200 {object} codersdk.Workspace
 // @Router /api/v2/users/{user}/workspace/{workspacename} [get]
@@ -424,9 +432,9 @@ func (api *API) workspaceByOwnerAndName(rw http.ResponseWriter, r *http.Request)
 // @Accept json
 // @Produce json
 // @Tags Workspaces
-// @Param organization path string true "Organization ID" format(uuid)
-// @Param user path string true "Username, UUID, or me"
-// @Param request body codersdk.CreateWorkspaceRequest true "Create workspace request"
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
+// @Param request body codersdk.CreateWorkspaceRequest true "Workspace to create. Set `name` and either `template_id` or `template_version_id`."
 // @Success 201 {object} codersdk.Workspace
 // @Router /api/v2/organizations/{organization}/members/{user}/workspaces [post]
 func (api *API) postWorkspacesByOrganization(rw http.ResponseWriter, r *http.Request) {
@@ -486,8 +494,8 @@ func (api *API) postWorkspacesByOrganization(rw http.ResponseWriter, r *http.Req
 // @Accept json
 // @Produce json
 // @Tags Workspaces
-// @Param user path string true "Username, UUID, or me"
-// @Param request body codersdk.CreateWorkspaceRequest true "Create workspace request"
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
+// @Param request body codersdk.CreateWorkspaceRequest true "Workspace to create. Set `name` and either `template_id` or `template_version_id`."
 // @Success 201 {object} codersdk.Workspace
 // @Router /api/v2/users/{user}/workspaces [post]
 func (api *API) postUserWorkspaces(rw http.ResponseWriter, r *http.Request) {
@@ -582,9 +590,9 @@ type createWorkspaceOptions struct {
 	// preCreateInTX is a function that is called within the transaction, before
 	// the workspace is created.
 	preCreateInTX func(ctx context.Context, tx database.Store) error
-	// postCreateInTX is a function that is called within the transaction, after
-	// the workspace is created but before the workspace build is created.
-	postCreateInTX func(ctx context.Context, tx database.Store, workspace database.Workspace) error
+	// postBuildInTX is a function that is called within the transaction, after
+	// the workspace and its first build are created.
+	postBuildInTX func(ctx context.Context, tx database.Store, workspace database.Workspace, build database.WorkspaceBuild) error
 	// remoteAddr is the IP address of the request initiator, used for
 	// audit logging. HTTP handlers should pass r.RemoteAddr;
 	// programmatic callers may leave it empty.
@@ -604,7 +612,7 @@ func createWorkspace(
 		opts = &createWorkspaceOptions{}
 	}
 
-	template, err := api.preflightWorkspaceCreate(ctx, owner.ID, req)
+	template, err := api.preflightWorkspaceCreate(ctx, initiatorID, owner, req)
 	if err != nil {
 		return codersdk.Workspace{}, err
 	}
@@ -630,6 +638,9 @@ func createWorkspace(
 		})
 	}
 	if err := api.requireWorkspaceOwnerExternalAuth(ctx, templateVersion, owner.ID); err != nil {
+		return codersdk.Workspace{}, err
+	}
+	if err := api.validateWorkspaceSecretInputs(req.Secrets); err != nil {
 		return codersdk.Workspace{}, err
 	}
 
@@ -706,6 +717,10 @@ func createWorkspace(
 		provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow
 	)
 
+	// Claiming a prebuild and inserting the claim's build must stay in this one
+	// transaction. Workspace quota counts the latest build of each workspace,
+	// so an owner change committed on its own would move the prebuild's cost
+	// to the new owner without a quota commit. TestClaimPrebuild checks this.
 	err = api.Database.InTx(func(db database.Store) error {
 		var (
 			prebuildsClaimer = *api.PrebuildsClaimer.Load()
@@ -793,7 +808,7 @@ func createWorkspace(
 				Name:              req.Name,
 				AutostartSchedule: dbAutostartSchedule,
 				NextStartAt:       nextStartAt,
-				Ttl:               dbTTL,
+				TTL:               dbTTL,
 				// The workspaces page will sort by last used at, and it's useful to
 				// have the newly created workspace at the top of the list!
 				LastUsedAt:       now,
@@ -816,15 +831,6 @@ func createWorkspace(
 			return xerrors.Errorf("get workspace by ID: %w", err)
 		}
 
-		// If the postCreate hook is provided, execute it. This can be used to
-		// perform additional actions after the workspace has been created, like
-		// linking the workspace to a task.
-		if opts.postCreateInTX != nil {
-			if err := opts.postCreateInTX(ctx, db, workspace); err != nil {
-				return xerrors.Errorf("workspace postCreate failed: %w", err)
-			}
-		}
-
 		builder := wsbuilder.New(workspace, database.WorkspaceTransitionStart, *api.BuildUsageChecker.Load()).
 			Reason(database.BuildReasonInitiator).
 			Initiator(initiatorID).
@@ -832,6 +838,7 @@ func createWorkspace(
 			Experiments(api.Experiments).
 			DeploymentValues(api.DeploymentValues).
 			RichParameterValues(req.RichParameterValues).
+			Secrets(req.Secrets).
 			BuildMetrics(api.WorkspaceBuilderMetrics)
 		if req.TemplateVersionID != uuid.Nil {
 			builder = builder.VersionID(req.TemplateVersionID)
@@ -852,7 +859,16 @@ func createWorkspace(
 			},
 			audit.WorkspaceBuildBaggage{IP: opts.remoteAddr},
 		)
-		return err
+		if err != nil {
+			return err
+		}
+
+		if opts.postBuildInTX != nil {
+			if err := opts.postBuildInTX(ctx, db, workspace, *workspaceBuild); err != nil {
+				return xerrors.Errorf("workspace postBuild failed: %w", err)
+			}
+		}
+		return nil
 	}, nil)
 	if err != nil {
 		return codersdk.Workspace{}, err
@@ -881,9 +897,23 @@ func createWorkspace(
 
 	auditReq.New = workspace.WorkspaceTable()
 
+	// Report the stored parameters, not the request: coderd drops values for
+	// parameters the template does not declare and fills in defaults and
+	// presets, so this matches what the periodic snapshot reports.
+	var storedParameters map[string]string
+	if api.Telemetry.Enabled() {
+		buildParameters, err := api.Database.GetWorkspaceBuildParameters(ctx, workspaceBuild.ID)
+		if err != nil {
+			api.Logger.Warn(ctx, "get workspace build parameters for telemetry", slog.Error(err))
+		}
+		storedParameters = make(map[string]string, len(buildParameters))
+		for _, param := range buildParameters {
+			storedParameters[param.Name] = param.Value
+		}
+	}
 	api.Telemetry.Report(&telemetry.Snapshot{
 		Workspaces:      []telemetry.Workspace{telemetry.ConvertWorkspace(workspace)},
-		WorkspaceBuilds: []telemetry.WorkspaceBuild{telemetry.ConvertWorkspaceBuild(*workspaceBuild)},
+		WorkspaceBuilds: []telemetry.WorkspaceBuild{telemetry.ConvertWorkspaceBuild(*workspaceBuild, storedParameters)},
 	})
 
 	apiBuild, err := api.convertWorkspaceBuild(
@@ -987,7 +1017,7 @@ func (api *API) requireWorkspaceOwnerExternalAuth(ctx context.Context, templateV
 // the audit request, so callers retain control over audit-organization
 // assignment and external-auth ordering. Both createWorkspace and tasksCreate
 // call it so these authorization gates cannot diverge.
-func (api *API) preflightWorkspaceCreate(ctx context.Context, ownerID uuid.UUID, req codersdk.CreateWorkspaceRequest) (database.Template, error) {
+func (api *API) preflightWorkspaceCreate(ctx context.Context, initiatorID uuid.UUID, owner workspaceOwner, req codersdk.CreateWorkspaceRequest) (database.Template, error) {
 	template, err := requestTemplate(ctx, req, api.Database)
 	if err != nil {
 		return database.Template{}, err
@@ -996,9 +1026,17 @@ func (api *API) preflightWorkspaceCreate(ctx context.Context, ownerID uuid.UUID,
 	// This is a premature auth check to avoid doing unnecessary work if the
 	// user doesn't have permission to create a workspace.
 	if !api.HTTPAuth.AuthorizeContext(ctx, policy.ActionCreate,
-		rbac.ResourceWorkspace.InOrg(template.OrganizationID).WithOwner(ownerID.String())) {
+		rbac.ResourceWorkspace.InOrg(template.OrganizationID).WithOwner(owner.ID.String())) {
 		// If this check fails, return a proper unauthorized error to the user
 		// to indicate what is going on.
+		if initiatorID != owner.ID {
+			return database.Template{}, httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
+				Message: "You can't create workspaces for other users in this organization.",
+				Detail: fmt.Sprintf("Creating a workspace for %q needs permission to create workspaces owned by other users in organization %q, "+
+					"which your account doesn't have. Use an account with that permission (for example an organization admin), "+
+					"or create the workspace as %q.", owner.Username, template.OrganizationName, owner.Username),
+			})
+		}
 		return database.Template{}, httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
 			Message: "Unauthorized to create workspace.",
 			Detail: "You are unable to create a workspace in this organization. " +
@@ -1012,6 +1050,14 @@ func (api *API) preflightWorkspaceCreate(ctx context.Context, ownerID uuid.UUID,
 	// `db.InsertWorkspace`. Doing this up front can save some work below if the
 	// user doesn't have permission.
 	if !api.HTTPAuth.AuthorizeContext(ctx, policy.ActionUse, template) {
+		if initiatorID != owner.ID {
+			return database.Template{}, httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
+				Message: fmt.Sprintf("You can't use the template %q to create workspaces for other users.", template.Name),
+				Detail: fmt.Sprintf("Creating a workspace for %q from this template needs \"use\" access to template %q, "+
+					"which your account doesn't have. Ask a template admin to grant it, or use an account that has it.",
+					owner.Username, template.Name),
+			})
+		}
 		return database.Template{}, httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
 			Message: fmt.Sprintf("Unauthorized access to use the template %q.", template.Name),
 			Detail: "Although you are able to view the template, you are unable to create a workspace using it. " +
@@ -1179,12 +1225,15 @@ func (api *API) notifyWorkspaceCreated(
 }
 
 // @Summary Update workspace metadata by ID
+// @Description Renames a workspace.
+// @Description Returns `400` unless the deployment or the workspace's template allows workspace renames.
+// @Description Requires permission to update the workspace.
 // @ID update-workspace-metadata-by-id
 // @Security CoderSessionToken
 // @Accept json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.UpdateWorkspaceRequest true "Metadata update request"
+// @Param request body codersdk.UpdateWorkspaceRequest true "New workspace `name`. An empty or unchanged name changes nothing."
 // @Success 204
 // @Router /api/v2/workspaces/{workspace} [patch]
 func (api *API) patchWorkspace(rw http.ResponseWriter, r *http.Request) {
@@ -1282,12 +1331,16 @@ func (api *API) patchWorkspace(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Update workspace autostart schedule by ID
+// @Description Sets or clears the schedule on which Coder starts the workspace automatically, given as `schedule` in the form `CRON_TZ=<IANA Timezone> <min> <hour> * * <dow>`.
+// @Description An empty or omitted `schedule` turns autostart off.
+// @Description Returns `400` if the workspace's template doesn't allow users to set an autostart schedule, and `409` for prebuilt workspaces.
+// @Description Requires permission to update the workspace.
 // @ID update-workspace-autostart-schedule-by-id
 // @Security CoderSessionToken
 // @Accept json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.UpdateWorkspaceAutostartRequest true "Schedule update request"
+// @Param request body codersdk.UpdateWorkspaceAutostartRequest true "Autostart schedule to set. Omit `schedule` or set it to an empty string to turn autostart off."
 // @Success 204
 // @Router /api/v2/workspaces/{workspace}/autostart [put]
 func (api *API) putWorkspaceAutostart(rw http.ResponseWriter, r *http.Request) {
@@ -1385,12 +1438,17 @@ func (api *API) putWorkspaceAutostart(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Update workspace TTL by ID
+// @Description Sets or clears the time until the workspace stops automatically, given as `ttl_ms` in milliseconds.
+// @Description The value must be between 1 minute and 30 days, and `null` or `0` turns autostop off for the workspace.
+// @Description The template's autostop requirement still applies.
+// @Description Returns `400` if the workspace's template doesn't allow a custom autostop, and `409` for prebuilt workspaces.
+// @Description Requires permission to update the workspace.
 // @ID update-workspace-ttl-by-id
 // @Security CoderSessionToken
 // @Accept json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.UpdateWorkspaceTTLRequest true "Workspace TTL update request"
+// @Param request body codersdk.UpdateWorkspaceTTLRequest true "Time until autostop in milliseconds, in `ttl_ms`. Use `null` or `0` to turn autostop off for the workspace. The template's autostop requirement still applies."
 // @Success 204
 // @Router /api/v2/workspaces/{workspace}/ttl [put]
 func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
@@ -1445,7 +1503,7 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.UpdateWorkspaceTTL(ctx, database.UpdateWorkspaceTTLParams{
 			ID:  workspace.ID,
-			Ttl: dbTTL,
+			TTL: dbTTL,
 		}); err != nil {
 			return xerrors.Errorf("update workspace time until shutdown: %w", err)
 		}
@@ -1506,20 +1564,24 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	newWorkspace := workspace
-	newWorkspace.Ttl = dbTTL
+	newWorkspace.TTL = dbTTL
 	aReq.New = newWorkspace.WorkspaceTable()
 
 	rw.WriteHeader(http.StatusNoContent)
 }
 
 // @Summary Update workspace dormancy status by id.
+// @Description Marks a workspace as dormant, or makes a dormant workspace active again, depending on `dormant` in the request body.
+// @Description Returns `304` if the workspace is already in that state, and `409` for prebuilt workspaces.
+// @Description When you mark another user's workspace dormant, Coder notifies its owner.
+// @Description Requires permission to update the workspace.
 // @ID update-workspace-dormancy-status-by-id
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.UpdateWorkspaceDormancy true "Make a workspace dormant or active"
+// @Param request body codersdk.UpdateWorkspaceDormancy true "Set `dormant` to `true` to make the workspace dormant, or `false` to make it active."
 // @Success 200 {object} codersdk.Workspace
 // @Router /api/v2/workspaces/{workspace}/dormant [put]
 func (api *API) putWorkspaceDormant(rw http.ResponseWriter, r *http.Request) {
@@ -1679,13 +1741,16 @@ func (api *API) putWorkspaceDormant(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Extend workspace deadline by ID
+// @Description Sets a new autostop deadline for a running workspace.
+// @Description The new `deadline` must be at least 30 minutes in the future and can't pass the maximum deadline the template sets.
+// @Description Returns `409` if the workspace isn't running, is still building, has no autostop deadline, or is a prebuilt workspace.
 // @ID extend-workspace-deadline-by-id
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.PutExtendWorkspaceRequest true "Extend deadline update request"
+// @Param request body codersdk.PutExtendWorkspaceRequest true "New autostop deadline, in `deadline`, as an RFC 3339 timestamp."
 // @Success 200 {object} codersdk.Response
 // @Router /api/v2/workspaces/{workspace}/extend [put]
 func (api *API) putExtendWorkspace(rw http.ResponseWriter, r *http.Request) {
@@ -1788,12 +1853,15 @@ func (api *API) putExtendWorkspace(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Post Workspace Usage by ID
+// @Description Marks a workspace as recently used.
+// @Description When the `workspace-usage` experiment is enabled and the request body sets both `agent_id` and `app_name`, it also counts a session for that app on that workspace agent.
+// @Description Requires permission to update the workspace.
 // @ID post-workspace-usage-by-id
 // @Security CoderSessionToken
 // @Tags Workspaces
 // @Accept json
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.PostWorkspaceUsageRequest false "Post workspace usage request"
+// @Param request body codersdk.PostWorkspaceUsageRequest false "Optional usage report. Set `agent_id` and `app_name` together to count a session for that app."
 // @Success 204
 // @Router /api/v2/workspaces/{workspace}/usage [post]
 func (api *API) postWorkspaceUsage(rw http.ResponseWriter, r *http.Request) {
@@ -1868,12 +1936,6 @@ func (api *API) postWorkspaceUsage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// template, err := api.Database.GetTemplateByID(ctx, workspace.TemplateID)
-	// if err != nil {
-	// 	httpapi.InternalServerError(rw, err)
-	// 	return
-	// }
-
 	err = api.statsReporter.ReportAgentStats(ctx, dbtime.Now(), database.WorkspaceIdentityFromWorkspace(workspace), agent.ID, agent.Name, stat, true)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
@@ -1898,6 +1960,8 @@ func normalizeUsageAppName(appName string) string {
 }
 
 // @Summary Favorite workspace by ID.
+// @Description Marks a workspace as one of your favorites.
+// @Description You can favorite only workspaces that you own.
 // @ID favorite-workspace-by-id
 // @Security CoderSessionToken
 // @Tags Workspaces
@@ -1945,6 +2009,8 @@ func (api *API) putFavoriteWorkspace(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Unfavorite workspace by ID.
+// @Description Removes a workspace from your favorites.
+// @Description You can unfavorite only workspaces that you own.
 // @ID unfavorite-workspace-by-id
 // @Security CoderSessionToken
 // @Tags Workspaces
@@ -1992,12 +2058,14 @@ func (api *API) deleteFavoriteWorkspace(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Update workspace automatic updates by ID
+// @Description Sets whether the workspace moves to the template's active version when it starts, with `automatic_updates` set to `always` or `never`.
+// @Description Requires permission to update the workspace.
 // @ID update-workspace-automatic-updates-by-id
 // @Security CoderSessionToken
 // @Accept json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.UpdateWorkspaceAutomaticUpdatesRequest true "Automatic updates request"
+// @Param request body codersdk.UpdateWorkspaceAutomaticUpdatesRequest true "Automatic updates setting, in `automatic_updates`, which is `always` or `never`."
 // @Success 204
 // @Router /api/v2/workspaces/{workspace}/autoupdates [put]
 func (api *API) putWorkspaceAutoupdates(rw http.ResponseWriter, r *http.Request) {
@@ -2053,6 +2121,8 @@ func (api *API) putWorkspaceAutoupdates(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Resolve workspace autostart by id.
+// @Description Reports whether an autostart would fail because the template's active version needs parameter values that the workspace's latest build doesn't have.
+// @Description `parameter_mismatch` is `true` only when the template requires the active version or the workspace has automatic updates set to `always`, the latest build uses an older version, and a parameter of the active version can't be resolved from the build's values.
 // @ID resolve-workspace-autostart-by-id
 // @Security CoderSessionToken
 // @Produce json
@@ -2147,6 +2217,9 @@ func (api *API) resolveAutostart(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Watch workspace by ID
+// @Description Streams server-sent events about a workspace, where `data` events hold a `codersdk.Workspace`, `error` events hold a `codersdk.Response`, and `ping` events have no data.
+// @Description The server sends a `ping` first, then the current workspace, and then the workspace again each time it or its template changes.
+// @Description Deprecated. Use `GET /api/v2/workspaces/{workspace}/watch-ws` instead.
 // @ID watch-workspace-by-id
 // @Security CoderSessionToken
 // @Produce text/event-stream
@@ -2160,12 +2233,13 @@ func (api *API) watchWorkspaceSSE(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Watch workspace by ID via WebSockets
+// @Description Upgrades to a WebSocket and sends one event per message, where `data` events hold a `codersdk.Workspace`, `error` events hold a `codersdk.Response`, and `ping` events have no data. The server closes the connection if you send a message.
 // @ID watch-workspace-by-id-via-websockets
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Success 200 {object} codersdk.ServerSentEvent
+// @Success 101 {object} codersdk.ServerSentEvent
 // @Router /api/v2/workspaces/{workspace}/watch-ws [get]
 func (api *API) watchWorkspaceWS(rw http.ResponseWriter, r *http.Request) {
 	api.watchWorkspace(rw, r, httpapi.OneWayWebSocketEventSender(api.Logger, api.wsWatcher))
@@ -2399,6 +2473,8 @@ func (api *API) watchAllWorkspaceBuilds(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Get workspace timings by ID
+// @Description Returns how long each stage of the workspace's latest build took.
+// @Description The response lists the provisioner stage timings, the workspace agent script timings, and the agent connection timings.
 // @ID get-workspace-timings-by-id
 // @Security CoderSessionToken
 // @Produce json
@@ -2434,6 +2510,8 @@ func (api *API) workspaceTimings(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get workspace ACLs
+// @Description Returns the users and groups that have been given access to a workspace, each with an `admin` or `use` role.
+// @Description Users appear with only their ID, username, name, and avatar, and groups with only their identity and member count.
 // @ID get-workspace-acls
 // @Security CoderSessionToken
 // @Produce json
@@ -2549,13 +2627,17 @@ func (api *API) workspaceACL(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Update workspace ACL
+// @Description Grants, changes, or removes access to a workspace for users and groups, as maps of user or group ID to role in `user_roles` and `group_roles`.
+// @Description The role is `admin` or `use`, and an empty string removes the entry.
+// @Description Returns `403` if workspace sharing is turned off for the organization, and `400` if you change your own role without permission to share any workspace in the organization.
+// @Description Requires permission to share the workspace.
 // @ID update-workspace-acl
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Workspaces
 // @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.UpdateWorkspaceACL true "Update workspace ACL request"
+// @Param request body codersdk.UpdateWorkspaceACL true "Roles to set. Each map goes from a user or group ID to `admin`, `use`, or an empty string to remove the entry."
 // @Success 204
 // @Router /api/v2/workspaces/{workspace}/acl [patch]
 func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
@@ -2670,6 +2752,9 @@ type workspaceData struct {
 }
 
 // @Summary Completely clears the workspace's user and group ACLs.
+// @Description Removes every user and group from a workspace's ACL.
+// @Description Returns `403` if workspace sharing is turned off for the organization.
+// @Description Requires permission to share the workspace.
 // @ID completely-clears-the-workspaces-user-and-group-acls
 // @Security CoderSessionToken
 // @Tags Workspaces
@@ -3010,7 +3095,7 @@ func convertWorkspace(
 		}
 	}
 
-	ttlMillis := convertWorkspaceTTLMillis(workspace.Ttl)
+	ttlMillis := convertWorkspaceTTLMillis(workspace.TTL)
 	// If the template doesn't allow a workspace-configured value, then report the
 	// template value instead.
 	if !template.AllowUserAutostop {
@@ -3129,6 +3214,16 @@ func validWorkspaceTTLMillis(millis *int64, templateDefault time.Duration) (sql.
 		}, nil
 	}
 
+	// Check the bounds before converting to a time.Duration: out of range
+	// values wrap around and can land inside the valid range. The maximum
+	// check compares whole minutes to match the truncation below.
+	if *millis < 0 {
+		return sql.NullInt64{}, errTTLMin
+	}
+	if *millis/time.Minute.Milliseconds() > int64(ttlMaximum/time.Minute) {
+		return sql.NullInt64{}, errTTLMax
+	}
+
 	dur := time.Duration(*millis) * time.Millisecond
 	truncated := dur.Truncate(time.Minute)
 	if truncated < ttlMinimum {
@@ -3244,15 +3339,18 @@ func convertToWorkspaceRole(actions []policy.Action) codersdk.WorkspaceRole {
 }
 
 // @Summary Get users available for workspace creation
+// @Description Returns users, with only their ID, username, name, and avatar, that you can choose as the owner when you create a workspace for someone else.
+// @Description The list covers users across the deployment, not only the members of the organization.
+// @Description Requires permission to create workspaces for other users in the organization.
 // @ID get-users-available-for-workspace-creation
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Workspaces
-// @Param organization path string true "Organization ID" format(uuid)
-// @Param user path string true "User ID, name, or me"
-// @Param q query string false "Search query"
-// @Param limit query int false "Limit results"
-// @Param offset query int false "Offset for pagination"
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
+// @Param q query string false "Search query in the format `key:value`. Available keys are: `name`, `username`, `email`, `status`, `service_account`, `role`, `last_seen_after`, `last_seen_before`, `created_after`, `created_before`, `github_com_user_id`, `login_type`, and `search`. Text without a key, or with the `search` key, matches the username, name, or email. Other keys return `400`."
+// @Param limit query int false "Maximum number of results to return. The default, `0`, returns all results."
+// @Param offset query int false "Number of results to skip, for paging through results with `limit`."
 // @Success 200 {array} codersdk.MinimalUser
 // @Router /api/v2/organizations/{organization}/members/{user}/workspaces/available-users [get]
 func (api *API) workspaceAvailableUsers(rw http.ResponseWriter, r *http.Request) {

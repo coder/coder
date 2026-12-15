@@ -178,7 +178,7 @@ export function usePaginatedQuery<
 	// updatePageIfInvalid) to the last page guaranteed to be not
 	// empty.
 	const pageIsEmpty =
-		query.data != null &&
+		query.data !== undefined &&
 		!Object.values(query.data).some((v) => Array.isArray(v) && v.length > 0);
 	if (pageIsEmpty) {
 		totalPages = count !== undefined ? Math.ceil(count / limit) : 1;
@@ -232,7 +232,7 @@ export function usePaginatedQuery<
 			const firstPageOptions = getQueryOptionsFromPage(1);
 			try {
 				const firstPageResult = await queryClient.fetchQuery(firstPageOptions);
-				const rounded = Math.ceil(firstPageResult?.count ?? 0 / limit);
+				const rounded = Math.ceil((firstPageResult?.count ?? 0) / limit);
 				fixedTotalPages = Math.max(rounded, 1);
 			} catch {
 				fixedTotalPages = 1;

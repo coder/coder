@@ -1,15 +1,15 @@
 import { render, screen } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import { RequireAuth } from "#/contexts/auth/RequireAuth";
 import { MockTemplate } from "#/testHelpers/entities";
 import { server } from "#/testHelpers/server";
 import { TemplateLayout } from "../TemplateLayout";
 import TemplateFilesPage from "./TemplateFilesPage";
 
-// Occasionally, Jest encounters HTML5 canvas errors. As the SyntaxHighlight is
-// not required for these tests, we can safely mock it.
+// jsdom's stylesheet parser throws on the highlighter's shadow-DOM styles, and
+// the highlighting itself is not under test here.
 vi.mock("#/components/SyntaxHighlighter/SyntaxHighlighter", () => ({
 	SyntaxHighlighter: () => <div data-testid="syntax-highlighter" />,
 }));

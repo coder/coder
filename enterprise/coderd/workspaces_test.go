@@ -596,6 +596,75 @@ func TestCreateUserWorkspace(t *testing.T) {
 		require.NoError(t, json.Unmarshal(job.Input, &metadata))
 		require.Equal(t, metadata.PrebuiltWorkspaceBuildStage, proto.PrebuiltWorkspaceBuildStage_CLAIM)
 	})
+
+	// A prebuild's secrets belong to the prebuilds system user and must not
+	// carry forward to the claimant. Secrets the claimant sends still apply.
+	t.Run("ClaimPrebuildSecrets", func(t *testing.T) {
+		t.Parallel()
+
+		client, db, user := coderdenttest.NewWithDatabase(t, &coderdenttest.Options{
+			Options: &coderdtest.Options{
+				DeploymentValues: coderdtest.DeploymentValues(t),
+			},
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureWorkspacePrebuilds: 1,
+				},
+			},
+		})
+
+		presetID := uuid.New()
+		tv := dbfake.TemplateVersion(t, db).Seed(database.TemplateVersion{
+			OrganizationID: user.OrganizationID,
+			CreatedBy:      user.UserID,
+		}).Preset(database.TemplateVersionPreset{
+			ID: presetID,
+		}).Do()
+
+		r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OwnerID:    database.PrebuildsSystemUserID,
+			TemplateID: tv.Template.ID,
+		}).Seed(database.WorkspaceBuild{
+			TemplateVersionID: tv.TemplateVersion.ID,
+			TemplateVersionPresetID: uuid.NullUUID{
+				UUID:  presetID,
+				Valid: true,
+			},
+		}).WithAgent().Do()
+		dbgen.WorkspaceSecret(t, db, database.WorkspaceSecret{
+			WorkspaceID:      r.Workspace.ID,
+			WorkspaceBuildID: r.Build.ID,
+			Name:             "prebuild-token",
+			EnvName:          "PREBUILD_TOKEN",
+		})
+
+		ctx := dbauthz.AsSystemRestricted(testutil.Context(t, testutil.WaitLong))
+		agent, err := db.GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx, uuid.MustParse(r.AgentToken))
+		require.NoError(t, err)
+		err = db.UpdateWorkspaceAgentLifecycleStateByID(ctx, database.UpdateWorkspaceAgentLifecycleStateByIDParams{
+			ID:             agent.WorkspaceAgent.ID,
+			LifecycleState: database.WorkspaceAgentLifecycleStateReady,
+		})
+		require.NoError(t, err)
+
+		claimed, err := client.CreateUserWorkspace(ctx, user.UserID.String(), codersdk.CreateWorkspaceRequest{
+			TemplateVersionID:       tv.TemplateVersion.ID,
+			TemplateVersionPresetID: presetID,
+			Name:                    "claimed-workspace",
+			Secrets: []codersdk.WorkspaceSecretInput{
+				{Name: "my-token", Value: ptr.Ref("mine"), EnvName: "MY_TOKEN"},
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, r.Workspace.ID, claimed.ID, "the prebuild was claimed")
+
+		//nolint:gocritic // Only the workspace secret manager reads values.
+		secrets, err := db.ListActiveWorkspaceSecrets(dbauthz.AsWorkspaceSecretManager(ctx), claimed.LatestBuild.ID)
+		require.NoError(t, err)
+		require.Len(t, secrets, 1, "only the claimant's secret is on the claim build")
+		require.Equal(t, "my-token", secrets[0].Name)
+		require.Equal(t, database.WorkspaceSecretSourceRequest, secrets[0].Source)
+	})
 }
 
 func TestWorkspaceAutobuild(t *testing.T) {
@@ -1684,7 +1753,18 @@ func TestWorkspaceAutobuild(t *testing.T) {
 		for range 7 {
 			next = sched.Next(next)
 
+			// Server-side WebSockets opened by the previous iteration's
+			// build helpers register WSWatcher tickers on this clock and
+			// stop them asynchronously after the client disconnects. The
+			// mock clock refuses to Set past a pending ticker, so wait for
+			// them to stop before jumping ahead.
+			ctx := testutil.Context(t, testutil.WaitShort)
+			testutil.Eventually(ctx, t, func(context.Context) bool {
+				_, pending := clock.Peek()
+				return !pending
+			}, testutil.IntervalFast, "WSWatcher tickers were not stopped")
 			clock.Set(next)
+			require.Equal(t, next, clock.Now())
 			p, err := coderdtest.GetProvisionerForTags(db, time.Now(), ws.OrganizationID, nil)
 			require.NoError(t, err)
 			coderdtest.UpdateProvisionerLastSeenAt(t, db, p.ID, next)
@@ -3133,6 +3213,10 @@ func TestWorkspaceProvisionerdServerMetrics(t *testing.T) {
 		10,
 		nil,
 	)
+	go reconciler.Run(ctx)
+	t.Cleanup(func() {
+		reconciler.Stop(testutil.Context(t, testutil.WaitShort), nil)
+	})
 	var claimer agplprebuilds.Claimer = prebuilds.NewEnterpriseClaimer()
 	api.AGPL.PrebuildsClaimer.Store(&claimer)
 
@@ -3258,6 +3342,8 @@ func TestWorkspaceProvisionerdServerMetrics(t *testing.T) {
 // This is testing that dynamic params defers input validation to terraform.
 // It does not try to do this in coder/coder.
 func TestWorkspaceTemplateParamsChange(t *testing.T) {
+	t.Parallel()
+
 	indicatorFile := filepath.ToSlash(filepath.Join(t.TempDir(), "workspace_indicator.txt"))
 	mainTfTemplate := fmt.Sprintf(`
 		terraform {
@@ -3291,8 +3377,25 @@ func TestWorkspaceTemplateParamsChange(t *testing.T) {
 		  filename = "%s"
 		}
 	`, indicatorFile)
-	tfCliConfigPath := downloadProviders(t, mainTfTemplate)
-	t.Setenv("TF_CLI_CONFIG_FILE", tfCliConfigPath)
+	// The provider cache is keyed on the file contents. mainTfTemplate holds
+	// a temporary path that is new on every run, so it would never find the
+	// cached providers.
+	//
+	// List every provider mainTfTemplate uses, including ones it only uses
+	// through a resource, like local for local_file. Terraform can only
+	// install the providers listed here, so a missing one fails the import.
+	tfCliConfigPath := downloadProviders(t, `
+		terraform {
+			required_providers {
+				coder = {
+					source = "coder/coder"
+				}
+				local = {
+					source = "hashicorp/local"
+				}
+			}
+		}
+	`)
 
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: false})
 	dv := coderdtest.DeploymentValues(t)
@@ -3313,7 +3416,7 @@ func TestWorkspaceTemplateParamsChange(t *testing.T) {
 	templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
-	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, nil)
+	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, nil, tfCliConfigPath)
 
 	// This can take a while, so set a long timeout that outlasts the three
 	// build awaits below.
@@ -3417,10 +3520,11 @@ type testWorkspaceTagsTerraformCase struct {
 // real Terraform provisioner and validate that the workspace is created
 // successfully. The workspace itself does not specify any resources, and
 // this is fine.
-// To improve speed, we pre-download the providers and set a custom Terraform
-// config file so that we only reference those
-// nolint:paralleltest // t.Setenv
+// To improve speed, we pre-download the providers and give each provisioner
+// a custom Terraform config file so that we only reference those.
 func TestWorkspaceTagsTerraform(t *testing.T) {
+	t.Parallel()
+
 	coderProviderTemplate := `
 		terraform {
 			required_providers {
@@ -3431,7 +3535,6 @@ func TestWorkspaceTagsTerraform(t *testing.T) {
 		}
 	`
 	tfCliConfigPath := downloadProviders(t, coderProviderTemplate)
-	t.Setenv("TF_CLI_CONFIG_FILE", tfCliConfigPath)
 
 	for _, tc := range []testWorkspaceTagsTerraformCase{
 		{
@@ -3566,20 +3669,24 @@ func TestWorkspaceTagsTerraform(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			t.Run("dynamic", func(t *testing.T) {
-				workspaceTagsTerraform(t, tc, true)
+				t.Parallel()
+				workspaceTagsTerraform(t, tc, true, tfCliConfigPath)
 			})
 
 			// classic uses tfparse for tags. This sub test can be
 			// removed when tf parse is removed.
 			t.Run("classic", func(t *testing.T) {
-				workspaceTagsTerraform(t, tc, false)
+				t.Parallel()
+				workspaceTagsTerraform(t, tc, false, tfCliConfigPath)
 			})
 		})
 	}
 }
 
-func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dynamic bool) {
+func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dynamic bool, tfCliConfigPath string) {
 	mainTfTemplate := `
 		terraform {
 			required_providers {
@@ -3637,7 +3744,7 @@ func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dyn
 	})
 
 	// The provisioner for the next template version
-	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, tc.provisionerTags)
+	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, tc.provisionerTags, tfCliConfigPath)
 
 	// Creating a template as a template admin must succeed
 	templateFiles := map[string]string{"main.tf": fmt.Sprintf(mainTfTemplate, tc.tfWorkspaceTags)}
@@ -3681,8 +3788,8 @@ func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dyn
 // downloadProviders is a test helper that caches Terraform providers and returns
 // the path to a Terraform CLI config file that uses the cached providers.
 // This uses the shared testutil caching infrastructure to avoid re-downloading
-// providers on every test run. It is the responsibility of the caller to set
-// TF_CLI_CONFIG_FILE.
+// providers on every test run. The caller passes the path to
+// coderdenttest.NewExternalProvisionerDaemonTerraform.
 // On Windows, provider caching is not supported and an empty string is returned.
 func downloadProviders(t *testing.T, providersTf string) string {
 	t.Helper()
@@ -3693,7 +3800,7 @@ func downloadProviders(t *testing.T, providersTf string) string {
 
 	cliConfigPath := testutil.CacheTFProviders(t, cacheRootDir, testName, templateFiles)
 	if cliConfigPath != "" {
-		t.Logf("Set TF_CLI_CONFIG_FILE=%s", cliConfigPath)
+		t.Logf("Terraform CLI config file: %s", cliConfigPath)
 	}
 	return cliConfigPath
 }

@@ -57,8 +57,8 @@ var (
 
 const (
 	userAuthLoggerName      = "userauth"
-	OAuthConvertCookieValue = "coder_oauth_convert_jwt"
-	mergeStateStringPrefix  = "convert-"
+	OAuthConvertCookieValue = codersdk.OAuthConvertCookie
+	mergeStateStringPrefix  = httpmw.OAuth2MergeStatePrefix
 )
 
 type OAuthConvertStateClaims struct {
@@ -78,13 +78,16 @@ func (o *OAuthConvertStateClaims) Validate(e jwt.Expected) error {
 // the user to an oauth user.
 //
 // @Summary Convert user from password to oauth authentication
+// @Description Starts converting a password-based account to GitHub or OpenID Connect (OIDC) sign-in, and returns an OAuth state string that expires after 5 minutes.
+// @Description The call also sets a cookie, so finish the conversion by signing in with the identity provider in the same browser before it expires.
+// @Description Requires the user's current password in `password`, and works only for users with the `password` login type.
 // @ID convert-user-from-password-to-oauth-authentication
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags Authorization
-// @Param request body codersdk.ConvertLoginRequest true "Convert request"
-// @Param user path string true "User ID, name, or me"
+// @Param request body codersdk.ConvertLoginRequest true "Login type to convert to, which is `github` or `oidc`, and the user's current password."
+// @Param user path string true "User ID, username, or `me` for the authenticated user."
 // @Success 201 {object} codersdk.OAuthConversionResponse
 // @Router /api/v2/users/{user}/convert-login [post]
 func (api *API) postConvertLoginType(rw http.ResponseWriter, r *http.Request) {
@@ -198,17 +201,17 @@ func (api *API) postConvertLoginType(rw http.ResponseWriter, r *http.Request) {
 		UserID:        claims.UserID,
 	}
 
-	http.SetCookie(rw, &http.Cookie{
+	convertCookie := api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
 		Name:     OAuthConvertCookieValue,
 		Path:     "/",
 		Value:    token,
 		Expires:  claims.Expiry.Time(),
-		Secure:   api.DeploymentValues.HTTPCookies.Secure.Value(),
 		HttpOnly: true,
-		// Must be SameSite to work on the redirected auth flow from the
-		// oauth provider.
-		SameSite: http.SameSiteLaxMode,
 	})
+	// Must be SameSite=Lax, whatever the deployment's SameSite setting, to
+	// work on the redirected auth flow from the oauth provider.
+	convertCookie.SameSite = http.SameSiteLaxMode
+	http.SetCookie(rw, convertCookie)
 	httpapi.Write(ctx, rw, http.StatusCreated, codersdk.OAuthConversionResponse{
 		StateString: stateString,
 		ExpiresAt:   claims.Expiry.Time(),
@@ -220,10 +223,13 @@ func (api *API) postConvertLoginType(rw http.ResponseWriter, r *http.Request) {
 // Requests a one-time passcode for a user.
 //
 // @Summary Request one-time passcode
+// @Description Requests a one-time passcode for resetting a password, which Coder delivers to the user as a notification and which expires after 20 minutes.
+// @Description Returns `204` whether or not an account with that email address exists, so the response doesn't reveal which addresses are registered.
+// @Description Returns `403` when password authentication is turned off, and doesn't require a session token.
 // @ID request-one-time-passcode
 // @Accept json
 // @Tags Authorization
-// @Param request body codersdk.RequestOneTimePasscodeRequest true "One-time passcode request"
+// @Param request body codersdk.RequestOneTimePasscodeRequest true "Email address of the account to reset the password for."
 // @Success 204
 // @Router /api/v2/users/otp/request [post]
 func (api *API) postRequestOneTimePasscode(rw http.ResponseWriter, r *http.Request) {
@@ -326,10 +332,13 @@ func (api *API) notifyUserRequestedOneTimePasscode(ctx context.Context, user dat
 // Change a users password with a one-time passcode.
 //
 // @Summary Change password with a one-time passcode
+// @Description Sets a new password for the user with the given email address when you supply the one-time passcode from `POST /api/v2/users/otp/request`, and revokes all of that user's API keys.
+// @Description Returns `400` when the passcode is wrong or expired, or when the new password matches the old one.
+// @Description Doesn't require a session token.
 // @ID change-password-with-a-one-time-passcode
 // @Accept json
 // @Tags Authorization
-// @Param request body codersdk.ChangePasswordWithOneTimePasscodeRequest true "Change password request"
+// @Param request body codersdk.ChangePasswordWithOneTimePasscodeRequest true "Email address of the account, the one-time passcode, and the new password. The new password must meet the password requirements."
 // @Success 204
 // @Router /api/v2/users/otp/change-password [post]
 func (api *API) postChangePasswordWithOneTimePasscode(rw http.ResponseWriter, r *http.Request) {
@@ -459,12 +468,14 @@ func (api *API) postChangePasswordWithOneTimePasscode(rw http.ResponseWriter, r 
 // ValidateUserPassword validates the complexity of a user password and that it is secured enough.
 //
 // @Summary Validate user password
+// @Description Checks whether a password meets Coder's password requirements, returning `valid` and, when it doesn't, the reason in `details`.
+// @Description Use it to give feedback on a new password before you set it.
+// @Description Doesn't require a session token.
 // @ID validate-user-password
-// @Security CoderSessionToken
 // @Produce json
 // @Accept json
 // @Tags Authorization
-// @Param request body codersdk.ValidateUserPasswordRequest true "Validate user password request"
+// @Param request body codersdk.ValidateUserPasswordRequest true "Password to check against the password requirements."
 // @Success 200 {object} codersdk.ValidateUserPasswordResponse
 // @Router /api/v2/users/validate-password [post]
 func (*API) validateUserPassword(rw http.ResponseWriter, r *http.Request) {
@@ -494,11 +505,14 @@ func (*API) validateUserPassword(rw http.ResponseWriter, r *http.Request) {
 // Authenticates the user with an email and password.
 //
 // @Summary Log in user
+// @Description Signs in a user with an email address and password, returns a session token in `session_token`, and sets the session cookie.
+// @Description Works only for users with the `password` login type, and returns `403` when password authentication is turned off.
+// @Description Doesn't require a session token.
 // @ID log-in-user
 // @Accept json
 // @Produce json
 // @Tags Authorization
-// @Param request body codersdk.LoginWithPasswordRequest true "Login request"
+// @Param request body codersdk.LoginWithPasswordRequest true "Email address and password of the user to sign in."
 // @Success 201 {object} codersdk.LoginWithPasswordResponse
 // @Router /api/v2/users/login [post]
 func (api *API) postLogin(rw http.ResponseWriter, r *http.Request) {
@@ -531,7 +545,7 @@ func (api *API) postLogin(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	//nolint:gocritic // Creating the API key as the user instead of as system.
-	cookie, key, err := api.createAPIKey(dbauthz.As(ctx, actor), apikey.CreateParams{
+	cookie, key, err := api.createLoginAPIKey(dbauthz.As(ctx, actor), apikey.CreateParams{
 		UserID:          user.ID,
 		LoginType:       database.LoginTypePassword,
 		RemoteAddr:      r.RemoteAddr,
@@ -595,8 +609,7 @@ func (api *API) loginRequest(ctx context.Context, rw http.ResponseWriter, req co
 		return user, rbac.Subject{}, false
 	}
 
-	// If password authentication is disabled and the user does not have the
-	// owner role, block the request.
+	// Password authentication is disabled for all users, including owners.
 	if api.DeploymentValues.DisablePasswordAuth {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
 			Message: "Password authentication is disabled.",
@@ -680,6 +693,8 @@ func ActivateDormantUser(logger slog.Logger, auditor *atomic.Pointer[audit.Audit
 // Clear the user's session cookie.
 //
 // @Summary Log out user
+// @Description Signs you out by deleting the API key that authenticated the request and clearing the session cookie.
+// @Description Also deletes the API keys that workspace apps on subdomains use, so those apps ask you to sign in again.
 // @ID log-out-user
 // @Security CoderSessionToken
 // @Produce json
@@ -792,8 +807,10 @@ func (c *GithubOAuth2Config) AuthCodeURL(state string, opts ...oauth2.AuthCodeOp
 }
 
 // @Summary Get authentication methods
+// @Description Returns whether password, GitHub, and OpenID Connect (OIDC) sign-in are enabled, plus the text and icon for the OIDC sign-in button.
+// @Description Use it to decide which sign-in options to offer.
+// @Description Doesn't require a session token.
 // @ID get-authentication-methods
-// @Security CoderSessionToken
 // @Produce json
 // @Tags Users
 // @Success 200 {object} codersdk.AuthMethods
@@ -823,12 +840,15 @@ func (api *API) userAuthMethods(rw http.ResponseWriter, r *http.Request) {
 			SignInText: signInText,
 			IconURL:    iconURL,
 		},
+		SetupTokenRequired: api.setupTokenRequired(),
 	})
 }
 
 // @Summary Get Github device auth.
+// @Description Starts the device authorization flow for GitHub and returns the `device_code`, `user_code`, and `verification_uri` to show to the user.
+// @Description Returns `400` unless GitHub OAuth2 and its device flow are enabled.
+// @Description Doesn't require a session token.
 // @ID get-github-device-auth
-// @Security CoderSessionToken
 // @Produce json
 // @Tags Users
 // @Success 200 {object} codersdk.ExternalAuthDevice
@@ -874,8 +894,10 @@ func (api *API) userOAuth2GithubDevice(rw http.ResponseWriter, r *http.Request) 
 }
 
 // @Summary OAuth 2.0 GitHub Callback
+// @Description Finishes a GitHub sign-in by exchanging the authorization code, setting the session cookie, and redirecting the browser to the page that started the sign-in, or returning that path as `redirect_url` when GitHub device flow is enabled.
+// @Description GitHub redirects the browser here after you authorize, so you don't call this route directly.
+// @Description Doesn't require a session token.
 // @ID oauth-20-github-callback
-// @Security CoderSessionToken
 // @Tags Users
 // @Success 307
 // @Router /api/v2/users/oauth2/github/callback [get]
@@ -1094,6 +1116,9 @@ func (api *API) userOAuth2Github(rw http.ResponseWriter, r *http.Request) {
 	cookies, user, key, err := api.oauthLogin(r, params)
 	defer params.CommitAuditLogs()
 	if err != nil {
+		for _, cookie := range cookies {
+			http.SetCookie(rw, cookie)
+		}
 		if httpErr := idpsync.IsHTTPError(err); httpErr != nil {
 			// In the device flow, the error page is rendered client-side.
 			if api.GithubOAuth2Config.DeviceFlowEnabled && httpErr.RenderStaticPage {
@@ -1217,8 +1242,10 @@ func (o *OIDCConfig) PKCESupported() []promoauth.Oauth2PKCEChallengeMethod {
 }
 
 // @Summary OpenID Connect Callback
+// @Description Finishes an OpenID Connect (OIDC) sign-in by exchanging the authorization code, setting the session cookie, and redirecting the browser to the page that started the sign-in.
+// @Description Your identity provider redirects the browser here after you sign in, so you don't call this route directly.
+// @Description Doesn't require a session token.
 // @ID openid-connect-callback
-// @Security CoderSessionToken
 // @Tags Users
 // @Success 307
 // @Router /api/v2/users/oidc/callback [get]
@@ -1552,6 +1579,9 @@ func (api *API) userOIDC(rw http.ResponseWriter, r *http.Request) {
 	cookies, user, key, err := api.oauthLogin(r, params)
 	defer params.CommitAuditLogs()
 	if err != nil {
+		for i := range cookies {
+			http.SetCookie(rw, cookies[i])
+		}
 		if hErr := idpsync.IsHTTPError(err); hErr != nil {
 			hErr.Write(rw, r)
 			return
@@ -1764,7 +1794,7 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		if isMergeStateString(params.State.StateString) {
 			// Always clear this cookie. If it succeeds, we no longer need it.
 			// If it fails, we no longer care about it.
-			cookies = append(cookies, clearOAuthConvertCookie())
+			cookies = append(cookies, clearOAuthConvertCookie(api.DeploymentValues.HTTPCookies))
 			user, err = api.convertUserToOauth(ctx, r, tx, params)
 			if err != nil {
 				return err
@@ -1777,6 +1807,26 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		userCount, err := tx.GetUserCount(dbauthz.AsSystemRestricted(ctx), false)
 		if err != nil {
 			return xerrors.Errorf("unable to fetch user count: %w", err)
+		}
+
+		// On a tunnel the first user is created with the setup token,
+		// which an OAuth sign-in cannot carry.
+		if userCount == 0 && api.setupTokenRequired() {
+			return errSetupNotComplete()
+		}
+
+		// Only a sign-up while no user exists can create the owner, so
+		// only that case takes the lock. Other sign-ins must not wait
+		// on it.
+		if userCount == 0 && user.ID == uuid.Nil {
+			userCount, err = lockFirstUserSetup(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if userCount != 0 {
+				logger.Warn(ctx, "a sign-up did not become the first user because another request created the first user at the same time",
+					slog.F("remote_addr", r.RemoteAddr))
+			}
 		}
 
 		// Allow the first user to sign up with OIDC, regardless of
@@ -2043,9 +2093,10 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		}
 
 		return nil
-	}, nil)
+	}, firstUserSetupTxOptions())
 	if err != nil {
-		return nil, database.User{}, database.APIKey{}, xerrors.Errorf("in tx: %w", err)
+		// The caller sets cookies on failure too, which expires the conversion cookie.
+		return cookies, database.User{}, database.APIKey{}, xerrors.Errorf("in tx: %w", err)
 	}
 
 	var key database.APIKey
@@ -2074,7 +2125,7 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		key = *oldKey
 	} else {
 		//nolint:gocritic
-		cookie, newKey, err := api.createAPIKey(dbauthz.AsSystemRestricted(ctx), apikey.CreateParams{
+		cookie, newKey, err := api.createLoginAPIKey(dbauthz.AsSystemRestricted(ctx), apikey.CreateParams{
 			UserID:          user.ID,
 			LoginType:       params.LoginType,
 			DefaultLifetime: api.DeploymentValues.Sessions.DefaultDuration.Value(),
@@ -2286,12 +2337,12 @@ func isMergeStateString(state string) bool {
 	return strings.HasPrefix(state, mergeStateStringPrefix)
 }
 
-func clearOAuthConvertCookie() *http.Cookie {
-	return &http.Cookie{
+func clearOAuthConvertCookie(cookieCfg codersdk.HTTPCookieConfig) *http.Cookie {
+	return cookieCfg.Apply(&http.Cookie{
 		Name:   OAuthConvertCookieValue,
 		Path:   "/",
 		MaxAge: -1,
-	}
+	})
 }
 
 func wrongLoginTypeHTTPError(user database.LoginType, params database.LoginType) idpsync.HTTPError {

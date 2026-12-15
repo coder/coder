@@ -54,7 +54,10 @@ chats_expanded AS (
         updated_chats.context_dirty_since,
         updated_chats.context_dirty_resources,
         updated_chats.context_error,
-        updated_chats.compaction_requested_at
+        updated_chats.compaction_requested_at,
+        updated_chats.title_source,
+        updated_chats.title_updated_at,
+        updated_chats.automation_id
     FROM
         updated_chats
     LEFT JOIN chats root ON root.id = COALESCE(updated_chats.root_chat_id, updated_chats.parent_chat_id)
@@ -121,7 +124,10 @@ chats_expanded AS (
         updated_chats.context_dirty_since,
         updated_chats.context_dirty_resources,
         updated_chats.context_error,
-        updated_chats.compaction_requested_at
+        updated_chats.compaction_requested_at,
+        updated_chats.title_source,
+        updated_chats.title_updated_at,
+        updated_chats.automation_id
     FROM
         updated_chats
     LEFT JOIN chats root ON root.id = COALESCE(updated_chats.root_chat_id, updated_chats.parent_chat_id)
@@ -308,14 +314,6 @@ WHERE
     chat_id = @chat_id::uuid
     AND id > @after_id::bigint;
 
--- name: SoftDeleteChatMessageByID :exec
-UPDATE
-    chat_messages
-SET
-    deleted = true
-WHERE
-    id = @id::bigint;
-
 -- name: BackfillChatMessagesSearchTsv :execrows
 -- Backfills chat_messages.search_tsv for pending rows, newest first.
 -- The WHERE clause must match the predicate of
@@ -361,6 +359,20 @@ SELECT *
 FROM chats_expanded
 WHERE id = @id::uuid;
 
+-- name: CountActiveChatsByAutomationID :one
+-- Counts the chats that an automation created, with their sub-agent chats,
+-- that are still working: not archived, and not idle in waiting or error. A
+-- root can wait while a sub-agent it started still runs.
+SELECT COUNT(*)::bigint
+FROM chats
+WHERE
+    (
+        automation_id = @automation_id::uuid
+        OR root_chat_id IN (SELECT id FROM chats WHERE automation_id = @automation_id::uuid)
+    )
+    AND NOT archived
+    AND status NOT IN ('waiting', 'error');
+
 -- name: GetChatFamilyIDsByRootID :many
 -- Returns the chat IDs of every chat in a family (root + all children)
 -- in deterministic order. The id parameter must be the root id; the
@@ -397,6 +409,16 @@ WHERE
     id = @id::bigint
     AND deleted = false;
 
+-- name: GetChatMessageByIDForStream :one
+-- Includes deleted rows so the stream can resolve which chat a deleted cursor
+-- belongs to.
+SELECT
+    *
+FROM
+    chat_messages
+WHERE
+    id = @id::bigint;
+
 -- name: GetChatMessagesByChatID :many
 -- Ordered by id to match the @after_id cursor. created_at is the transaction
 -- start time, so it can disagree with append order when a transaction takes the
@@ -410,6 +432,33 @@ WHERE
     AND id > @after_id::bigint
     AND visibility IN ('user', 'both')
     AND deleted = false
+ORDER BY
+    id ASC;
+
+-- name: GetDeletedChatMessagesFromLastAssistant :many
+-- Returns the last deleted assistant message and the deleted rows after it.
+-- Every visibility is included: a model-only row can hold a tool call's result.
+SELECT
+    *
+FROM
+    chat_messages
+WHERE
+    chat_id = @chat_id::uuid
+    AND deleted = true
+    AND id < @user_message_id::bigint
+    AND id >= (
+        SELECT
+            max(id)
+        FROM
+            chat_messages
+        WHERE
+            chat_id = @chat_id::uuid
+            AND deleted = true
+            AND compressed = false
+            AND role = 'assistant'
+            AND id > @previous_user_message_id::bigint
+            AND id < @user_message_id::bigint
+    )
 ORDER BY
     id ASC;
 
@@ -495,6 +544,36 @@ ORDER BY
 LIMIT
     COALESCE(NULLIF(@limit_val::int, 0), 500);
 
+-- name: GetChatMessagesWithFilePartsByChatID :many
+-- Returns the user-visible user and assistant messages in a chat that hold
+-- at least one file part, newest first, optionally only those before
+-- @before_id. Backs the attachments endpoint so a client can list every
+-- attachment without paging through the transcript.
+SELECT * FROM chat_messages
+WHERE chat_id = @chat_id::uuid
+    AND CASE WHEN @before_id::bigint > 0 THEN id < @before_id::bigint ELSE true END
+    AND deleted = false
+    AND visibility IN ('user', 'both')
+    AND role IN ('user', 'assistant')
+    AND content @> '[{"type": "file"}]'::jsonb
+ORDER BY id DESC;
+
+-- name: GetChatTurnStartID :one
+SELECT
+    id
+FROM
+    chat_messages
+WHERE
+    chat_id = @chat_id::uuid
+    AND id <= @message_id::bigint
+    AND deleted = false
+    AND role = 'user'
+    AND visibility IN ('user', 'both')
+ORDER BY
+    id DESC
+LIMIT
+    1;
+
 -- name: GetChatMessagesForPromptByChatID :many
 -- The compaction boundary and final ordering must use the same key so tool
 -- results remain after their assistant calls.
@@ -556,6 +635,7 @@ ORDER BY
 -- name: GetChats :many
 WITH cursor_chat AS (
     SELECT
+        owner_id,
         pin_order,
         updated_at,
         id
@@ -594,16 +674,40 @@ WHERE
         WHEN sqlc.narg('project_id')::uuid IS NOT NULL THEN chats_expanded.project_id = sqlc.narg('project_id')::uuid
         ELSE true
     END
+    -- Leaves out the viewer's own unpinned chats in projects the viewer can
+    -- use, which clients list per project with project_id. Project pins do
+    -- not change the result. Filtering here, not after the query, keeps
+    -- cursor pages full.
+    AND CASE
+        WHEN sqlc.narg('exclude_own_project_chats')::boolean THEN (
+            chats_expanded.project_id IS NULL
+            OR chats_expanded.owner_id != @viewer_id::uuid
+            OR chats_expanded.pin_order > 0
+            -- A chat in a project the viewer can no longer use stays
+            -- listed: the project is missing from the viewer's projects, so
+            -- no project list reaches the chat.
+            OR chats_expanded.project_id NOT IN (
+                SELECT project_id FROM chat_project_ids_for_user(@viewer_id::uuid, @acl_enabled::boolean)
+            )
+        )
+        ELSE true
+    END
     AND CASE
         -- Cursor pagination: the last element on a page acts as the cursor.
         -- The 4-tuple matches the ORDER BY below. All columns sort DESC
         -- (pin_order is negated so lower values sort first in DESC order),
-        -- which lets us use a single tuple < comparison.
+        -- which lets us use a single tuple < comparison. Like the ORDER BY,
+        -- it counts a pin only on the viewer's own chats.
         WHEN @after_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN (
-            (CASE WHEN chats_expanded.pin_order > 0 THEN 1 ELSE 0 END, -chats_expanded.pin_order, chats_expanded.updated_at, chats_expanded.id) < (
+            (
+                CASE WHEN chats_expanded.owner_id = @viewer_id::uuid AND chats_expanded.pin_order > 0 THEN 1 ELSE 0 END,
+                CASE WHEN chats_expanded.owner_id = @viewer_id::uuid THEN -chats_expanded.pin_order ELSE 0 END,
+                chats_expanded.updated_at,
+                chats_expanded.id
+            ) < (
                 SELECT
-                    CASE WHEN cursor_chat.pin_order > 0 THEN 1 ELSE 0 END,
-                    -cursor_chat.pin_order,
+                    CASE WHEN cursor_chat.owner_id = @viewer_id::uuid AND cursor_chat.pin_order > 0 THEN 1 ELSE 0 END,
+                    CASE WHEN cursor_chat.owner_id = @viewer_id::uuid THEN -cursor_chat.pin_order ELSE 0 END,
                     cursor_chat.updated_at,
                     cursor_chat.id
                 FROM
@@ -616,10 +720,9 @@ WHERE
         WHEN sqlc.narg('label_filter')::jsonb IS NOT NULL THEN chats_expanded.labels @> sqlc.narg('label_filter')::jsonb
         ELSE true
     END
-    -- Match chats whose linked diff URL (e.g. a pull request URL)
-    -- equals the given value, case-insensitively. The URL may live on
-    -- a delegated sub-agent's diff status, so we surface the root chat
-    -- when any descendant matches.
+    -- Match linked diff URLs (e.g. pull request URLs) case-insensitively.
+    -- Include rows on a chat's subagent chats because the schema does not
+    -- enforce root-only diff-status ownership.
     AND CASE
         WHEN sqlc.narg('diff_url')::text IS NOT NULL THEN EXISTS (
             SELECT 1
@@ -657,11 +760,7 @@ WHERE
             chats_expanded.status::text = ANY(@chat_statuses::text[])
         ELSE true
     END
-    -- Filter by pull request status. Unlike the diff_url filter above,
-    -- this intentionally checks only the root chat's own diff status.
-    -- Child chats share the same workspace and git branch as their
-    -- parent, so gitsync populates identical PR state on both; traversing
-    -- descendants would be redundant.
+    -- Filter by pull request status stored on the root chat.
     -- "none" matches chats with no pull request: no diff-status row, or a
     -- row whose pull_request_state is null or empty.
     AND CASE
@@ -752,14 +851,14 @@ WHERE
                         OR (cm.search_tsv_config IS NULL AND cm.search_tsv @@ websearch_to_tsquery('simple', @search))
                     )
             )
-            -- Skip an explicit pr_number lookup unless the search is a valid bigint.
+            -- Digits only, so LIKE sees no metacharacters; a per-chat PK probe.
             OR CASE
-                WHEN @search ~ '^[0-9]{1,18}$' THEN EXISTS (
+                WHEN @search ~ '^[0-9]+$' THEN EXISTS (
                     SELECT 1
                     FROM chat_diff_statuses cds
                     WHERE cds.chat_id = chats_expanded.id
                         AND cds.pr_number IS NOT NULL
-                        AND cds.pr_number = @search::bigint
+                        AND cds.pr_number::text LIKE @search || '%'
                 )
                 ELSE false
             END
@@ -777,9 +876,10 @@ ORDER BY
     -- Pinned chats (pin_order > 0) sort before unpinned ones. Within
     -- pinned chats, lower pin_order values come first. The negation
     -- trick (-pin_order) keeps all sort columns DESC so the cursor
-    -- tuple < comparison works with uniform direction.
-    CASE WHEN chats_expanded.pin_order > 0 THEN 1 ELSE 0 END DESC,
-    -chats_expanded.pin_order DESC,
+    -- tuple < comparison works with uniform direction. A pin belongs to
+    -- the chat's owner, so another user's pinned chat sorts as unpinned.
+    CASE WHEN chats_expanded.owner_id = @viewer_id::uuid AND chats_expanded.pin_order > 0 THEN 1 ELSE 0 END DESC,
+    CASE WHEN chats_expanded.owner_id = @viewer_id::uuid THEN -chats_expanded.pin_order ELSE 0 END DESC,
     chats_expanded.updated_at DESC,
     chats_expanded.id DESC
 OFFSET @offset_opt
@@ -828,13 +928,15 @@ INSERT INTO chats (
     root_chat_id,
     last_model_config_id,
     title,
+    title_source,
     mode,
     plan_mode,
     status,
     mcp_server_ids,
     labels,
     dynamic_tools,
-    client_type
+    client_type,
+    automation_id
 ) VALUES (
     COALESCE(sqlc.narg('id')::uuid, gen_random_uuid()),
     @organization_id::uuid,
@@ -847,13 +949,15 @@ INSERT INTO chats (
     sqlc.narg('root_chat_id')::uuid,
     @last_model_config_id::uuid,
     @title::text,
+    COALESCE(sqlc.narg('title_source')::chat_title_source, 'fallback'::chat_title_source),
     sqlc.narg('mode')::chat_mode,
     sqlc.narg('plan_mode')::chat_plan_mode,
     @status::chat_status,
     COALESCE(@mcp_server_ids::uuid[], '{}'::uuid[]),
     COALESCE(sqlc.narg('labels')::jsonb, '{}'::jsonb),
     sqlc.narg('dynamic_tools')::jsonb,
-    @client_type::chat_client_type
+    @client_type::chat_client_type,
+    sqlc.narg('automation_id')::uuid
 )
 RETURNING *
 ),
@@ -906,7 +1010,10 @@ chats_expanded AS (
         inserted_chat.context_dirty_since,
         inserted_chat.context_dirty_resources,
         inserted_chat.context_error,
-        inserted_chat.compaction_requested_at
+        inserted_chat.compaction_requested_at,
+        inserted_chat.title_source,
+        inserted_chat.title_updated_at,
+        inserted_chat.automation_id
     FROM
         inserted_chat
     LEFT JOIN chats root ON root.id = COALESCE(inserted_chat.root_chat_id, inserted_chat.parent_chat_id)
@@ -985,7 +1092,8 @@ inserted AS (
         compressed,
         runtime_ms,
         provider_response_id,
-        queued_message_id
+        queued_message_id,
+        automation_id
     )
     SELECT
         allocated.id,
@@ -1008,7 +1116,8 @@ inserted AS (
         NULLIF((@runtime_ms::bigint[])[allocated.ord], 0),
         NULLIF((@provider_response_id::text[])[allocated.ord], ''),
         -- Queue ids start at 1, so 0 is a safe "not promoted" sentinel.
-        NULLIF((@queued_message_id::bigint[])[allocated.ord], 0)
+        NULLIF((@queued_message_id::bigint[])[allocated.ord], 0),
+        NULLIF((@automation_id::uuid[])[allocated.ord], '00000000-0000-0000-0000-000000000000'::uuid)
     FROM allocated
     RETURNING *
 )
@@ -1016,76 +1125,9 @@ SELECT *
 FROM inserted
 ORDER BY id;
 
--- name: UpdateChatByID :one
-WITH updated_chat AS (
-UPDATE
-    chats
-SET
-    title = @title::text,
-    updated_at = NOW()
-WHERE
-    id = @id::uuid
-RETURNING *
-),
-chats_expanded AS (
-    SELECT
-        updated_chat.id,
-        updated_chat.owner_id,
-        updated_chat.workspace_id,
-        updated_chat.title,
-        updated_chat.status,
-        updated_chat.worker_id,
-        updated_chat.started_at,
-        updated_chat.heartbeat_at,
-        updated_chat.created_at,
-        updated_chat.updated_at,
-        updated_chat.parent_chat_id,
-        updated_chat.root_chat_id,
-        updated_chat.last_model_config_id,
-        updated_chat.last_reasoning_effort,
-        updated_chat.archived,
-        updated_chat.last_error,
-        updated_chat.mode,
-        updated_chat.mcp_server_ids,
-        updated_chat.labels,
-        updated_chat.build_id,
-        updated_chat.agent_id,
-        updated_chat.pin_order,
-        updated_chat.last_read_message_id,
-        updated_chat.dynamic_tools,
-        updated_chat.organization_id,
-        updated_chat.project_id,
-        updated_chat.plan_mode,
-        updated_chat.client_type,
-        updated_chat.last_turn_summary,
-        updated_chat.summary,
-        updated_chat.summary_generated_at,
-        updated_chat.snapshot_version,
-        updated_chat.history_version,
-        updated_chat.queue_version,
-        updated_chat.generation_attempt,
-        updated_chat.retry_state,
-        updated_chat.retry_state_version,
-        updated_chat.runner_id,
-        updated_chat.requires_action_deadline_at,
-        COALESCE(root.user_acl, updated_chat.user_acl) AS user_acl,
-        COALESCE(root.group_acl, updated_chat.group_acl) AS group_acl,
-        owner.username AS owner_username,
-        owner.name AS owner_name,
-        updated_chat.context_aggregate_hash,
-        updated_chat.context_dirty_since,
-        updated_chat.context_dirty_resources,
-        updated_chat.context_error,
-        updated_chat.compaction_requested_at
-    FROM
-        updated_chat
-    LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
-    JOIN visible_users owner ON owner.id = updated_chat.owner_id
-)
-SELECT *
-FROM chats_expanded;
-
 -- name: UpdateChatTitleByID :one
+-- Writes only when @title_source ranks at or above the current source.
+-- chat_title_source declares its values in rank order.
 WITH updated_chat AS (
 UPDATE
     chats
@@ -1093,9 +1135,13 @@ SET
     -- NOTE: updated_at is intentionally NOT touched here to avoid
     -- changing list ordering when a user renames an older chat
     -- out-of-band.
-    title = @title::text
+    title = @title::text,
+    title_source = @title_source::chat_title_source,
+    -- Strictly increasing per row, including across overlapping transactions.
+    title_updated_at = GREATEST(NOW(), title_updated_at + interval '1 microsecond')
 WHERE
     id = @id::uuid
+    AND title_source <= @title_source::chat_title_source
 RETURNING *
 ),
 chats_expanded AS (
@@ -1147,83 +1193,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
-    FROM
-        updated_chat
-    LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
-    JOIN visible_users owner ON owner.id = updated_chat.owner_id
-)
-SELECT *
-FROM chats_expanded;
-
--- name: UpdateChatTitleByIDIfTitle :one
--- Compare-and-set variant of UpdateChatTitleByID: the title is only
--- written when the stored title still equals @expected_title. Automatic
--- title generation uses it so a rename that lands while the model call
--- runs is not overwritten. Returns no rows when the title changed.
-WITH updated_chat AS (
-UPDATE
-    chats
-SET
-    -- NOTE: updated_at is intentionally NOT touched here to avoid
-    -- changing list ordering when a user renames an older chat
-    -- out-of-band.
-    title = @title::text
-WHERE
-    id = @id::uuid
-    AND title = @expected_title::text
-RETURNING *
-),
-chats_expanded AS (
-    SELECT
-        updated_chat.id,
-        updated_chat.owner_id,
-        updated_chat.workspace_id,
-        updated_chat.title,
-        updated_chat.status,
-        updated_chat.worker_id,
-        updated_chat.started_at,
-        updated_chat.heartbeat_at,
-        updated_chat.created_at,
-        updated_chat.updated_at,
-        updated_chat.parent_chat_id,
-        updated_chat.root_chat_id,
-        updated_chat.last_model_config_id,
-        updated_chat.last_reasoning_effort,
-        updated_chat.archived,
-        updated_chat.last_error,
-        updated_chat.mode,
-        updated_chat.mcp_server_ids,
-        updated_chat.labels,
-        updated_chat.build_id,
-        updated_chat.agent_id,
-        updated_chat.pin_order,
-        updated_chat.last_read_message_id,
-        updated_chat.dynamic_tools,
-        updated_chat.organization_id,
-        updated_chat.project_id,
-        updated_chat.plan_mode,
-        updated_chat.client_type,
-        updated_chat.last_turn_summary,
-        updated_chat.summary,
-        updated_chat.summary_generated_at,
-        updated_chat.snapshot_version,
-        updated_chat.history_version,
-        updated_chat.queue_version,
-        updated_chat.generation_attempt,
-        updated_chat.retry_state,
-        updated_chat.retry_state_version,
-        updated_chat.runner_id,
-        updated_chat.requires_action_deadline_at,
-        COALESCE(root.user_acl, updated_chat.user_acl) AS user_acl,
-        COALESCE(root.group_acl, updated_chat.group_acl) AS group_acl,
-        owner.username AS owner_username,
-        owner.name AS owner_name,
-        updated_chat.context_aggregate_hash,
-        updated_chat.context_dirty_since,
-        updated_chat.context_dirty_resources,
-        updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1292,7 +1265,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1300,6 +1276,17 @@ chats_expanded AS (
 )
 SELECT *
 FROM chats_expanded;
+
+-- name: UpdateChatProjectIDByID :exec
+-- Sets the project of one chat. A NULL project_id removes the chat from
+-- its project.
+UPDATE
+    chats
+SET
+    -- NOTE: updated_at is intentionally NOT touched here to avoid changing list ordering.
+    project_id = sqlc.narg('project_id')::uuid
+WHERE
+    id = @id::uuid;
 
 -- name: UpdateChatLastModelConfigByID :one
 WITH updated_chat AS (
@@ -1361,7 +1348,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1430,7 +1420,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1519,7 +1512,10 @@ chats_expanded AS (
         result_chat.context_dirty_since,
         result_chat.context_dirty_resources,
         result_chat.context_error,
-        result_chat.compaction_requested_at
+        result_chat.compaction_requested_at,
+        result_chat.title_source,
+        result_chat.title_updated_at,
+        result_chat.automation_id
     FROM
         result_chat
     LEFT JOIN chats root ON root.id = COALESCE(result_chat.root_chat_id, result_chat.parent_chat_id)
@@ -1587,7 +1583,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1684,7 +1683,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1730,11 +1732,11 @@ WITH hydrated AS (
 ),
 copied AS (
     INSERT INTO chat_context_resources (
-        chat_id, source, body_kind, body, content_hash, size_bytes, status, error, source_path
+        chat_id, source, body_kind, body, content_hash, size_bytes, status, error, source_path, plugin_name
     )
     SELECT
         hydrated.id, r.source, r.body_kind, r.body, r.content_hash,
-        r.size_bytes, r.status, r.error, r.source_path
+        r.size_bytes, r.status, r.error, r.source_path, r.plugin_name
     FROM hydrated
     CROSS JOIN workspace_agent_context_resources r
     WHERE r.workspace_agent_id = @agent_id::uuid
@@ -1746,6 +1748,7 @@ copied AS (
         status = EXCLUDED.status,
         error = EXCLUDED.error,
         source_path = EXCLUDED.source_path,
+        plugin_name = EXCLUDED.plugin_name,
         updated_at = now()
 )
 SELECT id FROM hydrated;
@@ -1760,21 +1763,21 @@ UPDATE chats
 SET context_dirty_since = @dirty_since
 WHERE agent_id = @agent_id::uuid
     AND archived = false
-    AND status IN ('waiting', 'running', 'requires_action')
+    AND status IN ('waiting', 'running', 'requires_action', 'paused')
     AND context_aggregate_hash IS NOT NULL
     AND context_aggregate_hash IS DISTINCT FROM @aggregate_hash
     AND context_dirty_since IS NULL
 RETURNING id, owner_id;
 
--- name: SyncAgentChatsContextMCPResources :many
--- MCP resources bypass context drift and are live-synced on each push.
+-- name: SyncAgentChatsContextLiveResources :many
+-- MCP and ACP resources bypass context drift and are live-synced on each push.
 -- Changed chats are locked in ID order so concurrent clear-then-copy re-pins
 -- cannot interleave with the replacement.
-WITH agent_mcp AS (
-    SELECT source, body_kind, body, content_hash, size_bytes, status, error, source_path
+WITH agent_live AS (
+    SELECT source, body_kind, body, content_hash, size_bytes, status, error, source_path, plugin_name
     FROM workspace_agent_context_resources
     WHERE workspace_agent_id = @agent_id::uuid
-        AND body_kind IN ('mcp_config', 'mcp_server')
+        AND body_kind IN ('mcp_config', 'mcp_server', 'acp_harness')
 ),
 changed AS (
     SELECT chats.id
@@ -1784,7 +1787,7 @@ changed AS (
         AND chats.context_aggregate_hash IS NOT NULL
         AND (
             EXISTS (
-                SELECT 1 FROM agent_mcp m
+                SELECT 1 FROM agent_live m
                 WHERE NOT EXISTS (
                     SELECT 1 FROM chat_context_resources ccr
                     WHERE ccr.chat_id = chats.id
@@ -1793,19 +1796,21 @@ changed AS (
                         AND ccr.content_hash = m.content_hash
                         AND ccr.status = m.status
                         AND ccr.error = m.error
+                        AND ccr.plugin_name = m.plugin_name
                 )
             )
             OR EXISTS (
                 SELECT 1 FROM chat_context_resources ccr
                 WHERE ccr.chat_id = chats.id
-                    AND ccr.body_kind IN ('mcp_config', 'mcp_server')
+                    AND ccr.body_kind IN ('mcp_config', 'mcp_server', 'acp_harness')
                     AND NOT EXISTS (
-                        SELECT 1 FROM agent_mcp m
+                        SELECT 1 FROM agent_live m
                         WHERE m.source = ccr.source
                             AND m.body_kind = ccr.body_kind
                             AND m.content_hash = ccr.content_hash
                             AND m.status = ccr.status
                             AND m.error = ccr.error
+                            AND m.plugin_name = ccr.plugin_name
                     )
             )
         )
@@ -1820,18 +1825,18 @@ deleted AS (
     DELETE FROM chat_context_resources
     USING locked
     WHERE chat_context_resources.chat_id = locked.id
-        AND chat_context_resources.body_kind IN ('mcp_config', 'mcp_server')
-        AND chat_context_resources.source NOT IN (SELECT source FROM agent_mcp)
+        AND chat_context_resources.body_kind IN ('mcp_config', 'mcp_server', 'acp_harness')
+        AND chat_context_resources.source NOT IN (SELECT source FROM agent_live)
 ),
 upserted AS (
     INSERT INTO chat_context_resources (
-        chat_id, source, body_kind, body, content_hash, size_bytes, status, error, source_path
+        chat_id, source, body_kind, body, content_hash, size_bytes, status, error, source_path, plugin_name
     )
     SELECT
         locked.id, m.source, m.body_kind, m.body, m.content_hash,
-        m.size_bytes, m.status, m.error, m.source_path
+        m.size_bytes, m.status, m.error, m.source_path, m.plugin_name
     FROM locked
-    CROSS JOIN agent_mcp m
+    CROSS JOIN agent_live m
     ON CONFLICT (chat_id, source) DO UPDATE SET
         body_kind = EXCLUDED.body_kind,
         body = EXCLUDED.body,
@@ -1840,6 +1845,7 @@ upserted AS (
         status = EXCLUDED.status,
         error = EXCLUDED.error,
         source_path = EXCLUDED.source_path,
+        plugin_name = EXCLUDED.plugin_name,
         updated_at = now()
 )
 SELECT id FROM locked;
@@ -1850,11 +1856,11 @@ SELECT id FROM locked;
 -- transaction) to re-pin a chat to its agent's latest snapshot from the
 -- refresh endpoint and on agent rebinding.
 INSERT INTO chat_context_resources (
-    chat_id, source, body_kind, body, content_hash, size_bytes, status, error, source_path
+    chat_id, source, body_kind, body, content_hash, size_bytes, status, error, source_path, plugin_name
 )
 SELECT
     @chat_id::uuid, r.source, r.body_kind, r.body, r.content_hash,
-    r.size_bytes, r.status, r.error, r.source_path
+    r.size_bytes, r.status, r.error, r.source_path, r.plugin_name
 FROM workspace_agent_context_resources r
 WHERE r.workspace_agent_id = @agent_id::uuid;
 
@@ -1986,7 +1992,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -2042,7 +2051,7 @@ FROM
 WHERE
     chat_id = @chat_id::uuid
 ORDER BY
-    updated_at DESC,
+    created_at,
     git_remote_origin,
     git_branch;
 
@@ -2054,7 +2063,7 @@ FROM
 WHERE
     chat_id = ANY(@chat_ids::uuid[])
 ORDER BY
-    updated_at DESC,
+    created_at,
     git_remote_origin,
     git_branch;
 
@@ -2163,52 +2172,16 @@ SET
 RETURNING
     *;
 
--- name: InsertChatQueuedMessage :one
--- Legacy queue insertion path. When no caller-supplied creator exists,
--- preserve the created_by invariant by attributing the queued row to the
--- chat owner.
-INSERT INTO chat_queued_messages (chat_id, content, model_config_id, reasoning_effort, created_by)
-SELECT
-    @chat_id::uuid,
-    @content::jsonb,
-    sqlc.narg('model_config_id')::uuid,
-    sqlc.narg('reasoning_effort')::chat_reasoning_effort,
-    chats.owner_id
-FROM chats
-WHERE chats.id = @chat_id::uuid
-RETURNING *;
-
 -- name: GetChatQueuedMessages :many
+-- Returns the queue in promotion order (steer lane first, then the queue
+-- lane, each by position ASC, id ASC), the same order chatstate uses to
+-- pick the head. Clients read the queue through
+-- this query, so it must not order by created_at: promoting a message
+-- changes only its position, and concurrent senders can commit with
+-- created_at and position in opposite orders.
 SELECT * FROM chat_queued_messages
 WHERE chat_id = @chat_id
-ORDER BY created_at ASC, id ASC;
-
--- name: DeleteChatQueuedMessage :exec
-DELETE FROM chat_queued_messages WHERE id = @id AND chat_id = @chat_id;
-
--- name: DeleteAllChatQueuedMessages :exec
-DELETE FROM chat_queued_messages WHERE chat_id = @chat_id;
-
--- name: PopNextQueuedMessage :one
-DELETE FROM chat_queued_messages
-WHERE id = (
-    SELECT cqm.id FROM chat_queued_messages cqm
-    WHERE cqm.chat_id = @chat_id
-    ORDER BY cqm.created_at ASC, cqm.id ASC
-    LIMIT 1
-)
-RETURNING *;
-
--- name: ReorderChatQueuedMessageToFront :execrows
--- Mutates only created_at on the target row; ids are unchanged so
--- consumers can keep tracking queued messages by id.
-UPDATE chat_queued_messages AS target
-SET created_at = (
-    SELECT MIN(inner_cqm.created_at) - INTERVAL '1 microsecond'
-    FROM chat_queued_messages AS inner_cqm
-    WHERE inner_cqm.chat_id = @chat_id
-)
-WHERE target.id = @target_id AND target.chat_id = @chat_id;
+ORDER BY CASE busy_behavior WHEN 'steer' THEN 0 ELSE 1 END, position ASC, id ASC;
 
 -- name: GetLastChatMessageByRole :one
 -- The returned id becomes both an AfterID cursor and last_read_message_id, so
@@ -2288,7 +2261,10 @@ chats_expanded AS (
         locked_chat.context_dirty_since,
         locked_chat.context_dirty_resources,
         locked_chat.context_error,
-        locked_chat.compaction_requested_at
+        locked_chat.compaction_requested_at,
+        locked_chat.title_source,
+        locked_chat.title_updated_at,
+        locked_chat.automation_id
     FROM
         locked_chat
     LEFT JOIN chats root ON root.id = COALESCE(locked_chat.root_chat_id, locked_chat.parent_chat_id)
@@ -2353,7 +2329,10 @@ chats_expanded AS (
         shared_chat.context_dirty_since,
         shared_chat.context_dirty_resources,
         shared_chat.context_error,
-        shared_chat.compaction_requested_at
+        shared_chat.compaction_requested_at,
+        shared_chat.title_source,
+        shared_chat.title_updated_at,
+        shared_chat.automation_id
     FROM
         shared_chat
     LEFT JOIN chats root ON root.id = COALESCE(shared_chat.root_chat_id, shared_chat.parent_chat_id)
@@ -2401,6 +2380,10 @@ WITH acquired AS (
                 AND cds.git_remote_origin != ''
                 AND cds.git_branch != ''
                 AND c.archived = FALSE
+                -- Match Chat.IsSubChat when a deleted parent leaves
+                -- only root_chat_id set.
+                AND c.parent_chat_id IS NULL
+                AND c.root_chat_id IS NULL
             ORDER BY
                 cds.stale_at ASC
             FOR UPDATE OF cds
@@ -2568,16 +2551,9 @@ SELECT *
 FROM chats_expanded
 WHERE agent_id = @agent_id::uuid
     AND archived = false
-    -- Active statuses only: waiting, running, requires_action.
     -- Excludes error (terminal state) and interrupting.
-    AND status IN ('waiting', 'running', 'requires_action')
+    AND status IN ('waiting', 'running', 'requires_action', 'paused')
 ORDER BY updated_at DESC;
-
--- name: SoftDeleteContextFileMessages :exec
-UPDATE chat_messages SET deleted = true
-WHERE chat_id = @chat_id::uuid
-    AND deleted = false
-    AND content::jsonb @> '[{"type": "context-file"}]';
 
 -- name: GetChatWorkerAcquisitionCandidates :many
 -- Returns a bounded, pool-interleaved set of chats that workers may acquire.
@@ -2641,6 +2617,18 @@ ORDER BY
     chats.id ASC
 LIMIT @limit_count::int;
 
+-- name: GetChatsByIDs :many
+SELECT *
+FROM chats_expanded
+WHERE id = ANY(@ids::uuid[]);
+
+-- name: GetReadableChatsByIDs :many
+-- Returns the chats among ids that exist. dbauthz leaves out the chats that the
+-- caller cannot read, where GetChatsByIDs fails when one of them is unreadable.
+SELECT *
+FROM chats_expanded
+WHERE id = ANY(@ids::uuid[]);
+
 -- name: GetChatsByIDsForRunnerSync :many
 SELECT *
 FROM chats_expanded
@@ -2692,10 +2680,26 @@ WHERE
     AND chats_expanded.pin_order = 0
     AND chats_expanded.parent_chat_id IS NULL
     AND chats_expanded.created_at < @archive_cutoff::timestamptz
+    -- Statuses SetArchived refuses. Archiving a root archives its whole
+    -- family and fails if any unarchived member refuses, so members are
+    -- checked too.
     AND chats_expanded.status NOT IN (
         'running'::chat_status,
         'interrupting'::chat_status,
-        'requires_action'::chat_status
+        'requires_action'::chat_status,
+        'paused'::chat_status
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM chats member
+        WHERE member.root_chat_id = chats_expanded.id
+          AND member.archived = false
+          AND member.status IN (
+              'running'::chat_status,
+              'interrupting'::chat_status,
+              'requires_action'::chat_status,
+              'paused'::chat_status
+          )
     )
     AND COALESCE(activity.last_activity_at, chats_expanded.created_at) < @archive_cutoff::timestamptz
 ORDER BY chats_expanded.created_at ASC
@@ -2728,7 +2732,20 @@ WHERE
     AND chats_expanded.status NOT IN (
         'running'::chat_status,
         'interrupting'::chat_status,
-        'requires_action'::chat_status
+        'requires_action'::chat_status,
+        'paused'::chat_status
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM chats member
+        WHERE member.root_chat_id = chats_expanded.id
+          AND member.archived = false
+          AND member.status IN (
+              'running'::chat_status,
+              'interrupting'::chat_status,
+              'requires_action'::chat_status,
+              'paused'::chat_status
+          )
     )
     AND COALESCE(activity.last_activity_at, chats_expanded.created_at) < @archive_cutoff::timestamptz;
 
@@ -2797,7 +2814,10 @@ chats_expanded AS (
         bumped_chat.context_dirty_since,
         bumped_chat.context_dirty_resources,
         bumped_chat.context_error,
-        bumped_chat.compaction_requested_at
+        bumped_chat.compaction_requested_at,
+        bumped_chat.title_source,
+        bumped_chat.title_updated_at,
+        bumped_chat.automation_id
     FROM bumped_chat
     LEFT JOIN chats root ON root.id = COALESCE(bumped_chat.root_chat_id, bumped_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = bumped_chat.owner_id
@@ -2889,7 +2909,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
@@ -2957,7 +2980,10 @@ chats_expanded AS (
         updated_chat.context_dirty_since,
         updated_chat.context_dirty_resources,
         updated_chat.context_error,
-        updated_chat.compaction_requested_at
+        updated_chat.compaction_requested_at,
+        updated_chat.title_source,
+        updated_chat.title_updated_at,
+        updated_chat.automation_id
     FROM updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
@@ -2982,34 +3008,29 @@ SELECT NOW()::timestamptz AS now;
 -- Inserts a queued message that carries a position (from the default
 -- sequence) and an explicit created_by reference. Use this when the
 -- queued-message creator differs from the chat owner.
-INSERT INTO chat_queued_messages (chat_id, content, model_config_id, reasoning_effort, created_by)
+INSERT INTO chat_queued_messages (chat_id, content, model_config_id, reasoning_effort, created_by, busy_behavior)
 VALUES (
     @chat_id::uuid,
     @content::jsonb,
     sqlc.narg('model_config_id')::uuid,
     sqlc.narg('reasoning_effort')::chat_reasoning_effort,
-    @created_by::uuid
+    @created_by::uuid,
+    @busy_behavior::chat_busy_behavior
 )
 RETURNING *;
 
--- name: GetChatQueuedMessagesByPosition :many
--- Returns queued messages in state-machine order (position ASC, id ASC).
-SELECT * FROM chat_queued_messages
-WHERE chat_id = @chat_id::uuid
-ORDER BY position ASC, id ASC;
-
 -- name: CountChatQueuedMessages :one
--- Cheap queue-length check used by ChatMachine.Update when deciding
--- whether the chat is in a "1" sub-state.
 SELECT COUNT(*)::bigint AS count
 FROM chat_queued_messages
 WHERE chat_id = @chat_id::uuid;
 
 -- name: GetChatQueuedMessageHead :one
--- Returns the queue head (lowest position, then lowest id).
+-- Returns the queue head: the first row in GetChatQueuedMessages order.
+-- A steer row under edit comes first instead, because it holds the
+-- whole steer lane.
 SELECT * FROM chat_queued_messages
 WHERE chat_id = @chat_id::uuid
-ORDER BY position ASC, id ASC
+ORDER BY (busy_behavior = 'steer' AND editing_since IS NOT NULL) DESC, CASE busy_behavior WHEN 'steer' THEN 0 ELSE 1 END, position ASC, id ASC
 LIMIT 1;
 
 -- name: GetChatQueuedMessageByID :one
@@ -3027,20 +3048,29 @@ WHERE id = @id::bigint AND chat_id = @chat_id::uuid;
 DELETE FROM chat_queued_messages
 WHERE chat_id = @chat_id::uuid;
 
--- name: ReorderChatQueuedMessageToHead :execrows
--- Sets the target queued message's position to one less than the
--- current minimum position for that chat, moving it to the head.
-UPDATE chat_queued_messages AS target
-SET position = COALESCE(
-    (SELECT MIN(position) FROM chat_queued_messages WHERE chat_id = @chat_id::uuid),
-    0
-) - 1
-WHERE target.id = @id::bigint
-  AND target.chat_id = @chat_id::uuid
-  AND target.position > COALESCE(
-    (SELECT MIN(position) FROM chat_queued_messages WHERE chat_id = @chat_id::uuid),
-    target.position
-  );
+-- name: UpdateChatQueuedMessageEditing :one
+-- Begins (@editing = true) or ends the row's edit. Beginning keeps an
+-- existing editing_since, so the timestamp marks the first begin.
+UPDATE chat_queued_messages
+SET editing_since = CASE WHEN @editing::boolean THEN COALESCE(editing_since, NOW()) ELSE NULL END
+WHERE id = @id::bigint AND chat_id = @chat_id::uuid
+RETURNING *;
+
+-- name: UpdateChatQueuedMessageContent :one
+-- Replaces the content and per-message overrides of a queued message.
+UPDATE chat_queued_messages
+SET content = @content::jsonb,
+    model_config_id = sqlc.narg('model_config_id')::uuid,
+    reasoning_effort = sqlc.narg('reasoning_effort')::chat_reasoning_effort
+WHERE id = @id::bigint AND chat_id = @chat_id::uuid
+RETURNING *;
+
+-- name: SteerChatQueuedMessage :execrows
+UPDATE chat_queued_messages
+SET position = nextval('chat_queued_messages_position_seq'),
+    busy_behavior = 'steer'
+WHERE id = @id::bigint
+  AND chat_id = @chat_id::uuid;
 
 -- name: UpsertChatHeartbeat :exec
 -- Upserts a heartbeat row for the (chat_id, runner_id) lease. Uses
@@ -3119,8 +3149,9 @@ WITH to_archive AS (
       AND c.parent_chat_id IS NULL -- roots only
       -- Redundant filter helps the planner use the partial index on created_at.
       AND c.created_at < @archive_cutoff::timestamptz
-      -- New active statuses must be added here to prevent archiving.
-      AND c.status NOT IN ('running', 'requires_action')
+      -- Matches the root status list in
+      -- GetAutoArchiveInactiveChatCandidates.
+      AND c.status NOT IN ('running', 'interrupting', 'requires_action', 'paused')
       AND COALESCE(activity.last_activity_at, c.created_at) < @archive_cutoff::timestamptz
     -- Sorting by created_at lets Postgres drive the scan from the
     -- partial index instead of evaluating every LATERAL subquery

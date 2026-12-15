@@ -1,10 +1,9 @@
 import { cn } from "cn";
-import dayjs, { type Dayjs } from "dayjs";
+import type { Dayjs } from "dayjs";
 import { ClockIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "react-query";
 import { Link as RouterLink } from "react-router";
-import { toast } from "sonner";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import {
 	updateDeadline,
@@ -14,6 +13,7 @@ import type { Template, Workspace } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { TopbarData, TopbarIcon } from "#/components/FullPageLayout/Topbar";
 import { Link, type LinkProps } from "#/components/Link/Link";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -28,6 +28,7 @@ import {
 	getMaxDeadline,
 	getMaxDeadlineChange,
 	getMinDeadline,
+	isRequiredStopSoon,
 } from "#/utils/schedule";
 import { isWorkspaceOn } from "#/utils/workspace";
 
@@ -56,7 +57,7 @@ const WorkspaceScheduleContainer: React.FC<WorkspaceScheduleContainerProps> = ({
 							data-testid="schedule-icon-button"
 							onClick={onClickIcon}
 							className={cn(
-								"flex items-center bg-transparent border-0 p-0",
+								"flex items-center bg-transparent p-0",
 								"[font-size:inherit] leading-[inherit] cursor-pointer",
 							)}
 						>
@@ -188,13 +189,8 @@ const AutostopDisplay: React.FC<AutostopDisplayProps> = ({
 	if (activityStatus === "connected") {
 		onClickScheduleIcon = () => setShowControlsAnyway((it) => !it);
 
-		const now = dayjs();
-		const noRequiredStopSoon =
-			!workspace.latest_build.max_deadline ||
-			dayjs(workspace.latest_build.max_deadline).isAfter(now.add(2, "hour"));
-
 		// User has shown controls manually, or we should warn about a nearby required stop
-		if (!showControlsAnyway && noRequiredStopSoon) {
+		if (!showControlsAnyway && !isRequiredStopSoon(workspace)) {
 			return <WorkspaceScheduleContainer onClickIcon={onClickScheduleIcon} />;
 		}
 	}
@@ -277,7 +273,7 @@ const ScheduleSettingsLink: React.FC<LinkProps> = ({
 	return (
 		<Link
 			className={cn(
-				"first-letter:uppercase p-0 hover:no-underline text-content-link text-xs",
+				"first-letter:uppercase pl-0 hover:no-underline text-content-link text-xs",
 				className,
 			)}
 			showExternalIcon={false}

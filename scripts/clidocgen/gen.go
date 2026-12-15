@@ -55,10 +55,10 @@ func init() {
 			"subcommandLink": subcommandLink,
 			// frontMatter renders the page's YAML front matter through the
 			// shared docgenenv emitter, so the CLI and API generators cannot
-			// drift on field set, ordering, or escaping. The CLI index mirrors
-			// the "Command Line" manifest route (main populates cliIndexRoute
-			// before the template runs); every other page uses the command's
-			// own name and short description.
+			// drift on field set, ordering, or escaping. The CLI index uses
+			// its overlay (main populates cliIndexRoute before the template
+			// runs); every other page uses the command's own name and short
+			// description.
 			"frontMatter": func(cmd *serpent.Command) string {
 				if cmd.FullName() == "coder" {
 					return docgenenv.FrontMatter(cliIndexRoute)
@@ -71,8 +71,11 @@ func init() {
 			"generatedContentBanner": func() string {
 				return docgenenv.GeneratedContentBanner
 			},
+			// tableHeader opens each option's metadata table (Type,
+			// Environment, YAML, Default). The header cells need text: an
+			// empty one is announced by screen readers as an unnamed column.
 			"tableHeader": func() string {
-				return `| | |
+				return `| Property | Value |
 | --- | --- |`
 			},
 			"typeHelper": func(opt *serpent.Option) string {
@@ -109,6 +112,17 @@ func inlineCode(s string) string {
 	return "`" + s + "`"
 }
 
+// docsDescription returns cmd's Short as a page description. CLI help
+// leaves Short unpunctuated, but docs descriptions are sentences and the
+// manifest check requires them to end with a period.
+func docsDescription(cmd *serpent.Command) string {
+	d := strings.TrimSpace(cmd.Short)
+	if d == "" || strings.HasSuffix(d, ".") {
+		return d
+	}
+	return d + "."
+}
+
 // cliCommandRoute maps a serpent command to the docgenenv.Route whose per-page
 // metadata the CLI generator mirrors into that command's page front matter.
 // The page title is the full invocation (for example "`coder users list`"), so
@@ -117,7 +131,7 @@ func inlineCode(s string) string {
 func cliCommandRoute(cmd *serpent.Command) docgenenv.Route {
 	return docgenenv.Route{
 		Title:       inlineCode(cmd.FullName()),
-		Description: cmd.Short,
+		Description: docsDescription(cmd),
 	}
 }
 
@@ -128,8 +142,8 @@ func cliCommandRoute(cmd *serpent.Command) docgenenv.Route {
 func cliManifestRoute(cmd *serpent.Command) docgenenv.Route {
 	return docgenenv.Route{
 		Title:       inlineCode(cmd.Name()),
-		Description: cmd.Short,
-		Path:        path.Join("reference/cli", fmtDocFilename(cmd)),
+		Description: docsDescription(cmd),
+		Path:        fmtDocFilename(cmd),
 		Children:    cliManifestChildren(cmd),
 	}
 }
@@ -146,17 +160,6 @@ func cliManifestChildren(cmd *serpent.Command) []docgenenv.Route {
 		children = append(children, cliManifestRoute(sub))
 	}
 	return children
-}
-
-// cliIndexRouteFrom returns the CLI index page's route: a copy of the "Command
-// Line" manifest route with its nav children dropped. Copying the whole route
-// instead of enumerating fields means the index front matter mirrors every
-// current and future per-page field (including curated icon_path and state)
-// automatically, so it can't drift from the shared docgenenv.FrontMatter
-// emitter the way a hand-written field list would.
-func cliIndexRouteFrom(cmdLine docgenenv.Route) docgenenv.Route {
-	cmdLine.Children = nil
-	return cmdLine
 }
 
 // fmtDocFilename returns the path of cmd's reference page relative to the CLI

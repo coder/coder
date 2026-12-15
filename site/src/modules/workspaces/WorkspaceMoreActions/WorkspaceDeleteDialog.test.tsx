@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import type { Workspace } from "#/api/typesGenerated";
 import { MockFailedWorkspace, MockWorkspace } from "#/testHelpers/entities";
-import { render } from "#/testHelpers/renderHelpers";
+import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { WorkspaceDeleteDialog } from "./WorkspaceDeleteDialog";
 
 type HarnessProps = {
@@ -37,14 +37,14 @@ const Harness: React.FC<HarnessProps> = ({ onConfirm, onCancel, ...props }) => {
 	);
 };
 
-const renderDialog = (
+const renderDialog = async (
 	workspace: Workspace = MockWorkspace,
 	canDeleteFailedWorkspace = false,
 ) => {
 	const onConfirm = vi.fn();
 	const onCancel = vi.fn();
 
-	render(
+	renderWithAuth(
 		<Harness
 			workspace={workspace}
 			canDeleteFailedWorkspace={canDeleteFailedWorkspace}
@@ -52,6 +52,7 @@ const renderDialog = (
 			onCancel={onCancel}
 		/>,
 	);
+	await screen.findByLabelText("Workspace name");
 
 	return { onConfirm, onCancel };
 };
@@ -66,7 +67,7 @@ const reopen = async (user: ReturnType<typeof userEvent.setup>) => {
 describe("WorkspaceDeleteDialog", () => {
 	it("marks the input invalid instead of confirming when Enter is pressed with a wrong name", async () => {
 		const user = userEvent.setup();
-		const { onConfirm, onCancel } = renderDialog();
+		const { onConfirm, onCancel } = await renderDialog();
 
 		const input = getInput();
 		await user.type(input, "wrong name{Enter}");
@@ -83,7 +84,7 @@ describe("WorkspaceDeleteDialog", () => {
 
 	it("clears the submitted error when the user edits the name", async () => {
 		const user = userEvent.setup();
-		renderDialog();
+		await renderDialog();
 
 		const input = getInput();
 		await user.type(input, "wrong name{Enter}x");
@@ -94,7 +95,7 @@ describe("WorkspaceDeleteDialog", () => {
 
 	it("starts empty when reopened after cancelling with the correct name typed", async () => {
 		const user = userEvent.setup();
-		const { onCancel } = renderDialog();
+		const { onCancel } = await renderDialog();
 
 		await user.type(getInput(), MockWorkspace.name);
 		await user.keyboard("{Escape}");
@@ -107,7 +108,7 @@ describe("WorkspaceDeleteDialog", () => {
 
 	it("confirms on Enter and starts empty when reopened", async () => {
 		const user = userEvent.setup();
-		const { onConfirm } = renderDialog();
+		const { onConfirm } = await renderDialog();
 
 		await user.type(getInput(), `${MockWorkspace.name}{Enter}`);
 		expect(onConfirm).toHaveBeenCalledExactlyOnceWith(false);
@@ -117,18 +118,18 @@ describe("WorkspaceDeleteDialog", () => {
 		expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
 	});
 
-	it("unchecks Orphan Resources when reopened", async () => {
+	it("unchecks Orphan resources when reopened", async () => {
 		const user = userEvent.setup();
-		renderDialog(MockFailedWorkspace, true);
+		await renderDialog(MockFailedWorkspace, true);
 
 		await user.click(
-			screen.getByRole("checkbox", { name: /Orphan Resources/ }),
+			screen.getByRole("checkbox", { name: /Orphan resources/ }),
 		);
 		await user.keyboard("{Escape}");
 		await reopen(user);
 
 		expect(
-			screen.getByRole("checkbox", { name: /Orphan Resources/ }),
+			screen.getByRole("checkbox", { name: /Orphan resources/ }),
 		).not.toBeChecked();
 	});
 });

@@ -10,6 +10,8 @@ import (
 	"hash/fnv"
 	"io"
 	"maps"
+	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -44,6 +46,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/agentfiles"
 	"github.com/coder/coder/v2/agent/agentgit"
+	"github.com/coder/coder/v2/agent/agentpreview"
 	"github.com/coder/coder/v2/agent/agentproc"
 	"github.com/coder/coder/v2/agent/agentscripts"
 	"github.com/coder/coder/v2/agent/agentsocket"
@@ -54,6 +57,7 @@ import (
 	"github.com/coder/coder/v2/agent/proto/resourcesmonitor"
 	"github.com/coder/coder/v2/agent/reconnectingpty"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/x/agentacp"
 	"github.com/coder/coder/v2/agent/x/agentdesktop"
 	"github.com/coder/coder/v2/agent/x/agentmcp"
 	"github.com/coder/coder/v2/buildinfo"
@@ -65,7 +69,6 @@ import (
 	"github.com/coder/coder/v2/tailnet"
 	tailnetproto "github.com/coder/coder/v2/tailnet/proto"
 	"github.com/coder/quartz"
-	"github.com/coder/retry"
 )
 
 const (
@@ -79,6 +82,19 @@ const (
 const (
 	EnvProcPrioMgmt = "CODER_PROC_PRIO_MGMT"
 	EnvProcOOMScore = "CODER_PROC_OOM_SCORE"
+)
+
+const (
+	// reconnectFloor and reconnectCeil bound the backoff between redials.
+	reconnectFloor = 100 * time.Millisecond
+	reconnectCeil  = 10 * time.Second
+	// reconnectJitter is the upper bound of the random delay added to every
+	// redial after the first.
+	reconnectJitter = time.Second
+	// reconnectStable is how long a connection must last before the next
+	// failure starts a new backoff. A connection that fails sooner, even
+	// after the manifest, keeps growing the backoff.
+	reconnectStable = reconnectCeil
 )
 
 var ErrAgentClosing = xerrors.New("agent is closing")
@@ -128,10 +144,10 @@ type Options struct {
 }
 
 type Client interface {
-	// ConnectRPC211WithRole connects to the Agent API v2.11. The workspace
+	// ConnectRPC217WithRole connects to the Agent API v2.17. The workspace
 	// agent should use role "agent" to enable connection monitoring.
-	ConnectRPC211WithRole(ctx context.Context, role string) (
-		proto.DRPCAgentClient211, tailnetproto.DRPCTailnetClient28, error,
+	ConnectRPC217WithRole(ctx context.Context, role string) (
+		proto.DRPCAgentClient217, tailnetproto.DRPCTailnetClient28, error,
 	)
 	tailnet.DERPMapRewriter
 	agentsdk.RefreshableSessionTokenProvider
@@ -203,25 +219,25 @@ func New(options Options) Agent {
 	hardCtx, hardCancel := context.WithCancel(context.Background())
 	gracefulCtx, gracefulCancel := context.WithCancel(hardCtx)
 	a := &agent{
-		clock:                   options.Clock,
-		tailnetListenPort:       options.TailnetListenPort,
-		reconnectingPTYTimeout:  options.ReconnectingPTYTimeout,
-		logger:                  options.Logger,
-		gracefulCtx:             gracefulCtx,
-		gracefulCancel:          gracefulCancel,
-		hardCtx:                 hardCtx,
-		hardCancel:              hardCancel,
-		coordDisconnected:       make(chan struct{}),
-		environmentVariables:    options.EnvironmentVariables,
-		client:                  options.Client,
-		filesystem:              options.Filesystem,
-		logDir:                  options.LogDir,
-		tempDir:                 options.TempDir,
-		scriptDataDir:           options.ScriptDataDir,
-		lifecycleUpdate:         make(chan struct{}, 1),
-		lifecycleReported:       make(chan codersdk.WorkspaceAgentLifecycle, 1),
-		lifecycleStates:         []agentsdk.PostLifecycleRequest{{State: codersdk.WorkspaceAgentLifecycleCreated}},
-		reportConnectionsUpdate: make(chan struct{}, 1),
+		clock:                  options.Clock,
+		tailnetListenPort:      options.TailnetListenPort,
+		reconnectingPTYTimeout: options.ReconnectingPTYTimeout,
+		logger:                 options.Logger,
+		gracefulCtx:            gracefulCtx,
+		gracefulCancel:         gracefulCancel,
+		hardCtx:                hardCtx,
+		hardCancel:             hardCancel,
+		coordDisconnected:      make(chan struct{}),
+		environmentVariables:   options.EnvironmentVariables,
+		client:                 options.Client,
+		filesystem:             options.Filesystem,
+		logDir:                 options.LogDir,
+		tempDir:                options.TempDir,
+		scriptDataDir:          options.ScriptDataDir,
+		lifecycleUpdate:        make(chan struct{}, 1),
+		lifecycleReported:      make(chan codersdk.WorkspaceAgentLifecycle, 1),
+		lifecycleStates:        []agentsdk.PostLifecycleRequest{{State: codersdk.WorkspaceAgentLifecycleCreated}},
+		connectionReporter:     newConnectionReporter(hardCtx, options.Logger),
 		listeningPortsHandler: listeningPortsHandler{
 			getter:      options.ListeningPortsGetter,
 			ignorePorts: maps.Clone(options.IgnorePorts),
@@ -319,9 +335,7 @@ type agent struct {
 	lifecycleStates            []agentsdk.PostLifecycleRequest
 	lifecycleLastReportedIndex int // Keeps track of the last lifecycle state we successfully reported.
 
-	reportConnectionsUpdate chan struct{}
-	reportConnectionsMu     sync.Mutex
-	reportConnections       []*proto.ReportConnectionRequest
+	connectionReporter *connectionReporter
 
 	logSender *agentsdk.LogSender
 
@@ -345,9 +359,12 @@ type agent struct {
 	filesAPI         *agentfiles.API
 	gitAPI           *agentgit.API
 	processAPI       *agentproc.API
+	previewAPI       *agentpreview.API
 	toolCalls        *agenttoolcall.Table
 	desktopAPI       *agentdesktop.API
 	mcpManager       *agentmcp.Manager
+	acpManager       *agentacp.Manager
+	acpAPI           *agentacp.API
 	mcpAPI           *agentmcp.API
 	contextConfigAPI *agentcontextconfig.API
 	contextManager   *agentcontext.Manager
@@ -413,29 +430,8 @@ func (a *agent) init() {
 		BlockFileTransfer:          a.blockFileTransfer,
 		BlockReversePortForwarding: a.blockReversePortForwarding,
 		BlockLocalPortForwarding:   a.blockLocalPortForwarding,
-		ReportConnection: func(id uuid.UUID, report agentssh.ConnectionReport) func(code int, reason string) {
-			var connectionType proto.Connection_Type
-			// Connection_Type is a fixed enum, stored as a database enum in
-			// the connection log, so it can only hold a family.
-			switch codersdk.AppNameFamily(report.AppName) {
-			case codersdk.AppFamilySSH:
-				connectionType = proto.Connection_SSH
-			case codersdk.AppFamilyVSCode:
-				connectionType = proto.Connection_VSCODE
-			case codersdk.AppFamilyJetBrains:
-				connectionType = proto.Connection_JETBRAINS
-			default:
-				connectionType = proto.Connection_TYPE_UNSPECIFIED
-			}
-
-			return a.reportConnection(id, connectionReport{
-				connectionType:  connectionType,
-				ip:              report.IP,
-				clientSessionID: report.ClientSessionID,
-			})
-		},
-
-		ExperimentalContainers: a.devcontainers,
+		ConnectionReporter:         a.connectionReporter,
+		ExperimentalContainers:     a.devcontainers,
 	})
 	if err != nil {
 		panic(err)
@@ -445,6 +441,7 @@ func (a *agent) init() {
 		LogDir:      a.logDir,
 		DataDirBase: a.scriptDataDir,
 		Logger:      a.logger,
+		Clock:       a.clock,
 		SSHServer:   sshSrv,
 		Filesystem:  a.filesystem,
 		GetScriptLogger: func(logSourceID uuid.UUID) agentscripts.ScriptLogger {
@@ -476,14 +473,17 @@ func (a *agent) init() {
 		return ""
 	}
 	a.processAPI = agentproc.NewAPI(a.logger.Named("processes"), a.execer, a.filesystem, pathStore, a.envInfo, a.updateCommandEnv, workingDirFn)
+	a.previewAPI = agentpreview.NewAPI(a.logger.Named("preview"))
 	a.toolCalls = agenttoolcall.New(a.clock, a.processAPI.CancelToolCall)
-	gitOpts := append([]agentgit.Option{agentgit.WithClock(a.clock)}, a.gitAPIOptions...)
+	gitOpts := append([]agentgit.Option{agentgit.WithClock(a.clock), agentgit.WithExecer(a.execer)}, a.gitAPIOptions...)
 	a.gitAPI = agentgit.NewAPI(a.logger.Named("git"), pathStore, gitOpts...)
 	desktop := agentdesktop.NewPortableDesktop(
 		a.logger.Named("desktop"), a.execer, a.scriptRunner.ScriptBinDir(), nil,
 	)
 	a.desktopAPI = agentdesktop.NewAPI(a.logger.Named("desktop"), desktop, a.clock)
 	a.mcpManager = agentmcp.NewManager(a.gracefulCtx, a.logger.Named("mcp"), a.execer, a.filesystem, a.envInfo, a.updateCommandEnv, workingDirFn)
+	a.acpManager = agentacp.NewManager(a.gracefulCtx, agentacp.Options{Logger: a.logger.Named("acp"), Clock: a.clock, Execer: a.execer, Filesystem: a.filesystem, EnvInfo: a.envInfo, UpdateEnv: a.updateCommandEnv, WorkingDir: workingDirFn})
+	a.acpAPI = agentacp.NewAPI(a.acpManager)
 	a.contextConfigAPI = agentcontextconfig.NewAPI(workingDirFn, a.contextConfig)
 	a.mcpAPI = agentmcp.NewAPI(a.mcpManager)
 
@@ -505,20 +505,18 @@ func (a *agent) init() {
 		MCPCatalog: func() []agentcontext.MCPServerStatus {
 			return mcpCatalogToContext(a.mcpManager.Catalog())
 		},
+		MCPReconnect: a.mcpManager.Reconnect,
+		ACPResources: a.acpManager.ContextResources,
 	})
 	a.contextAPI = agentcontext.NewAPI(a.contextManager)
 	// Re-resolve and re-push KindMCPServer resources whenever the MCP
 	// engine's catalog changes (startup connect, .mcp.json edits).
 	a.mcpManager.SetOnReload(a.contextManager.Trigger)
+	a.acpManager.SetOnChange(a.contextManager.Trigger)
 	a.reconnectingPTYServer = reconnectingpty.NewServer(
 		a.logger.Named("reconnecting-pty"),
 		a.sshServer,
-		func(id uuid.UUID, ip string) func(code int, reason string) {
-			return a.reportConnection(id, connectionReport{
-				connectionType: proto.Connection_RECONNECTING_PTY,
-				ip:             ip,
-			})
-		},
+		a.connectionReporter,
 		a.metrics.connectionsTotal, a.metrics.reconnectingPTYErrors,
 		a.reconnectingPTYTimeout,
 		func(s *reconnectingpty.Server) {
@@ -539,7 +537,7 @@ func (a *agent) init() {
 		}
 	}()
 
-	go a.runLoop()
+	a.closeWaitGroup.Go(a.runLoop)
 }
 
 // initSocketServer initializes server that allows direct communication with a workspace agent using IPC.
@@ -589,9 +587,19 @@ func (a *agent) runLoop() {
 	// messages.
 	ctx := a.hardCtx
 	defer a.logger.Info(ctx, "agent main loop exited")
-	for retrier := retry.New(100*time.Millisecond, 10*time.Second); retrier.Wait(ctx); {
+	var backoff time.Duration
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 && !a.waitReconnect(ctx, backoff) {
+			return
+		}
 		a.logger.Info(ctx, "connecting to coderd")
+		start := a.clock.Now()
 		err := a.run()
+		if a.clock.Since(start) >= reconnectStable {
+			backoff = 0
+		} else {
+			backoff = nextReconnectBackoff(backoff)
+		}
 		if err == nil {
 			continue
 		}
@@ -621,6 +629,27 @@ func (a *agent) runLoop() {
 		// is available in the logs.
 		a.logger.Flush(ctx)
 		a.logger.Warn(ctx, "run exited with error", slog.Error(err))
+	}
+}
+
+// nextReconnectBackoff grows the backoff by the golden ratio, within
+// [reconnectFloor, reconnectCeil].
+func nextReconnectBackoff(d time.Duration) time.Duration {
+	return min(max(time.Duration(float64(d)*math.Phi), reconnectFloor), reconnectCeil)
+}
+
+// waitReconnect waits for the backoff plus a random time up to reconnectJitter,
+// so that agents that lost the same replica do not redial together. It returns
+// false if ctx ends first.
+func (a *agent) waitReconnect(ctx context.Context, backoff time.Duration) bool {
+	//nolint:gosec // Jitter does not need cryptographic randomness.
+	timer := a.clock.NewTimer(backoff+rand.N(reconnectJitter), "agent", "reconnect")
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return ctx.Err() == nil
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -996,150 +1025,6 @@ func (a *agent) setLifecycle(state codersdk.WorkspaceAgentLifecycle) {
 	}
 }
 
-// reportConnectionsLoop reports connections to the agent for auditing.
-func (a *agent) reportConnectionsLoop(ctx context.Context, aAPI proto.DRPCAgentClient28) error {
-	for {
-		select {
-		case <-a.reportConnectionsUpdate:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-
-		for {
-			a.reportConnectionsMu.Lock()
-			if len(a.reportConnections) == 0 {
-				a.reportConnectionsMu.Unlock()
-				break
-			}
-			payload := a.reportConnections[0]
-			// Release lock while we send the payload, this is safe
-			// since we only append to the slice.
-			a.reportConnectionsMu.Unlock()
-
-			logger := a.logger.With(slog.F("payload", payload))
-			logger.Debug(ctx, "reporting connection")
-			_, err := aAPI.ReportConnection(ctx, payload)
-			if err != nil {
-				// Do not fail the loop if we fail to report a connection, just
-				// log a warning.
-				// Related to https://github.com/coder/coder/issues/20194
-				logger.Warn(ctx, "failed to report connection to server", slog.Error(err))
-				// keep going, we still need to remove it from the slice
-			} else {
-				logger.Debug(ctx, "successfully reported connection")
-			}
-
-			// Remove the payload we sent.
-			a.reportConnectionsMu.Lock()
-			a.reportConnections[0] = nil // Release the pointer from the underlying array.
-			a.reportConnections = a.reportConnections[1:]
-			a.reportConnectionsMu.Unlock()
-		}
-	}
-}
-
-const (
-	// reportConnectionBufferLimit limits the number of connection reports we
-	// buffer to avoid growing the buffer indefinitely. This should not happen
-	// unless the agent has lost connection to coderd for a long time or if
-	// the agent is being spammed with connections.
-	//
-	// If we assume ~150 byte per connection report, this would be around 300KB
-	// of memory which seems acceptable. We could reduce this if necessary by
-	// not using the proto struct directly.
-	reportConnectionBufferLimit = 2048
-)
-
-type connectionReport struct {
-	connectionType  proto.Connection_Type
-	ip              string
-	clientSessionID string
-}
-
-func (a *agent) reportConnection(id uuid.UUID, report connectionReport) (disconnected func(code int, reason string)) {
-	// A blank IP can unfortunately happen if the connection is broken in a data race before we get to introspect it. We
-	// still report it, and the recipient can handle a blank IP.
-	ip := report.ip
-	if ip != "" {
-		// Remove the port from the IP because ports are not supported in coderd.
-		if host, _, err := net.SplitHostPort(ip); err != nil {
-			a.logger.Error(a.hardCtx, "split host and port for connection report failed", slog.F("ip", ip), slog.Error(err))
-		} else {
-			// Best effort.
-			ip = host
-		}
-	}
-
-	// If the IP is "localhost" (which it can be in some cases), set it to
-	// 127.0.0.1 instead.
-	// Related to https://github.com/coder/coder/issues/20194
-	if ip == "localhost" {
-		ip = "127.0.0.1"
-	}
-
-	a.reportConnectionsMu.Lock()
-	defer a.reportConnectionsMu.Unlock()
-
-	if len(a.reportConnections) >= reportConnectionBufferLimit {
-		a.logger.Warn(a.hardCtx, "connection report buffer limit reached, dropping connect",
-			slog.F("limit", reportConnectionBufferLimit),
-			slog.F("connection_id", id),
-			slog.F("connection_type", report.connectionType),
-			slog.F("ip", ip),
-			slog.F("client_session_id", report.clientSessionID),
-		)
-	} else {
-		a.reportConnections = append(a.reportConnections, &proto.ReportConnectionRequest{
-			Connection: &proto.Connection{
-				Id:              id[:],
-				Action:          proto.Connection_CONNECT,
-				Type:            report.connectionType,
-				Timestamp:       timestamppb.New(time.Now()),
-				Ip:              ip,
-				StatusCode:      0,
-				Reason:          nil,
-				ClientSessionId: report.clientSessionID,
-			},
-		})
-		select {
-		case a.reportConnectionsUpdate <- struct{}{}:
-		default:
-		}
-	}
-
-	return func(code int, reason string) {
-		a.reportConnectionsMu.Lock()
-		defer a.reportConnectionsMu.Unlock()
-		if len(a.reportConnections) >= reportConnectionBufferLimit {
-			a.logger.Warn(a.hardCtx, "connection report buffer limit reached, dropping disconnect",
-				slog.F("limit", reportConnectionBufferLimit),
-				slog.F("connection_id", id),
-				slog.F("connection_type", report.connectionType),
-				slog.F("ip", ip),
-				slog.F("client_session_id", report.clientSessionID),
-			)
-			return
-		}
-
-		a.reportConnections = append(a.reportConnections, &proto.ReportConnectionRequest{
-			Connection: &proto.Connection{
-				Id:              id[:],
-				Action:          proto.Connection_DISCONNECT,
-				Type:            report.connectionType,
-				Timestamp:       timestamppb.New(time.Now()),
-				Ip:              ip,
-				StatusCode:      int32(code), //nolint:gosec
-				Reason:          &reason,
-				ClientSessionId: report.clientSessionID,
-			},
-		})
-		select {
-		case a.reportConnectionsUpdate <- struct{}{}:
-		default:
-		}
-	}
-}
-
 // fetchServiceBannerLoop fetches the service banner on an interval.  It will
 // not be fetched immediately; the expectation is that it is primed elsewhere
 // (and must be done before the session actually starts).
@@ -1180,7 +1065,7 @@ func (a *agent) run() (retErr error) {
 	// ConnectRPC returns the dRPC connection we use for the Agent and Tailnet v2+ APIs.
 	// We pass role "agent" to enable connection monitoring on the server, which tracks
 	// the agent's connectivity state (first_connected_at, last_connected_at, disconnected_at).
-	aAPI, tAPI, err := a.client.ConnectRPC211WithRole(a.hardCtx, "agent")
+	aAPI, tAPI, err := a.client.ConnectRPC217WithRole(a.hardCtx, "agent")
 	if err != nil {
 		return err
 	}
@@ -1272,7 +1157,9 @@ func (a *agent) run() (retErr error) {
 
 	// Connection reports are part of auditing, we should keep sending them via
 	// gracefulShutdownBehaviorRemain.
-	connMan.startAgentAPI("report connections", gracefulShutdownBehaviorRemain, a.reportConnectionsLoop)
+	connMan.startAgentAPI("connections report loop", gracefulShutdownBehaviorRemain, func(ctx context.Context, aAPI proto.DRPCAgentClient28) error {
+		return a.connectionReporter.reportLoop(ctx, aAPI)
+	})
 
 	// Push resolved workspace context (instructions, skills, MCP
 	// configs, MCP server tool lists) to coderd. The push loop
@@ -1537,6 +1424,9 @@ func (a *agent) handleManifest(manifestOK *checkpoint) func(ctx context.Context,
 				}
 
 				dur := time.Since(start).Seconds()
+				// Probe ACP harnesses before announcing readiness so the first
+				// context snapshot already includes their capabilities or errors.
+				a.acpManager.RunDiscovery()
 				if err != nil {
 					a.logger.Warn(ctx, "startup script(s) failed", slog.Error(err))
 					if errors.Is(err, agentscripts.ErrTimeout) {
@@ -1698,11 +1588,14 @@ func (a *agent) updateCommandEnv(current []string) (updated []string, err error)
 	// and then merge them with the current environment.
 	envs := map[string]string{
 		// Set env vars indicating we're inside a Coder workspace.
-		"CODER":                      "true",
-		"CODER_WORKSPACE_NAME":       manifest.WorkspaceName,
-		"CODER_WORKSPACE_AGENT_NAME": manifest.AgentName,
-		"CODER_WORKSPACE_OWNER_NAME": manifest.OwnerName,
-		"CODER_WORKSPACE_ID":         manifest.WorkspaceID.String(),
+		"CODER":                         "true",
+		"CODER_WORKSPACE_NAME":          manifest.WorkspaceName,
+		"CODER_WORKSPACE_AGENT_NAME":    manifest.AgentName,
+		"CODER_WORKSPACE_OWNER_NAME":    manifest.OwnerName,
+		"CODER_WORKSPACE_ID":            manifest.WorkspaceID.String(),
+		"CODER_WORKSPACE_BUILD_ID":      manifest.WorkspaceBuildID.String(),
+		"CODER_WORKSPACE_TEMPLATE_ID":   manifest.TemplateID.String(),
+		"CODER_WORKSPACE_TEMPLATE_NAME": manifest.TemplateName,
 
 		// Specific Coder subcommands require the agent token exposed!
 		"CODER_AGENT_TOKEN": a.client.GetSessionToken(),
@@ -2008,9 +1901,52 @@ func (a *agent) createTailnet(
 			_ = apiListener.Close()
 		}
 	}()
+
+	upgrader := &httpUpgrader{
+		logger: a.logger,
+		addr:   apiListener.Addr(),
+	}
+	sshUpgradeListener := upgrader.listen(workspacesdk.AgentStandardSSHPort)
+	ptyUpgradeListener := upgrader.listen(workspacesdk.AgentReconnectingPTYPort)
+	defer func() {
+		if err != nil {
+			_ = sshUpgradeListener.Close()
+			_ = ptyUpgradeListener.Close()
+		}
+	}()
+
+	if err = a.trackGoroutine(func() {
+		// The SSH server should close all listeners passed into it, but we are
+		// seeing cases in CI where the upgrade listener is never closed during
+		// tests.  For now, ensure it is closed as a precaution.
+		go func() {
+			select {
+			case <-ctx.Done():
+			case <-a.hardCtx.Done():
+			}
+			_ = sshUpgradeListener.Close()
+		}()
+		_ = a.sshServer.Serve(sshUpgradeListener)
+	}); err != nil {
+		return nil, err
+	}
+
+	if err = a.trackGoroutine(func() {
+		go func() {
+			select {
+			case <-ctx.Done():
+			case <-a.hardCtx.Done():
+			}
+			_ = ptyUpgradeListener.Close()
+		}()
+		_ = a.reconnectingPTYServer.Serve(a.gracefulCtx, a.hardCtx, ptyUpgradeListener)
+	}); err != nil {
+		return nil, err
+	}
+
 	if err = a.trackGoroutine(func() {
 		defer apiListener.Close()
-		apiHandler := a.apiHandler()
+		apiHandler := a.apiHandler(upgrader)
 		server := &http.Server{
 			BaseContext:       func(net.Listener) context.Context { return ctx },
 			Handler:           apiHandler,
@@ -2410,6 +2346,8 @@ func (a *agent) Close() error {
 		a.logger.Error(a.hardCtx, "container API close", slog.Error(err))
 	}
 
+	a.previewAPI.Close()
+
 	if err := a.processAPI.Close(); err != nil {
 		a.logger.Error(a.hardCtx, "process API close", slog.Error(err))
 	}
@@ -2418,6 +2356,9 @@ func (a *agent) Close() error {
 		a.logger.Error(a.hardCtx, "desktop API close", slog.Error(err))
 	}
 
+	if err := a.acpManager.Close(); err != nil {
+		a.logger.Error(a.hardCtx, "close ACP manager", slog.Error(err))
+	}
 	if err := a.mcpManager.Close(); err != nil {
 		a.logger.Error(a.hardCtx, "mcp manager close", slog.Error(err))
 	}
@@ -2481,6 +2422,14 @@ lifecycleWaitLoop:
 	err = a.logSender.WaitUntilEmpty(a.hardCtx)
 	if err != nil {
 		a.logger.Warn(context.Background(), "timed out waiting for all logs to be sent", slog.Error(err))
+	}
+
+	// Wait for the connections closed by this shutdown to report their
+	// disconnects, and for those reports to be sent, so coderd can record why
+	// each connection closed.
+	err = a.connectionReporter.waitUntilReported(a.hardCtx)
+	if err != nil {
+		a.logger.Warn(context.Background(), "timed out waiting for all connection reports to be sent", slog.Error(err))
 	}
 
 	a.hardCancel()

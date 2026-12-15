@@ -24,13 +24,16 @@ import (
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/connectionlog"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/jwtutils"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/testutil"
@@ -81,6 +84,8 @@ func Test_ResolveRequest(t *testing.T) {
 	deploymentValues.DisablePathApps = false
 	deploymentValues.Dangerous.AllowPathAppSharing = true
 	deploymentValues.Dangerous.AllowPathAppSiteOwnerAccess = true
+	deploymentValues.Experiments = []string{string(codersdk.ExperimentOpenPreview)}
+	deploymentValues.HTTPCookies.EnableHostPrefix = true
 
 	connLogger := connectionlog.NewFake()
 	t.Cleanup(func() {
@@ -135,6 +140,7 @@ func Test_ResolveRequest(t *testing.T) {
 								Auth: &proto.Agent_Token{
 									Token: agentAuthToken,
 								},
+								DisplayApps: &proto.DisplayApps{PortForwardingHelper: true},
 								Apps: []*proto.App{
 									{
 										Slug:         appNameOwner,
@@ -310,7 +316,7 @@ func Test_ResolveRequest(t *testing.T) {
 					require.Equal(t, codersdk.SignedAppTokenCookie, cookie.Name)
 					require.Equal(t, req.BasePath, cookie.Path)
 
-					assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionTypeWorkspaceApp, me.ID)
+					assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, me.ID)
 					require.Len(t, connLogger.ConnectionLogs(), 1)
 
 					var parsedToken workspaceapps.SignedToken
@@ -390,7 +396,7 @@ func Test_ResolveRequest(t *testing.T) {
 			require.NotNil(t, token)
 			require.Zero(t, w.StatusCode)
 
-			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionTypeWorkspaceApp, secondUser.ID)
+			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, secondUser.ID)
 			require.Len(t, connLogger.ConnectionLogs(), 1)
 		}
 	})
@@ -430,7 +436,7 @@ func Test_ResolveRequest(t *testing.T) {
 				require.NotZero(t, rw.Code)
 				require.NotEqual(t, http.StatusOK, rw.Code)
 
-				assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionTypeWorkspaceApp, uuid.Nil)
+				assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, uuid.Nil)
 				require.Len(t, connLogger.ConnectionLogs(), 1)
 			} else {
 				if !assert.True(t, ok) {
@@ -444,7 +450,7 @@ func Test_ResolveRequest(t *testing.T) {
 					t.Fatalf("expected 200 (or unset) response code, got %d", rw.Code)
 				}
 
-				assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionTypeWorkspaceApp, uuid.Nil)
+				assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, uuid.Nil)
 				require.Len(t, connLogger.ConnectionLogs(), 1)
 			}
 			_ = w.Body.Close()
@@ -569,7 +575,7 @@ func Test_ResolveRequest(t *testing.T) {
 					require.Equal(t, token.AgentNameOrID, c.agent)
 					require.Equal(t, token.WorkspaceID, workspace.ID)
 					require.Equal(t, token.AgentID, agentID)
-					assertConnLogContains(t, rw, r, connLogger, workspace, agentName, token.AppSlugOrPort, database.ConnectionTypeWorkspaceApp, me.ID)
+					assertConnLogContains(t, rw, r, connLogger, workspace, agentName, token.AppSlugOrPort, database.ConnectionLogMethodWorkspaceApp, me.ID)
 					require.Len(t, connLogger.ConnectionLogs(), 1)
 				} else {
 					require.Nil(t, token)
@@ -655,7 +661,7 @@ func Test_ResolveRequest(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, appNameOwner, parsedToken.AppSlugOrPort)
 
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, appNameOwner, database.ConnectionTypeWorkspaceApp, me.ID)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, appNameOwner, database.ConnectionLogMethodWorkspaceApp, me.ID)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 	})
 
@@ -728,7 +734,7 @@ func Test_ResolveRequest(t *testing.T) {
 		require.True(t, ok)
 		require.Equal(t, req.AppSlugOrPort, token.AppSlugOrPort)
 		require.Equal(t, "http://127.0.0.1:9090", token.AppURL)
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, "9090", database.ConnectionTypePortForwarding, me.ID)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, "9090", database.ConnectionLogMethodPortForwarding, me.ID)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 	})
 
@@ -771,6 +777,153 @@ func Test_ResolveRequest(t *testing.T) {
 		require.Len(t, connLogger.ConnectionLogs(), 0)
 	})
 
+	t.Run("PreviewSubdomain", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		// A public port share must not open the port's preview to others.
+		_, err := api.Database.UpsertWorkspaceAgentPortShare(dbauthz.AsSystemRestricted(ctx), database.UpsertWorkspaceAgentPortShareParams{
+			WorkspaceID: workspace.ID,
+			AgentName:   agentName,
+			Port:        8080,
+			ShareLevel:  database.AppSharingLevelPublic,
+			Protocol:    database.PortShareProtocolHttp,
+		})
+		require.NoError(t, err)
+		siteAdmin, _ := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID, rbac.RoleOwner())
+
+		connLogger := connectionlog.NewFake()
+		resolve := func(provider workspaceapps.SignedTokenProvider, agent, slug string, setSession func(*http.Request)) (*httptest.ResponseRecorder, *workspaceapps.SignedToken, bool) {
+			rw := httptest.NewRecorder()
+			r := httptest.NewRequest("GET", "/", nil)
+			setSession(r)
+			r.RemoteAddr = testutil.RandomIPv6(t)
+			token, ok := workspaceappsResolveRequest(t, connLogger, rw, r, workspaceapps.ResolveRequestOptions{
+				Logger:              api.Logger,
+				SignedTokenProvider: provider,
+				DashboardURL:        api.AccessURL,
+				PathAppBaseURL:      api.AccessURL,
+				AppHostname:         api.AppHostname,
+				AppRequest: (workspaceapps.Request{
+					AccessMethod:      workspaceapps.AccessMethodSubdomain,
+					BasePath:          "/",
+					UsernameOrID:      me.Username,
+					WorkspaceNameOrID: workspace.Name,
+					AgentNameOrID:     agent,
+					AppSlugOrPort:     slug,
+				}).Normalize(),
+				PreviewSessionCookie: codersdk.PreviewSessionTokenCookie,
+			})
+			return rw, token, ok
+		}
+		previewCookie := func(sessionToken string) func(*http.Request) {
+			return func(r *http.Request) {
+				r.AddCookie(&http.Cookie{Name: codersdk.PreviewSessionTokenCookie, Value: sessionToken})
+			}
+		}
+
+		// Neither preview has an app row. A file preview logs as an app and a
+		// port preview as port forwarding, each under its preview slug.
+		for slug, want := range map[string]struct {
+			url    string
+			method database.ConnectionLogMethod
+		}{
+			"preview--0123abcd": {fmt.Sprintf("http://127.0.0.1:%d/api/v0/previews/0123abcd", workspacesdk.AgentHTTPAPIServerPort), database.ConnectionLogMethodWorkspaceApp},
+			"preview--8080":     {"http://127.0.0.1:8080", database.ConnectionLogMethodPortForwarding},
+		} {
+			_, token, ok := resolve(api.WorkspaceAppsProvider, agentName, slug, previewCookie(client.SessionToken()))
+			require.True(t, ok, slug)
+			require.Equal(t, agentID, token.AgentID)
+			require.Equal(t, want.url, token.AppURL)
+			require.True(t, connLogger.Contains(t, database.UpsertConnectionLogParams{
+				WorkspaceID:      workspace.ID,
+				AgentName:        agentName,
+				ConnectionMethod: want.method,
+				AppNameOrPort:    sql.NullString{Valid: true, String: slug},
+			}), slug)
+		}
+
+		// Only the preview cookie signs in, and a signed-out preview never
+		// redirects to the auth flow that sets the app wildcard cookie.
+		for name, setSession := range map[string]func(*http.Request){
+			"None": func(*http.Request) {},
+			"Header": func(r *http.Request) {
+				r.Header.Set(codersdk.SessionTokenHeader, client.SessionToken())
+			},
+			"AppCookie": func(r *http.Request) {
+				r.AddCookie(&http.Cookie{Name: codersdk.SubdomainAppSessionTokenCookie + "_test", Value: client.SessionToken()})
+			},
+		} {
+			rw, token, ok := resolve(api.WorkspaceAppsProvider, agentName, "preview--8080", setSession)
+			require.False(t, ok, name)
+			require.Nil(t, token, name)
+			require.Equal(t, http.StatusUnauthorized, rw.Code, name)
+			require.Empty(t, rw.Header().Get("Location"), name)
+		}
+
+		// A site owner may connect to the workspace's apps, but a preview
+		// opens only for the workspace owner.
+		rw, token, ok := resolve(api.WorkspaceAppsProvider, agentName, "preview--8080", previewCookie(siteAdmin.SessionToken()))
+		require.False(t, ok)
+		require.Nil(t, token)
+		require.Equal(t, http.StatusNotFound, rw.Code)
+
+		// The other agent's template hides the port forwarding display app,
+		// which hides only the dashboard's ports UI, so its port and file
+		// previews both get as far as its offline page.
+		for _, slug := range []string{"preview--8080", "preview--0123abcd"} {
+			rw, _, ok := resolve(api.WorkspaceAppsProvider, agentNameUnhealthy, slug, previewCookie(client.SessionToken()))
+			require.False(t, ok, slug)
+			require.Contains(t, rw.Body.String(), "Application Unavailable", slug)
+		}
+
+		withoutExperiment := *api.WorkspaceAppsProvider.(*workspaceapps.DBTokenProvider)
+		withoutExperiment.Experiments = nil
+		rw, token, ok = resolve(&withoutExperiment, agentName, "preview--8080", previewCookie(client.SessionToken()))
+		require.False(t, ok)
+		require.Nil(t, token)
+		require.Equal(t, http.StatusNotFound, rw.Code)
+
+		// coderd issues workspace proxies' preview tokens here too, so
+		// without --host-prefix-cookie no region serves a preview.
+		withoutHostPrefix := *api.WorkspaceAppsProvider.(*workspaceapps.DBTokenProvider)
+		withoutHostPrefix.DeploymentValues = &codersdk.DeploymentValues{}
+		rw, token, ok = resolve(&withoutHostPrefix, agentName, "preview--8080", previewCookie(client.SessionToken()))
+		require.False(t, ok)
+		require.Nil(t, token)
+		require.Equal(t, http.StatusNotFound, rw.Code)
+	})
+
+	t.Run("FilePreviewPath", func(t *testing.T) {
+		t.Parallel()
+
+		req := (workspaceapps.Request{
+			AccessMethod:      workspaceapps.AccessMethodPath,
+			BasePath:          "/app",
+			UsernameOrID:      me.Username,
+			WorkspaceNameOrID: workspace.Name,
+			AgentNameOrID:     agentName,
+			AppSlugOrPort:     "preview--0123abcd",
+		}).Normalize()
+
+		rw := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/app", nil)
+		r.Header.Set(codersdk.SessionTokenHeader, client.SessionToken())
+		r.RemoteAddr = testutil.RandomIPv6(t)
+
+		token, ok := workspaceappsResolveRequest(t, connectionlog.NewFake(), rw, r, workspaceapps.ResolveRequestOptions{
+			Logger:              api.Logger,
+			SignedTokenProvider: api.WorkspaceAppsProvider,
+			DashboardURL:        api.AccessURL,
+			PathAppBaseURL:      api.AccessURL,
+			AppHostname:         api.AppHostname,
+			AppRequest:          req,
+		})
+		require.False(t, ok)
+		require.Nil(t, token)
+		require.Equal(t, http.StatusNotFound, rw.Code)
+	})
+
 	t.Run("SubdomainEndsInS", func(t *testing.T) {
 		t.Parallel()
 
@@ -801,7 +954,7 @@ func Test_ResolveRequest(t *testing.T) {
 		})
 		require.True(t, ok)
 		require.Equal(t, req.AppSlugOrPort, token.AppSlugOrPort)
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, appNameEndsInS, database.ConnectionTypeWorkspaceApp, me.ID)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, appNameEndsInS, database.ConnectionLogMethodWorkspaceApp, me.ID)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 	})
 
@@ -838,7 +991,7 @@ func Test_ResolveRequest(t *testing.T) {
 		require.Equal(t, req.AgentNameOrID, token.AgentNameOrID)
 		require.Empty(t, token.AppSlugOrPort)
 		require.Empty(t, token.AppURL)
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, "terminal", database.ConnectionTypeWorkspaceApp, me.ID)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, "terminal", database.ConnectionLogMethodWorkspaceApp, me.ID)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 	})
 
@@ -872,7 +1025,7 @@ func Test_ResolveRequest(t *testing.T) {
 		})
 		require.False(t, ok)
 		require.Nil(t, token)
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, appNameOwner, database.ConnectionTypeWorkspaceApp, secondUser.ID)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, appNameOwner, database.ConnectionLogMethodWorkspaceApp, secondUser.ID)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 	})
 
@@ -990,7 +1143,7 @@ func Test_ResolveRequest(t *testing.T) {
 		require.Equal(t, http.StatusSeeOther, w.StatusCode)
 		// Note that we don't capture the owner UUID here because the apiKey
 		// check/authorization exits early.
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, appNameOwner, database.ConnectionTypeWorkspaceApp, uuid.Nil)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, appNameOwner, database.ConnectionLogMethodWorkspaceApp, uuid.Nil)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 
 		loc, err := w.Location()
@@ -1052,7 +1205,7 @@ func Test_ResolveRequest(t *testing.T) {
 		w := rw.Result()
 		defer w.Body.Close()
 		require.Equal(t, http.StatusNotFound, w.StatusCode)
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentNameUnhealthy, appNameAgentUnhealthy, database.ConnectionTypeWorkspaceApp, me.ID)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentNameUnhealthy, appNameAgentUnhealthy, database.ConnectionLogMethodWorkspaceApp, me.ID)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 
 		body, err := io.ReadAll(w.Body)
@@ -1062,6 +1215,14 @@ func Test_ResolveRequest(t *testing.T) {
 		// It'll either be "connecting" or "disconnected". Both are OK for this
 		// test.
 		require.Contains(t, bodyStr, `Agent state is "`)
+
+		metrics, err := api.PrometheusRegistry.Gather()
+		require.NoError(t, err)
+		counted := func(status string) bool {
+			return testutil.PromCounterAssertion(t, metrics, func(v float64) bool { return v >= 1 },
+				"coder_workspaceapps_agent_offline_total", "path", status)
+		}
+		require.True(t, counted("connecting") || counted("disconnected"), "offline page was not counted")
 	})
 
 	// Initializing apps are now permitted to connect anyways. This wasn't
@@ -1111,7 +1272,7 @@ func Test_ResolveRequest(t *testing.T) {
 		})
 		require.True(t, ok, "ResolveRequest failed, should pass even though app is initializing")
 		require.NotNil(t, token)
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, token.AppSlugOrPort, database.ConnectionTypeWorkspaceApp, me.ID)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, token.AppSlugOrPort, database.ConnectionLogMethodWorkspaceApp, me.ID)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 	})
 
@@ -1169,7 +1330,7 @@ func Test_ResolveRequest(t *testing.T) {
 		})
 		require.True(t, ok, "ResolveRequest failed, should pass even though app is unhealthy")
 		require.NotNil(t, token)
-		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, token.AppSlugOrPort, database.ConnectionTypeWorkspaceApp, me.ID)
+		assertConnLogContains(t, rw, r, connLogger, workspace, agentName, token.AppSlugOrPort, database.ConnectionLogMethodWorkspaceApp, me.ID)
 		require.Len(t, connLogger.ConnectionLogs(), 1)
 	})
 
@@ -1206,7 +1367,7 @@ func Test_ResolveRequest(t *testing.T) {
 				AppRequest:          req,
 			})
 			require.True(t, ok)
-			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionTypeWorkspaceApp, me.ID)
+			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, me.ID)
 			require.Len(t, connLogger.ConnectionLogs(), 1)
 
 			// Second request, no audit log because the session is active.
@@ -1242,7 +1403,7 @@ func Test_ResolveRequest(t *testing.T) {
 				AppRequest:          req,
 			})
 			require.True(t, ok)
-			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionTypeWorkspaceApp, me.ID)
+			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, me.ID)
 			require.Len(t, connLogger.ConnectionLogs(), 2, "two connection logs, session timed out")
 
 			// Fourth request, new IP produces new audit log.
@@ -1261,7 +1422,7 @@ func Test_ResolveRequest(t *testing.T) {
 				AppRequest:          req,
 			})
 			require.True(t, ok)
-			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionTypeWorkspaceApp, me.ID)
+			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, me.ID)
 			require.Len(t, connLogger.ConnectionLogs(), 3, "three connection logs, new IP")
 		}
 	})
@@ -1303,7 +1464,7 @@ func signedTokenProviderWithConnLogger(t testing.TB, provider workspaceapps.Sign
 	return &shallowCopy
 }
 
-func assertConnLogContains(t *testing.T, rr *httptest.ResponseRecorder, r *http.Request, connLogger *connectionlog.FakeConnectionLogger, workspace codersdk.Workspace, agentName string, slugOrPort string, typ database.ConnectionType, userID uuid.UUID) {
+func assertConnLogContains(t *testing.T, rr *httptest.ResponseRecorder, r *http.Request, connLogger *connectionlog.FakeConnectionLogger, workspace codersdk.Workspace, agentName string, slugOrPort string, method database.ConnectionLogMethod, userID uuid.UUID) {
 	t.Helper()
 
 	resp := rr.Result()
@@ -1315,7 +1476,7 @@ func assertConnLogContains(t *testing.T, rr *httptest.ResponseRecorder, r *http.
 		WorkspaceID:      workspace.ID,
 		WorkspaceName:    workspace.Name,
 		AgentName:        agentName,
-		Type:             typ,
+		ConnectionMethod: method,
 		IP:               database.ParseIP(r.RemoteAddr),
 		UserAgent:        sql.NullString{Valid: r.UserAgent() != "", String: r.UserAgent()},
 		Code: sql.NullInt32{
@@ -1326,6 +1487,6 @@ func assertConnLogContains(t *testing.T, rr *httptest.ResponseRecorder, r *http.
 			UUID:  userID,
 			Valid: true,
 		},
-		SlugOrPort: sql.NullString{Valid: slugOrPort != "", String: slugOrPort},
+		AppNameOrPort: sql.NullString{Valid: slugOrPort != "", String: slugOrPort},
 	}))
 }

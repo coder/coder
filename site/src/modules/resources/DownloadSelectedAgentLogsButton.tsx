@@ -1,7 +1,6 @@
 import { saveAs } from "file-saver";
 import { ChevronDownIcon, DownloadIcon, PackageIcon } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { getErrorDetail } from "#/api/errors";
 import { Button } from "#/components/Button/Button";
 import {
@@ -10,6 +9,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
+import { toast } from "#/components/Toaster/toast";
 
 type DownloadableLogSet = {
 	label: string;
@@ -71,7 +71,7 @@ export const DownloadSelectedAgentLogsButton: React.FC<
 			<DropdownMenuContent
 				side="bottom"
 				align="end"
-				className="max-h-56 overflow-y-auto"
+				className="max-h-[min(14rem,var(--radix-popper-available-height))]"
 			>
 				<DropdownMenuItem
 					disabled={!hasAllLogs}

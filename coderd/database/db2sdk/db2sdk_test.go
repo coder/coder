@@ -20,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 )
@@ -807,22 +808,19 @@ func TestChatMessage_PreservesProviderExecutedOnToolResults(t *testing.T) {
 		ProviderExecuted: true,
 	}
 
-	tcJSON, err := json.Marshal(toolCall)
+	content, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
+		chatprompt.PartFromContent(toolCall),
+		chatprompt.PartFromContent(toolResult),
+	})
 	require.NoError(t, err)
-	trJSON, err := json.Marshal(toolResult)
-	require.NoError(t, err)
-
-	rawContent := json.RawMessage("[" + string(tcJSON) + "," + string(trJSON) + "]")
 
 	dbMsg := database.ChatMessage{
-		ID:     1,
-		ChatID: uuid.New(),
-		Role:   database.ChatMessageRoleAssistant,
-		Content: pqtype.NullRawMessage{
-			RawMessage: rawContent,
-			Valid:      true,
-		},
-		CreatedAt: time.Now(),
+		ID:             1,
+		ChatID:         uuid.New(),
+		Role:           database.ChatMessageRoleAssistant,
+		Content:        content,
+		ContentVersion: chatprompt.CurrentContentVersion,
+		CreatedAt:      time.Now(),
 	}
 
 	result := db2sdk.ChatMessage(dbMsg)
@@ -894,9 +892,12 @@ func TestChat_AllFieldsPopulated(t *testing.T) {
 		AgentID:             uuid.NullUUID{UUID: uuid.New(), Valid: true},
 		ParentChatID:        uuid.NullUUID{UUID: uuid.New(), Valid: true},
 		RootChatID:          uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		AutomationID:        uuid.NullUUID{UUID: uuid.New(), Valid: true},
 		LastModelConfigID:   uuid.New(),
 		LastReasoningEffort: database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true},
 		Title:               "all-fields-test",
+		TitleSource:         database.ChatTitleSourceUser,
+		TitleUpdatedAt:      now,
 		Status:              database.ChatStatusRunning,
 		ClientType:          database.ChatClientTypeUi,
 		LastError:           pqtype.NullRawMessage{RawMessage: lastErrorRaw, Valid: true},
@@ -928,6 +929,7 @@ func TestChat_AllFieldsPopulated(t *testing.T) {
 	diffStatus := &database.ChatDiffStatus{
 		ChatID: input.ID,
 	}
+	diffStatuses := []database.ChatDiffStatus{*diffStatus}
 
 	fileRows := []database.GetChatFileMetadataByChatIDRow{
 		{
@@ -940,7 +942,7 @@ func TestChat_AllFieldsPopulated(t *testing.T) {
 		},
 	}
 
-	got := db2sdk.Chat(input, diffStatus, fileRows)
+	got := db2sdk.ChatWithDiffStatuses(input, diffStatus, diffStatuses, fileRows)
 
 	require.Equal(t, &lastErrorPayload, got.LastError)
 
@@ -1076,6 +1078,28 @@ func TestChat_NilFilesOmitted(t *testing.T) {
 
 	result := db2sdk.Chat(chat, nil, nil)
 	require.Empty(t, result.Files)
+}
+
+func TestPrimaryChatDiffStatus(t *testing.T) {
+	t.Parallel()
+
+	require.Nil(t, db2sdk.PrimaryChatDiffStatus(nil))
+
+	older := dbtime.Now()
+	newer := older.Add(time.Minute)
+	// The primary is not first in the list. Equal report times go to
+	// the lowest origin, then the lowest branch.
+	statuses := []database.ChatDiffStatus{
+		{GitRemoteOrigin: "https://github.com/a/r", GitBranch: "first", UpdatedAt: older},
+		{GitRemoteOrigin: "https://github.com/b/r", GitBranch: "main", UpdatedAt: newer},
+		{GitRemoteOrigin: "https://github.com/a/r", GitBranch: "z", UpdatedAt: newer},
+		{GitRemoteOrigin: "https://github.com/a/r", GitBranch: "y", UpdatedAt: newer},
+	}
+
+	primary := db2sdk.PrimaryChatDiffStatus(statuses)
+	require.NotNil(t, primary)
+	require.Equal(t, "https://github.com/a/r", primary.GitRemoteOrigin)
+	require.Equal(t, "y", primary.GitBranch)
 }
 
 func TestChat_LastErrorFallback(t *testing.T) {
@@ -1217,4 +1241,128 @@ func TestChatQueuedMessage_MalformedContent(t *testing.T) {
 	})
 
 	require.Empty(t, queued.Content)
+}
+
+func TestConnectionLogType(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		method  database.ConnectionLogMethod
+		appName string
+		want    string
+	}{
+		{"VSCodeFamily", database.ConnectionLogMethodSSH, "cursor", "vscode"},
+		{"JetBrainsFamily", database.ConnectionLogMethodSSH, "goland", "jetbrains"},
+		{"Normalized", database.ConnectionLogMethodSSH, "Code-Server", "vscode"},
+		// Every other SSH app name, including an absent one, is plain SSH.
+		{"Absent", database.ConnectionLogMethodSSH, "", "ssh"},
+		{"SSHFamily", database.ConnectionLogMethodSSH, "zed", "ssh"},
+		{"Unregistered", database.ConnectionLogMethodSSH, "an_unregistered_ide", "ssh"},
+		// Other methods report themselves, whatever the app.
+		{"ReconnectingPTY", database.ConnectionLogMethodReconnectingPTY, "cursor", "reconnecting_pty"},
+		{"WorkspaceApp", database.ConnectionLogMethodWorkspaceApp, "vscode", "workspace_app"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, db2sdk.ConnectionLogType(tc.method, tc.appName))
+		})
+	}
+}
+
+func TestAIBridgeInterceptionOrganizationSource(t *testing.T) {
+	t.Parallel()
+
+	known := []codersdk.AIBridgeInterceptionOrganizationSource{
+		codersdk.AIBridgeInterceptionOrganizationSourceWorkspace,
+		codersdk.AIBridgeInterceptionOrganizationSourceChatd,
+		codersdk.AIBridgeInterceptionOrganizationSourceEffectiveGroup,
+	}
+	for _, source := range database.AllAIBridgeInterceptionOrganizationSourceValues() {
+		t.Run(string(source), func(t *testing.T) {
+			t.Parallel()
+			require.Contains(t, known, db2sdk.AIBridgeInterceptionOrganizationSource(source))
+		})
+	}
+}
+
+func TestOrganizationAISpendUsers(t *testing.T) {
+	t.Parallel()
+
+	aliceID := uuid.MustParse("5e1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b")
+	// aliceRow holds the user columns that every row of alice repeats.
+	aliceRow := database.ListOrganizationAISpendUsersRow{
+		UserID:     aliceID,
+		Username:   "alice",
+		Name:       "Alice Liddell",
+		CostMicros: 1500,
+	}
+	withDimension := func(dimension, name string, costMicros int64, hasUnpricedUsage bool) database.ListOrganizationAISpendUsersRow {
+		row := aliceRow
+		row.Dimension = dimension
+		row.DimensionName = name
+		row.DimensionCostMicros = costMicros
+		row.DimensionHasUnpricedUsage = hasUnpricedUsage
+		return row
+	}
+	anthropicRow := withDimension("provider", "anthropic-prod", 1500, true)
+	anthropicRow.ProviderDisplayName = "Anthropic"
+	anthropicRow.ProviderType = "anthropic"
+
+	cases := []struct {
+		name    string
+		rows    []database.ListOrganizationAISpendUsersRow
+		want    []codersdk.OrganizationAISpendUser
+		wantErr string
+	}{
+		{
+			// The rows of one user are grouped into one user, with a list for
+			// each dimension.
+			name: "GroupsDimensionsByUser",
+			rows: []database.ListOrganizationAISpendUsersRow{
+				anthropicRow,
+				withDimension("model", "claude-opus-4-6", 1000, false),
+				withDimension("model", "gpt-4o", 500, true),
+				withDimension("client", "Claude Code", 1500, true),
+			},
+			want: []codersdk.OrganizationAISpendUser{{
+				UserID:     aliceID,
+				Username:   "alice",
+				Name:       "Alice Liddell",
+				CostMicros: 1500,
+				ProviderSpend: []codersdk.OrganizationAISpendProvider{
+					{Name: "anthropic-prod", DisplayName: "Anthropic", Type: codersdk.AIProviderTypeAnthropic, CostMicros: 1500, HasUnpricedUsage: true},
+				},
+				ModelSpend: []codersdk.OrganizationAISpendModel{
+					{Name: "claude-opus-4-6", CostMicros: 1000},
+					{Name: "gpt-4o", CostMicros: 500, HasUnpricedUsage: true},
+				},
+				ClientSpend: []codersdk.OrganizationAISpendClient{
+					{Name: "Claude Code", CostMicros: 1500, HasUnpricedUsage: true},
+				},
+			}},
+			wantErr: "",
+		},
+		{
+			// A dimension the converter does not know fails the conversion.
+			name:    "UnknownDimension",
+			rows:    []database.ListOrganizationAISpendUsersRow{withDimension("region", "us-east-1", 1500, false)},
+			want:    nil,
+			wantErr: `unknown AI spend dimension "region"`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := db2sdk.OrganizationAISpendUsers(tc.rows)
+
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
 }

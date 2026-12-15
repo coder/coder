@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { toast } from "sonner";
 import { API } from "#/api/api";
 import {
 	type ApiError,
@@ -23,6 +22,8 @@ import {
 	ConfirmDialog,
 	type ConfirmDialogProps,
 } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
+import { toast } from "#/components/Toaster/toast";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useWorkspaceBuildLogs } from "#/hooks/useWorkspaceBuildLogs";
 import { EphemeralParametersDialog } from "#/modules/workspaces/EphemeralParametersDialog/EphemeralParametersDialog";
 import { WorkspaceErrorDialog } from "#/modules/workspaces/ErrorDialog/WorkspaceErrorDialog";
@@ -92,6 +93,15 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 		ephemeralParameters: TypesGen.TemplateVersionParameter[];
 	}>({ open: false, action: "start", ephemeralParameters: [] });
 
+	// Users who must stay on the active version can only fix parameters
+	// against the active version, so send them there from the error dialog.
+	const parametersVersionId =
+		workspace.outdated &&
+		workspace.template_require_active_version &&
+		!permissions.updateWorkspaceVersion
+			? workspace.template_active_version_id
+			: workspace.latest_build.template_version_id;
+
 	const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
 
 	const { mutate: mutateRestartWorkspace, isPending: isRestarting } =
@@ -104,16 +114,9 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 
 	// Favicon
 	const favicon = getFaviconByStatus(workspace.latest_build);
-	const [faviconTheme, setFaviconTheme] = useState<"light" | "dark">("dark");
-	useEffect(() => {
-		if (!window.matchMedia) {
-			return;
-		}
-
-		const isDark = window.matchMedia("(prefers-color-scheme: dark)");
-		// We want the favicon the opposite of the theme.
-		setFaviconTheme(isDark.matches ? "light" : "dark");
-	}, []);
+	const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+	// We want the favicon the opposite of the theme.
+	const faviconTheme = prefersDark ? "light" : "dark";
 
 	// Active version
 	const { data: latestVersion } = useQuery({
@@ -198,30 +201,7 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 	});
 
 	// Workspace Timings.
-	const timingsQuery = useQuery({
-		...workspaceBuildTimings(workspace.latest_build.id),
-
-		// Fetch build timings only when the build job is completed.
-		enabled: Boolean(workspace.latest_build.job.completed_at),
-
-		// Sometimes, the timings can be fetched before the agent script timings are
-		// done or saved in the database so we need to conditionally refetch the
-		// timings. To refetch the timings, I found the best way was to compare the
-		// expected amount of script timings that run on start, with the current
-		// amount of script timings returned in the response.
-		refetchInterval: ({ state }) => {
-			const { data } = state;
-			const expectedScriptTimingsCount = workspace.latest_build.resources
-				.flatMap((r) => r.agents)
-				.flatMap((a) => a?.scripts ?? [])
-				.filter((script) => script.run_on_start).length;
-			const currentScriptTimingsCount = data?.agent_script_timings?.length ?? 0;
-
-			return expectedScriptTimingsCount === currentScriptTimingsCount
-				? false
-				: 1_000;
-		},
-	});
+	const timingsQuery = useQuery(workspaceBuildTimings(workspace.latest_build));
 
 	const checkEphemeralParameters = async (
 		buildParameters?: TypesGen.WorkspaceBuildParameter[],
@@ -437,7 +417,7 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 				onClose={() => setWorkspaceErrorDialog({ open: false })}
 				workspaceOwner={workspace.owner_name}
 				workspaceName={workspace.name}
-				templateVersionId={workspace.latest_build.template_version_id}
+				templateVersionId={parametersVersionId}
 				isDeleting={false}
 			/>
 		</>

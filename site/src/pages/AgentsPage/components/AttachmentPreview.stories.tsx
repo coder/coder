@@ -14,6 +14,7 @@ const meta: Meta<typeof AttachmentPreview> = {
 		onRemove: fn(),
 		onPreview: fn(),
 		onTextPreview: fn(),
+		onInlineText: fn(),
 	},
 };
 
@@ -37,6 +38,41 @@ export const SingleImage: Story = {
 		expect(thumbnail).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: "photo.png" }));
 		expect(args.onPreview).toHaveBeenCalledWith(TINY_PNG);
+	},
+};
+
+// Focus on View, Paste inline or Remove shows Paste inline and Remove. The
+// hidden buttons stay in the tab order, so Shift+Tab from the end of the page
+// reaches Remove and then Paste inline.
+export const ViewFocused: Story = {
+	args: (() => {
+		const file = createMockFile("clipboard.txt", "text/plain", 2048);
+		return {
+			attachments: [file],
+			uploadStates: new Map<File, UploadState>([
+				[file, { status: "uploaded", fileId: "file-1" }],
+			]),
+			previewUrls: new Map<File, string>(),
+			textContents: new Map<File, string>([[file, "Pasted text."]]),
+		};
+	})(),
+	play: async () => {
+		await userEvent.tab();
+	},
+};
+
+export const PasteFocused: Story = {
+	args: ViewFocused.args,
+	play: async () => {
+		await userEvent.tab({ shift: true });
+		await userEvent.tab({ shift: true });
+	},
+};
+
+export const RemoveFocused: Story = {
+	args: ViewFocused.args,
+	play: async () => {
+		await userEvent.tab({ shift: true });
 	},
 };
 

@@ -15,6 +15,11 @@ type GetFormHelperOptions = {
 	 * over the limit. Zero and negative values will be ignored.
 	 */
 	maxLength?: number;
+	/**
+	 * measureLength returns the length shown in the counter and compared with
+	 * maxLength. Defaults to value.length, which counts UTF-16 code units.
+	 */
+	measureLength?: (value: string) => number;
 };
 
 export type FormHelpers = {
@@ -27,6 +32,12 @@ export type FormHelpers = {
 	helperText?: React.ReactNode;
 };
 
+/**
+ * The length counter appears once the measured length exceeds maxLength minus
+ * this margin.
+ */
+const lengthCounterMargin = 30;
+
 export const getFormHelpers =
 	<TFormValues>(form: FormikContextType<TFormValues>, error?: unknown) =>
 	(fieldName: string, options: GetFormHelperOptions = {}): FormHelpers => {
@@ -34,6 +45,7 @@ export const getFormHelpers =
 			backendFieldName,
 			helperText: defaultHelperText,
 			maxLength,
+			measureLength = (value: string) => value.length,
 		} = options;
 		let helperText = defaultHelperText;
 		const apiValidationErrors = isApiValidationError(error)
@@ -54,16 +66,14 @@ export const getFormHelpers =
 
 		let lengthError: React.ReactNode = null;
 		// Show a message if the input is approaching or over the maximum length.
-		if (
-			maxLength &&
-			maxLength > 0 &&
-			typeof value === "string" &&
-			value.length > maxLength - 30
-		) {
-			helperText = `This cannot be longer than ${maxLength} characters. (${value.length}/${maxLength})`;
-			// Show it as an error, rather than a hint
-			if (value.length > maxLength) {
-				lengthError = helperText;
+		if (maxLength && maxLength > 0 && typeof value === "string") {
+			const length = measureLength(value);
+			if (length > maxLength - lengthCounterMargin) {
+				helperText = `This cannot be longer than ${maxLength} characters. (${length}/${maxLength})`;
+				// Show it as an error, rather than a hint
+				if (length > maxLength) {
+					lengthError = helperText;
+				}
 			}
 		}
 
@@ -80,6 +90,23 @@ export const getFormHelpers =
 		};
 	};
 
+/**
+ * Counts the code points of a trimmed value, as Go's utf8.RuneCountInString
+ * does. Yup's max() and native maxLength count UTF-16 units.
+ */
+export const countCharacters = (value: string): number =>
+	[...value.trim()].length;
+
+/** Limits a trimmed string to max code points, as counted by countCharacters. */
+export const maxCharacters = (label: string, max: number): Yup.StringSchema =>
+	Yup.string()
+		.trim()
+		.test(
+			"max-characters",
+			`${label} cannot be longer than ${max} characters.`,
+			(value = "") => countCharacters(value) <= max,
+		);
+
 export const onChangeTrimmed =
 	<T>(form: FormikContextType<T>, callback?: (value: string) => void) =>
 	(event: React.ChangeEvent<HTMLInputElement>): void => {
@@ -95,11 +122,14 @@ const usernameRE = /^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/;
 const displayNameRE = /^[^\s](.*[^\s])?$/;
 
 // REMARK: see #1756 for name/username semantics
-export const nameValidator = (name: string): Yup.StringSchema =>
+export const nameValidator = (
+	name: string,
+	{ maxLength = maxLenName }: { maxLength?: number } = {},
+): Yup.StringSchema =>
 	Yup.string()
 		.required(`Please enter a ${name.toLowerCase()}.`)
 		.matches(usernameRE, "Special characters (e.g.: !, @, #) are not supported")
-		.max(maxLenName, `${name} cannot be longer than ${maxLenName} characters`);
+		.max(maxLength, `${name} cannot be longer than ${maxLength} characters`);
 
 export const displayNameValidator = (displayName: string): Yup.StringSchema =>
 	Yup.string()

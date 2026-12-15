@@ -4,7 +4,7 @@ import {
 	ArrowUpRightIcon,
 	BotIcon,
 	KeyIcon,
-	PanelLeftCloseIcon,
+	PlugIcon,
 	ReceiptTextIcon,
 	Settings2Icon,
 	ShrinkIcon,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Link, type Location } from "react-router";
 import { Button } from "#/components/Button/Button";
+import { LeftSidebarToggle } from "../LeftSidebarToggle";
 import { SettingsNavItem } from "./SettingsNavItem";
 
 type SettingsPanelProps = {
@@ -42,9 +43,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 			aria-hidden={!isSettingsPanel}
 			inert={!isSettingsPanel ? true : undefined}
 		>
-			<div className="border-b border-border-default px-2 pb-2 pt-3 sm:py-2">
+			<div className="border-b px-2 pb-2 pt-3 sm:pt-1">
 				<div className="relative flex items-center">
-					<span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-medium text-content-primary">
+					<span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-content-primary">
 						Settings
 					</span>
 					<Button
@@ -60,15 +61,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 					</Button>
 					<div className="flex-1" />
 					{onCollapse && (
-						<Button
-							variant="subtle"
-							size="icon"
-							onClick={onCollapse}
-							aria-label="Collapse sidebar"
-							className="relative z-10 hidden size-7 min-w-0 text-content-secondary hover:text-content-primary sm:inline-flex"
-						>
-							<PanelLeftCloseIcon />
-						</Button>
+						<LeftSidebarToggle
+							isOpen
+							onToggle={onCollapse}
+							className="relative z-10 hidden sm:inline-flex"
+						/>
 					)}
 				</div>
 			</div>
@@ -91,9 +88,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 				)}
 				<SettingsNavItem
 					icon={ReceiptTextIcon}
-					label="Personal skills"
-					active={settingsSection === "personal-skills"}
-					to="/agents/settings/personal-skills"
+					label="Skills"
+					active={settingsSection === "skills"}
+					to="/agents/settings/skills"
+					state={location.state}
+				/>
+				<SettingsNavItem
+					icon={PlugIcon}
+					label="MCP connections"
+					active={settingsSection === "mcp-connections"}
+					to="/agents/settings/mcp-connections"
 					state={location.state}
 				/>
 				<SettingsNavItem

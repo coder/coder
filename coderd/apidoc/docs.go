@@ -26,6 +26,7 @@ const docTemplate = `{
     "paths": {
         "/.well-known/oauth-authorization-server": {
             "get": {
+                "description": "Returns the metadata that OAuth2 clients use to discover Coder's OAuth2 endpoints, supported grants, and scopes (RFC 8414).\nDoesn't require a session token, and includes ` + "`" + `registration_endpoint` + "`" + ` only when dynamic client registration is enabled.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -46,6 +47,7 @@ const docTemplate = `{
         },
         "/.well-known/oauth-protected-resource": {
             "get": {
+                "description": "Returns the metadata that tells an OAuth2 client which authorization server protects this deployment and which scopes it supports (RFC 9728).\nDoesn't require a session token, and answers only for the deployment root and the Coder MCP endpoint's path.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -61,6 +63,34 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.OAuth2ProtectedResourceMetadata"
                         }
                     }
+                }
+            }
+        },
+        "/api/experimental/ai-gateway/retention": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "AI Gateway"
+                ],
+                "summary": "Get AI Gateway data retention",
+                "operationId": "get-ai-gateway-data-retention",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AIGatewayRetention"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
                 }
             }
         },
@@ -154,6 +184,39 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/chats/automations/{automation}/mcp-events": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Receive chat automation MCP event webhook",
+                "operationId": "receive-chat-automation-mcp-event-webhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat automation ID",
+                        "name": "automation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/chats/projects": {
             "get": {
                 "produces": [
@@ -171,6 +234,73 @@ const docTemplate = `{
                             "type": "array",
                             "items": {
                                 "$ref": "#/definitions/codersdk.ChatProject"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/chats/projects/pins/order": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Reorder pinned chat projects",
+                "operationId": "reorder-chat-project-pins",
+                "parameters": [
+                    {
+                        "description": "Reorder chat project pins request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ReorderChatProjectPinsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/chats/projects/summaries": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "List chat project summaries",
+                "operationId": "list-chat-project-summaries",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.ChatProjectSummary"
                             }
                         }
                     }
@@ -357,9 +487,169 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/mcp/servers/{mcpServer}/oauth2/client-metadata.json": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MCP"
+                ],
+                "summary": "Get MCP server OAuth2 client metadata document",
+                "operationId": "get-mcp-server-oauth2-client-metadata-document",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "MCP server config ID",
+                        "name": "mcpServer",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                },
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/ai/model-prices/unpriced": {
+            "get": {
+                "description": "Returns one page of the requested models, for each provider, with token usage recorded without a price in the organization over the period, most unpriced tokens first. Only models without a price now are returned. A model has a price when it has a site-wide price for the provider's type or an organization price for the provider. Usage is attributed to the organization through its effective group.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current budget period is used.\nThe response carries the number of models over every page.\nUnknown query parameters are rejected.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "List organization unpriced AI models",
+                "operationId": "list-organization-unpriced-ai-models",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Inclusive lower bound (RFC3339)",
+                        "name": "period_start",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Exclusive upper bound (RFC3339)",
+                        "name": "period_end",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 10, maximum 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UnpricedAIModels"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/ai/spend": {
+            "get": {
+                "description": "Returns the AI spend of the organization in the period, read from the daily spend aggregate: the number of users with spend, the total spend of all users, the median spend across users with spend, the daily spend as one interval per UTC day in the period (omitting days after the current day, and with the current day only including the spend recorded so far), and one page of users, most spend first, with the groups their spend was attributed to. The count, totals, and daily spend cover every user with spend.\nThe optional period_start and period_end query parameters set the period. They must be provided together, be at 00:00:00 UTC, and span at most 31 days. When both are omitted, the current budget period is used.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get organization AI spend overview",
+                "operationId": "get-organization-ai-spend-overview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Inclusive lower bound at 00:00:00 UTC (RFC3339)",
+                        "name": "period_start",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Exclusive upper bound at 00:00:00 UTC (RFC3339)",
+                        "name": "period_end",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 10, maximum 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationAISpendOverview"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/ai/spend/users": {
             "get": {
-                "description": "Returns one page of per-user AI spend for the organization, most expensive first, built from the same raw AI Gateway token usage as the CSV export so the two reconcile. Each user lists the providers and clients they spent through, and the response carries the user count, total spend, and unpriced usage count over every matching user.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current UTC monthly period is used.\nAn explicit period_start must fall within the configured AI Gateway data retention window, since older token usage is purged. The default period is narrowed to that window instead. The response echoes the applied bounds and, when retention is enabled, the start of the retention window.\nThe optional provider_name, model, and client query parameters restrict the spend report to usage matching all supplied filters. Use client=Unknown for usage with an unknown or missing client.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
+                "description": "Returns one page of per-user AI spend for the organization, most expensive first, built from the same raw AI Gateway token usage as the CSV export so the two reconcile. Each user lists their spend per provider, model, and client, most expensive first, and the number of models with unpriced usage. The response carries the user count, total spend, and whether any usage is unpriced over every matching user.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current UTC monthly period is used.\nAn explicit period_start must fall within the configured AI Gateway data retention window, since older token usage is purged. The default period is narrowed to that window instead. The response echoes the applied bounds and, when retention is enabled, the start of the retention window.\nThe optional user_ids, group_id, provider_name, model, and client query parameters restrict the spend report to usage matching all supplied filters. Use client=Unknown for usage with an unknown or missing client.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
                 "produces": [
                     "application/json"
                 ],
@@ -389,6 +679,19 @@ const docTemplate = `{
                         "format": "date-time",
                         "description": "Exclusive upper bound (RFC3339)",
                         "name": "period_end",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated list of user IDs (maximum 100)",
+                        "name": "user_ids",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Effective group ID",
+                        "name": "group_id",
                         "in": "query"
                     },
                     {
@@ -427,6 +730,287 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/codersdk.OrganizationAISpendReport"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/automations": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "List chat automations",
+                "operationId": "list-chat-automations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Owner: me, a user ID or a username",
+                        "name": "owner",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.ChatAutomation"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Create chat automation",
+                "operationId": "create-chat-automation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Create chat automation request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateChatAutomationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatAutomation"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/automations/{automation}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get chat automation",
+                "operationId": "get-chat-automation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat automation ID",
+                        "name": "automation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatAutomation"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Delete chat automation",
+                "operationId": "delete-chat-automation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat automation ID",
+                        "name": "automation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Update chat automation",
+                "operationId": "update-chat-automation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat automation ID",
+                        "name": "automation",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update chat automation request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateChatAutomationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatAutomation"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/automations/{automation}/runs": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Run chat automation now",
+                "operationId": "run-chat-automation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat automation ID",
+                        "name": "automation",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatAutomationRunResult"
                         }
                     }
                 },
@@ -630,6 +1214,1449 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/acl": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get chat project ACL",
+                "operationId": "get-chat-project-acl",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatProjectACL"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Update chat project ACL",
+                "operationId": "update-chat-project-acl",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update chat project ACL request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateChatProjectACL"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/instructions": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get chat project instructions",
+                "operationId": "get-chat-project-instructions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatProjectInstructions"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Update chat project instructions",
+                "operationId": "update-chat-project-instructions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update chat project instructions request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateChatProjectInstructionsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatProjectInstructions"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Delete chat project instructions",
+                "operationId": "delete-chat-project-instructions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/memories": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "List chat project memories",
+                "operationId": "list-chat-project-memories",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.ChatProjectMemory"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Create chat project memory",
+                "operationId": "create-chat-project-memory",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Create memory request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateChatProjectMemoryRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatProjectMemory"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/memories/{memory}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get chat project memory",
+                "operationId": "get-chat-project-memory",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project memory ID",
+                        "name": "memory",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatProjectMemory"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Delete chat project memory",
+                "operationId": "delete-chat-project-memory",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project memory ID",
+                        "name": "memory",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/pin": {
+            "put": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Pin chat project",
+                "operationId": "pin-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Unpin chat project",
+                "operationId": "unpin-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/skills": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "List chat project skills",
+                "operationId": "list-chat-project-skills",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.SkillMetadata"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Create chat project skill",
+                "operationId": "create-chat-project-skill",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Create chat project skill request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateSkillRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Skill"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/skills/{skillName}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get chat project skill by name",
+                "operationId": "get-chat-project-skill-by-name",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Skill"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Delete chat project skill",
+                "operationId": "delete-chat-project-skill",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Update chat project skill",
+                "operationId": "update-chat-project-skill",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update chat project skill request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateSkillRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Skill"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/chats/projects/{project}/templates/{template}": {
+            "put": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Attach template to chat project",
+                "operationId": "attach-template-to-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Template ID",
+                        "name": "template",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Detach template from chat project",
+                "operationId": "detach-template-from-chat-project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat project ID",
+                        "name": "project",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Template ID",
+                        "name": "template",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/members/{user}/skill-preferences": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Get organization skill preferences for a member",
+                "operationId": "get-organization-skill-preferences-for-a-member",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationSkillPreferences"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Update organization skill preferences for a member",
+                "operationId": "update-organization-skill-preferences-for-a-member",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update organization skill preferences request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateOrganizationSkillPreferencesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationSkillPreferences"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/skill-settings": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Get organization skill settings",
+                "operationId": "get-organization-skill-settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationSkillSettings"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Update organization skill settings",
+                "operationId": "update-organization-skill-settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update organization skill settings request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateOrganizationSkillSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationSkillSettings"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/skills": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "List organization skills",
+                "operationId": "list-organization-skills",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.SkillMetadata"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Create an organization skill",
+                "operationId": "create-an-organization-skill",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Create organization skill request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateSkillRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Skill"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/skills/{skillName}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Get an organization skill by name",
+                "operationId": "get-an-organization-skill-by-name",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Skill"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Delete an organization skill",
+                "operationId": "delete-an-organization-skill",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Update an organization skill",
+                "operationId": "update-an-organization-skill",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update organization skill request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateSkillRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Skill"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/skills/{skillName}/acl": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Get an organization skill ACL",
+                "operationId": "get-an-organization-skill-acl",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationSkillACL"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Update an organization skill ACL",
+                "operationId": "update-an-organization-skill-acl",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update organization skill ACL request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateOrganizationSkillACLRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/skills/{skillName}/acl/available": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "Get available organization skill ACL users and groups",
+                "operationId": "get-available-organization-skill-acl-users-and-groups",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Skill name",
+                        "name": "skillName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User search query; free-text search also applies to groups",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "User after ID",
+                        "name": "after_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page limit for users and groups, if 0 returns all candidates",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "User page offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ACLAvailable"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/users/email": {
             "put": {
                 "consumes": [
@@ -691,7 +2718,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/codersdk.UserSkillMetadata"
+                                "$ref": "#/definitions/codersdk.SkillMetadata"
                             }
                         }
                     }
@@ -731,7 +2758,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/codersdk.CreateUserSkillRequest"
+                            "$ref": "#/definitions/codersdk.CreateSkillRequest"
                         }
                     }
                 ],
@@ -739,7 +2766,7 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/codersdk.UserSkill"
+                            "$ref": "#/definitions/codersdk.Skill"
                         }
                     }
                 },
@@ -783,7 +2810,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/codersdk.UserSkill"
+                            "$ref": "#/definitions/codersdk.Skill"
                         }
                     }
                 },
@@ -865,7 +2892,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/codersdk.UpdateUserSkillRequest"
+                            "$ref": "#/definitions/codersdk.UpdateSkillRequest"
                         }
                     }
                 ],
@@ -873,7 +2900,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/codersdk.UserSkill"
+                            "$ref": "#/definitions/codersdk.Skill"
                         }
                     }
                 },
@@ -912,8 +2939,161 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/workspaces/{workspace}/app-previews/address": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Get a workspace preview's address",
+                "operationId": "get-a-workspace-preview-address",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Preview request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewSignInRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewSignInResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/workspaces/{workspace}/app-previews/sign-in": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Sign in to a workspace preview",
+                "operationId": "sign-in-to-a-workspace-preview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Preview sign-in request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewSignInRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewSignInResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/workspaces/{workspace}/app-previews/watch": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Watch a workspace file preview for changes",
+                "operationId": "watch-a-workspace-file-preview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Workspace agent name",
+                        "name": "agent_name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Preview slug (file preview only)",
+                        "name": "preview_slug",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewWatchEvent"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/v2/": {
             "get": {
+                "description": "Returns a short greeting from the API root, which you can use to check that the API is reachable.\nDoesn't require a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -934,6 +3114,7 @@ const docTemplate = `{
         },
         "/api/v2/agent-firewall/sessions/{id}": {
             "get": {
+                "description": "Returns an Agent Firewall session, with its workspace ID, the workspace owner's ID, the name of the confined process, and when the session started.\nRequires permission to read Agent Firewall logs.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -946,7 +3127,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Agent firewall session ID",
+                        "description": "Agent Firewall session ID.",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -969,6 +3150,7 @@ const docTemplate = `{
         },
         "/api/v2/agent-firewall/sessions/{id}/logs": {
             "get": {
+                "description": "Returns the logs for an Agent Firewall session in ascending sequence order.\nUse ` + "`" + `seq_after` + "`" + ` and ` + "`" + `seq_before` + "`" + ` to fetch a range of sequence numbers, and ` + "`" + `limit` + "`" + ` to change the number of logs returned, which defaults to ` + "`" + `100` + "`" + `.\nRequires permission to read Agent Firewall logs.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -981,7 +3163,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Agent firewall session ID",
+                        "description": "Agent Firewall session ID.",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -1022,7 +3204,7 @@ const docTemplate = `{
         },
         "/api/v2/ai-gateway/clients": {
             "get": {
-                "description": "Alias: also available at /api/v2/aibridge/clients for backward compatibility.",
+                "description": "Returns the clients recorded in the completed AI Gateway interceptions you can read, in alphabetical order, with ` + "`" + `Unknown` + "`" + ` for interceptions that have no client.\nRequires permission to read AI Gateway interceptions.\nRequires a Premium license.\nAlso available at ` + "`" + `GET /api/v2/aibridge/clients` + "`" + ` for backward compatibility.",
                 "produces": [
                     "application/json"
                 ],
@@ -1051,6 +3233,7 @@ const docTemplate = `{
         },
         "/api/v2/ai-gateway/keys": {
             "get": {
+                "description": "Lists the AI Gateway keys, oldest first.\nEach key has its name, key prefix, creation time, and the time of its last heartbeat from a standalone AI Gateway replica, but never the secret.\nRequires permission to read AI Gateway keys.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -1077,6 +3260,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates an AI Gateway key that a standalone AI Gateway replica uses to authenticate to ` + "`" + `GET /api/v2/ai-gateway/serve` + "`" + `.\nThe response contains the secret in ` + "`" + `key` + "`" + `, which you can't retrieve again, so store it when you create it.\nRequires permission to create AI Gateway keys.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1090,7 +3274,7 @@ const docTemplate = `{
                 "operationId": "create-ai-gateway-key",
                 "parameters": [
                     {
-                        "description": "Create AI Gateway key request",
+                        "description": "AI Gateway key to create. ` + "`" + `name` + "`" + ` must be unique, 64 characters or fewer, and made of lowercase letters, numbers, and non-consecutive hyphens, and it can't start or end with a hyphen.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1116,6 +3300,7 @@ const docTemplate = `{
         },
         "/api/v2/ai-gateway/keys/{key}": {
             "delete": {
+                "description": "Deletes an AI Gateway key.\nA standalone AI Gateway replica that authenticates with the key is disconnected at its next heartbeat check, which runs every 60 seconds.\nRequires permission to delete AI Gateway keys.\nRequires a Premium license.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -1125,7 +3310,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Key ID",
+                        "description": "AI Gateway key ID.",
                         "name": "key",
                         "in": "path",
                         "required": true
@@ -1145,7 +3330,7 @@ const docTemplate = `{
         },
         "/api/v2/ai-gateway/models": {
             "get": {
-                "description": "Alias: also available at /api/v2/aibridge/models for backward compatibility.",
+                "description": "Returns the models recorded in the completed AI Gateway interceptions you can read, in alphabetical order.\nRequires permission to read AI Gateway interceptions.\nRequires a Premium license.\nAlso available at ` + "`" + `GET /api/v2/aibridge/models` + "`" + ` for backward compatibility.",
                 "produces": [
                     "application/json"
                 ],
@@ -1157,13 +3342,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: model. A bare term searches by model prefix.",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: model. A bare term searches by model. The match is a case-insensitive substring.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Literal model identifier prefix. Cannot be combined with q.",
+                        "description": "Literal model identifier substring, matched case-insensitively. Cannot be combined with q.",
                         "name": "model",
                         "in": "query"
                     }
@@ -1186,36 +3371,9 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v2/ai-gateway/providers": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "AI Gateway"
-                ],
-                "summary": "List AI Gateway providers",
-                "operationId": "list-ai-gateway-providers",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.AIBridgeProvider"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            }
-        },
         "/api/v2/ai-gateway/serve": {
             "get": {
+                "description": "Upgrades the connection to a WebSocket that carries the AI Gateway DRPC services from ` + "`" + `coderd` + "`" + ` to a standalone AI Gateway replica.\nThe replica calls this, not you, and authenticates with an AI Gateway key in the ` + "`" + `X-Coder-AI-Governance-Gateway-Key` + "`" + ` header instead of a session token.\nCoder closes the connection when the key is deleted or the license no longer includes AI Governance.\nRequires a Premium license.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -1235,7 +3393,7 @@ const docTemplate = `{
         },
         "/api/v2/ai-gateway/sessions": {
             "get": {
-                "description": "Alias: also available at /api/v2/aibridge/sessions for backward compatibility.",
+                "description": "Returns AI Gateway sessions, most recently active first, where each session groups the interceptions that share the session ID their client sets.\nReturns only the sessions you can read.\nRequires permission to read AI Gateway interceptions.\nRequires a Premium license.\nAlso available at ` + "`" + `GET /api/v2/aibridge/sessions` + "`" + ` for backward compatibility.",
                 "produces": [
                     "application/json"
                 ],
@@ -1247,13 +3405,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: initiator, provider, provider_name, model, client, session_id, started_after, started_before.",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: initiator, provider, provider_name, model, client, session_id, organization, started_after, started_before.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of sessions to return. The default is ` + "`" + `100` + "`" + ` and the maximum is ` + "`" + `1000` + "`" + `.",
                         "name": "limit",
                         "in": "query"
                     },
@@ -1287,7 +3445,7 @@ const docTemplate = `{
         },
         "/api/v2/ai-gateway/sessions/{session_id}": {
             "get": {
-                "description": "Alias: also available at /api/v2/aibridge/sessions/{session_id} for backward compatibility.",
+                "description": "Returns one AI Gateway session with a page of its threads, including the agentic actions and model thinking in each thread.\nReturns ` + "`" + `404` + "`" + ` if the session doesn't exist or you can't read it.\nRequires permission to read AI Gateway interceptions.\nRequires a Premium license.\nAlso available at ` + "`" + `GET /api/v2/aibridge/sessions/{session_id}` + "`" + ` for backward compatibility.",
                 "produces": [
                     "application/json"
                 ],
@@ -1340,6 +3498,7 @@ const docTemplate = `{
         },
         "/api/v2/ai/providers": {
             "get": {
+                "description": "Returns every AI provider configured for the deployment, including disabled ones, with each API key masked.\nCoder Agents and AI Gateway use these providers to reach model APIs.\nAny authenticated user can list AI providers, but the ` + "`" + `base_url` + "`" + `, ` + "`" + `api_keys` + "`" + `, ` + "`" + `settings` + "`" + `, and ` + "`" + `status` + "`" + ` fields are empty unless you have permission to read AI provider configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -1348,6 +3507,14 @@ const docTemplate = `{
                 ],
                 "summary": "List AI providers",
                 "operationId": "list-ai-providers",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Include deleted providers, which are returned without configuration. Each name appears once: its live provider if one exists, otherwise the most recently updated deleted one.",
+                        "name": "include_deleted",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1366,6 +3533,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates an AI provider that Coder Agents and AI Gateway can use to reach a model API.\nSet ` + "`" + `type` + "`" + `, ` + "`" + `name` + "`" + ` (lowercase letters, digits, and single hyphens between words), ` + "`" + `enabled` + "`" + `, and ` + "`" + `base_url` + "`" + ` (an absolute ` + "`" + `http` + "`" + ` or ` + "`" + `https` + "`" + ` URL), and optionally ` + "`" + `api_keys` + "`" + `.\nProviders of type ` + "`" + `bedrock` + "`" + ` use ` + "`" + `settings` + "`" + ` for credentials, so they don't accept ` + "`" + `api_keys` + "`" + `.\nReturns ` + "`" + `409` + "`" + ` when a provider with that name exists.\nRequires permission to create AI providers.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1379,7 +3547,7 @@ const docTemplate = `{
                 "operationId": "create-an-ai-provider",
                 "parameters": [
                     {
-                        "description": "Create AI provider request",
+                        "description": "AI provider to create.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1405,6 +3573,7 @@ const docTemplate = `{
         },
         "/api/v2/ai/providers/{idOrName}": {
             "get": {
+                "description": "Returns an AI provider's configuration and routing warnings, with each API key masked.\nRequires permission to read AI providers.",
                 "produces": [
                     "application/json"
                 ],
@@ -1416,7 +3585,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Provider ID or name",
+                        "description": "AI provider ID, or its name, which is lowercase letters, digits, and hyphens.",
                         "name": "idOrName",
                         "in": "path",
                         "required": true
@@ -1437,6 +3606,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes an AI provider.\nTo stop using a provider without deleting it, update it with ` + "`" + `enabled` + "`" + ` set to ` + "`" + `false` + "`" + `.\nRequires permission to delete AI providers.",
                 "tags": [
                     "AI Providers"
                 ],
@@ -1445,7 +3615,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Provider ID or name",
+                        "description": "AI provider ID, or its name, which is lowercase letters, digits, and hyphens.",
                         "name": "idOrName",
                         "in": "path",
                         "required": true
@@ -1463,6 +3633,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Updates the fields you send on an AI provider, and leaves the rest as they are.\nSend at least one field.\nIn ` + "`" + `api_keys` + "`" + `, send the full set of keys to keep, each existing key by ` + "`" + `id` + "`" + ` and each new key as ` + "`" + `api_key` + "`" + `, because Coder removes any existing key you leave out.\nRequires permission to update AI providers.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1477,13 +3648,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Provider ID or name",
+                        "description": "AI provider ID, or its name, which is lowercase letters, digits, and hyphens.",
                         "name": "idOrName",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update AI provider request",
+                        "description": "AI provider fields to change. Fields you leave out stay as they are.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1509,6 +3680,7 @@ const docTemplate = `{
         },
         "/api/v2/appearance": {
             "get": {
+                "description": "Returns the deployment's appearance settings, which are the application name, logo URL, announcement banners, support links, and docs URL.\nAccepts either a session token or a workspace agent token.\nThe application name, logo URL, and announcement banners are empty unless the license includes the appearance feature.",
                 "produces": [
                     "application/json"
                 ],
@@ -1532,6 +3704,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Replaces the deployment's appearance settings with the values you send, so include every value you want to keep.\nRequires permission to update deployment configuration.\nThe application name, logo URL, and announcement banners take effect only when the license includes the appearance feature.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1545,7 +3718,7 @@ const docTemplate = `{
                 "operationId": "update-appearance",
                 "parameters": [
                     {
-                        "description": "Update appearance request",
+                        "description": "Appearance settings to save. Each ` + "`" + `background_color` + "`" + ` in ` + "`" + `announcement_banners` + "`" + ` must be a hex color such as ` + "`" + `#004852` + "`" + `. ` + "`" + `service_banner` + "`" + ` is deprecated, so use ` + "`" + `announcement_banners` + "`" + ` instead.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1571,6 +3744,7 @@ const docTemplate = `{
         },
         "/api/v2/applications/auth-redirect": {
             "get": {
+                "description": "Redirects to ` + "`" + `redirect_uri` + "`" + ` with an encrypted API key added to the query, which lets a subdomain workspace app sign you in.\nThe key can only connect to workspace apps, and it expires when your session does or after the default session duration, whichever comes first.\nRedirects you to the login page when you aren't signed in.",
                 "tags": [
                     "Applications"
                 ],
@@ -1579,7 +3753,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Redirect destination",
+                        "description": "URL to redirect to. The route returns ` + "`" + `400` + "`" + ` without it, and the URL must be the primary wildcard app hostname, a workspace proxy access URL, or a workspace proxy wildcard app hostname.",
                         "name": "redirect_uri",
                         "in": "query"
                     }
@@ -1598,6 +3772,7 @@ const docTemplate = `{
         },
         "/api/v2/applications/host": {
             "get": {
+                "description": "Returns the wildcard hostname that Coder uses for subdomain workspace apps, or an empty ` + "`" + `host` + "`" + ` when the deployment doesn't set one.\nDeprecated. Use ` + "`" + `GET /api/v2/regions` + "`" + ` and read the ` + "`" + `wildcard_hostname` + "`" + ` of the primary workspace proxy instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -1666,6 +3841,7 @@ const docTemplate = `{
         },
         "/api/v2/audit": {
             "get": {
+                "description": "Returns the audit logs you can read, newest first, filtered by the ` + "`" + `q` + "`" + ` search query.\nRequires permission to read audit logs.\nCoder records audit logs only while the deployment has a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -1677,20 +3853,19 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `, matched case-insensitively. Available keys are: ` + "`" + `resource_type` + "`" + `, ` + "`" + `resource_id` + "`" + `, ` + "`" + `resource_target` + "`" + ` (the resource's name), ` + "`" + `action` + "`" + `, ` + "`" + `username` + "`" + ` (or ` + "`" + `me` + "`" + `), ` + "`" + `email` + "`" + `, ` + "`" + `organization` + "`" + ` (ID or name), ` + "`" + `date_from` + "`" + ` and ` + "`" + `date_to` + "`" + ` (inclusive, as ` + "`" + `YYYY-MM-DD` + "`" + `), ` + "`" + `build_reason` + "`" + `, and ` + "`" + `request_id` + "`" + `. Text without a key filters by ` + "`" + `resource_type` + "`" + `. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. A value of ` + "`" + `0` + "`" + ` returns up to ` + "`" + `100` + "`" + ` results.",
                         "name": "limit",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -1748,6 +3923,7 @@ const docTemplate = `{
         },
         "/api/v2/auth/scopes": {
             "get": {
+                "description": "Returns the names of the API key scopes you can request when you create a token, including ` + "`" + `all` + "`" + `, ` + "`" + `application_connect` + "`" + `, the ` + "`" + `coder:*` + "`" + ` composite scopes, and the ` + "`" + `resource:action` + "`" + ` scopes.\nUse it to find valid values for ` + "`" + `scopes` + "`" + ` before you call ` + "`" + `POST /api/v2/users/{user}/keys/tokens` + "`" + `.\nDoesn't require a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -1768,6 +3944,7 @@ const docTemplate = `{
         },
         "/api/v2/authcheck": {
             "post": {
+                "description": "Returns whether the authenticated user can perform each requested action on each requested object, taking the user's roles and the scopes of the API key you call with into account.\nUse it to check several permissions in one request, and match each result to its check by the key you gave it.\nAt most 10 checks can set ` + "`" + `resource_id` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1781,7 +3958,7 @@ const docTemplate = `{
                 "operationId": "check-authorization",
                 "parameters": [
                     {
-                        "description": "Authorization request",
+                        "description": "Permission checks to run, keyed by a name you choose. Each check sets an ` + "`" + `action` + "`" + ` and an ` + "`" + `object` + "`" + ` that selects the resources, and its result in the response uses the same key.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1807,6 +3984,7 @@ const docTemplate = `{
         },
         "/api/v2/buildinfo": {
             "get": {
+                "description": "Returns build information for the deployment, such as the Coder ` + "`" + `version` + "`" + `, the ` + "`" + `external_url` + "`" + `, and the ` + "`" + `dashboard_url` + "`" + `.\nDoesn't require a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -1827,6 +4005,7 @@ const docTemplate = `{
         },
         "/api/v2/chats": {
             "get": {
+                "description": "Lists chats, ordering pinned chats first and the rest by most recent update.\nBy default it returns only the non-archived chats you own, so use ` + "`" + `q` + "`" + ` to include archived chats or chats shared with you, for example ` + "`" + `source:shared_with_me` + "`" + `.\nIt returns up to 50 chats unless you set ` + "`" + `limit` + "`" + `, and each result is a root chat with its sub-agent chats in ` + "`" + `children` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -1838,7 +4017,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query. Supports ` + "`" + `title:\u003csubstring\u003e` + "`" + ` (case-insensitive, quote multi-word values), ` + "`" + `archived:bool` + "`" + `, ` + "`" + `has_unread:bool` + "`" + `, ` + "`" + `status:\u003cwaiting\\|running\\|error\\|requires_action\\|interrupting\u003e` + "`" + ` (chat status, repeated or comma-separated), ` + "`" + `pr_status:\u003cdraft\\|open\\|merged\\|closed\\|none\u003e` + "`" + ` (none matches chats with no pull request) as repeated or comma-separated values, ` + "`" + `source:\u003ccreated_by_me\\|shared_with_me\u003e` + "`" + `, ` + "`" + `diff_url:\u003curl\u003e` + "`" + ` (quote values containing colons), ` + "`" + `pr:\u003cnumber\u003e` + "`" + ` (exact PR number match), ` + "`" + `repo:\u003cowner/repo\u003e` + "`" + ` (case-insensitive substring match against git remote origin or URL), ` + "`" + `pr_title:\u003ctext\u003e` + "`" + ` (case-insensitive PR title substring), ` + "`" + `search:\u003ctext\u003e` + "`" + ` (full-text search across chat titles, PR titles, PR numbers, and message bodies; message bodies match English word stems, e.g. ` + "`" + `refactor` + "`" + ` matches ` + "`" + `refactoring` + "`" + `, and ignore English stopwords; titles and PR titles match whole words case-insensitively without stemming; quote multi-word values; cannot be combined with title, pr_title, or pr; a value that tokenizes to no searchable words, e.g. punctuation only, returns an empty list). Bare terms are not supported; use ` + "`" + `title:\u003cvalue\u003e` + "`" + ` or ` + "`" + `search:\u003cvalue\u003e` + "`" + `.",
+                        "description": "Search query. Supports ` + "`" + `title:\u003csubstring\u003e` + "`" + ` (case-insensitive, quote multi-word values), ` + "`" + `archived:bool` + "`" + `, ` + "`" + `has_unread:bool` + "`" + `, ` + "`" + `status:\u003cwaiting\\|running\\|error\\|requires_action\\|interrupting\\|paused\u003e` + "`" + ` (chat status, repeated or comma-separated), ` + "`" + `pr_status:\u003cdraft\\|open\\|merged\\|closed\\|none\u003e` + "`" + ` (none matches chats with no pull request) as repeated or comma-separated values, ` + "`" + `source:\u003ccreated_by_me\\|shared_with_me\u003e` + "`" + `, ` + "`" + `diff_url:\u003curl\u003e` + "`" + ` (quote values containing colons), ` + "`" + `pr:\u003cnumber\u003e` + "`" + ` (exact PR number match), ` + "`" + `repo:\u003cowner/repo\u003e` + "`" + ` (case-insensitive substring match against git remote origin or URL), ` + "`" + `pr_title:\u003ctext\u003e` + "`" + ` (case-insensitive PR title substring), ` + "`" + `search:\u003ctext\u003e` + "`" + ` (full-text search across chat titles, PR titles, PR numbers, and message bodies; message bodies match English word stems, e.g. ` + "`" + `refactor` + "`" + ` matches ` + "`" + `refactoring` + "`" + `, and ignore English stopwords; titles and PR titles match whole words case-insensitively without stemming; quote multi-word values; cannot be combined with title, pr_title, or pr; a value that tokenizes to no searchable words, e.g. punctuation only, returns an empty list). Bare terms are not supported; use ` + "`" + `title:\u003cvalue\u003e` + "`" + ` or ` + "`" + `search:\u003cvalue\u003e` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
@@ -1855,27 +4034,33 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "After ID",
+                        "description": "ID of the last result on the previous page. Returns the results after it, which pages faster than ` + "`" + `offset` + "`" + `.",
                         "name": "after_id",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default is ` + "`" + `50` + "`" + `.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Only chats in this project. Requires the chat-projects experiment.",
+                        "description": "Only chats in this project.",
                         "name": "project_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Leave out the caller's own unpinned chats in projects the caller can use. Project pins do not change the result.",
+                        "name": "exclude_own_project_chats",
                         "in": "query"
                     }
                 ],
@@ -1897,6 +4082,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a chat in an organization, and starts generating a reply when you include initial ` + "`" + `content` + "`" + `.\nRequires permission to create chats in the organization.\nSet ` + "`" + `organization_id` + "`" + `, which is required, and optionally ` + "`" + `workspace_id` + "`" + `, ` + "`" + `model_config_id` + "`" + `, or ` + "`" + `project_id` + "`" + `. Setting ` + "`" + `owner_id` + "`" + ` to create a chat for another user requires permission to create API keys for that user, and ` + "`" + `inline_mcp_servers` + "`" + ` requires the ` + "`" + `chat-inline-mcp-servers` + "`" + ` experiment.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1910,7 +4096,7 @@ const docTemplate = `{
                 "operationId": "create-chat",
                 "parameters": [
                     {
-                        "description": "Create chat request",
+                        "description": "Chat to create. ` + "`" + `organization_id` + "`" + ` is required.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1924,6 +4110,12 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Chat"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
                         }
                     },
                     "413": {
@@ -1942,6 +4134,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/by-workspace": {
             "get": {
+                "description": "Returns the most recently updated non-archived chat ID for each workspace in ` + "`" + `workspace_ids` + "`" + `, as an object keyed by workspace ID.\nUse it to find the chat that belongs to each workspace in a list. Workspaces with no chat you can read are left out.",
                 "produces": [
                     "application/json"
                 ],
@@ -1953,7 +4146,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Comma-separated workspace IDs",
+                        "description": "Comma-separated workspace IDs, up to 25. An empty value returns an empty object.",
                         "name": "workspace_ids",
                         "in": "query"
                     }
@@ -1973,8 +4166,79 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v2/chats/config/advisor": {
+            "get": {
+                "description": "Returns the deployment-wide limits on the advisor, a separate model call without tools that a Coder Agents root agent can make for guidance during a chat turn.\nFor ` + "`" + `max_uses_per_run` + "`" + `, ` + "`" + `0` + "`" + ` means no cap other than the per-turn step limit.\nFor ` + "`" + `max_output_tokens` + "`" + `, ` + "`" + `0` + "`" + ` means the default of 16,384 tokens.\nAny authenticated user can read this setting.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get chat advisor config",
+                "operationId": "get-chat-advisor-config",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AdvisorConfig"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "Sets the deployment-wide limits on the advisor that a Coder Agents root agent can call for guidance during a chat turn.\nBoth values must be ` + "`" + `0` + "`" + ` or greater.\nFor ` + "`" + `max_uses_per_run` + "`" + `, ` + "`" + `0` + "`" + ` means no cap other than the per-turn step limit.\nFor ` + "`" + `max_output_tokens` + "`" + `, ` + "`" + `0` + "`" + ` means the default of 16,384 tokens.\nRequires permission to update deployment configuration.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Update chat advisor config",
+                "operationId": "update-chat-advisor-config",
+                "parameters": [
+                    {
+                        "description": "Advisor limits to store. An omitted field is stored as ` + "`" + `0` + "`" + `.",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateAdvisorConfigRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/chats/config/auto-archive-days": {
             "get": {
+                "description": "Returns the number of days of inactivity after which Coder Agents archives a chat automatically.\nThe default, ` + "`" + `0` + "`" + `, turns off auto-archive. Any authenticated user can read this setting.",
                 "produces": [
                     "application/json"
                 ],
@@ -1998,6 +4262,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets the number of days of inactivity after which Coder Agents archives a chat automatically, from ` + "`" + `0` + "`" + ` to ` + "`" + `3650` + "`" + `.\nThe value ` + "`" + `0` + "`" + ` turns off auto-archive. Requires permission to update deployment configuration.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2008,7 +4273,7 @@ const docTemplate = `{
                 "operationId": "update-chat-auto-archive-days",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Auto-archive window. ` + "`" + `auto_archive_days` + "`" + ` is the number of inactive days, from ` + "`" + `0` + "`" + ` to ` + "`" + `3650` + "`" + `, and ` + "`" + `0` + "`" + ` turns off auto-archive.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2031,6 +4296,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/debug-logging": {
             "get": {
+                "description": "Returns whether users can turn on chat debug logging for their own chats, and whether the deployment forces it on.\nRequires permission to read deployment configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -2054,6 +4320,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets whether users can turn on chat debug logging for their own chats with ` + "`" + `PUT /api/v2/chats/config/user-debug-logging` + "`" + `.\nRequires permission to update deployment configuration. While ` + "`" + `--chat-debug-logging-enabled` + "`" + ` forces debug logging on, users can't change their own setting.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2064,7 +4331,7 @@ const docTemplate = `{
                 "operationId": "update-chat-debug-logging-setting",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Debug logging gate. ` + "`" + `allow_users` + "`" + ` is ` + "`" + `true` + "`" + ` to let users opt in to debug logging for their own chats.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2087,6 +4354,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/debug-retention-days": {
             "get": {
+                "description": "Returns the number of days Coder Agents keeps chat debug runs before deleting them.\nThe default is ` + "`" + `30` + "`" + `, and ` + "`" + `0` + "`" + ` turns off the cleanup. Any authenticated user can read this setting.",
                 "produces": [
                     "application/json"
                 ],
@@ -2110,6 +4378,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets the number of days Coder Agents keeps chat debug runs before deleting them, from ` + "`" + `0` + "`" + ` to ` + "`" + `3650` + "`" + `.\nThe value ` + "`" + `0` + "`" + ` turns off the cleanup. Requires permission to update deployment configuration.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2120,7 +4389,7 @@ const docTemplate = `{
                 "operationId": "update-chat-debug-retention-days",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Debug retention window. ` + "`" + `debug_retention_days` + "`" + ` is the number of days to keep debug runs, from ` + "`" + `0` + "`" + ` to ` + "`" + `3650` + "`" + `, and ` + "`" + `0` + "`" + ` turns off the cleanup.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2143,6 +4412,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/personal-model-overrides": {
             "get": {
+                "description": "Returns whether users can choose their own models for their chats instead of the organization defaults.\nRequires permission to read deployment configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -2166,6 +4436,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets whether users can choose their own models for their chats instead of the organization defaults.\nPersonal model overrides are off by default. Requires permission to update deployment configuration.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2176,7 +4447,7 @@ const docTemplate = `{
                 "operationId": "update-chat-personal-model-override-settings",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Personal model override gate. ` + "`" + `allow_users` + "`" + ` is ` + "`" + `true` + "`" + ` to let users set personal model overrides.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2199,6 +4470,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/plan-mode-instructions": {
             "get": {
+                "description": "Returns the deployment-wide instructions that Coder Agents adds to chats in plan mode.\nRequires permission to update deployment configuration, and returns ` + "`" + `404` + "`" + ` without it.",
                 "produces": [
                     "application/json"
                 ],
@@ -2222,6 +4494,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets the deployment-wide instructions that Coder Agents adds to chats in plan mode, replacing the stored value.\nRequires permission to update deployment configuration. The ` + "`" + `--chat-max-prompt-bytes` + "`" + ` option limits their size.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2232,7 +4505,7 @@ const docTemplate = `{
                 "operationId": "update-chat-plan-mode-instructions",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Plan mode instructions to store, in ` + "`" + `plan_mode_instructions` + "`" + `. They replace the current instructions.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2317,6 +4590,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/system-prompt": {
             "get": {
+                "description": "Returns the deployment-wide system prompt for chats, whether the built-in default prompt is included, and the built-in default text.\nRequires permission to update deployment configuration, and returns ` + "`" + `404` + "`" + ` without it.",
                 "produces": [
                     "application/json"
                 ],
@@ -2340,6 +4614,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets the deployment-wide system prompt that Coder Agents adds to every new chat, and optionally whether the built-in default prompt is included.\nRequires permission to update deployment configuration. The ` + "`" + `--chat-max-prompt-bytes` + "`" + ` option limits the prompt size.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2350,7 +4625,7 @@ const docTemplate = `{
                 "operationId": "update-chat-system-prompt",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "System prompt in ` + "`" + `system_prompt` + "`" + `. Set ` + "`" + `include_default_system_prompt` + "`" + ` to choose whether the built-in default prompt is also used, or omit it to keep the current choice.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2481,6 +4756,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/user-debug-logging": {
             "get": {
+                "description": "Returns whether chat debug logging is on for you, whether you can change it, and whether the deployment forces it on.\nUse it to decide whether to show a debug logging toggle.",
                 "produces": [
                     "application/json"
                 ],
@@ -2504,6 +4780,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Turns chat debug logging on or off for your own chats.\nIt returns ` + "`" + `403` + "`" + ` unless an administrator allowed user opt-in with ` + "`" + `PUT /api/v2/chats/config/debug-logging` + "`" + `, and ` + "`" + `409` + "`" + ` while the deployment forces debug logging on.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2514,7 +4791,7 @@ const docTemplate = `{
                 "operationId": "update-user-chat-debug-logging-setting",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Your debug logging choice. ` + "`" + `debug_logging_enabled` + "`" + ` is ` + "`" + `true` + "`" + ` to record debug logs for your chats.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2537,6 +4814,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/user-prompt": {
             "get": {
+                "description": "Returns your custom chat prompt, which Coder Agents adds to your chats as your own instructions.\nThe prompt is empty when you haven't set one.",
                 "produces": [
                     "application/json"
                 ],
@@ -2560,6 +4838,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets your custom chat prompt, replacing the stored one, and returns the stored value.\nThe prompt applies only to your chats. The ` + "`" + `--chat-max-prompt-bytes` + "`" + ` option limits its size.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2573,7 +4852,7 @@ const docTemplate = `{
                 "operationId": "update-user-chat-custom-prompt",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Custom prompt in ` + "`" + `custom_prompt` + "`" + `. It replaces your current custom prompt.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2599,6 +4878,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/workspace-ttl": {
             "get": {
+                "description": "Returns the time to live, in milliseconds, that Coder Agents sets on workspaces it creates for chats.\nThe value ` + "`" + `0` + "`" + `, which is the default, means the setting is off and the template's own autostop setting applies. Any authenticated user can read this setting.",
                 "produces": [
                     "application/json"
                 ],
@@ -2622,6 +4902,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets the time to live, in milliseconds, that Coder Agents sets on workspaces it creates for chats.\nThe value must be ` + "`" + `0` + "`" + `, which turns the setting off, or between 1 minute and 30 days. Requires permission to update deployment configuration.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2632,7 +4913,7 @@ const docTemplate = `{
                 "operationId": "update-chat-workspace-time-to-live",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Workspace time to live. ` + "`" + `workspace_ttl_ms` + "`" + ` is in milliseconds, and ` + "`" + `0` + "`" + ` turns the setting off.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2655,6 +4936,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/files": {
             "post": {
+                "description": "Uploads a file of up to 10 MiB and returns its ID, which you can attach to a chat message as a file part.\nSend the file bytes as the request body, set ` + "`" + `Content-Disposition` + "`" + ` to carry the file name, and set ` + "`" + `organization` + "`" + ` to the organization that stores the file.",
                 "consumes": [
                     "image/png",
                     "image/jpeg",
@@ -2679,15 +4961,15 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "ID of the organization that stores the file. You need permission to create chats in it.",
                         "name": "organization",
                         "in": "query",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "example": "attachment; filename=\"image.png\"",
-                        "description": "Attachment disposition carrying the file name",
+                        "x-example": "attachment; filename=\"image.png\"",
+                        "description": "Attachment disposition that carries the required file name as a quoted string.",
                         "name": "Content-Disposition",
                         "in": "header",
                         "required": true
@@ -2728,6 +5010,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/files/{file}": {
             "get": {
+                "description": "Returns the contents of an uploaded chat file and its stored media type.\nYou can read a file you uploaded, or a file attached to a chat you can read.",
                 "produces": [
                     "image/png",
                     "image/jpeg",
@@ -2853,6 +5136,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/watch": {
             "get": {
+                "description": "Upgrades to a WebSocket and sends one event per message. The server closes the connection if you send a message.",
                 "produces": [
                     "application/json"
                 ],
@@ -2862,8 +5146,8 @@ const docTemplate = `{
                 "summary": "Watch chat events for a user via WebSockets",
                 "operationId": "watch-chat-events-for-a-user-via-websockets",
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "101": {
+                        "description": "Switching Protocols",
                         "schema": {
                             "$ref": "#/definitions/codersdk.ChatWatchEvent"
                         }
@@ -2878,6 +5162,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}": {
             "get": {
+                "description": "Returns a chat and, for a root chat, its sub-agent chats in ` + "`" + `children` + "`" + `.\nUse it to check a chat's status or inspect its pinned workspace context, which ` + "`" + `GET /api/v2/chats` + "`" + ` leaves out.",
                 "produces": [
                     "application/json"
                 ],
@@ -2911,6 +5196,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Updates a chat's title, labels, archived state, pin order, workspace, project, plan mode, or read state.\nSend only the fields you want to change.\nOnly the chat owner can change ` + "`" + `workspace_id` + "`" + ` or ` + "`" + `read` + "`" + `.\nOnly a root chat can be archived or unarchived, and a sub-agent chat returns ` + "`" + `400` + "`" + `.\nArchiving or unarchiving also applies to the root chat's sub-agent chats, so archiving returns ` + "`" + `409` + "`" + ` unless every chat in the family is idle or in an error state.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2929,7 +5215,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Update chat request",
+                        "description": "Chat fields to change. Omitted fields stay as they are.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2941,6 +5227,12 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        }
                     }
                 },
                 "security": [
@@ -3030,6 +5322,48 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v2/chats/{chat}/attachments": {
+            "get": {
+                "description": "Returns every file part in the user-visible user and assistant messages of a chat, newest first, so a client can list a chat's attachments without paging through every message in the chat.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "List chat attachments",
+                "operationId": "list-chat-attachments",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Message ID to page back from. Returns only attachments from messages with a lower ID.",
+                        "name": "before_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatAttachmentsResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/chats/{chat}/clear": {
             "post": {
                 "description": "Resets the model context of an idle or errored chat,\nclearing any stored error. The reset commits\nsynchronously with no model call: the transcript is\npreserved and the next prompt starts from a fresh\ncontext.",
@@ -3110,6 +5444,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/context": {
             "put": {
+                "description": "Re-pins a chat to the latest workspace context its workspace agent reported, and clears the chat's ` + "`" + `context.dirty` + "`" + ` flag.\nUse it when ` + "`" + `context.dirty` + "`" + ` is ` + "`" + `true` + "`" + ` and you want the chat to pick up changed instructions, skills, or MCP configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -3145,7 +5480,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/cost": {
             "get": {
-                "description": "Cost covers the whole chat tree: the root chat plus every\nsubagent chat beneath it. Requesting cost for a subagent chat\nreturns that same total.\n\nCost is derived from AI Gateway data, which is subject to its\nown retention period, 60 days by default, configured\nindependently of chat retention. Spend for requests older than\nthat period is no longer reported, so a chat whose requests\nhave all been purged reports zero cost.",
+                "description": "Returns the AI Gateway spend of a chat in millionths of a dollar, with the number of requests and how many of them had no price.\nCost covers the whole chat tree: the root chat plus every\nsubagent chat beneath it. Requesting cost for a subagent chat\nreturns that same total.\n\nCost is derived from AI Gateway data, which is subject to its\nown retention period, 60 days by default, configured\nindependently of chat retention. Spend for requests older than\nthat period is no longer reported, so a chat whose requests\nhave all been purged reports zero cost.",
                 "produces": [
                     "application/json"
                 ],
@@ -3181,6 +5516,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff": {
             "get": {
+                "description": "Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.\nThe ` + "`" + `diff` + "`" + ` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.\nSet ` + "`" + `origin` + "`" + ` and ` + "`" + `branch` + "`" + ` together to pick one tracked ref, or omit both to use the chat's primary ref.",
                 "produces": [
                     "application/json"
                 ],
@@ -3197,6 +5533,18 @@ const docTemplate = `{
                         "name": "chat",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Git remote origin of the tracked ref to diff. Set it together with ` + "`" + `branch` + "`" + `, or omit both to use the primary ref.",
+                        "name": "origin",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Git branch of the tracked ref to diff. Set it together with ` + "`" + `origin` + "`" + `, or omit both to use the primary ref.",
+                        "name": "branch",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -3216,6 +5564,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/interrupt": {
             "post": {
+                "description": "Stops a chat's active run, or cancels the client-executed tool calls it is waiting on.\nA running chat moves to ` + "`" + `interrupting` + "`" + ` until the chat worker stops it, and an idle chat returns ` + "`" + `409` + "`" + `.\nInterrupts the active turn of a chat.\nIf the chat has nothing to interrupt, for example because its turn already ended, the endpoint returns the chat unchanged.",
                 "produces": [
                     "application/json"
                 ],
@@ -3251,6 +5600,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/messages": {
             "get": {
+                "description": "Returns a page of a chat's messages, newest first.\nPass ` + "`" + `before_id` + "`" + ` to page back through older messages, and check ` + "`" + `has_more` + "`" + ` to see whether another page exists.\nPass only ` + "`" + `after_id` + "`" + ` to poll for newer messages, oldest first, and expect ` + "`" + `queued_messages` + "`" + ` only when you pass neither cursor.",
                 "produces": [
                     "application/json"
                 ],
@@ -3270,13 +5620,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Return messages with id \u003c before_id",
+                        "description": "Message ID to page back from. Returns only messages with a lower ID.",
                         "name": "before_id",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Return messages with id \u003e after_id",
+                        "description": "Message ID to page forward from. Returns only messages with a higher ID. It must be lower than ` + "`" + `before_id` + "`" + ` when you set both.",
                         "name": "after_id",
                         "in": "query"
                     },
@@ -3302,6 +5652,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Sends a message to a chat, which starts the chat worker generating a reply.\nWhen the chat is busy, the message is queued by default, and setting ` + "`" + `busy_behavior` + "`" + ` to ` + "`" + `interrupt` + "`" + ` stops the active run and sends it first.\nOnly the chat owner can send messages, and setting ` + "`" + `inline_mcp_servers` + "`" + ` requires the ` + "`" + `chat-inline-mcp-servers` + "`" + ` experiment.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3323,7 +5674,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Create chat message request",
+                        "description": "Message to send. ` + "`" + `content` + "`" + ` holds the message parts.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3349,6 +5700,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/messages/{message}": {
             "patch": {
+                "description": "Replaces an earlier user message in a chat, discards the messages after it, and runs the chat again from the edited message.\nOnly the chat owner can edit messages, and only user messages can be edited. The response lists the IDs of the removed messages in ` + "`" + `deleted_message_ids` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3371,13 +5723,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Message ID",
+                        "description": "ID of the user message to edit.",
                         "name": "message",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Edit chat message request",
+                        "description": "Replacement content for the message, and optional model, reasoning effort, and MCP server overrides.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3445,6 +5797,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/queue/{queuedMessage}": {
             "delete": {
+                "description": "Removes a message from a chat's queue before the chat worker runs it.",
                 "tags": [
                     "Chats"
                 ],
@@ -3461,10 +5814,57 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Queued message ID",
+                        "description": "ID of the queued message to remove.",
                         "name": "queuedMessage",
                         "in": "path",
                         "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "patch": {
+                "description": "Replaces the content of a message in a chat's queue, or begins or ends an edit of it.\nWhile a message is under edit, it and the messages behind it wait, so the chat pauses when it reaches that message.\nEnding the edit of the message that a paused chat stopped at sends it, and beginning an edit of another message while the chat is paused returns ` + "`" + `409` + "`" + `.\nReturns ` + "`" + `404` + "`" + ` when the message is no longer in the queue.\nOnly the chat owner can edit queued messages.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Edit chat queued message",
+                "operationId": "edit-chat-queued-message",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "ID of the queued message to edit.",
+                        "name": "queuedMessage",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Changes to the queued message. Send ` + "`" + `content` + "`" + `, ` + "`" + `editing` + "`" + `, or both, and send ` + "`" + `model_config_id` + "`" + ` or ` + "`" + `reasoning_effort` + "`" + ` only with ` + "`" + `content` + "`" + `.",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.EditChatQueuedMessageRequest"
+                        }
                     }
                 ],
                 "responses": {
@@ -3481,6 +5881,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/queue/{queuedMessage}/promote": {
             "post": {
+                "description": "Promotes a queued message into the chat's history so it runs now instead of waiting its turn in the queue.\nIf the chat is running, the call interrupts the active run first, and the response is ` + "`" + `202` + "`" + ` once the promotion is accepted. Only the chat owner can promote queued messages.",
                 "produces": [
                     "application/json"
                 ],
@@ -3500,7 +5901,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Queued message ID",
+                        "description": "ID of the queued message to promote.",
                         "name": "queuedMessage",
                         "in": "path",
                         "required": true
@@ -3523,6 +5924,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/reconcile-invalid": {
             "post": {
+                "description": "Recovers a chat stuck in an invalid execution state by moving it to an error state.\nQueued messages are kept and pending client-executed tool calls are canceled. The call returns ` + "`" + `409` + "`" + ` when the chat isn't in an invalid state.",
                 "produces": [
                     "application/json"
                 ],
@@ -3558,6 +5960,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/stream": {
             "get": {
+                "description": "Upgrades to a WebSocket and sends each message as a JSON array holding a batch of one or more events. The server closes the connection if you send a message.\n\nEach WebSocket message is a JSON array of events.\n\nThe server increases a chat's ` + "`" + `snapshot_version` + "`" + ` by 1 each time it changes the chat's messages, queue, or status.\nA change's ` + "`" + `snapshot_version` + "`" + ` is the chat's ` + "`" + `snapshot_version` + "`" + ` when the server made the change.\nOnly the newest messages page, which ` + "`" + `GET /api/v2/chats/{chat}/messages` + "`" + ` returns when you set neither ` + "`" + `before_id` + "`" + ` nor ` + "`" + `after_id` + "`" + `, includes the chat's ` + "`" + `snapshot_version` + "`" + `.\nThe server reads ` + "`" + `snapshot_version` + "`" + ` before the messages and the queue, so the page can include changes with a higher ` + "`" + `snapshot_version` + "`" + `.\nThe stream can send changes that are already in the page.\n\nThe server reads the chat when the stream opens and each time the chat changes.\nEach read sends the changes since the previous read.\nWhen you set ` + "`" + `snapshot_version` + "`" + ` to a value ` + "`" + `S` + "`" + `, the first read sends what changed at a ` + "`" + `snapshot_version` + "`" + ` of ` + "`" + `S` + "`" + ` or greater:\n\n- A ` + "`" + `message` + "`" + ` event for each message that isn't deleted.\n- A ` + "`" + `history_reset` + "`" + ` event for each edit.\n- A ` + "`" + `queue_update` + "`" + ` event, if the queue changed.\n\nThe server ignores ` + "`" + `after_id` + "`" + ` when you set ` + "`" + `snapshot_version` + "`" + `.\nThe server returns ` + "`" + `400 Bad Request` + "`" + ` when ` + "`" + `snapshot_version` + "`" + ` isn't an integer, is less than 1, or is greater than the chat's ` + "`" + `snapshot_version` + "`" + `.\n\nOn a stream that you open with ` + "`" + `snapshot_version` + "`" + `, the ` + "`" + `message` + "`" + `, ` + "`" + `queue_update` + "`" + `, and ` + "`" + `history_reset` + "`" + ` events include ` + "`" + `snapshot_version` + "`" + `.\nEach read sends these events in order of ` + "`" + `snapshot_version` + "`" + `.\nWithin one ` + "`" + `snapshot_version` + "`" + `, the read sends the ` + "`" + `history_reset` + "`" + ` event first, then the ` + "`" + `message` + "`" + ` events in order of message ID, then the ` + "`" + `queue_update` + "`" + ` event.\nThe ` + "`" + `status` + "`" + `, ` + "`" + `error` + "`" + `, ` + "`" + `action_required` + "`" + `, ` + "`" + `retry` + "`" + `, and ` + "`" + `preview_reset` + "`" + ` events of the read come after them.\nThe server sends ` + "`" + `message_part` + "`" + ` events between reads.\n\nA ` + "`" + `history_reset` + "`" + ` event on such a stream includes ` + "`" + `history_reset.from_message_id` + "`" + `, the ID of a message that was edited.\nThe edit deleted that message and every message after it.\nWhen managing history state, delete every message with that ID or higher.\nAfter the ` + "`" + `history_reset` + "`" + ` event, the stream sends each message with that ID or higher that isn't deleted.\n\nA messages page that you request with ` + "`" + `before_id` + "`" + ` includes no ` + "`" + `snapshot_version` + "`" + `.\nIf an edit occurs after the server reads the page, the page can contain messages that the edit deleted.\n\nOn each new connection, the server sends the chat's current status again.\nWhen the chat has an error, a pending retry, or pending tool calls, the server also sends the ` + "`" + `error` + "`" + `, ` + "`" + `retry` + "`" + `, or ` + "`" + `action_required` + "`" + ` event again.\nThe server then again sends the ` + "`" + `message_part` + "`" + ` events of the response that the agent is writing, from its first part.\n\nWhen you don't set ` + "`" + `snapshot_version` + "`" + `, the events don't include ` + "`" + `snapshot_version` + "`" + `, and ` + "`" + `history_reset` + "`" + ` events don't include ` + "`" + `from_message_id` + "`" + `.\nAfter a ` + "`" + `history_reset` + "`" + ` event, the server sends every message in the chat as ` + "`" + `message` + "`" + ` events.\nOn a new connection, when ` + "`" + `after_id` + "`" + ` is the ID of a message in the chat that isn't deleted, the server sends only the messages with a higher ID that aren't deleted.\nWhen ` + "`" + `after_id` + "`" + ` is unset or is the ID of a deleted message in the chat, the server sends every message that isn't deleted, after a ` + "`" + `history_reset` + "`" + ` event if the chat has a deleted message.\n\nWhen the server can't subscribe to the chat or read it, the server returns ` + "`" + `500 Internal Server Error` + "`" + ` and doesn't open the WebSocket connection.",
                 "produces": [
                     "application/json"
                 ],
@@ -3577,14 +5980,20 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Skip snapshot messages with id at or before this cursor",
+                        "description": "Skip snapshot messages with id at or before this cursor. Ignored when snapshot_version is set",
                         "name": "after_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Send what changed at this snapshot version or later",
+                        "name": "snapshot_version",
                         "in": "query"
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "101": {
+                        "description": "Switching Protocols",
                         "schema": {
                             "type": "array",
                             "items": {
@@ -3602,6 +6011,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/stream/git": {
             "get": {
+                "description": "Upgrades to a WebSocket. Each server message is either a ` + "`" + `changes` + "`" + ` message with a delta of repository changes after the previous message or an ` + "`" + `error` + "`" + ` message, and you can send ` + "`" + `{\"type\": \"refresh\"}` + "`" + ` to request an immediate re-scan.",
                 "produces": [
                     "application/json"
                 ],
@@ -3621,8 +6031,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "101": {
+                        "description": "Switching Protocols",
                         "schema": {
                             "$ref": "#/definitions/codersdk.WorkspaceAgentGitServerMessage"
                         }
@@ -3637,6 +6047,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/stream/parts": {
             "get": {
+                "description": "Upgrades to a WebSocket. The server sends no events until you send a control message with ` + "`" + `history_version` + "`" + ` and ` + "`" + `generation_attempt` + "`" + `, and then each message is a JSON array holding a batch of one or more events.",
                 "produces": [
                     "application/json"
                 ],
@@ -3656,8 +6067,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "101": {
+                        "description": "Switching Protocols",
                         "schema": {
                             "type": "array",
                             "items": {
@@ -3678,6 +6089,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/title/propose": {
             "post": {
+                "description": "Generates a suggested title for a chat from its visible messages, without saving it.\nUse ` + "`" + `PATCH /api/v2/chats/{chat}` + "`" + ` with ` + "`" + `title` + "`" + ` to save the one you choose. Only the chat owner can call this.",
                 "produces": [
                     "application/json"
                 ],
@@ -3713,6 +6125,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/tool-results": {
             "post": {
+                "description": "Submits the results of client-executed tool calls that a chat is waiting on, so the chat resumes.\nUse it when the chat is in the ` + "`" + `requires_action` + "`" + ` status after calling a tool you declared in ` + "`" + `unsafe_dynamic_tools` + "`" + `.\nOnly the chat owner can submit results.\nReturns ` + "`" + `404` + "`" + ` if you can't update the chat, and ` + "`" + `403` + "`" + ` if you can but don't own it or the deployment turns off caller-supplied tools.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3731,7 +6144,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Request body",
+                        "description": "Results to submit, one for each pending tool call, matched by ` + "`" + `tool_call_id` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3848,6 +6261,7 @@ const docTemplate = `{
         },
         "/api/v2/connectionlog": {
             "get": {
+                "description": "Returns connection log entries, newest first, filtered by the ` + "`" + `q` + "`" + ` search query.\nReturns only the entries you can read.\nRequires permission to read connection logs.\nThe ` + "`" + `count` + "`" + ` in the response is capped at the value of ` + "`" + `count_cap` + "`" + `.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -3859,20 +6273,19 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `organization` + "`" + ` (ID or name), ` + "`" + `workspace_owner` + "`" + ` (username or ` + "`" + `me` + "`" + `), ` + "`" + `workspace_owner_email` + "`" + `, ` + "`" + `username` + "`" + ` (or ` + "`" + `me` + "`" + `), ` + "`" + `user_email` + "`" + `, ` + "`" + `connected_after` + "`" + ` and ` + "`" + `connected_before` + "`" + ` (RFC 3339 timestamps), ` + "`" + `workspace_id` + "`" + `, ` + "`" + `connection_id` + "`" + `, ` + "`" + `client_session_id` + "`" + ` (32 hexadecimal characters), ` + "`" + `status` + "`" + ` (` + "`" + `ongoing` + "`" + ` or ` + "`" + `completed` + "`" + `), ` + "`" + `method` + "`" + ` (` + "`" + `ssh` + "`" + `, ` + "`" + `reconnecting_pty` + "`" + `, ` + "`" + `workspace_app` + "`" + `, ` + "`" + `port_forwarding` + "`" + `, or ` + "`" + `tunnel` + "`" + `), ` + "`" + `type` + "`" + ` (` + "`" + `ssh` + "`" + `, ` + "`" + `vscode` + "`" + `, ` + "`" + `jetbrains` + "`" + `, ` + "`" + `reconnecting_pty` + "`" + `, ` + "`" + `workspace_app` + "`" + `, ` + "`" + `port_forwarding` + "`" + `, or ` + "`" + `tunnel` + "`" + `, which can't be combined with ` + "`" + `method` + "`" + ` or ` + "`" + `app` + "`" + `), and ` + "`" + `app` + "`" + ` (repeat to match any of several apps). Other keys, and text without a key, return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. A value of ` + "`" + `0` + "`" + ` returns up to ` + "`" + `100` + "`" + ` results.",
                         "name": "limit",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -3894,6 +6307,7 @@ const docTemplate = `{
         },
         "/api/v2/csp/reports": {
             "post": {
+                "description": "Logs a Content Security Policy violation report that a browser sends, at debug level in the server log.\nDoesn't require a session token, and the request body can't exceed 64 KiB.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3904,7 +6318,7 @@ const docTemplate = `{
                 "operationId": "report-csp-violations",
                 "parameters": [
                     {
-                        "description": "Violation report",
+                        "description": "Content Security Policy violation report. A JSON object with the browser's report under ` + "`" + `csp-report` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3923,16 +6337,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.Response"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/debug/coordinator": {
             "get": {
+                "description": "Returns an HTML debug page for the tailnet coordinator, which connects workspace agents and clients, including the peers and tunnels it tracks.\nRequires permission to read debug information.",
                 "produces": [
                     "text/html"
                 ],
@@ -4015,6 +6425,7 @@ const docTemplate = `{
         },
         "/api/v2/debug/health": {
             "get": {
+                "description": "Returns the deployment's healthcheck report, with a result for each section such as the access URL, DERP, the database, websockets, and workspace proxies.\nReturns a cached report while it's newer than the healthcheck refresh interval.\nRequires permission to read debug information.",
                 "produces": [
                     "application/json"
                 ],
@@ -4026,7 +6437,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "boolean",
-                        "description": "Force a healthcheck to run",
+                        "description": "Set to ` + "`" + `true` + "`" + ` to run a new healthcheck instead of returning the cached report.",
                         "name": "force",
                         "in": "query"
                     }
@@ -4048,6 +6459,7 @@ const docTemplate = `{
         },
         "/api/v2/debug/health/settings": {
             "get": {
+                "description": "Returns the deployment's health settings, which list the health sections that administrators dismissed in ` + "`" + `dismissed_healthchecks` + "`" + `.\nRequires permission to read debug information.",
                 "produces": [
                     "application/json"
                 ],
@@ -4071,6 +6483,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Replaces the deployment's health settings with the sections listed in ` + "`" + `dismissed_healthchecks` + "`" + `, and returns ` + "`" + `204` + "`" + ` when the settings don't change.\nRequires permission to update deployment configuration.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4084,7 +6497,7 @@ const docTemplate = `{
                 "operationId": "update-health-settings",
                 "parameters": [
                     {
-                        "description": "Update health settings",
+                        "description": "Health settings to save. ` + "`" + `dismissed_healthchecks` + "`" + ` lists the health sections to dismiss, from ` + "`" + `DERP` + "`" + `, ` + "`" + `AccessURL` + "`" + `, ` + "`" + `Websocket` + "`" + `, ` + "`" + `Database` + "`" + `, ` + "`" + `WorkspaceProxy` + "`" + `, and ` + "`" + `ProvisionerDaemons` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -4264,6 +6677,7 @@ const docTemplate = `{
         },
         "/api/v2/debug/tailnet": {
             "get": {
+                "description": "Returns an HTML debug page for the tailnet connection that the Coder server uses to reach workspace agents.\nRequires permission to read debug information.",
                 "produces": [
                     "text/html"
                 ],
@@ -4345,6 +6759,7 @@ const docTemplate = `{
         },
         "/api/v2/deployment/config": {
             "get": {
+                "description": "Returns the deployment's configuration ` + "`" + `values` + "`" + ` with secrets removed, and its ` + "`" + `options` + "`" + `.\nEach entry in ` + "`" + `options` + "`" + ` describes one setting, including its description, flag, and environment variable.\nRequires permission to read deployment configuration.",
                 "produces": [
                     "application/json"
                 ],
@@ -4370,6 +6785,7 @@ const docTemplate = `{
         },
         "/api/v2/deployment/premium-funnel-events": {
             "post": {
+                "description": "Records through telemetry that a user selected the call to action on a Premium paywall.\nThe dashboard calls this when a user selects a paywall button, so you don't need to call it.\nRequires permission to read licenses, and returns ` + "`" + `404` + "`" + ` without it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4380,7 +6796,7 @@ const docTemplate = `{
                 "operationId": "report-a-premium-paywall-click",
                 "parameters": [
                     {
-                        "description": "Premium funnel event",
+                        "description": "Paywall event to record. ` + "`" + `id` + "`" + ` identifies the event, and a later trial request can pass it as ` + "`" + `attribution_id` + "`" + `. ` + "`" + `source` + "`" + ` is the feature that the paywall is for, and ` + "`" + `variant` + "`" + ` is the paywall presentation, which is ` + "`" + `premium` + "`" + `, ` + "`" + `small` + "`" + `, or ` + "`" + `ai_governance` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -4403,6 +6819,7 @@ const docTemplate = `{
         },
         "/api/v2/deployment/ssh": {
             "get": {
+                "description": "Returns the SSH settings that clients use to write a local SSH configuration, such as the workspace ` + "`" + `hostname_suffix` + "`" + ` and ` + "`" + `ssh_config_options` + "`" + `.\nAny authenticated user can call it.",
                 "produces": [
                     "application/json"
                 ],
@@ -4428,6 +6845,7 @@ const docTemplate = `{
         },
         "/api/v2/deployment/stats": {
             "get": {
+                "description": "Returns usage statistics for the deployment, such as workspace counts and session counts.\nReturns ` + "`" + `400` + "`" + ` while the deployment is still collecting its first stats, and requires permission to read deployment stats.",
                 "produces": [
                     "application/json"
                 ],
@@ -4453,6 +6871,7 @@ const docTemplate = `{
         },
         "/api/v2/deployment/user-secrets/capabilities": {
             "get": {
+                "description": "Returns whether the deployment writes the stored file paths of user secrets into workspaces, as ` + "`" + `file_path_delivery_enabled` + "`" + `.\nAny authenticated user can call it.",
                 "produces": [
                     "application/json"
                 ],
@@ -4478,6 +6897,7 @@ const docTemplate = `{
         },
         "/api/v2/derp-map": {
             "get": {
+                "description": "Streams the DERP map over a WebSocket, sending the current map when you connect and again each time it changes.\nDoesn't require a session token.",
                 "tags": [
                     "Agents"
                 ],
@@ -4487,16 +6907,12 @@ const docTemplate = `{
                     "101": {
                         "description": "Switching Protocols"
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/entitlements": {
             "get": {
+                "description": "Returns the features the deployment's licenses enable, with each feature's entitlement, whether it's enabled, its limit, and its current usage.\nIt also returns license warnings and errors, whether the deployment has a license or a trial license, whether telemetry is required, and when the entitlements were last refreshed.\nThe dashboard reads it to decide which features to turn on.\nDoesn't require a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -4512,16 +6928,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.Entitlements"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/experiments": {
             "get": {
+                "description": "Returns the experiments that are enabled for you.\nRules can turn user-scoped experiments on or off for individual users, so the list can differ between users.",
                 "produces": [
                     "application/json"
                 ],
@@ -4550,6 +6962,7 @@ const docTemplate = `{
         },
         "/api/v2/experiments/available": {
             "get": {
+                "description": "Returns the experiments that are safe to turn on, in the ` + "`" + `safe` + "`" + ` field.",
                 "produces": [
                     "application/json"
                 ],
@@ -4578,6 +6991,7 @@ const docTemplate = `{
         },
         "/api/v2/external-auth": {
             "get": {
+                "description": "Returns the external authentication providers configured for the deployment and your links to them.\nThe call also tries to refresh each link's token, and the response reports whether each link is still ` + "`" + `authenticated` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -4603,6 +7017,7 @@ const docTemplate = `{
         },
         "/api/v2/external-auth/{externalauth}": {
             "get": {
+                "description": "Returns whether you are linked to an external authentication provider, such as GitHub or GitLab, and whether the link's token is still valid.\nThe response also lists the provider's app installations, when it supports them, and whether the provider supports the device flow.\nReturns an unauthenticated result instead of an error when you have no link.",
                 "produces": [
                     "application/json"
                 ],
@@ -4615,7 +7030,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "Git Provider ID",
+                        "description": "ID of the external authentication provider, as configured for the deployment.",
                         "name": "externalauth",
                         "in": "path",
                         "required": true
@@ -4636,6 +7051,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes your link to an external authentication provider.\nCoder then tries to revoke the token at the provider, and ` + "`" + `token_revoked` + "`" + ` says whether that worked.\nReturns ` + "`" + `404` + "`" + ` if you have no link to the provider.",
                 "produces": [
                     "application/json"
                 ],
@@ -4648,7 +7064,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "Git Provider ID",
+                        "description": "ID of the external authentication provider, as configured for the deployment.",
                         "name": "externalauth",
                         "in": "path",
                         "required": true
@@ -4671,6 +7087,7 @@ const docTemplate = `{
         },
         "/api/v2/external-auth/{externalauth}/device": {
             "get": {
+                "description": "Starts the device flow for an external authentication provider by requesting a device code from the provider.\nShow the ` + "`" + `user_code` + "`" + ` and ` + "`" + `verification_uri` + "`" + ` to the person linking their account, then call ` + "`" + `POST /api/v2/external-auth/{externalauth}/device` + "`" + ` with the ` + "`" + `device_code` + "`" + ` to finish.\nReturns ` + "`" + `400` + "`" + ` if the provider doesn't support the device flow.",
                 "produces": [
                     "application/json"
                 ],
@@ -4683,7 +7100,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "Git Provider ID",
+                        "description": "ID of the external authentication provider, as configured for the deployment.",
                         "name": "externalauth",
                         "in": "path",
                         "required": true
@@ -4704,6 +7121,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Finishes the device flow by exchanging the ` + "`" + `device_code` + "`" + ` for a token and linking it to your account, which creates the link or replaces the existing one.\nCall it after the person has entered the ` + "`" + `user_code` + "`" + ` at the provider, and poll no faster than the ` + "`" + `interval` + "`" + `, in seconds, that ` + "`" + `GET /api/v2/external-auth/{externalauth}/device` + "`" + ` returned.\nReturns ` + "`" + `400` + "`" + ` if the provider rejects the code, for example because authorization is still pending, or doesn't support the device flow.",
                 "tags": [
                     "Git"
                 ],
@@ -4713,7 +7131,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "External Provider ID",
+                        "description": "ID of the external authentication provider, as configured for the deployment.",
                         "name": "externalauth",
                         "in": "path",
                         "required": true
@@ -4733,7 +7151,7 @@ const docTemplate = `{
         },
         "/api/v2/files": {
             "post": {
-                "description": "Swagger notice: Swagger 2.0 doesn't support file upload with a ` + "`" + `content-type` + "`" + ` different than ` + "`" + `application/x-www-form-urlencoded` + "`" + `.",
+                "description": "Uploads a tar or zip archive of up to 100 MiB, such as a template source archive, and returns its ID.\nCoder stores a zip archive as tar, and returns ` + "`" + `200` + "`" + ` with the existing ID when you already uploaded the same contents.\nSwagger notice: Swagger 2.0 doesn't support file upload with a ` + "`" + `content-type` + "`" + ` different than ` + "`" + `application/x-www-form-urlencoded` + "`" + `.",
                 "consumes": [
                     "application/x-tar"
                 ],
@@ -4791,6 +7209,7 @@ const docTemplate = `{
         },
         "/api/v2/files/{fileID}": {
             "get": {
+                "description": "Returns the contents of an uploaded file, such as a template source archive, with its stored ` + "`" + `Content-Type` + "`" + `, which is ` + "`" + `application/x-tar` + "`" + ` because Coder converts zip uploads to tar.\nSet ` + "`" + `format` + "`" + ` to ` + "`" + `zip` + "`" + ` to download a tar file as a zip archive, and any other ` + "`" + `format` + "`" + ` value, or a file that isn't a tar, returns ` + "`" + `400` + "`" + `.\nRequires permission to read the file, which you have for files you uploaded, or permission to update a template that uses the file.\nReturns ` + "`" + `404` + "`" + ` for a file you can't read.",
                 "tags": [
                     "Files"
                 ],
@@ -4800,10 +7219,19 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "File ID",
+                        "description": "File ID, as returned by ` + "`" + `POST /api/v2/files` + "`" + `.",
                         "name": "fileID",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "enum": [
+                            "zip"
+                        ],
+                        "type": "string",
+                        "description": "Set to ` + "`" + `zip` + "`" + ` to download a tar file as a zip archive.",
+                        "name": "format",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4820,6 +7248,7 @@ const docTemplate = `{
         },
         "/api/v2/groups": {
             "get": {
+                "description": "Returns the groups you can read, filtered by ` + "`" + `organization` + "`" + `, ` + "`" + `has_member` + "`" + `, and ` + "`" + `group_ids` + "`" + `, each with the members you can read.\nUse ` + "`" + `has_member` + "`" + ` to find the groups a user belongs to.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -4831,24 +7260,21 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID or name",
+                        "description": "Only return groups in this organization. Accepts an organization ID or name.",
                         "name": "organization",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "User ID or name",
+                        "description": "Only return groups that this user belongs to. Accepts a user ID or username.",
                         "name": "has_member",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Comma separated list of group IDs",
+                        "description": "Only return these groups, as a comma-separated list of group IDs.",
                         "name": "group_ids",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4871,6 +7297,7 @@ const docTemplate = `{
         },
         "/api/v2/groups/{group}": {
             "get": {
+                "description": "Returns a group by its ID, with the members you can read.\nRequires permission to read the group.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -4882,14 +7309,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Group id",
+                        "description": "Group ID.",
                         "name": "group",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "boolean",
-                        "description": "Exclude members from the response",
+                        "description": "If ` + "`" + `true` + "`" + `, returns the group without its ` + "`" + `members` + "`" + `. ` + "`" + `total_member_count` + "`" + ` is still returned.",
                         "name": "exclude_members",
                         "in": "query"
                     }
@@ -4909,6 +7336,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes a group by its ID.\nYou can't delete the ` + "`" + `Everyone` + "`" + ` group.\nRequires permission to delete the group.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -4920,7 +7348,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Group name",
+                        "description": "Group ID.",
                         "name": "group",
                         "in": "path",
                         "required": true
@@ -4941,6 +7369,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Updates a group's name, display name, avatar URL, or quota allowance, and adds or removes members by user ID with ` + "`" + `add_users` + "`" + ` and ` + "`" + `remove_users` + "`" + `.\nYou can't rename the ` + "`" + `Everyone` + "`" + ` group, change its display name, or add or remove its members, and the users in ` + "`" + `add_users` + "`" + ` and ` + "`" + `remove_users` + "`" + ` must be members of the group's organization.\nRequires permission to update the group.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4955,13 +7384,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Group name",
+                        "description": "Group ID.",
                         "name": "group",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Patch group request",
+                        "description": "Changes to apply to the group. Omitted fields stay as they are. ` + "`" + `add_users` + "`" + ` and ` + "`" + `remove_users` + "`" + ` are lists of user IDs, and ` + "`" + `name` + "`" + ` can't be ` + "`" + `Everyone` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -4987,6 +7416,7 @@ const docTemplate = `{
         },
         "/api/v2/groups/{group}/ai/budget": {
             "get": {
+                "description": "Returns the AI budget of a group, which is the spend limit that applies to each of its members.\nReturns ` + "`" + `404` + "`" + ` if the group has no budget.\nRequires permission to read the group.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -5020,6 +7450,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Creates or replaces the AI budget of a group, which is the spend limit that applies to each of its members.\nRequires permission to update the group.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5041,7 +7472,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Upsert group AI budget request",
+                        "description": "AI budget for the group. ` + "`" + `spend_limit_micros` + "`" + ` is the limit per member for each budget period, in millionths of a dollar, from ` + "`" + `0` + "`" + ` to ` + "`" + `1000000000000` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -5065,6 +7496,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes the AI budget of a group, so the group no longer sets a spend limit for its members.\nReturns ` + "`" + `404` + "`" + ` if the group has no budget.\nRequires permission to update the group.\nRequires a Premium license.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -5130,6 +7562,7 @@ const docTemplate = `{
         },
         "/api/v2/groups/{group}/members": {
             "get": {
+                "description": "Returns a page of the members of a group, filtered by the ` + "`" + `q` + "`" + ` search query.\nReturns only the members you can read.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -5141,33 +7574,33 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Group id",
+                        "description": "Group ID.",
                         "name": "group",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Member search query",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `name` + "`" + `, ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, ` + "`" + `status` + "`" + `, ` + "`" + `service_account` + "`" + `, ` + "`" + `role` + "`" + `, ` + "`" + `last_seen_after` + "`" + `, ` + "`" + `last_seen_before` + "`" + `, ` + "`" + `created_after` + "`" + `, ` + "`" + `created_before` + "`" + `, ` + "`" + `github_com_user_id` + "`" + `, ` + "`" + `login_type` + "`" + `, and ` + "`" + `search` + "`" + `. Text without a key, or with the ` + "`" + `search` + "`" + ` key, matches the username, name, or email. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "After ID",
+                        "description": "ID of the last result on the previous page. Returns the results after it, which pages faster than ` + "`" + `offset` + "`" + `.",
                         "name": "after_id",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -5232,6 +7665,7 @@ const docTemplate = `{
         },
         "/api/v2/init-script/{os}/{arch}": {
             "get": {
+                "description": "Returns the script that downloads the workspace agent binary from the deployment and starts it, for the given operating system and architecture.\nThe script has the deployment's access URL filled in and token authentication selected, and the Coder Terraform provider builds the ` + "`" + `init_script` + "`" + ` of a ` + "`" + `coder_agent` + "`" + ` from the same script.\nDoesn't require a session token, and returns ` + "`" + `400` + "`" + ` for an operating system and architecture pair that Coder doesn't support.",
                 "produces": [
                     "text/plain"
                 ],
@@ -5243,14 +7677,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Operating system",
+                        "description": "Operating system of the machine that runs the agent, one of ` + "`" + `linux` + "`" + `, ` + "`" + `darwin` + "`" + `, or ` + "`" + `windows` + "`" + `. The match ignores case.",
                         "name": "os",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Architecture",
+                        "description": "CPU architecture of the machine that runs the agent, one of ` + "`" + `amd64` + "`" + ` or ` + "`" + `arm64` + "`" + `, or ` + "`" + `armv7` + "`" + ` on ` + "`" + `linux` + "`" + `. The match ignores case.",
                         "name": "arch",
                         "in": "path",
                         "required": true
@@ -5265,6 +7699,7 @@ const docTemplate = `{
         },
         "/api/v2/insights/daus": {
             "get": {
+                "description": "Returns the number of daily active users across the deployment for the last 60 days, one entry per day.\nRequires permission to read deployment configuration.\nReturns ` + "`" + `404` + "`" + ` when usage stats collection is turned off.",
                 "produces": [
                     "application/json"
                 ],
@@ -5276,10 +7711,9 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "Time-zone offset (e.g. -2)",
+                        "description": "Offset from UTC in whole hours, such as ` + "`" + `-2` + "`" + `, that sets where each day starts. The default, ` + "`" + `0` + "`" + `, is UTC.",
                         "name": "tz_offset",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -5299,6 +7733,7 @@ const docTemplate = `{
         },
         "/api/v2/insights/templates": {
             "get": {
+                "description": "Returns usage insights for templates between ` + "`" + `start_time` + "`" + ` and ` + "`" + `end_time` + "`" + `: active users, total usage time, app usage, and template parameter usage, plus active users for each ` + "`" + `interval` + "`" + ` when you set one.\nRequires permission to view insights for all templates, or, when you set ` + "`" + `template_ids` + "`" + `, for each template you list.\nReturns ` + "`" + `404` + "`" + ` when usage stats collection is turned off.",
                 "produces": [
                     "application/json"
                 ],
@@ -5311,7 +7746,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "date-time",
-                        "description": "Start time",
+                        "description": "Start of the report, as an RFC 3339 timestamp at 00:00:00 in its own time zone offset, such as ` + "`" + `2026-10-01T00:00:00Z` + "`" + `. It can't be later than the end of the current hour.",
                         "name": "start_time",
                         "in": "query",
                         "required": true
@@ -5319,7 +7754,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "date-time",
-                        "description": "End time",
+                        "description": "End of the report, as an RFC 3339 timestamp that isn't before ` + "`" + `start_time` + "`" + `. It must be at 00:00:00, or on the hour if it falls on the current day, and it can't be later than the end of the current hour.",
                         "name": "end_time",
                         "in": "query",
                         "required": true
@@ -5330,10 +7765,9 @@ const docTemplate = `{
                             "day"
                         ],
                         "type": "string",
-                        "description": "Interval",
+                        "description": "Length of each period in ` + "`" + `interval_reports` + "`" + `: ` + "`" + `day` + "`" + ` or ` + "`" + `week` + "`" + `. With ` + "`" + `week` + "`" + `, the last period must span at least 6 days. If you omit it, the response has no ` + "`" + `interval_reports` + "`" + `.",
                         "name": "interval",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "array",
@@ -5341,7 +7775,7 @@ const docTemplate = `{
                             "type": "string"
                         },
                         "collectionFormat": "csv",
-                        "description": "Template IDs",
+                        "description": "Comma-separated list of template IDs to include. By default, the report covers all templates.",
                         "name": "template_ids",
                         "in": "query"
                     }
@@ -5363,6 +7797,7 @@ const docTemplate = `{
         },
         "/api/v2/insights/user-activity": {
             "get": {
+                "description": "Returns how many seconds each user was active in workspaces between ` + "`" + `start_time` + "`" + ` and ` + "`" + `end_time` + "`" + `, along with the templates that contributed.\nRequires permission to view insights for all templates, or, when you set ` + "`" + `template_ids` + "`" + `, for each template you list.\nReturns ` + "`" + `404` + "`" + ` when usage stats collection is turned off.",
                 "produces": [
                     "application/json"
                 ],
@@ -5375,7 +7810,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "date-time",
-                        "description": "Start time",
+                        "description": "Start of the report, as an RFC 3339 timestamp at 00:00:00 in its own time zone offset, such as ` + "`" + `2026-10-01T00:00:00Z` + "`" + `. It can't be later than the end of the current hour.",
                         "name": "start_time",
                         "in": "query",
                         "required": true
@@ -5383,7 +7818,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "date-time",
-                        "description": "End time",
+                        "description": "End of the report, as an RFC 3339 timestamp that isn't before ` + "`" + `start_time` + "`" + `. It must be at 00:00:00, or on the hour if it falls on the current day, and it can't be later than the end of the current hour.",
                         "name": "end_time",
                         "in": "query",
                         "required": true
@@ -5394,7 +7829,7 @@ const docTemplate = `{
                             "type": "string"
                         },
                         "collectionFormat": "csv",
-                        "description": "Template IDs",
+                        "description": "Comma-separated list of template IDs to include. By default, the report covers all templates.",
                         "name": "template_ids",
                         "in": "query"
                     }
@@ -5416,6 +7851,7 @@ const docTemplate = `{
         },
         "/api/v2/insights/user-latency": {
             "get": {
+                "description": "Returns each user's workspace connection latency between ` + "`" + `start_time` + "`" + ` and ` + "`" + `end_time` + "`" + `, as 50th and 95th percentile values in milliseconds.\nRequires permission to view insights for all templates, or, when you set ` + "`" + `template_ids` + "`" + `, for each template you list.\nReturns ` + "`" + `404` + "`" + ` when usage stats collection is turned off.",
                 "produces": [
                     "application/json"
                 ],
@@ -5428,7 +7864,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "date-time",
-                        "description": "Start time",
+                        "description": "Start of the report, as an RFC 3339 timestamp at 00:00:00 in its own time zone offset, such as ` + "`" + `2026-10-01T00:00:00Z` + "`" + `. It can't be later than the end of the current hour.",
                         "name": "start_time",
                         "in": "query",
                         "required": true
@@ -5436,7 +7872,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "date-time",
-                        "description": "End time",
+                        "description": "End of the report, as an RFC 3339 timestamp that isn't before ` + "`" + `start_time` + "`" + `. It must be at 00:00:00, or on the hour if it falls on the current day, and it can't be later than the end of the current hour.",
                         "name": "end_time",
                         "in": "query",
                         "required": true
@@ -5447,7 +7883,7 @@ const docTemplate = `{
                             "type": "string"
                         },
                         "collectionFormat": "csv",
-                        "description": "Template IDs",
+                        "description": "Comma-separated list of template IDs to include. By default, the report covers all templates.",
                         "name": "template_ids",
                         "in": "query"
                     }
@@ -5469,6 +7905,7 @@ const docTemplate = `{
         },
         "/api/v2/insights/user-status-counts": {
             "get": {
+                "description": "Returns the number of users in each status on each of the last 60 days.\nRequires permission to read users.",
                 "produces": [
                     "application/json"
                 ],
@@ -5480,13 +7917,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "IANA timezone name (e.g. America/St_Johns)",
+                        "description": "IANA time zone name, such as ` + "`" + `America/St_Johns` + "`" + `, that sets where each day starts. The default is ` + "`" + `UTC` + "`" + `. Do not combine it with ` + "`" + `tz_offset` + "`" + `.",
                         "name": "timezone",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Deprecated: Time-zone offset (e.g. -2). Use timezone instead.",
+                        "description": "Deprecated: Offset from UTC in whole hours, such as ` + "`" + `-2` + "`" + `. Use ` + "`" + `timezone` + "`" + ` instead. Do not combine it with ` + "`" + `timezone` + "`" + `.",
                         "name": "tz_offset",
                         "in": "query"
                     }
@@ -5508,6 +7945,7 @@ const docTemplate = `{
         },
         "/api/v2/licenses": {
             "get": {
+                "description": "Returns the licenses installed on the deployment, with the claims each one asserts.\nReturns only the licenses you can read, which requires permission to read licenses.",
                 "produces": [
                     "application/json"
                 ],
@@ -5534,6 +7972,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Adds a license to the deployment and recomputes its entitlements.\nA deployment can hold several licenses at once, and it doesn't need a license to add the first one.\nRequires permission to create licenses.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5547,7 +7986,7 @@ const docTemplate = `{
                 "operationId": "add-new-license",
                 "parameters": [
                     {
-                        "description": "Add license request",
+                        "description": "License to add. ` + "`" + `license` + "`" + ` is the license key string. Returns ` + "`" + `400` + "`" + ` if the key is invalid or is locked to a different deployment.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -5573,6 +8012,7 @@ const docTemplate = `{
         },
         "/api/v2/licenses/refresh-entitlements": {
             "post": {
+                "description": "Recomputes the deployment's entitlements from its installed licenses now, and tells the other replicas to do the same.\nUse it to apply changes that don't trigger a refresh on their own, such as a license expiring or the number of active users changing, instead of waiting up to 10 minutes for the next automatic refresh.\nReturns ` + "`" + `400` + "`" + ` with a ` + "`" + `Retry-After` + "`" + ` header if the entitlements were refreshed in the last minute for any reason, such as adding or deleting a license.\nRequires permission to create licenses.",
                 "produces": [
                     "application/json"
                 ],
@@ -5598,6 +8038,7 @@ const docTemplate = `{
         },
         "/api/v2/licenses/trial": {
             "post": {
+                "description": "Requests a trial license from the Coder license server and installs it.\nReturns ` + "`" + `409` + "`" + ` if the deployment already has a license, so delete the existing license first.\nRequires permission to create licenses.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5611,7 +8052,7 @@ const docTemplate = `{
                 "operationId": "request-a-trial-license",
                 "parameters": [
                     {
-                        "description": "Trial license request",
+                        "description": "Contact details for the trial. ` + "`" + `email` + "`" + `, ` + "`" + `first_name` + "`" + `, ` + "`" + `last_name` + "`" + `, ` + "`" + `phone_number` + "`" + `, ` + "`" + `job_title` + "`" + `, ` + "`" + `company_name` + "`" + `, ` + "`" + `country` + "`" + `, and ` + "`" + `developers` + "`" + ` are required and go to the license server. ` + "`" + `source` + "`" + ` and ` + "`" + `attribution_id` + "`" + ` are optional, are used for telemetry, and aren't sent to the license server.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -5637,6 +8078,7 @@ const docTemplate = `{
         },
         "/api/v2/licenses/{id}": {
             "delete": {
+                "description": "Deletes a license by its numeric ID and recomputes the deployment's entitlements.\nRequires permission to delete licenses.",
                 "produces": [
                     "application/json"
                 ],
@@ -5649,7 +8091,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "number",
-                        "description": "License ID",
+                        "description": "License ID, which is the integer ` + "`" + `id` + "`" + ` that ` + "`" + `GET /api/v2/licenses` + "`" + ` returns.",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -5707,6 +8149,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/custom": {
             "post": {
+                "description": "Sends a custom notification with your own title and message to yourself.\nSystem users can't send custom notifications.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5720,7 +8163,7 @@ const docTemplate = `{
                 "operationId": "send-a-custom-notification",
                 "parameters": [
                     {
-                        "description": "Provide a non-empty title or message",
+                        "description": "Custom notification content. ` + "`" + `content.title` + "`" + ` and ` + "`" + `content.message` + "`" + ` are required, up to 120 and 2000 bytes.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -5761,6 +8204,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/dispatch-methods": {
             "get": {
+                "description": "Returns the available notification delivery methods and the default method this deployment uses.\nThe inbox method isn't listed, because it's an implicit delivery target.",
                 "produces": [
                     "application/json"
                 ],
@@ -5789,6 +8233,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/inbox": {
             "get": {
+                "description": "Returns up to 25 of your inbox notifications, newest first, with your ` + "`" + `unread_count` + "`" + `.\nUse ` + "`" + `starting_before` + "`" + ` to page through older notifications.",
                 "produces": [
                     "application/json"
                 ],
@@ -5800,26 +8245,26 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Comma-separated list of target IDs to filter notifications",
+                        "description": "Comma-separated list of target IDs. Returns only notifications that have all of these targets.",
                         "name": "targets",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Comma-separated list of template IDs to filter notifications",
+                        "description": "Comma-separated list of notification template IDs. Returns only notifications from these templates.",
                         "name": "templates",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Filter notifications by read status. Possible values: read, unread, all",
+                        "description": "Filter by read status: ` + "`" + `all` + "`" + `, ` + "`" + `read` + "`" + `, or ` + "`" + `unread` + "`" + `. The default is ` + "`" + `all` + "`" + `.",
                         "name": "read_status",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "ID of the last notification from the current page. Notifications returned will be older than the associated one",
+                        "description": "ID of the last notification on the previous page. Returns the notifications created before it. If no notification has this ID, returns the first page.",
                         "name": "starting_before",
                         "in": "query"
                     }
@@ -5841,6 +8286,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/inbox/mark-all-as-read": {
             "put": {
+                "description": "Marks all of your unread inbox notifications as read.",
                 "tags": [
                     "Notifications"
                 ],
@@ -5860,6 +8306,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/inbox/watch": {
             "get": {
+                "description": "Streams your new inbox notifications over a WebSocket as they arrive.\nEach message is a JSON object with the ` + "`" + `notification` + "`" + ` and your current ` + "`" + `unread_count` + "`" + `.\nUse the query parameters to filter which notifications you receive.",
                 "produces": [
                     "application/json"
                 ],
@@ -5871,19 +8318,19 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Comma-separated list of target IDs to filter notifications",
+                        "description": "Comma-separated list of target IDs. Sends only notifications that have all of these targets.",
                         "name": "targets",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Comma-separated list of template IDs to filter notifications",
+                        "description": "Comma-separated list of notification template IDs. Sends only notifications from these templates.",
                         "name": "templates",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Filter notifications by read status. Possible values: read, unread, all",
+                        "description": "Filter by read status: ` + "`" + `all` + "`" + `, ` + "`" + `read` + "`" + `, or ` + "`" + `unread` + "`" + `. The default is ` + "`" + `all` + "`" + `.",
                         "name": "read_status",
                         "in": "query"
                     },
@@ -5893,7 +8340,7 @@ const docTemplate = `{
                             "markdown"
                         ],
                         "type": "string",
-                        "description": "Define the output format for notifications title and body.",
+                        "description": "Format of the notification ` + "`" + `title` + "`" + ` and ` + "`" + `content` + "`" + `: ` + "`" + `markdown` + "`" + ` or ` + "`" + `plaintext` + "`" + `. The default is ` + "`" + `markdown` + "`" + `.",
                         "name": "format",
                         "in": "query"
                     }
@@ -5915,6 +8362,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/inbox/{id}/read-status": {
             "put": {
+                "description": "Marks one of your inbox notifications as read or unread by setting ` + "`" + `is_read` + "`" + ` in the request body.\nReturns the updated notification and your ` + "`" + `unread_count` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -5926,7 +8374,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "id of the notification",
+                        "description": "Notification ID.",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -5949,6 +8397,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/settings": {
             "get": {
+                "description": "Returns the deployment-wide notification settings, which hold the ` + "`" + `notifier_paused` + "`" + ` flag.\nAny authenticated user can read them.",
                 "produces": [
                     "application/json"
                 ],
@@ -5972,6 +8421,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Updates the deployment-wide notification settings, for example to pause or resume the notifier with ` + "`" + `notifier_paused` + "`" + `.\nReturns ` + "`" + `304` + "`" + ` when the settings are unchanged.\nRequires permission to update deployment configuration.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5985,7 +8435,7 @@ const docTemplate = `{
                 "operationId": "update-notifications-settings",
                 "parameters": [
                     {
-                        "description": "Notifications settings request",
+                        "description": "Notification settings to apply. Set ` + "`" + `notifier_paused` + "`" + ` to ` + "`" + `true` + "`" + ` to pause delivery.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -6014,6 +8464,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/templates/custom": {
             "get": {
+                "description": "Returns the templates for custom notifications, which you send with ` + "`" + `POST /api/v2/notifications/custom` + "`" + `.\nAny authenticated user can read them.",
                 "produces": [
                     "application/json"
                 ],
@@ -6048,6 +8499,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/templates/system": {
             "get": {
+                "description": "Returns the notification templates that Coder sends for system events, such as workspace and account changes.\nAny authenticated user can read them.",
                 "produces": [
                     "application/json"
                 ],
@@ -6082,6 +8534,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/templates/{notification_template}/method": {
             "put": {
+                "description": "Sets the delivery method of a notification template to ` + "`" + `smtp` + "`" + `, ` + "`" + `webhook` + "`" + `, or ` + "`" + `inbox` + "`" + `.\nReturns ` + "`" + `304` + "`" + ` if the template already uses that method.\nRequires permission to update notification templates.",
                 "produces": [
                     "application/json"
                 ],
@@ -6093,7 +8546,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Notification template UUID",
+                        "description": "Notification template ID.",
                         "name": "notification_template",
                         "in": "path",
                         "required": true
@@ -6116,6 +8569,7 @@ const docTemplate = `{
         },
         "/api/v2/notifications/test": {
             "post": {
+                "description": "Sends a test notification to you, to check that the deployment delivers notifications.\nRequires permission to update deployment configuration.",
                 "tags": [
                     "Notifications"
                 ],
@@ -6135,6 +8589,7 @@ const docTemplate = `{
         },
         "/api/v2/oauth2-provider/apps": {
             "get": {
+                "description": "Returns the OAuth2 applications registered on this deployment, or only the ones a user has authorized when you set ` + "`" + `user_id` + "`" + `.\nAny member can list applications, but listing another user's authorizations requires permission to read that user's OAuth2 tokens.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -6146,7 +8601,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Filter by applications authorized for a user",
+                        "description": "ID of a user. Returns only the applications that user has authorized, instead of all applications. Must be a UUID, so the ` + "`" + `me` + "`" + ` shortcut does not work.",
                         "name": "user_id",
                         "in": "query"
                     }
@@ -6169,6 +8624,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Registers an OAuth2 application that can use Coder as its authorization server.\nRequires permission to create OAuth2 applications.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6208,6 +8664,7 @@ const docTemplate = `{
         },
         "/api/v2/oauth2-provider/apps/{app}": {
             "get": {
+                "description": "Returns one OAuth2 application, including its redirect URIs and scope allowlist.\nAny member can read an application.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -6219,7 +8676,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "App ID",
+                        "description": "OAuth2 application ID.",
                         "name": "app",
                         "in": "path",
                         "required": true
@@ -6240,6 +8697,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Updates an OAuth2 application's name, icon, and redirect URIs, and its scope allowlist when you send ` + "`" + `scope` + "`" + `.\nRequires permission to update OAuth2 applications.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6254,13 +8712,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "App ID",
+                        "description": "OAuth2 application ID.",
                         "name": "app",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update an OAuth2 application.",
+                        "description": "New settings for the OAuth2 application. Omit both ` + "`" + `redirect_uris` + "`" + ` and ` + "`" + `callback_url` + "`" + ` to keep the stored redirect URIs, and omit ` + "`" + `scope` + "`" + ` to keep the scope allowlist. Omitting ` + "`" + `icon` + "`" + ` clears it.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -6284,6 +8742,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes an OAuth2 application along with its secrets and authorization codes, and revokes the access and refresh tokens issued to it, so the application can no longer authenticate.\nRequires permission to delete OAuth2 applications.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -6292,7 +8751,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "App ID",
+                        "description": "OAuth2 application ID.",
                         "name": "app",
                         "in": "path",
                         "required": true
@@ -6312,6 +8771,7 @@ const docTemplate = `{
         },
         "/api/v2/oauth2-provider/apps/{app}/secrets": {
             "get": {
+                "description": "Returns the secrets of an OAuth2 application, each with its ID, last-used time, and last 6 characters, but never the full secret.\nRequires permission to read OAuth2 application secrets.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -6323,7 +8783,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "App ID",
+                        "description": "OAuth2 application ID.",
                         "name": "app",
                         "in": "path",
                         "required": true
@@ -6347,6 +8807,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a client secret for a confidential OAuth2 application and returns the full secret once, so store it when you receive it.\nRequires permission to create OAuth2 application secrets, and returns ` + "`" + `400` + "`" + ` for a public client, which has no secret.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -6358,7 +8819,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "App ID",
+                        "description": "OAuth2 application ID.",
                         "name": "app",
                         "in": "path",
                         "required": true
@@ -6390,6 +8851,7 @@ const docTemplate = `{
         },
         "/api/v2/oauth2-provider/apps/{app}/secrets/{secretID}": {
             "delete": {
+                "description": "Deletes one secret of an OAuth2 application, so the application can no longer authenticate with it.\nIt also revokes the access and refresh tokens issued through the secret, so users must authorize the application again.\nRequires permission to delete OAuth2 application secrets.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -6398,14 +8860,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "App ID",
+                        "description": "OAuth2 application ID.",
                         "name": "app",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Secret ID",
+                        "description": "ID of the OAuth2 application secret.",
                         "name": "secretID",
                         "in": "path",
                         "required": true
@@ -6425,6 +8887,7 @@ const docTemplate = `{
         },
         "/api/v2/oauth2-provider/settings": {
             "get": {
+                "description": "Returns the OAuth2 provider settings for the deployment, such as whether dynamic client registration is enabled.\nRequires permission to read deployment configuration.\nWorks while the OAuth2 provider is disabled.",
                 "produces": [
                     "application/json"
                 ],
@@ -6448,6 +8911,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Updates the OAuth2 provider settings for the deployment, such as whether ` + "`" + `POST /oauth2/register` + "`" + ` accepts new clients, and returns the resulting values.\nRequires permission to update deployment configuration.\nWorks while the OAuth2 provider is disabled.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6461,7 +8925,7 @@ const docTemplate = `{
                 "operationId": "update-oauth2-provider-settings",
                 "parameters": [
                     {
-                        "description": "OAuth2 provider settings request",
+                        "description": "OAuth2 provider settings to change. Omitted fields keep their current value.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -6487,6 +8951,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations": {
             "get": {
+                "description": "Returns the organizations you can read.\nUse it to find an organization's ID or name for other calls.",
                 "produces": [
                     "application/json"
                 ],
@@ -6513,6 +8978,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates an organization and adds you to it as a member without extra roles.\n` + "`" + `display_name` + "`" + ` defaults to ` + "`" + `name` + "`" + `, and ` + "`" + `default` + "`" + ` is a reserved name.\nRequires permission to create organizations.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6526,7 +8992,7 @@ const docTemplate = `{
                 "operationId": "create-organization",
                 "parameters": [
                     {
-                        "description": "Create organization request",
+                        "description": "Organization to create. ` + "`" + `name` + "`" + ` is required.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -6552,6 +9018,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}": {
             "get": {
+                "description": "Returns one organization.\nThe ` + "`" + `organization` + "`" + ` path parameter also accepts the organization name, or ` + "`" + `default` + "`" + ` for the default organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -6563,8 +9030,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -6585,6 +9051,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes an organization.\nReturns ` + "`" + `400` + "`" + ` for the default organization, and ` + "`" + `500` + "`" + ` while the organization still has workspaces, templates, provisioner keys, groups other than ` + "`" + `Everyone` + "`" + `, or more than one member.\nRequires permission to delete the organization.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -6596,7 +9063,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID or name",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -6617,6 +9084,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Updates an organization's name, display name, description, icon, or default member roles.\nFields you leave out keep their current values, and ` + "`" + `default` + "`" + ` is a reserved name.\nRequires permission to update the organization.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6631,13 +9099,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID or name",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Patch organization request",
+                        "description": "Organization fields to update. Omitted fields keep their current values.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -6663,7 +9131,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/ai/spend/export": {
             "get": {
-                "description": "Returns per-user, per-group, per-model, per-provider aggregated AI spend for the organization as CSV, built from raw AI Gateway token usage.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current UTC monthly period is used.\nAn explicit period_start must fall within the configured AI Gateway data retention window, since older token usage is purged. The default period is narrowed to that window instead, and every row echoes the applied bounds.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
+                "description": "Returns per-user, per-group, per-model, per-provider, per-client aggregated AI spend for the organization as CSV, built from raw AI Gateway token usage. Usage without a recorded client is reported as Unknown. New columns are only added at the end.\nThe optional period_start and period_end query parameters bound the period and are interpreted as UTC. They must be provided together and span at most 31 days. When both are omitted, the current UTC monthly period is used.\nAn explicit period_start must fall within the configured AI Gateway data retention window, since older token usage is purged. The default period is narrowed to that window instead, and every row echoes the applied bounds.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
                 "produces": [
                     "text/csv"
                 ],
@@ -6675,8 +9143,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -6698,33 +9165,113 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "User ID",
+                        "description": "Only include spend by this user. Accepts a user ID.",
                         "name": "user_id",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Effective group ID",
+                        "description": "Only include spend attributed to this group.",
                         "name": "group_id",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Configured provider name",
+                        "description": "Only include spend through the AI provider with this configured name.",
                         "name": "provider_name",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Model name",
+                        "description": "Only include spend on this model.",
                         "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only include spend from this client. Use ` + "`" + `Unknown` + "`" + ` for usage without a recorded client.",
+                        "name": "client",
                         "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/organizations/{organization}/chats/config/system-prompt": {
+            "get": {
+                "description": "Returns an organization's chat instructions, which Coder Agents adds after the deployment system prompt in the organization's chats.\nRequires permission to read the organization's chat model configuration, and returns ` + "`" + `404` + "`" + ` without it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get organization chat system prompt",
+                "operationId": "get-organization-chat-system-prompt",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationChatSystemPromptResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "Sets an organization's chat instructions, which Coder Agents adds after the deployment system prompt in the organization's chats, replacing the stored value.\nRequires permission to update the organization's chat model configuration. The ` + "`" + `--chat-max-prompt-bytes` + "`" + ` option limits their size.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Update organization chat system prompt",
+                "operationId": "update-organization-chat-system-prompt",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Organization instructions in ` + "`" + `system_prompt` + "`" + `. They replace the current instructions.",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateOrganizationChatSystemPromptRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
                     }
                 },
                 "security": [
@@ -6798,7 +9345,8 @@ const docTemplate = `{
                             "explore",
                             "title_generation",
                             "compaction",
-                            "advisor"
+                            "advisor",
+                            "computer_use"
                         ],
                         "type": "string",
                         "description": "Override context",
@@ -6836,6 +9384,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/chats/models": {
             "get": {
+                "description": "Lists the chat models in an organization that you can read, and descriptors of the AI providers that show whether each is available to you.\nRequests that use a scoped API token need the ` + "`" + `chat_model_config:read` + "`" + ` scope. Provider descriptors never include API keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -6847,7 +9396,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization name or ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -6868,6 +9417,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a chat model in an organization from an AI provider's model, and makes it the organization's default when it's the first one.\nRequires permission to create chat model configurations in the organization. The provider must exist and be enabled.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6882,13 +9432,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization name or ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Model",
+                        "description": "Model to create. ` + "`" + `ai_provider_id` + "`" + `, ` + "`" + `model` + "`" + `, and a positive ` + "`" + `context_limit` + "`" + ` are required.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -7215,6 +9765,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/groups": {
             "get": {
+                "description": "Returns the groups in an organization that you can read, each with the members you can read.\nTo page through groups and search them by name, use ` + "`" + `GET /api/v2/organizations/{organization}/paginated-groups` + "`" + `, which returns each group's member count instead of its members and requires permission to read every group in the organization.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -7226,8 +9777,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -7251,6 +9801,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a group in an organization.\nReturns ` + "`" + `409` + "`" + ` if the organization already has a group with that name.\nRequires permission to create groups in the organization.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7264,7 +9815,7 @@ const docTemplate = `{
                 "operationId": "create-group-for-organization",
                 "parameters": [
                     {
-                        "description": "Create group request",
+                        "description": "Group to create. ` + "`" + `name` + "`" + ` is required, must be 255 characters or fewer, and can't be ` + "`" + `Everyone` + "`" + `, ` + "`" + `new` + "`" + `, or ` + "`" + `create` + "`" + `. ` + "`" + `quota_allowance` + "`" + ` is the workspace quota credits the group adds to the budget of each member.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -7274,7 +9825,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -7309,8 +9860,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -7340,6 +9890,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/groups/{groupName}": {
             "get": {
+                "description": "Returns a group in an organization by its name, with the members you can read.\nRequires permission to read the group.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -7351,15 +9902,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Group name",
+                        "description": "Group name in the organization. Matching is case-insensitive.",
                         "name": "groupName",
                         "in": "path",
                         "required": true
@@ -7382,6 +9932,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/groups/{groupName}/members": {
             "get": {
+                "description": "Returns a page of the members of a group in an organization, filtered by the ` + "`" + `q` + "`" + ` search query.\nReturns only the members you can read.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -7393,41 +9944,40 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Group name",
+                        "description": "Group name in the organization. Matching is case-insensitive.",
                         "name": "groupName",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Member search query",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `name` + "`" + `, ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, ` + "`" + `status` + "`" + `, ` + "`" + `service_account` + "`" + `, ` + "`" + `role` + "`" + `, ` + "`" + `last_seen_after` + "`" + `, ` + "`" + `last_seen_before` + "`" + `, ` + "`" + `created_after` + "`" + `, ` + "`" + `created_before` + "`" + `, ` + "`" + `github_com_user_id` + "`" + `, ` + "`" + `login_type` + "`" + `, and ` + "`" + `search` + "`" + `. Text without a key, or with the ` + "`" + `search` + "`" + ` key, matches the username, name, or email. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "After ID",
+                        "description": "ID of the last result on the previous page. Returns the results after it, which pages faster than ` + "`" + `offset` + "`" + `.",
                         "name": "after_id",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -7461,15 +10011,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Group name",
+                        "description": "Group name in the organization. Matching is case-insensitive.",
                         "name": "groupName",
                         "in": "path",
                         "required": true
@@ -7926,6 +10475,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/members": {
             "get": {
+                "description": "Returns the members of an organization with their user data, without paging.\nReturns only the members you can read.\nDeprecated. Use ` + "`" + `GET /api/v2/organizations/{organization}/paginated-members` + "`" + ` instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -7938,10 +10488,16 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `user_id` + "`" + `, ` + "`" + `github_user_id` + "`" + `, and ` + "`" + `include_system` + "`" + `. Other keys return ` + "`" + `400` + "`" + `.",
+                        "name": "q",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -7964,6 +10520,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/members/roles": {
             "get": {
+                "description": "Returns the roles that apply in an organization, built-in and custom, with the permissions each one grants.\nThe response leaves out the ` + "`" + `organization-member` + "`" + ` and ` + "`" + `organization-service-account` + "`" + ` system roles, which organization members and service accounts hold.\nEach role has an ` + "`" + `assignable` + "`" + ` field that tells you whether you can assign it.\nRequires permission to read the organization's assignable roles, which every organization member has.",
                 "produces": [
                     "application/json"
                 ],
@@ -7975,8 +10532,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -8000,6 +10556,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Replaces the display name and permissions of an existing custom role, identified by ` + "`" + `name` + "`" + ` in the request body.\nPermissions that aren't valid are dropped without an error, and the same restrictions as on creating a role apply.\nRequires permission to update custom organization roles.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8014,14 +10571,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update role request",
+                        "description": "Custom role definition. The ` + "`" + `name` + "`" + ` selects the role to update, and the other fields replace its current values.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -8048,6 +10604,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a custom role in an organization with the given organization permissions.\nThe name can't match a built-in role, and the request can't include site, user, or organization member permissions.\nRequires permission to create custom organization roles.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8062,14 +10619,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Insert role request",
+                        "description": "Custom role to create. Include only organization permissions.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -8098,6 +10654,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/members/roles/{roleName}": {
             "delete": {
+                "description": "Deletes a custom role from an organization.\nRequires permission to delete custom organization roles.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -8109,15 +10666,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Role name",
+                        "description": "Name of the custom organization role to delete.",
                         "name": "roleName",
                         "in": "path",
                         "required": true
@@ -8143,6 +10699,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/members/{user}": {
             "get": {
+                "description": "Returns one organization member with their user data, such as username, email, status, and roles.\nReturns only a member you can read.",
                 "produces": [
                     "application/json"
                 ],
@@ -8154,14 +10711,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -8182,6 +10739,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Adds an existing user to an organization with no roles beyond the organization's defaults.\nReturns ` + "`" + `400` + "`" + ` for an OIDC user while organization sync is enabled, because the identity provider controls that user's organizations.\nRequires permission to read the user and to create organization members.",
                 "produces": [
                     "application/json"
                 ],
@@ -8193,14 +10751,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -8221,6 +10779,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Removes a user from an organization.\nYou can't remove yourself.\nRequires permission to delete organization members.",
                 "tags": [
                     "Members"
                 ],
@@ -8229,14 +10788,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -8245,6 +10804,47 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/organizations/{organization}/members/{user}/ai/spend": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get organization member AI spend",
+                "operationId": "get-organization-member-ai-spend",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID or name",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID, username, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.OrganizationMemberAISpendStatus"
+                        }
                     }
                 },
                 "security": [
@@ -8362,6 +10962,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/members/{user}/roles": {
             "put": {
+                "description": "Replaces an organization member's roles with the roles in the request body.\nYou can't change your own roles, and you can't change the roles of an OIDC user while organization role sync is enabled.\nRequires permission to assign organization roles.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8376,20 +10977,20 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update roles request",
+                        "description": "Names of the roles to assign to the member. These replace the member's current roles.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -8415,6 +11016,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/members/{user}/workspace-quota": {
             "get": {
+                "description": "Returns a user's workspace quota in an organization, which is the credits their workspaces consume and their budget.\nThe budget is the sum of the quota allowances of the groups the user belongs to in the organization, and is ` + "`" + `-1` + "`" + ` when the license doesn't include groups.\nRequires permission to read the user, which you have for yourself.",
                 "produces": [
                     "application/json"
                 ],
@@ -8426,15 +11028,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -8473,21 +11074,20 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Username, UUID, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Create workspace request",
+                        "description": "Workspace to create. Set ` + "`" + `name` + "`" + ` and either ` + "`" + `template_id` + "`" + ` or ` + "`" + `template_version_id` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -8513,6 +11113,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/members/{user}/workspaces/available-users": {
             "get": {
+                "description": "Returns users, with only their ID, username, name, and avatar, that you can choose as the owner when you create a workspace for someone else.\nThe list covers users across the deployment, not only the members of the organization.\nRequires permission to create workspaces for other users in the organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -8524,34 +11125,33 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Search query",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `name` + "`" + `, ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, ` + "`" + `status` + "`" + `, ` + "`" + `service_account` + "`" + `, ` + "`" + `role` + "`" + `, ` + "`" + `last_seen_after` + "`" + `, ` + "`" + `last_seen_before` + "`" + `, ` + "`" + `created_after` + "`" + `, ` + "`" + `created_before` + "`" + `, ` + "`" + `github_com_user_id` + "`" + `, ` + "`" + `login_type` + "`" + `, and ` + "`" + `search` + "`" + `. Text without a key, or with the ` + "`" + `search` + "`" + ` key, matches the username, name, or email. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Limit results",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Offset for pagination",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -8576,7 +11176,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/paginated-groups": {
             "get": {
-                "description": "Unlike \"Get groups by organization\" (GET /organizations/{organization}/groups),\nwhich authorizes each group individually via its ACL, this endpoint requires\norganization-wide group read permission and does no per-group filtering. It is\ntherefore not a drop-in replacement: callers without org-wide group read receive\nan error rather than a filtered subset.\n\nThe ` + "`" + `q` + "`" + ` parameter uses the shared filter syntax. Bare terms (including multi-word)\nperform a free-text search over group name and display name. ` + "`" + `search:` + "`" + ` is the only\naccepted key and unknown keys return 400. Because group display names may contain\ncolons, a value with a colon must be quoted, e.g. ` + "`" + `search:\"team: frontend\"` + "`" + `; an\nunquoted colon fails with ` + "`" + `Query element \"team:\" cannot start or end with ':'` + "`" + `.\n\nThis endpoint returns group summaries without the member roster: each group\ncarries only ` + "`" + `total_member_count` + "`" + ` and no ` + "`" + `members` + "`" + ` field. Callers that need the\nroster use the group members endpoint (GET /groups/{group}/members).",
+                "description": "Returns the groups in an organization, ordered by name and paged with ` + "`" + `limit` + "`" + `, with each group's ` + "`" + `total_member_count` + "`" + ` instead of its members.\nTo list a group's members, use ` + "`" + `GET /api/v2/groups/{group}/members` + "`" + `.\nQuote a ` + "`" + `q` + "`" + ` value that contains a colon, as in ` + "`" + `search:\"team: frontend\"` + "`" + `.\nRequires permission to read every group in the organization, and returns ` + "`" + `500` + "`" + ` instead of a partial list without it.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -8588,33 +11188,33 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID or name",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Search query (see description for syntax and colon-quoting)",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. The only available key is ` + "`" + `search` + "`" + `, which matches group names and display names, and text without a key does the same. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "After ID",
+                        "description": "ID of the last result on the previous page. Returns the results after it, which pages faster than ` + "`" + `offset` + "`" + `.",
                         "name": "after_id",
                         "in": "query"
                     }
@@ -8636,6 +11236,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/paginated-members": {
             "get": {
+                "description": "Returns a page of the organization's members with their user data, ordered by username, along with the total count of matching members.\nUse ` + "`" + `q` + "`" + ` to filter the members and ` + "`" + `limit` + "`" + ` with ` + "`" + `offset` + "`" + ` or ` + "`" + `after_id` + "`" + ` to page through them.\nRequires permission to read all of the organization's members.",
                 "produces": [
                     "application/json"
                 ],
@@ -8647,33 +11248,33 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Member search query",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `name` + "`" + `, ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, ` + "`" + `status` + "`" + `, ` + "`" + `service_account` + "`" + `, ` + "`" + `role` + "`" + `, ` + "`" + `last_seen_after` + "`" + `, ` + "`" + `last_seen_before` + "`" + `, ` + "`" + `created_after` + "`" + `, ` + "`" + `created_before` + "`" + `, ` + "`" + `github_com_user_id` + "`" + `, ` + "`" + `login_type` + "`" + `, and ` + "`" + `search` + "`" + `. Text without a key, or with the ` + "`" + `search` + "`" + ` key, matches the username, name, or email. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "After ID",
+                        "description": "ID of the last result on the previous page. Returns the results after it, which pages faster than ` + "`" + `offset` + "`" + `.",
                         "name": "after_id",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit, if 0 returns all members",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -8698,6 +11299,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/provisionerdaemons": {
             "get": {
+                "description": "Returns the provisioner daemons in an organization, including each daemon's status and its current and previous provisioner job.\nUse the ` + "`" + `ids` + "`" + `, ` + "`" + `status` + "`" + `, and ` + "`" + `tags` + "`" + ` query parameters to narrow the list.\nRequires permission to read provisioner jobs in the organization, and returns ` + "`" + `404` + "`" + ` without it.",
                 "produces": [
                     "application/json"
                 ],
@@ -8709,46 +11311,38 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default is ` + "`" + `50` + "`" + `, and ` + "`" + `0` + "`" + ` returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "array",
-                        "format": "uuid",
                         "items": {
                             "type": "string"
                         },
                         "collectionFormat": "csv",
-                        "description": "Filter results by job IDs",
+                        "description": "Filter results by provisioner daemon IDs (UUIDs)",
                         "name": "ids",
                         "in": "query"
                     },
                     {
-                        "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "canceling",
-                            "canceled",
-                            "failed",
-                            "unknown",
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "canceling",
-                            "canceled",
-                            "failed"
-                        ],
-                        "type": "string",
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "offline",
+                                "idle",
+                                "busy"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
                         "description": "Filter results by status",
                         "name": "status",
                         "in": "query"
@@ -8780,6 +11374,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/provisionerdaemons/serve": {
             "get": {
+                "description": "Upgrades the connection to a WebSocket that an external provisioner daemon uses to receive and run provisioner jobs, and ` + "`" + `coder provisioner start` + "`" + ` connects here.\nAuthenticates with a provisioner key in the ` + "`" + `Coder-Provisioner-Daemon-Key` + "`" + ` header, with the deployment's pre-shared key in the ` + "`" + `Coder-Provisioner-Daemon-PSK` + "`" + ` header, or with a session token.\nSend ` + "`" + `provisioner` + "`" + ` (` + "`" + `echo` + "`" + ` or ` + "`" + `terraform` + "`" + `, repeatable) to say which provisioners the daemon runs, and optionally ` + "`" + `name` + "`" + `, ` + "`" + `version` + "`" + `, and ` + "`" + `tag` + "`" + ` (` + "`" + `key=value` + "`" + `, repeatable) to set the daemon's name, protocol version, and tags.\nA provisioner key sets the daemon's tags, so you can't send ` + "`" + `tag` + "`" + ` with one, and the key's organization applies instead of the organization in the path.\nA pre-shared key works only for the default organization.\nWith a session token, any user can start a daemon with the tag ` + "`" + `scope=user` + "`" + `, which runs only that user's jobs.\nStarting any other daemon with a session token requires permission to create provisioner daemons in the organization.\nThe WebSocket carries a multiplexed dRPC connection, which the daemon uses to take jobs and report their results.\nRequires a Premium license.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -8788,8 +11383,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -8809,6 +11403,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/provisionerjobs": {
             "get": {
+                "description": "Returns the provisioner jobs in an organization, newest first, filtered by the query parameters.\nRequires permission to read provisioner jobs in the organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -8820,46 +11415,42 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default is ` + "`" + `50` + "`" + `, and ` + "`" + `0` + "`" + ` returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "array",
-                        "format": "uuid",
                         "items": {
                             "type": "string"
                         },
                         "collectionFormat": "csv",
-                        "description": "Filter results by job IDs",
+                        "description": "Filter results by job IDs (UUIDs)",
                         "name": "ids",
                         "in": "query"
                     },
                     {
-                        "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "canceling",
-                            "canceled",
-                            "failed",
-                            "unknown",
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "canceling",
-                            "canceled",
-                            "failed"
-                        ],
-                        "type": "string",
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "pending",
+                                "running",
+                                "succeeded",
+                                "canceling",
+                                "canceled",
+                                "failed",
+                                "unknown"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
                         "description": "Filter results by status",
                         "name": "status",
                         "in": "query"
@@ -8898,6 +11489,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/provisionerjobs/{job}": {
             "get": {
+                "description": "Returns one provisioner job in an organization, including its status, queue position, and the worker that runs it.\nRequires permission to read provisioner jobs in the organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -8909,8 +11501,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -8918,7 +11509,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Job ID",
+                        "description": "Provisioner job ID.",
                         "name": "job",
                         "in": "path",
                         "required": true
@@ -8941,6 +11532,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/provisionerkeys": {
             "get": {
+                "description": "Returns the provisioner keys in an organization, oldest first, without their secrets.\nThe list leaves out the reserved ` + "`" + `built-in` + "`" + `, ` + "`" + `user-auth` + "`" + `, and ` + "`" + `psk` + "`" + ` keys, and returns only the keys you can read.\nRequires permission to read provisioner daemons in the organization.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -8952,7 +11544,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -8976,6 +11568,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a provisioner key for an organization, which an external provisioner daemon uses to authenticate when it connects.\nSet ` + "`" + `name` + "`" + ` (at most 64 characters, unique in the organization, and not ` + "`" + `built-in` + "`" + `, ` + "`" + `user-auth` + "`" + `, or ` + "`" + `psk` + "`" + `) and optionally ` + "`" + `tags` + "`" + `.\nThe response holds the key secret, which Coder stores only as a hash, so save it when you create the key.\nRequires permission to create provisioner daemons in the organization.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -8987,7 +11580,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9010,6 +11603,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/provisionerkeys/daemons": {
             "get": {
+                "description": "Returns each provisioner key in an organization, including the reserved ` + "`" + `user-auth` + "`" + ` key, with the provisioner daemons that connected with it and were seen recently.\nUse it to check which external provisioner daemons are connected.\nReturns only the keys you can read.\nRequires permission to read provisioner daemons in the organization.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -9021,7 +11615,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9047,6 +11641,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/provisionerkeys/{provisionerkey}": {
             "delete": {
+                "description": "Deletes a provisioner key, and daemons that authenticated with it lose their connection.\nYou can't delete the reserved ` + "`" + `built-in` + "`" + `, ` + "`" + `user-auth` + "`" + `, and ` + "`" + `psk` + "`" + ` keys.\nRequires permission to delete provisioner daemons in the organization.\nRequires a Premium license.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -9055,14 +11650,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Provisioner key name",
+                        "description": "Name of the provisioner key to delete.",
                         "name": "provisionerkey",
                         "in": "path",
                         "required": true
@@ -9082,6 +11677,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/idpsync/available-fields": {
             "get": {
+                "description": "Returns the claim field names found in the stored OIDC claims of this organization's members.\nUse it to choose a ` + "`" + `field` + "`" + ` for group or role sync.\nRequires permission to read IdP sync settings in the organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -9093,8 +11689,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9120,6 +11715,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/idpsync/field-values": {
             "get": {
+                "description": "Returns the distinct string values of one claim field in the stored OIDC claims of this organization's members.\nUse it to find the values to put in a group or role ` + "`" + `mapping` + "`" + `.\nRequires permission to read IdP sync settings in the organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -9131,8 +11727,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9140,7 +11735,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "Claim Field",
+                        "description": "Name of the claim field to list values for, such as a field that ` + "`" + `available-fields` + "`" + ` returns. Returns ` + "`" + `400` + "`" + ` when empty.",
                         "name": "claimField",
                         "in": "query",
                         "required": true
@@ -9166,6 +11761,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/idpsync/groups": {
             "get": {
+                "description": "Returns how an organization syncs its groups from the identity provider, including the claim ` + "`" + `field` + "`" + `, the ` + "`" + `mapping` + "`" + ` to Coder groups, and any ` + "`" + `regex_filter` + "`" + `.\nRequires permission to read IdP sync settings in the organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -9177,8 +11773,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9199,6 +11794,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Replaces all of an organization's group sync settings, so any field you omit resets.\nTo change only the claim ` + "`" + `field` + "`" + `, ` + "`" + `regex_filter` + "`" + `, and ` + "`" + `auto_create_missing_groups` + "`" + `, use ` + "`" + `PATCH /api/v2/organizations/{organization}/settings/idpsync/groups/config` + "`" + `, and to add or remove mapping entries, use ` + "`" + `PATCH /api/v2/organizations/{organization}/settings/idpsync/groups/mapping` + "`" + `.\nRequires permission to update IdP sync settings in the organization.\nReturns ` + "`" + `400` + "`" + ` for a request that sets the deprecated ` + "`" + `legacy_group_name_mapping` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9213,14 +11809,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "New settings",
+                        "description": "New group sync settings, which replace the current ones.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9246,6 +11841,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/idpsync/groups/config": {
             "patch": {
+                "description": "Updates an organization's group sync ` + "`" + `field` + "`" + `, ` + "`" + `regex_filter` + "`" + `, and ` + "`" + `auto_create_missing_groups` + "`" + `, and keeps the existing ` + "`" + `mapping` + "`" + `.\nRequires permission to update IdP sync settings in the organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9260,14 +11856,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID or name",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "New config values",
+                        "description": "New values for ` + "`" + `field` + "`" + `, ` + "`" + `regex_filter` + "`" + `, and ` + "`" + `auto_create_missing_groups` + "`" + `. The mapping stays as it is.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9293,6 +11888,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/idpsync/groups/mapping": {
             "patch": {
+                "description": "Adds and removes entries in an organization's group ` + "`" + `mapping` + "`" + `, and keeps the claim ` + "`" + `field` + "`" + `, ` + "`" + `regex_filter` + "`" + `, and ` + "`" + `auto_create_missing_groups` + "`" + `.\nAn entry that appears in both ` + "`" + `add` + "`" + ` and ` + "`" + `remove` + "`" + ` ends up removed.\nRequires permission to update IdP sync settings in the organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9307,8 +11903,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID or name",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9340,6 +11935,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/idpsync/roles": {
             "get": {
+                "description": "Returns how an organization syncs organization roles from the identity provider, including the claim ` + "`" + `field` + "`" + ` and the ` + "`" + `mapping` + "`" + ` to role names.\nRequires permission to read IdP sync settings in the organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -9351,8 +11947,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9373,6 +11968,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Replaces all of an organization's role sync settings, so any field you omit resets.\nTo change only the claim ` + "`" + `field` + "`" + `, use ` + "`" + `PATCH /api/v2/organizations/{organization}/settings/idpsync/roles/config` + "`" + `, and to add or remove mapping entries, use ` + "`" + `PATCH /api/v2/organizations/{organization}/settings/idpsync/roles/mapping` + "`" + `.\nRequires permission to update IdP sync settings in the organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9387,14 +11983,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "New settings",
+                        "description": "New role sync settings, which replace the current ones.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9420,6 +12015,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/idpsync/roles/config": {
             "patch": {
+                "description": "Updates the claim ` + "`" + `field` + "`" + ` that an organization uses for role sync, and keeps the existing ` + "`" + `mapping` + "`" + `.\nRequires permission to update IdP sync settings in the organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9434,14 +12030,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID or name",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "New config values",
+                        "description": "New value for ` + "`" + `field` + "`" + `. The mapping stays as it is.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9467,6 +12062,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/idpsync/roles/mapping": {
             "patch": {
+                "description": "Adds and removes entries in an organization's role ` + "`" + `mapping` + "`" + `, and keeps the claim ` + "`" + `field` + "`" + `.\nAn entry that appears in both ` + "`" + `add` + "`" + ` and ` + "`" + `remove` + "`" + ` ends up removed.\nRequires permission to update IdP sync settings in the organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9481,8 +12077,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID or name",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9514,6 +12109,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/settings/workspace-sharing": {
             "get": {
+                "description": "Returns whether workspaces in an organization can be shared, and whose workspaces can be shared: ` + "`" + `none` + "`" + `, ` + "`" + `everyone` + "`" + `, or ` + "`" + `service_accounts` + "`" + `.\nWhen the deployment disables workspace sharing with ` + "`" + `--disable-workspace-sharing` + "`" + `, ` + "`" + `sharing_globally_disabled` + "`" + ` is ` + "`" + `true` + "`" + ` and ` + "`" + `shareable_workspace_owners` + "`" + ` is ` + "`" + `none` + "`" + ` whatever the organization setting is.",
                 "produces": [
                     "application/json"
                 ],
@@ -9525,8 +12121,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9547,6 +12142,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Sets whose workspaces can be shared in an organization: ` + "`" + `none` + "`" + `, ` + "`" + `everyone` + "`" + `, or ` + "`" + `service_accounts` + "`" + `.\nChoosing ` + "`" + `none` + "`" + ` removes every workspace share in the organization.\nChoosing ` + "`" + `service_accounts` + "`" + ` removes the shares on workspaces that service accounts don't own.\nRequires permission to update the organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9561,14 +12157,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Workspace sharing settings",
+                        "description": "Workspace sharing settings to apply. Set ` + "`" + `shareable_workspace_owners` + "`" + `. The deprecated ` + "`" + `sharing_disabled` + "`" + ` applies only when ` + "`" + `shareable_workspace_owners` + "`" + ` is empty.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9606,8 +12201,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9631,6 +12225,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a template in an organization from an existing template version.\nThe template version must not be archived or already belong to a template, and its import job can still be running.\nRequires permission to create templates in the organization.\nThe organization's Everyone group gets the ` + "`" + `use` + "`" + ` role on the new template unless you set ` + "`" + `disable_everyone_group_access` + "`" + ` to ` + "`" + `true` + "`" + `.\nSettings that need a Premium license, such as ` + "`" + `autostop_requirement` + "`" + `, ` + "`" + `failure_ttl_ms` + "`" + `, and ` + "`" + `require_active_version` + "`" + `, are ignored without one, and ` + "`" + `max_port_share_level` + "`" + ` returns a validation error.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9644,7 +12239,7 @@ const docTemplate = `{
                 "operationId": "create-template-by-organization",
                 "parameters": [
                     {
-                        "description": "Request body",
+                        "description": "Template to create, including the ` + "`" + `template_version_id` + "`" + ` of the version to use as its first version.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9654,7 +12249,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9677,6 +12272,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/templates/examples": {
             "get": {
+                "description": "Returns the starter templates that ship with Coder.\nDeprecated. Use ` + "`" + `GET /api/v2/templates/examples` + "`" + ` instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -9689,8 +12285,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
@@ -9716,6 +12311,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/templates/{templatename}": {
             "get": {
+                "description": "Returns the template with the given name in an organization.\nThe name match is case-insensitive.",
                 "produces": [
                     "application/json"
                 ],
@@ -9727,15 +12323,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Template name",
+                        "description": "Template name. The match is case-insensitive.",
                         "name": "templatename",
                         "in": "path",
                         "required": true
@@ -9758,6 +12353,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/templates/{templatename}/versions/{templateversionname}": {
             "get": {
+                "description": "Returns the version with the given name of a template that you look up by organization and template name.\nWhile the version's import job is pending, the response includes ` + "`" + `matched_provisioners` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -9769,22 +12365,21 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Template name",
+                        "description": "Template name. The match is case-insensitive.",
                         "name": "templatename",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Template version name",
+                        "description": "Template version name. Names are unique within a template.",
                         "name": "templateversionname",
                         "in": "path",
                         "required": true
@@ -9807,6 +12402,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/templates/{templatename}/versions/{templateversionname}/previous": {
             "get": {
+                "description": "Returns the template version that precedes the named version.",
                 "produces": [
                     "application/json"
                 ],
@@ -9847,7 +12443,7 @@ const docTemplate = `{
                         }
                     },
                     "204": {
-                        "description": "No Content"
+                        "description": "The template version has no previous version"
                     }
                 },
                 "security": [
@@ -9859,6 +12455,7 @@ const docTemplate = `{
         },
         "/api/v2/organizations/{organization}/templateversions": {
             "post": {
+                "description": "Creates a template version from an uploaded file or a built-in example and queues an import job that processes it.\nSet either ` + "`" + `file_id` + "`" + `, which you get from ` + "`" + `POST /api/v2/files` + "`" + `, or ` + "`" + `example_id` + "`" + `, but not both.\nSet ` + "`" + `template_id` + "`" + ` to add the version to an existing template, or omit it to create a version for a new template.\nRequires permission to create templates in the organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9873,14 +12470,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
+                        "description": "Organization ID, name, or ` + "`" + `default` + "`" + ` for the default organization.",
                         "name": "organization",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Create template version request",
+                        "description": "Template version to create. Set ` + "`" + `file_id` + "`" + ` or ` + "`" + `example_id` + "`" + ` to choose its source.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9906,6 +12502,7 @@ const docTemplate = `{
         },
         "/api/v2/prebuilds/settings": {
             "get": {
+                "description": "Returns the deployment-wide prebuilds settings, which hold the ` + "`" + `reconciliation_paused` + "`" + ` flag.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -9929,6 +12526,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Updates the deployment-wide prebuilds settings, for example to pause or resume prebuild reconciliation with ` + "`" + `reconciliation_paused` + "`" + `.\nReturns ` + "`" + `304` + "`" + ` when the settings are unchanged.\nRequires permission to update deployment configuration.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9942,7 +12540,7 @@ const docTemplate = `{
                 "operationId": "update-prebuilds-settings",
                 "parameters": [
                     {
-                        "description": "Prebuilds settings request",
+                        "description": "Prebuilds settings to apply. Set ` + "`" + `reconciliation_paused` + "`" + ` to ` + "`" + `true` + "`" + ` to pause prebuild reconciliation for all templates.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9971,6 +12569,7 @@ const docTemplate = `{
         },
         "/api/v2/provisionerkeys/{provisionerkey}": {
             "get": {
+                "description": "Returns the details of the provisioner key that you authenticate with, without its secret.\nAuthenticates with the key in the ` + "`" + `Coder-Provisioner-Daemon-Key` + "`" + ` header instead of a session token, and the response describes that key.",
                 "produces": [
                     "application/json"
                 ],
@@ -9982,7 +12581,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Provisioner Key",
+                        "description": "Placeholder value that Coder ignores. Coder reads the key from the ` + "`" + `Coder-Provisioner-Daemon-Key` + "`" + ` header.",
                         "name": "provisionerkey",
                         "in": "path",
                         "required": true
@@ -10005,6 +12604,7 @@ const docTemplate = `{
         },
         "/api/v2/regions": {
             "get": {
+                "description": "Returns the regions that workspace connections and apps can use, each with its ` + "`" + `healthy` + "`" + ` status and the URLs for path and subdomain apps.\nThe list always includes the primary region, and on deployments with workspace proxies it adds each proxy that isn't deleted or DERP-only.\nThe dashboard's region picker uses this list, and so does ` + "`" + `coder open app` + "`" + ` to build an app URL for a region.\nAny authenticated user can call it.",
                 "produces": [
                     "application/json"
                 ],
@@ -10030,6 +12630,7 @@ const docTemplate = `{
         },
         "/api/v2/replicas": {
             "get": {
+                "description": "Returns the Coder replicas that are active in the deployment, with each replica's hostname, relay address, database latency, and any error.\nRequires permission to read replicas.",
                 "produces": [
                     "application/json"
                 ],
@@ -10058,6 +12659,7 @@ const docTemplate = `{
         },
         "/api/v2/settings/idpsync/available-fields": {
             "get": {
+                "description": "Returns the claim field names found in the stored OIDC claims of all users on the deployment.\nUse it to choose a ` + "`" + `field` + "`" + ` for organization sync.\nRequires permission to read IdP sync settings across the deployment.",
                 "produces": [
                     "application/json"
                 ],
@@ -10066,16 +12668,6 @@ const docTemplate = `{
                 ],
                 "summary": "Get the available idp sync claim fields",
                 "operationId": "get-the-available-idp-sync-claim-fields",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
-                        "name": "organization",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -10096,6 +12688,7 @@ const docTemplate = `{
         },
         "/api/v2/settings/idpsync/field-values": {
             "get": {
+                "description": "Returns the distinct string values of one claim field in the stored OIDC claims of all users on the deployment.\nUse it to find the values to put in an organization ` + "`" + `mapping` + "`" + `.\nRequires permission to read IdP sync settings across the deployment.",
                 "produces": [
                     "application/json"
                 ],
@@ -10107,16 +12700,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Organization ID",
-                        "name": "organization",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
                         "format": "string",
-                        "description": "Claim Field",
+                        "description": "Name of the claim field to list values for, such as a field that ` + "`" + `available-fields` + "`" + ` returns. Returns ` + "`" + `400` + "`" + ` when empty.",
                         "name": "claimField",
                         "in": "query",
                         "required": true
@@ -10142,6 +12727,7 @@ const docTemplate = `{
         },
         "/api/v2/settings/idpsync/organization": {
             "get": {
+                "description": "Returns how the deployment syncs organization membership from the identity provider, including the claim ` + "`" + `field` + "`" + `, the ` + "`" + `mapping` + "`" + ` to organizations, and ` + "`" + `organization_assign_default` + "`" + `.\nThis setting is deployment-wide and isn't scoped to one organization.\nRequires permission to read IdP sync settings across the deployment.",
                 "produces": [
                     "application/json"
                 ],
@@ -10165,6 +12751,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Replaces all of the deployment's organization sync settings, so any field you omit resets.\nTo change only the claim ` + "`" + `field` + "`" + ` and the default-organization setting, use ` + "`" + `PATCH /api/v2/settings/idpsync/organization/config` + "`" + `, and to add or remove mapping entries, use ` + "`" + `PATCH /api/v2/settings/idpsync/organization/mapping` + "`" + `.\nRequires permission to update IdP sync settings across the deployment.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10178,7 +12765,7 @@ const docTemplate = `{
                 "operationId": "update-organization-idp-sync-settings",
                 "parameters": [
                     {
-                        "description": "New settings",
+                        "description": "New organization sync settings, which replace the current ones.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -10204,6 +12791,7 @@ const docTemplate = `{
         },
         "/api/v2/settings/idpsync/organization/config": {
             "patch": {
+                "description": "Updates the claim ` + "`" + `field` + "`" + ` and ` + "`" + `assign_default` + "`" + ` for the deployment's organization sync, and keeps the existing ` + "`" + `mapping` + "`" + `.\nThis setting is deployment-wide and isn't scoped to one organization.\nRequires permission to update IdP sync settings across the deployment.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10217,7 +12805,7 @@ const docTemplate = `{
                 "operationId": "update-organization-idp-sync-config",
                 "parameters": [
                     {
-                        "description": "New config values",
+                        "description": "New values for ` + "`" + `field` + "`" + ` and ` + "`" + `assign_default` + "`" + `. The mapping stays as it is.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -10243,6 +12831,7 @@ const docTemplate = `{
         },
         "/api/v2/settings/idpsync/organization/mapping": {
             "patch": {
+                "description": "Adds and removes entries in the deployment's organization ` + "`" + `mapping` + "`" + `, and keeps the other settings.\nAn entry that appears in both ` + "`" + `add` + "`" + ` and ` + "`" + `remove` + "`" + ` ends up removed.\nRequires permission to update IdP sync settings across the deployment.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10282,6 +12871,7 @@ const docTemplate = `{
         },
         "/api/v2/tailnet": {
             "get": {
+                "description": "Upgrades to a WebSocket that carries a user-scoped tailnet RPC connection, which lets one connection reach every workspace agent you can SSH to.\nClients such as Coder Desktop use it, and it returns ` + "`" + `409` + "`" + ` when the deployment turns on browser-only connections.",
                 "tags": [
                     "Agents"
                 ],
@@ -10301,6 +12891,7 @@ const docTemplate = `{
         },
         "/api/v2/templatebuilder/bases": {
             "get": {
+                "description": "Returns the base templates the template builder offers, with each base's operating system, variables, prerequisites, and workspace agents.\nRequires permission to read templates in at least one organization.\nReturns ` + "`" + `404` + "`" + ` if you lack that permission or the deployment turns off the template builder with ` + "`" + `--disable-template-builder` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -10326,6 +12917,7 @@ const docTemplate = `{
         },
         "/api/v2/templatebuilder/compose": {
             "post": {
+                "description": "Renders a template from a base template and modules, and returns its files as a tar archive without creating a template.\nRequires permission to create templates in at least one organization.\nReturns ` + "`" + `404` + "`" + ` if you lack that permission or the deployment turns off the template builder with ` + "`" + `--disable-template-builder` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10339,7 +12931,7 @@ const docTemplate = `{
                 "operationId": "compose-template-from-base-and-modules",
                 "parameters": [
                     {
-                        "description": "Compose request",
+                        "description": "Base template and modules to compose. ` + "`" + `base_template_id` + "`" + ` is required, and ` + "`" + `modules` + "`" + ` lists the modules to add with their variable values.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -10362,6 +12954,7 @@ const docTemplate = `{
         },
         "/api/v2/templatebuilder/compose/template": {
             "post": {
+                "description": "Renders a template from a base template and modules, validates it with a provisioner import job, and creates it in an organization.\nThe call waits up to 2 minutes for the import and returns ` + "`" + `504` + "`" + ` if it takes longer.\nRequires permission to create templates in the organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10375,7 +12968,7 @@ const docTemplate = `{
                 "operationId": "compose-and-create-a-template",
                 "parameters": [
                     {
-                        "description": "Create template request",
+                        "description": "Base template, modules, and the template to create. ` + "`" + `base_template_id` + "`" + `, ` + "`" + `organization_id` + "`" + `, and ` + "`" + `name` + "`" + ` are required.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -10425,6 +13018,7 @@ const docTemplate = `{
         },
         "/api/v2/templatebuilder/modules": {
             "get": {
+                "description": "Returns the modules you can add to a base template in the template builder.\nSet ` + "`" + `base` + "`" + ` to a base template ID to list only the modules that are compatible with its operating system and that it doesn't already include.\nRequires permission to read templates in at least one organization.",
                 "produces": [
                     "application/json"
                 ],
@@ -10436,7 +13030,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Base template example ID for OS-compatibility filtering",
+                        "description": "ID of a base template from ` + "`" + `GET /api/v2/templatebuilder/bases` + "`" + `. Returns only modules compatible with its operating system and not already included in it. By default, returns all modules.",
                         "name": "base",
                         "in": "query"
                     }
@@ -10458,6 +13052,7 @@ const docTemplate = `{
         },
         "/api/v2/templatebuilder/sessions": {
             "post": {
+                "description": "Reports a template builder session event, such as entering the wizard or completing a compose, for telemetry.\nRequires permission to create templates in at least one organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10468,7 +13063,7 @@ const docTemplate = `{
                 "operationId": "report-a-template-builder-session-event",
                 "parameters": [
                     {
-                        "description": "Session event",
+                        "description": "Session event to report. ` + "`" + `session_id` + "`" + ` and ` + "`" + `event_type` + "`" + ` are required, and ` + "`" + `event_type` + "`" + ` is ` + "`" + `wizard_entry` + "`" + ` or ` + "`" + `compose_completion` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -10520,6 +13115,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/examples": {
             "get": {
+                "description": "Returns the starter templates that ship with Coder.\nPass an example's ` + "`" + `id` + "`" + ` as ` + "`" + `example_id` + "`" + ` to ` + "`" + `POST /api/v2/organizations/{organization}/templateversions` + "`" + ` to create a template version from it.",
                 "produces": [
                     "application/json"
                 ],
@@ -10548,6 +13144,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}": {
             "get": {
+                "description": "Returns a template's settings, such as its active version, workspace lifecycle policies, and deprecation status.\nReturns ` + "`" + `404` + "`" + ` if the template is deleted or you can't read it.",
                 "produces": [
                     "application/json"
                 ],
@@ -10581,6 +13178,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes a template.\nReturns ` + "`" + `400` + "`" + ` if any workspaces still use the template, except prebuilt workspaces, which Coder cleans up afterward.\nRequires permission to delete the template.",
                 "produces": [
                     "application/json"
                 ],
@@ -10614,6 +13212,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Updates a template's settings, such as its name, display name, description, icon, and workspace lifecycle policies.\nSend only the fields you want to change, because omitted fields keep their current values.\nRequires permission to update the template.\nWithout a Premium license, the server ignores ` + "`" + `autostop_requirement` + "`" + `, ` + "`" + `autostart_requirement` + "`" + `, ` + "`" + `allow_user_autostart` + "`" + `, ` + "`" + `allow_user_autostop` + "`" + `, ` + "`" + `failure_ttl_ms` + "`" + `, ` + "`" + `time_til_dormant_ms` + "`" + `, ` + "`" + `time_til_dormant_autodelete_ms` + "`" + `, ` + "`" + `update_workspace_last_used_at` + "`" + `, ` + "`" + `update_workspace_dormant_at` + "`" + `, ` + "`" + `require_active_version` + "`" + `, and a non-empty ` + "`" + `deprecation_message` + "`" + `.\nWithout a Premium license, setting ` + "`" + `max_port_share_level` + "`" + ` to anything other than ` + "`" + `public` + "`" + ` returns a validation error.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10635,7 +13234,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Patch template settings request",
+                        "description": "Template settings to change. Omitted fields keep their current values.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -10661,6 +13260,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}/acl": {
             "get": {
+                "description": "Returns the users and groups that have access to a template, each with its role, either ` + "`" + `admin` + "`" + ` or ` + "`" + `use` + "`" + `.\nRequires permission to update the template.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -10694,6 +13294,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Adds, changes, or removes the users and groups that have access to a template, by mapping user IDs in ` + "`" + `user_perms` + "`" + ` and group IDs in ` + "`" + `group_perms` + "`" + ` to a role, either ` + "`" + `admin` + "`" + ` or ` + "`" + `use` + "`" + `.\nSet a role to an empty string to remove that user or group, and entries you leave out stay as they are.\nRequires permission to create the template, not only to update it.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10715,7 +13316,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Update template ACL request",
+                        "description": "Users and groups to add, change, or remove, each mapped to a template role. An empty role removes the entry.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -10741,6 +13342,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}/acl/available": {
             "get": {
+                "description": "Returns the users and groups you can add to a template's access control list.\nRequires permission to update the template.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -10757,6 +13359,31 @@ const docTemplate = `{
                         "name": "template",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `, with the same keys as ` + "`" + `q` + "`" + ` on ` + "`" + `GET /api/v2/users` + "`" + `. It filters the users, and text without a key, or with the ` + "`" + `search` + "`" + ` key, also matches group names and display names.",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum number of users, and separately of groups, to return. The default, ` + "`" + `0` + "`" + `, returns all of them.",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of users to skip, for paging through users with ` + "`" + `limit` + "`" + `. It doesn't apply to groups.",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "ID of the last user on the previous page. Returns the users after it, and doesn't apply to groups.",
+                        "name": "after_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -10779,6 +13406,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}/daus": {
             "get": {
+                "description": "Returns the number of active users per day for a template over the last 60 days.\nRequires permission to view the template's insights.",
                 "produces": [
                     "application/json"
                 ],
@@ -10795,6 +13423,12 @@ const docTemplate = `{
                         "name": "template",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset from UTC in whole hours, such as ` + "`" + `-2` + "`" + `, that sets where each day starts. The default, ` + "`" + `0` + "`" + `, is UTC.",
+                        "name": "tz_offset",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -10814,6 +13448,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}/prebuilds/invalidate": {
             "post": {
+                "description": "Marks every preset on the template's active version as invalidated, so that Coder replaces the existing prebuilt workspaces for those presets with new ones.\nReturns the invalidated presets.\nRequires permission to update the template.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -10849,6 +13484,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}/versions": {
             "get": {
+                "description": "Returns the versions of a template, oldest first.\nArchived versions are excluded unless you set ` + "`" + `include_archived` + "`" + ` to ` + "`" + `true` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -10869,25 +13505,25 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "After ID",
+                        "description": "ID of the last result on the previous page. Returns the results after it, which pages faster than ` + "`" + `offset` + "`" + `.",
                         "name": "after_id",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Include archived versions in the list",
+                        "description": "Includes archived versions in the list. The default, ` + "`" + `false` + "`" + `, excludes them.",
                         "name": "include_archived",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -10910,6 +13546,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Sets the active version of a template, which is the version new workspaces use by default.\nThe version must belong to the template, must have built successfully, and can't be archived.\nRequires permission to update the template.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10923,7 +13560,7 @@ const docTemplate = `{
                 "operationId": "update-active-template-version-by-template-id",
                 "parameters": [
                     {
-                        "description": "Modified template version",
+                        "description": "Template version to make active, identified by ` + "`" + `id` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -10957,6 +13594,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}/versions/archive": {
             "post": {
+                "description": "Archives the unused versions of a template and returns the IDs it archived.\nBy default, only versions whose import job failed are archived, and setting ` + "`" + `all` + "`" + ` to ` + "`" + `true` + "`" + ` archives every unused version.\nA version is unused when no workspace's latest build uses it and it isn't the template's active version.\nRequires permission to update the template.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10978,7 +13616,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Archive request",
+                        "description": "Archive options. Set ` + "`" + `all` + "`" + ` to ` + "`" + `true` + "`" + ` to archive every unused version instead of only failed ones.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -11004,6 +13642,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}/versions/{templateversionname}": {
             "get": {
+                "description": "Returns the version of a template with the given name.\nWhile the version's import job is pending, the response includes ` + "`" + `matched_provisioners` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -11023,7 +13662,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Template version name",
+                        "description": "Template version name. Names are unique within a template.",
                         "name": "templateversionname",
                         "in": "path",
                         "required": true
@@ -11049,6 +13688,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}": {
             "get": {
+                "description": "Returns a template version, including the status of its import job.\nWhile the import job is pending, the response includes ` + "`" + `matched_provisioners` + "`" + `, which shows how many provisioners can run the job.",
                 "produces": [
                     "application/json"
                 ],
@@ -11082,6 +13722,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Updates the ` + "`" + `name` + "`" + ` or ` + "`" + `message` + "`" + ` of a template version.\nRenaming a version to a name that another version of the same template uses returns ` + "`" + `400` + "`" + `.\nRequires permission to update the template.",
                 "consumes": [
                     "application/json"
                 ],
@@ -11103,7 +13744,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Patch template version request",
+                        "description": "Template version fields to change. Omit ` + "`" + `name` + "`" + ` or ` + "`" + `message` + "`" + ` to keep its current value.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -11129,6 +13770,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/archive": {
             "post": {
+                "description": "Archives a template version so that it no longer appears in version lists by default and new workspaces can't use it.\nReturns ` + "`" + `500` + "`" + ` if a workspace's latest build uses the version or if it is the template's active version.\nRequires permission to update the template.",
                 "produces": [
                     "application/json"
                 ],
@@ -11164,6 +13806,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/cancel": {
             "patch": {
+                "description": "Cancels the import job of a template version that hasn't finished.\nReturns ` + "`" + `400` + "`" + ` if the job has already completed or been canceled.\nRequires permission to update the template.",
                 "produces": [
                     "application/json"
                 ],
@@ -11199,6 +13842,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/dry-run": {
             "post": {
+                "description": "Starts a dry run of a template version, which plans the template with the given workspace name and parameter values without creating a workspace.\nThe response is the dry-run job, so poll it with ` + "`" + `GET /api/v2/templateversions/{templateversion}/dry-run/{jobID}` + "`" + ` or stream its logs, then read the planned resources after it completes.\nThe template version's import job must have finished, or the call returns ` + "`" + `425` + "`" + `.\nRequires permission to create workspaces in the template version's organization.",
                 "consumes": [
                     "application/json"
                 ],
@@ -11220,7 +13864,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Dry-run request",
+                        "description": "Workspace name and parameter values to plan the template version with.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -11246,6 +13890,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/dry-run/{jobID}": {
             "get": {
+                "description": "Returns a dry-run job, including its status and any error.\nUse it to poll until the job succeeds, fails, or is canceled.\nReturns ` + "`" + `403` + "`" + ` if the job isn't a dry run of this template version.",
                 "produces": [
                     "application/json"
                 ],
@@ -11266,7 +13911,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Job ID",
+                        "description": "ID of the dry-run job, returned when you created the dry run.",
                         "name": "jobID",
                         "in": "path",
                         "required": true
@@ -11289,6 +13934,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/dry-run/{jobID}/cancel": {
             "patch": {
+                "description": "Cancels a dry-run job that hasn't completed.\nThe call returns ` + "`" + `400` + "`" + ` if the job has already completed or been canceled.\nRequires permission to update both the template and workspaces owned by the user who started the dry run.",
                 "produces": [
                     "application/json"
                 ],
@@ -11301,7 +13947,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Job ID",
+                        "description": "ID of the dry-run job, returned when you created the dry run.",
                         "name": "jobID",
                         "in": "path",
                         "required": true
@@ -11332,6 +13978,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/dry-run/{jobID}/logs": {
             "get": {
+                "description": "Returns the provisioner logs of a dry-run job.\nInclude the ` + "`" + `follow` + "`" + ` query parameter to upgrade to a WebSocket that sends each new log entry as a JSON message and closes when the job ends.\nWithout ` + "`" + `follow` + "`" + `, the call returns the logs recorded so far, and you can pass the ` + "`" + `id` + "`" + ` of the last log you received as ` + "`" + `after` + "`" + ` to skip logs you already have.",
                 "produces": [
                     "application/json"
                 ],
@@ -11352,26 +13999,26 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Job ID",
+                        "description": "ID of the dry-run job, returned when you created the dry run.",
                         "name": "jobID",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "integer",
-                        "description": "Before Unix timestamp",
+                        "description": "Not used. The server ignores this parameter.",
                         "name": "before",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "After Unix timestamp",
+                        "description": "ID of the last log you already have. Returns only the logs with a higher ID.",
                         "name": "after",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Follow log stream",
+                        "description": "When present, whatever its value, upgrades to a WebSocket that sends existing logs and then new logs until the job finishes.",
                         "name": "follow",
                         "in": "query"
                     },
@@ -11406,6 +14053,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/dry-run/{jobID}/matched-provisioners": {
             "get": {
+                "description": "Returns how many provisioners match a dry-run job's tags and how many of them are available to run it.\nUse it to find out why a dry run is still pending.",
                 "produces": [
                     "application/json"
                 ],
@@ -11426,7 +14074,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Job ID",
+                        "description": "ID of the dry-run job, returned when you created the dry run.",
                         "name": "jobID",
                         "in": "path",
                         "required": true
@@ -11449,6 +14097,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/dry-run/{jobID}/resources": {
             "get": {
+                "description": "Returns the resources that a dry run planned, including their workspace agents.\nThe call returns ` + "`" + `400` + "`" + ` until the job has completed.",
                 "produces": [
                     "application/json"
                 ],
@@ -11469,7 +14118,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Job ID",
+                        "description": "ID of the dry-run job, returned when you created the dry run.",
                         "name": "jobID",
                         "in": "path",
                         "required": true
@@ -11495,6 +14144,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/dynamic-parameters": {
             "get": {
+                "description": "Opens a WebSocket that re-evaluates a template version's parameters as the user fills in the workspace creation form.\nAfter the upgrade, the server sends a JSON message with ` + "`" + `id` + "`" + ` set to ` + "`" + `-1` + "`" + `, ` + "`" + `parameters` + "`" + `, and ` + "`" + `diagnostics` + "`" + `, computed from no inputs.\nSend a JSON message with an ` + "`" + `id` + "`" + `, the current ` + "`" + `inputs` + "`" + `, and optionally an ` + "`" + `owner_id` + "`" + `, and the server replies with a message that has the same ` + "`" + `id` + "`" + ` and the re-evaluated ` + "`" + `parameters` + "`" + ` and ` + "`" + `diagnostics` + "`" + `.\nAn omitted ` + "`" + `owner_id` + "`" + ` keeps the previous owner, which starts as you or as the user in the ` + "`" + `user_id` + "`" + ` query parameter.\nThe server closes the connection after 30 minutes.",
                 "tags": [
                     "Templates"
                 ],
@@ -11508,6 +14158,12 @@ const docTemplate = `{
                         "name": "templateversion",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "ID of the user who owns the workspace for the first evaluation, or ` + "`" + `me` + "`" + ` for the authenticated user. The default is ` + "`" + `me` + "`" + `.",
+                        "name": "user_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -11524,6 +14180,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/dynamic-parameters/evaluate": {
             "post": {
+                "description": "Evaluates the parameters of a template version once for the given ` + "`" + `inputs` + "`" + ` and returns the resulting parameters and any diagnostics.\nUse it to render the workspace creation form, or open ` + "`" + `GET /api/v2/templateversions/{templateversion}/dynamic-parameters` + "`" + ` for a live session.\nThe call returns ` + "`" + `425` + "`" + ` until the template version's import job has finished.",
                 "consumes": [
                     "application/json"
                 ],
@@ -11545,7 +14202,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Initial parameter values",
+                        "description": "Parameter values to evaluate the template version with, as ` + "`" + `inputs` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -11571,6 +14228,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/external-auth": {
             "get": {
+                "description": "Returns the external authentication providers a template version uses and whether the user is authenticated with each.\nSetting ` + "`" + `user_id` + "`" + ` to another user requires permission to create workspaces for that user.",
                 "produces": [
                     "application/json"
                 ],
@@ -11616,6 +14274,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/logs": {
             "get": {
+                "description": "Returns the provisioner logs from a template version's import job, such as ` + "`" + `terraform plan` + "`" + ` output.\nInclude the ` + "`" + `follow` + "`" + ` query parameter to upgrade to a WebSocket that sends each new log entry as a JSON message and closes when the job ends.\nWithout ` + "`" + `follow` + "`" + `, the call returns the logs recorded so far, and you can pass the ` + "`" + `id` + "`" + ` of the last log you received as ` + "`" + `after` + "`" + ` to skip logs you already have.",
                 "produces": [
                     "application/json"
                 ],
@@ -11635,19 +14294,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Before log id",
+                        "description": "Not used. The server ignores this parameter.",
                         "name": "before",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "After log id",
+                        "description": "ID of the last log you already have. Returns only the logs with a higher ID.",
                         "name": "after",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Follow log stream",
+                        "description": "When present, whatever its value, upgrades to a WebSocket that sends existing logs and then new logs until the job finishes.",
                         "name": "follow",
                         "in": "query"
                     },
@@ -11682,6 +14341,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/parameters": {
             "get": {
+                "description": "Always returns an empty array, because this route no longer returns parameter schemas.\nIt exists so that older clients keep working.\nUse ` + "`" + `GET /api/v2/templateversions/{templateversion}/rich-parameters` + "`" + ` instead.",
                 "tags": [
                     "Templates"
                 ],
@@ -11711,6 +14371,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/presets": {
             "get": {
+                "description": "Returns the presets that a template version defines, with the parameter values of each preset.\nPresets that configure prebuilds also include the desired number of prebuilt instances.",
                 "produces": [
                     "application/json"
                 ],
@@ -11749,6 +14410,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/resources": {
             "get": {
+                "description": "Returns the resources that a template version defines, including their workspace agents.\nThe resources belong to the template version and not to any workspace, and the call returns ` + "`" + `400` + "`" + ` until the import job has completed.",
                 "produces": [
                     "application/json"
                 ],
@@ -11787,6 +14449,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/rich-parameters": {
             "get": {
+                "description": "Returns the parameters that a template version defines, such as their types, defaults, and options.\nThe call returns ` + "`" + `425` + "`" + ` until the template version's import job has completed.",
                 "produces": [
                     "application/json"
                 ],
@@ -11825,6 +14488,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/schema": {
             "get": {
+                "description": "Always returns an empty array, because this route no longer returns parameter schemas.\nIt exists so that older clients keep working.\nUse ` + "`" + `GET /api/v2/templateversions/{templateversion}/rich-parameters` + "`" + ` instead.",
                 "tags": [
                     "Templates"
                 ],
@@ -11854,6 +14518,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/unarchive": {
             "post": {
+                "description": "Restores an archived template version so that it appears in version lists and can be used again.\nRequires permission to update the template.",
                 "produces": [
                     "application/json"
                 ],
@@ -11889,6 +14554,7 @@ const docTemplate = `{
         },
         "/api/v2/templateversions/{templateversion}/variables": {
             "get": {
+                "description": "Returns the Terraform variables that a template version declares.\nFor sensitive variables, ` + "`" + `value` + "`" + ` and ` + "`" + `default_value` + "`" + ` are ` + "`" + `*redacted*` + "`" + `.\nReturns ` + "`" + `403` + "`" + ` until the template version's import job has completed.",
                 "produces": [
                     "application/json"
                 ],
@@ -11927,6 +14593,7 @@ const docTemplate = `{
         },
         "/api/v2/updatecheck": {
             "get": {
+                "description": "Returns the latest Coder release and whether the deployment runs it, in ` + "`" + `current` + "`" + `, ` + "`" + `version` + "`" + `, and ` + "`" + `url` + "`" + `.\nDoesn't require a session token, and the route reports the running version as current when update checking is turned off or hasn't succeeded yet.",
                 "produces": [
                     "application/json"
                 ],
@@ -11947,6 +14614,7 @@ const docTemplate = `{
         },
         "/api/v2/users": {
             "get": {
+                "description": "Returns the users you can read, filtered by the ` + "`" + `q` + "`" + ` search query and paged with ` + "`" + `limit` + "`" + `, ` + "`" + `offset` + "`" + `, or ` + "`" + `after_id` + "`" + `.\nUse it to find users by status, role, or login type, for example ` + "`" + `status:active role:owner` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -11958,26 +14626,26 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `name` + "`" + `, ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, ` + "`" + `status` + "`" + `, ` + "`" + `service_account` + "`" + `, ` + "`" + `role` + "`" + `, ` + "`" + `last_seen_after` + "`" + `, ` + "`" + `last_seen_before` + "`" + `, ` + "`" + `created_after` + "`" + `, ` + "`" + `created_before` + "`" + `, ` + "`" + `github_com_user_id` + "`" + `, ` + "`" + `login_type` + "`" + `, and ` + "`" + `search` + "`" + `. Text without a key, or with the ` + "`" + `search` + "`" + ` key, matches the username, name, or email. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "After ID",
+                        "description": "ID of the last result on the previous page. Returns the results after it, which pages faster than ` + "`" + `offset` + "`" + `.",
                         "name": "after_id",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -11997,6 +14665,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a user account, or a service account for automation when ` + "`" + `service_account` + "`" + ` is ` + "`" + `true` + "`" + `.\nRequires permission to create users.\nCreating a service account also requires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12010,7 +14679,7 @@ const docTemplate = `{
                 "operationId": "create-new-user",
                 "parameters": [
                     {
-                        "description": "Create user request",
+                        "description": "User account to create. Set ` + "`" + `organization_ids` + "`" + ` to at least one organization, or ` + "`" + `service_account` + "`" + ` to ` + "`" + `true` + "`" + ` for a service account, which can't have an email or password.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12036,6 +14705,7 @@ const docTemplate = `{
         },
         "/api/v2/users/authmethods": {
             "get": {
+                "description": "Returns whether password, GitHub, and OpenID Connect (OIDC) sign-in are enabled, plus the text and icon for the OIDC sign-in button.\nUse it to decide which sign-in options to offer.\nDoesn't require a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -12051,16 +14721,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.AuthMethods"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/users/first": {
             "get": {
+                "description": "Returns ` + "`" + `200` + "`" + ` when the deployment already has its initial user and ` + "`" + `404` + "`" + ` when it doesn't.\nDoesn't require a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -12076,14 +14742,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.Response"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             },
             "post": {
+                "description": "Creates the initial user in the default organization and gives the user the Owner role.\nWorks only while the deployment has no users, and returns ` + "`" + `409` + "`" + ` after that.\nDoesn't require a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12097,7 +14759,7 @@ const docTemplate = `{
                 "operationId": "create-initial-user",
                 "parameters": [
                     {
-                        "description": "First user request",
+                        "description": "Initial user account to create. ` + "`" + `email` + "`" + `, ` + "`" + `username` + "`" + `, and ` + "`" + `password` + "`" + ` are required.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12113,16 +14775,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.CreateFirstUserResponse"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/users/login": {
             "post": {
+                "description": "Signs in a user with an email address and password, returns a session token in ` + "`" + `session_token` + "`" + `, and sets the session cookie.\nWorks only for users with the ` + "`" + `password` + "`" + ` login type, and returns ` + "`" + `403` + "`" + ` when password authentication is turned off.\nDoesn't require a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12136,7 +14794,7 @@ const docTemplate = `{
                 "operationId": "log-in-user",
                 "parameters": [
                     {
-                        "description": "Login request",
+                        "description": "Email address and password of the user to sign in.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12157,6 +14815,7 @@ const docTemplate = `{
         },
         "/api/v2/users/logout": {
             "post": {
+                "description": "Signs you out by deleting the API key that authenticated the request and clearing the session cookie.\nAlso deletes the API keys that workspace apps on subdomains use, so those apps ask you to sign in again.",
                 "produces": [
                     "application/json"
                 ],
@@ -12182,6 +14841,7 @@ const docTemplate = `{
         },
         "/api/v2/users/oauth2/github/callback": {
             "get": {
+                "description": "Finishes a GitHub sign-in by exchanging the authorization code, setting the session cookie, and redirecting the browser to the page that started the sign-in, or returning that path as ` + "`" + `redirect_url` + "`" + ` when GitHub device flow is enabled.\nGitHub redirects the browser here after you authorize, so you don't call this route directly.\nDoesn't require a session token.",
                 "tags": [
                     "Users"
                 ],
@@ -12191,16 +14851,12 @@ const docTemplate = `{
                     "307": {
                         "description": "Temporary Redirect"
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/users/oauth2/github/device": {
             "get": {
+                "description": "Starts the device authorization flow for GitHub and returns the ` + "`" + `device_code` + "`" + `, ` + "`" + `user_code` + "`" + `, and ` + "`" + `verification_uri` + "`" + ` to show to the user.\nReturns ` + "`" + `400` + "`" + ` unless GitHub OAuth2 and its device flow are enabled.\nDoesn't require a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -12216,16 +14872,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.ExternalAuthDevice"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/users/oidc-claims": {
             "get": {
+                "description": "Returns the merged OpenID Connect (OIDC) claims from your last OIDC login, where userinfo claims take precedence over ID token claims.\nReturns ` + "`" + `400` + "`" + ` unless your account uses the ` + "`" + `oidc` + "`" + ` login type.",
                 "produces": [
                     "application/json"
                 ],
@@ -12251,6 +14903,7 @@ const docTemplate = `{
         },
         "/api/v2/users/oidc/callback": {
             "get": {
+                "description": "Finishes an OpenID Connect (OIDC) sign-in by exchanging the authorization code, setting the session cookie, and redirecting the browser to the page that started the sign-in.\nYour identity provider redirects the browser here after you sign in, so you don't call this route directly.\nDoesn't require a session token.",
                 "tags": [
                     "Users"
                 ],
@@ -12260,16 +14913,12 @@ const docTemplate = `{
                     "307": {
                         "description": "Temporary Redirect"
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/users/otp/change-password": {
             "post": {
+                "description": "Sets a new password for the user with the given email address when you supply the one-time passcode from ` + "`" + `POST /api/v2/users/otp/request` + "`" + `, and revokes all of that user's API keys.\nReturns ` + "`" + `400` + "`" + ` when the passcode is wrong or expired, or when the new password matches the old one.\nDoesn't require a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12280,7 +14929,7 @@ const docTemplate = `{
                 "operationId": "change-password-with-a-one-time-passcode",
                 "parameters": [
                     {
-                        "description": "Change password request",
+                        "description": "Email address of the account, the one-time passcode, and the new password. The new password must meet the password requirements.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12298,6 +14947,7 @@ const docTemplate = `{
         },
         "/api/v2/users/otp/request": {
             "post": {
+                "description": "Requests a one-time passcode for resetting a password, which Coder delivers to the user as a notification and which expires after 20 minutes.\nReturns ` + "`" + `204` + "`" + ` whether or not an account with that email address exists, so the response doesn't reveal which addresses are registered.\nReturns ` + "`" + `403` + "`" + ` when password authentication is turned off, and doesn't require a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12308,7 +14958,7 @@ const docTemplate = `{
                 "operationId": "request-one-time-passcode",
                 "parameters": [
                     {
-                        "description": "One-time passcode request",
+                        "description": "Email address of the account to reset the password for.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12326,6 +14976,7 @@ const docTemplate = `{
         },
         "/api/v2/users/roles": {
             "get": {
+                "description": "Returns the site-wide roles, built-in and custom, with the permissions each one grants.\nThe response leaves out the ` + "`" + `member` + "`" + ` role, which every user holds.\nEach role has an ` + "`" + `assignable` + "`" + ` field that tells you whether you can assign it.\nRequires permission to read role assignments, which every user has.",
                 "produces": [
                     "application/json"
                 ],
@@ -12354,6 +15005,7 @@ const docTemplate = `{
         },
         "/api/v2/users/validate-password": {
             "post": {
+                "description": "Checks whether a password meets Coder's password requirements, returning ` + "`" + `valid` + "`" + ` and, when it doesn't, the reason in ` + "`" + `details` + "`" + `.\nUse it to give feedback on a new password before you set it.\nDoesn't require a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12367,7 +15019,7 @@ const docTemplate = `{
                 "operationId": "validate-user-password",
                 "parameters": [
                     {
-                        "description": "Validate user password request",
+                        "description": "Password to check against the password requirements.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12383,16 +15035,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.ValidateUserPasswordResponse"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/users/{user}": {
             "get": {
+                "description": "Returns a user's account details, including status, login type, and organization IDs.\nYou can read your own account, and reading other users requires permission to read users.",
                 "produces": [
                     "application/json"
                 ],
@@ -12404,7 +15052,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12425,6 +15073,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes a user account and notifies the deployment's user admins.\nRequires permission to delete users.\nYou can't delete yourself or a user who still has workspaces, so delete their workspaces first.",
                 "tags": [
                     "Users"
                 ],
@@ -12433,7 +15082,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12453,6 +15102,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/ai-provider-keys": {
             "get": {
+                "description": "Lists the AI providers visible to a user, and shows whether the user and the deployment each have a key set.\nIt never returns key values. Reading another user's configuration requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -12464,7 +15114,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12490,6 +15140,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/ai-provider-keys/{aiProvider}": {
             "put": {
+                "description": "Sets a user's own API key for an AI provider, replacing any key already stored.\nThe call returns ` + "`" + `403` + "`" + ` when the deployment sets ` + "`" + `--ai-gateway-allow-byok=false` + "`" + `, and ` + "`" + `412` + "`" + ` when the provider isn't enabled. Changing another user's key requires permission to update personal user data.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12504,7 +15155,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12518,7 +15169,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Request body",
+                        "description": "API key to store for the provider. It can't be empty or have leading or trailing whitespace.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12542,6 +15193,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes a user's stored API key for an AI provider.\nDeleting another user's key requires permission to update personal user data.",
                 "tags": [
                     "Chats"
                 ],
@@ -12550,7 +15202,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12578,6 +15230,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/ai/budget/override": {
             "get": {
+                "description": "Returns the AI budget override of a user, which replaces the budgets of their groups.\nReturns ` + "`" + `404` + "`" + ` if the user has no override.\nRequires permission to read the user, which you have for yourself.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -12589,7 +15242,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12610,6 +15263,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Creates or replaces the AI budget override of a user, which sets their spend limit instead of the budgets of their groups and attributes their spend to the group in ` + "`" + `group_id` + "`" + `.\nThe user must be a member of that group, and you can't set an override for a system user.\nRequires permission to update both the user and the group.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12624,13 +15278,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Upsert user AI budget override request",
+                        "description": "AI budget override for the user. ` + "`" + `group_id` + "`" + ` is the group that the user's spend is attributed to. ` + "`" + `spend_limit_micros` + "`" + ` is the user's limit for each budget period, in millionths of a dollar, from ` + "`" + `0` + "`" + ` to ` + "`" + `1000000000000` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12654,6 +15308,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes the AI budget override of a user, which returns them to the budget of their effective group.\nReturns ` + "`" + `404` + "`" + ` if the user has no override.\nRequires permission to update both the user and the group the override attributes spend to.\nRequires a Premium license.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -12662,7 +15317,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12682,6 +15337,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/ai/spend": {
             "get": {
+                "description": "Returns the user's site-wide effective AI budget and spend in the current budget period.\nThe effective group is resolved across all of the user's organizations, the same way AI Gateway resolves a budget for a request that is not scoped to an organization.\nThe response does not depend on which organizations the caller can read.\nTo see spend per organization, use GET /users/{user}/ai/spend/organizations.\nRequires permission to read the user, which you have for yourself.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -12693,7 +15349,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12714,8 +15370,44 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v2/users/{user}/ai/spend/organizations": {
+            "get": {
+                "description": "Returns the user's effective AI budget and current-period spend in each organization that the user is a current member of and that the caller can read.\nOrganizations the caller cannot read are omitted, so the response for a given user can differ between callers.\nEach organization's effective group is resolved the same way AI Gateway resolves a budget for a request in that organization, falling back to the organization's Everyone group.\norganization_id is the organization of the user's site-wide effective group, as reported by GET /users/{user}/ai/spend, and is null when that organization is not in organizations.\nAccess requires permission to read the user, as for GET /users/{user}/ai/spend.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get user AI spend by organization",
+                "operationId": "get-user-ai-spend-by-organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, username, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserOrganizationsAISpendStatus"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/users/{user}/appearance": {
             "get": {
+                "description": "Returns the user's appearance settings: theme preference, theme mode, light and dark themes, and terminal font.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -12727,7 +15419,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12748,6 +15440,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets the user's theme and terminal font, using one theme for every mode or separate light and dark themes.\nYou can update your own settings, and updating another user's settings requires permission to update personal user data.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12762,13 +15455,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "New appearance settings",
+                        "description": "New appearance settings. ` + "`" + `theme_preference` + "`" + ` and ` + "`" + `terminal_font` + "`" + ` are required. Set ` + "`" + `theme_mode` + "`" + ` to ` + "`" + `single` + "`" + ` or ` + "`" + `sync` + "`" + `, and set ` + "`" + `theme_light` + "`" + ` and ` + "`" + `theme_dark` + "`" + ` when ` + "`" + `theme_mode` + "`" + ` is ` + "`" + `sync` + "`" + `. Omit ` + "`" + `theme_mode` + "`" + ` to keep the saved mode and themes.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12792,52 +15485,9 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v2/users/{user}/autofill-parameters": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Users"
-                ],
-                "summary": "Get autofill build parameters for user",
-                "operationId": "get-autofill-build-parameters-for-user",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "User ID, username, or me",
-                        "name": "user",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Template ID",
-                        "name": "template_id",
-                        "in": "query",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/codersdk.UserParameter"
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
-            }
-        },
         "/api/v2/users/{user}/convert-login": {
             "post": {
+                "description": "Starts converting a password-based account to GitHub or OpenID Connect (OIDC) sign-in, and returns an OAuth state string that expires after 5 minutes.\nThe call also sets a cookie, so finish the conversion by signing in with the identity provider in the same browser before it expires.\nRequires the user's current password in ` + "`" + `password` + "`" + `, and works only for users with the ` + "`" + `password` + "`" + ` login type.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12851,7 +15501,7 @@ const docTemplate = `{
                 "operationId": "convert-user-from-password-to-oauth-authentication",
                 "parameters": [
                     {
-                        "description": "Convert request",
+                        "description": "Login type to convert to, which is ` + "`" + `github` + "`" + ` or ` + "`" + `oidc` + "`" + `, and the user's current password.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -12861,7 +15511,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12884,6 +15534,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/gitsshkey": {
             "get": {
+                "description": "Returns the user's public Git SSH key and never the private key.\nYou can read your own key, and reading another user's key requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -12895,7 +15546,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12916,6 +15567,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Replaces the user's Git SSH key with a newly generated key pair and returns the new public key.\nUpdate your Git provider with the new public key, because Coder no longer has the old private key.\nYou can regenerate your own key, and regenerating another user's key requires permission to update personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -12927,7 +15579,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12950,6 +15602,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/keys": {
             "post": {
+                "description": "Creates a session API key for the user, like the one the CLI uses to log in, and returns it in ` + "`" + `key` + "`" + `.\nThe new key can't grant more than the key you call with, and creating a key for another user requires permission to create API keys for that user.",
                 "produces": [
                     "application/json"
                 ],
@@ -12961,7 +15614,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -12984,6 +15637,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/keys/tokens": {
             "get": {
+                "description": "Lists the user's API tokens, leaving out expired tokens unless ` + "`" + `include_expired` + "`" + ` is ` + "`" + `true` + "`" + `.\nReturns only the tokens you can read, so you can list your own tokens, and listing another user's tokens requires permission to read that user's API keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -12995,15 +15649,21 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "boolean",
-                        "description": "Include expired tokens in the list",
+                        "description": "Set to ` + "`" + `true` + "`" + ` to include expired tokens. The default is ` + "`" + `false` + "`" + `.",
                         "name": "include_expired",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Set to ` + "`" + `true` + "`" + ` to list the tokens of every user you can read instead of only this user's. The default is ` + "`" + `false` + "`" + `.",
+                        "name": "include_all",
                         "in": "query"
                     }
                 ],
@@ -13025,6 +15685,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates an API token for the user and returns it in ` + "`" + `key` + "`" + `, with the scopes, allow list, and lifetime you request.\nWithout ` + "`" + `lifetime` + "`" + `, the token lasts for the deployment's default token lifetime, and ` + "`" + `lifetime` + "`" + ` can't exceed the deployment's maximum token lifetime, which is set separately for users with the Owner role.\nThe token can't grant more than the key you call with, and creating a token for another user requires permission to create API keys for that user.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13039,13 +15700,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Create token request",
+                        "description": "Token to create. ` + "`" + `lifetime` + "`" + ` is a duration in nanoseconds. ` + "`" + `scopes` + "`" + ` lists the scopes to grant, from ` + "`" + `GET /api/v2/auth/scopes` + "`" + `, and defaults to the scopes of the key you call with. ` + "`" + `token_name` + "`" + ` names the token, and a name is generated when you omit it. ` + "`" + `allow_list` + "`" + ` limits the resources the token can reach.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13071,6 +15732,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/keys/tokens/tokenconfig": {
             "get": {
+                "description": "Returns the longest lifetime that a user's API tokens can have, in ` + "`" + `max_token_lifetime` + "`" + `.\nUsers with the Owner role get the maximum admin token lifetime, and every other user gets the maximum token lifetime.",
                 "produces": [
                     "application/json"
                 ],
@@ -13082,7 +15744,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13105,6 +15767,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/keys/tokens/{keyname}": {
             "get": {
+                "description": "Returns the metadata of one of the user's API tokens by its token name, such as its scopes, expiry, and last use.\nThe response never includes the token secret.\nYou can read your own tokens, and reading another user's tokens requires permission to read that user's API keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -13116,7 +15779,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13124,7 +15787,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "Key Name",
+                        "description": "Name of the token, as set by ` + "`" + `token_name` + "`" + ` when you created it.",
                         "name": "keyname",
                         "in": "path",
                         "required": true
@@ -13147,6 +15810,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/keys/{keyid}": {
             "get": {
+                "description": "Returns the metadata of an API key by its ID, such as its scopes, expiry, and last use.\nThe response never includes the key secret.\nYou can read your own API keys, and reading another user's keys requires permission to read that user's API keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -13158,7 +15822,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13166,7 +15830,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "Key ID",
+                        "description": "ID of the API key, which is the part of the key before the hyphen.",
                         "name": "keyid",
                         "in": "path",
                         "required": true
@@ -13187,6 +15851,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes an API key by its ID, so the key can no longer authenticate requests.\nYou can delete your own API keys, and deleting another user's key requires permission to delete that user's API keys.",
                 "tags": [
                     "Users"
                 ],
@@ -13195,7 +15860,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13203,7 +15868,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "Key ID",
+                        "description": "ID of the API key, which is the part of the key before the hyphen.",
                         "name": "keyid",
                         "in": "path",
                         "required": true
@@ -13223,6 +15888,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/keys/{keyid}/expire": {
             "put": {
+                "description": "Expires an API key immediately by setting its expiry to now, which keeps the key's record.\nDoes nothing when the key has already expired.\nYou can expire your own API keys, and expiring another user's key requires permission to update that user's API keys.",
                 "tags": [
                     "Users"
                 ],
@@ -13231,7 +15897,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13239,7 +15905,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "string",
-                        "description": "Key ID",
+                        "description": "ID of the API key, which is the part of the key before the hyphen.",
                         "name": "keyid",
                         "in": "path",
                         "required": true
@@ -13271,6 +15937,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/login-type": {
             "get": {
+                "description": "Returns the user's login type, such as ` + "`" + `password` + "`" + `, ` + "`" + `github` + "`" + `, or ` + "`" + `oidc` + "`" + `.\nYou can only query your own login type, so use ` + "`" + `me` + "`" + ` or your own user ID.\nFor any other user, the call returns ` + "`" + `403` + "`" + ` if you can read that user and ` + "`" + `404` + "`" + ` otherwise.",
                 "produces": [
                     "application/json"
                 ],
@@ -13282,7 +15949,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13305,6 +15972,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/notifications/preferences": {
             "get": {
+                "description": "Returns the per-template notification preferences a user has set, including whether each template is turned off.\nYou can read your own preferences, and reading another user's requires permission to read that user's notification preferences.",
                 "produces": [
                     "application/json"
                 ],
@@ -13316,7 +15984,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13340,6 +16008,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Turns notification templates on or off for a user, using a map of template IDs to ` + "`" + `true` + "`" + ` (turned off) or ` + "`" + `false` + "`" + ` (turned on), and returns all of their preferences.\nYou can update your own preferences, and updating another user's requires permission to update that user's notification preferences.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13353,7 +16022,7 @@ const docTemplate = `{
                 "operationId": "update-user-notification-preferences",
                 "parameters": [
                     {
-                        "description": "Preferences",
+                        "description": "Notification template IDs mapped to ` + "`" + `true` + "`" + ` to turn a template off or ` + "`" + `false` + "`" + ` to turn it on, in ` + "`" + `template_disabled_map` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13363,7 +16032,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13389,6 +16058,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/organizations": {
             "get": {
+                "description": "Returns the organizations the user belongs to.\nReturns only the organizations you can read.",
                 "produces": [
                     "application/json"
                 ],
@@ -13400,7 +16070,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13426,6 +16096,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/organizations/{organizationname}": {
             "get": {
+                "description": "Returns the organization with the given name if you can read it.\nThe lookup uses only the organization name, so it doesn't check that the user is a member.",
                 "produces": [
                     "application/json"
                 ],
@@ -13437,14 +16108,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Organization name",
+                        "description": "Name of the organization, not its ID.",
                         "name": "organizationname",
                         "in": "path",
                         "required": true
@@ -13467,6 +16138,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/password": {
             "put": {
+                "description": "Changes a user's password and revokes all of the user's API keys.\nWorks only for users with the ` + "`" + `password` + "`" + ` login type, and changing your own password requires ` + "`" + `old_password` + "`" + `.\nChanging another user's password requires permission to update personal user data, and only an Owner can change an Owner's password.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13478,13 +16150,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update password request",
+                        "description": "Current password in ` + "`" + `old_password` + "`" + `, which is required when you change your own password, and the new password in ` + "`" + `password` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13507,6 +16179,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/preferences": {
             "get": {
+                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, and the order of the chat overview sections.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -13518,7 +16191,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13539,6 +16212,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Updates the user's Coder Agents chat preferences and returns all of them.\nFields you omit keep their current values.\nYou can update your own settings, and updating another user's settings requires permission to update personal user data.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13553,13 +16227,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "New preference settings",
+                        "description": "New preference settings. ` + "`" + `thinking_display_mode` + "`" + ` accepts ` + "`" + `auto` + "`" + `, ` + "`" + `preview` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `shell_tool_display_mode` + "`" + ` and ` + "`" + `code_diff_display_mode` + "`" + ` accept ` + "`" + `auto` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `agent_chat_send_shortcut` + "`" + ` accepts ` + "`" + `enter` + "`" + ` or ` + "`" + `modifier_enter` + "`" + `. ` + "`" + `chat_overview_section_order` + "`" + ` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13585,6 +16259,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/profile": {
             "put": {
+                "description": "Updates a user's username, display name, and avatar URL.\nChanging a username, including your own, requires permission to update users, and updating another user's profile requires permission to update personal user data.\nThe avatar URL applies only to users with the ` + "`" + `password` + "`" + ` or ` + "`" + `none` + "`" + ` login type.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13599,13 +16274,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Updated profile",
+                        "description": "Updated profile. ` + "`" + `username` + "`" + ` is required. ` + "`" + `avatar_url` + "`" + ` is ignored for users whose login type isn't ` + "`" + `password` + "`" + ` or ` + "`" + `none` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13631,6 +16306,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/quiet-hours": {
             "get": {
+                "description": "Returns the daily quiet hours schedule that applies to a user, which is the deployment default until the user sets their own.\nCheck ` + "`" + `user_set` + "`" + ` to see whether the user set the schedule, and ` + "`" + `user_can_set` + "`" + ` to see whether the deployment lets users set their own.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -13642,8 +16318,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "User ID",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13667,6 +16342,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Sets the daily quiet hours schedule for a user, as a cron expression with a single time and an optional ` + "`" + `CRON_TZ=` + "`" + ` prefix, for example ` + "`" + `CRON_TZ=UTC 0 0 * * *` + "`" + `.\nReturns ` + "`" + `403` + "`" + ` when the deployment doesn't let users set their own schedule, which ` + "`" + `--allow-custom-quiet-hours=false` + "`" + ` controls.\nYou can update your own schedule, and updating another user's schedule requires permission to update personal user data.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13681,14 +16357,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "User ID",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update schedule request",
+                        "description": "Quiet hours schedule to set.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13717,6 +16392,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/roles": {
             "get": {
+                "description": "Returns the user's site-wide roles and their roles in each organization.\nYou can read your own roles, and reading another user's roles requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -13728,7 +16404,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13749,6 +16425,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Replaces the user's site-wide roles with the given ` + "`" + `roles` + "`" + `.\nRequires permission to assign roles, but you can assign only the roles that your own roles allow.\nYou can't change your own roles, or the roles of an OIDC user while OIDC role sync is enabled.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13763,13 +16440,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update roles request",
+                        "description": "Site-wide role names to assign, such as ` + "`" + `template-admin` + "`" + `. The list replaces the user's current site-wide roles.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13795,6 +16472,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/secrets": {
             "get": {
+                "description": "Returns the metadata of a user's secrets, without their values.\nYou can read only your own secrets.",
                 "produces": [
                     "application/json"
                 ],
@@ -13806,7 +16484,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -13830,6 +16508,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a secret for a user and returns its metadata without its value.\nAn enabled secret is injected into the user's workspaces as the environment variable ` + "`" + `env_name` + "`" + `, the file ` + "`" + `file_path` + "`" + `, or both, so it needs at least one of them.\nEach user can store up to 50 secrets, 200 KiB across all secrets, and 24 KiB in total for secrets that set an ` + "`" + `env_name` + "`" + `, and exceeding one of these limits returns ` + "`" + `400` + "`" + `.\nThe byte totals count stored bytes, and when the deployment sets ` + "`" + `--external-token-encryption-keys` + "`" + `, a stored value is about a third larger than the value you send.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13844,13 +16523,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Create secret request",
+                        "description": "Secret to create. ` + "`" + `name` + "`" + ` and ` + "`" + `value` + "`" + ` are required, and ` + "`" + `value` + "`" + ` can be up to 24 KiB. ` + "`" + `enabled` + "`" + ` defaults to ` + "`" + `true` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13888,6 +16567,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/secrets/batch": {
             "post": {
+                "description": "Creates several secrets at once from the contents of a secrets file, and returns their metadata without the values.\nSet ` + "`" + `format` + "`" + ` to ` + "`" + `env` + "`" + `, ` + "`" + `json` + "`" + `, or ` + "`" + `yaml` + "`" + `, and ` + "`" + `content` + "`" + ` to the file's text.\nThe file can hold up to 50 secrets.\nThe per-user limits of 50 secrets, 200 KiB across all secrets, and 24 KiB in total for secrets that set an ` + "`" + `env_name` + "`" + ` include the secrets the user already has, and exceeding one returns ` + "`" + `400` + "`" + `.\nThe byte totals count stored bytes, and when the deployment sets ` + "`" + `--external-token-encryption-keys` + "`" + `, a stored value is about a third larger than the value in the file.\nThe import is atomic, so if any entry is invalid or would exceed a limit, none are created.\nA key that isn't a valid environment variable name is imported with no ` + "`" + `env_name` + "`" + ` and with ` + "`" + `enabled` + "`" + ` set to ` + "`" + `false` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13902,13 +16582,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Import secrets request",
+                        "description": "Secrets file to import. ` + "`" + `format` + "`" + ` is ` + "`" + `env` + "`" + `, ` + "`" + `json` + "`" + `, or ` + "`" + `yaml` + "`" + `, and ` + "`" + `content` + "`" + ` is the file's text, up to 1 MiB.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -13955,6 +16635,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/secrets/{name}": {
             "get": {
+                "description": "Returns the metadata of one of a user's secrets by name, without its value.",
                 "produces": [
                     "application/json"
                 ],
@@ -13966,14 +16647,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Secret name",
+                        "description": "Name of the secret, as set when it was created.",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -13994,6 +16675,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes one of a user's secrets by name.",
                 "tags": [
                     "Secrets"
                 ],
@@ -14002,14 +16684,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Secret name",
+                        "description": "Name of the secret, as set when it was created.",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -14027,6 +16709,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Updates the fields you send on one of a user's secrets and returns its metadata.\nSend at least one field, and keep an ` + "`" + `env_name` + "`" + ` or ` + "`" + `file_path` + "`" + ` on a secret that stays enabled.\nEach user can store up to 50 secrets, 200 KiB across all secrets, and 24 KiB in total for secrets that set an ` + "`" + `env_name` + "`" + `, and exceeding one of these limits returns ` + "`" + `400` + "`" + `.\nThe byte totals count stored bytes, and when the deployment sets ` + "`" + `--external-token-encryption-keys` + "`" + `, a stored value is about a third larger than the value you send.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14041,20 +16724,20 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, username, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Secret name",
+                        "description": "Name of the secret, as set when it was created.",
                         "name": "name",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update secret request",
+                        "description": "Fields to change. Send at least one field, and fields you omit stay as they are. ` + "`" + `value` + "`" + ` can be up to 24 KiB.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -14092,6 +16775,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/status/activate": {
             "put": {
+                "description": "Sets a user's status to ` + "`" + `active` + "`" + `, for example to reactivate a suspended account.\nRequires permission to update users.",
                 "produces": [
                     "application/json"
                 ],
@@ -14103,7 +16787,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -14126,6 +16810,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/status/suspend": {
             "put": {
+                "description": "Suspends a user account by setting its status to ` + "`" + `suspended` + "`" + `, which stops the user from signing in.\nRequires permission to update users.\nYou can't suspend yourself or a user with the Owner role.",
                 "produces": [
                     "application/json"
                 ],
@@ -14137,7 +16822,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -14273,8 +16958,89 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v2/users/{user}/workspace-schedule": {
+            "get": {
+                "description": "Returns the schedule that the user's new workspaces get when created without one, or an empty schedule if none is saved.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Get user default workspace schedule",
+                "operationId": "get-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Update user default workspace schedule",
+                "operationId": "update-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New default workspace schedule",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateUserDefaultWorkspaceScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/users/{user}/workspace/{workspacename}": {
             "get": {
+                "description": "Returns one workspace, found by its owner and name, including its latest build and template.\nUse it when you know the workspace name but not its ID.",
                 "produces": [
                     "application/json"
                 ],
@@ -14286,21 +17052,21 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Workspace name",
+                        "description": "Name of the workspace, owned by ` + "`" + `user` + "`" + `.",
                         "name": "workspacename",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "boolean",
-                        "description": "Return data instead of HTTP 404 if the workspace is deleted",
+                        "description": "Set to ` + "`" + `true` + "`" + ` to return a deleted workspace. Otherwise the call returns ` + "`" + `404` + "`" + ` for a deleted workspace.",
                         "name": "include_deleted",
                         "in": "query"
                     },
@@ -14328,6 +17094,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/workspace/{workspacename}/builds/{buildnumber}": {
             "get": {
+                "description": "Returns one workspace build, found by the workspace's owner, the workspace name, and the build number.\nUse it when you know the workspace name but not its ID.",
                 "produces": [
                     "application/json"
                 ],
@@ -14339,14 +17106,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Workspace name",
+                        "description": "Name of the workspace, owned by ` + "`" + `user` + "`" + `.",
                         "name": "workspacename",
                         "in": "path",
                         "required": true
@@ -14354,7 +17121,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "number",
-                        "description": "Build number",
+                        "description": "Number of the build within the workspace.",
                         "name": "buildnumber",
                         "in": "path",
                         "required": true
@@ -14392,13 +17159,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Username, UUID, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Create workspace request",
+                        "description": "Workspace to create. Set ` + "`" + `name` + "`" + ` and either ` + "`" + `template_id` + "`" + ` or ` + "`" + `template_version_id` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -14424,6 +17191,7 @@ const docTemplate = `{
         },
         "/api/v2/workspace-quota/{user}": {
             "get": {
+                "description": "Returns a user's workspace quota in the default organization.\nDeprecated. Use ` + "`" + `GET /api/v2/organizations/{organization}/members/{user}/workspace-quota` + "`" + ` instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -14436,7 +17204,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "User ID, name, or me",
+                        "description": "User ID, username, or ` + "`" + `me` + "`" + ` for the authenticated user.",
                         "name": "user",
                         "in": "path",
                         "required": true
@@ -14459,6 +17227,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/aws-instance-identity": {
             "post": {
+                "description": "Exchanges a signed AWS instance identity for the session token of the workspace agent that runs on that instance.\nThe workspace agent calls this to authenticate on an AWS instance, and the instance must belong to the workspace's latest build.\nDoesn't require a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14488,16 +17257,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/agentsdk.AuthenticateResponse"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/workspaceagents/azure-instance-identity": {
             "post": {
+                "description": "Exchanges a signed Azure instance identity for the session token of the workspace agent that runs on that instance.\nThe workspace agent calls this to authenticate on an Azure instance, and the instance must belong to the workspace's latest build.\nDoesn't require a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14527,12 +17292,7 @@ const docTemplate = `{
                             "$ref": "#/definitions/agentsdk.AuthenticateResponse"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/workspaceagents/connection": {
@@ -14565,6 +17325,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/google-instance-identity": {
             "post": {
+                "description": "Exchanges a signed Google Cloud instance identity for the session token of the workspace agent that runs on that instance.\nThe workspace agent calls this to authenticate on a Google Cloud instance, and the instance must belong to the workspace's latest build.\nDoesn't require a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14594,16 +17355,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/agentsdk.AuthenticateResponse"
                         }
                     }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ]
+                }
             }
         },
         "/api/v2/workspaceagents/me/app-status": {
             "patch": {
+                "description": "Sets the state and message of one of the calling agent's workspace apps.\nLegacy workspace agents call this route, and other agents use ` + "`" + `UpdateAppStatus` + "`" + ` on the Agent API instead.\nAuthenticates with the workspace agent token instead of a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14618,7 +17375,7 @@ const docTemplate = `{
                 "deprecated": true,
                 "parameters": [
                     {
-                        "description": "app status",
+                        "description": "App status to set. ` + "`" + `app_slug` + "`" + ` selects the workspace app, ` + "`" + `state` + "`" + ` is one of ` + "`" + `working` + "`" + `, ` + "`" + `idle` + "`" + `, ` + "`" + `complete` + "`" + `, or ` + "`" + `failure` + "`" + `, and ` + "`" + `message` + "`" + ` is the status text.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -14644,6 +17401,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/me/external-auth": {
             "get": {
+                "description": "Returns an access token for an external authentication provider on behalf of the workspace owner, or a login URL when the owner hasn't linked the provider yet.\nThe workspace agent calls this for Git credentials and ` + "`" + `coder external-auth access-token` + "`" + `, with either ` + "`" + `match` + "`" + ` or ` + "`" + `id` + "`" + ` but not both.\nAuthenticates with the workspace agent token instead of a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -14655,21 +17413,19 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Match",
+                        "description": "URL or hostname that selects the external authentication provider by its configured regex. Pass ` + "`" + `match` + "`" + ` or ` + "`" + `id` + "`" + `, not both.",
                         "name": "match",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Provider ID",
+                        "description": "ID of the external authentication provider, as configured on the deployment. Pass ` + "`" + `id` + "`" + ` or ` + "`" + `match` + "`" + `, not both.",
                         "name": "id",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Wait for a new token to be issued",
+                        "description": "When present, whatever its value, the request waits until the workspace owner has a valid token instead of returning the login URL right away.",
                         "name": "listen",
                         "in": "query"
                     }
@@ -14691,6 +17447,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/me/gitauth": {
             "get": {
+                "description": "Returns the same response as ` + "`" + `GET /api/v2/workspaceagents/me/external-auth` + "`" + `, and exists so that legacy workspace agents keep working.\nUse that route instead.\nAuthenticates with the workspace agent token instead of a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -14702,21 +17459,19 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Match",
+                        "description": "URL or hostname that selects the external authentication provider by its configured regex. Pass ` + "`" + `match` + "`" + ` or ` + "`" + `id` + "`" + `, not both.",
                         "name": "match",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Provider ID",
+                        "description": "ID of the external authentication provider, as configured on the deployment. Pass ` + "`" + `id` + "`" + ` or ` + "`" + `match` + "`" + `, not both.",
                         "name": "id",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Wait for a new token to be issued",
+                        "description": "When present, whatever its value, the request waits until the workspace owner has a valid token instead of returning the login URL right away.",
                         "name": "listen",
                         "in": "query"
                     }
@@ -14738,6 +17493,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/me/gitsshkey": {
             "get": {
+                "description": "Returns the workspace owner's Git SSH key pair, including the private key, so the workspace agent can authenticate Git over SSH.\nAuthenticates with the workspace agent token instead of a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -14763,6 +17519,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/me/log-source": {
             "post": {
+                "description": "Registers a log source, identified by ` + "`" + `id` + "`" + `, that the workspace agent attaches to the logs it uploads.\nPosting an ` + "`" + `id` + "`" + ` that the agent already registered doesn't create another source.\nAuthenticates with the workspace agent token instead of a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14776,7 +17533,7 @@ const docTemplate = `{
                 "operationId": "post-workspace-agent-log-source",
                 "parameters": [
                     {
-                        "description": "Log source request",
+                        "description": "Log source to register. ` + "`" + `id` + "`" + ` identifies the source within the agent, ` + "`" + `display_name` + "`" + ` is its name, and ` + "`" + `icon` + "`" + ` is its icon.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -14802,6 +17559,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/me/logs": {
             "patch": {
+                "description": "Appends log lines from the workspace agent to the agent's logs, under the log source ` + "`" + `log_source_id` + "`" + `.\nEach agent can store up to 1 MiB of log output, and the route returns ` + "`" + `413` + "`" + ` once the agent exceeds that limit.\nAuthenticates with the workspace agent token instead of a session token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14815,7 +17573,7 @@ const docTemplate = `{
                 "operationId": "patch-workspace-agent-logs",
                 "parameters": [
                     {
-                        "description": "logs",
+                        "description": "Log lines to append. ` + "`" + `log_source_id` + "`" + ` selects the log source, and each entry in ` + "`" + `logs` + "`" + ` has ` + "`" + `created_at` + "`" + `, ` + "`" + `output` + "`" + `, and ` + "`" + `level` + "`" + `, which defaults to ` + "`" + `info` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -14847,6 +17605,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/me/reinit": {
             "get": {
+                "description": "Streams server-sent events that tell a workspace agent in a prebuilt workspace to reinitialize after a user claims the workspace, each carrying the ` + "`" + `workspace_id` + "`" + `, the ` + "`" + `reason` + "`" + `, and the ` + "`" + `owner_id` + "`" + ` of the new owner.\nWith ` + "`" + `wait` + "`" + ` set to ` + "`" + `true` + "`" + `, the route sends an event right away when the claim build already succeeded, and returns ` + "`" + `409` + "`" + ` when the workspace wasn't a prebuild, the claim build failed, or a later build replaced the claim build.\nAuthenticates with the workspace agent token instead of a session token.",
                 "produces": [
                     "application/json"
                 ],
@@ -14858,7 +17617,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "boolean",
-                        "description": "Opt in to durable reinit checks",
+                        "description": "Set to ` + "`" + `true` + "`" + ` to opt in to the durable check, which sends an event right away for a claim that already succeeded. Without it, the route waits for a new claim.",
                         "name": "wait",
                         "in": "query"
                     }
@@ -14908,6 +17667,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}": {
             "get": {
+                "description": "Returns a workspace agent's details, including its status, apps, scripts, and log sources.\nYou must be able to read the workspace that the agent belongs to.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -14943,6 +17703,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/connection": {
             "get": {
+                "description": "Returns the settings a client needs to connect to a workspace agent, such as the DERP map and the workspace hostname suffix.\nClients such as the Coder CLI call this before they connect, and you must be able to read the workspace that the agent belongs to.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -14978,6 +17739,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/containers": {
             "get": {
+                "description": "Returns the containers and dev containers that a connected workspace agent detects, and filters the containers by ` + "`" + `label` + "`" + `.\nReturns ` + "`" + `400` + "`" + ` when the agent isn't connected, and you must be able to read the workspace that the agent belongs to.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -14998,10 +17760,9 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "key=value",
-                        "description": "Labels",
+                        "description": "Label filter in ` + "`" + `key=value` + "`" + ` form. Repeat the parameter to require several labels, and the route returns only containers that have all of them.",
                         "name": "label",
-                        "in": "query",
-                        "required": true
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -15021,6 +17782,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/containers/devcontainers/{devcontainer}": {
             "delete": {
+                "description": "Stops and removes a dev container, and deletes its sub-agent if it has one, through a connected workspace agent.\nRequires permission to update the workspace.\nReturns ` + "`" + `409` + "`" + ` while the dev container is starting, stopping, or deleting.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "tags": [
                     "Agents"
                 ],
@@ -15037,7 +17799,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Devcontainer ID",
+                        "description": "Dev container ID. Get it from the ` + "`" + `id` + "`" + ` field of an entry in ` + "`" + `devcontainers` + "`" + ` in the list containers response.",
                         "name": "devcontainer",
                         "in": "path",
                         "required": true
@@ -15057,6 +17819,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/containers/devcontainers/{devcontainer}/recreate": {
             "post": {
+                "description": "Asks a connected workspace agent to rebuild a dev container and replace the existing container, and returns ` + "`" + `202` + "`" + ` while the rebuild runs.\nRequires permission to update the workspace.\nReturns ` + "`" + `409` + "`" + ` while the dev container is starting, stopping, or deleting.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -15076,7 +17839,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Devcontainer ID",
+                        "description": "Dev container ID. Get it from the ` + "`" + `id` + "`" + ` field of an entry in ` + "`" + `devcontainers` + "`" + ` in the list containers response.",
                         "name": "devcontainer",
                         "in": "path",
                         "required": true
@@ -15099,6 +17862,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/containers/watch": {
             "get": {
+                "description": "Upgrades to a WebSocket that streams the containers and dev containers that a connected workspace agent detects.\nEach message is a JSON object in the same shape as the list containers response, sent whenever the agent reports a change, and the route returns ` + "`" + `400` + "`" + ` when the agent isn't connected.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -15134,6 +17898,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/coordinate": {
             "get": {
+                "description": "Upgrades to a WebSocket that carries the tailnet coordination protocol, which a client uses to exchange network node updates with a workspace agent.\nClients such as the Coder CLI use it, and it requires permission to SSH to the workspace.\nIt returns ` + "`" + `409` + "`" + ` when the deployment turns on browser-only connections, and a workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead of a session token.",
                 "tags": [
                     "Agents"
                 ],
@@ -15163,6 +17928,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/listening-ports": {
             "get": {
+                "description": "Returns the TCP ports that a connected workspace agent listens on, except ports below ` + "`" + `9` + "`" + `, ports that a workspace app uses, and common non-HTTP ports such as databases and SSH.\nReturns ` + "`" + `400` + "`" + ` when the agent isn't connected.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -15198,6 +17964,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/logs": {
             "get": {
+                "description": "Returns the logs that a workspace agent wrote, such as startup script output, in order, or streams them over a WebSocket when you set ` + "`" + `follow` + "`" + `, with each message a JSON array of log entries.\nYou must be able to read the workspace that the agent belongs to.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -15217,25 +17984,25 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Before log id",
+                        "description": "Not used. The server ignores this parameter.",
                         "name": "before",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "After log id",
+                        "description": "ID of the last log you already have. Returns only the logs with a higher ID, and the value must be an integer of ` + "`" + `0` + "`" + ` or more.",
                         "name": "after",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Follow log stream",
+                        "description": "When present, whatever its value, upgrades to a WebSocket that sends existing logs and then new logs as they arrive. Not supported with ` + "`" + `format=text` + "`" + `.",
                         "name": "follow",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Disable compression for WebSocket connection",
+                        "description": "When present, turns off WebSocket compression. It only applies with ` + "`" + `follow` + "`" + `.",
                         "name": "no_compression",
                         "in": "query"
                     },
@@ -15245,7 +18012,7 @@ const docTemplate = `{
                             "text"
                         ],
                         "type": "string",
-                        "description": "Log output format. Accepted: 'json' (default), 'text' (plain text with RFC3339 timestamps and ANSI colors). Not supported with follow=true.",
+                        "description": "Log output format, either ` + "`" + `json` + "`" + ` or ` + "`" + `text` + "`" + `. The default is ` + "`" + `json` + "`" + `, and ` + "`" + `text` + "`" + ` returns plain text with RFC3339 timestamps and ANSI colors. ` + "`" + `text` + "`" + ` isn't supported with ` + "`" + `follow` + "`" + `.",
                         "name": "format",
                         "in": "query"
                     }
@@ -15270,6 +18037,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/pty": {
             "get": {
+                "description": "Upgrades to a WebSocket that opens a terminal session on a workspace agent and copies data between the two, as the web terminal does.\nRequires permission to SSH to the workspace.",
                 "tags": [
                     "Agents"
                 ],
@@ -15283,6 +18051,50 @@ const docTemplate = `{
                         "name": "workspaceagent",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "ID that identifies the terminal session, so that a client can reconnect to it.",
+                        "name": "reconnect",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal height in rows. The default is ` + "`" + `80` + "`" + `.",
+                        "name": "height",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal width in columns. The default is ` + "`" + `80` + "`" + `.",
+                        "name": "width",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Command to run in the session. Without it, the session runs the user's login shell.",
+                        "name": "command",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Dev container to open the session in, when the agent has dev containers turned on.",
+                        "name": "container",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "User to run the session as inside ` + "`" + `container` + "`" + `.",
+                        "name": "container_user",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Session backend, ` + "`" + `screen` + "`" + ` or ` + "`" + `buffered` + "`" + `. Without it, the agent uses ` + "`" + `screen` + "`" + ` on Linux when it's installed, and ` + "`" + `buffered` + "`" + ` otherwise.",
+                        "name": "backend_type",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -15299,6 +18111,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/startup-logs": {
             "get": {
+                "description": "Returns the same response as ` + "`" + `GET /api/v2/workspaceagents/{workspaceagent}/logs` + "`" + `, and exists so that older clients keep working.\nUse that route instead.\nA workspace proxy can authenticate with its proxy token in the ` + "`" + `Coder-External-Proxy-Token` + "`" + ` header instead.",
                 "produces": [
                     "application/json"
                 ],
@@ -15318,25 +18131,25 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Before log id",
+                        "description": "Not used. The server ignores this parameter.",
                         "name": "before",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "After log id",
+                        "description": "ID of the last log you already have. Returns only the logs with a higher ID, and the value must be an integer of ` + "`" + `0` + "`" + ` or more.",
                         "name": "after",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Follow log stream",
+                        "description": "When present, whatever its value, upgrades to a WebSocket that sends existing logs and then new logs as they arrive.",
                         "name": "follow",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Disable compression for WebSocket connection",
+                        "description": "When present, turns off WebSocket compression. It only applies with ` + "`" + `follow` + "`" + `.",
                         "name": "no_compression",
                         "in": "query"
                     }
@@ -15394,6 +18207,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceagents/{workspaceagent}/watch-metadata-ws": {
             "get": {
+                "description": "Upgrades to a WebSocket and sends one event per message, where ` + "`" + `data` + "`" + ` events hold a list of ` + "`" + `codersdk.WorkspaceAgentMetadata` + "`" + ` and ` + "`" + `error` + "`" + ` events hold a ` + "`" + `codersdk.Response` + "`" + `. The server closes the connection if you send a message.",
                 "produces": [
                     "application/json"
                 ],
@@ -15413,8 +18227,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "101": {
+                        "description": "Switching Protocols",
                         "schema": {
                             "$ref": "#/definitions/codersdk.ServerSentEvent"
                         }
@@ -15432,6 +18246,7 @@ const docTemplate = `{
         },
         "/api/v2/workspacebuilds/{workspacebuild}": {
             "get": {
+                "description": "Returns one workspace build, including its transition, status, template version, and resources.",
                 "produces": [
                     "application/json"
                 ],
@@ -15466,6 +18281,7 @@ const docTemplate = `{
         },
         "/api/v2/workspacebuilds/{workspacebuild}/cancel": {
             "patch": {
+                "description": "Cancels a workspace build that is still pending or running by marking its provisioner job as canceled.\nReturns ` + "`" + `400` + "`" + ` if the build's job already completed or was already canceled.\nRequires permission to update the workspace.\nYou can cancel a build if the template allows users to cancel workspace jobs or if you have the Owner role.",
                 "produces": [
                     "application/json"
                 ],
@@ -15553,6 +18369,7 @@ const docTemplate = `{
         },
         "/api/v2/workspacebuilds/{workspacebuild}/logs": {
             "get": {
+                "description": "Returns the provisioner logs of a workspace build, oldest first.\nSet ` + "`" + `follow` + "`" + ` to upgrade the connection to a WebSocket that sends each log as a JSON ` + "`" + `ProvisionerJobLog` + "`" + ` message, first the existing logs and then new logs as they arrive, and closes when the build's job finishes.\nWithout ` + "`" + `follow` + "`" + `, the response is a JSON array of logs, or plain text when ` + "`" + `format` + "`" + ` is ` + "`" + `text` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -15571,19 +18388,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Before log id",
+                        "description": "Not used. The server ignores this parameter.",
                         "name": "before",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "After log id",
+                        "description": "ID of the last log you already have. Returns only the logs with a higher ID.",
                         "name": "after",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Follow log stream",
+                        "description": "When present, whatever its value, upgrades to a WebSocket that sends existing logs and then new logs until the job finishes.",
                         "name": "follow",
                         "in": "query"
                     },
@@ -15618,6 +18435,7 @@ const docTemplate = `{
         },
         "/api/v2/workspacebuilds/{workspacebuild}/parameters": {
             "get": {
+                "description": "Returns the rich parameter names and values that a workspace build used.",
                 "produces": [
                     "application/json"
                 ],
@@ -15655,6 +18473,7 @@ const docTemplate = `{
         },
         "/api/v2/workspacebuilds/{workspacebuild}/resources": {
             "get": {
+                "description": "Returns the resources, with their agents, of a completed workspace build.\nReturns ` + "`" + `400` + "`" + ` until the build's job completes.\nUse ` + "`" + `GET /api/v2/workspacebuilds/{workspacebuild}` + "`" + ` instead, which returns the build's ` + "`" + `resources` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -15691,8 +18510,48 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v2/workspacebuilds/{workspacebuild}/secrets": {
+            "get": {
+                "description": "Lists the metadata of the secrets linked to a workspace build,\nincluding secrets whose values a later build cleared. Values\nare never returned. env_replaces and file_replaces name the\nworkspace owner's user secrets that each live secret displaces,\nand are omitted when the caller cannot read those user secrets.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Builds"
+                ],
+                "summary": "Get workspace build secrets",
+                "operationId": "get-workspace-build-secrets",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace build ID",
+                        "name": "workspacebuild",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.WorkspaceSecret"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/workspacebuilds/{workspacebuild}/state": {
             "get": {
+                "description": "Returns the provisioner state that the build saved, as raw JSON.\nRequires permission to update the workspace's template.",
                 "produces": [
                     "application/json"
                 ],
@@ -15725,6 +18584,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Replaces the provisioner state that a build saved, without queuing a new build.\nUse it for state-only migrations.\nRequires permission to update the workspace's template.",
                 "consumes": [
                     "application/json"
                 ],
@@ -15743,7 +18603,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Request body",
+                        "description": "New provisioner state for the build, in the ` + "`" + `state` + "`" + ` field.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -15766,6 +18626,7 @@ const docTemplate = `{
         },
         "/api/v2/workspacebuilds/{workspacebuild}/timings": {
             "get": {
+                "description": "Returns how long each stage of a workspace build took.\nThe response lists the provisioner stage timings, the workspace agent script timings, and the agent connection timings.",
                 "produces": [
                     "application/json"
                 ],
@@ -15801,6 +18662,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceproxies": {
             "get": {
+                "description": "Returns the primary region and every workspace proxy, each with its health status, under ` + "`" + `regions` + "`" + `.\nEvery member can read workspace proxies.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -15827,6 +18689,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a workspace proxy and returns it along with a token that the proxy uses to authenticate to Coder.\nSet ` + "`" + `name` + "`" + ` (not ` + "`" + `primary` + "`" + `), and optionally ` + "`" + `display_name` + "`" + ` and ` + "`" + `icon` + "`" + `.\nSave the token from the response, because Coder doesn't show it again unless you regenerate it.\nRequires permission to create workspace proxies.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -15840,7 +18703,7 @@ const docTemplate = `{
                 "operationId": "create-workspace-proxy",
                 "parameters": [
                     {
-                        "description": "Create workspace proxy request",
+                        "description": "Workspace proxy to create.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16081,6 +18944,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaceproxies/{workspaceproxy}": {
             "get": {
+                "description": "Returns a workspace proxy, including its health status.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -16092,8 +18956,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Proxy ID or name",
+                        "description": "Workspace proxy ID or name, or ` + "`" + `primary` + "`" + ` for the built-in primary proxy.",
                         "name": "workspaceproxy",
                         "in": "path",
                         "required": true
@@ -16114,6 +18977,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Deletes a workspace proxy, so Coder stops offering it as a region.\nYou can't delete the primary proxy.\nRequires permission to delete workspace proxies.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -16125,8 +18989,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Proxy ID or name",
+                        "description": "Workspace proxy ID or name, or ` + "`" + `primary` + "`" + ` for the built-in primary proxy.",
                         "name": "workspaceproxy",
                         "in": "path",
                         "required": true
@@ -16147,6 +19010,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Updates a workspace proxy's ` + "`" + `name` + "`" + `, ` + "`" + `display_name` + "`" + `, and ` + "`" + `icon` + "`" + `, and returns the proxy.\nSet ` + "`" + `regenerate_token` + "`" + ` to ` + "`" + `true` + "`" + ` to issue a new token, which the response returns and which invalidates the old one.\nFor the primary proxy, you can change only ` + "`" + `display_name` + "`" + ` and ` + "`" + `icon` + "`" + `.\nRequires permission to update workspace proxies.\nRequires a Premium license.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16161,14 +19025,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "format": "uuid",
-                        "description": "Proxy ID or name",
+                        "description": "Workspace proxy ID or name, or ` + "`" + `primary` + "`" + ` for the built-in primary proxy.",
                         "name": "workspaceproxy",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update workspace proxy request",
+                        "description": "Workspace proxy fields to update. Set ` + "`" + `regenerate_token` + "`" + ` to ` + "`" + `true` + "`" + ` to issue a new token.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16194,6 +19057,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces": {
             "get": {
+                "description": "Returns the workspaces you can read, filtered by the ` + "`" + `q` + "`" + ` search query.\nUse it to find workspaces by owner, template, or status, for example ` + "`" + `owner:me status:running` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -16205,19 +19069,19 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: owner, template, name, status, has-agent, dormant, last_used_after, last_used_before, has_external_agent, healthy, include_agent_metadata (expands each agent with the named metadata keys rather than filtering; repeat the key for multiple items).",
+                        "description": "Search query in the format ` + "`" + `key:value` + "`" + `. Available keys are: ` + "`" + `id` + "`" + `, ` + "`" + `owner` + "`" + `, ` + "`" + `template` + "`" + `, ` + "`" + `name` + "`" + `, ` + "`" + `status` + "`" + `, ` + "`" + `has-agent` + "`" + `, ` + "`" + `dormant` + "`" + `, ` + "`" + `outdated` + "`" + `, ` + "`" + `last_used_after` + "`" + `, ` + "`" + `last_used_before` + "`" + `, ` + "`" + `has_external_agent` + "`" + `, ` + "`" + `healthy` + "`" + `, ` + "`" + `organization` + "`" + `, ` + "`" + `user` + "`" + `, ` + "`" + `shared` + "`" + `, ` + "`" + `shared_with_user` + "`" + `, ` + "`" + `shared_with_group` + "`" + `, ` + "`" + `param` + "`" + `, and ` + "`" + `include_agent_metadata` + "`" + ` (expands each agent with the named metadata keys rather than filtering, and you can repeat the key for multiple items). The ` + "`" + `owner` + "`" + `, ` + "`" + `template` + "`" + `, and ` + "`" + `status` + "`" + ` keys accept multiple values (repeat the key or comma-separate) and match any of them. Text without a key matches the workspace name, or ` + "`" + `owner/name` + "`" + `. Other keys return ` + "`" + `400` + "`" + `.",
                         "name": "q",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     }
@@ -16239,6 +19103,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}": {
             "get": {
+                "description": "Returns one workspace, including its latest build and template.\nUse ` + "`" + `include_related` + "`" + ` to return only part of the related data.",
                 "produces": [
                     "application/json"
                 ],
@@ -16258,7 +19123,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
-                        "description": "Return data instead of HTTP 404 if the workspace is deleted",
+                        "description": "Set to ` + "`" + `true` + "`" + ` to return a deleted workspace. Otherwise the call returns ` + "`" + `410` + "`" + ` for a deleted workspace.",
                         "name": "include_deleted",
                         "in": "query"
                     },
@@ -16284,6 +19149,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Renames a workspace.\nReturns ` + "`" + `400` + "`" + ` unless the deployment or the workspace's template allows workspace renames.\nRequires permission to update the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16302,7 +19168,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Metadata update request",
+                        "description": "New workspace ` + "`" + `name` + "`" + `. An empty or unchanged name changes nothing.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16325,6 +19191,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/acl": {
             "get": {
+                "description": "Returns the users and groups that have been given access to a workspace, each with an ` + "`" + `admin` + "`" + ` or ` + "`" + `use` + "`" + ` role.\nUsers appear with only their ID, username, name, and avatar, and groups with only their identity and member count.",
                 "produces": [
                     "application/json"
                 ],
@@ -16358,6 +19225,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Removes every user and group from a workspace's ACL.\nReturns ` + "`" + `403` + "`" + ` if workspace sharing is turned off for the organization.\nRequires permission to share the workspace.",
                 "tags": [
                     "Workspaces"
                 ],
@@ -16385,6 +19253,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Grants, changes, or removes access to a workspace for users and groups, as maps of user or group ID to role in ` + "`" + `user_roles` + "`" + ` and ` + "`" + `group_roles` + "`" + `.\nThe role is ` + "`" + `admin` + "`" + ` or ` + "`" + `use` + "`" + `, and an empty string removes the entry.\nReturns ` + "`" + `403` + "`" + ` if workspace sharing is turned off for the organization, and ` + "`" + `400` + "`" + ` if you change your own role without permission to share any workspace in the organization.\nRequires permission to share the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16406,7 +19275,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Update workspace ACL request",
+                        "description": "Roles to set. Each map goes from a user or group ID to ` + "`" + `admin` + "`" + `, ` + "`" + `use` + "`" + `, or an empty string to remove the entry.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16429,6 +19298,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/agent-connection-watch": {
             "get": {
+                "description": "Upgrades to a WebSocket and sends one ` + "`" + `workspacesdk.ConnectionWatchEvent` + "`" + ` JSON message per event, so that a client can wait for a workspace agent to be ready.\nA ` + "`" + `build_update` + "`" + ` message holds the ` + "`" + `transition` + "`" + ` and ` + "`" + `job_status` + "`" + ` of the latest build, and the server sends one first and again whenever the build number, ` + "`" + `transition` + "`" + `, or ` + "`" + `job_status` + "`" + ` changes.\nAn ` + "`" + `agent_update` + "`" + ` message holds the agent's ` + "`" + `id` + "`" + ` and ` + "`" + `lifecycle` + "`" + ` state, and the server sends it only while the latest ` + "`" + `start` + "`" + ` build has succeeded.\nAn ` + "`" + `error` + "`" + ` message holds a ` + "`" + `code` + "`" + `, ` + "`" + `retryable` + "`" + `, and ` + "`" + `message` + "`" + ` and is the last message before the server closes the connection.\nThe server closes the connection if you send a message.",
                 "produces": [
                     "application/json"
                 ],
@@ -16445,6 +19315,12 @@ const docTemplate = `{
                         "name": "workspace",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Name of the agent to watch. Required when the workspace has more than one agent.",
+                        "name": "agent_name",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -16464,6 +19340,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/autostart": {
             "put": {
+                "description": "Sets or clears the schedule on which Coder starts the workspace automatically, given as ` + "`" + `schedule` + "`" + ` in the form ` + "`" + `CRON_TZ=\u003cIANA Timezone\u003e \u003cmin\u003e \u003chour\u003e * * \u003cdow\u003e` + "`" + `.\nAn empty or omitted ` + "`" + `schedule` + "`" + ` turns autostart off.\nReturns ` + "`" + `400` + "`" + ` if the workspace's template doesn't allow users to set an autostart schedule, and ` + "`" + `409` + "`" + ` for prebuilt workspaces.\nRequires permission to update the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16482,7 +19359,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Schedule update request",
+                        "description": "Autostart schedule to set. Omit ` + "`" + `schedule` + "`" + ` or set it to an empty string to turn autostart off.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16505,6 +19382,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/autoupdates": {
             "put": {
+                "description": "Sets whether the workspace moves to the template's active version when it starts, with ` + "`" + `automatic_updates` + "`" + ` set to ` + "`" + `always` + "`" + ` or ` + "`" + `never` + "`" + `.\nRequires permission to update the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16523,7 +19401,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Automatic updates request",
+                        "description": "Automatic updates setting, in ` + "`" + `automatic_updates` + "`" + `, which is ` + "`" + `always` + "`" + ` or ` + "`" + `never` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16546,6 +19424,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/builds": {
             "get": {
+                "description": "Returns the builds of a workspace, newest build first.\nUse ` + "`" + `since` + "`" + ` to return only recent builds, and ` + "`" + `limit` + "`" + ` with ` + "`" + `offset` + "`" + ` to page through them.",
                 "produces": [
                     "application/json"
                 ],
@@ -16566,26 +19445,26 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "After ID",
+                        "description": "ID of a build. Returns only the builds with a higher build number than that build.",
                         "name": "after_id",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page limit",
+                        "description": "Maximum number of results to return. The default, ` + "`" + `0` + "`" + `, returns all results.",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Page offset",
+                        "description": "Number of results to skip, for paging through results with ` + "`" + `limit` + "`" + `.",
                         "name": "offset",
                         "in": "query"
                     },
                     {
                         "type": "string",
                         "format": "date-time",
-                        "description": "Since timestamp",
+                        "description": "Returns only builds created after this RFC 3339 timestamp.",
                         "name": "since",
                         "in": "query"
                     }
@@ -16608,6 +19487,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Starts, stops, or deletes a workspace by queuing a build with ` + "`" + `transition` + "`" + ` set to ` + "`" + `start` + "`" + `, ` + "`" + `stop` + "`" + `, or ` + "`" + `delete` + "`" + `.\nUse it to change a workspace's state, or set ` + "`" + `template_version_id` + "`" + ` to move the workspace to another template version.\nA ` + "`" + `start` + "`" + ` build also clears the workspace's dormant status, and ` + "`" + `orphan` + "`" + ` is allowed only with ` + "`" + `delete` + "`" + `.\nRequires permission to start, stop, or delete the workspace, and starting a dormant workspace requires permission to update it instead.\nSetting ` + "`" + `state` + "`" + ` or ` + "`" + `orphan` + "`" + ` also requires permission to update the template, and setting ` + "`" + `log_level` + "`" + ` returns ` + "`" + `400` + "`" + ` unless the deployment sets ` + "`" + `--enable-terraform-debug-mode` + "`" + ` and you have permission to read deployment configuration.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16629,7 +19509,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Create workspace build request",
+                        "description": "Build to queue. ` + "`" + `transition` + "`" + ` is required.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16655,6 +19535,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/dormant": {
             "put": {
+                "description": "Marks a workspace as dormant, or makes a dormant workspace active again, depending on ` + "`" + `dormant` + "`" + ` in the request body.\nReturns ` + "`" + `304` + "`" + ` if the workspace is already in that state, and ` + "`" + `409` + "`" + ` for prebuilt workspaces.\nWhen you mark another user's workspace dormant, Coder notifies its owner.\nRequires permission to update the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16676,7 +19557,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Make a workspace dormant or active",
+                        "description": "Set ` + "`" + `dormant` + "`" + ` to ` + "`" + `true` + "`" + ` to make the workspace dormant, or ` + "`" + `false` + "`" + ` to make it active.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16702,6 +19583,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/extend": {
             "put": {
+                "description": "Sets a new autostop deadline for a running workspace.\nThe new ` + "`" + `deadline` + "`" + ` must be at least 30 minutes in the future and can't pass the maximum deadline the template sets.\nReturns ` + "`" + `409` + "`" + ` if the workspace isn't running, is still building, has no autostop deadline, or is a prebuilt workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16723,7 +19605,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Extend deadline update request",
+                        "description": "New autostop deadline, in ` + "`" + `deadline` + "`" + `, as an RFC 3339 timestamp.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16749,6 +19631,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/external-agent/{agent}/credentials": {
             "get": {
+                "description": "Returns the agent token and a shell command that installs and starts the workspace agent on a machine outside Coder, for a workspace whose latest build has an external agent.\nTreat the response as a secret, because the token lets the holder act as the workspace agent.\nRequires permission to SSH to the workspace.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -16768,7 +19651,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Agent name",
+                        "description": "Name of the external workspace agent, as it appears in the latest workspace build.",
                         "name": "agent",
                         "in": "path",
                         "required": true
@@ -16791,6 +19674,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/favorite": {
             "put": {
+                "description": "Marks a workspace as one of your favorites.\nYou can favorite only workspaces that you own.",
                 "tags": [
                     "Workspaces"
                 ],
@@ -16818,6 +19702,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Removes a workspace from your favorites.\nYou can unfavorite only workspaces that you own.",
                 "tags": [
                     "Workspaces"
                 ],
@@ -16847,6 +19732,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/port-share": {
             "get": {
+                "description": "Returns the ports that a workspace's agents share, ordered by port number, with each port's share level and protocol.\nRequires permission to read the workspace.",
                 "produces": [
                     "application/json"
                 ],
@@ -16859,7 +19745,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Workspace ID",
+                        "description": "Workspace ID.",
                         "name": "workspace",
                         "in": "path",
                         "required": true
@@ -16880,6 +19766,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Shares a port on one of a workspace's agents at the given ` + "`" + `share_level` + "`" + `, or updates the share if the port is already shared.\nThe ` + "`" + `port` + "`" + ` must be from 9 to 65535, the ` + "`" + `share_level` + "`" + ` is ` + "`" + `authenticated` + "`" + `, ` + "`" + `organization` + "`" + `, or ` + "`" + `public` + "`" + `, and the ` + "`" + `protocol` + "`" + ` is ` + "`" + `http` + "`" + ` or ` + "`" + `https` + "`" + `.\nRequires permission to update the workspace.\nWith a Premium license, the template's ` + "`" + `max_port_share_level` + "`" + ` limits the levels you can set.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16895,13 +19782,13 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Workspace ID",
+                        "description": "Workspace ID.",
                         "name": "workspace",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Upsert port sharing level request",
+                        "description": "Port share to create or update. ` + "`" + `agent_name` + "`" + ` must name an agent in the workspace's latest build, and ` + "`" + `port` + "`" + `, ` + "`" + `share_level` + "`" + `, and ` + "`" + `protocol` + "`" + ` are as described above.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16925,6 +19812,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "Stops sharing a port on one of a workspace's agents.\nReturns ` + "`" + `404` + "`" + ` if the port isn't shared.\nRequires permission to update the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16937,13 +19825,13 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Workspace ID",
+                        "description": "Workspace ID.",
                         "name": "workspace",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Delete port sharing level request",
+                        "description": "Port share to delete, identified by ` + "`" + `agent_name` + "`" + ` and ` + "`" + `port` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16966,6 +19854,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/resolve-autostart": {
             "get": {
+                "description": "Reports whether an autostart would fail because the template's active version needs parameter values that the workspace's latest build doesn't have.\n` + "`" + `parameter_mismatch` + "`" + ` is ` + "`" + `true` + "`" + ` only when the template requires the active version or the workspace has automatic updates set to ` + "`" + `always` + "`" + `, the latest build uses an older version, and a parameter of the active version can't be resolved from the build's values.",
                 "produces": [
                     "application/json"
                 ],
@@ -17001,6 +19890,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/timings": {
             "get": {
+                "description": "Returns how long each stage of the workspace's latest build took.\nThe response lists the provisioner stage timings, the workspace agent script timings, and the agent connection timings.",
                 "produces": [
                     "application/json"
                 ],
@@ -17036,6 +19926,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/ttl": {
             "put": {
+                "description": "Sets or clears the time until the workspace stops automatically, given as ` + "`" + `ttl_ms` + "`" + ` in milliseconds.\nThe value must be between 1 minute and 30 days, and ` + "`" + `null` + "`" + ` or ` + "`" + `0` + "`" + ` turns autostop off for the workspace.\nThe template's autostop requirement still applies.\nReturns ` + "`" + `400` + "`" + ` if the workspace's template doesn't allow a custom autostop, and ` + "`" + `409` + "`" + ` for prebuilt workspaces.\nRequires permission to update the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17054,7 +19945,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Workspace TTL update request",
+                        "description": "Time until autostop in milliseconds, in ` + "`" + `ttl_ms` + "`" + `. Use ` + "`" + `null` + "`" + ` or ` + "`" + `0` + "`" + ` to turn autostop off for the workspace. The template's autostop requirement still applies.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -17077,6 +19968,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/usage": {
             "post": {
+                "description": "Marks a workspace as recently used.\nWhen the ` + "`" + `workspace-usage` + "`" + ` experiment is enabled and the request body sets both ` + "`" + `agent_id` + "`" + ` and ` + "`" + `app_name` + "`" + `, it also counts a session for that app on that workspace agent.\nRequires permission to update the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17095,7 +19987,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Post workspace usage request",
+                        "description": "Optional usage report. Set ` + "`" + `agent_id` + "`" + ` and ` + "`" + `app_name` + "`" + ` together to count a session for that app.",
                         "name": "request",
                         "in": "body",
                         "schema": {
@@ -17117,6 +20009,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/watch": {
             "get": {
+                "description": "Streams server-sent events about a workspace, where ` + "`" + `data` + "`" + ` events hold a ` + "`" + `codersdk.Workspace` + "`" + `, ` + "`" + `error` + "`" + ` events hold a ` + "`" + `codersdk.Response` + "`" + `, and ` + "`" + `ping` + "`" + ` events have no data.\nThe server sends a ` + "`" + `ping` + "`" + ` first, then the current workspace, and then the workspace again each time it or its template changes.\nDeprecated. Use ` + "`" + `GET /api/v2/workspaces/{workspace}/watch-ws` + "`" + ` instead.",
                 "produces": [
                     "text/event-stream"
                 ],
@@ -17153,6 +20046,7 @@ const docTemplate = `{
         },
         "/api/v2/workspaces/{workspace}/watch-ws": {
             "get": {
+                "description": "Upgrades to a WebSocket and sends one event per message, where ` + "`" + `data` + "`" + ` events hold a ` + "`" + `codersdk.Workspace` + "`" + `, ` + "`" + `error` + "`" + ` events hold a ` + "`" + `codersdk.Response` + "`" + `, and ` + "`" + `ping` + "`" + ` events have no data. The server closes the connection if you send a message.",
                 "produces": [
                     "application/json"
                 ],
@@ -17172,8 +20066,8 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "101": {
+                        "description": "Switching Protocols",
                         "schema": {
                             "$ref": "#/definitions/codersdk.ServerSentEvent"
                         }
@@ -17188,6 +20082,7 @@ const docTemplate = `{
         },
         "/oauth2/authorize": {
             "get": {
+                "description": "Shows the consent page where a signed-in user approves an OAuth2 client's request for access to their Coder account (RFC 6749 section 4.1.1).\nThe OAuth2 client sends the user's browser here, and a browser without a session goes to the login page first.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -17196,7 +20091,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Client ID",
+                        "description": "Client ID of the requesting OAuth2 client, which is the ID of its application.",
                         "name": "client_id",
                         "in": "query",
                         "required": true
@@ -17212,7 +20107,7 @@ const docTemplate = `{
                             "code"
                         ],
                         "type": "string",
-                        "description": "Response type",
+                        "description": "Response type. Only ` + "`" + `code` + "`" + ` is supported.",
                         "name": "response_type",
                         "in": "query",
                         "required": true
@@ -17273,6 +20168,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Records the user's approval and redirects the browser to the client's registered callback with a single-use authorization code that expires after 10 minutes (RFC 6749 section 4.1.2).\nThe consent page submits the same query parameters as the ` + "`" + `GET` + "`" + ` request, and the route needs the user's session.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -17284,7 +20180,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Client ID",
+                        "description": "Client ID of the requesting OAuth2 client, which is the ID of its application.",
                         "name": "client_id",
                         "in": "query",
                         "required": true
@@ -17300,7 +20196,7 @@ const docTemplate = `{
                             "code"
                         ],
                         "type": "string",
-                        "description": "Response type",
+                        "description": "Response type. Only ` + "`" + `code` + "`" + ` is supported.",
                         "name": "response_type",
                         "in": "query",
                         "required": true
@@ -17366,6 +20262,7 @@ const docTemplate = `{
         },
         "/oauth2/clients/{client_id}": {
             "get": {
+                "description": "Returns the registered configuration of a dynamically registered OAuth2 client, without its secret (RFC 7592).\nAuthenticates with the registration access token from ` + "`" + `POST /oauth2/register` + "`" + `, sent as a bearer token, and doesn't require a session token.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17380,7 +20277,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Client ID",
+                        "description": "Client ID that ` + "`" + `POST /oauth2/register` + "`" + ` returned.",
                         "name": "client_id",
                         "in": "path",
                         "required": true
@@ -17396,6 +20293,7 @@ const docTemplate = `{
                 }
             },
             "put": {
+                "description": "Replaces the registered metadata of a dynamically registered OAuth2 client (RFC 7592).\nAuthenticates with the registration access token from ` + "`" + `POST /oauth2/register` + "`" + `, sent as a bearer token, and doesn't require a session token.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17410,13 +20308,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Client ID",
+                        "description": "Client ID that ` + "`" + `POST /oauth2/register` + "`" + ` returned.",
                         "name": "client_id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Client update request",
+                        "description": "New client metadata. It replaces the registered metadata, using the same fields as the registration request.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -17441,6 +20339,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
+                "description": "Deletes a dynamically registered OAuth2 client along with its secrets and authorization codes, and revokes the access and refresh tokens issued to it (RFC 7592).\nAuthenticates with the registration access token from ` + "`" + `POST /oauth2/register` + "`" + `, sent as a bearer token, and doesn't require a session token.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -17449,7 +20348,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Client ID",
+                        "description": "Client ID that ` + "`" + `POST /oauth2/register` + "`" + ` returned.",
                         "name": "client_id",
                         "in": "path",
                         "required": true
@@ -17464,6 +20363,7 @@ const docTemplate = `{
         },
         "/oauth2/register": {
             "post": {
+                "description": "Registers a new OAuth2 client and returns its ` + "`" + `client_id` + "`" + `, its ` + "`" + `client_secret` + "`" + ` when it is confidential, and a registration access token you use to manage the client later (RFC 7591).\nDoesn't require a session token, but returns ` + "`" + `403` + "`" + ` unless dynamic client registration is enabled in the OAuth2 provider settings.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17477,7 +20377,7 @@ const docTemplate = `{
                 "operationId": "oauth2-dynamic-client-registration",
                 "parameters": [
                     {
-                        "description": "Client registration request",
+                        "description": "Client metadata to register, as defined by RFC 7591. Requires ` + "`" + `redirect_uris` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -17504,6 +20404,7 @@ const docTemplate = `{
         },
         "/oauth2/revoke": {
             "post": {
+                "description": "Revokes an access token or a refresh token that was issued to the calling OAuth2 client (RFC 7009).\nDoesn't require a session token, because the OAuth2 client authenticates with its client credentials, as form fields or HTTP Basic, and a ` + "`" + `200` + "`" + ` response doesn't confirm that the token existed or belonged to the client.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "consumes": [
                     "application/x-www-form-urlencoded"
                 ],
@@ -17518,7 +20419,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "example": "Basic Y2xpZW50X2lkOmNsaWVudF9zZWNyZXQ=",
+                        "x-example": "Basic Y2xpZW50X2lkOmNsaWVudF9zZWNyZXQ=",
                         "description": "HTTP Basic credentials, the client_id as the username and the client_secret as the password. A confidential client sends these or the form fields below, not both.",
                         "name": "Authorization",
                         "in": "header"
@@ -17576,6 +20477,7 @@ const docTemplate = `{
         },
         "/oauth2/tokens": {
             "post": {
+                "description": "Exchanges an authorization code or a refresh token for an access token and a new refresh token (RFC 6749 sections 4.1.3 and 6).\nDoesn't require a session token, because the OAuth2 client authenticates with its client credentials, as form fields or HTTP Basic, or with ` + "`" + `code_verifier` + "`" + ` when it is a public client.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "produces": [
                     "application/json"
                 ],
@@ -17624,7 +20526,7 @@ const docTemplate = `{
                             "implicit"
                         ],
                         "type": "string",
-                        "description": "Grant type",
+                        "description": "Grant type. Use ` + "`" + `authorization_code` + "`" + ` with ` + "`" + `code` + "`" + `, or ` + "`" + `refresh_token` + "`" + ` with ` + "`" + `refresh_token` + "`" + `. Other values return ` + "`" + `unsupported_grant_type` + "`" + `.",
                         "name": "grant_type",
                         "in": "formData",
                         "required": true
@@ -17652,6 +20554,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
+                "description": "Revokes the signed-in user's authorization codes and tokens for one OAuth2 application, so the application loses that user's access.\nAuthenticates with the user's session token instead of client credentials, so to revoke one token as the OAuth2 client, use ` + "`" + `POST /oauth2/revoke` + "`" + `.\nReturns ` + "`" + `404` + "`" + ` unless the OAuth2 provider is enabled with ` + "`" + `--oauth2-provider-enable` + "`" + `.",
                 "tags": [
                     "Enterprise"
                 ],
@@ -17660,7 +20563,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Client ID",
+                        "description": "Client ID of the OAuth2 application, which is the application ID.",
                         "name": "client_id",
                         "in": "query",
                         "required": true
@@ -17680,6 +20583,7 @@ const docTemplate = `{
         },
         "/scim/v2/ServiceProviderConfig": {
             "get": {
+                "description": "Returns the service provider configuration for SCIM, which lists the features Coder supports.\nThe identity provider's SCIM client authenticates with the SCIM API key from ` + "`" + `--scim-auth-header` + "`" + ` in the ` + "`" + `Authorization` + "`" + ` header, not a session token.\nReturns ` + "`" + `404` + "`" + ` when no SCIM API key is configured.\nRequires a Premium license.",
                 "produces": [
                     "application/scim+json"
                 ],
@@ -17697,6 +20601,7 @@ const docTemplate = `{
         },
         "/scim/v2/Users": {
             "get": {
+                "description": "Returns an empty user list with the legacy SCIM handler, which ` + "`" + `--scim-use-legacy` + "`" + ` selects and which is on by default, so the identity provider's SCIM client creates each user with ` + "`" + `POST /scim/v2/Users` + "`" + ` instead of importing existing users.\nThe identity provider's SCIM client authenticates with the SCIM API key from ` + "`" + `--scim-auth-header` + "`" + ` in the ` + "`" + `Authorization` + "`" + ` header, not a session token.\nReturns ` + "`" + `404` + "`" + ` when no SCIM API key is configured.\nRequires a Premium license.",
                 "produces": [
                     "application/scim+json"
                 ],
@@ -17717,6 +20622,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Creates a user with the OIDC login type from a SCIM user that has ` + "`" + `active` + "`" + ` and a primary entry in ` + "`" + `emails` + "`" + `, or returns the existing user with the same email or username.\nThe identity provider's SCIM client authenticates with the SCIM API key from ` + "`" + `--scim-auth-header` + "`" + ` in the ` + "`" + `Authorization` + "`" + ` header, not a session token.\nReturns ` + "`" + `404` + "`" + ` when no SCIM API key is configured.\nRequires a Premium license.",
                 "produces": [
                     "application/json"
                 ],
@@ -17727,7 +20633,7 @@ const docTemplate = `{
                 "operationId": "scim-create-new-user",
                 "parameters": [
                     {
-                        "description": "New user",
+                        "description": "SCIM user to create. Requires ` + "`" + `active` + "`" + ` and a primary entry in ` + "`" + `emails` + "`" + `.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -17753,6 +20659,7 @@ const docTemplate = `{
         },
         "/scim/v2/Users/{id}": {
             "get": {
+                "description": "Returns ` + "`" + `404` + "`" + ` with the legacy SCIM handler, which ` + "`" + `--scim-use-legacy` + "`" + ` selects and which is on by default, so the identity provider's SCIM client creates the user with ` + "`" + `POST /scim/v2/Users` + "`" + ` instead of reading it.\nThe identity provider's SCIM client authenticates with the SCIM API key from ` + "`" + `--scim-auth-header` + "`" + ` in the ` + "`" + `Authorization` + "`" + ` header, not a session token.\nReturns ` + "`" + `404` + "`" + ` when no SCIM API key is configured.\nRequires a Premium license.",
                 "produces": [
                     "application/scim+json"
                 ],
@@ -17765,7 +20672,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "User ID",
+                        "description": "ID of the Coder user, which is the ` + "`" + `id` + "`" + ` that ` + "`" + `POST /scim/v2/Users` + "`" + ` returned.",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -17783,6 +20690,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Suspends or reactivates a user according to ` + "`" + `active` + "`" + `, which is required, and returns ` + "`" + `400` + "`" + ` when ` + "`" + `userName` + "`" + ` differs from the user's current username.\nThe identity provider's SCIM client authenticates with the SCIM API key from ` + "`" + `--scim-auth-header` + "`" + ` in the ` + "`" + `Authorization` + "`" + ` header, not a session token.\nReturns ` + "`" + `404` + "`" + ` when no SCIM API key is configured.\nRequires a Premium license.",
                 "produces": [
                     "application/scim+json"
                 ],
@@ -17795,13 +20703,13 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "User ID",
+                        "description": "ID of the Coder user, which is the ` + "`" + `id` + "`" + ` that ` + "`" + `POST /scim/v2/Users` + "`" + ` returned.",
                         "name": "id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Replace user request",
+                        "description": "SCIM user to apply. Requires ` + "`" + `active` + "`" + `, and ` + "`" + `userName` + "`" + `, if set, must match the current username.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -17825,6 +20733,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Suspends or reactivates a user according to ` + "`" + `active` + "`" + `, which is required, and ignores the other SCIM attributes.\nThe identity provider's SCIM client authenticates with the SCIM API key from ` + "`" + `--scim-auth-header` + "`" + ` in the ` + "`" + `Authorization` + "`" + ` header, not a session token.\nReturns ` + "`" + `404` + "`" + ` when no SCIM API key is configured.\nRequires a Premium license.",
                 "produces": [
                     "application/scim+json"
                 ],
@@ -17837,13 +20746,13 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "User ID",
+                        "description": "ID of the Coder user, which is the ` + "`" + `id` + "`" + ` that ` + "`" + `POST /scim/v2/Users` + "`" + ` returned.",
                         "name": "id",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Update user request",
+                        "description": "SCIM user to apply. Requires ` + "`" + `active` + "`" + `, and Coder ignores the other attributes.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -17877,7 +20786,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "agent_name": {
-                    "description": "AgentName optionally selects a specific agent when multiple\nagents share the same instance identity. An empty string is\ntreated as unspecified.",
+                    "description": "Optionally selects a specific agent when multiple agents share the same\ninstance identity. An empty string is treated as unspecified.",
                     "type": "string"
                 },
                 "document": {
@@ -17904,7 +20813,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "agent_name": {
-                    "description": "AgentName optionally selects a specific agent when multiple\nagents share the same instance identity. An empty string is\ntreated as unspecified.",
+                    "description": "Optionally selects a specific agent when multiple agents share the same\ninstance identity. An empty string is treated as unspecified.",
                     "type": "string"
                 },
                 "encoding": {
@@ -17922,7 +20831,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "expires_at": {
-                    "description": "ExpiresAt is the time the token expires, normalized to UTC (for\nexample, \"2024-06-01T15:04:05Z\"). Zero value means no expiry.",
+                    "description": "The time the token expires, normalized to UTC (for example,\n\"2024-06-01T15:04:05Z\"). Zero value means no expiry.",
                     "type": "string"
                 },
                 "password": {
@@ -17962,7 +20871,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "agent_name": {
-                    "description": "AgentName optionally selects a specific agent when multiple\nagents share the same instance identity. An empty string is\ntreated as unspecified.",
+                    "description": "Optionally selects a specific agent when multiple agents share the same\ninstance identity. An empty string is treated as unspecified.",
                     "type": "string"
                 },
                 "json_web_token": {
@@ -18005,6 +20914,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.WorkspaceAppStatusState"
                 },
                 "uri": {
+                    "description": "Only http, https, and file URIs are kept; others are dropped.",
                     "type": "string"
                 }
             }
@@ -18033,7 +20943,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
-                    "description": "ID is a unique identifier for the log source.\nIt is scoped to a workspace agent, and can be statically\ndefined inside code to prevent duplicate sources from being\ncreated for the same agent.",
+                    "description": "A unique identifier for the log source. It is scoped to a workspace agent,\nand can be statically defined inside code to prevent duplicate sources from\nbeing created for the same agent.",
                     "type": "string"
                 }
             }
@@ -18099,7 +21009,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "attribution": {
-                    "description": "Attribution contains attribution data from this interception.\nUnknown attribution is serialized as an empty object.",
+                    "description": "Contains attribution data from this interception. Unknown attribution is\nserialized as an empty object.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBridgeAttribution"
@@ -18112,6 +21022,22 @@ const docTemplate = `{
                 },
                 "model": {
                     "type": "string"
+                },
+                "organization": {
+                    "description": "Organization is the organization of this interception. Nil when none\nwas stored.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBridgeInterceptionOrganization"
+                        }
+                    ]
+                },
+                "priced_model": {
+                    "description": "The model and prices used for this interception. Nil when it was not priced.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBridgePricedModel"
+                        }
+                    ]
                 },
                 "thinking": {
                     "type": "array",
@@ -18152,7 +21078,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "api_dump_dir": {
-                    "description": "APIDumpDir is the base directory under which each provider's\nrequest/response dumps are written, in a subdirectory named after\nthe provider. Empty disables dumping.",
+                    "description": "The base directory under which each provider's request/response dumps are\nwritten, in a subdirectory named after the provider. Empty disables dumping.",
                     "type": "string"
                 },
                 "budget_period": {
@@ -18179,7 +21105,11 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "disable_content_recording": {
-                    "description": "DisableContentRecording stops user prompts, tool calls and model\nreasoning from being recorded, including tool names and their arguments.\nInterceptions and token usage are still recorded, so cost controls,\nbudget enforcement and spend reporting are unaffected.",
+                    "description": "Stops user prompts, tool calls and model reasoning from being recorded,\nincluding tool names and their arguments. Interceptions and token usage are\nstill recorded, so cost controls, budget enforcement and spend reporting are\nunaffected.",
+                    "type": "boolean"
+                },
+                "embedded_enabled": {
+                    "description": "EmbeddedEnabled controls whether coderd starts the in-memory AI\nGateway. It only takes effect when Enabled is true.",
                     "type": "boolean"
                 },
                 "enabled": {
@@ -18205,10 +21135,47 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "structured_logging_source": {
-                    "description": "StructuredLoggingSource selects which process emits the records that\nStructuredLogging enables. See AIStructuredLoggingSource.",
+                    "description": "Selects which process emits the records that ` + "`" + `structured_logging` + "`" + ` enables.\nSee AIStructuredLoggingSource.",
                     "type": "string"
                 }
             }
+        },
+        "codersdk.AIBridgeInterceptionOrganization": {
+            "type": "object",
+            "required": [
+                "id"
+            ],
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "source": {
+                    "$ref": "#/definitions/codersdk.AIBridgeInterceptionOrganizationSource"
+                }
+            }
+        },
+        "codersdk.AIBridgeInterceptionOrganizationSource": {
+            "type": "string",
+            "enum": [
+                "workspace",
+                "chatd",
+                "effective_group"
+            ],
+            "x-enum-varnames": [
+                "AIBridgeInterceptionOrganizationSourceWorkspace",
+                "AIBridgeInterceptionOrganizationSourceChatd",
+                "AIBridgeInterceptionOrganizationSourceEffectiveGroup"
+            ]
         },
         "codersdk.AIBridgeListSessionsResponse": {
             "type": "object",
@@ -18232,20 +21199,24 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.AIBridgeProvider": {
+        "codersdk.AIBridgePricedModel": {
             "type": "object",
             "properties": {
-                "display_name": {
+                "cache_read_price": {
+                    "type": "integer"
+                },
+                "cache_write_price": {
+                    "type": "integer"
+                },
+                "input_price": {
+                    "type": "integer"
+                },
+                "model": {
+                    "description": "The priced model, either the requested model or the model reported by the\nprovider.",
                     "type": "string"
                 },
-                "icon": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "$ref": "#/definitions/codersdk.AIProviderType"
+                "output_price": {
+                    "type": "integer"
                 }
             }
         },
@@ -18330,12 +21301,19 @@ const docTemplate = `{
                     }
                 },
                 "network_calls": {
-                    "description": "NetworkCalls summarizes the Agent Firewall network requests made during the\nsession. A nil value means the session did not pass through Agent\nFirewall, so network call monitoring was not active, which the UI\nsurfaces as \"Disabled\".",
+                    "description": "Summarizes the Agent Firewall network requests made during the session. A\nnil value means the session did not pass through Agent Firewall, so network\ncall monitoring was not active, which the UI surfaces as \"Disabled\".",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBridgeSessionNetworkCallSummary"
                         }
                     ]
+                },
+                "organizations": {
+                    "description": "Organizations are the organizations this session's interceptions were\nattributed to.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.AIBridgeSessionOrganization"
+                    }
                 },
                 "providers": {
                     "type": "array",
@@ -18377,6 +21355,33 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.AIBridgeSessionOrganization": {
+            "type": "object",
+            "required": [
+                "id"
+            ],
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.AIBridgeInterceptionOrganizationSource"
+                    }
+                }
+            }
+        },
         "codersdk.AIBridgeSessionThreadsResponse": {
             "type": "object",
             "properties": {
@@ -18404,14 +21409,14 @@ const docTemplate = `{
                     }
                 },
                 "network_call_logs": {
-                    "description": "NetworkCallLogs is the chronological list of individual network calls made\nduring the session, holding the earliest calls up to a server-side cap.\nNetworkCalls remains authoritative for whole-session totals, so a shorter\nlist than NetworkCalls.Total means the list was truncated. Empty when the\nsession did not pass through Agent Firewall.",
+                    "description": "The chronological list of individual network calls made during the session,\nholding the earliest calls up to a server-side cap. ` + "`" + `network_calls` + "`" + ` remains\nauthoritative for whole-session totals, so a shorter list than\n` + "`" + `network_calls.total` + "`" + ` means the list was truncated. Empty when the session\ndid not pass through Agent Firewall.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.AgentFirewallLog"
                     }
                 },
                 "network_calls": {
-                    "description": "NetworkCalls summarizes the Agent Firewall network calls made during the\nsession. A nil value means the session did not pass through Agent\nFirewall, so network call monitoring was not active, which the UI\nsurfaces as \"Disabled\".",
+                    "description": "Summarizes the Agent Firewall network calls made during the session. A nil\nvalue means the session did not pass through Agent Firewall, so network call\nmonitoring was not active, which the UI surfaces as \"Disabled\".",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBridgeSessionNetworkCallSummary"
@@ -18422,10 +21427,17 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "network_top_domains": {
-                    "description": "NetworkTopDomains lists the most contacted destination hosts, ordered by\ncall count descending. NetworkDomainCount is the total number of distinct\ndomains, used to render a \"+N more\" overflow beyond the listed domains.",
+                    "description": "Lists the most contacted destination hosts, ordered by call count\ndescending. ` + "`" + `network_domain_count` + "`" + ` is the total number of distinct domains,\nused to render a \"+N more\" overflow beyond the listed domains.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.AIBridgeSessionNetworkDomain"
+                    }
+                },
+                "organizations": {
+                    "description": "Organizations are the organizations this session's interceptions were\nattributed to.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.AIBridgeSessionOrganization"
                     }
                 },
                 "page_ended_at": {
@@ -18466,6 +21478,14 @@ const docTemplate = `{
                 "cache_write_input_tokens": {
                     "type": "integer"
                 },
+                "cost_micros": {
+                    "description": "The summed cost of the priced usage, in micro-units (1000000 is $1.00).",
+                    "type": "integer"
+                },
+                "has_unpriced_usage": {
+                    "description": "Reports that some usage has no cost, so ` + "`" + `cost_micros` + "`" + ` is a lower bound.",
+                    "type": "boolean"
+                },
                 "input_tokens": {
                     "type": "integer"
                 },
@@ -18499,11 +21519,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "agent_firewall_sequence_number": {
-                    "description": "AgentFirewallSequenceNumber is the firewall sequence number from\nthe root interception. Used to determine the position of this\nLLM request in the firewall event stream. Nil when the request\ndid not pass through the agent firewall.",
+                    "description": "The firewall sequence number from the root interception. Used to determine\nthe position of this LLM request in the firewall event stream. Nil when the\nrequest did not pass through the agent firewall.",
                     "type": "integer"
                 },
                 "agent_firewall_session_id": {
-                    "description": "AgentFirewallSessionID links this thread to an agent firewall\nconfinement session. Nil when the request did not pass through\nthe agent firewall.",
+                    "description": "Links this thread to an agent firewall confinement session. Nil when the\nrequest did not pass through the agent firewall.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -18514,7 +21534,7 @@ const docTemplate = `{
                     }
                 },
                 "attribution": {
-                    "description": "Attribution contains attribution data from the root interception.\nUnknown attribution is serialized as an empty object.",
+                    "description": "Contains attribution data from the root interception. Unknown attribution is\nserialized as an empty object.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBridgeAttribution"
@@ -18532,11 +21552,11 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "error_message": {
-                    "description": "ErrorMessage is the raw terminal upstream error message from the root\ninterception. Nil when the interception succeeded.",
+                    "description": "The raw terminal upstream error message from the root interception. Nil when\nthe interception succeeded.",
                     "type": "string"
                 },
                 "error_type": {
-                    "description": "ErrorType is the categorized terminal upstream error from the root\ninterception, or nil when the interception succeeded. See the\naibridge_interception_error_type enum for possible values.",
+                    "description": "The categorized terminal upstream error from the root interception, or nil\nwhen the interception succeeded. See the aibridge_interception_error_type\nenum for possible values.",
                     "type": "string"
                 },
                 "id": {
@@ -18545,6 +21565,22 @@ const docTemplate = `{
                 },
                 "model": {
                     "type": "string"
+                },
+                "organization": {
+                    "description": "Organization is the organization of the root interception. Nil when\nnone was stored.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBridgeInterceptionOrganization"
+                        }
+                    ]
+                },
+                "priced_model": {
+                    "description": "The model and prices used for the root interception (the prompt). Other\nrequests in the thread may use different models and prices, see\nagentic_actions[].priced_model. Nil when the root interception was not\npriced.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBridgePricedModel"
+                        }
+                    ]
                 },
                 "prompt": {
                     "type": "string"
@@ -18656,6 +21692,15 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.AIGatewayRetention": {
+            "type": "object",
+            "properties": {
+                "retention_ms": {
+                    "description": "RetentionMillis is the retention duration in milliseconds. Zero means\ndata is never purged.",
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.AIModelPrice": {
             "type": "object",
             "properties": {
@@ -18740,6 +21785,9 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "deleted": {
+                    "type": "boolean"
+                },
                 "display_name": {
                     "type": "string"
                 },
@@ -18760,7 +21808,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.AIProviderSettings"
                 },
                 "status": {
-                    "description": "Status carries runtime routing status; nil when empty.",
+                    "description": "The runtime routing status, or nil when empty.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIProviderStatus"
@@ -18920,17 +21968,12 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "login_type": {
-                    "enum": [
-                        "password",
-                        "github",
-                        "oidc",
-                        "token"
-                    ],
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.LoginType"
                         }
-                    ]
+                    ],
+                    "example": "password"
                 },
                 "scope": {
                     "description": "Deprecated: use Scopes instead.",
@@ -18973,6 +22016,11 @@ const docTemplate = `{
                 "ai_gateway_key:delete",
                 "ai_gateway_key:read",
                 "ai_gateway_key:update",
+                "ai_model_config:*",
+                "ai_model_config:create",
+                "ai_model_config:delete",
+                "ai_model_config:read",
+                "ai_model_config:update",
                 "ai_model_price:*",
                 "ai_model_price:read",
                 "ai_model_price:update",
@@ -18980,6 +22028,7 @@ const docTemplate = `{
                 "ai_provider:create",
                 "ai_provider:delete",
                 "ai_provider:read",
+                "ai_provider:read_secret",
                 "ai_provider:update",
                 "ai_seat:*",
                 "ai_seat:create",
@@ -19021,6 +22070,12 @@ const docTemplate = `{
                 "chat:read",
                 "chat:share",
                 "chat:update",
+                "chat_automation:*",
+                "chat_automation:create",
+                "chat_automation:delete",
+                "chat_automation:read",
+                "chat_automation:run",
+                "chat_automation:update",
                 "chat_model_config:*",
                 "chat_model_config:create",
                 "chat_model_config:delete",
@@ -19031,7 +22086,12 @@ const docTemplate = `{
                 "chat_project:create",
                 "chat_project:delete",
                 "chat_project:read",
+                "chat_project:share",
                 "chat_project:update",
+                "chat_project_memory:*",
+                "chat_project_memory:create",
+                "chat_project_memory:delete",
+                "chat_project_memory:read",
                 "coder:all",
                 "coder:apikeys.manage_self",
                 "coder:application_connect",
@@ -19049,6 +22109,9 @@ const docTemplate = `{
                 "crypto_key:delete",
                 "crypto_key:read",
                 "crypto_key:update",
+                "database_migration_attempt:*",
+                "database_migration_attempt:read",
+                "database_migration_attempt:update",
                 "debug_info:*",
                 "debug_info:read",
                 "deployment_config:*",
@@ -19118,6 +22181,12 @@ const docTemplate = `{
                 "organization_member:delete",
                 "organization_member:read",
                 "organization_member:update",
+                "organization_skill:*",
+                "organization_skill:create",
+                "organization_skill:delete",
+                "organization_skill:read",
+                "organization_skill:share",
+                "organization_skill:update",
                 "prebuilt_workspace:*",
                 "prebuilt_workspace:delete",
                 "prebuilt_workspace:update",
@@ -19215,7 +22284,12 @@ const docTemplate = `{
                 "workspace_proxy:create",
                 "workspace_proxy:delete",
                 "workspace_proxy:read",
-                "workspace_proxy:update"
+                "workspace_proxy:update",
+                "workspace_secret:*",
+                "workspace_secret:create",
+                "workspace_secret:read",
+                "workspace_secret:read_secret",
+                "workspace_secret:update"
             ],
             "x-enum-varnames": [
                 "APIKeyScopeAll",
@@ -19225,6 +22299,11 @@ const docTemplate = `{
                 "APIKeyScopeAiGatewayKeyDelete",
                 "APIKeyScopeAiGatewayKeyRead",
                 "APIKeyScopeAiGatewayKeyUpdate",
+                "APIKeyScopeAiModelConfigAll",
+                "APIKeyScopeAiModelConfigCreate",
+                "APIKeyScopeAiModelConfigDelete",
+                "APIKeyScopeAiModelConfigRead",
+                "APIKeyScopeAiModelConfigUpdate",
                 "APIKeyScopeAiModelPriceAll",
                 "APIKeyScopeAiModelPriceRead",
                 "APIKeyScopeAiModelPriceUpdate",
@@ -19232,6 +22311,7 @@ const docTemplate = `{
                 "APIKeyScopeAiProviderCreate",
                 "APIKeyScopeAiProviderDelete",
                 "APIKeyScopeAiProviderRead",
+                "APIKeyScopeAiProviderReadSecret",
                 "APIKeyScopeAiProviderUpdate",
                 "APIKeyScopeAiSeatAll",
                 "APIKeyScopeAiSeatCreate",
@@ -19273,6 +22353,12 @@ const docTemplate = `{
                 "APIKeyScopeChatRead",
                 "APIKeyScopeChatShare",
                 "APIKeyScopeChatUpdate",
+                "APIKeyScopeChatAutomationAll",
+                "APIKeyScopeChatAutomationCreate",
+                "APIKeyScopeChatAutomationDelete",
+                "APIKeyScopeChatAutomationRead",
+                "APIKeyScopeChatAutomationRun",
+                "APIKeyScopeChatAutomationUpdate",
                 "APIKeyScopeChatModelConfigAll",
                 "APIKeyScopeChatModelConfigCreate",
                 "APIKeyScopeChatModelConfigDelete",
@@ -19283,7 +22369,12 @@ const docTemplate = `{
                 "APIKeyScopeChatProjectCreate",
                 "APIKeyScopeChatProjectDelete",
                 "APIKeyScopeChatProjectRead",
+                "APIKeyScopeChatProjectShare",
                 "APIKeyScopeChatProjectUpdate",
+                "APIKeyScopeChatProjectMemoryAll",
+                "APIKeyScopeChatProjectMemoryCreate",
+                "APIKeyScopeChatProjectMemoryDelete",
+                "APIKeyScopeChatProjectMemoryRead",
                 "APIKeyScopeCoderAll",
                 "APIKeyScopeCoderApikeysManageSelf",
                 "APIKeyScopeCoderApplicationConnect",
@@ -19301,6 +22392,9 @@ const docTemplate = `{
                 "APIKeyScopeCryptoKeyDelete",
                 "APIKeyScopeCryptoKeyRead",
                 "APIKeyScopeCryptoKeyUpdate",
+                "APIKeyScopeDatabaseMigrationAttemptAll",
+                "APIKeyScopeDatabaseMigrationAttemptRead",
+                "APIKeyScopeDatabaseMigrationAttemptUpdate",
                 "APIKeyScopeDebugInfoAll",
                 "APIKeyScopeDebugInfoRead",
                 "APIKeyScopeDeploymentConfigAll",
@@ -19370,6 +22464,12 @@ const docTemplate = `{
                 "APIKeyScopeOrganizationMemberDelete",
                 "APIKeyScopeOrganizationMemberRead",
                 "APIKeyScopeOrganizationMemberUpdate",
+                "APIKeyScopeOrganizationSkillAll",
+                "APIKeyScopeOrganizationSkillCreate",
+                "APIKeyScopeOrganizationSkillDelete",
+                "APIKeyScopeOrganizationSkillRead",
+                "APIKeyScopeOrganizationSkillShare",
+                "APIKeyScopeOrganizationSkillUpdate",
                 "APIKeyScopePrebuiltWorkspaceAll",
                 "APIKeyScopePrebuiltWorkspaceDelete",
                 "APIKeyScopePrebuiltWorkspaceUpdate",
@@ -19467,7 +22567,12 @@ const docTemplate = `{
                 "APIKeyScopeWorkspaceProxyCreate",
                 "APIKeyScopeWorkspaceProxyDelete",
                 "APIKeyScopeWorkspaceProxyRead",
-                "APIKeyScopeWorkspaceProxyUpdate"
+                "APIKeyScopeWorkspaceProxyUpdate",
+                "APIKeyScopeWorkspaceSecretAll",
+                "APIKeyScopeWorkspaceSecretCreate",
+                "APIKeyScopeWorkspaceSecretRead",
+                "APIKeyScopeWorkspaceSecretReadSecret",
+                "APIKeyScopeWorkspaceSecretUpdate"
             ]
         },
         "codersdk.AddLicenseRequest": {
@@ -19478,6 +22583,23 @@ const docTemplate = `{
             "properties": {
                 "license": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AdvisorConfig": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "description": "Always true and cannot be changed.",
+                    "type": "boolean"
+                },
+                "max_output_tokens": {
+                    "description": "Caps the advisor model response tokens. 0 means use the runtime default.",
+                    "type": "integer"
+                },
+                "max_uses_per_run": {
+                    "description": "Caps how many times the advisor can be invoked per chat turn. 0 means\nunlimited.",
+                    "type": "integer"
                 }
             }
         },
@@ -19622,7 +22744,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "status": {
-                    "type": "string"
+                    "$ref": "#/definitions/codersdk.WorkspaceAgentScriptStatus"
                 },
                 "workspace_agent_id": {
                     "type": "string"
@@ -19652,6 +22774,7 @@ const docTemplate = `{
                 "jetbrains",
                 "ssh",
                 "reconnecting_pty",
+                "port_forwarding",
                 "sftp",
                 "unknown"
             ],
@@ -19660,6 +22783,7 @@ const docTemplate = `{
                 "AppFamilyJetBrains",
                 "AppFamilySSH",
                 "AppFamilyReconnectingPTY",
+                "AppFamilyPortForwarding",
                 "AppFamilySFTP",
                 "AppFamilyUnknown"
             ]
@@ -19668,8 +22792,59 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "host": {
-                    "description": "Host is the externally accessible URL for the Coder instance.",
+                    "description": "The externally accessible URL for the Coder instance.",
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AppPreviewSignInRequest": {
+            "type": "object",
+            "properties": {
+                "agent_name": {
+                    "type": "string"
+                },
+                "preview_slug": {
+                    "description": "PreviewSlug is the preview's app slug, such as \"preview--0123abcd\" or\n\"preview--8080\".",
+                    "type": "string"
+                },
+                "region_id": {
+                    "description": "RegionID picks the primary or a workspace proxy. Empty picks the\nprimary.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "url_path": {
+                    "description": "URLPath is the path and query the preview opens at. Empty opens the\nroot.",
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.AppPreviewSignInResponse": {
+            "type": "object",
+            "properties": {
+                "origin": {
+                    "description": "Origin is the preview's origin. Clients should allow their frame to\nload only this origin.",
+                    "type": "string"
+                },
+                "sandbox": {
+                    "description": "Sandbox is the iframe sandbox to frame the preview with.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the preview URL. From sign-in, it also carries a sign-in token\nfor the preview's host, valid for one minute, plus up to one minute of\nclock leeway between coderd and the server that checks it.",
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.AppPreviewWatchEvent": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "description": "Compare revisions only for equality. A new watcher starts with a fresh\nrevision even if the files have not changed.",
+                    "type": "string"
+                },
+                "truncated": {
+                    "description": "Some served paths may not trigger updates because of exclusions,\nsymlinks, directory limits, or watch errors.",
+                    "type": "boolean"
                 }
             }
         },
@@ -19726,7 +22901,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "built_in": {
-                    "description": "BuiltIn roles are immutable",
+                    "description": "Built-in roles are immutable.",
                     "type": "boolean"
                 },
                 "display_name": {
@@ -19740,14 +22915,14 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "organization_member_permissions": {
-                    "description": "OrganizationMemberPermissions are specific for the organization in the field 'OrganizationID' above.",
+                    "description": "Permissions specific to the organization in the ` + "`" + `organization_id` + "`" + ` field\nabove.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.Permission"
                     }
                 },
                 "organization_permissions": {
-                    "description": "OrganizationPermissions are specific for the organization in the field 'OrganizationID' above.",
+                    "description": "Permissions specific to the organization in the ` + "`" + `organization_id` + "`" + ` field\nabove.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.Permission"
@@ -19864,7 +23039,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "resource_target": {
-                    "description": "ResourceTarget is the name of the resource.",
+                    "description": "The name of the resource.",
                     "type": "string"
                 },
                 "resource_type": {
@@ -19922,6 +23097,10 @@ const docTemplate = `{
                 "password": {
                     "$ref": "#/definitions/codersdk.AuthMethod"
                 },
+                "setup_token_required": {
+                    "description": "SetupTokenRequired is true when the first user can only be\ncreated with a setup token.",
+                    "type": "boolean"
+                },
                 "terms_of_service_url": {
                     "type": "string"
                 }
@@ -19932,20 +23111,15 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "action": {
-                    "enum": [
-                        "create",
-                        "read",
-                        "update",
-                        "delete"
-                    ],
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.RBACAction"
                         }
-                    ]
+                    ],
+                    "example": "read"
                 },
                 "object": {
-                    "description": "Object can represent a \"set\" of objects, such as: all workspaces in an organization, all workspaces owned by me, and all workspaces across the entire product.\nWhen defining an object, use the most specific language when possible to\nproduce the smallest set. Meaning to set as many fields on 'Object' as\nyou can. Example, if you want to check if you can update all workspaces\nowned by 'me', try to also add an 'OrganizationID' to the settings.\nOmitting the 'OrganizationID' could produce the incorrect value, as\nworkspaces have both ` + "`" + `user` + "`" + ` and ` + "`" + `organization` + "`" + ` owners.",
+                    "description": "Can represent a \"set\" of objects, such as: all workspaces in an\norganization, all workspaces owned by me, and all workspaces across the\nentire product. When defining an object, use the most specific language when\npossible to produce the smallest set. Meaning to set as many fields on\n` + "`" + `object` + "`" + ` as you can. Example, if you want to check if you can update all\nworkspaces owned by 'me', try to also add an 'OrganizationID' to the\nsettings. Omitting the 'OrganizationID' could produce the incorrect value,\nas workspaces have both ` + "`" + `user` + "`" + ` and ` + "`" + `organization` + "`" + ` owners.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AuthorizationObject"
@@ -19959,23 +23133,23 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "any_org": {
-                    "description": "AnyOrgOwner (optional) will disregard the org_owner when checking for permissions.\nThis cannot be set to true if the OrganizationID is set.",
+                    "description": "Optional. Disregards the org_owner when checking for permissions. This\ncannot be set to true if the ` + "`" + `organization_id` + "`" + ` is set.",
                     "type": "boolean"
                 },
                 "organization_id": {
-                    "description": "OrganizationID (optional) adds the set constraint to all resources owned by a given organization.",
+                    "description": "Optional. Adds the set constraint to all resources owned by a given\norganization.",
                     "type": "string"
                 },
                 "owner_id": {
-                    "description": "OwnerID (optional) adds the set constraint to all resources owned by a given user.",
+                    "description": "Optional. Adds the set constraint to all resources owned by a given user.",
                     "type": "string"
                 },
                 "resource_id": {
-                    "description": "ResourceID (optional) reduces the set to a singular resource. This assigns\na resource ID to the resource type, eg: a single workspace.\nThe rbac library will not fetch the resource from the database, so if you\nare using this option, you should also set the owner ID and organization ID\nif possible. Be as specific as possible using all the fields relevant.",
+                    "description": "Optional. Reduces the set to a singular resource. This assigns a resource ID\nto the resource type, eg: a single workspace. The rbac library will not\nfetch the resource from the database, so if you are using this option, you\nshould also set the owner ID and organization ID if possible. Be as specific\nas possible using all the fields relevant.",
                     "type": "string"
                 },
                 "resource_type": {
-                    "description": "ResourceType is the name of the resource.\n` + "`" + `./coderd/rbac/object.go` + "`" + ` has the list of valid resource types.",
+                    "description": "The name of the resource. ` + "`" + `./coderd/rbac/object.go` + "`" + ` has the list of valid\nresource types.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.RBACResource"
@@ -19988,7 +23162,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "checks": {
-                    "description": "Checks is a map keyed with an arbitrary string to a permission check.\nThe key can be any string that is helpful to the caller, and allows\nmultiple permission checks to be run in a single request.\nThe key ensures that each permission check has the same key in the\nresponse.",
+                    "description": "A map keyed with an arbitrary string to a permission check. The key can be\nany string that is helpful to the caller, and allows multiple permission\nchecks to be run in a single request. The key ensures that each permission\ncheck has the same key in the response.",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/codersdk.AuthorizationCheck"
@@ -20031,43 +23205,43 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "agent_api_version": {
-                    "description": "AgentAPIVersion is the current version of the Agent API (back versions\nMAY still be supported).",
+                    "description": "The current version of the Agent API (back versions MAY still be supported).",
                     "type": "string"
                 },
                 "dashboard_url": {
-                    "description": "DashboardURL is the URL to hit the deployment's dashboard.\nFor external workspace proxies, this is the coderd they are connected\nto.",
+                    "description": "The URL to hit the deployment's dashboard. For external workspace proxies,\nthis is the coderd they are connected to.",
                     "type": "string"
                 },
                 "deployment_id": {
-                    "description": "DeploymentID is the unique identifier for this deployment.",
+                    "description": "The unique identifier for this deployment.",
                     "type": "string"
                 },
                 "external_url": {
-                    "description": "ExternalURL references the current Coder version.\nFor production builds, this will link directly to a release. For development builds, this will link to a commit.",
+                    "description": "References the current Coder version. For production builds, this will link\ndirectly to a release. For development builds, this will link to a commit.",
                     "type": "string"
                 },
                 "oauth2_provider": {
-                    "description": "OAuth2Provider reports whether the OAuth 2.1 authorization server is\nenabled. The dashboard uses it to show or hide OAuth2 navigation.",
+                    "description": "Whether the OAuth 2.1 authorization server is enabled. The dashboard uses it\nto show or hide OAuth2 navigation.",
                     "type": "boolean"
                 },
                 "provisioner_api_version": {
-                    "description": "ProvisionerAPIVersion is the current version of the Provisioner API",
+                    "description": "The current version of the Provisioner API",
                     "type": "string"
                 },
                 "telemetry": {
-                    "description": "Telemetry is a boolean that indicates whether telemetry is enabled.",
+                    "description": "A boolean that indicates whether telemetry is enabled.",
                     "type": "boolean"
                 },
                 "upgrade_message": {
-                    "description": "UpgradeMessage is the message displayed to users when an outdated client\nis detected.",
+                    "description": "The message displayed to users when an outdated client is detected.",
                     "type": "string"
                 },
                 "version": {
-                    "description": "Version returns the semantic version of the build.",
+                    "description": "Returns the semantic version of the build.",
                     "type": "string"
                 },
                 "webpush_public_key": {
-                    "description": "WebPushPublicKey is the public key for push notifications via Web Push.",
+                    "description": "The public key for push notifications via Web Push.",
                     "type": "string"
                 },
                 "workspace_proxy": {
@@ -20086,7 +23260,8 @@ const docTemplate = `{
                 "cli",
                 "ssh_connection",
                 "vscode_connection",
-                "jetbrains_connection"
+                "jetbrains_connection",
+                "autodelete"
             ],
             "x-enum-varnames": [
                 "BuildReasonInitiator",
@@ -20097,7 +23272,8 @@ const docTemplate = `{
                 "BuildReasonCLI",
                 "BuildReasonSSHConnection",
                 "BuildReasonVSCodeConnection",
-                "BuildReasonJetbrainsConnection"
+                "BuildReasonJetbrainsConnection",
+                "BuildReasonAutodelete"
             ]
         },
         "codersdk.CORSBehavior": {
@@ -20131,6 +23307,17 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ChangedDiffStatus": {
+            "type": "object",
+            "properties": {
+                "ref": {
+                    "$ref": "#/definitions/codersdk.DiffStatusRef"
+                },
+                "status": {
+                    "$ref": "#/definitions/codersdk.ChatDiffStatus"
+                }
+            }
+        },
         "codersdk.Chat": {
             "type": "object",
             "properties": {
@@ -20141,12 +23328,17 @@ const docTemplate = `{
                 "archived": {
                     "type": "boolean"
                 },
+                "automation_id": {
+                    "description": "AutomationID is the chat automation whose run created this chat.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "build_id": {
                     "type": "string",
                     "format": "uuid"
                 },
                 "children": {
-                    "description": "Children holds child (subagent) chats nested under this root\nchat. Always initialized to an empty slice so the JSON field\nis present as []. Child chats cannot create their own\nsubagents, so nesting depth is capped at 1 and this slice is\nalways empty for child chats.",
+                    "description": "Holds child (subagent) chats nested under this root chat. Always initialized\nto an empty slice so the JSON field is present as []. Child chats cannot\ncreate their own subagents, so nesting depth is capped at 1 and this slice\nis always empty for child chats.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.Chat"
@@ -20156,7 +23348,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.ChatClientType"
                 },
                 "context": {
-                    "description": "Context reports the chat's pinned workspace-context state and\nwhether it has drifted from the agent's latest pushed snapshot.\nNil when the chat has no pinned context yet.",
+                    "description": "Reports the chat's pinned workspace-context state and whether it has drifted\nfrom the agent's latest pushed snapshot. Nil when the chat has no pinned\ncontext yet.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ChatContext"
@@ -20168,7 +23360,19 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "diff_status": {
-                    "$ref": "#/definitions/codersdk.ChatDiffStatus"
+                    "description": "The primary pull request. It is the ref with the most recent git report.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatDiffStatus"
+                        }
+                    ]
+                },
+                "diff_statuses": {
+                    "description": "Lists every ref the chat tracks. The order is stable and follows the first\nreport of each ref. ` + "`" + `diff_status` + "`" + ` marks the primary.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatDiffStatus"
+                    }
                 },
                 "files": {
                     "type": "array",
@@ -20177,7 +23381,7 @@ const docTemplate = `{
                     }
                 },
                 "has_unread": {
-                    "description": "HasUnread is true when assistant messages exist beyond\nthe owner's read cursor, which updates on stream\nconnect and disconnect and via UpdateChatRequest.Read.",
+                    "description": "True when assistant messages exist beyond the owner's read cursor, which\nupdates on stream connect and disconnect and via UpdateChatRequest.Read.",
                     "type": "boolean"
                 },
                 "id": {
@@ -20185,7 +23389,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "inline_mcp_servers": {
-                    "description": "InlineMCPServers lists the inline MCP servers declared on the chat,\nwithout headers. Only the single-chat GET sets it.\nExperimental.",
+                    "description": "Lists the inline MCP servers declared on the chat, without headers. Only the\nsingle-chat GET sets it. Experimental.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.InlineMCPServer"
@@ -20246,7 +23450,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "queued_for_capacity": {
-                    "description": "QueuedForCapacity reports that the chat is waiting for a concurrent\nagent slot. Single-chat reads derive it; list responses leave it false.",
+                    "description": "Reports that the chat is waiting for a concurrent agent slot. Single-chat\nreads derive it, and list responses leave it false.",
                     "type": "boolean"
                 },
                 "root_chat_id": {
@@ -20254,18 +23458,31 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "shared": {
-                    "description": "Shared is true when this chat's root chat has explicit user or group ACL entries.",
+                    "description": "True when this chat's root chat has explicit user or group ACL entries.",
                     "type": "boolean"
                 },
                 "status": {
                     "$ref": "#/definitions/codersdk.ChatStatus"
                 },
                 "summary": {
-                    "description": "Summary is the persisted whole-chat summary, generated in the background.\nIt is nil until the first summary has been produced.",
+                    "description": "The persisted whole-chat summary, generated in the background. It is nil\nuntil the first summary has been produced.",
                     "type": "string"
                 },
                 "title": {
                     "type": "string"
+                },
+                "title_source": {
+                    "description": "Where ` + "`" + `title` + "`" + ` came from. A title write applies only when the current source\nranks the same as or lower than the incoming one, in the order fallback,\ngenerated, user.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatTitleSource"
+                        }
+                    ]
+                },
+                "title_updated_at": {
+                    "description": "Orders title changes. Title writes do not change ` + "`" + `updated_at` + "`" + `.",
+                    "type": "string",
+                    "format": "date-time"
                 },
                 "updated_at": {
                     "type": "string",
@@ -20300,6 +23517,79 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ChatAttachment": {
+            "type": "object",
+            "properties": {
+                "file": {
+                    "$ref": "#/definitions/codersdk.ChatAttachmentFile"
+                },
+                "message_id": {
+                    "type": "integer"
+                },
+                "part_index": {
+                    "description": "The file part's position in the message content the messages endpoint\nreturns.",
+                    "type": "integer"
+                },
+                "role": {
+                    "$ref": "#/definitions/codersdk.ChatAttachmentRole"
+                }
+            }
+        },
+        "codersdk.ChatAttachmentFile": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Holds an inline file's bytes, which JSON carries as a base64 string.",
+                    "type": "string",
+                    "format": "byte"
+                },
+                "file_id": {
+                    "description": "Omitted, not null, for an inline file.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/codersdk.ChatAttachmentFileType"
+                }
+            }
+        },
+        "codersdk.ChatAttachmentFileType": {
+            "type": "string",
+            "enum": [
+                "file"
+            ],
+            "x-enum-varnames": [
+                "ChatAttachmentFileTypeFile"
+            ]
+        },
+        "codersdk.ChatAttachmentRole": {
+            "type": "string",
+            "enum": [
+                "user",
+                "assistant"
+            ],
+            "x-enum-varnames": [
+                "ChatAttachmentRoleUser",
+                "ChatAttachmentRoleAssistant"
+            ]
+        },
+        "codersdk.ChatAttachmentsResponse": {
+            "type": "object",
+            "properties": {
+                "attachments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatAttachment"
+                    }
+                }
+            }
+        },
         "codersdk.ChatAutoArchiveDaysResponse": {
             "type": "object",
             "properties": {
@@ -20308,15 +23598,274 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ChatAutomation": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "created_by_chat": {
+                    "$ref": "#/definitions/codersdk.ChatAutomationChat"
+                },
+                "created_by_chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "event": {
+                    "description": "Event is set for mcp_event automations.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatAutomationEvent"
+                        }
+                    ]
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "kind": {
+                    "enum": [
+                        "schedule",
+                        "mcp_event"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatAutomationKind"
+                        }
+                    ]
+                },
+                "last_run": {
+                    "description": "LastRun is null until the first run.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatAutomationLastRun"
+                        }
+                    ]
+                },
+                "name": {
+                    "type": "string"
+                },
+                "new_chat_model_config_id": {
+                    "description": "NewChatModelConfigID and ProjectID apply to new_chat automations.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "next_run_times": {
+                    "description": "NextRunTimes lists up to five upcoming runs of an enabled schedule.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "owner": {
+                    "$ref": "#/definitions/codersdk.MinimalUser"
+                },
+                "owner_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "schedule_cron": {
+                    "type": "string"
+                },
+                "schedule_next_run_at": {
+                    "description": "ScheduleNextRunAt is the occurrence that the scheduler runs next.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "schedule_time_zone": {
+                    "type": "string"
+                },
+                "target_chat": {
+                    "$ref": "#/definitions/codersdk.ChatAutomationChat"
+                },
+                "target_chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "target_mode": {
+                    "enum": [
+                        "existing_chat",
+                        "new_chat"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatAutomationTargetMode"
+                        }
+                    ]
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.ChatAutomationChat": {
+            "type": "object",
+            "properties": {
+                "archived": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.ChatAutomationEvent": {
+            "type": "object",
+            "properties": {
+                "arguments": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "delivery": {
+                    "type": "string",
+                    "enum": [
+                        "poll",
+                        "webhook"
+                    ]
+                },
+                "event_name": {
+                    "type": "string"
+                },
+                "mcp_server_config_id": {
+                    "description": "MCPServerConfigID is null after the MCP server config is deleted.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "state": {
+                    "description": "State is pending while a webhook subscribe runs, and terminated after\nthe server ends the subscription. A terminated subscription receives\nno more events.",
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "active",
+                        "terminated"
+                    ]
+                }
+            }
+        },
+        "codersdk.ChatAutomationKind": {
+            "type": "string",
+            "enum": [
+                "schedule",
+                "mcp_event"
+            ],
+            "x-enum-varnames": [
+                "ChatAutomationKindSchedule",
+                "ChatAutomationKindMCPEvent"
+            ]
+        },
+        "codersdk.ChatAutomationLastRun": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "outcome": {
+                    "enum": [
+                        "accepted",
+                        "skipped",
+                        "refused"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatAutomationRunOutcome"
+                        }
+                    ]
+                },
+                "reason": {
+                    "description": "Reason says why a run was skipped or refused. It is empty otherwise.",
+                    "type": "string"
+                },
+                "unaccepted_count": {
+                    "description": "UnacceptedCount is how many runs were skipped or refused since the\nlast accepted run.",
+                    "type": "integer"
+                }
+            }
+        },
+        "codersdk.ChatAutomationRunOutcome": {
+            "type": "string",
+            "enum": [
+                "accepted",
+                "skipped",
+                "refused"
+            ],
+            "x-enum-varnames": [
+                "ChatAutomationRunOutcomeAccepted",
+                "ChatAutomationRunOutcomeSkipped",
+                "ChatAutomationRunOutcomeRefused"
+            ]
+        },
+        "codersdk.ChatAutomationRunResult": {
+            "type": "object",
+            "properties": {
+                "chat_id": {
+                    "description": "ChatID is the target chat, or the chat a new_chat run created.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "outcome": {
+                    "enum": [
+                        "accepted",
+                        "skipped",
+                        "refused"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatAutomationRunOutcome"
+                        }
+                    ]
+                },
+                "reason": {
+                    "description": "Reason says why the run was skipped or refused. It is empty otherwise.",
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.ChatAutomationTargetMode": {
+            "type": "string",
+            "enum": [
+                "existing_chat",
+                "new_chat"
+            ],
+            "x-enum-varnames": [
+                "ChatAutomationTargetModeExistingChat",
+                "ChatAutomationTargetModeNewChat"
+            ]
+        },
         "codersdk.ChatBusyBehavior": {
             "type": "string",
             "enum": [
-                "queue",
-                "interrupt"
+                "steer",
+                "queue"
             ],
             "x-enum-varnames": [
-                "ChatBusyBehaviorQueue",
-                "ChatBusyBehaviorInterrupt"
+                "ChatBusyBehaviorSteer",
+                "ChatBusyBehaviorQueue"
             ]
         },
         "codersdk.ChatClientType": {
@@ -20328,6 +23877,19 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "ChatClientTypeUI",
                 "ChatClientTypeAPI"
+            ]
+        },
+        "codersdk.ChatComputerUseProvider": {
+            "type": "string",
+            "enum": [
+                "anthropic",
+                "openai",
+                "openai-compat"
+            ],
+            "x-enum-varnames": [
+                "ChatComputerUseProviderAnthropic",
+                "ChatComputerUseProviderOpenAI",
+                "ChatComputerUseProviderOpenAICompat"
             ]
         },
         "codersdk.ChatConfig": {
@@ -20355,27 +23917,27 @@ const docTemplate = `{
                     "$ref": "#/definitions/serpent.URL"
                 },
                 "max_attachments_per_chat": {
-                    "description": "MaxAttachmentsPerChat is the maximum number of files linked to a\nchat.",
+                    "description": "The maximum number of files linked to a chat.",
                     "type": "integer"
                 },
                 "max_concurrent_recording_uploads": {
-                    "description": "MaxConcurrentRecordingUploads is the maximum number of virtual\ndesktop recordings that each Coder server stores at the same time.",
+                    "description": "The maximum number of virtual desktop recordings that each Coder server\nstores at the same time.",
                     "type": "integer"
                 },
                 "max_generation_retries": {
-                    "description": "MaxGenerationRetries is the maximum number of consecutive retries\nafter a model generation fails with a transient error.",
+                    "description": "The maximum number of consecutive retries after a model generation fails\nwith a transient error.",
                     "type": "integer"
                 },
                 "max_prompt_bytes": {
-                    "description": "MaxPromptBytes is the maximum size in bytes of the deployment system\nprompt, the plan mode instructions, and each user's custom prompt.",
+                    "description": "The maximum size in bytes of the deployment system prompt, the plan mode\ninstructions, and each user's custom prompt.",
                     "type": "integer"
                 },
                 "max_queued_messages_per_chat": {
-                    "description": "MaxQueuedMessagesPerChat is the maximum number of messages that can\nbe queued in a chat.",
+                    "description": "The maximum number of messages that can be queued in a chat.",
                     "type": "integer"
                 },
                 "max_steps_per_turn": {
-                    "description": "MaxStepsPerTurn is the maximum number of steps in a chat turn.",
+                    "description": "The maximum number of steps in a chat turn.",
                     "type": "integer"
                 },
                 "stream_silence_timeout": {
@@ -20387,20 +23949,20 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "dirty": {
-                    "description": "Dirty is true when the agent's latest snapshot hash differs from the\nchat's pinned hash.",
+                    "description": "True when the agent's latest snapshot hash differs from the chat's pinned\nhash.",
                     "type": "boolean"
                 },
                 "dirty_since": {
-                    "description": "DirtySince is when drift was first detected; nil when not dirty.",
+                    "description": "When drift was first detected, or nil when not dirty.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "error": {
-                    "description": "Error is the snapshot-level error copied from the pinned snapshot\n(empty when healthy).",
+                    "description": "The snapshot-level error copied from the pinned snapshot, or empty when\nhealthy.",
                     "type": "string"
                 },
                 "resources": {
-                    "description": "Resources is the chat's pinned context (instruction files and\nskills) the prompt is built from, metadata only (no bodies). It is\npopulated only on the single-chat GET response; list and watch\npayloads leave it nil to stay lightweight.",
+                    "description": "The chat's pinned workspace-context inventory, metadata only (no bodies). It\nis populated only on the single-chat GET response. List and watch payloads\nleave it nil to stay lightweight.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ChatContextResource"
@@ -20412,29 +23974,33 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "error": {
-                    "description": "Error explains a non-ok Status; empty when healthy. May also carry a\nnon-fatal warning when Status is ok.",
+                    "description": "Explains a non-ok ` + "`" + `status` + "`" + `. Empty when healthy. May also carry a non-fatal\nwarning when ` + "`" + `status` + "`" + ` is ok.",
                     "type": "string"
                 },
                 "kind": {
                     "$ref": "#/definitions/codersdk.ChatContextResourceKind"
                 },
                 "size_bytes": {
-                    "description": "SizeBytes is the original payload size in bytes.",
+                    "description": "The original payload size in bytes.",
                     "type": "integer"
                 },
                 "skill_description": {
                     "type": "string"
                 },
                 "skill_name": {
-                    "description": "SkillName and SkillDescription are populated only for skill kinds.",
+                    "description": "Populated only for skill kinds, as is ` + "`" + `skill_description` + "`" + `.",
                     "type": "string"
                 },
                 "source": {
-                    "description": "Source is the resource locator: the canonical file path for an\ninstruction file, the skill directory for a skill, the file path for\nan MCP config, or the server name for an MCP server.",
+                    "description": "The resource locator: the canonical file path for an instruction file, the\nskill directory for a skill, the file path for an MCP config, the server\nname for an MCP server, or an ACP harness slug.",
+                    "type": "string"
+                },
+                "source_path": {
+                    "description": "The configuration directory for an ACP harness.",
                     "type": "string"
                 },
                 "status": {
-                    "description": "Status is the resource's health. Non-ok resources (invalid, unreadable,\noversize, excluded) are still reported so the UI can surface why a\nresource was dropped from the prompt instead of silently omitting it;\ntheir body-specific fields (skill name, tools) are empty.",
+                    "description": "The resource's health. Non-ok resources (invalid, unreadable, oversize,\nexcluded) are still reported so the UI can surface why a resource was\ndropped from the prompt instead of silently omitting it. Their body-specific\nfields (skill name, tools) are empty.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ChatContextResourceStatus"
@@ -20442,7 +24008,7 @@ const docTemplate = `{
                     ]
                 },
                 "tools": {
-                    "description": "Tools lists the tools exposed by an MCP server. Populated only for the\nmcp_server kind; nil otherwise.",
+                    "description": "Lists the tools exposed by an MCP server. Populated only for the mcp_server\nkind. Nil otherwise.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ChatContextTool"
@@ -20456,13 +24022,15 @@ const docTemplate = `{
                 "instruction_file",
                 "skill",
                 "mcp_config",
-                "mcp_server"
+                "mcp_server",
+                "acp_harness"
             ],
             "x-enum-varnames": [
                 "ChatContextResourceKindInstructionFile",
                 "ChatContextResourceKindSkill",
                 "ChatContextResourceKindMCPConfig",
-                "ChatContextResourceKindMCPServer"
+                "ChatContextResourceKindMCPServer",
+                "ChatContextResourceKindACPHarness"
             ]
         },
         "codersdk.ChatContextResourceStatus": {
@@ -20486,11 +24054,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "description": {
-                    "description": "Description is the tool's human-readable summary; may be empty.",
+                    "description": "The tool's human-readable summary, which may be empty.",
                     "type": "string"
                 },
                 "name": {
-                    "description": "Name is the tool name with the ` + "`" + `\u003cserver\u003e__` + "`" + ` prefix the agent adds\nstripped, so it reads as the server exposes it.",
+                    "description": "The tool name with the ` + "`" + `\u003cserver\u003e__` + "`" + ` prefix the agent adds stripped, so it\nreads as the server exposes it.",
                     "type": "string"
                 }
             }
@@ -20590,6 +24158,9 @@ const docTemplate = `{
                 "deletions": {
                     "type": "integer"
                 },
+                "git_branch": {
+                    "type": "string"
+                },
                 "head_branch": {
                     "type": "string"
                 },
@@ -20609,6 +24180,9 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "remote_origin": {
+                    "type": "string"
+                },
                 "reviewer_count": {
                     "type": "integer"
                 },
@@ -20625,11 +24199,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "detail": {
-                    "description": "Detail is optional provider-specific context shown alongside the\nnormalized error message when available.",
+                    "description": "Optional provider-specific context shown alongside the normalized error\nmessage when available.",
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind classifies the error for consistent client rendering.",
+                    "description": "Classifies the error for consistent client rendering.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ChatErrorKind"
@@ -20637,19 +24211,19 @@ const docTemplate = `{
                     ]
                 },
                 "message": {
-                    "description": "Message is the normalized, user-facing error message.",
+                    "description": "The normalized, user-facing error message.",
                     "type": "string"
                 },
                 "provider": {
-                    "description": "Provider identifies the upstream model provider when known.",
+                    "description": "Identifies the upstream model provider when known.",
                     "type": "string"
                 },
                 "retryable": {
-                    "description": "Retryable reports whether the underlying error is transient.",
+                    "description": "Whether the underlying error is transient.",
                     "type": "boolean"
                 },
                 "status_code": {
-                    "description": "StatusCode is the best-effort upstream HTTP status code.",
+                    "description": "The best-effort upstream HTTP status code.",
                     "type": "integer"
                 }
             }
@@ -20815,6 +24389,17 @@ const docTemplate = `{
                     "description": "The following fields are only set when Type is\nChatInputPartTypeFileReference.",
                     "type": "string"
                 },
+                "skill_name": {
+                    "type": "string"
+                },
+                "skill_source": {
+                    "description": "The following fields are only set when Type is\nChatInputPartTypeSkillInvocation. The server loads the skill\nas the chat owner when the message is sent.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatSkillSource"
+                        }
+                    ]
+                },
                 "start_line": {
                     "type": "integer"
                 },
@@ -20838,7 +24423,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "workspace_file_workspace_id": {
-                    "description": "WorkspaceFileWorkspaceID is the workspace the file was uploaded\nto, as returned by the upload endpoint. It must match the chat's\ncurrently bound workspace.",
+                    "description": "The workspace the file was uploaded to, as returned by the upload endpoint.\nIt must match the chat's currently bound workspace.",
                     "type": "string",
                     "format": "uuid"
                 }
@@ -20850,18 +24435,25 @@ const docTemplate = `{
                 "text",
                 "file",
                 "file-reference",
-                "workspace-file-reference"
+                "workspace-file-reference",
+                "skill-invocation"
             ],
             "x-enum-varnames": [
                 "ChatInputPartTypeText",
                 "ChatInputPartTypeFile",
                 "ChatInputPartTypeFileReference",
-                "ChatInputPartTypeWorkspaceFileReference"
+                "ChatInputPartTypeWorkspaceFileReference",
+                "ChatInputPartTypeSkillInvocation"
             ]
         },
         "codersdk.ChatMessage": {
             "type": "object",
             "properties": {
+                "automation_id": {
+                    "description": "AutomationID is the chat automation whose run sent this message.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "chat_id": {
                     "type": "string",
                     "format": "uuid"
@@ -20888,7 +24480,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "queued_message_id": {
-                    "description": "QueuedMessageID is the ID of the queued message this message was\npromoted from. It matches ChatQueuedMessage.ID in the response that\nqueued the message. It is nil when the message was not promoted from\nthe queue (edits create a new message without it) or when a server\nversion that did not record the link created it.",
+                    "description": "The ID of the queued message this message was promoted from. It matches\nChatQueuedMessage.ID in the response that queued the message. It is nil when\nthe message was not promoted from the queue (edits create a new message\nwithout it) or when a server version that did not record the link created\nit.",
                     "type": "integer"
                 },
                 "role": {
@@ -20903,16 +24495,13 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "args": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
+                    "type": "object"
                 },
                 "args_delta": {
                     "type": "string"
                 },
                 "completed_at": {
-                    "description": "CompletedAt is the time a reasoning part finished streaming,\nso reasoning duration can be computed as completed_at minus\ncreated_at. For interrupted reasoning, this is the\ninterruption time. Absent when reasoning timestamp data was\nnot recorded (e.g. messages persisted before this feature\nwas added).",
+                    "description": "The time a reasoning part finished streaming, so reasoning duration can be\ncomputed as completed_at minus created_at. For interrupted reasoning, this\nis the interruption time. Absent when reasoning timestamp data was not\nrecorded (e.g. messages persisted before this feature was added).",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -20921,44 +24510,43 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "context_file_agent_id": {
-                    "description": "ContextFileAgentID is the workspace agent that provided\nthis context file. Used to detect when the agent changes\n(e.g. workspace rebuilt) so instruction files can be\nre-persisted with fresh content.",
+                    "description": "The workspace agent that provided this context file. Used to detect when the\nagent changes (e.g. workspace rebuilt) so instruction files can be\nre-persisted with fresh content.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "context_file_content": {
-                    "description": "ContextFileContent holds the file content sent to the LLM.\nInternal only: stripped before API responses to keep\npayloads small. The backend reads it when building the\nprompt via partsToMessageParts.",
+                    "description": "Holds the file content sent to the LLM. Internal only: stripped before API\nresponses to keep payloads small. The backend reads it when building the\nprompt via partsToMessageParts.",
                     "type": "string"
                 },
                 "context_file_directory": {
-                    "description": "ContextFileDirectory is the working directory of the\nworkspace agent. Internal only: same purpose as\nContextFileOS.",
+                    "description": "The working directory of the workspace agent. Internal only: same purpose as\n` + "`" + `context_file_os` + "`" + `.",
                     "type": "string"
                 },
                 "context_file_os": {
-                    "description": "ContextFileOS is the operating system of the workspace\nagent. Internal only: used during prompt expansion so\nthe LLM knows the OS even on turns where InsertSystem\nis not called.",
+                    "description": "The operating system of the workspace agent. Internal only: used during\nprompt expansion so the LLM knows the OS even on turns where InsertSystem is\nnot called.",
                     "type": "string"
                 },
                 "context_file_path": {
-                    "description": "ContextFilePath is the absolute path of a file loaded into\nthe LLM context (e.g. an AGENTS.md instruction file).",
+                    "description": "The absolute path of a file loaded into the LLM context (e.g. an AGENTS.md\ninstruction file).",
                     "type": "string"
                 },
                 "context_file_skill_meta_file": {
-                    "description": "ContextFileSkillMetaFile is the basename of the skill\nmeta file (e.g. \"SKILL.md\") at the time of persistence.\nInternal only: restored on subsequent turns so the\nread_skill tool uses the correct filename even when the\nagent configured a non-default value.",
+                    "description": "The basename of the skill meta file (e.g. \"SKILL.md\") at the time of\npersistence. Internal only: restored on subsequent turns so the read_skill\ntool uses the correct filename even when the agent configured a non-default\nvalue.",
                     "type": "string"
                 },
                 "context_file_truncated": {
-                    "description": "ContextFileTruncated indicates the file exceeded the 64KiB\ninstruction file limit and was truncated.",
+                    "description": "Indicates the file exceeded the 64KiB instruction file limit and was\ntruncated.",
                     "type": "boolean"
                 },
                 "created_at": {
-                    "description": "CreatedAt is the timestamp this part carries. The semantics\ndepend on the part type: for tool-call and tool-result parts\nit is the time the call was emitted or the result was\nproduced (tool duration is the result's created_at minus the\ncall's created_at); for reasoning parts it is the time\nreasoning started streaming.",
+                    "description": "The timestamp this part carries. The semantics depend on the part type. For\ntool-call and tool-result parts it is the time the call was emitted or the\nresult was produced (tool duration is the result's created_at minus the\ncall's created_at). For reasoning parts it is the time reasoning started\nstreaming.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "data": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
+                    "description": "Data holds an inline file's bytes, which JSON carries as a base64 string.",
+                    "type": "string",
+                    "format": "byte"
                 },
                 "end_line": {
                     "type": "integer"
@@ -20971,7 +24559,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "hook_rewritten": {
-                    "description": "HookRewritten indicates that a lifecycle hook replaced model-proposed tool input.",
+                    "description": "Indicates that a lifecycle hook replaced model-proposed tool input.",
                     "type": "boolean"
                 },
                 "is_error": {
@@ -20990,8 +24578,12 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "narration": {
+                    "description": "Marks assistant text that the model labeled as commentary on its work rather\nthan its answer. Only providers that label their output set it.",
+                    "type": "boolean"
+                },
                 "parsed_commands": {
-                    "description": "ParsedCommands holds parsed programs from an execute tool call's\nshell command, one entry per simple command in source order. Each\nentry is [program] or [program, arg] where arg is the first non-flag\npositional argument. Program names are normalized to their base\nname (e.g. /usr/bin/go becomes go). Only populated when ToolName\nis \"execute\" and the command parses successfully; nil otherwise.",
+                    "description": "Holds parsed programs from an execute tool call's shell command, one entry\nper simple command in source order. Each entry is [program] or [program,\narg] where arg is the first non-flag positional argument. Program names are\nnormalized to their base name (e.g. /usr/bin/go becomes go). Only populated\nwhen ` + "`" + `tool_name` + "`" + ` is \"execute\" and the command parses successfully. Nil\notherwise.",
                     "type": "array",
                     "items": {
                         "type": "array",
@@ -21001,24 +24593,15 @@ const docTemplate = `{
                     }
                 },
                 "provider_executed": {
-                    "description": "ProviderExecuted indicates the tool call was executed by\nthe provider (e.g. Anthropic computer use).",
+                    "description": "Indicates the tool call was executed by the provider (e.g. Anthropic\ncomputer use).",
                     "type": "boolean"
-                },
-                "provider_metadata": {
-                    "description": "ProviderMetadata holds provider-specific response metadata\n(e.g. Anthropic cache control hints) as raw JSON. Internal\nonly: stripped by db2sdk before API responses.",
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
                 },
                 "reasoning_delta": {
                     "type": "string"
                 },
                 "result": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
+                    "description": "The tool output, which can be any JSON value.",
+                    "type": "object"
                 },
                 "result_delta": {
                     "type": "string"
@@ -21027,16 +24610,24 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "skill_description": {
-                    "description": "SkillDescription is the short description from the skill's\nSKILL.md frontmatter.",
+                    "description": "The short description from the skill's SKILL.md frontmatter.",
                     "type": "string"
                 },
                 "skill_dir": {
-                    "description": "SkillDir is the absolute path to the skill directory inside\nthe workspace filesystem. Internal only: used by\nread_skill/read_skill_file tools to locate skill files.",
+                    "description": "The absolute path to the skill directory inside the workspace filesystem.\nInternal only: used by read_skill/read_skill_file tools to locate skill\nfiles, and shown to the model for an invoked workspace skill so it can run\nthe skill's scripts.",
                     "type": "string"
                 },
                 "skill_name": {
-                    "description": "SkillName is the kebab-case name of a discovered skill\nfrom the workspace's .agents/skills/ directory.",
+                    "description": "The kebab-case name of the skill.",
                     "type": "string"
+                },
+                "skill_source": {
+                    "description": "Where the invoked skill of a skill-invocation part is stored.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatSkillSource"
+                        }
+                    ]
                 },
                 "source_id": {
                     "type": "string"
@@ -21063,23 +24654,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "workspace_file_media_type": {
-                    "description": "WorkspaceFileMediaType is the best-effort declared MIME type.",
+                    "description": "The best-effort declared MIME type.",
                     "type": "string"
                 },
                 "workspace_file_name": {
-                    "description": "WorkspaceFileName is the sanitized basename of a workspace upload.",
+                    "description": "The sanitized basename of a workspace upload.",
                     "type": "string"
                 },
                 "workspace_file_path": {
-                    "description": "WorkspaceFilePath is the absolute path of a workspace upload.\nThe bytes live on the workspace filesystem; only metadata is\npersisted on the message.",
+                    "description": "The absolute path of a workspace upload. The bytes live on the workspace\nfilesystem, and only metadata is persisted on the message.",
                     "type": "string"
                 },
                 "workspace_file_size": {
-                    "description": "WorkspaceFileSize is the byte size of a workspace upload.",
+                    "description": "The byte size of a workspace upload.",
                     "type": "integer"
                 },
                 "workspace_file_workspace_id": {
-                    "description": "WorkspaceFileWorkspaceID identifies the workspace whose\nfilesystem holds the uploaded bytes. References are only\nreadable while the chat stays bound to that workspace.",
+                    "description": "Identifies the workspace whose filesystem holds the uploaded bytes.\nReferences are only readable while the chat stays bound to that workspace.",
                     "type": "string",
                     "format": "uuid"
                 }
@@ -21098,6 +24689,7 @@ const docTemplate = `{
                 "context-file",
                 "skill",
                 "workspace-file-reference",
+                "skill-invocation",
                 "hook-context",
                 "hook-notice"
             ],
@@ -21112,6 +24704,7 @@ const docTemplate = `{
                 "ChatMessagePartTypeContextFile",
                 "ChatMessagePartTypeSkill",
                 "ChatMessagePartTypeWorkspaceFileReference",
+                "ChatMessagePartTypeSkillInvocation",
                 "ChatMessagePartTypeHookContext",
                 "ChatMessagePartTypeHookNotice"
             ]
@@ -21150,6 +24743,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "reasoning_tokens": {
+                    "description": "Counts reasoning, which ` + "`" + `output_tokens` + "`" + ` already includes, so do not add the\ntwo.",
                     "type": "integer"
                 },
                 "total_tokens": {
@@ -21170,10 +24764,19 @@ const docTemplate = `{
                     }
                 },
                 "queued_messages": {
+                    "description": "QueuedMessages lists the queued messages in delivery order: steer\nmessages first, then queue messages.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ChatQueuedMessage"
                     }
+                },
+                "snapshot_version": {
+                    "description": "SnapshotVersion is the chat's snapshot version, a number that the\nserver increases each time it changes the chat's messages, queue or\nstatus. The server sets it only when the request has neither\nbefore_id nor after_id. Pass it as the stream's snapshot_version\nparameter. The server reads this version before the page's messages\nand queued messages, so the page can include changes made at a\nhigher version. The stream can send changes that are already in the\npage.",
+                    "type": "integer"
+                },
+                "turn_start_id": {
+                    "description": "The ID of the user prompt that starts the turn containing the page's oldest\nmessage. Omitted for after_id-only polls and when no prompt is at or before\nthat message.",
+                    "type": "integer"
                 }
             }
         },
@@ -21187,12 +24790,24 @@ const docTemplate = `{
                 "compression_threshold": {
                     "type": "integer"
                 },
+                "computer_use_provider": {
+                    "description": "Names the computer use tool that Coder sends for this model. It is omitted\nwhen computer use can't run on the model.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatComputerUseProvider"
+                        }
+                    ]
+                },
                 "context_limit": {
                     "type": "integer"
                 },
                 "created_at": {
                     "type": "string",
                     "format": "date-time"
+                },
+                "default_reasoning_effort": {
+                    "description": "The level a request uses when the user selects no level. It is one of\n` + "`" + `reasoning_efforts` + "`" + `.",
+                    "type": "string"
                 },
                 "display_name": {
                     "type": "string"
@@ -21218,7 +24833,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "reasoning_efforts": {
-                    "description": "ReasoningEfforts lists selectable reasoning effort values through\nthe model's configured maximum.",
+                    "description": "Lists the reasoning effort levels a user can select: the levels the model\naccepts, up to the model's configured maximum. When every accepted level is\nabove the maximum, it lists the lowest accepted level alone.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -21293,6 +24908,9 @@ const docTemplate = `{
         "codersdk.ChatModelCallConfig": {
             "type": "object",
             "properties": {
+                "capabilities": {
+                    "$ref": "#/definitions/codersdk.ChatModelCapabilities"
+                },
                 "frequency_penalty": {
                     "type": "number"
                 },
@@ -21319,6 +24937,14 @@ const docTemplate = `{
                 },
                 "top_p": {
                     "type": "number"
+                }
+            }
+        },
+        "codersdk.ChatModelCapabilities": {
+            "type": "object",
+            "properties": {
+                "reasoning": {
+                    "type": "boolean"
                 }
             }
         },
@@ -21382,6 +25008,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "reasoning_model": {
+                    "description": "Deprecated: use ChatModelCapabilities.Reasoning.",
                     "type": "boolean"
                 },
                 "use_responses_api": {
@@ -21557,14 +25184,16 @@ const docTemplate = `{
                 "explore",
                 "title_generation",
                 "compaction",
-                "advisor"
+                "advisor",
+                "computer_use"
             ],
             "x-enum-varnames": [
                 "ChatModelOverrideContextGeneral",
                 "ChatModelOverrideContextExplore",
                 "ChatModelOverrideContextTitleGeneration",
                 "ChatModelOverrideContextCompaction",
-                "ChatModelOverrideContextAdvisor"
+                "ChatModelOverrideContextAdvisor",
+                "ChatModelOverrideContextComputerUse"
             ]
         },
         "codersdk.ChatModelOverrideResponse": {
@@ -21832,19 +25461,43 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "default_template": {
+                    "description": "DefaultTemplate is omitted when the project has none or the caller\ncannot access it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatProjectDefaultTemplate"
+                        }
+                    ]
+                },
                 "description": {
                     "type": "string"
                 },
+                "group_count": {
+                    "description": "GroupCount is how many groups the project is shared with, as\nChatProjectACL lists them, including the Everyone group. It is 0 while\nchat sharing is unavailable.",
+                    "type": "integer"
+                },
+                "hidden_template_count": {
+                    "description": "HiddenTemplateCount is the number of attached templates the caller\ncannot access. Nothing else about them is returned.",
+                    "type": "integer"
+                },
                 "icon": {
-                    "description": "Icon is a URL, typically an emoji image under /emojis, or empty for the\ndefault folder glyph.",
+                    "description": "A URL, typically an emoji image under /emojis, or empty for the default\nfolder glyph.",
                     "type": "string"
                 },
                 "id": {
                     "type": "string",
                     "format": "uuid"
                 },
+                "limit_templates": {
+                    "description": "LimitTemplates restricts the project's chats to its attached\ntemplates, and to none when nothing is attached. When false, the chats\ncan use every template their owner can use.",
+                    "type": "boolean"
+                },
+                "member_count": {
+                    "description": "MemberCount is the owner plus the users the project is shared with\ndirectly, as ChatProjectACL lists them. Members of shared groups are\nnot counted. It is 1 while chat sharing is unavailable.",
+                    "type": "integer"
+                },
                 "name": {
-                    "description": "Name is a display label and is not unique; ID identifies the project.",
+                    "description": "A display label that is not unique. ` + "`" + `id` + "`" + ` identifies the project.",
                     "type": "string"
                 },
                 "organization_id": {
@@ -21855,9 +25508,299 @@ const docTemplate = `{
                     "type": "string",
                     "format": "uuid"
                 },
+                "permissions": {
+                    "$ref": "#/definitions/codersdk.ChatProjectPermissions"
+                },
+                "shared_with_everyone": {
+                    "description": "SharedWithEveryone reports whether one of those groups is the Everyone\ngroup of the project's organization.",
+                    "type": "boolean"
+                },
+                "templates": {
+                    "description": "Templates are the attached templates the caller can access. Deprecated\ntemplates and templates that do not allow agents are left out.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatProjectTemplate"
+                    }
+                },
                 "updated_at": {
                     "type": "string",
                     "format": "date-time"
+                }
+            }
+        },
+        "codersdk.ChatProjectACL": {
+            "type": "object",
+            "properties": {
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatProjectGroup"
+                    }
+                },
+                "owner": {
+                    "description": "Owner is the project owner, who is never listed in Users.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.MinimalUser"
+                        }
+                    ]
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatProjectUser"
+                    }
+                }
+            }
+        },
+        "codersdk.ChatProjectDefaultTemplate": {
+            "type": "object",
+            "properties": {
+                "parameters": {
+                    "description": "Parameters are parameter values, keyed by name, applied when a chat\ncreates a workspace from the template. Values the chat passes take\nprecedence.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "preset_id": {
+                    "description": "PresetID is a preset of the template's active version, applied when a\nchat creates a workspace from the template without choosing a preset.\nIt is mutually exclusive with Parameters.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "template_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.ChatProjectGroup": {
+            "type": "object",
+            "properties": {
+                "avatar_url": {
+                    "type": "string",
+                    "format": "uri"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ReducedUser"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "organization_display_name": {
+                    "type": "string"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_name": {
+                    "type": "string"
+                },
+                "quota_allowance": {
+                    "type": "integer"
+                },
+                "role": {
+                    "enum": [
+                        "use",
+                        "admin"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatProjectRole"
+                        }
+                    ]
+                },
+                "source": {
+                    "$ref": "#/definitions/codersdk.GroupSource"
+                },
+                "total_member_count": {
+                    "description": "How many members are in this group. Shows the total count,\neven if the user is not authorized to read group member details.\nMay be greater than ` + "`" + `len(Group.Members)` + "`" + `.",
+                    "type": "integer"
+                }
+            }
+        },
+        "codersdk.ChatProjectInstructions": {
+            "type": "object",
+            "properties": {
+                "instructions": {
+                    "type": "string"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "updated_by": {
+                    "description": "The user who last changed the instructions. It is nil when the instructions\nare unset or the user was deleted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.MinimalUser"
+                        }
+                    ]
+                }
+            }
+        },
+        "codersdk.ChatProjectMemory": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "created_by": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "created_by_username": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.ChatProjectPermissions": {
+            "type": "object",
+            "properties": {
+                "delete": {
+                    "type": "boolean"
+                },
+                "share": {
+                    "type": "boolean"
+                },
+                "update": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "codersdk.ChatProjectRole": {
+            "type": "string",
+            "enum": [
+                "use",
+                "admin",
+                ""
+            ],
+            "x-enum-varnames": [
+                "ChatProjectRoleUse",
+                "ChatProjectRoleAdmin",
+                "ChatProjectRoleDeleted"
+            ]
+        },
+        "codersdk.ChatProjectSummary": {
+            "type": "object",
+            "properties": {
+                "last_activity_at": {
+                    "description": "LastActivityAt is the latest update to one of the caller's chats.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "own_chat_count": {
+                    "type": "integer"
+                },
+                "own_needs_attention": {
+                    "description": "OwnNeedsAttention reports a chat that requires action, failed, or is paused.",
+                    "type": "boolean"
+                },
+                "own_running": {
+                    "type": "boolean"
+                },
+                "own_unread_count": {
+                    "type": "integer"
+                },
+                "pin_order": {
+                    "description": "PinOrder sorts pinned projects, lowest first, with gaps. 0 means not pinned.",
+                    "type": "integer"
+                },
+                "pinned": {
+                    "type": "boolean"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.ChatProjectTemplate": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.ChatProjectUser": {
+            "type": "object",
+            "required": [
+                "id",
+                "username"
+            ],
+            "properties": {
+                "avatar_url": {
+                    "type": "string",
+                    "format": "uri"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "role": {
+                    "enum": [
+                        "use",
+                        "admin"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatProjectRole"
+                        }
+                    ]
+                },
+                "username": {
+                    "type": "string"
                 }
             }
         },
@@ -21886,6 +25829,18 @@ const docTemplate = `{
         "codersdk.ChatQueuedMessage": {
             "type": "object",
             "properties": {
+                "busy_behavior": {
+                    "description": "BusyBehavior is the lane of the message. Steer messages go in\nbefore the next model call, and queue messages go in after the\nturn ends.",
+                    "enum": [
+                        "steer",
+                        "queue"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatBusyBehavior"
+                        }
+                    ]
+                },
                 "chat_id": {
                     "type": "string",
                     "format": "uuid"
@@ -21900,12 +25855,20 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "editing_since": {
+                    "description": "EditingSince is set while the owner edits the message. A message\nunder edit and every message behind it wait until the edit ends. A\nsteer message under edit also holds the steer messages ahead of\nit. A turn that ends at a message under edit pauses the chat.",
+                    "type": "string",
+                    "format": "date-time"
+                },
                 "id": {
                     "type": "integer"
                 },
                 "model_config_id": {
                     "type": "string",
                     "format": "uuid"
+                },
+                "reasoning_effort": {
+                    "type": "string"
                 }
             }
         },
@@ -21928,6 +25891,21 @@ const docTemplate = `{
                 "ChatRoleDeleted"
             ]
         },
+        "codersdk.ChatSkillSource": {
+            "type": "string",
+            "enum": [
+                "personal",
+                "org",
+                "project",
+                "workspace"
+            ],
+            "x-enum-varnames": [
+                "ChatSkillSourcePersonal",
+                "ChatSkillSourceOrganization",
+                "ChatSkillSourceProject",
+                "ChatSkillSourceWorkspace"
+            ]
+        },
         "codersdk.ChatStatus": {
             "type": "string",
             "enum": [
@@ -21935,14 +25913,16 @@ const docTemplate = `{
                 "running",
                 "error",
                 "requires_action",
-                "interrupting"
+                "interrupting",
+                "paused"
             ],
             "x-enum-varnames": [
                 "ChatStatusWaiting",
                 "ChatStatusRunning",
                 "ChatStatusError",
                 "ChatStatusRequiresAction",
-                "ChatStatusInterrupting"
+                "ChatStatusInterrupting",
+                "ChatStatusPaused"
             ]
         },
         "codersdk.ChatStreamActionRequired": {
@@ -21969,6 +25949,14 @@ const docTemplate = `{
                 "error": {
                     "$ref": "#/definitions/codersdk.ChatError"
                 },
+                "history_reset": {
+                    "description": "HistoryReset is set on history_reset events of streams opened with a\nsnapshot_version.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatStreamHistoryReset"
+                        }
+                    ]
+                },
                 "message": {
                     "$ref": "#/definitions/codersdk.ChatMessage"
                 },
@@ -21976,6 +25964,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.ChatStreamMessagePart"
                 },
                 "queued_messages": {
+                    "description": "QueuedMessages lists the queued messages in delivery order: steer\nmessages first, then queue messages.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ChatQueuedMessage"
@@ -21983,6 +25972,10 @@ const docTemplate = `{
                 },
                 "retry": {
                     "$ref": "#/definitions/codersdk.ChatStreamRetry"
+                },
+                "snapshot_version": {
+                    "description": "SnapshotVersion is set on the message, queue_update and history_reset\nevents of streams opened with a snapshot_version. It is the chat's\nsnapshot version when the change that the event reports was made. To\nreconnect, open the stream with the highest one received from the\nmessages page or from events.",
+                    "type": "integer"
                 },
                 "status": {
                     "$ref": "#/definitions/codersdk.ChatStreamStatus"
@@ -22017,6 +26010,15 @@ const docTemplate = `{
                 "ChatStreamEventTypeHistoryReset"
             ]
         },
+        "codersdk.ChatStreamHistoryReset": {
+            "type": "object",
+            "properties": {
+                "from_message_id": {
+                    "description": "FromMessageID is the ID of a message that was edited. The edit deleted\nthat message and every message after it. When managing history state,\ndelete every message with this ID or higher. The messages that follow\nwere written by the edit or after it and should be kept.",
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.ChatStreamMessagePart": {
             "type": "object",
             "properties": {
@@ -22041,19 +26043,19 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "attempt": {
-                    "description": "Attempt is the 1-indexed retry attempt number.",
+                    "description": "The 1-indexed retry attempt number.",
                     "type": "integer"
                 },
                 "delay_ms": {
-                    "description": "DelayMs is the backoff delay in milliseconds before the retry.",
+                    "description": "The backoff delay in milliseconds before the retry.",
                     "type": "integer"
                 },
                 "error": {
-                    "description": "Error is the normalized error message from the failed attempt.",
+                    "description": "The normalized error message from the failed attempt.",
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind classifies the retry reason for consistent client rendering.",
+                    "description": "Classifies the retry reason for consistent client rendering.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ChatErrorKind"
@@ -22061,16 +26063,16 @@ const docTemplate = `{
                     ]
                 },
                 "provider": {
-                    "description": "Provider identifies the upstream model provider when known.",
+                    "description": "Identifies the upstream model provider when known.",
                     "type": "string"
                 },
                 "retrying_at": {
-                    "description": "RetryingAt is the timestamp when the retry will be attempted.",
+                    "description": "The timestamp when the retry will be attempted.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "status_code": {
-                    "description": "StatusCode is the best-effort upstream HTTP status code.",
+                    "description": "The best-effort upstream HTTP status code.",
                     "type": "integer"
                 }
             }
@@ -22111,6 +26113,19 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ChatTitleSource": {
+            "type": "string",
+            "enum": [
+                "fallback",
+                "generated",
+                "user"
+            ],
+            "x-enum-varnames": [
+                "ChatTitleSourceFallback",
+                "ChatTitleSourceGenerated",
+                "ChatTitleSourceUser"
+            ]
+        },
         "codersdk.ChatUnsupportedProvider": {
             "type": "object",
             "properties": {
@@ -22118,7 +26133,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "provider": {
-                    "description": "Provider is the provider type, e.g. \"copilot\".",
+                    "description": "The provider type, e.g. \"copilot\".",
                     "type": "string"
                 }
             }
@@ -22159,6 +26174,14 @@ const docTemplate = `{
         "codersdk.ChatWatchEvent": {
             "type": "object",
             "properties": {
+                "changed_diff_status": {
+                    "description": "Set when ` + "`" + `kind` + "`" + ` is ChatWatchEventKindDiffStatusChange. It identifies the ref\nthat changed.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChangedDiffStatus"
+                        }
+                    ]
+                },
                 "chat": {
                     "$ref": "#/definitions/codersdk.Chat"
                 },
@@ -22184,7 +26207,8 @@ const docTemplate = `{
                 "deleted",
                 "diff_status_change",
                 "action_required",
-                "context_dirty"
+                "context_dirty",
+                "project_change"
             ],
             "x-enum-varnames": [
                 "ChatWatchEventKindStatusChange",
@@ -22195,14 +26219,15 @@ const docTemplate = `{
                 "ChatWatchEventKindDeleted",
                 "ChatWatchEventKindDiffStatusChange",
                 "ChatWatchEventKindActionRequired",
-                "ChatWatchEventKindContextDirty"
+                "ChatWatchEventKindContextDirty",
+                "ChatWatchEventKindProjectChange"
             ]
         },
         "codersdk.ChatWorkspaceTTLResponse": {
             "type": "object",
             "properties": {
                 "workspace_ttl_ms": {
-                    "description": "WorkspaceTTLMillis is the workspace TTL in milliseconds.\nZero means disabled; the template's own autostop setting applies.",
+                    "description": "The workspace TTL in milliseconds. Zero means disabled, and the template's\nown autostop setting applies.",
                     "type": "integer"
                 }
             }
@@ -22234,9 +26259,20 @@ const docTemplate = `{
                 "agent_name": {
                     "type": "string"
                 },
+                "app_display_name": {
+                    "description": "The registry display name for ` + "`" + `app_name` + "`" + `, or ` + "`" + `app_name` + "`" + ` itself when the app\nis unregistered.",
+                    "type": "string"
+                },
+                "app_name": {
+                    "description": "The name of the connecting application, when known. The client reports it,\nso it is a normalized label and not a guarantee. Workspace app slugs and\nforwarded ports are reported in ` + "`" + `web_info` + "`" + `.",
+                    "type": "string"
+                },
                 "connect_time": {
                     "type": "string",
                     "format": "date-time"
+                },
+                "connection_method": {
+                    "$ref": "#/definitions/codersdk.ConnectionLogMethod"
                 },
                 "id": {
                     "type": "string",
@@ -22249,7 +26285,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.MinimalOrganization"
                 },
                 "ssh_info": {
-                    "description": "SSHInfo is only set when ` + "`" + `type` + "`" + ` is one of:\n- ` + "`" + `ConnectionTypeSSH` + "`" + `\n- ` + "`" + `ConnectionTypeReconnectingPTY` + "`" + `\n- ` + "`" + `ConnectionTypeVSCode` + "`" + `\n- ` + "`" + `ConnectionTypeJetBrains` + "`" + `",
+                    "description": "Set for connections that agents report.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ConnectionLogSSHInfo"
@@ -22257,10 +26293,11 @@ const docTemplate = `{
                     ]
                 },
                 "type": {
-                    "$ref": "#/definitions/codersdk.ConnectionType"
+                    "description": "Deprecated: Use ConnectionMethod and AppName.",
+                    "type": "string"
                 },
                 "web_info": {
-                    "description": "WebInfo is only set when ` + "`" + `type` + "`" + ` is one of:\n- ` + "`" + `ConnectionTypePortForwarding` + "`" + `\n- ` + "`" + `ConnectionTypeWorkspaceApp` + "`" + `\n- ` + "`" + `ConnectionTypeTunnel` + "`" + `",
+                    "description": "Set for connections that coderd records.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ConnectionLogWebInfo"
@@ -22283,6 +26320,23 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ConnectionLogMethod": {
+            "type": "string",
+            "enum": [
+                "ssh",
+                "reconnecting_pty",
+                "workspace_app",
+                "port_forwarding",
+                "tunnel"
+            ],
+            "x-enum-varnames": [
+                "ConnectionLogMethodSSH",
+                "ConnectionLogMethodReconnectingPTY",
+                "ConnectionLogMethodWorkspaceApp",
+                "ConnectionLogMethodPortForwarding",
+                "ConnectionLogMethodTunnel"
+            ]
+        },
         "codersdk.ConnectionLogResponse": {
             "type": "object",
             "properties": {
@@ -22303,21 +26357,25 @@ const docTemplate = `{
         "codersdk.ConnectionLogSSHInfo": {
             "type": "object",
             "properties": {
+                "client_session_id": {
+                    "description": "Set by the client and isn't guaranteed to be unique.",
+                    "type": "string"
+                },
                 "connection_id": {
                     "type": "string",
                     "format": "uuid"
                 },
                 "disconnect_reason": {
-                    "description": "DisconnectReason is omitted if a disconnect event with the same connection ID\nhas not yet been seen.",
+                    "description": "Omitted if a disconnect event with the same connection ID has not yet been\nseen.",
                     "type": "string"
                 },
                 "disconnect_time": {
-                    "description": "DisconnectTime is omitted if a disconnect event with the same connection ID\nhas not yet been seen.",
+                    "description": "Omitted if a disconnect event with the same connection ID has not yet been\nseen.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "exit_code": {
-                    "description": "ExitCode is the exit code of the SSH session. It is omitted if a\ndisconnect event with the same connection ID has not yet been seen.",
+                    "description": "The exit code of the SSH session. It is omitted if a disconnect event with\nthe same connection ID has not yet been seen.",
                     "type": "integer"
                 }
             }
@@ -22329,11 +26387,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status_code": {
-                    "description": "StatusCode is the HTTP status code or tunnel authorization outcome.",
+                    "description": "The HTTP status code or tunnel authorization outcome.",
                     "type": "integer"
                 },
                 "user": {
-                    "description": "User is omitted if the connection event was unauthenticated.",
+                    "description": "Omitted if the connection event was unauthenticated.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.User"
@@ -22344,27 +26402,6 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
-        },
-        "codersdk.ConnectionType": {
-            "type": "string",
-            "enum": [
-                "ssh",
-                "vscode",
-                "jetbrains",
-                "reconnecting_pty",
-                "workspace_app",
-                "port_forwarding",
-                "tunnel"
-            ],
-            "x-enum-varnames": [
-                "ConnectionTypeSSH",
-                "ConnectionTypeVSCode",
-                "ConnectionTypeJetBrains",
-                "ConnectionTypeReconnectingPTY",
-                "ConnectionTypeWorkspaceApp",
-                "ConnectionTypePortForwarding",
-                "ConnectionTypeTunnel"
-            ]
         },
         "codersdk.ConvertLoginRequest": {
             "type": "object",
@@ -22377,7 +26414,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "to_type": {
-                    "description": "ToType is the login type to convert to.",
+                    "description": "The login type to convert to.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.LoginType"
@@ -22451,14 +26488,65 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.CreateChatAutomationRequest": {
+            "type": "object",
+            "required": [
+                "name",
+                "prompt",
+                "schedule_cron",
+                "schedule_time_zone",
+                "target_mode"
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Enabled defaults to true.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "new_chat_model_config_id": {
+                    "description": "NewChatModelConfigID and ProjectID apply to new_chat automations.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "schedule_cron": {
+                    "description": "ScheduleCron is a five-field cron expression that runs at most every\nfive minutes, and ScheduleTimeZone is an IANA time zone name.",
+                    "type": "string"
+                },
+                "schedule_time_zone": {
+                    "type": "string"
+                },
+                "target_chat_id": {
+                    "description": "TargetChatID is the root chat, owned by the caller, of an\nexisting_chat automation.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "target_mode": {
+                    "enum": [
+                        "existing_chat",
+                        "new_chat"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatAutomationTargetMode"
+                        }
+                    ]
+                }
+            }
+        },
         "codersdk.CreateChatMessageRequest": {
             "type": "object",
             "properties": {
                 "busy_behavior": {
-                    "enum": [
-                        "queue",
-                        "interrupt"
-                    ],
+                    "description": "Controls when the message reaches the agent if the chat is busy. \"steer\",\nthe default, delivers it before the next model call. \"queue\" delivers it\nafter the active turn ends.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ChatBusyBehavior"
@@ -22472,7 +26560,7 @@ const docTemplate = `{
                     }
                 },
                 "inline_mcp_servers": {
-                    "description": "InlineMCPServers replaces the inline MCP servers.\nnil: no change, empty: remove all.",
+                    "description": "Replaces the inline MCP servers. nil: no change, empty: remove all.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.InlineMCPServerRequest"
@@ -22490,7 +26578,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "plan_mode": {
-                    "description": "PlanMode switches the chat's persistent plan mode.\nnil: no change, ptr to \"plan\": enable, ptr to \"\": clear.",
+                    "description": "Switches the chat's persistent plan mode. nil: no change, ptr to \"plan\":\nenable, ptr to \"\": clear.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ChatPlanMode"
@@ -22509,7 +26597,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.ChatMessage"
                 },
                 "messages": {
-                    "description": "Messages contains all user-visible messages inserted by the send, in\ninsertion order. A queued send on an errored chat may promote the\nprevious queue head, so clients must upsert the full batch.",
+                    "description": "Contains all user-visible messages inserted by the send, in insertion order.\nA send to an errored or paused chat can also insert queued messages: a\nsteer send inserts the queued steer messages before the new message, and a\nqueue send to an errored chat inserts the steer lane, or the first queue\nmessage when that lane is empty. Clients must upsert the full batch.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ChatMessage"
@@ -22559,20 +26647,59 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.CreateChatProjectMemoryRequest": {
+            "type": "object",
+            "required": [
+                "body",
+                "description",
+                "name"
+            ],
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.CreateChatProjectRequest": {
             "type": "object",
             "required": [
                 "name"
             ],
             "properties": {
+                "default_template": {
+                    "description": "DefaultTemplate must name one of TemplateIDs.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatProjectDefaultTemplate"
+                        }
+                    ]
+                },
                 "description": {
                     "type": "string"
                 },
                 "icon": {
                     "type": "string"
                 },
+                "limit_templates": {
+                    "description": "LimitTemplates restricts the project's chats to TemplateIDs.",
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
+                },
+                "template_ids": {
+                    "description": "TemplateIDs are attached to the new project.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
                 }
             }
         },
@@ -22583,14 +26710,14 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.ChatClientType"
                 },
                 "content": {
-                    "description": "Content is the initial user message. It is optional: when\nempty, the chat is created idle with no initial user message\nand generation starts with the first message POSTed to\n/chats/{chat}/messages.",
+                    "description": "The initial user message. It is optional: when empty, the chat is created\nidle with no initial user message and generation starts with the first\nmessage POSTed to ` + "`" + `/chats/{chat}/messages` + "`" + `.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ChatInputPart"
                     }
                 },
                 "inline_mcp_servers": {
-                    "description": "InlineMCPServers declares MCP servers by value on this chat, next\nto the org-configured servers selected by MCPServerIDs. Experimental.",
+                    "description": "Declares MCP servers by value on this chat, next to the org-configured\nservers selected by ` + "`" + `mcp_server_ids` + "`" + `. Experimental.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.InlineMCPServerRequest"
@@ -22618,7 +26745,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "owner_id": {
-                    "description": "OwnerID makes another user the chat owner. It defaults to the\ncaller. The chat runs with the owner's credentials, so setting it\nrequires site-wide authority over that user.",
+                    "description": "Makes another user the chat owner. It defaults to the caller. The chat runs\nwith the owner's credentials, so setting it requires site-wide authority\nover that user.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -22635,8 +26762,12 @@ const docTemplate = `{
                 "system_prompt": {
                     "type": "string"
                 },
+                "title": {
+                    "description": "When set, the title is stored as the user title and automatic title\ngeneration does not run. It is trimmed and must then be non-empty and at\nmost 200 Unicode code points (MaxChatTitleRunes), else the request fails\nwith 400. When omitted, the title is derived from the first prompt and may\nlater be replaced by a generated title.",
+                    "type": "string"
+                },
                 "unsafe_dynamic_tools": {
-                    "description": "UnsafeDynamicTools declares client-executed tools that the\nLLM can invoke. This API is highly experimental and highly\nsubject to change.",
+                    "description": "Declares client-executed tools that the LLM can invoke. This API is highly\nexperimental and highly subject to change.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.DynamicTool"
@@ -22677,6 +26808,10 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.CreateFirstUserOnboardingInfo"
                 },
                 "password": {
+                    "type": "string"
+                },
+                "setup_token": {
+                    "description": "SetupToken is required when AuthMethods.SetupTokenRequired is\ntrue. The server prints it at startup.",
                     "type": "string"
                 },
                 "trial": {
@@ -22803,7 +26938,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "forward_coder_headers": {
-                    "description": "ForwardCoderHeaders, when true, forwards Coder identity\nheaders on every outgoing MCP request. See MCPServerConfig.",
+                    "description": "When true, forwards Coder identity headers on every outgoing MCP request.\nSee MCPServerConfig.",
                     "type": "boolean"
                 },
                 "icon_url": {
@@ -22818,11 +26953,28 @@ const docTemplate = `{
                 "oauth2_client_id": {
                     "type": "string"
                 },
+                "oauth2_client_registration": {
+                    "description": "OAuth2ClientRegistration selects how Coder gets the OAuth2 client.\n\"manual\" requires the client ID, auth URL, and token URL; the other\nmethods require all client fields empty. When empty, Coder uses\n\"dynamic\" if those three fields are empty, and \"manual\" otherwise.",
+                    "enum": [
+                        "manual",
+                        "dynamic",
+                        "metadata_document"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.MCPServerOAuth2ClientRegistration"
+                        }
+                    ]
+                },
                 "oauth2_client_secret": {
                     "type": "string"
                 },
+                "oauth2_resource": {
+                    "description": "The RFC 8707 resource indicator sent on OAuth2 requests when set.\nAuto-discovery fills it if empty.",
+                    "type": "string"
+                },
                 "oauth2_revocation_url": {
-                    "description": "OAuth2RevocationURL is the provider's RFC 7009 revocation\nendpoint; auto-populated by OAuth2 discovery when omitted.",
+                    "description": "The provider's RFC 7009 revocation endpoint. Auto-populated by OAuth2\ndiscovery when omitted.",
                     "type": "string"
                 },
                 "oauth2_scopes": {
@@ -22832,7 +26984,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "signing_secret": {
-                    "description": "SigningSecret signs forwarded identity headers and request bodies.\nConfigure the same secret on the MCP server. It is never returned.",
+                    "description": "Signs forwarded identity headers and request bodies. Configure the same\nsecret on the MCP server. It is never returned.",
                     "type": "string"
                 },
                 "slug": {
@@ -22872,7 +27024,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "display_name": {
-                    "description": "DisplayName will default to the same value as ` + "`" + `Name` + "`" + ` if not provided.",
+                    "description": "Defaults to the same value as ` + "`" + `name` + "`" + ` if not provided.",
                     "type": "string"
                 },
                 "icon": {
@@ -22891,6 +27043,27 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.CreateSkillRequest": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "Only accepted for project skills and defaults to false.",
+                    "type": "boolean"
+                },
+                "content": {
+                    "description": "Must be SKILL.md-format Markdown with YAML frontmatter. The frontmatter must\ninclude name, may include description, and must be followed by a non-empty\nbody. A ` + "`" + `disable-model-invocation` + "`" + ` key must hold a value the server can\nreplace with true or false, so a list is rejected.",
+                    "type": "string"
+                },
+                "display_name": {
+                    "description": "DisplayName is only accepted for project skills. It must be a single\nline of at most MaxSkillDisplayNameLength characters, and surrounding\nwhitespace is trimmed.",
+                    "type": "string"
+                },
+                "model_invocable": {
+                    "description": "Defaults to false when the content's frontmatter sets\ndisable-model-invocation: true, and to true otherwise.",
+                    "type": "boolean"
+                }
+            }
+        },
         "codersdk.CreateTemplateRequest": {
             "type": "object",
             "required": [
@@ -22899,19 +27072,19 @@ const docTemplate = `{
             ],
             "properties": {
                 "activity_bump_ms": {
-                    "description": "ActivityBumpMillis allows optionally specifying the activity bump\nduration for all workspaces created from this template. Defaults to 1h\nbut can be set to 0 to disable activity bumping.",
+                    "description": "Optional activity bump duration for all workspaces created from this\ntemplate. Defaults to 1h but can be set to 0 to disable activity bumping.",
                     "type": "integer"
                 },
                 "agents_allowed": {
-                    "description": "AgentsAllowed controls whether Coder Agents can create workspaces using\nthis template. Defaults to true.",
+                    "description": "Whether Coder Agents can create workspaces using this template. Defaults to\ntrue.",
                     "type": "boolean"
                 },
                 "allow_user_autostart": {
-                    "description": "AllowUserAutostart allows users to set a schedule for autostarting their\nworkspace. By default this is true. This can only be disabled when using\nan enterprise license.",
+                    "description": "Whether users can set a schedule for autostarting their workspace. By\ndefault this is true. This can only be disabled with a Premium license.",
                     "type": "boolean"
                 },
                 "allow_user_autostop": {
-                    "description": "AllowUserAutostop allows users to set a custom workspace TTL to use in\nplace of the template's DefaultTTL field. By default this is true. If\nfalse, the DefaultTTL will always be used. This can only be disabled when\nusing an enterprise license.",
+                    "description": "Whether users can set a custom workspace TTL to use in place of the\ntemplate's DefaultTTL field. By default this is true. If false, the\nDefaultTTL will always be used. This can only be disabled with a Premium\nlicense.",
                     "type": "boolean"
                 },
                 "allow_user_cancel_workspace_jobs": {
@@ -22919,11 +27092,11 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "allow_workspace_renames": {
-                    "description": "AllowWorkspaceRenames permits users to rename workspaces built from this\ntemplate. Renaming can be destructive for templates whose Terraform\nreferences the workspace name, so this defaults to false.",
+                    "description": "Whether users can rename workspaces built from this template. Renaming can\nbe destructive for templates whose Terraform references the workspace name,\nso this defaults to false.",
                     "type": "boolean"
                 },
                 "autostart_requirement": {
-                    "description": "AutostartRequirement allows optionally specifying the autostart allowed days\nfor workspaces created from this template. This is an enterprise feature.",
+                    "description": "Optional autostart allowed days for workspaces created from this template.\nThis is a Premium feature.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.TemplateAutostartRequirement"
@@ -22931,15 +27104,19 @@ const docTemplate = `{
                     ]
                 },
                 "autostop_requirement": {
-                    "description": "AutostopRequirement allows optionally specifying the autostop requirement\nfor workspaces created from this template. This is an enterprise feature.",
+                    "description": "Optional autostop requirement for workspaces created from this template.\nThis is a Premium feature.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.TemplateAutostopRequirement"
                         }
                     ]
                 },
+                "browser_only": {
+                    "description": "BrowserOnly makes coderd refuse non-browser client connections, such as\nSSH, port forwarding and desktop IDEs, to workspaces built from this\ntemplate. Defaults to false. Enabling it requires the browser-only\nentitlement.",
+                    "type": "boolean"
+                },
                 "cors_behavior": {
-                    "description": "CORSBehavior allows optionally specifying the CORS behavior for all shared ports.",
+                    "description": "Optional CORS behavior for all shared ports.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.CORSBehavior"
@@ -22947,39 +27124,40 @@ const docTemplate = `{
                     ]
                 },
                 "default_ttl_ms": {
-                    "description": "DefaultTTLMillis allows optionally specifying the default TTL\nfor all workspaces created from this template.",
+                    "description": "Optional default TTL for all workspaces created from this template.",
                     "type": "integer"
                 },
                 "delete_ttl_ms": {
-                    "description": "TimeTilDormantAutoDeleteMillis allows optionally specifying the max lifetime before Coder\npermanently deletes dormant workspaces created from this template.",
+                    "description": "Optional max lifetime before Coder permanently deletes dormant workspaces\ncreated from this template.",
                     "type": "integer"
                 },
                 "description": {
-                    "description": "Description is a description of what the template contains. It must be\nless than 128 bytes.",
-                    "type": "string"
+                    "description": "A description of what the template contains. It must be no longer than 128\nUnicode code points.",
+                    "type": "string",
+                    "maxLength": 128
                 },
                 "disable_everyone_group_access": {
-                    "description": "DisableEveryoneGroupAccess allows optionally disabling the default\nbehavior of granting the 'everyone' group access to use the template.\nIf this is set to true, the template will not be available to all users,\nand must be explicitly granted to users or groups in the permissions settings\nof the template.",
+                    "description": "Allows optionally disabling the default behavior of granting the 'everyone'\ngroup access to use the template. If this is set to true, the template will\nnot be available to all users, and must be explicitly granted to users or\ngroups in the permissions settings of the template.",
                     "type": "boolean"
                 },
                 "display_name": {
-                    "description": "DisplayName is the displayed name of the template.",
+                    "description": "The displayed name of the template.",
                     "type": "string"
                 },
                 "dormant_ttl_ms": {
-                    "description": "TimeTilDormantMillis allows optionally specifying the max lifetime before Coder\nlocks inactive workspaces created from this template.",
+                    "description": "Optional max lifetime before Coder locks inactive workspaces created from\nthis template.",
                     "type": "integer"
                 },
                 "failure_ttl_ms": {
-                    "description": "FailureTTLMillis allows optionally specifying the max lifetime before Coder\nstops all resources for failed workspaces created from this template.",
+                    "description": "Optional max lifetime before Coder stops all resources for failed workspaces\ncreated from this template.",
                     "type": "integer"
                 },
                 "icon": {
-                    "description": "Icon is a relative path or external URL that specifies\nan icon to be displayed in the dashboard.",
+                    "description": "A relative path or external URL that specifies an icon to be displayed in\nthe dashboard.",
                     "type": "string"
                 },
                 "max_port_share_level": {
-                    "description": "MaxPortShareLevel allows optionally specifying the maximum port share level\nfor workspaces created from the template.",
+                    "description": "Optional maximum port share level for workspaces created from the template.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareLevel"
@@ -22987,24 +27165,24 @@ const docTemplate = `{
                     ]
                 },
                 "name": {
-                    "description": "Name is the name of the template.",
+                    "description": "The name of the template.",
                     "type": "string"
                 },
                 "require_active_version": {
-                    "description": "RequireActiveVersion mandates that workspaces are built with the active\ntemplate version.",
+                    "description": "Mandates that workspaces are built with the active template version.",
                     "type": "boolean"
                 },
                 "template_use_classic_parameter_flow": {
-                    "description": "UseClassicParameterFlow allows optionally specifying whether\nthe template should use the classic parameter flow. The default if unset is\ntrue, and is why ` + "`" + `*bool` + "`" + ` is used here. When dynamic parameters becomes\nthe default, this will default to false.",
+                    "description": "Optionally specifies whether the template should use the classic parameter\nflow. The default if unset is true, and is why ` + "`" + `*bool` + "`" + ` is used here. When\ndynamic parameters becomes the default, this will default to false.",
                     "type": "boolean"
                 },
                 "template_version_id": {
-                    "description": "VersionID is an in-progress or completed job to use as an initial version\nof the template.\n\nThis is required on creation to enable a user-flow of validating a\ntemplate works. There is no reason the data-model cannot support empty\ntemplates, but it doesn't make sense for users.",
+                    "description": "An in-progress or completed job to use as an initial version of the\ntemplate.\n\nThis is required on creation to enable a user-flow of validating a\ntemplate works. There is no reason the data-model cannot support empty\ntemplates, but it doesn't make sense for users.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "time_til_autostop_notify_ms": {
-                    "description": "TimeTilAutostopNotifyMillis allows optionally specifying the duration\nbefore the autostop deadline at which a reminder notification is sent for\nworkspaces created from this template. Defaults to 0 (disabled).",
+                    "description": "Optional duration before the autostop deadline at which a reminder\nnotification is sent for workspaces created from this template. Defaults to\n0 (disabled).",
                     "type": "integer"
                 }
             }
@@ -23073,7 +27251,7 @@ const docTemplate = `{
                     }
                 },
                 "template_id": {
-                    "description": "TemplateID optionally associates a version with a template.",
+                    "description": "Optionally associates a version with a template.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -23089,36 +27267,13 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "action": {
-                    "enum": [
-                        "create",
-                        "write",
-                        "delete",
-                        "start",
-                        "stop"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.AuditAction"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.AuditAction"
                 },
                 "additional_fields": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
+                    "type": "object"
                 },
                 "build_reason": {
-                    "enum": [
-                        "autostart",
-                        "autostop",
-                        "initiator"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.BuildReason"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.BuildReason"
                 },
                 "organization_id": {
                     "type": "string",
@@ -23133,20 +27288,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "resource_type": {
-                    "enum": [
-                        "template",
-                        "template_version",
-                        "user",
-                        "workspace",
-                        "workspace_build",
-                        "git_ssh_key",
-                        "auditable_group"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.ResourceType"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.ResourceType"
                 },
                 "time": {
                     "type": "string",
@@ -23199,7 +27341,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "attribution_id": {
-                    "description": "AttributionID is the ID of the cta_click funnel event that led here, so\nthat a signup can be joined back to the paywall that produced it.",
+                    "description": "The ID of the cta_click funnel event that led here, so that a signup can be\njoined back to the paywall that produced it.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -23247,7 +27389,7 @@ const docTemplate = `{
                     "example": "+14155552671"
                 },
                 "source": {
-                    "description": "Source is the premium paywall the request came from, for telemetry. It\nis not forwarded to the licensor. Omit it to report \"direct\".",
+                    "description": "The premium paywall the request came from, for telemetry. It is not\nforwarded to the licensor. Omit it to report \"direct\".",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.PremiumFunnelSource"
@@ -23275,7 +27417,7 @@ const docTemplate = `{
                     "format": "email"
                 },
                 "login_type": {
-                    "description": "UserLoginType defaults to LoginTypePassword.",
+                    "description": "Defaults to LoginTypePassword.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.LoginType"
@@ -23286,7 +27428,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "organization_ids": {
-                    "description": "OrganizationIDs is a list of organization IDs that the user should be a member of.",
+                    "description": "A list of organization IDs that the user should be a member of.",
                     "type": "array",
                     "items": {
                         "type": "string",
@@ -23297,7 +27439,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "roles": {
-                    "description": "Roles is an optional list of site-level roles to assign at creation.",
+                    "description": "An optional list of site-level roles to assign at creation.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -23308,7 +27450,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "user_status": {
-                    "description": "UserStatus defaults to UserStatusDormant.",
+                    "description": "Defaults to UserStatusDormant. Service accounts default to UserStatusActive\nand can't be dormant.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.UserStatus"
@@ -23343,15 +27485,6 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.CreateUserSkillRequest": {
-            "type": "object",
-            "properties": {
-                "content": {
-                    "description": "Content must be SKILL.md-format Markdown with YAML frontmatter. The\nfrontmatter must include name, may include description, and must be\nfollowed by a non-empty body.",
-                    "type": "string"
-                }
-            }
-        },
         "codersdk.CreateWorkspaceBuildOnSuccessRequest": {
             "type": "object",
             "required": [
@@ -23359,24 +27492,24 @@ const docTemplate = `{
             ],
             "properties": {
                 "rich_parameter_values": {
-                    "description": "RichParameterValues are applied to the child build. Parameters\nnot listed here fall back to their values from the previous\nbuild, matching normal build behavior.",
+                    "description": "Parameter values applied to the child build. Parameters not listed here fall\nback to their values from the previous build, matching normal build\nbehavior.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceBuildParameter"
                     }
                 },
                 "template_version_id": {
-                    "description": "TemplateVersionID pins the child build to a specific template\nversion. Pinning requires permission to update the template,\nsince the active version may change before the child build\nruns. When empty, the child build uses the template's active\nversion at the time it runs.",
+                    "description": "Pins the child build to a specific template version. Pinning requires\npermission to update the template, since the active version may change\nbefore the child build runs. When empty, the child build uses the template's\nactive version at the time it runs.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "template_version_preset_id": {
-                    "description": "TemplateVersionPresetID selects a preset for the child build.\nIt requires TemplateVersionID to also be set.",
+                    "description": "Selects a preset for the child build. It requires ` + "`" + `template_version_id` + "`" + ` to\nalso be set.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "transition": {
-                    "description": "Transition must be \"start\". The parent build's transition must\nbe \"stop\".",
+                    "description": "Must be \"start\". The parent build's transition must be \"stop\".",
                     "enum": [
                         "start"
                     ],
@@ -23426,7 +27559,7 @@ const docTemplate = `{
                     ]
                 },
                 "on_success": {
-                    "description": "OnSuccess queues a follow-up workspace build after this build succeeds.\nIt currently supports restarting a workspace by starting it after a\nsuccessful stop build.",
+                    "description": "Queues a follow-up workspace build after this build succeeds. It currently\nsupports restarting a workspace by starting it after a successful stop\nbuild.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.CreateWorkspaceBuildOnSuccessRequest"
@@ -23434,11 +27567,11 @@ const docTemplate = `{
                     ]
                 },
                 "orphan": {
-                    "description": "Orphan may be set for the Destroy transition.",
+                    "description": "May be set for the Destroy transition.",
                     "type": "boolean"
                 },
                 "reason": {
-                    "description": "Reason sets the reason for the workspace build.",
+                    "description": "Sets the reason for the workspace build.",
                     "enum": [
                         "dashboard",
                         "cli",
@@ -23459,18 +27592,24 @@ const docTemplate = `{
                         "$ref": "#/definitions/codersdk.WorkspaceBuildParameter"
                     }
                 },
-                "state": {
+                "secrets": {
+                    "description": "Sets or removes workspace secrets for this build. Previous secrets that are\nnot listed carry forward unless they were ephemeral or a listed secret uses\ntheir env_name or file_path.",
                     "type": "array",
                     "items": {
-                        "type": "integer"
+                        "$ref": "#/definitions/codersdk.WorkspaceSecretInput"
                     }
+                },
+                "state": {
+                    "description": "Overrides the provisioner state for this build. JSON carries it as a\nbase64 string.",
+                    "type": "string",
+                    "format": "byte"
                 },
                 "template_version_id": {
                     "type": "string",
                     "format": "uuid"
                 },
                 "template_version_preset_id": {
-                    "description": "TemplateVersionPresetID is the ID of the template version preset to use for the build.",
+                    "description": "The ID of the template version preset to use for the build.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -23522,19 +27661,26 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "rich_parameter_values": {
-                    "description": "RichParameterValues allows for additional parameters to be provided\nduring the initial provision.",
+                    "description": "Additional parameters to provide during the initial provision.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceBuildParameter"
                     }
                 },
+                "secrets": {
+                    "description": "The workspace's initial secrets.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.WorkspaceSecretInput"
+                    }
+                },
                 "template_id": {
-                    "description": "TemplateID specifies which template should be used for creating the workspace.",
+                    "description": "ID of the template to create the workspace from.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "template_version_id": {
-                    "description": "TemplateVersionID can be used to specify a specific version of a template for creating the workspace.",
+                    "description": "Optionally specifies a specific version of a template to create the\nworkspace from.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -23617,14 +27763,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "organization_member_permissions": {
-                    "description": "OrganizationMemberPermissions are specific to the organization the role belongs to.",
+                    "description": "Permissions specific to the organization the role belongs to.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.Permission"
                     }
                 },
                 "organization_permissions": {
-                    "description": "OrganizationPermissions are specific to the organization the role belongs to.",
+                    "description": "Permissions specific to the organization the role belongs to.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.Permission"
@@ -23651,7 +27797,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "date": {
-                    "description": "Date is a string formatted as 2024-01-31.\nTimezone and time information is not included.",
+                    "description": "A string formatted as 2024-01-31. Timezone and time information is not\nincluded.",
                     "type": "string"
                 }
             }
@@ -23756,7 +27902,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "token_revoked": {
-                    "description": "TokenRevoked set to true if token revocation was attempted and was successful",
+                    "description": "True if token revocation was attempted and was successful.",
                     "type": "boolean"
                 }
             }
@@ -23798,17 +27944,17 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "aggregated_from": {
-                    "description": "AggregatedFrom is the time in which stats are aggregated from.\nThis might be back in time a specific duration or interval.",
+                    "description": "The time in which stats are aggregated from. This might be back in time a\nspecific duration or interval.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "collected_at": {
-                    "description": "CollectedAt is the time in which stats are collected at.",
+                    "description": "The time in which stats are collected at.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "next_update_at": {
-                    "description": "NextUpdateAt is the time when the next batch of stats will\nbe updated.",
+                    "description": "The time when the next batch of stats will be updated.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -23941,7 +28087,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.HealthcheckConfig"
                 },
                 "http_address": {
-                    "description": "HTTPAddress is a string because it may be set to zero to disable.",
+                    "description": "A string because it may be set to zero to disable.",
                     "type": "string"
                 },
                 "http_cookies": {
@@ -24025,6 +28171,9 @@ const docTemplate = `{
                 "session_lifetime": {
                     "$ref": "#/definitions/codersdk.SessionLifetime"
                 },
+                "setup_token": {
+                    "type": "string"
+                },
                 "ssh_keygen_algorithm": {
                     "type": "string"
                 },
@@ -24085,6 +28234,9 @@ const docTemplate = `{
                 "workspace_prebuilds": {
                     "$ref": "#/definitions/codersdk.PrebuildsConfig"
                 },
+                "workspace_quota_serializable_commits": {
+                    "type": "boolean"
+                },
                 "write_config": {
                     "type": "boolean"
                 }
@@ -24109,6 +28261,17 @@ const docTemplate = `{
                 "DiagnosticSeverityWarning"
             ]
         },
+        "codersdk.DiffStatusRef": {
+            "type": "object",
+            "properties": {
+                "git_branch": {
+                    "type": "string"
+                },
+                "remote_origin": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.DisplayApp": {
             "type": "string",
             "enum": [
@@ -24130,7 +28293,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "id": {
-                    "description": "ID identifies the request. The response contains the same\nID so that the client can match it to the request.",
+                    "description": "Identifies the request. The response contains the same ID so that the client\ncan match it to the request.",
                     "type": "integer"
                 },
                 "inputs": {
@@ -24140,7 +28303,7 @@ const docTemplate = `{
                     }
                 },
                 "owner_id": {
-                    "description": "OwnerID if uuid.Nil, it defaults to ` + "`" + `codersdk.Me` + "`" + `",
+                    "description": "If uuid.Nil, it defaults to ` + "`" + `codersdk.Me` + "`" + `.",
                     "type": "string",
                     "format": "uuid"
                 }
@@ -24173,11 +28336,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "input_schema": {
-                    "description": "InputSchema's JSON key \"input_schema\" uses snake_case for\nSDK consistency, deviating from the camelCase \"inputSchema\"\nconvention used by MCP.",
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
+                    "description": "The JSON key \"input_schema\" uses snake_case for SDK consistency, deviating\nfrom the camelCase \"inputSchema\" convention used by MCP.",
+                    "type": "object"
                 },
                 "name": {
                     "type": "string"
@@ -24194,7 +28354,7 @@ const docTemplate = `{
                     }
                 },
                 "mcp_server_ids": {
-                    "description": "MCPServerIDs, when set, replaces the chat's MCP server selection\nbefore the replacement turn runs. When nil the current selection\nis preserved.",
+                    "description": "When set, replaces the chat's MCP server selection before the replacement\nturn runs. When nil the current selection is preserved.",
                     "type": "array",
                     "items": {
                         "type": "string",
@@ -24202,7 +28362,7 @@ const docTemplate = `{
                     }
                 },
                 "model_config_id": {
-                    "description": "ModelConfigID, when set, overrides the model used for the\nreplacement user message and the assistant turn that follows.\nWhen nil the original message's model is preserved.",
+                    "description": "When set, overrides the model used for the replacement user message and the\nassistant turn that follows. When nil the original message's model is\npreserved.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -24215,7 +28375,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "deleted_message_ids": {
-                    "description": "DeletedMessageIDs holds the IDs of previously visible messages the\nedit removed, including stale hook notices from the edited turn.\nClients should drop them from local caches.",
+                    "description": "Holds the IDs of previously visible messages the edit removed, including\nstale hook notices from the edited turn. Clients should drop them from local\ncaches.",
                     "type": "array",
                     "items": {
                         "type": "integer"
@@ -24225,7 +28385,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.ChatMessage"
                 },
                 "messages": {
-                    "description": "Messages holds every user-visible message inserted by the edit, in\ninsertion order. Hook-generated suffix messages may follow Message,\nso clients must upsert the full batch.",
+                    "description": "Holds every user-visible message inserted by the edit, in insertion order.\nHook-generated suffix messages may follow ` + "`" + `message` + "`" + `, so clients must upsert\nthe full batch.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ChatMessage"
@@ -24236,6 +28396,30 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "codersdk.EditChatQueuedMessageRequest": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "description": "Content replaces the queued content. An empty array is rejected.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatInputPart"
+                    }
+                },
+                "editing": {
+                    "description": "Editing begins (true) or ends (false) an edit of the message. A\nchat has at most one message under edit; beginning another ends the\nfirst. While the chat is paused, beginning an edit on another\nmessage returns 409. Ending the edit of a paused chat's head sends\nit.",
+                    "type": "boolean"
+                },
+                "model_config_id": {
+                    "description": "ModelConfigID and ReasoningEffort require Content; sending either\nwithout it returns 400. Omitted values keep the stored ones.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "reasoning_effort": {
+                    "type": "string"
                 }
             }
         },
@@ -24292,102 +28476,102 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "example",
-                "auto-fill-parameters",
                 "notifications",
                 "workspace-usage",
                 "mcp-server-http",
-                "mcp-tool-search",
                 "workspace-build-updates",
                 "no_nats_pubsub",
                 "workspace-capable-licensing",
                 "ai-gateway-seat-exclusion",
                 "ai-gateway-reverse-proxy",
-                "chat-projects",
-                "chat-advisor",
+                "chat-project-sharing",
                 "chat-virtual-desktop",
                 "agent-lifecycle-hooks",
                 "chat-inline-mcp-servers",
                 "enable-ai-workspace-debug",
-                "chat-board",
-                "chat-stage-metrics"
+                "chat-stage-metrics",
+                "chat-acp-subagents",
+                "chat-automations",
+                "agent-plugins",
+                "open-preview"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
                 "ExperimentAIGatewaySeatExclusion": "Excludes AI Gateway (AI Bridge) usage from AI Governance seat consumption.",
                 "ExperimentAgentLifecycleHooks": "Enables chat lifecycle hook webhooks for agent chats.",
-                "ExperimentAutoFillParameters": "This should not be taken out of experiments until we have redesigned the feature.",
-                "ExperimentChatAdvisor": "Enables the advisor tool for root agent chats.",
-                "ExperimentChatBoard": "Offers the Coder Agents chat board as a per-browser opt-in.",
+                "ExperimentAgentPlugins": "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
+                "ExperimentChatACPSubagents": "Enables workspace-local ACP subagent tools in root chats.",
+                "ExperimentChatAutomations": "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "ExperimentChatInlineMCPServers": "Enables inline MCP servers declared on POST /chats.",
-                "ExperimentChatProjects": "Enables organization-scoped projects that group agent chats.",
+                "ExperimentChatProjectSharing": "Enables sharing agent chat projects with other users and groups.",
                 "ExperimentChatStageMetrics": "Exposes chat lifecycle stage durations as Prometheus metrics.",
-                "ExperimentChatVirtualDesktop": "Enables virtual desktop and computer use provider for agents.",
+                "ExperimentChatVirtualDesktop": "Enables virtual desktop and computer use for agents.",
                 "ExperimentEnableAIWorkspaceDebug": "Enables debugging failed workspace builds with Coder Agents.",
                 "ExperimentExample": "This isn't used for anything.",
                 "ExperimentMCPServerHTTP": "Enables the MCP HTTP server functionality.",
-                "ExperimentMCPToolSearch": "Defers MCP tool schemas behind a searchable catalog in agent chats.",
                 "ExperimentNoNATSPubsub": "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
                 "ExperimentNotifications": "Sends notifications via SMTP and webhooks following certain events.",
+                "ExperimentOpenPreview": "Enables workspace previews in Coder Agents.",
                 "ExperimentWorkspaceBuildUpdates": "Enables publishing workspace build updates to the all builds pubsub channel.",
                 "ExperimentWorkspaceCapableLicensing": "Counts only users holding the workspace-create permission toward the license seat limit.",
                 "ExperimentWorkspaceUsage": "Enables the new workspace usage tracking."
             },
             "x-enum-descriptions": [
                 "This isn't used for anything.",
-                "This should not be taken out of experiments until we have redesigned the feature.",
                 "Sends notifications via SMTP and webhooks following certain events.",
                 "Enables the new workspace usage tracking.",
                 "Enables the MCP HTTP server functionality.",
-                "Defers MCP tool schemas behind a searchable catalog in agent chats.",
                 "Enables publishing workspace build updates to the all builds pubsub channel.",
                 "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
                 "Counts only users holding the workspace-create permission toward the license seat limit.",
                 "Excludes AI Gateway (AI Bridge) usage from AI Governance seat consumption.",
                 "Uses stateless reverse proxy routing when MCP injection is not configured.",
-                "Enables organization-scoped projects that group agent chats.",
-                "Enables the advisor tool for root agent chats.",
-                "Enables virtual desktop and computer use provider for agents.",
+                "Enables sharing agent chat projects with other users and groups.",
+                "Enables virtual desktop and computer use for agents.",
                 "Enables chat lifecycle hook webhooks for agent chats.",
                 "Enables inline MCP servers declared on POST /chats.",
                 "Enables debugging failed workspace builds with Coder Agents.",
-                "Offers the Coder Agents chat board as a per-browser opt-in.",
-                "Exposes chat lifecycle stage durations as Prometheus metrics."
+                "Exposes chat lifecycle stage durations as Prometheus metrics.",
+                "Enables workspace-local ACP subagent tools in root chats.",
+                "Enables webhook and scheduled automations that deliver prompts to agent chats.",
+                "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
+                "Enables workspace previews in Coder Agents."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
-                "ExperimentAutoFillParameters",
                 "ExperimentNotifications",
                 "ExperimentWorkspaceUsage",
                 "ExperimentMCPServerHTTP",
-                "ExperimentMCPToolSearch",
                 "ExperimentWorkspaceBuildUpdates",
                 "ExperimentNoNATSPubsub",
                 "ExperimentWorkspaceCapableLicensing",
                 "ExperimentAIGatewaySeatExclusion",
                 "ExperimentAIGatewayReverseProxy",
-                "ExperimentChatProjects",
-                "ExperimentChatAdvisor",
+                "ExperimentChatProjectSharing",
                 "ExperimentChatVirtualDesktop",
                 "ExperimentAgentLifecycleHooks",
                 "ExperimentChatInlineMCPServers",
                 "ExperimentEnableAIWorkspaceDebug",
-                "ExperimentChatBoard",
-                "ExperimentChatStageMetrics"
+                "ExperimentChatStageMetrics",
+                "ExperimentChatACPSubagents",
+                "ExperimentChatAutomations",
+                "ExperimentAgentPlugins",
+                "ExperimentOpenPreview"
             ]
         },
         "codersdk.ExperimentRule": {
             "type": "object",
             "properties": {
                 "condition": {
-                    "description": "Condition is the CEL expression of a condition rule.",
+                    "description": "The CEL expression of a condition rule.",
                     "type": "string"
                 },
                 "mode": {
-                    "description": "Mode is one of the ExperimentRuleMode values, or empty when the\nstored rule is malformed. A malformed rule decides off until it is\nreplaced. It is a plain string so that clients can represent the\nmalformed state.",
+                    "description": "One of the ExperimentRuleMode values, or empty when the stored rule is\nmalformed. A malformed rule decides off until it is replaced. It is a plain\nstring so that clients can represent the malformed state.",
                     "type": "string"
                 },
                 "revision": {
-                    "description": "Revision increases on every change and starts at 1. Zero means the\nstored rule has no readable positive revision, so it is malformed.",
+                    "description": "Increases on every change and starts at 1. Zero means the stored rule has no\nreadable positive revision, so it is malformed.",
                     "type": "integer"
                 },
                 "updated_at": {
@@ -24404,15 +28588,15 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "experiment": {
-                    "description": "Experiment is the experiment name. Ignored entries can name\nexperiments this version does not know, so it is a plain string.",
+                    "description": "The experiment name. ` + "`" + `ignored` + "`" + ` entries can name experiments this version\ndoes not know, so it is a plain string.",
                     "type": "string"
                 },
                 "ignored": {
-                    "description": "Ignored is true for a stored rule of an experiment that does not\naccept runtime rules. Such a rule has no effect.",
+                    "description": "True for a stored rule of an experiment that does not accept runtime rules.\nSuch a rule has no effect.",
                     "type": "boolean"
                 },
                 "rule": {
-                    "description": "Rule is null when no rule was ever stored.",
+                    "description": "Null when no rule was ever stored.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ExperimentRule"
@@ -24420,7 +28604,7 @@ const docTemplate = `{
                     ]
                 },
                 "static_default": {
-                    "description": "StaticDefault reports whether the experiment is in the startup\n--experiments list of the replica that answered.",
+                    "description": "Whether the experiment is in the startup --experiments list of the replica\nthat answered.",
                     "type": "boolean"
                 }
             }
@@ -24466,11 +28650,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "app_install_url": {
-                    "description": "AppInstallURL is the URL to install the app.",
+                    "description": "The URL to install the app.",
                     "type": "string"
                 },
                 "app_installable": {
-                    "description": "AppInstallable is true if the request for app installs was successful.",
+                    "description": "True if the request for app installs was successful.",
                     "type": "boolean"
                 },
                 "authenticated": {
@@ -24483,7 +28667,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "installations": {
-                    "description": "AppInstallations are the installations that the user has access to.",
+                    "description": "The installations that the user has access to.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ExternalAuthAppInstallation"
@@ -24493,7 +28677,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "user": {
-                    "description": "User is the user that authenticated with the provider.",
+                    "description": "The user that authenticated with the provider.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ExternalAuthUser"
@@ -24520,7 +28704,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "api_base_url": {
-                    "description": "APIBaseURL is the base URL for provider REST API calls\n(e.g., \"https://api.github.com\" for GitHub). Derived from\ndefaults when not explicitly configured.",
+                    "description": "The base URL for provider REST API calls (e.g., \"https://api.github.com\" for\nGitHub). Derived from defaults when not explicitly configured.",
                     "type": "string"
                 },
                 "app_install_url": {
@@ -24536,7 +28720,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "code_challenge_methods_supported": {
-                    "description": "CodeChallengeMethodsSupported lists the PKCE code challenge methods\nThe only one supported by Coder is \"S256\".",
+                    "description": "Lists the PKCE code challenge methods. The only one supported by Coder is\n\"S256\".",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -24549,15 +28733,15 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "display_icon": {
-                    "description": "DisplayIcon is a URL to an icon to display in the UI.",
+                    "description": "A URL to an icon to display in the UI.",
                     "type": "string"
                 },
                 "display_name": {
-                    "description": "DisplayName is shown in the UI to identify the auth config.",
+                    "description": "Shown in the UI to identify the auth config.",
                     "type": "string"
                 },
                 "id": {
-                    "description": "ID is a unique identifier for the auth config.\nIt defaults to ` + "`" + `type` + "`" + ` when not provided.",
+                    "description": "A unique identifier for the auth config. It defaults to ` + "`" + `type` + "`" + ` when not\nprovided.",
                     "type": "string"
                 },
                 "mcp_tool_allow_regex": {
@@ -24576,11 +28760,11 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "redirect_url": {
-                    "description": "RedirectURL is optional, defaulting to 'ACCESS_URL'. Only useful in niche\nsituations where the OAuth callback domain is different from the ACCESS_URL\ndomain. The path component is ignored.",
+                    "description": "Optional, defaulting to 'ACCESS_URL'. Only useful in niche situations where\nthe OAuth callback domain is different from the ACCESS_URL domain. The path\ncomponent is ignored.",
                     "type": "string"
                 },
                 "regex": {
-                    "description": "Regex allows API requesters to match an auth config by\na string (e.g. coder.com) instead of by it's type.\n\nGit clone makes use of this by parsing the URL from:\n'Username for \"https://github.com\":'\nAnd sending it to the control plane to match against the Regex.",
+                    "description": "Allows API requesters to match an auth config by a string (e.g. coder.com)\ninstead of by its type. Git clone makes use of this by parsing the URL from:\n'Username for \"https://github.com\":' And sending it to the control plane to\nmatch against the ` + "`" + `regex` + "`" + `.\n\nGit clone makes use of this by parsing the URL from:\n'Username for \"https://github.com\":'\nAnd sending it to the control plane to match against the Regex.",
                     "type": "string"
                 },
                 "revoke_url": {
@@ -24596,7 +28780,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
-                    "description": "Type is the type of external auth config.",
+                    "description": "The type of external auth config.",
                     "type": "string"
                 },
                 "validate_url": {
@@ -24677,11 +28861,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "actual": {
-                    "description": "Actual is the usage measured against Limit, when known: a\npoint-in-time count for most features, or usage accumulated over\nUsagePeriod for features that set one. Its unit matches Limit's;\nFeatureAgentRuntimeHours reports whole hours floored from the\nrecorded milliseconds, with the precise value available in\nActualMs. FeatureAgentRuntimeHours usage can trail by roughly one\nhour because the current hour is not emitted, plus the entitlement\nrefresh interval.",
+                    "description": "The usage measured against ` + "`" + `limit` + "`" + `, when known: a point-in-time count for\nmost features, or usage accumulated over ` + "`" + `usage_period` + "`" + ` for features that\nset one. Its unit matches that of ` + "`" + `limit` + "`" + `. FeatureAgentRuntimeHours reports\nwhole hours floored from the recorded milliseconds, with the precise value\navailable in ` + "`" + `actual_ms` + "`" + `. FeatureAgentRuntimeHours usage can trail by\nroughly one hour because the current hour is not emitted, plus the\nentitlement refresh interval.",
                     "type": "integer"
                 },
                 "actual_ms": {
-                    "description": "ActualMs is the precise usage backing Actual, in milliseconds, for\nfeatures measured in time. It has the same freshness as Actual.\nOnly FeatureAgentRuntimeHours sets this field.",
+                    "description": "The precise usage backing ` + "`" + `actual` + "`" + `, in milliseconds, for features measured\nin time. It has the same freshness as ` + "`" + `actual` + "`" + `. Only\nFeatureAgentRuntimeHours sets this field.",
                     "type": "integer"
                 },
                 "enabled": {
@@ -24691,19 +28875,19 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.Entitlement"
                 },
                 "hard_limit": {
-                    "description": "HardLimit is the enforcement threshold that accompanies Limit for\nfeatures whose license carries it. See SoftLimit for the set of\nfeatures that use these thresholds.",
+                    "description": "The enforcement threshold that accompanies ` + "`" + `limit` + "`" + ` for features whose\nlicense carries it. See ` + "`" + `soft_limit` + "`" + ` for the set of features that use these\nthresholds.",
                     "type": "integer"
                 },
                 "limit": {
-                    "description": "Limit is the maximum value the license grants for the feature, in the\nfeature's own unit. For FeatureAgentRuntimeHours, an enabled feature\nwith Limit omitted means the license grants unlimited runtime hours.",
+                    "description": "The maximum value the license grants for the feature, in the feature's own\nunit. For FeatureAgentRuntimeHours, an enabled feature with ` + "`" + `limit` + "`" + ` omitted\nmeans the license grants unlimited runtime hours.",
                     "type": "integer"
                 },
                 "soft_limit": {
-                    "description": "SoftLimit is the advisory warning threshold that accompanies Limit for\nfeatures whose license carries it. For these features, Limit carries\nthe purchased allocation; an unlimited allocation has no thresholds,\nso SoftLimit is omitted alongside the omitted Limit. Only\nFeatureAgentRuntimeHours sets this field.",
+                    "description": "The advisory warning threshold that accompanies ` + "`" + `limit` + "`" + ` for features whose\nlicense carries it. For these features, ` + "`" + `limit` + "`" + ` carries the purchased\nallocation. An unlimited allocation has no thresholds, so this field is\nomitted alongside the omitted ` + "`" + `limit` + "`" + `. Only FeatureAgentRuntimeHours sets\nthis field.",
                     "type": "integer"
                 },
                 "usage_period": {
-                    "description": "UsagePeriod denotes that the usage is a counter that accumulates over\nthis period (and most likely resets with the issuance of the next\nlicense). These dates are determined from the license that this\nentitlement comes from, see enterprise/coderd/license/license.go.\nOnly FeatureManagedAgentLimit and FeatureAgentRuntimeHours set this\nfield.",
+                    "description": "Denotes that the usage is a counter that accumulates over this period (and\nmost likely resets with the issuance of the next license). These dates are\ndetermined from the license that this entitlement comes from, see\nenterprise/coderd/license/license.go. Only FeatureManagedAgentLimit and\nFeatureAgentRuntimeHours set this field.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.UsagePeriod"
@@ -24784,7 +28968,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "public_key": {
-                    "description": "PublicKey is the SSH public key in OpenSSH format.\nExample: \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID3OmYJvT7q1cF1azbybYy0OZ9yrXfA+M6Lr4vzX5zlp\\n\"\nNote: The key includes a trailing newline (\\n).",
+                    "description": "The SSH public key in OpenSSH format. Example: \"ssh-ed25519\nAAAAC3NzaC1lZDI1NTE5AAAAID3OmYJvT7q1cF1azbybYy0OZ9yrXfA+M6Lr4vzX5zlp\\n\"\nNote: The key includes a trailing newline (\\n).",
                     "type": "string"
                 },
                 "updated_at": {
@@ -24877,7 +29061,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "current_spend_micros": {
-                    "description": "CurrentSpendMicros is the group's spend over the current budget period.",
+                    "description": "The group's spend over the current budget period.",
                     "type": "integer"
                 },
                 "group_id": {
@@ -24885,21 +29069,21 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "period_end": {
-                    "description": "PeriodEnd is the exclusive upper bound of the current budget\nperiod.",
+                    "description": "The exclusive upper bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "period_start": {
-                    "description": "PeriodStart is the inclusive lower bound of the current budget\nperiod.",
+                    "description": "The inclusive lower bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "spend_limit_micros": {
-                    "description": "SpendLimitMicros is the group's configured AI spend budget per member.\nNull when the group has no configured budget.",
+                    "description": "The group's configured AI spend budget per member. Null when the group has\nno configured budget.",
                     "type": "integer"
                 },
                 "total_spend_limit_micros": {
-                    "description": "TotalSpendLimitMicros is the currently configured combined budget of the\nmembers attributed to this group, with each member's override replacing\ntheir share. Null when the group has no budget, and zero when no members\nare attributed to it.",
+                    "description": "The currently configured combined budget of the members attributed to this\ngroup, with each member's override replacing their share. Null when the\ngroup has no budget, and zero when no members are attributed to it.",
                     "type": "integer"
                 }
             }
@@ -24908,7 +29092,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "effective_budget": {
-                    "description": "EffectiveBudget is the spend limit that currently applies to the user.\nNull when no budget applies or the effective group belongs to a different\norganization than the queried group.",
+                    "description": "The spend limit that currently applies to the user. Null when no budget\napplies or the effective group belongs to a different organization than the\nqueried group.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBudgetLimit"
@@ -24916,12 +29100,12 @@ const docTemplate = `{
                     ]
                 },
                 "effective_group_id": {
-                    "description": "EffectiveGroupID is the user's effective budget group within the queried\ngroup's organization, falling back to the Everyone group when no budget\napplies. Null when the effective group belongs to a different organization\nthan the queried group.",
+                    "description": "The user's effective budget group within the queried group's organization,\nfalling back to the Everyone group when no budget applies. Null when the\neffective group belongs to a different organization than the queried group.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "group_budget": {
-                    "description": "GroupBudget is the budget when the queried group is this user's\neffective budget source. When populated, it matches EffectiveBudget. Null\nwhen the user's budget resolves to another group or no budget applies.\nDeprecated: Use EffectiveBudget instead.",
+                    "description": "The budget when the queried group is this user's effective budget source.\nWhen populated, it matches ` + "`" + `effective_budget` + "`" + `. Null when the user's budget\nresolves to another group or no budget applies.\n\nDeprecated: Use ` + "`" + `effective_budget` + "`" + ` instead.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBudgetLimit"
@@ -24929,7 +29113,7 @@ const docTemplate = `{
                     ]
                 },
                 "group_spend_micros": {
-                    "description": "GroupSpendMicros is the user's spend attributed to the queried group\nover the current budget period.",
+                    "description": "The user's spend attributed to the queried group over the current budget\nperiod.",
                     "type": "integer"
                 },
                 "user_id": {
@@ -24948,12 +29132,12 @@ const docTemplate = `{
                     }
                 },
                 "period_end": {
-                    "description": "PeriodEnd is the exclusive upper bound of the current budget\nperiod.",
+                    "description": "The exclusive upper bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "period_start": {
-                    "description": "PeriodStart is the inclusive lower bound of the current budget\nperiod.",
+                    "description": "The inclusive lower bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 }
@@ -24988,22 +29172,22 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "auto_create_missing_groups": {
-                    "description": "AutoCreateMissing controls whether groups returned by the OIDC provider\nare automatically created in Coder if they are missing.",
+                    "description": "Whether groups returned by the OIDC provider are automatically created in\nCoder if they are missing.",
                     "type": "boolean"
                 },
                 "field": {
-                    "description": "Field is the name of the claim field that specifies what groups a user\nshould be in. If empty, no groups will be synced.",
+                    "description": "The name of the claim field that specifies what groups a user should be in.\nIf empty, no groups will be synced.",
                     "type": "string"
                 },
                 "legacy_group_name_mapping": {
-                    "description": "LegacyNameMapping is deprecated. It remaps an IDP group name to\na Coder group name. Since configuration is now done at runtime,\ngroup IDs are used to account for group renames.\nFor legacy configurations, this config option has to remain.\nDeprecated: Use Mapping instead.",
+                    "description": "Remaps an IDP group name to a Coder group name. Since configuration is now\ndone at runtime, group IDs are used to account for group renames. For legacy\nconfigurations, this config option has to remain.\n\nDeprecated: Use ` + "`" + `mapping` + "`" + ` instead.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     }
                 },
                 "mapping": {
-                    "description": "Mapping is a map from OIDC groups to Coder group IDs",
+                    "description": "A map from OIDC groups to Coder group IDs",
                     "type": "object",
                     "additionalProperties": {
                         "type": "array",
@@ -25013,7 +29197,7 @@ const docTemplate = `{
                     }
                 },
                 "regex_filter": {
-                    "description": "RegexFilter is a regular expression that filters the groups returned by\nthe OIDC provider. Any group not matched by this regex will be ignored.\nIf the group filter is nil, then no group filtering will occur.",
+                    "description": "A regular expression that filters the groups returned by the OIDC provider.\nAny group not matched by this regex will be ignored. If the group filter is\nnil, then no group filtering will occur.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/regexp.Regexp"
@@ -25040,15 +29224,15 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "interval": {
-                    "description": "Interval specifies the seconds between each health check.",
+                    "description": "Specifies the seconds between each health check.",
                     "type": "integer"
                 },
                 "threshold": {
-                    "description": "Threshold specifies the number of consecutive failed health checks before returning \"unhealthy\".",
+                    "description": "Specifies the number of consecutive failed health checks before returning\n\"unhealthy\".",
                     "type": "integer"
                 },
                 "url": {
-                    "description": "URL specifies the endpoint to check for the app health.",
+                    "description": "Specifies the endpoint to check for the app health.",
                     "type": "string"
                 }
             }
@@ -25176,7 +29360,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "url": {
-                    "description": "URL is empty unless the chat owner makes the request.",
+                    "description": "Empty unless the chat owner makes the request.",
                     "type": "string"
                 }
             }
@@ -25264,7 +29448,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "url": {
-                    "description": "URL is the URL of the reconnecting-pty endpoint you are connecting to.",
+                    "description": "The ` + "`" + `url` + "`" + ` of the reconnecting-pty endpoint you are connecting to.",
                     "type": "string"
                 }
             }
@@ -25281,18 +29465,20 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "REQUIRED_TEMPLATE_VARIABLES",
-                "INSUFFICIENT_QUOTA"
+                "INSUFFICIENT_QUOTA",
+                "MISSING_TEMPLATE_PARAMETER"
             ],
             "x-enum-varnames": [
                 "RequiredTemplateVariables",
-                "InsufficientQuota"
+                "InsufficientQuota",
+                "MissingTemplateParameter"
             ]
         },
         "codersdk.License": {
             "type": "object",
             "properties": {
                 "claims": {
-                    "description": "Claims are the JWT claims asserted by the license.  Here we use\na generic string map to ensure that all data from the server is\nparsed verbatim, not just the fields this version of Coder\nunderstands.",
+                    "description": "The JWT claims asserted by the license. Here we use a generic string map to\nensure that all data from the server is parsed verbatim, not just the fields\nthis version of Coder understands.",
                     "type": "object",
                     "additionalProperties": true
                 },
@@ -25406,6 +29592,7 @@ const docTemplate = `{
                 "github",
                 "oidc",
                 "token",
+                "oauth2_provider_app",
                 "none"
             ],
             "x-enum-varnames": [
@@ -25414,6 +29601,7 @@ const docTemplate = `{
                 "LoginTypeGithub",
                 "LoginTypeOIDC",
                 "LoginTypeToken",
+                "LoginTypeOAuth2ProviderApp",
                 "LoginTypeNone"
             ]
         },
@@ -25463,7 +29651,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "availability": {
-                    "description": "Availability policy set by admin.",
+                    "description": "The availability policy set by admin.",
                     "type": "string"
                 },
                 "created_at": {
@@ -25480,7 +29668,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "forward_coder_headers": {
-                    "description": "ForwardCoderHeaders forwards the same Coder identity headers we\nsend to LLM providers (X-Coder-Owner-Id, X-Coder-Chat-Id, and the\noptional X-Coder-Subchat-Id and X-Coder-Workspace-Id) to this\nMCP server on every request. Off by default to avoid leaking\nchat identity to third-party servers.",
+                    "description": "Forwards the same Coder identity headers we send to LLM providers\n(X-Coder-Owner-Id, X-Coder-Chat-Id, and the optional X-Coder-Subchat-Id and\nX-Coder-Workspace-Id) to this MCP server on every request. Off by default to\navoid leaking chat identity to third-party servers.",
                     "type": "boolean"
                 },
                 "has_api_key": {
@@ -25510,6 +29698,12 @@ const docTemplate = `{
                 },
                 "oauth2_client_id": {
                     "description": "OAuth2 fields (only populated for admins).",
+                    "type": "string"
+                },
+                "oauth2_client_registration": {
+                    "$ref": "#/definitions/codersdk.MCPServerOAuth2ClientRegistration"
+                },
+                "oauth2_resource": {
                     "type": "string"
                 },
                 "oauth2_revocation_url": {
@@ -25670,6 +29864,19 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.MCPServerOAuth2ClientRegistration": {
+            "type": "string",
+            "enum": [
+                "manual",
+                "dynamic",
+                "metadata_document"
+            ],
+            "x-enum-varnames": [
+                "MCPServerOAuth2ClientRegistrationManual",
+                "MCPServerOAuth2ClientRegistrationDynamic",
+                "MCPServerOAuth2ClientRegistrationMetadataDocument"
+            ]
+        },
         "codersdk.MCPServerOAuth2DisconnectResponse": {
             "type": "object",
             "properties": {
@@ -25685,15 +29892,15 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "available": {
-                    "description": "Available is the number of provisioner daemons that are available to\ntake jobs. This may be less than the count if some provisioners are\nbusy or have been stopped.",
+                    "description": "The number of provisioner daemons that are available to take jobs. This may\nbe less than ` + "`" + `count` + "`" + ` if some provisioners are busy or have been stopped.",
                     "type": "integer"
                 },
                 "count": {
-                    "description": "Count is the number of provisioner daemons that matched the given\ntags. If the count is 0, it means no provisioner daemons matched the\nrequested tags.",
+                    "description": "The number of provisioner daemons that matched the given tags. If the count\nis 0, it means no provisioner daemons matched the requested tags.",
                     "type": "integer"
                 },
                 "most_recently_seen": {
-                    "description": "MostRecentlySeen is the most recently seen time of the set of matched\nprovisioners. If no provisioners matched, this field will be null.",
+                    "description": "The most recently seen time of the set of matched provisioners. If no\nprovisioners matched, this field will be null.",
                     "type": "string",
                     "format": "date-time"
                 }
@@ -25814,7 +30021,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "email": {
-                    "description": "SMTP settings.",
+                    "description": "The ` + "`" + `email` + "`" + ` settings.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.NotificationsEmailConfig"
@@ -25826,7 +30033,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "inbox": {
-                    "description": "Inbox settings.",
+                    "description": "The inbox settings.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.NotificationsInboxConfig"
@@ -25862,7 +30069,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "webhook": {
-                    "description": "Webhook settings.",
+                    "description": "The webhook settings.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.NotificationsWebhookConfig"
@@ -25875,11 +30082,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "identity": {
-                    "description": "Identity for PLAIN auth.",
+                    "description": "The identity for PLAIN auth.",
                     "type": "string"
                 },
                 "password": {
-                    "description": "Password for LOGIN/PLAIN auth.",
+                    "description": "The password for LOGIN/PLAIN auth.",
                     "type": "string"
                 },
                 "password_file": {
@@ -25887,7 +30094,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "username": {
-                    "description": "Username for LOGIN/PLAIN auth.",
+                    "description": "The username for LOGIN/PLAIN auth.",
                     "type": "string"
                 }
             }
@@ -25904,7 +30111,7 @@ const docTemplate = `{
                     ]
                 },
                 "force_tls": {
-                    "description": "ForceTLS causes a TLS connection to be attempted.",
+                    "description": "Causes a ` + "`" + `tls` + "`" + ` connection to be attempted.",
                     "type": "boolean"
                 },
                 "from": {
@@ -25920,7 +30127,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tls": {
-                    "description": "TLS details.",
+                    "description": "The ` + "`" + `tls` + "`" + ` details.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.NotificationsEmailTLSConfig"
@@ -25933,27 +30140,27 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "ca_file": {
-                    "description": "CAFile specifies the location of the CA certificate to use.",
+                    "description": "Specifies the location of the CA certificate to use.",
                     "type": "string"
                 },
                 "cert_file": {
-                    "description": "CertFile specifies the location of the certificate to use.",
+                    "description": "Specifies the location of the certificate to use.",
                     "type": "string"
                 },
                 "insecure_skip_verify": {
-                    "description": "InsecureSkipVerify skips target certificate validation.",
+                    "description": "Skips target certificate validation.",
                     "type": "boolean"
                 },
                 "key_file": {
-                    "description": "KeyFile specifies the location of the key to use.",
+                    "description": "Specifies the location of the key to use.",
                     "type": "string"
                 },
                 "server_name": {
-                    "description": "ServerName to verify the hostname for the targets.",
+                    "description": "The server name to verify the hostname for the targets.",
                     "type": "string"
                 },
                 "start_tls": {
-                    "description": "StartTLS attempts to upgrade plain connections to TLS.",
+                    "description": "Attempts to upgrade plain connections to TLS.",
                     "type": "boolean"
                 }
             }
@@ -26005,7 +30212,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "device_authorization": {
-                    "description": "DeviceAuth is optional.",
+                    "description": "Optional.",
                     "type": "string"
                 },
                 "token": {
@@ -26438,7 +30645,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "client_type": {
-                    "description": "ClientType is \"confidential\" or \"public\".",
+                    "description": "\"confidential\" or \"public\".",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.OAuth2ClientType"
@@ -26446,11 +30653,11 @@ const docTemplate = `{
                     ]
                 },
                 "dynamically_registered": {
-                    "description": "DynamicallyRegistered is true when the app registered itself through\nDynamic Client Registration rather than being created by an admin.",
+                    "description": "True when the app registered itself through Dynamic Client Registration\nrather than being created by an admin.",
                     "type": "boolean"
                 },
                 "endpoints": {
-                    "description": "Endpoints are included in the app response for easier discovery. The OAuth2\nspec does not have a defined place to find these (for comparison, OIDC has\na '/.well-known/openid-configuration' endpoint).",
+                    "description": "Included in the app response for easier discovery. The OAuth2 spec does not\nhave a defined place to find these (for comparison, OIDC has a\n'/.well-known/openid-configuration' endpoint).",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.OAuth2AppEndpoints"
@@ -26468,14 +30675,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "redirect_uris": {
-                    "description": "RedirectURIs are the app's registered redirect URIs, primary first.",
+                    "description": "The app's registered redirect URIs, primary first.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "scope": {
-                    "description": "Scope is the space-separated list of scopes this app's tokens may be\ngranted. Empty means unrestricted. A non-empty value with no names is a\nconfigured allowlist that grants nothing.",
+                    "description": "The space-separated list of scopes this app's tokens may be granted. Empty\nmeans unrestricted. A non-empty value with no names is a configured\nallowlist that grants nothing.",
                     "type": "string"
                 }
             }
@@ -26574,7 +30781,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "expiry": {
-                    "description": "Expiry is not part of RFC 6749 but is included for compatibility with\ngolang.org/x/oauth2.Token and clients that expect a timestamp.",
+                    "description": "Not part of RFC 6749 but is included for compatibility with\ngolang.org/x/oauth2.Token and clients that expect a timestamp.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -26637,7 +30844,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "claims": {
-                    "description": "Claims are the merged claims from the OIDC provider. These\nare the union of the ID token claims and the userinfo claims,\nwhere userinfo claims take precedence on conflict.",
+                    "description": "The merged claims from the OIDC provider. These are the union of the ID\ntoken claims and the userinfo claims, where userinfo claims take precedence\non conflict.",
                     "type": "object",
                     "additionalProperties": true
                 }
@@ -26662,7 +30869,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "client_key_file": {
-                    "description": "ClientKeyFile \u0026 ClientCertFile are used in place of ClientSecret for PKI auth.",
+                    "description": "Along with ` + "`" + `client_cert_file` + "`" + `, used in place of ` + "`" + `client_secret` + "`" + ` for PKI\nauth.",
                     "type": "string"
                 },
                 "client_secret": {
@@ -26675,7 +30882,7 @@ const docTemplate = `{
                     }
                 },
                 "email_fallback": {
-                    "description": "EmailFallback allows OIDC logins to fall back to email-based matching\nwhen the ` + "`" + `linked_id` + "`" + ` (issuer+subject) does not match an existing user\nlink. INSECURE: weakens the linked_id check. It exists for IdP\nbrokers that do not issue a stable ` + "`" + `sub` + "`" + ` for the same user across\nconnections.",
+                    "description": "Allows OIDC logins to fall back to email-based matching when the ` + "`" + `linked_id` + "`" + `\n(issuer+subject) does not match an existing user link. INSECURE: weakens the\nlinked_id check. It exists for IdP brokers that do not issue a stable ` + "`" + `sub` + "`" + `\nfor the same user across connections.",
                     "type": "boolean"
                 },
                 "email_field": {
@@ -26706,7 +30913,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "ignore_user_info": {
-                    "description": "IgnoreUserInfo \u0026 UserInfoFromAccessToken are mutually exclusive. Only 1\ncan be set to true. Ideally this would be an enum with 3 states, ['none',\n'userinfo', 'access_token']. However, for backward compatibility,\n` + "`" + `ignore_user_info` + "`" + ` must remain. And ` + "`" + `access_token` + "`" + ` is a niche, non-spec\ncompliant edge case. So it's use is rare, and should not be advised.",
+                    "description": "Mutually exclusive with ` + "`" + `source_user_info_from_access_token` + "`" + `. Only 1 can be\nset to true. Ideally this would be an enum with 3 states, ['none',\n'userinfo', 'access_token']. However, for backward compatibility,\n` + "`" + `ignore_user_info` + "`" + ` must remain. And ` + "`" + `access_token` + "`" + ` is a niche, non-spec\ncompliant edge case. So its use is rare, and should not be advised.",
                     "type": "boolean"
                 },
                 "issuer_url": {
@@ -26725,14 +30932,14 @@ const docTemplate = `{
                     "type": "object"
                 },
                 "redirect_allowed_hosts": {
-                    "description": "RedirectAllowedHosts is an allowlist of hostnames that may be used as\nthe host of the OIDC redirect_uri. When non-empty, the redirect_uri is\nconstructed from the incoming request's Host header (validated against\nthis list) instead of from AccessURL. Every listed host must also be\nregistered as a valid redirect URI in the OIDC provider. This setting\nis mutually exclusive with RedirectURL: if RedirectURL is set, this\nallowlist is ignored.",
+                    "description": "An allowlist of hostnames that may be used as the host of the OIDC\nredirect_uri. When non-empty, the redirect_uri is constructed from the\nincoming request's Host header (validated against this list) instead of from\nAccessURL. Every listed host must also be registered as a valid redirect URI\nin the OIDC provider. This setting is mutually exclusive with\n` + "`" + `redirect_url` + "`" + `: if ` + "`" + `redirect_url` + "`" + ` is set, this allowlist is ignored.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "redirect_url": {
-                    "description": "RedirectURL is optional, defaulting to 'ACCESS_URL'. Only useful in niche\nsituations where the OIDC callback domain is different from the ACCESS_URL\ndomain. The path component is ignored.",
+                    "description": "Optional, defaulting to 'ACCESS_URL'. Only useful in niche situations where\nthe OIDC callback domain is different from the ACCESS_URL domain. The path\ncomponent is ignored.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/serpent.URL"
@@ -26755,7 +30962,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "source_user_info_from_access_token": {
-                    "description": "UserInfoFromAccessToken as mentioned above is an edge case. This allows\nsourcing the user_info from the access token itself instead of a user_info\nendpoint. This assumes the access token is a valid JWT with a set of claims to\nbe merged with the id_token.",
+                    "description": "An edge case, as described for ` + "`" + `ignore_user_info` + "`" + `. This allows sourcing the\nuser_info from the access token itself instead of a user_info endpoint. This\nassumes the access token is a valid JWT with a set of claims to be merged\nwith the id_token.",
                     "type": "boolean"
                 },
                 "user_role_field": {
@@ -26804,7 +31011,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "default_org_member_roles": {
-                    "description": "DefaultOrgMemberRoles are unioned into every member's effective\nroles at request time. Changes propagate to all members on the\nnext request.",
+                    "description": "Roles that are unioned into every member's effective roles at request time.\nChanges propagate to all members on the next request.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -26835,25 +31042,200 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.OrganizationAISpendReport": {
+        "codersdk.OrganizationAISpendClient": {
+            "type": "object",
+            "properties": {
+                "cost_micros": {
+                    "description": "CostMicros is the priced spend from the client over the period.",
+                    "type": "integer"
+                },
+                "has_unpriced_usage": {
+                    "description": "HasUnpricedUsage reports whether any token usage from the client was\nrecorded without a price.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name is the client recorded on the intercepted request. Usage without a\nrecorded client is reported as Unknown.",
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.OrganizationAISpendModel": {
+            "type": "object",
+            "properties": {
+                "cost_micros": {
+                    "description": "CostMicros is the priced spend on the model over the period.",
+                    "type": "integer"
+                },
+                "has_unpriced_usage": {
+                    "description": "HasUnpricedUsage reports whether any token usage of the model was\nrecorded without a price.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name is the model the client requested.",
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.OrganizationAISpendOverview": {
             "type": "object",
             "properties": {
                 "count": {
-                    "description": "Count is the number of users with token usage matching the filter.",
+                    "description": "Count is the number of users with spend in the period.",
                     "type": "integer"
                 },
+                "intervals": {
+                    "description": "Intervals holds the daily spend, one interval per UTC day in the period\n(omitting days after the current day). Days without spend are zero. When\nthe period includes the current day, its interval only has the spend\nrecorded so far.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.OrganizationAISpendOverviewInterval"
+                    }
+                },
                 "period_end": {
-                    "description": "PeriodEnd is the exclusive upper bound of the current budget\nperiod.",
+                    "description": "The exclusive upper bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "period_start": {
-                    "description": "PeriodStart is the inclusive lower bound of the current budget\nperiod.",
+                    "description": "The inclusive lower bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
-                "retention_start": {
-                    "description": "RetentionStart is the oldest instant for which token usage is still\nretained. An explicit period must not start before it. Omitted when the\ndeployment does not purge AI Gateway data.",
+                "totals": {
+                    "$ref": "#/definitions/codersdk.OrganizationAISpendOverviewTotals"
+                },
+                "users": {
+                    "description": "Users is the requested page, most spend first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.OrganizationAISpendOverviewUser"
+                    }
+                }
+            }
+        },
+        "codersdk.OrganizationAISpendOverviewGroup": {
+            "type": "object",
+            "properties": {
+                "group_display_name": {
+                    "type": "string"
+                },
+                "group_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "group_name": {
+                    "type": "string"
+                },
+                "spend_micros": {
+                    "description": "SpendMicros is the user's spend attributed to this group in the period.",
+                    "type": "integer"
+                }
+            }
+        },
+        "codersdk.OrganizationAISpendOverviewInterval": {
+            "type": "object",
+            "properties": {
+                "end_time": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "spend_micros": {
+                    "type": "integer"
+                },
+                "start_time": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.OrganizationAISpendOverviewTotals": {
+            "type": "object",
+            "properties": {
+                "median_spend_micros": {
+                    "description": "MedianSpendMicros is the median spend across users with spend in the\nperiod. It is zero when no user has spend.",
+                    "type": "integer"
+                },
+                "spend_micros": {
+                    "description": "SpendMicros is the total spend of all users in the period.",
+                    "type": "integer"
+                }
+            }
+        },
+        "codersdk.OrganizationAISpendOverviewUser": {
+            "type": "object",
+            "properties": {
+                "avatar_url": {
+                    "type": "string"
+                },
+                "groups": {
+                    "description": "Groups are the groups the user's spend was attributed to, most spend\nfirst.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.OrganizationAISpendOverviewGroup"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "spend_micros": {
+                    "description": "SpendMicros is the user's total spend in the period, across all of\ntheir groups.",
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.OrganizationAISpendProvider": {
+            "type": "object",
+            "properties": {
+                "cost_micros": {
+                    "description": "CostMicros is the priced spend through the provider over the period.",
+                    "type": "integer"
+                },
+                "display_name": {
+                    "description": "DisplayName falls back to the provider name when unset.",
+                    "type": "string"
+                },
+                "has_unpriced_usage": {
+                    "description": "HasUnpricedUsage reports whether any token usage through the provider\nwas recorded without a price.",
+                    "type": "boolean"
+                },
+                "icon": {
+                    "description": "Icon is empty when the provider has no configured icon.",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name is the name of the configured provider.",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "Type is omitted when the provider name was never configured.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIProviderType"
+                        }
+                    ]
+                }
+            }
+        },
+        "codersdk.OrganizationAISpendReport": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "description": "The number of users with token usage matching the filter.",
+                    "type": "integer"
+                },
+                "period_end": {
+                    "description": "The exclusive upper bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "period_start": {
+                    "description": "The inclusive lower bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -26861,7 +31243,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.OrganizationAISpendTotals"
                 },
                 "users": {
-                    "description": "Users is the requested page, most expensive first.",
+                    "description": "The requested page, most expensive first.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.OrganizationAISpendUser"
@@ -26873,12 +31255,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "cost_micros": {
-                    "description": "CostMicros is the priced spend of every matching user.",
+                    "description": "The priced spend of every matching user.",
                     "type": "integer"
                 },
-                "unpriced_usage_count": {
-                    "description": "UnpricedUsageCount is the number of token usage records without a cost\nacross every matching user.",
-                    "type": "integer"
+                "has_unpriced_usage": {
+                    "description": "HasUnpricedUsage reports whether any matching token usage was recorded\nwithout a price.",
+                    "type": "boolean"
                 }
             }
         },
@@ -26888,37 +31270,33 @@ const docTemplate = `{
                 "avatar_url": {
                     "type": "string"
                 },
-                "clients": {
-                    "description": "Clients are the clients the user spent through, sorted. Usage without a\nrecorded client is reported as Unknown.",
+                "client_spend": {
+                    "description": "ClientSpend is the user's spend per client, most expensive first. Usage\nwithout a recorded client is reported as Unknown.",
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "$ref": "#/definitions/codersdk.OrganizationAISpendClient"
                     }
                 },
                 "cost_micros": {
-                    "description": "CostMicros is the user's priced spend over the period.",
+                    "description": "The user's priced spend over the period. It is a lower bound when any\nentry in ` + "`" + `model_spend` + "`" + ` has unpriced usage.",
                     "type": "integer"
                 },
-                "models": {
-                    "description": "Models are the models the user spent through, sorted.",
+                "model_spend": {
+                    "description": "ModelSpend is the user's spend per model, most expensive first.",
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "$ref": "#/definitions/codersdk.OrganizationAISpendModel"
                     }
                 },
                 "name": {
                     "type": "string"
                 },
-                "providers": {
-                    "description": "Providers are the provider types the user spent through, sorted.",
+                "provider_spend": {
+                    "description": "ProviderSpend is the user's spend per configured provider, most\nexpensive first.",
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "$ref": "#/definitions/codersdk.OrganizationAISpendProvider"
                     }
-                },
-                "unpriced_usage_count": {
-                    "description": "UnpricedUsageCount is the number of the user's token usage records that\ncarry no cost because their model had no price when they were recorded.",
-                    "type": "integer"
                 },
                 "user_id": {
                     "type": "string",
@@ -26952,11 +31330,19 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.OrganizationChatSystemPromptResponse": {
+            "type": "object",
+            "properties": {
+                "system_prompt": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.OrganizationGroupAISpend": {
             "type": "object",
             "properties": {
                 "current_spend_micros": {
-                    "description": "CurrentSpendMicros is the group's spend over the current budget period.",
+                    "description": "The group's spend over the current budget period.",
                     "type": "integer"
                 },
                 "group_id": {
@@ -26964,11 +31350,11 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "spend_limit_micros": {
-                    "description": "SpendLimitMicros is the group's configured AI spend budget per member.\nNull when the group has no configured budget.",
+                    "description": "The group's configured AI spend budget per member. Null when the group has\nno configured budget.",
                     "type": "integer"
                 },
                 "total_spend_limit_micros": {
-                    "description": "TotalSpendLimitMicros is the currently configured combined budget of the\nmembers attributed to this group, with each member's override replacing\ntheir share. Null when the group has no budget, and zero when no members\nare attributed to it.",
+                    "description": "The currently configured combined budget of the members attributed to this\ngroup, with each member's override replacing their share. Null when the\ngroup has no budget, and zero when no members are attributed to it.",
                     "type": "integer"
                 }
             }
@@ -26983,12 +31369,12 @@ const docTemplate = `{
                     }
                 },
                 "period_end": {
-                    "description": "PeriodEnd is the exclusive upper bound of the current budget\nperiod.",
+                    "description": "The exclusive upper bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "period_start": {
-                    "description": "PeriodStart is the inclusive lower bound of the current budget\nperiod.",
+                    "description": "The inclusive lower bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 }
@@ -27021,6 +31407,46 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.OrganizationMemberAISpendStatus": {
+            "type": "object",
+            "properties": {
+                "current_spend_micros": {
+                    "description": "CurrentSpendMicros is the user's spend on EffectiveGroupID over the\ncurrent budget period, the same value the budget check compares.",
+                    "type": "integer"
+                },
+                "effective_budget": {
+                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization, leaving\nthe user's spend there unlimited.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBudgetLimit"
+                        }
+                    ]
+                },
+                "effective_group_id": {
+                    "description": "EffectiveGroupID is the group inside the organization that the user's\nspend is attributed to, falling back to the organization's Everyone\ngroup when no budget applies.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "period_end": {
+                    "description": "The exclusive upper bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "period_start": {
+                    "description": "The inclusive lower bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
         "codersdk.OrganizationMemberWithUserData": {
             "type": "object",
             "properties": {
@@ -27041,7 +31467,7 @@ const docTemplate = `{
                     }
                 },
                 "has_ai_seat": {
-                    "description": "HasAISeat intentionally omits omitempty so the API always includes the\nfield, even when false.",
+                    "description": "Always included in the response, even when false, because the field\nintentionally omits omitempty.",
                     "type": "boolean"
                 },
                 "is_service_account": {
@@ -27068,15 +31494,7 @@ const docTemplate = `{
                     }
                 },
                 "status": {
-                    "enum": [
-                        "active",
-                        "suspended"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.UserStatus"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.UserStatus"
                 },
                 "updated_at": {
                     "type": "string",
@@ -27099,15 +31517,161 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.OrganizationSkillACL": {
+            "type": "object",
+            "properties": {
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.OrganizationSkillGroup"
+                    }
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.OrganizationSkillUser"
+                    }
+                }
+            }
+        },
+        "codersdk.OrganizationSkillGroup": {
+            "type": "object",
+            "properties": {
+                "avatar_url": {
+                    "type": "string",
+                    "format": "uri"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ReducedUser"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "organization_display_name": {
+                    "type": "string"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_name": {
+                    "type": "string"
+                },
+                "quota_allowance": {
+                    "type": "integer"
+                },
+                "role": {
+                    "enum": [
+                        "read"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.OrganizationSkillRole"
+                        }
+                    ]
+                },
+                "source": {
+                    "$ref": "#/definitions/codersdk.GroupSource"
+                },
+                "total_member_count": {
+                    "description": "How many members are in this group. Shows the total count,\neven if the user is not authorized to read group member details.\nMay be greater than ` + "`" + `len(Group.Members)` + "`" + `.",
+                    "type": "integer"
+                }
+            }
+        },
+        "codersdk.OrganizationSkillPreferences": {
+            "type": "object",
+            "properties": {
+                "all_skills_disabled": {
+                    "description": "Turns off every organization skill, including skills added later.\n` + "`" + `disabled_skill_ids` + "`" + ` is kept and applies again when it is false.",
+                    "type": "boolean"
+                },
+                "disabled_skill_ids": {
+                    "description": "Lists the organization skills the member turned off.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                },
+                "members_can_disable_skills": {
+                    "description": "The organization's setting.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "codersdk.OrganizationSkillRole": {
+            "type": "string",
+            "enum": [
+                "read",
+                ""
+            ],
+            "x-enum-varnames": [
+                "OrganizationSkillRoleRead",
+                "OrganizationSkillRoleDeleted"
+            ]
+        },
+        "codersdk.OrganizationSkillSettings": {
+            "type": "object",
+            "properties": {
+                "members_can_disable_skills": {
+                    "description": "Lets each organization member turn off organization skills for their own\nchats.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "codersdk.OrganizationSkillUser": {
+            "type": "object",
+            "required": [
+                "id",
+                "username"
+            ],
+            "properties": {
+                "avatar_url": {
+                    "type": "string",
+                    "format": "uri"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "role": {
+                    "enum": [
+                        "read"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.OrganizationSkillRole"
+                        }
+                    ]
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.OrganizationSyncSettings": {
             "type": "object",
             "properties": {
                 "field": {
-                    "description": "Field selects the claim field to be used as the created user's\norganizations. If the field is the empty string, then no organization\nupdates will ever come from the OIDC provider.",
+                    "description": "Selects the claim field to be used as the created user's organizations. If\nthe field is the empty string, then no organization updates will ever come\nfrom the OIDC provider.",
                     "type": "string"
                 },
                 "mapping": {
-                    "description": "Mapping maps from an OIDC claim --\u003e Coder organization uuid",
+                    "description": "Maps from an OIDC claim to a Coder organization UUID.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "array",
@@ -27117,7 +31681,7 @@ const docTemplate = `{
                     }
                 },
                 "organization_assign_default": {
-                    "description": "AssignDefault will ensure the default org is always included\nfor every user, regardless of their claims. This preserves legacy behavior.",
+                    "description": "Ensures the default org is always included for every user, regardless of\ntheir claims. This preserves legacy behavior.",
                     "type": "boolean"
                 }
             }
@@ -27156,7 +31720,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.GroupSource"
                 },
                 "total_member_count": {
-                    "description": "TotalMemberCount is the number of members in the group, shown even when\nthe caller cannot read individual members. The roster itself is not\nreturned by this endpoint.",
+                    "description": "The number of members in the group, shown even when the caller cannot read\nindividual members. The roster itself is not returned by this endpoint.",
                     "type": "integer"
                 }
             }
@@ -27436,7 +32000,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.RBACAction"
                 },
                 "negate": {
-                    "description": "Negate makes this a negative permission",
+                    "description": "Makes this a negative permission.",
                     "type": "boolean"
                 },
                 "resource_type": {
@@ -27461,14 +32025,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "redirect_uris": {
-                    "description": "RedirectURIs is the ordered list of URIs the app may redirect to. The\nfirst entry is the primary. Required, unless the deprecated\ncallback_url is sent instead.",
+                    "description": "The ordered list of URIs the app may redirect to. The first entry is the\nprimary. Required, unless the deprecated callback_url is sent instead.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "scope": {
-                    "description": "Scope is the space-separated list of scopes this app's tokens may be\ngranted. Leave empty, or omit, for unrestricted.",
+                    "description": "The space-separated list of scopes this app's tokens may be granted. Leave\nempty, or omit, for unrestricted.",
                     "type": "string"
                 }
             }
@@ -27481,7 +32045,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "app_name": {
-                    "description": "AppName is any name for the app reporting usage. The server normalizes\nit at ingestion, so a new app needs no server change. The UsageAppName\nconstants are the well-known names.",
+                    "description": "Any name for the app reporting usage. The server normalizes it at ingestion,\nso a new app needs no server change. The UsageAppName constants are the\nwell-known names.",
                     "type": "string"
                 }
             }
@@ -27501,19 +32065,19 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "failure_hard_limit": {
-                    "description": "FailureHardLimit defines the maximum number of consecutive failed prebuild attempts allowed\nbefore a preset is considered to be in a hard limit state. When a preset hits this limit,\nno new prebuilds will be created until the limit is reset.\nFailureHardLimit is disabled when set to zero.",
+                    "description": "Defines the maximum number of consecutive failed prebuild attempts allowed\nbefore a preset is considered to be in a hard limit state. When a preset\nhits this limit, no new prebuilds will be created until the limit is reset.\nThe limit is disabled when set to zero.",
                     "type": "integer"
                 },
                 "reconciliation_backoff_interval": {
-                    "description": "ReconciliationBackoffInterval specifies the amount of time to increase the backoff interval\nwhen errors occur during reconciliation.",
+                    "description": "Specifies the amount of time to increase the backoff interval when errors\noccur during reconciliation.",
                     "type": "integer"
                 },
                 "reconciliation_backoff_lookback": {
-                    "description": "ReconciliationBackoffLookback determines the time window to look back when calculating\nthe number of failed prebuilds, which influences the backoff strategy.",
+                    "description": "Determines the time window to look back when calculating the number of\nfailed prebuilds, which influences the backoff strategy.",
                     "type": "integer"
                 },
                 "reconciliation_interval": {
-                    "description": "ReconciliationInterval defines how often the workspace prebuilds state should be reconciled.",
+                    "description": "Defines how often the workspace prebuilds state should be reconciled.",
                     "type": "integer"
                 }
             }
@@ -27535,7 +32099,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "id": {
-                    "description": "ID identifies this click, and doubles as the attribution token that a\nlater trial signup reports.",
+                    "description": "Identifies this click, and doubles as the attribution token that a later\ntrial signup reports.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -27783,6 +32347,9 @@ const docTemplate = `{
                 "collect_db_metrics": {
                     "type": "boolean"
                 },
+                "collect_workspace_stats": {
+                    "type": "boolean"
+                },
                 "enable": {
                     "type": "boolean"
                 }
@@ -27815,11 +32382,11 @@ const docTemplate = `{
                     }
                 },
                 "daemons": {
-                    "description": "Daemons is the number of built-in terraform provisioners.",
+                    "description": "The number of built-in terraform provisioners.",
                     "type": "integer"
                 },
                 "disable_module_cache": {
-                    "description": "DisableModuleCache disables the reuse of Terraform modules cached at\ntemplate import for every template in the deployment. Templates cannot\nopt back in.",
+                    "description": "Turns off the reuse of Terraform modules cached at template import for every\ntemplate in the deployment. Templates cannot opt back in.",
                     "type": "boolean"
                 },
                 "force_cancel_interval": {
@@ -27873,16 +32440,7 @@ const docTemplate = `{
                     }
                 },
                 "status": {
-                    "enum": [
-                        "offline",
-                        "idle",
-                        "busy"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.ProvisionerDaemonStatus"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.ProvisionerDaemonStatus"
                 },
                 "tags": {
                     "type": "object",
@@ -27903,19 +32461,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "status": {
-                    "enum": [
-                        "pending",
-                        "running",
-                        "succeeded",
-                        "canceling",
-                        "canceled",
-                        "failed"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.ProvisionerJobStatus"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.ProvisionerJobStatus"
                 },
                 "template_display_name": {
                     "type": "string"
@@ -27967,15 +32513,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "error_code": {
-                    "enum": [
-                        "REQUIRED_TEMPLATE_VARIABLES",
-                        "INSUFFICIENT_QUOTA"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.JobErrorCode"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.JobErrorCode"
                 },
                 "file_id": {
                     "type": "string",
@@ -28013,19 +32551,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "status": {
-                    "enum": [
-                        "pending",
-                        "running",
-                        "succeeded",
-                        "canceling",
-                        "canceled",
-                        "failed"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.ProvisionerJobStatus"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.ProvisionerJobStatus"
                 },
                 "tags": {
                     "type": "object",
@@ -28072,18 +32598,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "log_level": {
-                    "enum": [
-                        "trace",
-                        "debug",
-                        "info",
-                        "warn",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.LogLevel"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.LogLevel"
                 },
                 "log_source": {
                     "$ref": "#/definitions/codersdk.LogSource"
@@ -28255,14 +32770,14 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "errors": {
-                    "description": "Errors are problems that prevent the workspace proxy from being healthy",
+                    "description": "Problems that prevent the workspace proxy from being healthy.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "warnings": {
-                    "description": "Warnings do not prevent the workspace proxy from being healthy, but\nshould be addressed.",
+                    "description": "Problems that do not prevent the workspace proxy from being healthy, but\nshould be addressed.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -28289,25 +32804,15 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "condition": {
-                    "description": "Condition is required for the condition mode and must be empty\notherwise.",
+                    "description": "Required for the condition mode and must be empty otherwise.",
                     "type": "string"
                 },
                 "expected_revision": {
-                    "description": "ExpectedRevision must equal the current revision of the stored rule,\nor zero when no rule is stored or the stored rule has no readable\npositive revision. A different revision fails with 409 Conflict.",
+                    "description": "Must equal the current revision of the stored rule, or zero when no rule is\nstored or the stored rule has no readable positive revision. A different\nrevision fails with 409 Conflict.",
                     "type": "integer"
                 },
                 "mode": {
-                    "enum": [
-                        "inherit",
-                        "on",
-                        "off",
-                        "condition"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.ExperimentRuleMode"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.ExperimentRuleMode"
                 }
             }
         },
@@ -28334,21 +32839,21 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "icon": {
-                    "description": "Icon replaces the app's stored icon. Omitting it clears the stored\nicon rather than leaving it unchanged.",
+                    "description": "Replaces the app's stored icon. Omitting it clears the stored icon rather\nthan leaving it unchanged.",
                     "type": "string"
                 },
                 "name": {
                     "type": "string"
                 },
                 "redirect_uris": {
-                    "description": "RedirectURIs is the ordered list of URIs the app may redirect to. The\nfirst entry is the primary. Omit both this and callback_url to keep the\nstored redirect URIs. Other fields are replaced. Sending an empty list\nis an error, not a way to keep the stored list.",
+                    "description": "The ordered list of URIs the app may redirect to. The first entry is the\nprimary. Omit both this and callback_url to keep the stored redirect URIs.\nOther fields are replaced. Sending an empty list is an error, not a way to\nkeep the stored list.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "scope": {
-                    "description": "Scope replaces the app's current allowlist. Omit to leave the existing\nallowlist untouched. Set to an empty string to clear it, making the app\nunrestricted.",
+                    "description": "Replaces the app's current allowlist. Omit to leave the existing allowlist\nuntouched. Set to an empty string to clear it, making the app unrestricted.",
                     "type": "string"
                 }
             }
@@ -28364,6 +32869,8 @@ const docTemplate = `{
                 "delete_agent",
                 "read",
                 "read_personal",
+                "read_secret",
+                "run",
                 "ssh",
                 "share",
                 "unassign",
@@ -28384,6 +32891,8 @@ const docTemplate = `{
                 "ActionDeleteAgent",
                 "ActionRead",
                 "ActionReadPersonal",
+                "ActionReadSecret",
+                "ActionRun",
                 "ActionSSH",
                 "ActionShare",
                 "ActionUnassign",
@@ -28401,6 +32910,7 @@ const docTemplate = `{
             "enum": [
                 "*",
                 "ai_gateway_key",
+                "ai_model_config",
                 "ai_model_price",
                 "ai_provider",
                 "ai_seat",
@@ -28412,10 +32922,13 @@ const docTemplate = `{
                 "boundary_log",
                 "boundary_usage",
                 "chat",
+                "chat_automation",
                 "chat_model_config",
                 "chat_project",
+                "chat_project_memory",
                 "connection_log",
                 "crypto_key",
+                "database_migration_attempt",
                 "debug_info",
                 "deployment_config",
                 "deployment_stats",
@@ -28434,6 +32947,7 @@ const docTemplate = `{
                 "oauth2_app_secret",
                 "organization",
                 "organization_member",
+                "organization_skill",
                 "prebuilt_workspace",
                 "provisioner_daemon",
                 "provisioner_jobs",
@@ -28451,11 +32965,13 @@ const docTemplate = `{
                 "workspace_agent_resource_monitor",
                 "workspace_build_orchestration",
                 "workspace_dormant",
-                "workspace_proxy"
+                "workspace_proxy",
+                "workspace_secret"
             ],
             "x-enum-varnames": [
                 "ResourceWildcard",
                 "ResourceAIGatewayKey",
+                "ResourceAIModelConfig",
                 "ResourceAiModelPrice",
                 "ResourceAIProvider",
                 "ResourceAiSeat",
@@ -28467,10 +32983,13 @@ const docTemplate = `{
                 "ResourceBoundaryLog",
                 "ResourceBoundaryUsage",
                 "ResourceChat",
+                "ResourceChatAutomation",
                 "ResourceChatModelConfig",
                 "ResourceChatProject",
+                "ResourceChatProjectMemory",
                 "ResourceConnectionLog",
                 "ResourceCryptoKey",
+                "ResourceDatabaseMigrationAttempt",
                 "ResourceDebugInfo",
                 "ResourceDeploymentConfig",
                 "ResourceDeploymentStats",
@@ -28489,6 +33008,7 @@ const docTemplate = `{
                 "ResourceOauth2AppSecret",
                 "ResourceOrganization",
                 "ResourceOrganizationMember",
+                "ResourceOrganizationSkill",
                 "ResourcePrebuiltWorkspace",
                 "ResourceProvisionerDaemon",
                 "ResourceProvisionerJobs",
@@ -28506,7 +33026,8 @@ const docTemplate = `{
                 "ResourceWorkspaceAgentResourceMonitor",
                 "ResourceWorkspaceBuildOrchestration",
                 "ResourceWorkspaceDormant",
-                "ResourceWorkspaceProxy"
+                "ResourceWorkspaceProxy",
+                "ResourceWorkspaceSecret"
             ]
         },
         "codersdk.RateLimitConfig": {
@@ -28559,15 +33080,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "enum": [
-                        "active",
-                        "suspended"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.UserStatus"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.UserStatus"
                 },
                 "theme_preference": {
                     "description": "Deprecated: this value should be retrieved from\n` + "`" + `codersdk.UserPreferenceSettings` + "`" + ` instead.",
@@ -28602,11 +33115,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "path_app_url": {
-                    "description": "PathAppURL is the URL to the base path for path apps. Optional\nunless wildcard_hostname is set.\nE.g. https://us.example.com",
+                    "description": "The URL to the base path for path apps. Optional unless wildcard_hostname is\nset. E.g. https://us.example.com",
                     "type": "string"
                 },
                 "wildcard_hostname": {
-                    "description": "WildcardHostname is the wildcard hostname for subdomain apps.\nE.g. *.us.example.com\nE.g. *--suffix.au.example.com\nOptional. Does not need to be on the same domain as PathAppURL.",
+                    "description": "The wildcard hostname for subdomain apps. E.g. *.us.example.com E.g.\n*--suffix.au.example.com Optional. Does not need to be on the same domain as\n` + "`" + `path_app_url` + "`" + `.",
                     "type": "string"
                 }
             }
@@ -28633,37 +33146,50 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ReorderChatProjectPinsRequest": {
+            "type": "object",
+            "properties": {
+                "project_ids": {
+                    "description": "ProjectIDs are the pinned projects in their new order. Pins that are\nleft out follow the listed ones in their current order, and IDs the\ncaller has not pinned are ignored.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                }
+            }
+        },
         "codersdk.Replica": {
             "type": "object",
             "properties": {
                 "created_at": {
-                    "description": "CreatedAt is the timestamp when the replica was first seen.",
+                    "description": "The timestamp when the replica was first seen.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "database_latency": {
-                    "description": "DatabaseLatency is the latency in microseconds to the database.",
+                    "description": "The latency in microseconds to the database.",
                     "type": "integer"
                 },
                 "error": {
-                    "description": "Error is the replica error.",
+                    "description": "The replica error.",
                     "type": "string"
                 },
                 "hostname": {
-                    "description": "Hostname is the hostname of the replica.",
+                    "description": "The hostname of the replica.",
                     "type": "string"
                 },
                 "id": {
-                    "description": "ID is the unique identifier for the replica.",
+                    "description": "The unique identifier for the replica.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "region_id": {
-                    "description": "RegionID is the region of the replica.",
+                    "description": "The region of the replica.",
                     "type": "integer"
                 },
                 "relay_address": {
-                    "description": "RelayAddress is the accessible address to relay DERP connections.",
+                    "description": "The accessible address to relay DERP connections.",
                     "type": "string"
                 }
             }
@@ -28726,13 +33252,21 @@ const docTemplate = `{
                 "user_ai_budget_override",
                 "chat",
                 "chat_project",
+                "chat_project_memory",
                 "mcp_server_config",
                 "chat_model_config",
+                "chat_automation",
                 "user_secret",
                 "user_skill",
+                "organization_skill",
                 "chat_instruction_settings",
                 "chat_operational_settings",
-                "experiment_rule"
+                "chat_organization_system_prompt",
+                "chat_project_instructions",
+                "chat_project_skill",
+                "experiment_rule",
+                "chat_organization_model_override",
+                "chat_user_model_override"
             ],
             "x-enum-varnames": [
                 "ResourceTypeTemplate",
@@ -28770,28 +33304,36 @@ const docTemplate = `{
                 "ResourceTypeUserAIBudgetOverride",
                 "ResourceTypeChat",
                 "ResourceTypeChatProject",
+                "ResourceTypeChatProjectMemory",
                 "ResourceTypeMCPServerConfig",
                 "ResourceTypeChatModelConfig",
+                "ResourceTypeChatAutomation",
                 "ResourceTypeUserSecret",
                 "ResourceTypeUserSkill",
+                "ResourceTypeOrganizationSkill",
                 "ResourceTypeChatInstructionSettings",
                 "ResourceTypeChatOperationalSettings",
-                "ResourceTypeExperimentRule"
+                "ResourceTypeChatOrganizationSystemPrompt",
+                "ResourceTypeChatProjectInstructions",
+                "ResourceTypeChatProjectSkill",
+                "ResourceTypeExperimentRule",
+                "ResourceTypeChatOrganizationModelOverride",
+                "ResourceTypeChatUserModelOverride"
             ]
         },
         "codersdk.Response": {
             "type": "object",
             "properties": {
                 "detail": {
-                    "description": "Detail is a debug message that provides further insight into why the\naction failed. This information can be technical and a regular golang\nerr.Error() text.\n- \"database: too many open connections\"\n- \"stat: too many open files\"",
+                    "description": "A debug message that provides further insight into why the\naction failed. This information can be technical and a regular golang\nerr.Error() text.\n- \"database: too many open connections\"\n- \"stat: too many open files\"",
                     "type": "string"
                 },
                 "message": {
-                    "description": "Message is an actionable message that depicts actions the request took.\nThese messages should be fully formed sentences with proper punctuation.\nExamples:\n- \"A user has been created.\"\n- \"Failed to create a user.\"",
+                    "description": "An actionable message that depicts actions the request took.\nThese messages should be fully formed sentences with proper punctuation.\nExamples:\n- \"A user has been created.\"\n- \"Failed to create a user.\"",
                     "type": "string"
                 },
                 "validations": {
-                    "description": "Validations are form field-specific friendly error messages. They will be\nshown on a form field in the UI. These can also be used to add additional\ncontext if there is a set of errors in the primary 'Message'.",
+                    "description": "Form field-specific friendly error messages. They will be shown on a form\nfield in the UI. These can also be used to add additional context if there\nis a set of errors in the primary ` + "`" + `message` + "`" + `.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.ValidationError"
@@ -28803,23 +33345,23 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "api_keys": {
-                    "description": "APIKeys controls how long expired API keys are retained before being deleted.\nKeys are only deleted if they have been expired for at least this duration.\nDefaults to 7 days to preserve existing behavior.",
+                    "description": "Controls how long expired API keys are retained before being deleted. Keys\nare only deleted if they have been expired for at least this duration.\nDefaults to 7 days to preserve existing behavior.",
                     "type": "integer"
                 },
                 "audit_logs": {
-                    "description": "AuditLogs controls how long audit log entries are retained.\nSet to 0 to disable (keep indefinitely).",
+                    "description": "Controls how long audit log entries are retained. Set to 0 to disable (keep\nindefinitely).",
                     "type": "integer"
                 },
                 "boundary_logs": {
-                    "description": "BoundaryLogs controls how long boundary audit log entries are\nretained. Boundary logs record every HTTP request processed by\na Boundary confinement proxy. Set to 0 to disable automatic\ndeletion (keep indefinitely). Adjust to match your\norganization's regulatory requirements.",
+                    "description": "Controls how long boundary audit log entries are retained. Boundary logs\nrecord every HTTP request processed by a Boundary confinement proxy. Set to\n0 to disable automatic deletion (keep indefinitely). Adjust to match your\norganization's regulatory requirements.",
                     "type": "integer"
                 },
                 "connection_logs": {
-                    "description": "ConnectionLogs controls how long connection log entries are retained.\nSet to 0 to disable (keep indefinitely).",
+                    "description": "Controls how long connection log entries are retained. Set to 0 to disable\n(keep indefinitely).",
                     "type": "integer"
                 },
                 "workspace_agent_logs": {
-                    "description": "WorkspaceAgentLogs controls how long workspace agent logs are retained.\nLogs are deleted if the agent hasn't connected within this period.\nLogs from the latest build are always retained regardless of age.\nDefaults to 7 days to preserve existing behavior.",
+                    "description": "Controls how long workspace agent logs are retained. Logs are deleted if the\nagent hasn't connected within this period. Logs from the latest build are\nalways retained regardless of age. Defaults to 7 days to preserve existing\nbehavior.",
                     "type": "integer"
                 }
             }
@@ -28838,14 +33380,14 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "organization_member_permissions": {
-                    "description": "OrganizationMemberPermissions are specific for the organization in the field 'OrganizationID' above.",
+                    "description": "Permissions specific to the organization in the ` + "`" + `organization_id` + "`" + ` field\nabove.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.Permission"
                     }
                 },
                 "organization_permissions": {
-                    "description": "OrganizationPermissions are specific for the organization in the field 'OrganizationID' above.",
+                    "description": "Permissions specific to the organization in the ` + "`" + `organization_id` + "`" + ` field\nabove.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.Permission"
@@ -28869,11 +33411,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "field": {
-                    "description": "Field is the name of the claim field that specifies what organization roles\na user should be given. If empty, no roles will be synced.",
+                    "description": "The name of the claim field that specifies what organization roles a user\nshould be given. If empty, no roles will be synced.",
                     "type": "string"
                 },
                 "mapping": {
-                    "description": "Mapping is a map from OIDC groups to Coder organization roles.",
+                    "description": "A map from OIDC groups to Coder organization roles.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "array",
@@ -28904,11 +33446,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "hostname_prefix": {
-                    "description": "HostnamePrefix is the prefix we append to workspace names for SSH hostnames.\nDeprecated: use HostnameSuffix instead.",
+                    "description": "The prefix we append to workspace names for SSH hostnames.\n\nDeprecated: use ` + "`" + `hostname_suffix` + "`" + ` instead.",
                     "type": "string"
                 },
                 "hostname_suffix": {
-                    "description": "HostnameSuffix is the suffix to append to workspace names for SSH hostnames.",
+                    "description": "The suffix to append to workspace names for SSH hostnames.",
                     "type": "string"
                 },
                 "ssh_config_options": {
@@ -28961,11 +33503,11 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "display_name": {
-                    "description": "DisplayName is the registry's name for a known app, otherwise the\nnormalized identifier itself.",
+                    "description": "The registry's name for a known app, otherwise the normalized identifier\nitself.",
                     "type": "string"
                 },
                 "family": {
-                    "description": "Family is the group this app totals under.",
+                    "description": "The group this app totals under.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AppFamilyName"
@@ -28973,7 +33515,7 @@ const docTemplate = `{
                     ]
                 },
                 "icon": {
-                    "description": "Icon is a bundled path under /icon/, empty if the app has none.",
+                    "description": "A bundled path under /icon/, empty if the app has none.",
                     "type": "string"
                 }
             }
@@ -28982,7 +33524,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "apps": {
-                    "description": "Apps holds one entry per reported app name, each carrying the family it\ntotals under. The fields below duplicate those totals for one release.",
+                    "description": "Holds one entry per reported app name, each carrying the family it totals\nunder. The fields below duplicate those totals for one release.",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/codersdk.SessionCountApp"
@@ -29010,14 +33552,14 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "default_duration": {
-                    "description": "DefaultDuration is only for browser, workspace app and oauth sessions.",
+                    "description": "Only for browser, workspace app and oauth sessions.",
                     "type": "integer"
                 },
                 "default_token_lifetime": {
                     "type": "integer"
                 },
                 "disable_expiry_refresh": {
-                    "description": "DisableExpiryRefresh will disable automatically refreshing api\nkeys when they are used from the api. This means the api key lifetime at\ncreation is the lifetime of the api key.",
+                    "description": "Turns off automatically refreshing api keys when they are used from the api.\nThis means the api key lifetime at creation is the lifetime of the api key.",
                     "type": "boolean"
                 },
                 "max_admin_token_lifetime": {
@@ -29027,7 +33569,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "refresh_default_duration": {
-                    "description": "RefreshDefaultDuration is the default lifetime for OAuth2 refresh tokens.\nThis should generally be longer than access token lifetimes to allow\nrefreshing after access token expiry.",
+                    "description": "The default lifetime for OAuth2 refresh tokens. This should generally be\nlonger than access token lifetimes to allow refreshing after access token\nexpiry.",
                     "type": "integer"
                 }
             }
@@ -29049,15 +33591,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "actor_type": {
-                    "enum": [
-                        "group",
-                        "user"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.SharedWorkspaceActorType"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.SharedWorkspaceActorType"
                 },
                 "avatar_url": {
                     "type": "string",
@@ -29088,6 +33622,86 @@ const docTemplate = `{
                 "SharedWorkspaceActorTypeGroup",
                 "SharedWorkspaceActorTypeUser"
             ]
+        },
+        "codersdk.Skill": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "Whether a project skill is offered as a one-click action above project\ncomposers. It is always false for personal and organization skills.",
+                    "type": "boolean"
+                },
+                "content": {
+                    "description": "Content is the SKILL.md file, with its ` + "`" + `disable-model-invocation` + "`" + `\nfrontmatter key set to agree with ` + "`" + `model_invocable` + "`" + `. A stored file whose\nkey the server cannot set, such as a list, is returned unchanged.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "description": "DisplayName labels a project skill's action. When it is empty, clients\nshow Name instead. It is always empty for personal and organization\nskills.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "model_invocable": {
+                    "description": "Whether agents can discover and load the skill on their own. Users can still\ninvoke a skill explicitly when it is false.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.SkillMetadata": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "Whether a project skill is offered as a one-click action above project\ncomposers. It is always false for personal and organization skills.",
+                    "type": "boolean"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "description": "DisplayName labels a project skill's action. When it is empty, clients\nshow Name instead. It is always empty for personal and organization\nskills.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "model_invocable": {
+                    "description": "Whether agents can discover and load the skill on their own. Users can still\ninvoke a skill explicitly when it is false.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
         },
         "codersdk.SlimRole": {
             "type": "object",
@@ -29206,7 +33820,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "active_user_count": {
-                    "description": "ActiveUserCount is set to -1 when loading.",
+                    "description": "Set to -1 when loading.",
                     "type": "integer"
                 },
                 "active_version_id": {
@@ -29220,7 +33834,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "allow_user_autostart": {
-                    "description": "AllowUserAutostart and AllowUserAutostop are enterprise-only. Their\nvalues are only used if your license is entitled to use the advanced\ntemplate scheduling feature.",
+                    "description": "Premium feature, as is ` + "`" + `allow_user_autostop` + "`" + `. The value is only used if your\nlicense is entitled to use the advanced template scheduling feature.",
                     "type": "boolean"
                 },
                 "allow_user_autostop": {
@@ -29230,19 +33844,23 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "allow_workspace_renames": {
-                    "description": "AllowWorkspaceRenames permits users to rename workspaces built from this\ntemplate. Renaming can be destructive for templates whose Terraform\nreferences the workspace name.",
+                    "description": "Whether users can rename workspaces built from this template. Renaming can\nbe destructive for templates whose Terraform references the workspace name.",
                     "type": "boolean"
                 },
                 "autostart_requirement": {
                     "$ref": "#/definitions/codersdk.TemplateAutostartRequirement"
                 },
                 "autostop_requirement": {
-                    "description": "AutostopRequirement and AutostartRequirement are enterprise features. Its\nvalue is only used if your license is entitled to use the advanced template\nscheduling feature.",
+                    "description": "Premium feature, as is ` + "`" + `autostart_requirement` + "`" + `. The value is only used if\nyour license is entitled to use the advanced template scheduling feature.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.TemplateAutostopRequirement"
                         }
                     ]
+                },
+                "browser_only": {
+                    "description": "BrowserOnly makes coderd refuse non-browser client connections, such as\nSSH, port forwarding and desktop IDEs, to workspaces built from this\ntemplate. The deployment-wide browser-only setting applies on top of\nthis one.",
+                    "type": "boolean"
                 },
                 "build_time_stats": {
                     "$ref": "#/definitions/codersdk.TemplateBuildTimeStats"
@@ -29277,14 +33895,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "disable_module_cache": {
-                    "description": "DisableModuleCache disables the use of cached Terraform modules during\nprovisioning for this template. It is read-only while\nModuleCacheDisabledByDeployment is true.",
+                    "description": "Turns off the use of cached Terraform modules during provisioning for this\ntemplate. It is read-only while ` + "`" + `module_cache_disabled_by_deployment` + "`" + ` is\ntrue.",
                     "type": "boolean"
                 },
                 "display_name": {
                     "type": "string"
                 },
                 "failure_ttl_ms": {
-                    "description": "FailureTTLMillis, TimeTilDormantMillis, and TimeTilDormantAutoDeleteMillis are enterprise-only. Their\nvalues are used if your license is entitled to use the advanced\ntemplate scheduling feature.",
+                    "description": "Premium feature, as are ` + "`" + `time_til_dormant_ms` + "`" + ` and\n` + "`" + `time_til_dormant_autodelete_ms` + "`" + `. The value is used if your license is\nentitled to use the advanced template scheduling feature.",
                     "type": "integer"
                 },
                 "icon": {
@@ -29298,7 +33916,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareLevel"
                 },
                 "module_cache_disabled_by_deployment": {
-                    "description": "ModuleCacheDisabledByDeployment reports that the deployment disables the\nTerraform module cache for every template. Templates cannot opt back in,\nso the effective state is disabled regardless of DisableModuleCache.",
+                    "description": "Reports that the deployment disables the Terraform module cache for every\ntemplate. Templates cannot opt back in, so the effective state is disabled\nregardless of ` + "`" + `disable_module_cache` + "`" + `.",
                     "type": "boolean"
                 },
                 "name": {
@@ -29325,11 +33943,11 @@ const docTemplate = `{
                     ]
                 },
                 "require_active_version": {
-                    "description": "RequireActiveVersion mandates that workspaces are built with the active\ntemplate version.",
+                    "description": "Mandates that workspaces are built with the active template version.",
                     "type": "boolean"
                 },
                 "time_til_autostop_notify_ms": {
-                    "description": "TimeTilAutostopNotifyMillis is the duration before the workspace's\nautostop deadline at which a reminder notification is sent. 0 disables\nthe notification.",
+                    "description": "The duration before the workspace's autostop deadline at which a reminder\nnotification is sent. 0 disables the notification.",
                     "type": "integer"
                 },
                 "time_til_dormant_autodelete_ms": {
@@ -29369,14 +33987,28 @@ const docTemplate = `{
             "properties": {
                 "display_name": {
                     "type": "string",
-                    "example": "Visual Studio Code"
+                    "example": "VS Code"
                 },
                 "icon": {
                     "type": "string"
                 },
+                "method": {
+                    "description": "How the app connected. ` + "`" + `method` + "`" + ` and ` + "`" + `slug` + "`" + ` identify an app.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ConnectionLogMethod"
+                        }
+                    ],
+                    "example": "ssh"
+                },
                 "seconds": {
                     "type": "integer",
                     "example": 80500
+                },
+                "seconds_is_upper_bound": {
+                    "description": "Marks overflow usage that includes folded apps. Their overlap is not stored,\nso ` + "`" + `seconds` + "`" + ` may overestimate active time.",
+                    "type": "boolean",
+                    "example": false
                 },
                 "slug": {
                     "type": "string",
@@ -29392,33 +34024,14 @@ const docTemplate = `{
                 "times_used": {
                     "type": "integer",
                     "example": 2
-                },
-                "type": {
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.TemplateAppsType"
-                        }
-                    ],
-                    "example": "builtin"
                 }
             }
-        },
-        "codersdk.TemplateAppsType": {
-            "type": "string",
-            "enum": [
-                "builtin",
-                "app"
-            ],
-            "x-enum-varnames": [
-                "TemplateAppsTypeBuiltin",
-                "TemplateAppsTypeApp"
-            ]
         },
         "codersdk.TemplateAutostartRequirement": {
             "type": "object",
             "properties": {
                 "days_of_week": {
-                    "description": "DaysOfWeek is a list of days of the week in which autostart is allowed\nto happen. If no days are specified, autostart is not allowed.",
+                    "description": "A list of days of the week in which autostart is allowed to happen. If no\ndays are specified, autostart is not allowed.",
                     "type": "array",
                     "items": {
                         "type": "string",
@@ -29439,7 +34052,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "days_of_week": {
-                    "description": "DaysOfWeek is a list of days of the week on which restarts are required.\nRestarts happen within the user's quiet hours (in their configured\ntimezone). If no days are specified, restarts are not required. Weekdays\ncannot be specified twice.\n\nRestarts will only happen on weekdays in this list on weeks which line up\nwith Weeks.",
+                    "description": "A list of days of the week on which restarts are required. Restarts happen\nwithin the user's quiet hours (in their configured timezone). If no days are\nspecified, restarts are not required. Weekdays cannot be specified twice.\n\nRestarts will only happen on weekdays in this list on weeks which line up\nwith ` + "`" + `weeks` + "`" + `.",
                     "type": "array",
                     "items": {
                         "type": "string",
@@ -29455,7 +34068,7 @@ const docTemplate = `{
                     }
                 },
                 "weeks": {
-                    "description": "Weeks is the number of weeks between required restarts. Weeks are synced\nacross all workspaces (and Coder deployments) using modulo math on a\nhardcoded epoch week of January 2nd, 2023 (the first Monday of 2023).\nValues of 0 or 1 indicate weekly restarts. Values of 2 indicate\nfortnightly restarts, etc.",
+                    "description": "The number of weeks between required restarts. Weeks are synced across all\nworkspaces (and Coder deployments) using modulo math on a hardcoded epoch\nweek of January 2nd, 2023 (the first Monday of 2023). Values of 0 or 1\nindicate weekly restarts. Values of 2 indicate fortnightly restarts, etc.",
                     "type": "integer"
                 }
             }
@@ -29505,7 +34118,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "default": {
-                    "description": "Default reports whether modules attach to this agent when they do not\nname one.",
+                    "description": "Whether modules attach to this agent when they do not name one.",
                     "type": "boolean"
                 },
                 "display_name": {
@@ -29531,7 +34144,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "agent_name": {
-                    "description": "AgentName targets a base coder_agent by name. Empty uses the base default.",
+                    "description": "Targets a base coder_agent by name. Empty uses the base default.",
                     "type": "string"
                 },
                 "id": {
@@ -29593,7 +34206,8 @@ const docTemplate = `{
                     }
                 },
                 "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 128
                 },
                 "display_name": {
                     "type": "string"
@@ -29621,7 +34235,7 @@ const docTemplate = `{
                     }
                 },
                 "session_id": {
-                    "description": "SessionID is the wizard session this request belongs to, as reported to\nPOST /api/v2/templatebuilder/sessions. It is optional and used only to\nattribute a build failure to the session that produced it.",
+                    "description": "The wizard session this request belongs to, as reported to POST\n/api/v2/templatebuilder/sessions. It is optional and used only to attribute\na build failure to the session that produced it.",
                     "type": "string",
                     "format": "uuid"
                 }
@@ -29680,10 +34294,8 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "default": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
+                    "description": "Default is the variable's default as a JSON string, number, or boolean,\nmatching the variable's type.",
+                    "type": "object"
                 },
                 "description": {
                     "type": "string"
@@ -29927,6 +34539,11 @@ const docTemplate = `{
                         "type": "string",
                         "format": "uuid"
                     }
+                },
+                "usage_total_seconds": {
+                    "description": "Counts each user's active minutes once, even when apps overlap. Summed\nper-app seconds can exceed this total.",
+                    "type": "integer",
+                    "example": 120000
                 }
             }
         },
@@ -30026,7 +34643,7 @@ const docTemplate = `{
                     "format": "email"
                 },
                 "has_ai_seat": {
-                    "description": "HasAISeat intentionally omits omitempty so the API always includes the\nfield, even when false.",
+                    "description": "Always included in the response, even when false, because the field\nintentionally omits omitempty.",
                     "type": "boolean"
                 },
                 "id": {
@@ -30071,15 +34688,7 @@ const docTemplate = `{
                     }
                 },
                 "status": {
-                    "enum": [
-                        "active",
-                        "suspended"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.UserStatus"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.UserStatus"
                 },
                 "theme_preference": {
                     "description": "Deprecated: this value should be retrieved from\n` + "`" + `codersdk.UserPreferenceSettings` + "`" + ` instead.",
@@ -30144,9 +34753,6 @@ const docTemplate = `{
                 "warnings": {
                     "type": "array",
                     "items": {
-                        "enum": [
-                            "DEPRECATED_PARAMETERS"
-                        ],
                         "$ref": "#/definitions/codersdk.TemplateVersionWarning"
                     }
                 }
@@ -30197,7 +34803,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "form_type": {
-                    "description": "FormType has an enum value of empty string, ` + "`" + `\"\"` + "`" + `.\nKeep the leading comma in the enums struct tag.",
+                    "description": "Has an enum value of empty string, ` + "`" + `\"\"` + "`" + `. Keep the leading comma in the enums\nstruct tag.",
                     "type": "string",
                     "enum": [
                         "",
@@ -30250,15 +34856,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "validation_monotonic": {
-                    "enum": [
-                        "increasing",
-                        "decreasing"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.ValidationMonotonicOrder"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.ValidationMonotonicOrder"
                 },
                 "validation_regex": {
                     "type": "string"
@@ -30407,10 +35005,8 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "output": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
+                    "description": "Output is the tool output, which can be any JSON value.",
+                    "type": "object"
                 },
                 "tool_call_id": {
                     "type": "string"
@@ -30444,6 +35040,65 @@ const docTemplate = `{
                 "p95": {
                     "type": "integer",
                     "example": 146
+                }
+            }
+        },
+        "codersdk.UnpricedAIModel": {
+            "type": "object",
+            "properties": {
+                "model": {
+                    "description": "Model is the model the client requested.",
+                    "type": "string"
+                },
+                "provider_display_name": {
+                    "description": "ProviderDisplayName falls back to the provider name when unset.",
+                    "type": "string"
+                },
+                "provider_icon": {
+                    "description": "ProviderIcon is empty when the provider has no configured icon.",
+                    "type": "string"
+                },
+                "provider_name": {
+                    "description": "ProviderName is the name of the configured provider.",
+                    "type": "string"
+                },
+                "provider_type": {
+                    "description": "ProviderType is the type of the configured provider.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIProviderType"
+                        }
+                    ]
+                },
+                "token_count": {
+                    "description": "TokenCount is the number of tokens used without a price in the period.",
+                    "type": "integer"
+                }
+            }
+        },
+        "codersdk.UnpricedAIModels": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "description": "Count is the number of models over every page.",
+                    "type": "integer"
+                },
+                "models": {
+                    "description": "Models are one page of the models, ordered by unpriced token count,\nhighest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.UnpricedAIModel"
+                    }
+                },
+                "period_end": {
+                    "description": "The exclusive upper bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "period_start": {
+                    "description": "The inclusive lower bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
                 }
             }
         },
@@ -30482,6 +35137,17 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "format": "uuid"
+                }
+            }
+        },
+        "codersdk.UpdateAdvisorConfigRequest": {
+            "type": "object",
+            "properties": {
+                "max_output_tokens": {
+                    "type": "integer"
+                },
+                "max_uses_per_run": {
+                    "type": "integer"
                 }
             }
         },
@@ -30535,6 +35201,14 @@ const docTemplate = `{
             "properties": {
                 "auto_archive_days": {
                     "type": "integer"
+                }
+            }
+        },
+        "codersdk.UpdateChatAutomationRequest": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
                 }
             }
         },
@@ -30628,14 +35302,50 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateChatProjectACL": {
+            "type": "object",
+            "properties": {
+                "group_roles": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/codersdk.ChatProjectRole"
+                    }
+                },
+                "user_roles": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/codersdk.ChatProjectRole"
+                    }
+                }
+            }
+        },
+        "codersdk.UpdateChatProjectInstructionsRequest": {
+            "type": "object",
+            "properties": {
+                "instructions": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.UpdateChatProjectRequest": {
             "type": "object",
             "properties": {
+                "default_template": {
+                    "description": "DefaultTemplate replaces the project's default template, preset, and\nparameters as a whole when set. A zero TemplateID clears them.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatProjectDefaultTemplate"
+                        }
+                    ]
+                },
                 "description": {
                     "type": "string"
                 },
                 "icon": {
                     "type": "string"
+                },
+                "limit_templates": {
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string"
@@ -30655,22 +35365,28 @@ const docTemplate = `{
                     }
                 },
                 "pin_order": {
-                    "description": "PinOrder controls the chat's pinned state and position.\n- nil: no change to pin state.\n- 0: unpin the chat.\n- \u003e0 (chat is unpinned): pin the chat, appending it to\n  the end of the pinned list. The specific value is\n  ignored; the server assigns the next available position.\n- \u003e0 (chat is already pinned): move the chat to the\n  requested position, shifting neighbors as needed. The\n  value is clamped to [1, pinned_count].",
+                    "description": "Controls the chat's pinned state and position.\n- nil: no change to pin state.\n- 0: unpin the chat.\n- ` + "`" + `\u003e0` + "`" + ` (chat is unpinned): pin the chat, appending it to\n  the end of the pinned list. The specific value is\n  ignored, and the server assigns the next available position.\n- ` + "`" + `\u003e0` + "`" + ` (chat is already pinned): move the chat to the\n  requested position, shifting neighbors as needed. The\n  value is clamped to [1, pinned_count].",
                     "type": "integer"
                 },
                 "plan_mode": {
-                    "description": "PlanMode switches the chat's persistent plan mode.\nnil: no change, ptr to \"plan\": enable, ptr to \"\": clear.",
+                    "description": "Switches the chat's persistent plan mode. nil: no change, ptr to \"plan\":\nenable, ptr to \"\": clear.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ChatPlanMode"
                         }
                     ]
                 },
+                "project_id": {
+                    "description": "Moves a root chat, and with it its subagent chats.\n- nil: no change.\n- uuid.Nil: remove the chat from its project.\n- other: move the chat into that project. The chat's owner must own\n  the project or have it shared with them, and the project must be\n  in the chat's organization.\nThe server returns 409 while the chat or a subagent chat is not idle.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "read": {
-                    "description": "Read moves the owner's read cursor, which drives HasUnread.\n- nil: no change.\n- true: mark every existing message as read.\n- false: clear the cursor so the chat reads as unread again.\n\nThe cursor is owner-scoped, so only the chat owner may set this.\nOpening a chat's stream marks it read, so marking the chat the\nowner is currently viewing as unread does not persist.",
+                    "description": "Moves the owner's read cursor, which drives ` + "`" + `has_unread` + "`" + `.\n- nil: no change.\n- true: mark every existing message as read.\n- false: clear the cursor so the chat reads as unread again.\n\nThe cursor is owner-scoped, so only the chat owner may set this.\nOpening a chat's stream marks it read, so marking the chat the\nowner is currently viewing as unread does not persist.",
                     "type": "boolean"
                 },
                 "title": {
+                    "description": "When set, the title is stored as the user title even when its text is\nunchanged, so a generated title never replaces it afterwards. It is\nvalidated like CreateChatRequest.Title.",
                     "type": "string"
                 },
                 "workspace_id": {
@@ -30702,7 +35418,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "workspace_ttl_ms": {
-                    "description": "WorkspaceTTLMillis is the workspace TTL in milliseconds.\nZero means disabled; the template's own autostop setting applies.",
+                    "description": "The workspace TTL in milliseconds. Zero means disabled, and the template's\nown autostop setting applies.",
                     "type": "integer"
                 }
             }
@@ -30711,15 +35427,15 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "current": {
-                    "description": "Current indicates whether the server version is the same as the latest.",
+                    "description": "Whether the server version is the same as the latest.",
                     "type": "boolean"
                 },
                 "url": {
-                    "description": "URL to download the latest release of Coder.",
+                    "description": "The ` + "`" + `url` + "`" + ` to download the latest release of Coder.",
                     "type": "string"
                 },
                 "version": {
-                    "description": "Version is the semantic version for the latest release of Coder.",
+                    "description": "The semantic version for the latest release of Coder.",
                     "type": "string"
                 }
             }
@@ -30787,7 +35503,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "forward_coder_headers": {
-                    "description": "ForwardCoderHeaders, when set, updates whether Coder identity\nheaders are forwarded on every outgoing MCP request.",
+                    "description": "When set, updates whether Coder identity headers are forwarded on every\noutgoing MCP request.",
                     "type": "boolean"
                 },
                 "icon_url": {
@@ -30802,11 +35518,28 @@ const docTemplate = `{
                 "oauth2_client_id": {
                     "type": "string"
                 },
+                "oauth2_client_registration": {
+                    "description": "OAuth2ClientRegistration changes how Coder gets the OAuth2 client.\nWhen omitted, the stored value stays, except that \"manual\" with no\nclient ID, auth URL, and token URL becomes \"dynamic\". A change to\n\"dynamic\" or \"metadata_document\", or a new URL for such a config,\ngets a new client and deletes the stored user tokens, unless the\nnew client ID is the same as the old one. Such a config\nignores empty and unchanged client fields and rejects other values\nunless the request also sets \"manual\".",
+                    "enum": [
+                        "manual",
+                        "dynamic",
+                        "metadata_document"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.MCPServerOAuth2ClientRegistration"
+                        }
+                    ]
+                },
                 "oauth2_client_secret": {
                     "type": "string"
                 },
+                "oauth2_resource": {
+                    "description": "The RFC 8707 resource indicator. Omit it to keep the stored value. Send \"\"\nto clear it.",
+                    "type": "string"
+                },
                 "oauth2_revocation_url": {
-                    "description": "OAuth2RevocationURL is validated in the handler because a\nvalidate tag would reject the pointer to \"\" that clears it.",
+                    "description": "Validated in the handler because a validate tag would reject the pointer to\n\"\" that clears it.",
                     "type": "string"
                 },
                 "oauth2_scopes": {
@@ -30816,7 +35549,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "signing_secret": {
-                    "description": "SigningSecret replaces the shared signing key. Omit to preserve it;\nan empty string clears it. It is never returned.",
+                    "description": "Replaces the shared signing key. Omit to preserve it. An empty string clears\nit. It is never returned.",
                     "type": "string"
                 },
                 "slug": {
@@ -30846,11 +35579,19 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateOrganizationChatSystemPromptRequest": {
+            "type": "object",
+            "properties": {
+                "system_prompt": {
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.UpdateOrganizationRequest": {
             "type": "object",
             "properties": {
                 "default_org_member_roles": {
-                    "description": "DefaultOrgMemberRoles, when non-nil, replaces the org's default\nmember roles.",
+                    "description": "When non-nil, replaces the org's default member roles.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -30870,6 +35611,46 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateOrganizationSkillACLRequest": {
+            "type": "object",
+            "properties": {
+                "group_roles": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/codersdk.OrganizationSkillRole"
+                    }
+                },
+                "user_roles": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/codersdk.OrganizationSkillRole"
+                    }
+                }
+            }
+        },
+        "codersdk.UpdateOrganizationSkillPreferencesRequest": {
+            "type": "object",
+            "properties": {
+                "all_skills_disabled": {
+                    "type": "boolean"
+                },
+                "skills": {
+                    "description": "Maps an organization skill ID to whether the skill is enabled for the\nmember's chats.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
+                }
+            }
+        },
+        "codersdk.UpdateOrganizationSkillSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "members_can_disable_skills": {
+                    "type": "boolean"
+                }
+            }
+        },
         "codersdk.UpdateRoles": {
             "type": "object",
             "properties": {
@@ -30881,11 +35662,35 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateSkillRequest": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "Only accepted for project skills.",
+                    "type": "boolean"
+                },
+                "content": {
+                    "description": "Must be SKILL.md-format Markdown with YAML frontmatter. The frontmatter must\ninclude name, may include description, and must be followed by a non-empty\nbody. A ` + "`" + `disable-model-invocation` + "`" + ` key must hold a value the server can\nreplace with true or false, so a list is rejected.",
+                    "type": "string"
+                },
+                "display_name": {
+                    "description": "DisplayName is only accepted for project skills. An empty value\nclears it.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "model_invocable": {
+                    "description": "ModelInvocable is left unchanged when unset, unless the new content\nfrontmatter sets ` + "`" + `disable-model-invocation` + "`" + ` to a boolean: true turns it\noff and false turns it on.",
+                    "type": "boolean"
+                }
+            }
+        },
         "codersdk.UpdateTemplateACL": {
             "type": "object",
             "properties": {
                 "group_perms": {
-                    "description": "GroupPerms is a mapping from valid group UUIDs to the template role they\nshould be granted. To remove a group from the template, use \"\" as the role\n(available as a constant named codersdk.TemplateRoleDeleted)",
+                    "description": "A mapping from valid group UUIDs to the template role they should be\ngranted. To remove a group from the template, use \"\" as the role (available\nas a constant named codersdk.TemplateRoleDeleted)",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/codersdk.TemplateRole"
@@ -30896,7 +35701,7 @@ const docTemplate = `{
                     }
                 },
                 "user_perms": {
-                    "description": "UserPerms is a mapping from valid user UUIDs to the template role they\nshould be granted. To remove a user from the template, use \"\" as the role\n(available as a constant named codersdk.TemplateRoleDeleted)",
+                    "description": "A mapping from valid user UUIDs to the template role they should be granted.\nTo remove a user from the template, use \"\" as the role (available as a\nconstant named codersdk.TemplateRoleDeleted)",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/codersdk.TemplateRole"
@@ -30912,11 +35717,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "activity_bump_ms": {
-                    "description": "ActivityBumpMillis allows optionally specifying the activity bump\nduration for all workspaces created from this template. Defaults to 1h\nbut can be set to 0 to disable activity bumping.",
+                    "description": "Optional activity bump duration for all workspaces created from this\ntemplate. Defaults to 1h but can be set to 0 to disable activity bumping.",
                     "type": "integer"
                 },
                 "agents_allowed": {
-                    "description": "AgentsAllowed controls whether Coder Agents can create workspaces using\nthis template. If omitted, the current value is preserved.",
+                    "description": "Whether Coder Agents can create workspaces using this template. If omitted,\nthe current value is preserved.",
                     "type": "boolean"
                 },
                 "allow_user_autostart": {
@@ -30929,19 +35734,23 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "allow_workspace_renames": {
-                    "description": "AllowWorkspaceRenames permits users to rename workspaces built from this\ntemplate. Renaming can be destructive for templates whose Terraform\nreferences the workspace name.",
+                    "description": "Whether users can rename workspaces built from this template. Renaming can\nbe destructive for templates whose Terraform references the workspace name.",
                     "type": "boolean"
                 },
                 "autostart_requirement": {
                     "$ref": "#/definitions/codersdk.TemplateAutostartRequirement"
                 },
                 "autostop_requirement": {
-                    "description": "AutostopRequirement and AutostartRequirement can only be set if your license\nincludes the advanced template scheduling feature. If you attempt to set this\nvalue while unlicensed, it will be ignored.",
+                    "description": "Along with ` + "`" + `autostart_requirement` + "`" + `, this can only be set if your license\nincludes the advanced template scheduling feature. If you attempt to set\nthis value while unlicensed, it will be ignored.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.TemplateAutostopRequirement"
                         }
                     ]
+                },
+                "browser_only": {
+                    "description": "BrowserOnly makes coderd refuse non-browser client connections, such as\nSSH, port forwarding and desktop IDEs, to workspaces built from this\ntemplate. Enabling it requires the browser-only entitlement; disabling it\ndoes not.",
+                    "type": "boolean"
                 },
                 "cors_behavior": {
                     "$ref": "#/definitions/codersdk.CORSBehavior"
@@ -30950,18 +35759,18 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "deprecation_message": {
-                    "description": "DeprecationMessage if set, will mark the template as deprecated and block\nany new workspaces from using this template.\nIf passed an empty string, will remove the deprecated message, making\nthe template usable for new workspaces again.",
+                    "description": "If set, marks the template as deprecated and blocks any new workspaces from\nusing this template. If passed an empty string, removes the deprecation\nmessage, making the template usable for new workspaces again.",
                     "type": "string"
                 },
                 "description": {
                     "type": "string"
                 },
                 "disable_everyone_group_access": {
-                    "description": "DisableEveryoneGroupAccess allows optionally disabling the default\nbehavior of granting the 'everyone' group access to use the template.\nIf this is set to true, the template will not be available to all users,\nand must be explicitly granted to users or groups in the permissions settings\nof the template.",
+                    "description": "Allows optionally disabling the default behavior of granting the 'everyone'\ngroup access to use the template. If this is set to true, the template will\nnot be available to all users, and must be explicitly granted to users or\ngroups in the permissions settings of the template.",
                     "type": "boolean"
                 },
                 "disable_module_cache": {
-                    "description": "DisableModuleCache disables the using of cached Terraform modules during\nprovisioning. It is ignored while the deployment disables the module\ncache for all templates. It is recommended not to disable this.",
+                    "description": "Turns off the use of cached Terraform modules during provisioning. It is\nignored while the deployment disables the module cache for all templates. It\nis recommended not to disable this.",
                     "type": "boolean"
                 },
                 "display_name": {
@@ -30980,11 +35789,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "require_active_version": {
-                    "description": "RequireActiveVersion mandates workspaces built using this template\nuse the active version of the template. This option has no\neffect on template admins.",
+                    "description": "Mandates workspaces built using this template use the active version of the\ntemplate. This option has no effect on template admins.",
                     "type": "boolean"
                 },
                 "time_til_autostop_notify_ms": {
-                    "description": "TimeTilAutostopNotifyMillis allows optionally specifying the duration\nbefore the autostop deadline at which a reminder notification is sent for\nworkspaces created from this template. Defaults to 0 (disabled). Omitting\nthe field keeps the existing value.",
+                    "description": "Optional duration before the autostop deadline at which a reminder\nnotification is sent for workspaces created from this template. Defaults to\n0 (disabled). Omitting the field keeps the existing value.",
                     "type": "integer"
                 },
                 "time_til_dormant_autodelete_ms": {
@@ -30994,15 +35803,15 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "update_workspace_dormant_at": {
-                    "description": "UpdateWorkspaceDormantAt updates the dormant_at field of workspaces spawned\nfrom the template. This is useful for preventing dormant workspaces being\nimmediately deleted when updating the dormant_ttl field to a new, shorter\nvalue.",
+                    "description": "Updates the dormant_at field of workspaces spawned from the template. This\nis useful for preventing dormant workspaces being immediately deleted when\nupdating the dormant_ttl field to a new, shorter value.",
                     "type": "boolean"
                 },
                 "update_workspace_last_used_at": {
-                    "description": "UpdateWorkspaceLastUsedAt updates the last_used_at field of workspaces\nspawned from the template. This is useful for preventing workspaces being\nimmediately locked when updating the inactivity_ttl field to a new, shorter\nvalue.",
+                    "description": "Updates the last_used_at field of workspaces spawned from the template. This\nis useful for preventing workspaces being immediately locked when updating\nthe inactivity_ttl field to a new, shorter value.",
                     "type": "boolean"
                 },
                 "use_classic_parameter_flow": {
-                    "description": "UseClassicParameterFlow is a flag that switches the default behavior to use the classic\nparameter flow when creating a workspace. This only affects deployments with the experiment\n\"dynamic-parameters\" enabled. This setting will live for a period after the experiment is\nmade the default.\nAn \"opt-out\" is present in case the new feature breaks some existing templates.",
+                    "description": "A flag that switches the default behavior to use the classic parameter flow\nwhen creating a workspace. This only affects deployments with the experiment\n\"dynamic-parameters\" enabled. This setting will live for a period after the\nexperiment is made the default. An \"opt-out\" is present in case the new\nfeature breaks some existing templates.",
                     "type": "boolean"
                 }
             }
@@ -31017,8 +35826,14 @@ const docTemplate = `{
                 "terminal_font": {
                     "$ref": "#/definitions/codersdk.TerminalFontName"
                 },
+                "terminal_font_size": {
+                    "description": "TerminalFontSize is optional for backward compatibility. When zero,\nthe server leaves the persisted terminal font size unchanged.",
+                    "type": "integer",
+                    "maximum": 32,
+                    "minimum": 8
+                },
                 "theme_dark": {
-                    "description": "ThemeDark is required when ThemeMode is \"sync\". In \"single\" mode\nan empty value means \"preserve the previously persisted slot\"\nrather than \"clear the slot\", so partial updates that send only\none slot keep the other intact.",
+                    "description": "Required when ` + "`" + `theme_mode` + "`" + ` is \"sync\". In \"single\" mode an empty value means\n\"preserve the previously persisted slot\" rather than \"clear the slot\", so\npartial updates that send only one slot keep the other intact.",
                     "type": "string",
                     "enum": [
                         "light",
@@ -31030,7 +35845,7 @@ const docTemplate = `{
                     ]
                 },
                 "theme_light": {
-                    "description": "ThemeLight is required when ThemeMode is \"sync\". In \"single\"\nmode an empty value means \"preserve the previously persisted\nslot\" rather than \"clear the slot\", so partial updates that send\nonly one slot keep the other intact.",
+                    "description": "Required when ` + "`" + `theme_mode` + "`" + ` is \"sync\". In \"single\" mode an empty value means\n\"preserve the previously persisted slot\" rather than \"clear the slot\", so\npartial updates that send only one slot keep the other intact.",
                     "type": "string",
                     "enum": [
                         "light",
@@ -31042,7 +35857,7 @@ const docTemplate = `{
                     ]
                 },
                 "theme_mode": {
-                    "description": "ThemeMode is optional for backward compatibility. When empty,\nthe server leaves theme_mode, theme_light, and theme_dark\nunchanged so older CLI clients do not erase sync-mode settings.\nLegacy auto preferences are the exception: they clear theme_mode\nso clients can migrate the old sync-with-system setting.",
+                    "description": "Optional for backward compatibility. When empty, the server leaves\ntheme_mode, theme_light, and theme_dark unchanged so older CLI clients do\nnot erase sync-mode settings. Legacy auto preferences are the exception:\nthey clear theme_mode so clients can migrate the old sync-with-system\nsetting.",
                     "enum": [
                         "sync",
                         "single"
@@ -31087,6 +35902,17 @@ const docTemplate = `{
                 },
                 "reasoning_effort": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "type": "string"
+                },
+                "ttl_ms": {
+                    "type": "integer"
                 }
             }
         },
@@ -31135,8 +35961,18 @@ const docTemplate = `{
         "codersdk.UpdateUserPreferenceSettingsRequest": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
+                },
+                "chat_overview_section_order": {
+                    "description": "Replaces the stored chat overview section order when set. Omitting it\nleaves the order unchanged, and an empty list resets it to the default\norder.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "code_diff_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
@@ -31159,7 +35995,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "avatar_url": {
-                    "description": "AvatarURL is only applied for users whose login type is password or\nnone. For other login types the avatar is synced from the identity\nprovider on login, so a submitted value is ignored.",
+                    "description": "Only applied for users whose login type is password or none. For other login\ntypes the avatar is synced from the identity provider on login, so a\nsubmitted value is ignored.",
                     "type": "string",
                     "format": "uri"
                 },
@@ -31178,7 +36014,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "schedule": {
-                    "description": "Schedule is a cron expression that defines when the user's quiet hours\nwindow is. Schedule must not be empty. For new users, the schedule is set\nto 2am in their browser or computer's timezone. The schedule denotes the\nbeginning of a 4 hour window where the workspace is allowed to\nautomatically stop or restart due to maintenance or template schedule.\n\nThe schedule must be daily with a single time, and should have a timezone\nspecified via a CRON_TZ prefix (otherwise UTC will be used).\n\nIf the schedule is empty, the user will be updated to use the default\nschedule.",
+                    "description": "A cron expression that defines when the user's quiet hours window is. The\nschedule must not be empty. For new users, the schedule is set to 2am in\ntheir browser or computer's timezone. The schedule denotes the beginning of\na 4 hour window where the workspace is allowed to automatically stop or\nrestart due to maintenance or template schedule.\n\nThe schedule must be daily with a single time, and should have a timezone\nspecified via a CRON_TZ prefix (otherwise UTC will be used).\n\nIf the schedule is empty, the user will be updated to use the default\nschedule.",
                     "type": "string"
                 }
             }
@@ -31203,27 +36039,18 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.UpdateUserSkillRequest": {
-            "type": "object",
-            "properties": {
-                "content": {
-                    "description": "Content must be SKILL.md-format Markdown with YAML frontmatter. The\nfrontmatter must include name, may include description, and must be\nfollowed by a non-empty body.",
-                    "type": "string"
-                }
-            }
-        },
         "codersdk.UpdateWorkspaceACL": {
             "type": "object",
             "properties": {
                 "group_roles": {
-                    "description": "GroupRoles is a mapping from valid group UUIDs to the workspace role they\nshould be granted. To remove a group from the workspace, use \"\" as the role\n(available as a constant named codersdk.WorkspaceRoleDeleted)",
+                    "description": "A mapping from valid group UUIDs to the workspace role they should be\ngranted. To remove a group from the workspace, use \"\" as the role (available\nas a constant named codersdk.WorkspaceRoleDeleted)",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/codersdk.WorkspaceRole"
                     }
                 },
                 "user_roles": {
-                    "description": "UserRoles is a mapping from valid user UUIDs to the workspace role they\nshould be granted. To remove a user from the workspace, use \"\" as the role\n(available as a constant named codersdk.WorkspaceRoleDeleted)",
+                    "description": "A mapping from valid user UUIDs to the workspace role they should be\ngranted. To remove a user from the workspace, use \"\" as the role (available\nas a constant named codersdk.WorkspaceRoleDeleted)",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/codersdk.WorkspaceRole"
@@ -31243,7 +36070,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "schedule": {
-                    "description": "Schedule is expected to be of the form ` + "`" + `CRON_TZ=\u003cIANA Timezone\u003e \u003cmin\u003e \u003chour\u003e * * \u003cdow\u003e` + "`" + `\nExample: ` + "`" + `CRON_TZ=US/Central 30 9 * * 1-5` + "`" + ` represents 0930 in the timezone US/Central\non weekdays (Mon-Fri). ` + "`" + `CRON_TZ` + "`" + ` defaults to UTC if not present.",
+                    "description": "Expected to be of the form ` + "`" + `CRON_TZ=\u003cIANA Timezone\u003e \u003cmin\u003e \u003chour\u003e * * \u003cdow\u003e` + "`" + `\nExample: ` + "`" + `CRON_TZ=US/Central 30 9 * * 1-5` + "`" + ` represents 0930 in the timezone\nUS/Central on weekdays (Mon-Fri). ` + "`" + `CRON_TZ` + "`" + ` defaults to UTC if not present.",
                     "type": "string"
                 }
             }
@@ -31252,10 +36079,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "state": {
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    }
+                    "description": "State is the provisioner state, which JSON carries as a base64 string.",
+                    "type": "string",
+                    "format": "byte"
                 }
             }
         },
@@ -31279,12 +36105,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "shareable_workspace_owners": {
-                    "description": "ShareableWorkspaceOwners controls whose workspaces can be shared\nwithin the organization.",
-                    "enum": [
-                        "none",
-                        "everyone",
-                        "service_accounts"
-                    ],
+                    "description": "Controls whose workspaces can be shared within the organization.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ShareableWorkspaceOwners"
@@ -31292,7 +36113,7 @@ const docTemplate = `{
                     ]
                 },
                 "sharing_disabled": {
-                    "description": "SharingDisabled is deprecated and left for backward compatibility\npurposes.\nDeprecated: use ` + "`" + `ShareableWorkspaceOwners` + "`" + ` instead",
+                    "description": "Left for backward compatibility purposes.\n\nDeprecated: use ` + "`" + `shareable_workspace_owners` + "`" + ` instead",
                     "type": "boolean"
                 }
             }
@@ -31318,23 +36139,23 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "media_type": {
-                    "description": "MediaType is the client-declared content type for display.",
+                    "description": "The client-declared content type for display.",
                     "type": "string"
                 },
                 "name": {
-                    "description": "Name is the final basename of the uploaded file.",
+                    "description": "The final basename of the uploaded file.",
                     "type": "string"
                 },
                 "path": {
-                    "description": "Path is the absolute path of the file on the workspace.",
+                    "description": "The absolute path of the file on the workspace.",
                     "type": "string"
                 },
                 "size": {
-                    "description": "Size is the number of bytes written to the workspace.",
+                    "description": "The number of bytes written to the workspace.",
                     "type": "integer"
                 },
                 "workspace_id": {
-                    "description": "WorkspaceID is the workspace whose filesystem received the\nbytes. Message parts referencing this upload must carry it.",
+                    "description": "The workspace whose filesystem received the bytes. Message parts referencing\nthis upload must carry it.",
                     "type": "string",
                     "format": "uuid"
                 }
@@ -31364,7 +36185,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "spend_limit_micros": {
-                    "description": "SpendLimitMicros must not exceed MaxAISpendLimitMicros.",
+                    "description": "Must not exceed MaxAISpendLimitMicros.",
                     "type": "integer",
                     "minimum": 0
                 }
@@ -31377,12 +36198,12 @@ const docTemplate = `{
             ],
             "properties": {
                 "group_id": {
-                    "description": "GroupID is the group the user's spend is attributed to. The user must\nbe a member of this group.",
+                    "description": "The group the user's spend is attributed to. The user must be a member of\nthis group.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "spend_limit_micros": {
-                    "description": "SpendLimitMicros must not exceed MaxAISpendLimitMicros.",
+                    "description": "Must not exceed MaxAISpendLimitMicros.",
                     "type": "integer",
                     "minimum": 0
                 }
@@ -31398,28 +36219,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "protocol": {
-                    "enum": [
-                        "http",
-                        "https"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareProtocol"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareProtocol"
                 },
                 "share_level": {
-                    "enum": [
-                        "owner",
-                        "authenticated",
-                        "organization",
-                        "public"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareLevel"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareLevel"
                 }
             }
         },
@@ -31470,7 +36273,7 @@ const docTemplate = `{
                     "format": "email"
                 },
                 "has_ai_seat": {
-                    "description": "HasAISeat intentionally omits omitempty so the API always includes the\nfield, even when false.",
+                    "description": "Always included in the response, even when false, because the field\nintentionally omits omitempty.",
                     "type": "boolean"
                 },
                 "id": {
@@ -31504,15 +36307,7 @@ const docTemplate = `{
                     }
                 },
                 "status": {
-                    "enum": [
-                        "active",
-                        "suspended"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.UserStatus"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.UserStatus"
                 },
                 "theme_preference": {
                     "description": "Deprecated: this value should be retrieved from\n` + "`" + `codersdk.UserPreferenceSettings` + "`" + ` instead.",
@@ -31572,11 +36367,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "current_spend_micros": {
-                    "description": "CurrentSpendMicros is the user's spend on their effective group over\nthe current budget period.",
+                    "description": "The user's spend on their effective group over the current budget period.",
                     "type": "integer"
                 },
                 "effective_budget": {
-                    "description": "EffectiveBudget is the spend limit that applies to the user, whether it\ncame from a group budget or a user override. Null when no budget\napplies, leaving the user's spend unlimited.",
+                    "description": "The spend limit that applies to the user, whether it came from a group\nbudget or a user override. Null when no budget applies, leaving the user's\nspend unlimited.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.AIBudgetLimit"
@@ -31584,17 +36379,17 @@ const docTemplate = `{
                     ]
                 },
                 "effective_group_id": {
-                    "description": "EffectiveGroupID is the group the spend is attributed to, falling back to\nthe Everyone group when no budget applies. Null only when the user has no\norganization membership.",
+                    "description": "The group the spend is attributed to, falling back to the Everyone group\nwhen no budget applies. Null only when the user has no organization\nmembership.",
                     "type": "string",
                     "format": "uuid"
                 },
                 "period_end": {
-                    "description": "PeriodEnd is the exclusive upper bound of the current budget\nperiod.",
+                    "description": "The exclusive upper bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "period_start": {
-                    "description": "PeriodStart is the inclusive lower bound of the current budget\nperiod.",
+                    "description": "The inclusive lower bound of the applied period.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -31671,6 +36466,10 @@ const docTemplate = `{
                 "terminal_font": {
                     "$ref": "#/definitions/codersdk.TerminalFontName"
                 },
+                "terminal_font_size": {
+                    "description": "TerminalFontSize is the web terminal font size in pixels. Zero means\nthe user has not chosen a size, and the web terminal will use the default.",
+                    "type": "integer"
+                },
                 "theme_dark": {
                     "description": "Ignored when ThemeMode is \"single\"",
                     "type": "string"
@@ -31683,7 +36482,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.ThemeMode"
                 },
                 "theme_preference": {
-                    "description": "ThemePreference is the legacy single-field appearance setting. In\n\"single\" mode it mirrors the active theme. In \"sync\" mode modern\nclients normally mirror the active OS slot, but older clients can\nupdate only this field, so it may diverge from ThemeLight or\nThemeDark until a modern client saves the full appearance state\nagain.",
+                    "description": "The legacy single-field appearance setting. In \"single\" mode it mirrors the\nactive theme. In \"sync\" mode modern clients normally mirror the active OS\nslot, but older clients can update only this field, so it may diverge from\n` + "`" + `theme_light` + "`" + ` or ` + "`" + `theme_dark` + "`" + ` until a modern client saves the full\nappearance state again.",
                     "type": "string"
                 }
             }
@@ -31750,6 +36549,19 @@ const docTemplate = `{
                 },
                 "root": {
                     "$ref": "#/definitions/codersdk.ChatPersonalModelOverride"
+                }
+            }
+        },
+        "codersdk.UserDefaultWorkspaceSchedule": {
+            "type": "object",
+            "properties": {
+                "autostart_schedule": {
+                    "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
+                    "type": "string"
+                },
+                "ttl_ms": {
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
+                    "type": "integer"
                 }
             }
         },
@@ -31821,22 +36633,74 @@ const docTemplate = `{
                 }
             }
         },
-        "codersdk.UserParameter": {
+        "codersdk.UserOrganizationAISpend": {
             "type": "object",
             "properties": {
-                "name": {
-                    "type": "string"
+                "current_spend_micros": {
+                    "description": "CurrentSpendMicros is the user's spend on EffectiveGroupID over the\ncurrent budget period, the same value the budget check compares.",
+                    "type": "integer"
                 },
-                "value": {
-                    "type": "string"
+                "effective_budget": {
+                    "description": "EffectiveBudget is the spend limit that applies to the user in the\norganization. Null when no budget applies in the organization, leaving\nthe user's spend there unlimited.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIBudgetLimit"
+                        }
+                    ]
+                },
+                "effective_group_id": {
+                    "description": "EffectiveGroupID is the group inside the organization that the user's\nspend is attributed to, falling back to the organization's Everyone\ngroup when no budget applies.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization": {
+                    "$ref": "#/definitions/codersdk.MinimalOrganization"
+                }
+            }
+        },
+        "codersdk.UserOrganizationsAISpendStatus": {
+            "type": "object",
+            "properties": {
+                "organization_id": {
+                    "description": "OrganizationID is the organization of the user's site-wide effective\ngroup, as reported by UserAISpendStatus. Null when no group resolves or\nwhen that organization is not in Organizations.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organizations": {
+                    "description": "Organizations is the spend per organization the user is a current\nmember of and the caller can read, ordered by organization name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.UserOrganizationAISpend"
+                    }
+                },
+                "period_end": {
+                    "description": "The exclusive upper bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "period_start": {
+                    "description": "The inclusive lower bound of the applied period.",
+                    "type": "string",
+                    "format": "date-time"
                 }
             }
         },
         "codersdk.UserPreferenceSettings": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "description": "AgentChatOverviewOpen is whether the chat overview card shows when the\nchat has room for it. It is true until the user closes the card.",
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
+                },
+                "chat_overview_section_order": {
+                    "description": "The chat overview section IDs in the user's display order. Empty, never\nnull, when the user keeps the default order.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "code_diff_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
@@ -31867,7 +36731,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "next": {
-                    "description": "Next is the next time that the quiet hours window will start.",
+                    "description": "The next time that the quiet hours window will start.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -31875,7 +36739,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "time": {
-                    "description": "Time is the time of day that the quiet hours window starts in the given\nTimezone each day.",
+                    "description": "The time of day that the quiet hours window starts in the given ` + "`" + `timezone` + "`" + `\neach day.",
                     "type": "string"
                 },
                 "timezone": {
@@ -31883,11 +36747,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "user_can_set": {
-                    "description": "UserCanSet is true if the user is allowed to set their own quiet hours\nschedule. If false, the user cannot set a custom schedule and the default\nschedule will always be used.",
+                    "description": "True if the user is allowed to set their own quiet hours schedule. If false,\nthe user cannot set a custom schedule and the default schedule will always\nbe used.",
                     "type": "boolean"
                 },
                 "user_set": {
-                    "description": "UserSet is true if the user has set their own quiet hours schedule. If\nfalse, the user is using the default schedule.",
+                    "description": "True if the user has set their own quiet hours schedule. If false, the user\nis using the default schedule.",
                     "type": "boolean"
                 }
             }
@@ -31903,7 +36767,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "enabled": {
-                    "description": "Enabled controls whether the secret is injected into workspaces.\nDisabled secrets remain visible and editable, but are not added\nto the agent manifest, so they are not exposed as environment\nvariables or written to secret files.",
+                    "description": "Whether the secret is injected into workspaces. Disabled secrets remain\nvisible and editable, but are not added to the agent manifest, so they are\nnot exposed as environment variables or written to secret files.",
                     "type": "boolean"
                 },
                 "env_name": {
@@ -31929,57 +36793,8 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "file_path_delivery_enabled": {
-                    "description": "FilePathDeliveryEnabled reports whether Coder writes stored file paths\ninto workspaces. Stored paths are preserved either way.",
+                    "description": "Whether Coder writes stored file paths into workspaces. Stored paths are\npreserved either way.",
                     "type": "boolean"
-                }
-            }
-        },
-        "codersdk.UserSkill": {
-            "type": "object",
-            "properties": {
-                "content": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string",
-                    "format": "date-time"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string",
-                    "format": "uuid"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "updated_at": {
-                    "type": "string",
-                    "format": "date-time"
-                }
-            }
-        },
-        "codersdk.UserSkillMetadata": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string",
-                    "format": "date-time"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string",
-                    "format": "uuid"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "updated_at": {
-                    "type": "string",
-                    "format": "date-time"
                 }
             }
         },
@@ -32086,19 +36901,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "allow_renames": {
-                    "description": "AllowRenames is the effective rename permission for this workspace,\nderived from the template's allow_workspace_renames setting and the\ndeprecated deployment-wide flag.",
+                    "description": "The effective rename permission for this workspace, derived from the\ntemplate's allow_workspace_renames setting and the deprecated\ndeployment-wide flag.",
                     "type": "boolean"
                 },
                 "automatic_updates": {
-                    "enum": [
-                        "always",
-                        "never"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.AutomaticUpdates"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.AutomaticUpdates"
                 },
                 "autostart_schedule": {
                     "type": "string"
@@ -32108,12 +36915,12 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "deleting_at": {
-                    "description": "DeletingAt indicates the time at which the workspace will be permanently deleted.\nA workspace is eligible for deletion if it is dormant (a non-nil dormant_at value)\nand a value has been specified for time_til_dormant_autodelete on its template.",
+                    "description": "When the workspace will be permanently deleted. A workspace is eligible for\ndeletion if it is dormant (a non-nil ` + "`" + `dormant_at` + "`" + ` value) and a value has\nbeen specified for time_til_dormant_autodelete on its template.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "dormant_at": {
-                    "description": "DormantAt being non-nil indicates a workspace that is dormant.\nA dormant workspace is no longer accessible must be activated.\nIt is subject to deletion if it breaches\nthe duration of the time_til_ field on its template.",
+                    "description": "A non-nil value indicates a workspace that is dormant. A dormant workspace\nis no longer accessible and must be activated. It is subject to deletion if\nit breaches the duration of the time_til_ field on its template.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -32121,7 +36928,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "health": {
-                    "description": "Health shows the health of the workspace and information about\nwhat is causing an unhealthy status.",
+                    "description": "Shows the health of the workspace and information about what is causing an\nunhealthy status.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.WorkspaceHealth"
@@ -32133,7 +36940,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "is_prebuild": {
-                    "description": "IsPrebuild indicates whether the workspace is a prebuilt workspace.\nPrebuilt workspaces are owned by the prebuilds system user and have specific behavior,\nsuch as being managed differently from regular workspaces.\nOnce a prebuilt workspace is claimed by a user, it transitions to a regular workspace,\nand IsPrebuild returns false.",
+                    "description": "Whether the workspace is a prebuilt workspace. Prebuilt workspaces are owned\nby the prebuilds system user and have specific behavior, such as being\nmanaged differently from regular workspaces. Once a prebuilt workspace is\nclaimed by a user, it transitions to a regular workspace, and ` + "`" + `is_prebuild` + "`" + `\nreturns false.",
                     "type": "boolean"
                 },
                 "last_used_at": {
@@ -32171,7 +36978,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "owner_name": {
-                    "description": "OwnerName is the username of the owner of the workspace.",
+                    "description": "The username of the owner of the workspace.",
                     "type": "string"
                 },
                 "shared_with": {
@@ -32268,6 +37075,7 @@ const docTemplate = `{
                     }
                 },
                 "environment_variables": {
+                    "description": "Lists the variables set on the agent. Non-empty\nvalues are redacted as \"***REDACTED***\" because they often hold credentials.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
@@ -32300,7 +37108,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "latency": {
-                    "description": "DERPLatency is mapped by region name (e.g. \"New York City\", \"Seattle\").",
+                    "description": "Mapped by region name (e.g. \"New York City\", \"Seattle\").",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/codersdk.DERPRegion"
@@ -32322,7 +37130,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "metadata": {
-                    "description": "Metadata is only populated on the workspaces list endpoint when the\nrequest opts in with the include_agent_metadata search key, and it\nonly carries the requested keys. The description's script is always\nempty here: it can be long, and list consumers want values.",
+                    "description": "Only populated on the workspaces list endpoint when the request opts in with\nthe include_agent_metadata search key, and it only carries the requested\nkeys. The description's script is always empty here: it can be long, and\nlist consumers want values.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceAgentMetadata"
@@ -32357,7 +37165,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "startup_script_behavior": {
-                    "description": "StartupScriptBehavior is a legacy field that is deprecated in favor\nof the ` + "`" + `coder_script` + "`" + ` resource. It's only referenced by old clients.\nDeprecated: Remove in the future!",
+                    "description": "A legacy field that is deprecated in favor of the ` + "`" + `coder_script` + "`" + ` resource.\nIt's only referenced by old clients.\n\nDeprecated: Remove in the future!",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.WorkspaceAgentStartupScriptBehavior"
@@ -32389,46 +37197,46 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "created_at": {
-                    "description": "CreatedAt is the time the container was created.",
+                    "description": "The time the container was created.",
                     "type": "string",
                     "format": "date-time"
                 },
                 "id": {
-                    "description": "ID is the unique identifier of the container.",
+                    "description": "The unique identifier of the container.",
                     "type": "string"
                 },
                 "image": {
-                    "description": "Image is the name of the container image.",
+                    "description": "The name of the container image.",
                     "type": "string"
                 },
                 "labels": {
-                    "description": "Labels is a map of key-value pairs of container labels.",
+                    "description": "A map of key-value pairs of container labels.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     }
                 },
                 "name": {
-                    "description": "FriendlyName is the human-readable name of the container.",
+                    "description": "The human-readable name of the container.",
                     "type": "string"
                 },
                 "ports": {
-                    "description": "Ports includes ports exposed by the container.",
+                    "description": "Includes ports exposed by the container.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceAgentContainerPort"
                     }
                 },
                 "running": {
-                    "description": "Running is true if the container is currently running.",
+                    "description": "True if the container is currently running.",
                     "type": "boolean"
                 },
                 "status": {
-                    "description": "Status is the current status of the container. This is somewhat\nimplementation-dependent, but should generally be a human-readable\nstring.",
+                    "description": "The current status of the container. This is somewhat\nimplementation-dependent, but should generally be a human-readable string.",
                     "type": "string"
                 },
                 "volumes": {
-                    "description": "Volumes is a map of \"things\" mounted into the container. Again, this\nis somewhat implementation-dependent.",
+                    "description": "A map of \"things\" mounted into the container. Again, this is somewhat\nimplementation-dependent.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
@@ -32440,19 +37248,19 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "host_ip": {
-                    "description": "HostIP is the IP address of the host interface to which the port is\nbound. Note that this can be an IPv4 or IPv6 address.",
+                    "description": "The IP address of the host interface to which the port is bound. Note that\nthis can be an IPv4 or IPv6 address.",
                     "type": "string"
                 },
                 "host_port": {
-                    "description": "HostPort is the port number *outside* the container.",
+                    "description": "The port number *outside* the container.",
                     "type": "integer"
                 },
                 "network": {
-                    "description": "Network is the network protocol used by the port (tcp, udp, etc).",
+                    "description": "The network protocol used by the port (tcp, udp, etc).",
                     "type": "string"
                 },
                 "port": {
-                    "description": "Port is the port number *inside* the container.",
+                    "description": "The port number *inside* the container.",
                     "type": "integer"
                 }
             }
@@ -32609,21 +37417,21 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "containers": {
-                    "description": "Containers is a list of containers visible to the workspace agent.",
+                    "description": "A list of containers visible to the workspace agent.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceAgentContainer"
                     }
                 },
                 "devcontainers": {
-                    "description": "Devcontainers is a list of devcontainers visible to the workspace agent.",
+                    "description": "A list of devcontainers visible to the workspace agent.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceAgentDevcontainer"
                     }
                 },
                 "warnings": {
-                    "description": "Warnings is a list of warnings that may have occurred during the\nprocess of listing containers. This should not include fatal errors.",
+                    "description": "A list of warnings that may have occurred during the process of listing\ncontainers. This should not include fatal errors.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -32739,7 +37547,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "age": {
-                    "description": "Age is the number of seconds since the metadata was collected.\nIt is provided in addition to CollectedAt to protect against clock skew.",
+                    "description": "The number of seconds since the metadata was collected. It is provided in\naddition to ` + "`" + `collected_at` + "`" + ` to protect against clock skew.",
                     "type": "integer"
                 },
                 "collected_at": {
@@ -32764,28 +37572,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "protocol": {
-                    "enum": [
-                        "http",
-                        "https"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareProtocol"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareProtocol"
                 },
                 "share_level": {
-                    "enum": [
-                        "owner",
-                        "authenticated",
-                        "organization",
-                        "public"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareLevel"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.WorkspaceAgentPortShareLevel"
                 },
                 "workspace_id": {
                     "type": "string",
@@ -32856,6 +37646,13 @@ const docTemplate = `{
                 "cron": {
                     "type": "string"
                 },
+                "dependencies": {
+                    "description": "Lists the scripts this one waits for, as the provisioner resolved them. It\nis omitted when empty.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.WorkspaceAgentScriptDependency"
+                    }
+                },
                 "display_name": {
                     "type": "string"
                 },
@@ -32872,6 +37669,10 @@ const docTemplate = `{
                 "log_source_id": {
                     "type": "string",
                     "format": "uuid"
+                },
+                "resource_address": {
+                    "description": "The full Terraform address of the coder_script resource, for example\n\"module.git_clone.coder_script.clone\". It is empty for scripts that are not\ncoder_script resources.",
+                    "type": "string"
                 },
                 "run_on_start": {
                     "type": "boolean"
@@ -32893,19 +37694,45 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.WorkspaceAgentScriptDependency": {
+            "type": "object",
+            "properties": {
+                "prerequisite_resource_address": {
+                    "type": "string"
+                },
+                "requirement": {
+                    "$ref": "#/definitions/codersdk.WorkspaceAgentScriptDependencyRequirement"
+                }
+            }
+        },
+        "codersdk.WorkspaceAgentScriptDependencyRequirement": {
+            "type": "string",
+            "enum": [
+                "success",
+                "completion"
+            ],
+            "x-enum-varnames": [
+                "WorkspaceAgentScriptDependencyRequirementSuccess",
+                "WorkspaceAgentScriptDependencyRequirementCompletion"
+            ]
+        },
         "codersdk.WorkspaceAgentScriptStatus": {
             "type": "string",
             "enum": [
                 "ok",
                 "exit_failure",
                 "timed_out",
-                "pipes_left_open"
+                "pipes_left_open",
+                "skipped",
+                "canceled"
             ],
             "x-enum-varnames": [
                 "WorkspaceAgentScriptStatusOK",
                 "WorkspaceAgentScriptStatusExitFailure",
                 "WorkspaceAgentScriptStatusTimedOut",
-                "WorkspaceAgentScriptStatusPipesLeftOpen"
+                "WorkspaceAgentScriptStatusPipesLeftOpen",
+                "WorkspaceAgentScriptStatusSkipped",
+                "WorkspaceAgentScriptStatusCanceled"
             ]
         },
         "codersdk.WorkspaceAgentStartupScriptBehavior": {
@@ -32941,11 +37768,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "display_name": {
-                    "description": "DisplayName is a friendly name for the app.",
+                    "description": "A friendly name for the app.",
                     "type": "string"
                 },
                 "external": {
-                    "description": "External specifies whether the URL should be opened externally on\nthe client or not.",
+                    "description": "Whether the ` + "`" + `url` + "`" + ` should be opened externally on the client or not.",
                     "type": "boolean"
                 },
                 "group": {
@@ -32955,7 +37782,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.WorkspaceAppHealth"
                 },
                 "healthcheck": {
-                    "description": "Healthcheck specifies the configuration for checking app health.",
+                    "description": "Specifies the configuration for checking app health.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.Healthcheck"
@@ -32966,7 +37793,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "icon": {
-                    "description": "Icon is a relative path or external URL that specifies\nan icon to be displayed in the dashboard.",
+                    "description": "A relative path or external ` + "`" + `url` + "`" + ` that specifies an icon to be displayed in\nthe dashboard.",
                     "type": "string"
                 },
                 "id": {
@@ -32977,43 +37804,33 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.WorkspaceAppOpenIn"
                 },
                 "sharing_level": {
-                    "enum": [
-                        "owner",
-                        "authenticated",
-                        "organization",
-                        "public"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.WorkspaceAppSharingLevel"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.WorkspaceAppSharingLevel"
                 },
                 "slug": {
-                    "description": "Slug is a unique identifier within the agent.",
+                    "description": "A unique identifier within the agent.",
                     "type": "string"
                 },
                 "statuses": {
-                    "description": "Statuses is a list of statuses for the app.",
+                    "description": "A list of statuses for the app.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.WorkspaceAppStatus"
                     }
                 },
                 "subdomain": {
-                    "description": "Subdomain denotes whether the app should be accessed via a path on the\n` + "`" + `coder server` + "`" + ` or via a hostname-based dev URL. If this is set to true\nand there is no app wildcard configured on the server, the app will not\nbe accessible in the UI.",
+                    "description": "Denotes whether the app should be accessed via a path on the ` + "`" + `coder server` + "`" + `\nor via a hostname-based dev ` + "`" + `url` + "`" + `. If this is set to true and there is no\napp wildcard configured on the server, the app will not be accessible in the\nUI.",
                     "type": "boolean"
                 },
                 "subdomain_name": {
-                    "description": "SubdomainName is the application domain exposed on the ` + "`" + `coder server` + "`" + `.",
+                    "description": "The application domain exposed on the ` + "`" + `coder server` + "`" + `.",
                     "type": "string"
                 },
                 "tooltip": {
-                    "description": "Tooltip is an optional markdown supported field that is displayed\nwhen hovering over workspace apps in the UI.",
+                    "description": "An optional markdown supported field that is displayed when hovering over\nworkspace apps in the UI.",
                     "type": "string"
                 },
                 "url": {
-                    "description": "URL is the address being proxied to inside the workspace.\nIf external is specified, this will be opened on the client.",
+                    "description": "The address being proxied to inside the workspace. If ` + "`" + `external` + "`" + ` is\nspecified, this will be opened on the client.",
                     "type": "string"
                 }
             }
@@ -33093,7 +37910,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/codersdk.WorkspaceAppStatusState"
                 },
                 "uri": {
-                    "description": "URI is the URI of the resource that the status is for.\ne.g. https://github.com/org/repo/pull/123\ne.g. file:///path/to/file",
+                    "description": "The ` + "`" + `uri` + "`" + ` of the resource that the status is for. e.g.\nhttps://github.com/org/repo/pull/123 e.g. file:///path/to/file",
                     "type": "string"
                 },
                 "workspace_id": {
@@ -33159,16 +37976,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "reason": {
-                    "enum": [
-                        "initiator",
-                        "autostart",
-                        "autostop"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.BuildReason"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.BuildReason"
                 },
                 "resources": {
                     "type": "array",
@@ -33177,23 +37985,7 @@ const docTemplate = `{
                     }
                 },
                 "status": {
-                    "enum": [
-                        "pending",
-                        "starting",
-                        "running",
-                        "stopping",
-                        "stopped",
-                        "failed",
-                        "canceling",
-                        "canceled",
-                        "deleting",
-                        "deleted"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.WorkspaceStatus"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.WorkspaceStatus"
                 },
                 "template_version_id": {
                     "type": "string",
@@ -33207,16 +37999,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "transition": {
-                    "enum": [
-                        "start",
-                        "stop",
-                        "delete"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.WorkspaceTransition"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.WorkspaceTransition"
                 },
                 "updated_at": {
                     "type": "string",
@@ -33237,7 +38020,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "workspace_owner_name": {
-                    "description": "WorkspaceOwnerName is the username of the owner of the workspace.",
+                    "description": "The username of the owner of the workspace.",
                     "type": "string"
                 }
             }
@@ -33249,7 +38032,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "id": {
-                    "description": "ID identifies this click so a later step of the funnel can be\nattributed to it.",
+                    "description": "Identifies this click so a later step of the funnel can be attributed to it.",
                     "type": "string",
                     "format": "uuid"
                 }
@@ -33276,7 +38059,6 @@ const docTemplate = `{
                     }
                 },
                 "agent_script_timings": {
-                    "description": "TODO: Consolidate agent-related timing metrics into a single struct when\nupdating the API version",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.AgentScriptTiming"
@@ -33439,11 +38221,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "path_app_url": {
-                    "description": "PathAppURL is the URL to the base path for path apps. Optional\nunless wildcard_hostname is set.\nE.g. https://us.example.com",
+                    "description": "The URL to the base path for path apps. Optional unless wildcard_hostname is\nset. E.g. https://us.example.com",
                     "type": "string"
                 },
                 "status": {
-                    "description": "Status is the latest status check of the proxy. This will be empty for deleted\nproxies. This value can be used to determine if a workspace proxy is healthy\nand ready to use.",
+                    "description": "The latest status check of the proxy. This will be empty for deleted\nproxies. This value can be used to determine if a workspace proxy is healthy\nand ready to use.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.WorkspaceProxyStatus"
@@ -33458,7 +38240,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "wildcard_hostname": {
-                    "description": "WildcardHostname is the wildcard hostname for subdomain apps.\nE.g. *.us.example.com\nE.g. *--suffix.au.example.com\nOptional. Does not need to be on the same domain as PathAppURL.",
+                    "description": "The wildcard hostname for subdomain apps. E.g. *.us.example.com E.g.\n*--suffix.au.example.com Optional. Does not need to be on the same domain as\n` + "`" + `path_app_url` + "`" + `.",
                     "type": "string"
                 }
             }
@@ -33471,7 +38253,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "report": {
-                    "description": "Report provides more information about the health of the workspace proxy.",
+                    "description": "Provides more information about the health of the workspace proxy.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ProxyHealthReport"
@@ -33537,16 +38319,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "workspace_transition": {
-                    "enum": [
-                        "start",
-                        "stop",
-                        "delete"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/codersdk.WorkspaceTransition"
-                        }
-                    ]
+                    "$ref": "#/definitions/codersdk.WorkspaceTransition"
                 }
             }
         },
@@ -33577,16 +38350,91 @@ const docTemplate = `{
                 "WorkspaceRoleDeleted"
             ]
         },
+        "codersdk.WorkspaceSecret": {
+            "type": "object",
+            "properties": {
+                "cleared_at": {
+                    "description": "Set once a later build superseded the secret and its value was dropped.\nCleared secrets are not delivered and replace nothing.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "description": "Whether the secret is injected into workspaces. Disabled secrets remain\nvisible and editable, but are not added to the agent manifest, so they are\nnot exposed as environment variables or written to secret files.",
+                    "type": "boolean"
+                },
+                "env_name": {
+                    "type": "string"
+                },
+                "env_replaces": {
+                    "description": "The ID of the workspace owner's user secret that this secret displaces on\nenv_name.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "ephemeral": {
+                    "description": "If true, the secret is delivered to its build only and not copied to the\nnext one.",
+                    "type": "boolean"
+                },
+                "file_path": {
+                    "type": "string"
+                },
+                "file_replaces": {
+                    "description": "The ID of the workspace owner's user secret that this secret displaces on\nfile_path.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "workspace_build_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.WorkspaceSecretInput": {
+            "type": "object",
+            "properties": {
+                "env_name": {
+                    "description": "The environment variable to inject the secret as. Empty means no env\ninjection. Required when file_path is empty and value is set.",
+                    "type": "string"
+                },
+                "ephemeral": {
+                    "description": "If true, the secret is delivered to this build only and is not carried\nforward to the next build.",
+                    "type": "boolean"
+                },
+                "file_path": {
+                    "description": "The path to write the secret to inside the workspace. Empty means no file is\nwritten. Deployments may disable file path delivery.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "value": {
+                    "description": "The plaintext secret. A null value removes the secret. An empty string sets\nan empty secret.",
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.WorkspaceSharingSettings": {
             "type": "object",
             "properties": {
                 "shareable_workspace_owners": {
-                    "description": "ShareableWorkspaceOwners controls whose workspaces can be shared\nwithin the organization.",
-                    "enum": [
-                        "none",
-                        "everyone",
-                        "service_accounts"
-                    ],
+                    "description": "Controls whose workspaces can be shared within the organization.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.ShareableWorkspaceOwners"
@@ -33594,11 +38442,11 @@ const docTemplate = `{
                     ]
                 },
                 "sharing_disabled": {
-                    "description": "SharingDisabled is deprecated and left for backward compatibility\npurposes.\nDeprecated: use ` + "`" + `ShareableWorkspaceOwners` + "`" + ` instead",
+                    "description": "Left for backward compatibility purposes.\n\nDeprecated: use ` + "`" + `shareable_workspace_owners` + "`" + ` instead",
                     "type": "boolean"
                 },
                 "sharing_globally_disabled": {
-                    "description": "SharingGloballyDisabled is true if sharing has been disabled for this\norganization because of a deployment-wide setting.",
+                    "description": "True if sharing has been disabled for this organization because of a\ndeployment-wide setting.",
                     "type": "boolean"
                 }
             }
@@ -33746,7 +38594,9 @@ const docTemplate = `{
                 "EDERP03",
                 "EPD01",
                 "EPD02",
-                "EPD03"
+                "EPD03",
+                "EPS01",
+                "EPS02"
             ],
             "x-enum-varnames": [
                 "CodeUnknown",
@@ -33767,7 +38617,9 @@ const docTemplate = `{
                 "CodeDERPNoNodes",
                 "CodeProvisionerDaemonsNoProvisionerDaemons",
                 "CodeProvisionerDaemonVersionMismatch",
-                "CodeProvisionerDaemonAPIMajorVersionDeprecated"
+                "CodeProvisionerDaemonAPIMajorVersionDeprecated",
+                "CodePubsubNotConnected",
+                "CodePubsubServerNotRunning"
             ]
         },
         "health.Message": {
@@ -33807,7 +38659,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "healthy": {
-                    "description": "Healthy is deprecated and left for backward compatibility purposes, use ` + "`" + `Severity` + "`" + ` instead.",
+                    "description": "Deprecated and left for backward compatibility purposes. Use ` + "`" + `severity` + "`" + `\ninstead.",
                     "type": "boolean"
                 },
                 "healthz_response": {
@@ -33817,16 +38669,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "severity": {
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/health.Severity"
-                        }
-                    ]
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "status_code": {
                     "type": "integer"
@@ -33849,7 +38692,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "healthy": {
-                    "description": "Healthy is deprecated and left for backward compatibility purposes, use ` + "`" + `Severity` + "`" + ` instead.",
+                    "description": "Deprecated and left for backward compatibility purposes. Use ` + "`" + `severity` + "`" + `\ninstead.",
                     "type": "boolean"
                 },
                 "netcheck": {
@@ -33871,16 +38714,7 @@ const docTemplate = `{
                     }
                 },
                 "severity": {
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/health.Severity"
-                        }
-                    ]
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "warnings": {
                     "type": "array",
@@ -33918,7 +38752,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "healthy": {
-                    "description": "Healthy is deprecated and left for backward compatibility purposes, use ` + "`" + `Severity` + "`" + ` instead.",
+                    "description": "Deprecated and left for backward compatibility purposes. Use ` + "`" + `severity` + "`" + `\ninstead.",
                     "type": "boolean"
                 },
                 "node": {
@@ -33934,16 +38768,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "severity": {
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/health.Severity"
-                        }
-                    ]
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "stun": {
                     "$ref": "#/definitions/healthsdk.STUNReport"
@@ -33966,7 +38791,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "healthy": {
-                    "description": "Healthy is deprecated and left for backward compatibility purposes, use ` + "`" + `Severity` + "`" + ` instead.",
+                    "description": "Deprecated and left for backward compatibility purposes. Use ` + "`" + `severity` + "`" + `\ninstead.",
                     "type": "boolean"
                 },
                 "node_reports": {
@@ -33979,16 +38804,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/tailcfg.DERPRegion"
                 },
                 "severity": {
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/health.Severity"
-                        }
-                    ]
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "warnings": {
                     "type": "array",
@@ -34008,7 +38824,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "healthy": {
-                    "description": "Healthy is deprecated and left for backward compatibility purposes, use ` + "`" + `Severity` + "`" + ` instead.",
+                    "description": "Deprecated and left for backward compatibility purposes. Use ` + "`" + `severity` + "`" + `\ninstead.",
                     "type": "boolean"
                 },
                 "latency": {
@@ -34021,16 +38837,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "severity": {
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/health.Severity"
-                        }
-                    ]
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "threshold_ms": {
                     "type": "integer"
@@ -34051,7 +38858,8 @@ const docTemplate = `{
                 "Websocket",
                 "Database",
                 "WorkspaceProxy",
-                "ProvisionerDaemons"
+                "ProvisionerDaemons",
+                "Pubsub"
             ],
             "x-enum-varnames": [
                 "HealthSectionDERP",
@@ -34059,7 +38867,8 @@ const docTemplate = `{
                 "HealthSectionWebsocket",
                 "HealthSectionDatabase",
                 "HealthSectionWorkspaceProxy",
-                "HealthSectionProvisionerDaemons"
+                "HealthSectionProvisionerDaemons",
+                "HealthSectionPubsub"
             ]
         },
         "healthsdk.HealthSettings": {
@@ -34090,19 +38899,17 @@ const docTemplate = `{
                     "$ref": "#/definitions/healthsdk.DERPHealthReport"
                 },
                 "healthy": {
-                    "description": "Healthy is true if the report returns no errors.\nDeprecated: use ` + "`" + `Severity` + "`" + ` instead",
+                    "description": "True if the report returns no errors.\n\nDeprecated: use ` + "`" + `severity` + "`" + ` instead",
                     "type": "boolean"
                 },
                 "provisioner_daemons": {
                     "$ref": "#/definitions/healthsdk.ProvisionerDaemonsReport"
                 },
+                "pubsub": {
+                    "$ref": "#/definitions/healthsdk.PubsubReport"
+                },
                 "severity": {
-                    "description": "Severity indicates the status of Coder health.",
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
+                    "description": "Indicates the status of Coder health.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/health.Severity"
@@ -34110,7 +38917,7 @@ const docTemplate = `{
                     ]
                 },
                 "time": {
-                    "description": "Time is the time the report was generated at.",
+                    "description": "The time the report was generated at.",
                     "type": "string",
                     "format": "date-time"
                 },
@@ -34138,16 +38945,7 @@ const docTemplate = `{
                     }
                 },
                 "severity": {
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/health.Severity"
-                        }
-                    ]
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "warnings": {
                     "type": "array",
@@ -34162,6 +38960,30 @@ const docTemplate = `{
             "properties": {
                 "provisioner_daemon": {
                     "$ref": "#/definitions/codersdk.ProvisionerDaemon"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/health.Message"
+                    }
+                }
+            }
+        },
+        "healthsdk.PubsubReport": {
+            "type": "object",
+            "properties": {
+                "backend": {
+                    "description": "Backend is the pubsub implementation in use.",
+                    "type": "string"
+                },
+                "dismissed": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "severity": {
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "warnings": {
                     "type": "array",
@@ -34212,20 +39034,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "healthy": {
-                    "description": "Healthy is deprecated and left for backward compatibility purposes, use ` + "`" + `Severity` + "`" + ` instead.",
+                    "description": "Deprecated and left for backward compatibility purposes. Use ` + "`" + `severity` + "`" + `\ninstead.",
                     "type": "boolean"
                 },
                 "severity": {
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/health.Severity"
-                        }
-                    ]
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "warnings": {
                     "type": "array",
@@ -34245,20 +39058,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "healthy": {
-                    "description": "Healthy is deprecated and left for backward compatibility purposes, use ` + "`" + `Severity` + "`" + ` instead.",
+                    "description": "Deprecated and left for backward compatibility purposes. Use ` + "`" + `severity` + "`" + `\ninstead.",
                     "type": "boolean"
                 },
                 "severity": {
-                    "enum": [
-                        "ok",
-                        "warning",
-                        "error"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/health.Severity"
-                        }
-                    ]
+                    "$ref": "#/definitions/health.Severity"
                 },
                 "warnings": {
                     "type": "array",
@@ -34278,7 +39082,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "active": {
-                    "description": "Active is a ptr to prevent the empty value from being interpreted as false.",
+                    "description": "A ptr to prevent the empty value from being interpreted as false.",
                     "type": "boolean"
                 },
                 "emails": {
@@ -34772,26 +39576,26 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "app_hostname": {
-                    "description": "AppHostname is the optional hostname for subdomain apps on the external\nproxy. It must start with an asterisk.",
+                    "description": "The optional hostname for subdomain apps on the external proxy. It must\nstart with an asterisk.",
                     "type": "string"
                 },
                 "app_path": {
-                    "description": "AppPath is the path of the user underneath the app base path.",
+                    "description": "The path of the user underneath the app base path.",
                     "type": "string"
                 },
                 "app_query": {
-                    "description": "AppQuery is the query parameters the user provided in the app request.",
+                    "description": "The query parameters the user provided in the app request.",
                     "type": "string"
                 },
                 "app_request": {
                     "$ref": "#/definitions/workspaceapps.Request"
                 },
                 "path_app_base_url": {
-                    "description": "PathAppBaseURL is required.",
+                    "description": "Required.",
                     "type": "string"
                 },
                 "session_token": {
-                    "description": "SessionToken is the session token provided by the user.",
+                    "description": "The session token provided by the user.",
                     "type": "string"
                 }
             }
@@ -34803,18 +39607,18 @@ const docTemplate = `{
                     "$ref": "#/definitions/workspaceapps.AccessMethod"
                 },
                 "agent_name_or_id": {
-                    "description": "AgentNameOrID is not required if the workspace has only one agent.",
+                    "description": "Not required if the workspace has only one agent.",
                     "type": "string"
                 },
                 "app_prefix": {
-                    "description": "Prefix is the prefix of the subdomain app URL. Prefix should have a\ntrailing \"---\" if set.",
+                    "description": "The prefix of the subdomain app URL. It should have a trailing \"---\" if set.",
                     "type": "string"
                 },
                 "app_slug_or_port": {
                     "type": "string"
                 },
                 "base_path": {
-                    "description": "BasePath of the app. For path apps, this is the path prefix in the router\nfor this particular app. For subdomain apps, this should be \"/\". This is\nused for setting the cookie path.",
+                    "description": "The base path of the app. For path apps, this is the path prefix in the\nrouter for this particular app. For subdomain apps, this should be \"/\". This\nis used for setting the cookie path.",
                     "type": "string"
                 },
                 "username_or_id": {
@@ -34933,7 +39737,6 @@ const docTemplate = `{
         "workspacesdk.WatchErrorCode": {
             "type": "integer",
             "enum": [
-                0,
                 1,
                 2,
                 3,
@@ -34941,20 +39744,7 @@ const docTemplate = `{
                 5,
                 6
             ],
-            "x-enum-comments": {
-                "_": "Ensure that zero value is not a valid code"
-            },
-            "x-enum-descriptions": [
-                "Ensure that zero value is not a valid code",
-                "",
-                "",
-                "",
-                "",
-                "",
-                ""
-            ],
             "x-enum-varnames": [
-                "_",
                 "WatchErrorTooManyAgents",
                 "WatchErrorNameNotFound",
                 "WatchErrorNoAgents",
@@ -34978,7 +39768,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "replica_id": {
-                    "description": "ReplicaID is a unique identifier for the replica of the proxy that is\nderegistering. It should be generated by the client on startup and\nshould've already been passed to the register endpoint.",
+                    "description": "A unique identifier for the replica of the proxy that is deregistering. It\nshould be generated by the client on startup and should've already been\npassed to the register endpoint.",
                     "type": "string"
                 }
             }
@@ -34987,7 +39777,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "signed_token_str": {
-                    "description": "SignedTokenStr should be set as a cookie on the response.",
+                    "description": "Should be set as a cookie on the response.",
                     "type": "string"
                 }
             }
@@ -34996,39 +39786,39 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "access_url": {
-                    "description": "AccessURL that hits the workspace proxy api.",
+                    "description": "The URL that hits the workspace proxy api.",
                     "type": "string"
                 },
                 "derp_enabled": {
-                    "description": "DerpEnabled indicates whether the proxy should be included in the DERP\nmap or not.",
+                    "description": "Whether the proxy should be included in the DERP map or not.",
                     "type": "boolean"
                 },
                 "derp_only": {
-                    "description": "DerpOnly indicates whether the proxy should only be included in the DERP\nmap and should not be used for serving apps.",
+                    "description": "Whether the proxy should only be included in the DERP map and should not be\nused for serving apps.",
                     "type": "boolean"
                 },
                 "hostname": {
-                    "description": "ReplicaHostname is the OS hostname of the machine that the proxy is running\non.  This is only used for tracking purposes in the replicas table.",
+                    "description": "The OS hostname of the machine that the proxy is running on. This is only\nused for tracking purposes in the replicas table.",
                     "type": "string"
                 },
                 "replica_error": {
-                    "description": "ReplicaError is the error that the replica encountered when trying to\ndial it's peers. This is stored in the replicas table for debugging\npurposes but does not affect the proxy's ability to register.\n\nThis value is only stored on subsequent requests to the register\nendpoint, not the first request.",
+                    "description": "The error that the replica encountered when trying to dial its peers. This\nis stored in the replicas table for debugging purposes but does not affect\nthe proxy's ability to register.\n\nThis value is only stored on subsequent requests to the register\nendpoint, not the first request.",
                     "type": "string"
                 },
                 "replica_id": {
-                    "description": "ReplicaID is a unique identifier for the replica of the proxy that is\nregistering. It should be generated by the client on startup and\npersisted (in memory only) until the process is restarted.",
+                    "description": "A unique identifier for the replica of the proxy that is registering. It\nshould be generated by the client on startup and persisted (in memory only)\nuntil the process is restarted.",
                     "type": "string"
                 },
                 "replica_relay_address": {
-                    "description": "ReplicaRelayAddress is the DERP address of the replica that other\nreplicas may use to connect internally for DERP meshing.",
+                    "description": "The DERP address of the replica that other replicas may use to connect\ninternally for DERP meshing.",
                     "type": "string"
                 },
                 "version": {
-                    "description": "Version is the Coder version of the proxy.",
+                    "description": "The Coder version of the proxy.",
                     "type": "string"
                 },
                 "wildcard_hostname": {
-                    "description": "WildcardHostname that the workspace proxy api is serving for subdomain apps.",
+                    "description": "The wildcard hostname that the workspace proxy api is serving for subdomain\napps.",
                     "type": "string"
                 }
             }
@@ -35049,7 +39839,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "sibling_replicas": {
-                    "description": "SiblingReplicas is a list of all other replicas of the proxy that have\nnot timed out.",
+                    "description": "A list of all other replicas of the proxy that have not timed out.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/codersdk.Replica"

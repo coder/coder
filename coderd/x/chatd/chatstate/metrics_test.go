@@ -28,27 +28,31 @@ func TestUpdateRecordsTransitionMetrics(t *testing.T) {
 	metrics := chatstate.NewMetrics(reg)
 	m := chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID).WithMetrics(metrics)
 
-	require.NoError(t, m.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+	_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		_, err := tx.Acquire(chatstate.AcquireInput{WorkerID: uuid.New(), RunnerID: uuid.New()})
 		return err
-	}))
-	require.NoError(t, m.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+	})
+	require.NoError(t, err)
+	_, err = m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		if _, err := tx.FinishTurn(chatstate.FinishTurnInput{}); err != nil {
 			return err
 		}
 		_, err := tx.Abandon(chatstate.AbandonInput{})
 		return err
-	}))
+	})
+	require.NoError(t, err)
 	rollback := xerrors.New("abort")
-	require.ErrorIs(t, m.Update(ctx, func(tx *chatstate.Tx, _ database.Store) error {
+	_, err = m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		if _, err := tx.SetArchived(chatstate.SetArchivedInput{Archived: true}); err != nil {
 			return err
 		}
 		return rollback
-	}), rollback)
-	require.NoError(t, m.Update(ctx, func(_ *chatstate.Tx, _ database.Store) error {
+	})
+	require.ErrorIs(t, err, rollback)
+	_, err = m.Update(ctx, func(_ *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
 		return nil
-	}))
+	})
+	require.NoError(t, err)
 
 	counts := histogramCounts(t, reg, "coderd_chatd_transition_duration_seconds", nil)
 	require.Equal(t, uint64(1), counts["Acquire|committed"])

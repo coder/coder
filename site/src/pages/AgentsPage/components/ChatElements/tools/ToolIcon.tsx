@@ -6,9 +6,11 @@ import {
 	CompassIcon,
 	FilePenLineIcon,
 	FileTextIcon,
+	GlobeIcon,
 	LightbulbIcon,
 	type LucideIcon,
 	MonitorIcon,
+	NetworkIcon,
 	PowerIcon,
 	PowerOffIcon,
 	RouteIcon,
@@ -25,8 +27,13 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { ACPToolNames } from "./acpToolNames";
 
 export const toolIcons: Partial<Record<string, LucideIcon>> = {
+	[ACPToolNames.SpawnAgent]: BotIcon,
+	[ACPToolNames.MessageAgent]: BotIcon,
+	[ACPToolNames.WaitAgent]: BotIcon,
+	[ACPToolNames.InterruptAgent]: BotIcon,
 	execute: TerminalIcon,
 	process_output: ActivityIcon,
 	process_list: TerminalIcon,
@@ -49,7 +56,9 @@ export const toolIcons: Partial<Record<string, LucideIcon>> = {
 	ask_user_question: BadgeQuestionMarkIcon,
 	advisor: CompassIcon,
 	computer: MonitorIcon,
+	open_preview: NetworkIcon,
 	find_tools: SearchIcon,
+	web_search: GlobeIcon,
 };
 
 export const ToolIcon: React.FC<{

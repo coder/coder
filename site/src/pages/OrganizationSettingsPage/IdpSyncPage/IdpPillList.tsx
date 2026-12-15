@@ -12,7 +12,7 @@ type PillListProps = {
 
 export const IdpPillList: React.FC<PillListProps> = ({ roles }) => {
 	return (
-		<div className="flex flex-row gap-2">
+		<div className="flex gap-2">
 			{roles.length > 0 ? (
 				<Badge
 					className="w-fit"
@@ -43,7 +43,7 @@ const OverflowPill: React.FC<OverflowPillProps> = ({ roles }) => {
 			</TooltipTrigger>
 
 			<TooltipContent className="px-4 py-3 border-surface-quaternary">
-				<ul className="flex flex-col gap-2 list-none my-0 pl-0">
+				<ul className="flex flex-col gap-2 my-0 pl-0">
 					{roles.map((role) => (
 						<li key={role}>
 							<Badge

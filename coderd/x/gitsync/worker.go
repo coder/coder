@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math/rand/v2"
 	"regexp"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/quartz"
 )
 
@@ -27,6 +30,19 @@ const (
 	// run. Decoupled from the polling interval so that a batch
 	// of concurrent HTTP calls has enough headroom to complete.
 	defaultTickTimeout = 30 * time.Second
+
+	// maxRateLimitRetryDelay bounds how long a rate-limited row waits before
+	// retrying so a far-future provider header cannot stall refreshes
+	// indefinitely. GitHub's primary REST rate limit is per hour, so its reset
+	// is at most an hour away; capping the padded delay at one hour can drop
+	// some padding but never retries before the reset.
+	maxRateLimitRetryDelay = time.Hour
+
+	// maxRateLimitJitter is the upper bound on per-row random jitter added to
+	// a rate-limit backoff so rows sharing one reset time do not all become due
+	// in the same tick. Matching DiffStatusTTL spreads retries across one
+	// normal refresh window without delaying recovery much further.
+	maxRateLimitJitter = DiffStatusTTL
 
 	// NoTokenBackoff is the backoff duration applied to rows
 	// whose owner has no linked external-auth token. Much longer
@@ -70,13 +86,18 @@ type Store interface {
 	UpsertChatDiffStatusReference(
 		ctx context.Context, arg database.UpsertChatDiffStatusReferenceParams,
 	) (database.ChatDiffStatus, error)
+	GetChatByID(ctx context.Context, id uuid.UUID) (database.Chat, error)
 	GetChatsByWorkspaceIDs(
 		ctx context.Context, ids []uuid.UUID,
 	) ([]database.Chat, error)
+	GetChatDiffStatusesByChatIDs(
+		ctx context.Context, chatIDs []uuid.UUID,
+	) ([]database.ChatDiffStatus, error)
 }
 
-// EventPublisher notifies the frontend of diff status changes.
-type PublishDiffStatusChangeFunc func(ctx context.Context, chatID uuid.UUID) error
+// PublishDiffStatusChangeFunc notifies the frontend that one ref's
+// diff status changed.
+type PublishDiffStatusChangeFunc func(ctx context.Context, chatID uuid.UUID, ref codersdk.DiffStatusRef) error
 
 // Worker is a background loop that periodically refreshes stale
 // chat diff statuses by delegating to a Refresher.
@@ -122,7 +143,7 @@ func NewWorker(
 }
 
 // Start launches the background loop. It blocks until ctx is
-// cancelled, then closes w.done.
+// canceled, then closes w.done.
 func (w *Worker) Start(ctx context.Context) {
 	defer close(w.done)
 
@@ -218,20 +239,33 @@ func (w *Worker) tick(ctx context.Context) {
 			w.logger.Debug(ctx, "refresh chat diff status",
 				slog.F("chat_id", res.Request.Row.ChatID),
 				slog.Error(res.Error))
-			// Apply a longer backoff for rows whose owner has
-			// no linked token — retrying every 2 minutes is
-			// pointless until the user links their account.
-			backoff := DiffStatusTTL
-			if errors.Is(res.Error, ErrNoTokenAvailable) {
+
+			now := w.clock.Now().UTC()
+			rateLimit, isRateLimited := errors.AsType[*gitprovider.RateLimitError](res.Error)
+			var backoff time.Duration
+			switch {
+			case errors.Is(res.Error, ErrNoTokenAvailable):
 				backoff = NoTokenBackoff
+			case isRateLimited:
+				// Clamp to [0, maxRateLimitRetryDelay] before adding jitter so
+				// past retry times do not leave stale_at in the past and capped
+				// rows still spread across ticks.
+				backoff = min(max(rateLimit.RetryAfter.Sub(now), 0), maxRateLimitRetryDelay)
+				//nolint:gosec // Jitter does not need cryptographic randomness.
+				backoff += rand.N(maxRateLimitJitter)
+			default:
+				// RejectedError (403/429 without a positive retry delay) and
+				// other errors use DiffStatusTTL so permission failures and
+				// transient errors are not held back for a rate-limit window.
+				backoff = DiffStatusTTL
 			}
-			// Back off so the row isn't retried immediately.
+
 			if err := w.store.BackoffChatDiffStatus(ctx,
 				database.BackoffChatDiffStatusParams{
 					ChatID:          res.Request.Row.ChatID,
 					GitRemoteOrigin: res.Request.Row.GitRemoteOrigin,
 					GitBranch:       res.Request.Row.GitBranch,
-					StaleAt:         w.clock.Now().UTC().Add(backoff),
+					StaleAt:         now.Add(backoff),
 				},
 			); err != nil {
 				w.logger.Warn(ctx, "backoff failed chat diff status",
@@ -272,7 +306,7 @@ func (w *Worker) tick(ctx context.Context) {
 			continue
 		}
 		if w.publishDiffStatusChangeFn != nil {
-			if err := w.publishDiffStatusChangeFn(ctx, res.Request.Row.ChatID); err != nil {
+			if err := w.publishDiffStatusChangeFn(ctx, res.Request.Row.ChatID, codersdk.DiffStatusRef{RemoteOrigin: res.Request.Row.GitRemoteOrigin, GitBranch: res.Request.Row.GitBranch}); err != nil {
 				w.logger.Debug(ctx, "publish diff status change",
 					slog.F("chat_id", res.Request.Row.ChatID),
 					slog.Error(err))
@@ -286,15 +320,17 @@ type MarkStaleParams struct {
 	WorkspaceID uuid.UUID
 	Branch      string
 	Origin      string
-	// ChatID, when set, targets a single chat instead of
-	// broadcasting to every chat on the workspace.
+	// ChatID, when set, targets a single chat. Subagent chats are
+	// resolved to their root chat, which owns the git refs and PRs.
+	// Both chats must be bound to WorkspaceID or the request is
+	// ignored.
 	ChatID uuid.UUID
 }
 
-// MarkStale persists the git ref for a chat (or all chats on a
-// workspace when no ChatID is provided), setting stale_at to the
-// past so the next tick picks them up. Publishes a diff status
-// event for each affected chat.
+// MarkStale persists the git ref for a chat (or for each chat on a
+// workspace that already tracks the ref when no ChatID is provided),
+// setting stale_at to the past so the next tick picks them up.
+// Publishes a diff status event for each affected chat.
 // Called from workspaceagents handlers. No goroutines spawned.
 func (w *Worker) MarkStale(ctx context.Context, p MarkStaleParams) {
 	if p.Branch == "" || p.Origin == "" {
@@ -305,12 +341,24 @@ func (w *Worker) MarkStale(ctx context.Context, p MarkStaleParams) {
 
 	// When a specific chat is identified, target it directly
 	// instead of broadcasting to every chat on the workspace.
-	// Note: this path does not verify that the chat belongs to
-	// WorkspaceID. This is safe because ChatID originates from
-	// chatd via the agent (trusted data flow), but differs from
-	// the broadcast path which filters by workspace.
+	// ChatID is supplied by the workspace agent (CODER_CHAT_ID),
+	// which anyone with access to the workspace can set, so both
+	// the requested chat and the root chat that receives the ref
+	// must be bound to the calling agent's workspace. Checking the
+	// root as well matters because rebinding a chat's workspace
+	// does not rebind its existing subagent chats.
 	if p.ChatID != uuid.Nil {
-		w.markStaleSingle(ctx, p.ChatID, p.Branch, p.Origin)
+		chat, ok := w.chatBoundToWorkspace(ctx, p.ChatID, p.WorkspaceID)
+		if !ok {
+			return
+		}
+		targetID := rootChatID(chat)
+		if targetID != chat.ID {
+			if _, ok := w.chatBoundToWorkspace(ctx, targetID, p.WorkspaceID); !ok {
+				return
+			}
+		}
+		w.markStaleSingle(ctx, targetID, p.Branch, p.Origin)
 		return
 	}
 
@@ -326,9 +374,69 @@ func (w *Worker) MarkStale(ctx context.Context, p MarkStaleParams) {
 		return
 	}
 
-	for _, chat := range chats {
-		w.markStaleSingle(ctx, chat.ID, p.Branch, p.Origin)
+	if len(chats) == 0 {
+		return
 	}
+
+	chatIDs := make([]uuid.UUID, 0, len(chats))
+	for _, chat := range chats {
+		chatIDs = append(chatIDs, chat.ID)
+	}
+
+	statuses, err := w.store.GetChatDiffStatusesByChatIDs(ctx, chatIDs)
+	if err != nil {
+		w.logger.Warn(ctx, "list chat diff statuses for git ref storage",
+			slog.F("workspace_id", p.WorkspaceID),
+			slog.Error(err))
+		return
+	}
+
+	// Without a chat ID, the report cannot tell which chat pushed.
+	// Adding the ref to every chat would make it the primary of
+	// chats that never used it, so only refresh chats that track it.
+	for _, status := range statuses {
+		if status.GitRemoteOrigin != p.Origin || status.GitBranch != p.Branch {
+			continue
+		}
+
+		w.markStaleSingle(ctx, status.ChatID, p.Branch, p.Origin)
+	}
+}
+
+// chatBoundToWorkspace loads the chat and reports whether it is bound
+// to workspaceID, logging a warning when it cannot be loaded or is not.
+func (w *Worker) chatBoundToWorkspace(
+	ctx context.Context,
+	chatID, workspaceID uuid.UUID,
+) (database.Chat, bool) {
+	chat, err := w.store.GetChatByID(ctx, chatID)
+	if err != nil {
+		w.logger.Warn(ctx, "get chat for git ref storage",
+			slog.F("chat_id", chatID),
+			slog.Error(err))
+		return database.Chat{}, false
+	}
+	if !chat.WorkspaceID.Valid || chat.WorkspaceID.UUID != workspaceID {
+		w.logger.Warn(ctx, "ignoring git ref for chat not bound to the calling workspace",
+			slog.F("chat_id", chatID),
+			slog.F("chat_workspace_id", chat.WorkspaceID),
+			slog.F("workspace_id", workspaceID))
+		return database.Chat{}, false
+	}
+	return chat, true
+}
+
+// rootChatID returns the ID of the root chat in chat's subagent tree.
+// Git refs and PRs belong to the root chat so that work done by
+// subagents shows up on the chat the user interacts with.
+func rootChatID(chat database.Chat) uuid.UUID {
+	if chat.RootChatID.Valid {
+		return chat.RootChatID.UUID
+	}
+	if chat.ParentChatID.Valid {
+		return chat.ParentChatID.UUID
+	}
+	return chat.ID
 }
 
 // originCredentials matches the user and password in an HTTP(S) remote
@@ -363,7 +471,7 @@ func (w *Worker) markStaleSingle(
 	// Notify the frontend immediately so the UI shows the
 	// branch info even before the worker refreshes PR data.
 	if w.publishDiffStatusChangeFn != nil {
-		if pubErr := w.publishDiffStatusChangeFn(ctx, chatID); pubErr != nil {
+		if pubErr := w.publishDiffStatusChangeFn(ctx, chatID, codersdk.DiffStatusRef{RemoteOrigin: origin, GitBranch: branch}); pubErr != nil {
 			w.logger.Debug(ctx, "publish diff status after mark stale",
 				slog.F("chat_id", chatID), slog.Error(pubErr))
 		}
@@ -382,62 +490,10 @@ func (w *Worker) clearStalePR(ctx context.Context, row database.ChatDiffStatus) 
 		return xerrors.Errorf("clear stale chat diff status PR: %w", err)
 	}
 	if w.publishDiffStatusChangeFn != nil {
-		if err := w.publishDiffStatusChangeFn(ctx, row.ChatID); err != nil {
+		if err := w.publishDiffStatusChangeFn(ctx, row.ChatID, codersdk.DiffStatusRef{RemoteOrigin: row.GitRemoteOrigin, GitBranch: row.GitBranch}); err != nil {
 			w.logger.Debug(ctx, "publish diff status change",
 				slog.F("chat_id", row.ChatID), slog.Error(err))
 		}
 	}
 	return nil
-}
-
-// RefreshChat synchronously refreshes a single chat's diff
-// status using the same Refresher pipeline as the background
-// worker. Returns nil, nil when no PR exists yet for the
-// branch. Called from HTTP handlers for instant feedback.
-func (w *Worker) RefreshChat(
-	ctx context.Context,
-	row database.ChatDiffStatus,
-	ownerID uuid.UUID,
-) (*database.ChatDiffStatus, error) {
-	requests := []RefreshRequest{{
-		Row:     row,
-		OwnerID: ownerID,
-	}}
-
-	results, err := w.refresher.Refresh(ctx, requests)
-	if err != nil {
-		return nil, xerrors.Errorf("refresh chat diff status: %w", err)
-	}
-
-	if len(results) == 0 {
-		return nil, nil
-	}
-	res := results[0]
-	if errors.Is(res.Error, ErrStalePullRequest) {
-		if err := w.clearStalePR(ctx, row); err != nil {
-			return nil, err
-		}
-		return nil, nil
-	}
-	if res.Error != nil {
-		return nil, xerrors.Errorf("refresh chat diff status: %w", res.Error)
-	}
-	if res.Params == nil {
-		return nil, nil
-	}
-
-	upserted, err := w.store.UpsertChatDiffStatus(ctx, *res.Params)
-	if err != nil {
-		return nil, xerrors.Errorf("upsert chat diff status: %w", err)
-	}
-
-	if w.publishDiffStatusChangeFn != nil {
-		if err := w.publishDiffStatusChangeFn(ctx, row.ChatID); err != nil {
-			w.logger.Debug(ctx, "publish diff status change",
-				slog.F("chat_id", row.ChatID),
-				slog.Error(err))
-		}
-	}
-
-	return &upserted, nil
 }

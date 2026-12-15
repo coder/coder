@@ -4,7 +4,6 @@ import { EllipsisVerticalIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useOutletContext } from "react-router";
-import { toast } from "sonner";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import {
 	groupAIBudget,
@@ -26,7 +25,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import { UsersFilter } from "#/components/Filter/UsersFilter";
+import { MembersFilter } from "#/components/Filter/MembersFilter";
 import { LastSeen } from "#/components/LastSeen/LastSeen";
 import { PaginationContainer } from "#/components/PaginationWidget/PaginationContainer";
 import {
@@ -38,6 +37,7 @@ import {
 	TableRow,
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
+import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import { formatBudgetUSD } from "#/utils/currency";
@@ -125,9 +125,12 @@ const GroupMembersPage: React.FC = () => {
 
 	return (
 		<div className="flex flex-col w-full gap-1 pb-8">
-			<UsersFilter {...filterProps} />
+			<MembersFilter {...filterProps} />
 
-			<PaginationContainer query={membersQuery} paginationUnitLabel="members">
+			<PaginationContainer
+				query={membersQuery}
+				paginationUnitLabel={{ singular: "member", plural: "members" }}
+			>
 				<Table aria-label="Group members">
 					<TableHeader>
 						<TableRow>
@@ -151,7 +154,9 @@ const GroupMembersPage: React.FC = () => {
 												<StatusIconTooltip
 													message={
 														<>
-															{aiBudgetNote} <SpendEstimateDocsLink />
+															{aiBudgetNote}
+															<br />
+															<SpendEstimateDocsLink />
 														</>
 													}
 												/>
@@ -254,7 +259,7 @@ const GroupMemberRow: React.FC<GroupMemberRowProps> = ({
 					}
 					title={member.username}
 					subtitle={
-						member.is_service_account ? "Service Account" : member.email
+						member.is_service_account ? "Service account" : member.email
 					}
 				/>
 			</TableCell>
@@ -279,9 +284,12 @@ const GroupMemberRow: React.FC<GroupMemberRowProps> = ({
 				{canUpdate && (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
-							<Button size="icon-lg" variant="subtle" aria-label="Open menu">
+							<Button
+								size="icon-lg"
+								variant="subtle"
+								aria-label={`Open menu for ${member.username}`}
+							>
 								<EllipsisVerticalIcon aria-hidden="true" />
-								<span className="sr-only">Open menu</span>
 							</Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end">

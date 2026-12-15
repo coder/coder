@@ -67,7 +67,7 @@ func TestMaybeGenerateChatTitle_TitleGenerationOverrideSetUsable(t *testing.T) {
 			Request:    req,
 		}, nil
 	})}
-	provider := database.AIProvider{
+	provider := database.AIProviderSummary{
 		ID:      providerID,
 		Name:    "primary-openai",
 		Type:    database.AIProviderTypeOpenai,
@@ -76,18 +76,13 @@ func TestMaybeGenerateChatTitle_TitleGenerationOverrideSetUsable(t *testing.T) {
 
 	db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, titleGenerationOverrideContext)).Return(orgModelOverride(chat, titleGenerationOverrideContext, overrideConfig.ID, "xhigh"), nil)
 	db.EXPECT().GetChatModelConfigByID(gomock.Any(), overrideConfig.ID).Return(overrideConfig, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(provider, nil).AnyTimes()
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-		ProviderID: providerID,
-		APIKey:     "test-key",
-	}}, nil).AnyTimes()
-	db.EXPECT().UpdateChatTitleByIDIfTitle(gomock.Any(), database.UpdateChatTitleByIDIfTitleParams{
-		ID:            chat.ID,
-		Title:         wantTitle,
-		ExpectedTitle: chat.Title,
-	}).Return(chatWithTitle(chat, wantTitle), nil)
+	expectAIProviderWithKey(db, provider)
+	db.EXPECT().UpdateChatTitleByID(gomock.Any(), database.UpdateChatTitleByIDParams{
+		ID:          chat.ID,
+		Title:       wantTitle,
+		TitleSource: database.ChatTitleSourceGenerated,
+	}).Return(chatWithGeneratedTitle(chat, wantTitle), nil)
 
-	generated := &generatedChatTitle{}
 	server := titleOverrideTestServer(db, logger)
 	server.aibridgeTransportFactory = aibridgeTestFactoryPointer(factory)
 	resolved, err := server.resolveQuickgenModel(ctx, "title", chat, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
@@ -99,15 +94,11 @@ func TestMaybeGenerateChatTitle_TitleGenerationOverrideSetUsable(t *testing.T) {
 		messages,
 		nil,
 		resolved,
-		generated,
 		logger,
 		nil,
 	)
 
 	require.Equal(t, int32(1), requestCount.Load())
-	gotTitle, ok := generated.Load()
-	require.True(t, ok)
-	require.Equal(t, wantTitle, gotTitle)
 }
 
 func TestMaybeGenerateChatTitle_TitleGenerationOverrideCallFailure(t *testing.T) {
@@ -130,13 +121,8 @@ func TestMaybeGenerateChatTitle_TitleGenerationOverrideCallFailure(t *testing.T)
 
 	db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, titleGenerationOverrideContext)).Return(orgModelOverride(chat, titleGenerationOverrideContext, overrideConfig.ID, ""), nil)
 	db.EXPECT().GetChatModelConfigByID(gomock.Any(), overrideConfig.ID).Return(overrideConfig, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-		ProviderID: providerID,
-		APIKey:     "test-key",
-	}}, nil).AnyTimes()
+	expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
-	generated := &generatedChatTitle{}
 	server := titleOverrideTestServer(db, logger)
 	server.aibridgeTransportFactory = aibridgeTestFactoryPointer(factory)
 	resolved, err := server.resolveQuickgenModel(ctx, "title", chat, modelBuildOptions{ActiveAPIKeyID: uuid.NewString()})
@@ -147,14 +133,11 @@ func TestMaybeGenerateChatTitle_TitleGenerationOverrideCallFailure(t *testing.T)
 		messages,
 		nil,
 		resolved,
-		generated,
 		logger,
 		nil,
 	)
 
 	require.Equal(t, int32(1), requestCount.Load())
-	_, ok := generated.Load()
-	require.False(t, ok)
 }
 
 func TestResolveQuickgenModel_TitleGenerationOverrideUnset(t *testing.T) {
@@ -178,7 +161,7 @@ func TestResolveQuickgenModel_TitleGenerationOverrideUnset(t *testing.T) {
 		{ChatModelConfig: database.ChatModelConfig{Model: "gpt-4.1", Enabled: true}, Provider: "openai"},
 		{ChatModelConfig: preferredConfig, Provider: preferredTitleModels[1].provider},
 	}, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
+	expectAIProvider(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
 	server := titleOverrideTestServer(db, logger)
 	resolved, err := server.resolveQuickgenModel(
@@ -230,11 +213,7 @@ func TestResolveQuickgenModel_TitleGenerationOverrideSetUsable(t *testing.T) {
 
 	db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, titleGenerationOverrideContext)).Return(orgModelOverride(chat, titleGenerationOverrideContext, overrideConfig.ID, ""), nil)
 	db.EXPECT().GetChatModelConfigByID(gomock.Any(), overrideConfig.ID).Return(overrideConfig, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-		ProviderID: providerID,
-		APIKey:     "test-key",
-	}}, nil).AnyTimes()
+	expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
 	server := titleOverrideTestServer(db, logger)
 	resolved, err := server.resolveQuickgenModel(
@@ -261,21 +240,12 @@ func TestResolveQuickgenModel_TitleGenerationOverrideAmbientCredentials(t *testi
 	overrideConfig.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
 	// Claude Platform on AWS authenticates with ambient AWS credentials and
 	// stores no API keys.
-	settings, err := json.Marshal(codersdk.AIProviderSettings{
-		ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{
-			Region:      "us-east-2",
-			WorkspaceID: "wrkspc_test",
-		},
-	})
-	require.NoError(t, err)
-	provider := aibridgeTestAIProvider(providerID, "claude-platform-aws", database.AIProviderTypeAnthropic)
-	provider.BaseUrl = "https://aws-external-anthropic.us-east-2.api.aws"
-	provider.Settings = sql.NullString{String: string(settings), Valid: true}
+	provider := aibridgeTestProvider(providerID, "claude-platform-aws", database.AIProviderTypeAnthropic)
+	provider.KeylessAuth = true
 
 	db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, titleGenerationOverrideContext)).Return(orgModelOverride(chat, titleGenerationOverrideContext, overrideConfig.ID, ""), nil)
 	db.EXPECT().GetChatModelConfigByID(gomock.Any(), overrideConfig.ID).Return(overrideConfig, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(provider, nil).MinTimes(1)
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return(nil, nil).MinTimes(1)
+	expectAIProvider(db, provider)
 
 	server := titleOverrideTestServer(db, logger)
 	resolved, err := server.resolveQuickgenModel(
@@ -303,7 +273,7 @@ func TestGenerateManualTitleCandidate_UsesSyntheticAPIKey(t *testing.T) {
 	providerID := uuid.New()
 	overrideConfig.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
 	overrideConfig.Options = modelCallSentinelOptions(t, "title-options-sentinel")
-	provider := database.AIProvider{
+	provider := database.AIProviderSummary{
 		ID:      providerID,
 		Name:    "primary-openai",
 		Type:    database.AIProviderTypeOpenai,
@@ -349,11 +319,7 @@ func TestGenerateManualTitleCandidate_UsesSyntheticAPIKey(t *testing.T) {
 	}, nil)
 	db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, titleGenerationOverrideContext)).Return(orgModelOverride(chat, titleGenerationOverrideContext, overrideConfig.ID, ""), nil)
 	db.EXPECT().GetChatModelConfigByID(gomock.Any(), overrideConfig.ID).Return(overrideConfig, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(provider, nil).AnyTimes()
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-		ProviderID: providerID,
-		APIKey:     "test-key",
-	}}, nil).AnyTimes()
+	expectAIProviderWithKey(db, provider)
 
 	server := titleOverrideTestServer(db, logger)
 	server.clock = quartz.NewReal()
@@ -373,9 +339,10 @@ func titleOverrideTestChatAndMessages(t *testing.T) (database.Chat, []database.C
 
 	userPrompt := "review pull request 123 and fix comments"
 	chat := database.Chat{
-		ID:      uuid.New(),
-		OwnerID: uuid.New(),
-		Title:   chatprompt.FallbackTitle(userPrompt),
+		ID:          uuid.New(),
+		OwnerID:     uuid.New(),
+		Title:       chatprompt.FallbackTitle(userPrompt),
+		TitleSource: database.ChatTitleSourceFallback,
 	}
 	message := mustChatMessage(
 		t,
@@ -409,7 +376,8 @@ func titleOverrideModelConfig(model string, enabled bool) database.ChatModelConf
 	}
 }
 
-func chatWithTitle(chat database.Chat, title string) database.Chat {
+func chatWithGeneratedTitle(chat database.Chat, title string) database.Chat {
 	chat.Title = title
+	chat.TitleSource = database.ChatTitleSourceGenerated
 	return chat
 }

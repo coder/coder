@@ -7,6 +7,7 @@ import {
 	MockConnectedSSHConnectionLog,
 	MockDisconnectedSSHConnectionLog,
 	MockEntitlementsWithConnectionLog,
+	MockWorkspace,
 } from "#/testHelpers/entities";
 import {
 	renderWithAuth,
@@ -99,7 +100,7 @@ describe("ConnectionLogPage", () => {
 					count_cap: 0,
 				});
 
-			const query = "type:ssh status:ongoing";
+			const query = "method:ssh status:ongoing";
 			await renderPage({ filter: query });
 
 			expect(getConnectionLogsSpy).toHaveBeenCalledWith({
@@ -109,22 +110,147 @@ describe("ConnectionLogPage", () => {
 			});
 		});
 
-		it("resets page to 1 when filter is changed", async () => {
-			await renderPage({ page: 2 });
+		it("sends the selected method to the API", async () => {
+			const getConnectionLogsSpy = vi
+				.spyOn(API, "getConnectionLogs")
+				.mockResolvedValue({
+					connection_logs: [MockConnectedSSHConnectionLog],
+					count: 1,
+					count_cap: 0,
+				});
+			await renderPage();
 
-			const getConnectionLogsSpy = vi.spyOn(API, "getConnectionLogs");
-			getConnectionLogsSpy.mockClear();
-
-			const filterField = screen.getByLabelText("Filter");
-			const query = "type:ssh status:ongoing";
-			await userEvent.type(filterField, query);
+			const user = userEvent.setup();
+			await user.click(screen.getByRole("button", { name: "Filters" }));
+			await user.hover(await screen.findByRole("option", { name: "Method" }));
+			// user-event omits relatedTarget when entering the flyout, closing it.
+			await userEvent.click(
+				await screen.findByRole("button", { name: "Web Terminal" }),
+				{ skipHover: true },
+			);
 
 			await waitFor(() =>
-				expect(getConnectionLogsSpy).toHaveBeenCalledWith({
+				expect(getConnectionLogsSpy).toHaveBeenLastCalledWith({
 					limit: DEFAULT_RECORDS_PER_PAGE,
 					offset: 0,
-					q: query,
+					q: "method:reconnecting_pty",
 				}),
+			);
+		});
+
+		it("replaces a deprecated type filter when a method is selected", async () => {
+			const getConnectionLogsSpy = vi
+				.spyOn(API, "getConnectionLogs")
+				.mockResolvedValue({
+					connection_logs: [MockConnectedSSHConnectionLog],
+					count: 1,
+					count_cap: 0,
+				});
+			await renderPage({
+				filter: "status:ongoing type:ssh app:code-server workspace_owner:alice",
+			});
+
+			const user = userEvent.setup();
+			await user.click(screen.getByRole("button", { name: "Filters" }));
+			await user.hover(await screen.findByRole("option", { name: "Method" }));
+			await userEvent.click(
+				await screen.findByRole("button", { name: "SSH" }),
+				{ skipHover: true },
+			);
+
+			await waitFor(() =>
+				expect(getConnectionLogsSpy).toHaveBeenLastCalledWith({
+					limit: DEFAULT_RECORDS_PER_PAGE,
+					offset: 0,
+					q: "status:ongoing workspace_owner:alice method:ssh app:code-server",
+				}),
+			);
+		});
+
+		it("resets page to 1 when filter is changed", async () => {
+			const getConnectionLogsSpy = vi
+				.spyOn(API, "getConnectionLogs")
+				.mockResolvedValue({
+					connection_logs: [MockConnectedSSHConnectionLog],
+					count: 100,
+					count_cap: 0,
+				});
+			await renderPage({ page: 2 });
+			expect(getConnectionLogsSpy).toHaveBeenLastCalledWith({
+				limit: DEFAULT_RECORDS_PER_PAGE,
+				offset: DEFAULT_RECORDS_PER_PAGE,
+				q: "",
+			});
+
+			const user = userEvent.setup();
+			await user.type(
+				screen.getByRole("combobox", {
+					name: "Search and filter connection logs…",
+				}),
+				"method:",
+			);
+			await user.click(await screen.findByRole("option", { name: "SSH" }));
+
+			await waitFor(() =>
+				expect(getConnectionLogsSpy).toHaveBeenLastCalledWith({
+					limit: DEFAULT_RECORDS_PER_PAGE,
+					offset: 0,
+					q: "method:ssh",
+				}),
+			);
+		});
+	});
+
+	describe("Client session metadata", () => {
+		const clientSessionId =
+			MockDisconnectedSSHConnectionLog.ssh_info.client_session_id;
+
+		beforeEach(() => {
+			vi.spyOn(API, "getConnectionLogs").mockResolvedValue({
+				connection_logs: [MockDisconnectedSSHConnectionLog],
+				count: 100,
+				count_cap: 0,
+			});
+		});
+
+		it("filters by client session ID and workspace from the first page", async () => {
+			await renderPage({ filter: "method:ssh status:completed", page: 3 });
+			const getConnectionLogsSpy = vi.mocked(API.getConnectionLogs);
+
+			const user = userEvent.setup();
+			await user.click(
+				screen.getByRole("button", { name: "Connection details" }),
+			);
+			await user.click(
+				await screen.findByRole("link", { name: "View related connections" }),
+			);
+
+			await waitFor(() =>
+				expect(getConnectionLogsSpy).toHaveBeenLastCalledWith({
+					limit: DEFAULT_RECORDS_PER_PAGE,
+					offset: 0,
+					q: `client_session_id:${clientSessionId} workspace_id:${MockWorkspace.id}`,
+				}),
+			);
+		});
+
+		it("copies the client session ID", async () => {
+			await renderPage();
+
+			// userEvent.setup() replaces navigator.clipboard, so spy after it.
+			const user = userEvent.setup();
+			const writeText = vi
+				.spyOn(navigator.clipboard, "writeText")
+				.mockResolvedValue();
+			await user.click(
+				screen.getByRole("button", { name: "Connection details" }),
+			);
+			await user.click(
+				await screen.findByRole("button", { name: "Copy client session ID" }),
+			);
+
+			await waitFor(() =>
+				expect(writeText).toHaveBeenCalledWith(clientSessionId),
 			);
 		});
 	});

@@ -89,6 +89,67 @@ func AllAIBridgeInterceptionErrorTypeValues() []AIBridgeInterceptionErrorType {
 	}
 }
 
+type AIBridgeInterceptionOrganizationSource string
+
+const (
+	AibridgeInterceptionOrganizationSourceWorkspace      AIBridgeInterceptionOrganizationSource = "workspace"
+	AibridgeInterceptionOrganizationSourceChatd          AIBridgeInterceptionOrganizationSource = "chatd"
+	AibridgeInterceptionOrganizationSourceEffectiveGroup AIBridgeInterceptionOrganizationSource = "effective_group"
+)
+
+func (e *AIBridgeInterceptionOrganizationSource) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = AIBridgeInterceptionOrganizationSource(s)
+	case string:
+		*e = AIBridgeInterceptionOrganizationSource(s)
+	default:
+		return fmt.Errorf("unsupported scan type for AIBridgeInterceptionOrganizationSource: %T", src)
+	}
+	return nil
+}
+
+type NullAIBridgeInterceptionOrganizationSource struct {
+	AIBridgeInterceptionOrganizationSource AIBridgeInterceptionOrganizationSource `json:"aibridge_interception_organization_source"`
+	Valid                                  bool                                   `json:"valid"` // Valid is true if AIBridgeInterceptionOrganizationSource is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullAIBridgeInterceptionOrganizationSource) Scan(value interface{}) error {
+	if value == nil {
+		ns.AIBridgeInterceptionOrganizationSource, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.AIBridgeInterceptionOrganizationSource.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullAIBridgeInterceptionOrganizationSource) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.AIBridgeInterceptionOrganizationSource), nil
+}
+
+func (e AIBridgeInterceptionOrganizationSource) Valid() bool {
+	switch e {
+	case AibridgeInterceptionOrganizationSourceWorkspace,
+		AibridgeInterceptionOrganizationSourceChatd,
+		AibridgeInterceptionOrganizationSourceEffectiveGroup:
+		return true
+	}
+	return false
+}
+
+func AllAIBridgeInterceptionOrganizationSourceValues() []AIBridgeInterceptionOrganizationSource {
+	return []AIBridgeInterceptionOrganizationSource{
+		AibridgeInterceptionOrganizationSourceWorkspace,
+		AibridgeInterceptionOrganizationSourceChatd,
+		AibridgeInterceptionOrganizationSourceEffectiveGroup,
+	}
+}
+
 type AIModelPriceSource string
 
 const (
@@ -535,6 +596,37 @@ const (
 	ApiKeyScopeChatProjectRead                     APIKeyScope = "chat_project:read"
 	ApiKeyScopeChatProjectUpdate                   APIKeyScope = "chat_project:update"
 	ApiKeyScopeChatProjectDelete                   APIKeyScope = "chat_project:delete"
+	ApiKeyScopeChatProjectMemory                   APIKeyScope = "chat_project_memory:*"
+	ApiKeyScopeChatProjectMemoryCreate             APIKeyScope = "chat_project_memory:create"
+	ApiKeyScopeChatProjectMemoryRead               APIKeyScope = "chat_project_memory:read"
+	ApiKeyScopeChatProjectMemoryDelete             APIKeyScope = "chat_project_memory:delete"
+	ApiKeyScopeOrganizationSkill                   APIKeyScope = "organization_skill:*"
+	ApiKeyScopeOrganizationSkillCreate             APIKeyScope = "organization_skill:create"
+	ApiKeyScopeOrganizationSkillRead               APIKeyScope = "organization_skill:read"
+	ApiKeyScopeOrganizationSkillUpdate             APIKeyScope = "organization_skill:update"
+	ApiKeyScopeOrganizationSkillDelete             APIKeyScope = "organization_skill:delete"
+	ApiKeyScopeOrganizationSkillShare              APIKeyScope = "organization_skill:share"
+	ApiKeyScopeChatProjectShare                    APIKeyScope = "chat_project:share"
+	ApiKeyScopeWorkspaceSecret                     APIKeyScope = "workspace_secret:*"
+	ApiKeyScopeWorkspaceSecretCreate               APIKeyScope = "workspace_secret:create"
+	ApiKeyScopeWorkspaceSecretRead                 APIKeyScope = "workspace_secret:read"
+	ApiKeyScopeWorkspaceSecretReadSecret           APIKeyScope = "workspace_secret:read_secret"
+	ApiKeyScopeWorkspaceSecretUpdate               APIKeyScope = "workspace_secret:update"
+	ApiKeyScopeAIProviderReadSecret                APIKeyScope = "ai_provider:read_secret"
+	ApiKeyScopeChatAutomation                      APIKeyScope = "chat_automation:*"
+	ApiKeyScopeChatAutomationCreate                APIKeyScope = "chat_automation:create"
+	ApiKeyScopeChatAutomationRead                  APIKeyScope = "chat_automation:read"
+	ApiKeyScopeChatAutomationUpdate                APIKeyScope = "chat_automation:update"
+	ApiKeyScopeChatAutomationDelete                APIKeyScope = "chat_automation:delete"
+	ApiKeyScopeChatAutomationRun                   APIKeyScope = "chat_automation:run"
+	ApiKeyScopeAIModelConfig                       APIKeyScope = "ai_model_config:*"
+	ApiKeyScopeAIModelConfigCreate                 APIKeyScope = "ai_model_config:create"
+	ApiKeyScopeAIModelConfigRead                   APIKeyScope = "ai_model_config:read"
+	ApiKeyScopeAIModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
+	ApiKeyScopeAIModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
+	ApiKeyScopeDatabaseMigrationAttempt            APIKeyScope = "database_migration_attempt:*"
+	ApiKeyScopeDatabaseMigrationAttemptRead        APIKeyScope = "database_migration_attempt:read"
+	ApiKeyScopeDatabaseMigrationAttemptUpdate      APIKeyScope = "database_migration_attempt:update"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -821,7 +913,38 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeChatProjectCreate,
 		ApiKeyScopeChatProjectRead,
 		ApiKeyScopeChatProjectUpdate,
-		ApiKeyScopeChatProjectDelete:
+		ApiKeyScopeChatProjectDelete,
+		ApiKeyScopeChatProjectMemory,
+		ApiKeyScopeChatProjectMemoryCreate,
+		ApiKeyScopeChatProjectMemoryRead,
+		ApiKeyScopeChatProjectMemoryDelete,
+		ApiKeyScopeOrganizationSkill,
+		ApiKeyScopeOrganizationSkillCreate,
+		ApiKeyScopeOrganizationSkillRead,
+		ApiKeyScopeOrganizationSkillUpdate,
+		ApiKeyScopeOrganizationSkillDelete,
+		ApiKeyScopeOrganizationSkillShare,
+		ApiKeyScopeChatProjectShare,
+		ApiKeyScopeWorkspaceSecret,
+		ApiKeyScopeWorkspaceSecretCreate,
+		ApiKeyScopeWorkspaceSecretRead,
+		ApiKeyScopeWorkspaceSecretReadSecret,
+		ApiKeyScopeWorkspaceSecretUpdate,
+		ApiKeyScopeAIProviderReadSecret,
+		ApiKeyScopeChatAutomation,
+		ApiKeyScopeChatAutomationCreate,
+		ApiKeyScopeChatAutomationRead,
+		ApiKeyScopeChatAutomationUpdate,
+		ApiKeyScopeChatAutomationDelete,
+		ApiKeyScopeChatAutomationRun,
+		ApiKeyScopeAIModelConfig,
+		ApiKeyScopeAIModelConfigCreate,
+		ApiKeyScopeAIModelConfigRead,
+		ApiKeyScopeAIModelConfigUpdate,
+		ApiKeyScopeAIModelConfigDelete,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate:
 		return true
 	}
 	return false
@@ -1077,6 +1200,37 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeChatProjectRead,
 		ApiKeyScopeChatProjectUpdate,
 		ApiKeyScopeChatProjectDelete,
+		ApiKeyScopeChatProjectMemory,
+		ApiKeyScopeChatProjectMemoryCreate,
+		ApiKeyScopeChatProjectMemoryRead,
+		ApiKeyScopeChatProjectMemoryDelete,
+		ApiKeyScopeOrganizationSkill,
+		ApiKeyScopeOrganizationSkillCreate,
+		ApiKeyScopeOrganizationSkillRead,
+		ApiKeyScopeOrganizationSkillUpdate,
+		ApiKeyScopeOrganizationSkillDelete,
+		ApiKeyScopeOrganizationSkillShare,
+		ApiKeyScopeChatProjectShare,
+		ApiKeyScopeWorkspaceSecret,
+		ApiKeyScopeWorkspaceSecretCreate,
+		ApiKeyScopeWorkspaceSecretRead,
+		ApiKeyScopeWorkspaceSecretReadSecret,
+		ApiKeyScopeWorkspaceSecretUpdate,
+		ApiKeyScopeAIProviderReadSecret,
+		ApiKeyScopeChatAutomation,
+		ApiKeyScopeChatAutomationCreate,
+		ApiKeyScopeChatAutomationRead,
+		ApiKeyScopeChatAutomationUpdate,
+		ApiKeyScopeChatAutomationDelete,
+		ApiKeyScopeChatAutomationRun,
+		ApiKeyScopeAIModelConfig,
+		ApiKeyScopeAIModelConfigCreate,
+		ApiKeyScopeAIModelConfigRead,
+		ApiKeyScopeAIModelConfigUpdate,
+		ApiKeyScopeAIModelConfigDelete,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate,
 	}
 }
 
@@ -1434,6 +1588,421 @@ func AllBuildReasonValues() []BuildReason {
 		BuildReasonSshConnection,
 		BuildReasonVscodeConnection,
 		BuildReasonJetbrainsConnection,
+	}
+}
+
+type ChatAutomationEventDelivery string
+
+const (
+	ChatAutomationEventDeliveryPoll    ChatAutomationEventDelivery = "poll"
+	ChatAutomationEventDeliveryWebhook ChatAutomationEventDelivery = "webhook"
+)
+
+func (e *ChatAutomationEventDelivery) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ChatAutomationEventDelivery(s)
+	case string:
+		*e = ChatAutomationEventDelivery(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ChatAutomationEventDelivery: %T", src)
+	}
+	return nil
+}
+
+type NullChatAutomationEventDelivery struct {
+	ChatAutomationEventDelivery ChatAutomationEventDelivery `json:"chat_automation_event_delivery"`
+	Valid                       bool                        `json:"valid"` // Valid is true if ChatAutomationEventDelivery is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullChatAutomationEventDelivery) Scan(value interface{}) error {
+	if value == nil {
+		ns.ChatAutomationEventDelivery, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ChatAutomationEventDelivery.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullChatAutomationEventDelivery) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ChatAutomationEventDelivery), nil
+}
+
+func (e ChatAutomationEventDelivery) Valid() bool {
+	switch e {
+	case ChatAutomationEventDeliveryPoll,
+		ChatAutomationEventDeliveryWebhook:
+		return true
+	}
+	return false
+}
+
+func AllChatAutomationEventDeliveryValues() []ChatAutomationEventDelivery {
+	return []ChatAutomationEventDelivery{
+		ChatAutomationEventDeliveryPoll,
+		ChatAutomationEventDeliveryWebhook,
+	}
+}
+
+type ChatAutomationInboxKind string
+
+const (
+	ChatAutomationInboxKindEvent      ChatAutomationInboxKind = "event"
+	ChatAutomationInboxKindGap        ChatAutomationInboxKind = "gap"
+	ChatAutomationInboxKindTerminated ChatAutomationInboxKind = "terminated"
+)
+
+func (e *ChatAutomationInboxKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ChatAutomationInboxKind(s)
+	case string:
+		*e = ChatAutomationInboxKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ChatAutomationInboxKind: %T", src)
+	}
+	return nil
+}
+
+type NullChatAutomationInboxKind struct {
+	ChatAutomationInboxKind ChatAutomationInboxKind `json:"chat_automation_inbox_kind"`
+	Valid                   bool                    `json:"valid"` // Valid is true if ChatAutomationInboxKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullChatAutomationInboxKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.ChatAutomationInboxKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ChatAutomationInboxKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullChatAutomationInboxKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ChatAutomationInboxKind), nil
+}
+
+func (e ChatAutomationInboxKind) Valid() bool {
+	switch e {
+	case ChatAutomationInboxKindEvent,
+		ChatAutomationInboxKindGap,
+		ChatAutomationInboxKindTerminated:
+		return true
+	}
+	return false
+}
+
+func AllChatAutomationInboxKindValues() []ChatAutomationInboxKind {
+	return []ChatAutomationInboxKind{
+		ChatAutomationInboxKindEvent,
+		ChatAutomationInboxKindGap,
+		ChatAutomationInboxKindTerminated,
+	}
+}
+
+type ChatAutomationKind string
+
+const (
+	ChatAutomationKindSchedule ChatAutomationKind = "schedule"
+	ChatAutomationKindMcpEvent ChatAutomationKind = "mcp_event"
+)
+
+func (e *ChatAutomationKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ChatAutomationKind(s)
+	case string:
+		*e = ChatAutomationKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ChatAutomationKind: %T", src)
+	}
+	return nil
+}
+
+type NullChatAutomationKind struct {
+	ChatAutomationKind ChatAutomationKind `json:"chat_automation_kind"`
+	Valid              bool               `json:"valid"` // Valid is true if ChatAutomationKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullChatAutomationKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.ChatAutomationKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ChatAutomationKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullChatAutomationKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ChatAutomationKind), nil
+}
+
+func (e ChatAutomationKind) Valid() bool {
+	switch e {
+	case ChatAutomationKindSchedule,
+		ChatAutomationKindMcpEvent:
+		return true
+	}
+	return false
+}
+
+func AllChatAutomationKindValues() []ChatAutomationKind {
+	return []ChatAutomationKind{
+		ChatAutomationKindSchedule,
+		ChatAutomationKindMcpEvent,
+	}
+}
+
+type ChatAutomationRunOutcome string
+
+const (
+	ChatAutomationRunOutcomeAccepted ChatAutomationRunOutcome = "accepted"
+	ChatAutomationRunOutcomeSkipped  ChatAutomationRunOutcome = "skipped"
+	ChatAutomationRunOutcomeRefused  ChatAutomationRunOutcome = "refused"
+)
+
+func (e *ChatAutomationRunOutcome) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ChatAutomationRunOutcome(s)
+	case string:
+		*e = ChatAutomationRunOutcome(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ChatAutomationRunOutcome: %T", src)
+	}
+	return nil
+}
+
+type NullChatAutomationRunOutcome struct {
+	ChatAutomationRunOutcome ChatAutomationRunOutcome `json:"chat_automation_run_outcome"`
+	Valid                    bool                     `json:"valid"` // Valid is true if ChatAutomationRunOutcome is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullChatAutomationRunOutcome) Scan(value interface{}) error {
+	if value == nil {
+		ns.ChatAutomationRunOutcome, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ChatAutomationRunOutcome.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullChatAutomationRunOutcome) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ChatAutomationRunOutcome), nil
+}
+
+func (e ChatAutomationRunOutcome) Valid() bool {
+	switch e {
+	case ChatAutomationRunOutcomeAccepted,
+		ChatAutomationRunOutcomeSkipped,
+		ChatAutomationRunOutcomeRefused:
+		return true
+	}
+	return false
+}
+
+func AllChatAutomationRunOutcomeValues() []ChatAutomationRunOutcome {
+	return []ChatAutomationRunOutcome{
+		ChatAutomationRunOutcomeAccepted,
+		ChatAutomationRunOutcomeSkipped,
+		ChatAutomationRunOutcomeRefused,
+	}
+}
+
+type ChatAutomationSubscriptionState string
+
+const (
+	ChatAutomationSubscriptionStateActive     ChatAutomationSubscriptionState = "active"
+	ChatAutomationSubscriptionStateTerminated ChatAutomationSubscriptionState = "terminated"
+	ChatAutomationSubscriptionStatePending    ChatAutomationSubscriptionState = "pending"
+)
+
+func (e *ChatAutomationSubscriptionState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ChatAutomationSubscriptionState(s)
+	case string:
+		*e = ChatAutomationSubscriptionState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ChatAutomationSubscriptionState: %T", src)
+	}
+	return nil
+}
+
+type NullChatAutomationSubscriptionState struct {
+	ChatAutomationSubscriptionState ChatAutomationSubscriptionState `json:"chat_automation_subscription_state"`
+	Valid                           bool                            `json:"valid"` // Valid is true if ChatAutomationSubscriptionState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullChatAutomationSubscriptionState) Scan(value interface{}) error {
+	if value == nil {
+		ns.ChatAutomationSubscriptionState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ChatAutomationSubscriptionState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullChatAutomationSubscriptionState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ChatAutomationSubscriptionState), nil
+}
+
+func (e ChatAutomationSubscriptionState) Valid() bool {
+	switch e {
+	case ChatAutomationSubscriptionStateActive,
+		ChatAutomationSubscriptionStateTerminated,
+		ChatAutomationSubscriptionStatePending:
+		return true
+	}
+	return false
+}
+
+func AllChatAutomationSubscriptionStateValues() []ChatAutomationSubscriptionState {
+	return []ChatAutomationSubscriptionState{
+		ChatAutomationSubscriptionStateActive,
+		ChatAutomationSubscriptionStateTerminated,
+		ChatAutomationSubscriptionStatePending,
+	}
+}
+
+type ChatAutomationTargetMode string
+
+const (
+	ChatAutomationTargetModeExistingChat ChatAutomationTargetMode = "existing_chat"
+	ChatAutomationTargetModeNewChat      ChatAutomationTargetMode = "new_chat"
+)
+
+func (e *ChatAutomationTargetMode) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ChatAutomationTargetMode(s)
+	case string:
+		*e = ChatAutomationTargetMode(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ChatAutomationTargetMode: %T", src)
+	}
+	return nil
+}
+
+type NullChatAutomationTargetMode struct {
+	ChatAutomationTargetMode ChatAutomationTargetMode `json:"chat_automation_target_mode"`
+	Valid                    bool                     `json:"valid"` // Valid is true if ChatAutomationTargetMode is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullChatAutomationTargetMode) Scan(value interface{}) error {
+	if value == nil {
+		ns.ChatAutomationTargetMode, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ChatAutomationTargetMode.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullChatAutomationTargetMode) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ChatAutomationTargetMode), nil
+}
+
+func (e ChatAutomationTargetMode) Valid() bool {
+	switch e {
+	case ChatAutomationTargetModeExistingChat,
+		ChatAutomationTargetModeNewChat:
+		return true
+	}
+	return false
+}
+
+func AllChatAutomationTargetModeValues() []ChatAutomationTargetMode {
+	return []ChatAutomationTargetMode{
+		ChatAutomationTargetModeExistingChat,
+		ChatAutomationTargetModeNewChat,
+	}
+}
+
+type ChatBusyBehavior string
+
+const (
+	ChatBusyBehaviorQueue ChatBusyBehavior = "queue"
+	ChatBusyBehaviorSteer ChatBusyBehavior = "steer"
+)
+
+func (e *ChatBusyBehavior) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ChatBusyBehavior(s)
+	case string:
+		*e = ChatBusyBehavior(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ChatBusyBehavior: %T", src)
+	}
+	return nil
+}
+
+type NullChatBusyBehavior struct {
+	ChatBusyBehavior ChatBusyBehavior `json:"chat_busy_behavior"`
+	Valid            bool             `json:"valid"` // Valid is true if ChatBusyBehavior is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullChatBusyBehavior) Scan(value interface{}) error {
+	if value == nil {
+		ns.ChatBusyBehavior, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ChatBusyBehavior.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullChatBusyBehavior) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ChatBusyBehavior), nil
+}
+
+func (e ChatBusyBehavior) Valid() bool {
+	switch e {
+	case ChatBusyBehaviorQueue,
+		ChatBusyBehaviorSteer:
+		return true
+	}
+	return false
+}
+
+func AllChatBusyBehaviorValues() []ChatBusyBehavior {
+	return []ChatBusyBehavior{
+		ChatBusyBehaviorQueue,
+		ChatBusyBehaviorSteer,
 	}
 }
 
@@ -1872,6 +2441,7 @@ const (
 	ChatStatusError          ChatStatus = "error"
 	ChatStatusRequiresAction ChatStatus = "requires_action"
 	ChatStatusInterrupting   ChatStatus = "interrupting"
+	ChatStatusPaused         ChatStatus = "paused"
 )
 
 func (e *ChatStatus) Scan(src interface{}) error {
@@ -1915,7 +2485,8 @@ func (e ChatStatus) Valid() bool {
 		ChatStatusRunning,
 		ChatStatusError,
 		ChatStatusRequiresAction,
-		ChatStatusInterrupting:
+		ChatStatusInterrupting,
+		ChatStatusPaused:
 		return true
 	}
 	return false
@@ -1928,6 +2499,136 @@ func AllChatStatusValues() []ChatStatus {
 		ChatStatusError,
 		ChatStatusRequiresAction,
 		ChatStatusInterrupting,
+		ChatStatusPaused,
+	}
+}
+
+// Where a chat title came from, in ascending rank. A title write applies only when its source ranks at or above the current source. fallback: derived from the first prompt, or the default title of a chat created without one. generated: written by automatic title generation. user: supplied by the caller at creation or by rename.
+type ChatTitleSource string
+
+const (
+	ChatTitleSourceFallback  ChatTitleSource = "fallback"
+	ChatTitleSourceGenerated ChatTitleSource = "generated"
+	ChatTitleSourceUser      ChatTitleSource = "user"
+)
+
+func (e *ChatTitleSource) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ChatTitleSource(s)
+	case string:
+		*e = ChatTitleSource(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ChatTitleSource: %T", src)
+	}
+	return nil
+}
+
+type NullChatTitleSource struct {
+	ChatTitleSource ChatTitleSource `json:"chat_title_source"`
+	Valid           bool            `json:"valid"` // Valid is true if ChatTitleSource is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullChatTitleSource) Scan(value interface{}) error {
+	if value == nil {
+		ns.ChatTitleSource, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ChatTitleSource.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullChatTitleSource) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ChatTitleSource), nil
+}
+
+func (e ChatTitleSource) Valid() bool {
+	switch e {
+	case ChatTitleSourceFallback,
+		ChatTitleSourceGenerated,
+		ChatTitleSourceUser:
+		return true
+	}
+	return false
+}
+
+func AllChatTitleSourceValues() []ChatTitleSource {
+	return []ChatTitleSource{
+		ChatTitleSourceFallback,
+		ChatTitleSourceGenerated,
+		ChatTitleSourceUser,
+	}
+}
+
+type ConnectionLogMethod string
+
+const (
+	ConnectionLogMethodSSH             ConnectionLogMethod = "ssh"
+	ConnectionLogMethodReconnectingPTY ConnectionLogMethod = "reconnecting_pty"
+	ConnectionLogMethodWorkspaceApp    ConnectionLogMethod = "workspace_app"
+	ConnectionLogMethodPortForwarding  ConnectionLogMethod = "port_forwarding"
+	ConnectionLogMethodTunnel          ConnectionLogMethod = "tunnel"
+)
+
+func (e *ConnectionLogMethod) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ConnectionLogMethod(s)
+	case string:
+		*e = ConnectionLogMethod(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ConnectionLogMethod: %T", src)
+	}
+	return nil
+}
+
+type NullConnectionLogMethod struct {
+	ConnectionLogMethod ConnectionLogMethod `json:"connection_log_method"`
+	Valid               bool                `json:"valid"` // Valid is true if ConnectionLogMethod is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullConnectionLogMethod) Scan(value interface{}) error {
+	if value == nil {
+		ns.ConnectionLogMethod, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ConnectionLogMethod.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullConnectionLogMethod) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ConnectionLogMethod), nil
+}
+
+func (e ConnectionLogMethod) Valid() bool {
+	switch e {
+	case ConnectionLogMethodSSH,
+		ConnectionLogMethodReconnectingPTY,
+		ConnectionLogMethodWorkspaceApp,
+		ConnectionLogMethodPortForwarding,
+		ConnectionLogMethodTunnel:
+		return true
+	}
+	return false
+}
+
+func AllConnectionLogMethodValues() []ConnectionLogMethod {
+	return []ConnectionLogMethod{
+		ConnectionLogMethodSSH,
+		ConnectionLogMethodReconnectingPTY,
+		ConnectionLogMethodWorkspaceApp,
+		ConnectionLogMethodPortForwarding,
+		ConnectionLogMethodTunnel,
 	}
 }
 
@@ -1986,79 +2687,6 @@ func AllConnectionStatusValues() []ConnectionStatus {
 	return []ConnectionStatus{
 		ConnectionStatusConnected,
 		ConnectionStatusDisconnected,
-	}
-}
-
-type ConnectionType string
-
-const (
-	ConnectionTypeSsh             ConnectionType = "ssh"
-	ConnectionTypeVscode          ConnectionType = "vscode"
-	ConnectionTypeJetbrains       ConnectionType = "jetbrains"
-	ConnectionTypeReconnectingPty ConnectionType = "reconnecting_pty"
-	ConnectionTypeWorkspaceApp    ConnectionType = "workspace_app"
-	ConnectionTypePortForwarding  ConnectionType = "port_forwarding"
-	ConnectionTypeTunnel          ConnectionType = "tunnel"
-)
-
-func (e *ConnectionType) Scan(src interface{}) error {
-	switch s := src.(type) {
-	case []byte:
-		*e = ConnectionType(s)
-	case string:
-		*e = ConnectionType(s)
-	default:
-		return fmt.Errorf("unsupported scan type for ConnectionType: %T", src)
-	}
-	return nil
-}
-
-type NullConnectionType struct {
-	ConnectionType ConnectionType `json:"connection_type"`
-	Valid          bool           `json:"valid"` // Valid is true if ConnectionType is not NULL
-}
-
-// Scan implements the Scanner interface.
-func (ns *NullConnectionType) Scan(value interface{}) error {
-	if value == nil {
-		ns.ConnectionType, ns.Valid = "", false
-		return nil
-	}
-	ns.Valid = true
-	return ns.ConnectionType.Scan(value)
-}
-
-// Value implements the driver Valuer interface.
-func (ns NullConnectionType) Value() (driver.Value, error) {
-	if !ns.Valid {
-		return nil, nil
-	}
-	return string(ns.ConnectionType), nil
-}
-
-func (e ConnectionType) Valid() bool {
-	switch e {
-	case ConnectionTypeSsh,
-		ConnectionTypeVscode,
-		ConnectionTypeJetbrains,
-		ConnectionTypeReconnectingPty,
-		ConnectionTypeWorkspaceApp,
-		ConnectionTypePortForwarding,
-		ConnectionTypeTunnel:
-		return true
-	}
-	return false
-}
-
-func AllConnectionTypeValues() []ConnectionType {
-	return []ConnectionType{
-		ConnectionTypeSsh,
-		ConnectionTypeVscode,
-		ConnectionTypeJetbrains,
-		ConnectionTypeReconnectingPty,
-		ConnectionTypeWorkspaceApp,
-		ConnectionTypePortForwarding,
-		ConnectionTypeTunnel,
 	}
 }
 
@@ -3642,48 +4270,56 @@ func AllProvisionerTypeValues() []ProvisionerType {
 type ResourceType string
 
 const (
-	ResourceTypeOrganization                ResourceType = "organization"
-	ResourceTypeTemplate                    ResourceType = "template"
-	ResourceTypeTemplateVersion             ResourceType = "template_version"
-	ResourceTypeUser                        ResourceType = "user"
-	ResourceTypeWorkspace                   ResourceType = "workspace"
-	ResourceTypeGitSshKey                   ResourceType = "git_ssh_key"
-	ResourceTypeApiKey                      ResourceType = "api_key"
-	ResourceTypeGroup                       ResourceType = "group"
-	ResourceTypeWorkspaceBuild              ResourceType = "workspace_build"
-	ResourceTypeLicense                     ResourceType = "license"
-	ResourceTypeWorkspaceProxy              ResourceType = "workspace_proxy"
-	ResourceTypeConvertLogin                ResourceType = "convert_login"
-	ResourceTypeHealthSettings              ResourceType = "health_settings"
-	ResourceTypeOauth2ProviderApp           ResourceType = "oauth2_provider_app"
-	ResourceTypeOauth2ProviderAppSecret     ResourceType = "oauth2_provider_app_secret"
-	ResourceTypeCustomRole                  ResourceType = "custom_role"
-	ResourceTypeOrganizationMember          ResourceType = "organization_member"
-	ResourceTypeNotificationsSettings       ResourceType = "notifications_settings"
-	ResourceTypeNotificationTemplate        ResourceType = "notification_template"
-	ResourceTypeIdpSyncSettingsOrganization ResourceType = "idp_sync_settings_organization"
-	ResourceTypeIdpSyncSettingsGroup        ResourceType = "idp_sync_settings_group"
-	ResourceTypeIdpSyncSettingsRole         ResourceType = "idp_sync_settings_role"
-	ResourceTypeWorkspaceAgent              ResourceType = "workspace_agent"
-	ResourceTypeWorkspaceApp                ResourceType = "workspace_app"
-	ResourceTypePrebuildsSettings           ResourceType = "prebuilds_settings"
-	ResourceTypeTask                        ResourceType = "task"
-	ResourceTypeAISeat                      ResourceType = "ai_seat"
-	ResourceTypeChat                        ResourceType = "chat"
-	ResourceTypeUserSecret                  ResourceType = "user_secret"
-	ResourceTypeAIProvider                  ResourceType = "ai_provider"
-	ResourceTypeAIProviderKey               ResourceType = "ai_provider_key"
-	ResourceTypeGroupAIBudget               ResourceType = "group_ai_budget"
-	ResourceTypeUserSkill                   ResourceType = "user_skill"
-	ResourceTypeAIGatewayKey                ResourceType = "ai_gateway_key"
-	ResourceTypeUserAIBudgetOverride        ResourceType = "user_ai_budget_override"
-	ResourceTypeOauth2ProviderSettings      ResourceType = "oauth2_provider_settings"
-	ResourceTypeChatInstructionSettings     ResourceType = "chat_instruction_settings"
-	ResourceTypeMCPServerConfig             ResourceType = "mcp_server_config"
-	ResourceTypeChatModelConfig             ResourceType = "chat_model_config"
-	ResourceTypeChatOperationalSettings     ResourceType = "chat_operational_settings"
-	ResourceTypeExperimentRule              ResourceType = "experiment_rule"
-	ResourceTypeChatProject                 ResourceType = "chat_project"
+	ResourceTypeOrganization                  ResourceType = "organization"
+	ResourceTypeTemplate                      ResourceType = "template"
+	ResourceTypeTemplateVersion               ResourceType = "template_version"
+	ResourceTypeUser                          ResourceType = "user"
+	ResourceTypeWorkspace                     ResourceType = "workspace"
+	ResourceTypeGitSshKey                     ResourceType = "git_ssh_key"
+	ResourceTypeApiKey                        ResourceType = "api_key"
+	ResourceTypeGroup                         ResourceType = "group"
+	ResourceTypeWorkspaceBuild                ResourceType = "workspace_build"
+	ResourceTypeLicense                       ResourceType = "license"
+	ResourceTypeWorkspaceProxy                ResourceType = "workspace_proxy"
+	ResourceTypeConvertLogin                  ResourceType = "convert_login"
+	ResourceTypeHealthSettings                ResourceType = "health_settings"
+	ResourceTypeOauth2ProviderApp             ResourceType = "oauth2_provider_app"
+	ResourceTypeOauth2ProviderAppSecret       ResourceType = "oauth2_provider_app_secret"
+	ResourceTypeCustomRole                    ResourceType = "custom_role"
+	ResourceTypeOrganizationMember            ResourceType = "organization_member"
+	ResourceTypeNotificationsSettings         ResourceType = "notifications_settings"
+	ResourceTypeNotificationTemplate          ResourceType = "notification_template"
+	ResourceTypeIdpSyncSettingsOrganization   ResourceType = "idp_sync_settings_organization"
+	ResourceTypeIdpSyncSettingsGroup          ResourceType = "idp_sync_settings_group"
+	ResourceTypeIdpSyncSettingsRole           ResourceType = "idp_sync_settings_role"
+	ResourceTypeWorkspaceAgent                ResourceType = "workspace_agent"
+	ResourceTypeWorkspaceApp                  ResourceType = "workspace_app"
+	ResourceTypePrebuildsSettings             ResourceType = "prebuilds_settings"
+	ResourceTypeTask                          ResourceType = "task"
+	ResourceTypeAISeat                        ResourceType = "ai_seat"
+	ResourceTypeChat                          ResourceType = "chat"
+	ResourceTypeUserSecret                    ResourceType = "user_secret"
+	ResourceTypeAIProvider                    ResourceType = "ai_provider"
+	ResourceTypeAIProviderKey                 ResourceType = "ai_provider_key"
+	ResourceTypeGroupAIBudget                 ResourceType = "group_ai_budget"
+	ResourceTypeUserSkill                     ResourceType = "user_skill"
+	ResourceTypeAIGatewayKey                  ResourceType = "ai_gateway_key"
+	ResourceTypeUserAIBudgetOverride          ResourceType = "user_ai_budget_override"
+	ResourceTypeOauth2ProviderSettings        ResourceType = "oauth2_provider_settings"
+	ResourceTypeChatInstructionSettings       ResourceType = "chat_instruction_settings"
+	ResourceTypeMCPServerConfig               ResourceType = "mcp_server_config"
+	ResourceTypeChatModelConfig               ResourceType = "chat_model_config"
+	ResourceTypeChatOperationalSettings       ResourceType = "chat_operational_settings"
+	ResourceTypeExperimentRule                ResourceType = "experiment_rule"
+	ResourceTypeChatProject                   ResourceType = "chat_project"
+	ResourceTypeChatAutomation                ResourceType = "chat_automation"
+	ResourceTypeChatProjectMemory             ResourceType = "chat_project_memory"
+	ResourceTypeChatOrganizationSystemPrompt  ResourceType = "chat_organization_system_prompt"
+	ResourceTypeChatProjectInstructions       ResourceType = "chat_project_instructions"
+	ResourceTypeOrganizationSkill             ResourceType = "organization_skill"
+	ResourceTypeChatProjectSkill              ResourceType = "chat_project_skill"
+	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
+	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -3764,7 +4400,15 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeChatModelConfig,
 		ResourceTypeChatOperationalSettings,
 		ResourceTypeExperimentRule,
-		ResourceTypeChatProject:
+		ResourceTypeChatProject,
+		ResourceTypeChatAutomation,
+		ResourceTypeChatProjectMemory,
+		ResourceTypeChatOrganizationSystemPrompt,
+		ResourceTypeChatProjectInstructions,
+		ResourceTypeOrganizationSkill,
+		ResourceTypeChatProjectSkill,
+		ResourceTypeChatOrganizationModelOverride,
+		ResourceTypeChatUserModelOverride:
 		return true
 	}
 	return false
@@ -3814,6 +4458,14 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatOperationalSettings,
 		ResourceTypeExperimentRule,
 		ResourceTypeChatProject,
+		ResourceTypeChatAutomation,
+		ResourceTypeChatProjectMemory,
+		ResourceTypeChatOrganizationSystemPrompt,
+		ResourceTypeChatProjectInstructions,
+		ResourceTypeOrganizationSkill,
+		ResourceTypeChatProjectSkill,
+		ResourceTypeChatOrganizationModelOverride,
+		ResourceTypeChatUserModelOverride,
 	}
 }
 
@@ -4067,6 +4719,7 @@ const (
 	WorkspaceAgentContextBodyKindHook            WorkspaceAgentContextBodyKind = "hook"
 	WorkspaceAgentContextBodyKindSubagent        WorkspaceAgentContextBodyKind = "subagent"
 	WorkspaceAgentContextBodyKindCommand         WorkspaceAgentContextBodyKind = "command"
+	WorkspaceAgentContextBodyKindAcpHarness      WorkspaceAgentContextBodyKind = "acp_harness"
 )
 
 func (e *WorkspaceAgentContextBodyKind) Scan(src interface{}) error {
@@ -4113,7 +4766,8 @@ func (e WorkspaceAgentContextBodyKind) Valid() bool {
 		WorkspaceAgentContextBodyKindPlugin,
 		WorkspaceAgentContextBodyKindHook,
 		WorkspaceAgentContextBodyKindSubagent,
-		WorkspaceAgentContextBodyKindCommand:
+		WorkspaceAgentContextBodyKindCommand,
+		WorkspaceAgentContextBodyKindAcpHarness:
 		return true
 	}
 	return false
@@ -4129,6 +4783,7 @@ func AllWorkspaceAgentContextBodyKindValues() []WorkspaceAgentContextBodyKind {
 		WorkspaceAgentContextBodyKindHook,
 		WorkspaceAgentContextBodyKindSubagent,
 		WorkspaceAgentContextBodyKindCommand,
+		WorkspaceAgentContextBodyKindAcpHarness,
 	}
 }
 
@@ -4398,7 +5053,7 @@ func AllWorkspaceAgentScriptTimingStageValues() []WorkspaceAgentScriptTimingStag
 	}
 }
 
-// What the exit status of the script is.
+// The terminal outcome of a script execution.
 type WorkspaceAgentScriptTimingStatus string
 
 const (
@@ -4406,6 +5061,8 @@ const (
 	WorkspaceAgentScriptTimingStatusExitFailure   WorkspaceAgentScriptTimingStatus = "exit_failure"
 	WorkspaceAgentScriptTimingStatusTimedOut      WorkspaceAgentScriptTimingStatus = "timed_out"
 	WorkspaceAgentScriptTimingStatusPipesLeftOpen WorkspaceAgentScriptTimingStatus = "pipes_left_open"
+	WorkspaceAgentScriptTimingStatusSkipped       WorkspaceAgentScriptTimingStatus = "skipped"
+	WorkspaceAgentScriptTimingStatusCanceled      WorkspaceAgentScriptTimingStatus = "canceled"
 )
 
 func (e *WorkspaceAgentScriptTimingStatus) Scan(src interface{}) error {
@@ -4448,7 +5105,9 @@ func (e WorkspaceAgentScriptTimingStatus) Valid() bool {
 	case WorkspaceAgentScriptTimingStatusOk,
 		WorkspaceAgentScriptTimingStatusExitFailure,
 		WorkspaceAgentScriptTimingStatusTimedOut,
-		WorkspaceAgentScriptTimingStatusPipesLeftOpen:
+		WorkspaceAgentScriptTimingStatusPipesLeftOpen,
+		WorkspaceAgentScriptTimingStatusSkipped,
+		WorkspaceAgentScriptTimingStatusCanceled:
 		return true
 	}
 	return false
@@ -4460,6 +5119,8 @@ func AllWorkspaceAgentScriptTimingStatusValues() []WorkspaceAgentScriptTimingSta
 		WorkspaceAgentScriptTimingStatusExitFailure,
 		WorkspaceAgentScriptTimingStatusTimedOut,
 		WorkspaceAgentScriptTimingStatusPipesLeftOpen,
+		WorkspaceAgentScriptTimingStatusSkipped,
+		WorkspaceAgentScriptTimingStatusCanceled,
 	}
 }
 
@@ -4716,6 +5377,64 @@ func AllWorkspaceAppStatusStateValues() []WorkspaceAppStatusState {
 	}
 }
 
+type WorkspaceSecretSource string
+
+const (
+	WorkspaceSecretSourceRequest      WorkspaceSecretSource = "request"
+	WorkspaceSecretSourceCarryForward WorkspaceSecretSource = "carry_forward"
+)
+
+func (e *WorkspaceSecretSource) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = WorkspaceSecretSource(s)
+	case string:
+		*e = WorkspaceSecretSource(s)
+	default:
+		return fmt.Errorf("unsupported scan type for WorkspaceSecretSource: %T", src)
+	}
+	return nil
+}
+
+type NullWorkspaceSecretSource struct {
+	WorkspaceSecretSource WorkspaceSecretSource `json:"workspace_secret_source"`
+	Valid                 bool                  `json:"valid"` // Valid is true if WorkspaceSecretSource is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullWorkspaceSecretSource) Scan(value interface{}) error {
+	if value == nil {
+		ns.WorkspaceSecretSource, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.WorkspaceSecretSource.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullWorkspaceSecretSource) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.WorkspaceSecretSource), nil
+}
+
+func (e WorkspaceSecretSource) Valid() bool {
+	switch e {
+	case WorkspaceSecretSourceRequest,
+		WorkspaceSecretSourceCarryForward:
+		return true
+	}
+	return false
+}
+
+func AllWorkspaceSecretSourceValues() []WorkspaceSecretSource {
+	return []WorkspaceSecretSource{
+		WorkspaceSecretSourceRequest,
+		WorkspaceSecretSourceCarryForward,
+	}
+}
+
 type WorkspaceTransition string
 
 const (
@@ -4813,6 +5532,10 @@ type AIBridgeInterception struct {
 	ErrorMessage sql.NullString `db:"error_message" json:"error_message"`
 	// The workspace in which the agent ran. NULL when no workspace context is available.
 	WorkspaceID uuid.NullUUID `db:"workspace_id" json:"workspace_id"`
+	// The organization the interception was attributed to. NULL when no organization was resolved.
+	OrganizationID uuid.NullUUID `db:"organization_id" json:"organization_id"`
+	// How organization_id was chosen. NULL exactly when organization_id is NULL.
+	OrganizationSource NullAIBridgeInterceptionOrganizationSource `db:"organization_source" json:"organization_source"`
 }
 
 // Audit log of model thinking in intercepted requests in AI Bridge
@@ -4890,6 +5613,22 @@ type AIGatewayKey struct {
 	LastHeartbeatAt sql.NullTime `db:"last_heartbeat_at" json:"last_heartbeat_at"`
 }
 
+// AI Governance configuration for one model on one configured AI provider within one organization. The token prices override site-wide prices in ai_model_prices.
+type AIModelConfig struct {
+	ID              uuid.UUID     `db:"id" json:"id"`
+	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
+	ProviderID      uuid.UUID     `db:"provider_id" json:"provider_id"`
+	Model           string        `db:"model" json:"model"`
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedAt       time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt       time.Time     `db:"updated_at" json:"updated_at"`
+	// Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.
+	Deleted bool `db:"deleted" json:"deleted"`
+}
+
 // Per-model token prices used by AI Bridge to compute interception cost.
 type AIModelPrice struct {
 	Provider        string        `db:"provider" json:"provider"`
@@ -4922,6 +5661,8 @@ type AIProvider struct {
 	CreatedAt     time.Time      `db:"created_at" json:"created_at"`
 	UpdatedAt     time.Time      `db:"updated_at" json:"updated_at"`
 	Icon          string         `db:"icon" json:"icon"`
+	// Whether the settings let the provider authenticate without a key. Written with settings, which SQL cannot read when they are encrypted.
+	SupportsKeylessAuth bool `db:"supports_keyless_auth" json:"supports_keyless_auth"`
 }
 
 // API keys associated with AI providers. Bedrock providers have zero keys (they authenticate via settings). OpenAI and Anthropic providers have one or more keys for failover.
@@ -4934,6 +5675,21 @@ type AIProviderKey struct {
 	ApiKeyKeyID sql.NullString `db:"api_key_key_id" json:"api_key_key_id"`
 	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
+}
+
+// What the ai_provider read action may see. Never add the base URL, the settings or a key.
+type AIProviderSummary struct {
+	ID          uuid.UUID      `db:"id" json:"id"`
+	Type        AIProviderType `db:"type" json:"type"`
+	Name        string         `db:"name" json:"name"`
+	DisplayName sql.NullString `db:"display_name" json:"display_name"`
+	Icon        string         `db:"icon" json:"icon"`
+	Enabled     bool           `db:"enabled" json:"enabled"`
+	Deleted     bool           `db:"deleted" json:"deleted"`
+	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
+	HasKey      bool           `db:"has_key" json:"has_key"`
+	KeylessAuth bool           `db:"keyless_auth" json:"keyless_auth"`
 }
 
 type AISeatState struct {
@@ -5098,6 +5854,94 @@ type Chat struct {
 	ContextDirtyResources    pqtype.NullRawMessage   `db:"context_dirty_resources" json:"context_dirty_resources"`
 	ContextError             string                  `db:"context_error" json:"context_error"`
 	CompactionRequestedAt    sql.NullTime            `db:"compaction_requested_at" json:"compaction_requested_at"`
+	TitleSource              ChatTitleSource         `db:"title_source" json:"title_source"`
+	TitleUpdatedAt           time.Time               `db:"title_updated_at" json:"title_updated_at"`
+	AutomationID             uuid.NullUUID           `db:"automation_id" json:"automation_id"`
+}
+
+// Saved prompts that Coder sends to a chat as their owner when the automation runs.
+type ChatAutomation struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	Name           string    `db:"name" json:"name"`
+	// Chat whose agent created the automation. NULL when a person created it or after that chat is deleted.
+	CreatedByChatID uuid.NullUUID            `db:"created_by_chat_id" json:"created_by_chat_id"`
+	Kind            ChatAutomationKind       `db:"kind" json:"kind"`
+	Enabled         bool                     `db:"enabled" json:"enabled"`
+	Prompt          string                   `db:"prompt" json:"prompt"`
+	TargetMode      ChatAutomationTargetMode `db:"target_mode" json:"target_mode"`
+	// Target of an existing_chat automation. NULL after the target chat is deleted.
+	TargetChatID         uuid.NullUUID `db:"target_chat_id" json:"target_chat_id"`
+	NewChatModelConfigID uuid.NullUUID `db:"new_chat_model_config_id" json:"new_chat_model_config_id"`
+	// Project for the chats a new_chat automation creates. NULL when it has none or after the project is deleted.
+	ProjectID        uuid.NullUUID  `db:"project_id" json:"project_id"`
+	ScheduleCron     sql.NullString `db:"schedule_cron" json:"schedule_cron"`
+	ScheduleTimeZone sql.NullString `db:"schedule_time_zone" json:"schedule_time_zone"`
+	// The next occurrence to run. NULL when none is pending.
+	ScheduleNextRunAt sql.NullTime                 `db:"schedule_next_run_at" json:"schedule_next_run_at"`
+	LastRunAt         sql.NullTime                 `db:"last_run_at" json:"last_run_at"`
+	LastRunOutcome    NullChatAutomationRunOutcome `db:"last_run_outcome" json:"last_run_outcome"`
+	LastRunReason     sql.NullString               `db:"last_run_reason" json:"last_run_reason"`
+	// Chat of the latest run. No foreign key: the chat can be deleted.
+	LastRunChatID uuid.NullUUID `db:"last_run_chat_id" json:"last_run_chat_id"`
+	CreatedAt     time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt     time.Time     `db:"updated_at" json:"updated_at"`
+	// Skipped and refused runs since the last accepted run.
+	LastRunUnacceptedCount int32 `db:"last_run_unaccepted_count" json:"last_run_unaccepted_count"`
+}
+
+// Events and notices that every delivery mode appends, in arrival order, until a run sends them to the chat.
+type ChatAutomationEventInbox struct {
+	ID           int64                   `db:"id" json:"id"`
+	AutomationID uuid.UUID               `db:"automation_id" json:"automation_id"`
+	Kind         ChatAutomationInboxKind `db:"kind" json:"kind"`
+	EventID      sql.NullString          `db:"event_id" json:"event_id"`
+	EventName    sql.NullString          `db:"event_name" json:"event_name"`
+	OccurredAt   sql.NullTime            `db:"occurred_at" json:"occurred_at"`
+	Data         pqtype.NullRawMessage   `db:"data" json:"data"`
+	// The note of a gap row or the reason of a terminated row.
+	Detail      sql.NullString `db:"detail" json:"detail"`
+	ReceivedAt  time.Time      `db:"received_at" json:"received_at"`
+	DeliveredAt sql.NullTime   `db:"delivered_at" json:"delivered_at"`
+	// The subscription generation that received the row.
+	Generation int32 `db:"generation" json:"generation"`
+}
+
+// The MCP event that an mcp_event chat automation subscribes to.
+type ChatAutomationMCPSubscription struct {
+	AutomationID uuid.UUID `db:"automation_id" json:"automation_id"`
+	// NULL after the MCP server config is deleted; the poll loop then terminates the subscription.
+	MCPServerConfigID uuid.NullUUID                   `db:"mcp_server_config_id" json:"mcp_server_config_id"`
+	EventName         string                          `db:"event_name" json:"event_name"`
+	Arguments         json.RawMessage                 `db:"arguments" json:"arguments"`
+	Delivery          ChatAutomationEventDelivery     `db:"delivery" json:"delivery"`
+	State             ChatAutomationSubscriptionState `db:"state" json:"state"`
+	// Opaque server cursor. NULL polls from now, or the event type does not replay.
+	Cursor sql.NullString `db:"cursor" json:"cursor"`
+	// When the next poll is due. A claim moves it ahead as a lease.
+	NextPollAt sql.NullTime `db:"next_poll_at" json:"next_poll_at"`
+	// When pending inbox rows may next be sent to the chat. A claim moves it ahead as a lease.
+	DrainAfter time.Time      `db:"drain_after" json:"drain_after"`
+	LastError  sql.NullString `db:"last_error" json:"last_error"`
+	CreatedAt  time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt  time.Time      `db:"updated_at" json:"updated_at"`
+	// The id that the MCP server derived for a webhook subscription and sends in X-MCP-Subscription-Id.
+	WebhookSubscriptionID sql.NullString `db:"webhook_subscription_id" json:"webhook_subscription_id"`
+	// When the MCP server's grant of a webhook subscription expires.
+	RefreshBefore sql.NullTime `db:"refresh_before" json:"refresh_before"`
+	// When a webhook subscription is next subscribed again. A claim moves it ahead as a lease.
+	RenewAt sql.NullTime `db:"renew_at" json:"renew_at"`
+	// Counts the resets of the subscription, as when its MCP server config points at another server. Event IDs deduplicate within one generation.
+	Generation int32 `db:"generation" json:"generation"`
+}
+
+// The Standard Webhooks secret that signs the deliveries of a webhook subscription.
+type ChatAutomationWebhookSecret struct {
+	AutomationID uuid.UUID `db:"automation_id" json:"automation_id"`
+	Secret       string    `db:"secret" json:"secret"`
+	// The ID of the key used to encrypt the secret. If this is NULL, the secret is not encrypted.
+	SecretKeyID sql.NullString `db:"secret_key_id" json:"secret_key_id"`
 }
 
 // Per-chat pinned copy of the agent context resources a chat is hydrated against. Copied from workspace_agent_context_resources at chat hydration and context refresh; survives agent replacement and workspace rebuilds.
@@ -5121,6 +5965,8 @@ type ChatContextResource struct {
 	SourcePath string    `db:"source_path" json:"source_path"`
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt  time.Time `db:"updated_at" json:"updated_at"`
+	// Agent Plugin name: the plugin's own name on an OK plugin row, the owning plugin's name on a skill or mcp_server row the plugin ships, and empty otherwise.
+	PluginName string `db:"plugin_name" json:"plugin_name"`
 }
 
 type ChatDebugRun struct {
@@ -5258,6 +6104,8 @@ type ChatMessage struct {
 	SearchTsvConfig NullChatMessageSearchTsvConfig `db:"search_tsv_config" json:"search_tsv_config"`
 	// ID of the chat_queued_messages row this message was promoted from. NULL when the message was not promoted from the queue, or when a version that did not record the link wrote it. Not a foreign key: promotion deletes the queued row in the same transaction.
 	QueuedMessageID sql.NullInt64 `db:"queued_message_id" json:"queued_message_id"`
+	// Chat automation whose run sent this message. Not a foreign key: it stays after the automation is deleted.
+	AutomationID uuid.NullUUID `db:"automation_id" json:"automation_id"`
 }
 
 type ChatModelConfig struct {
@@ -5289,6 +6137,14 @@ type ChatOrganizationModelOverride struct {
 	ReasoningEffort sql.NullString `db:"reasoning_effort" json:"reasoning_effort"`
 }
 
+// Organization-scoped system prompts added after the deployment system prompt when Coder Agents chats are created.
+type ChatOrganizationSystemPrompt struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	SystemPrompt   string    `db:"system_prompt" json:"system_prompt"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+}
+
 // Organization-scoped projects that group agent chats.
 type ChatProject struct {
 	ID             uuid.UUID `db:"id" json:"id"`
@@ -5300,6 +6156,56 @@ type ChatProject struct {
 	Icon      string    `db:"icon" json:"icon"`
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	// Users the project is shared with, keyed by user ID.
+	UserACL ChatACL `db:"user_acl" json:"user_acl"`
+	// Groups the project is shared with, keyed by group ID. The organization ID is the Everyone group.
+	GroupACL ChatACL `db:"group_acl" json:"group_acl"`
+	// When true, the project's chats can only use the templates in chat_project_templates, and none when it has no rows. When false, they can use every template their owner can use.
+	LimitTemplates bool `db:"limit_templates" json:"limit_templates"`
+	// Attached template recommended to the project's chats. Ignored while the template is not attached.
+	DefaultTemplateID uuid.NullUUID `db:"default_template_id" json:"default_template_id"`
+	// Preset applied when a chat creates a workspace from the default template without choosing one.
+	DefaultTemplateVersionPresetID uuid.NullUUID `db:"default_template_version_preset_id" json:"default_template_version_preset_id"`
+	// Parameter values, keyed by name, applied beneath the values a chat passes when it creates a workspace from the default template.
+	DefaultParameters json.RawMessage `db:"default_parameters" json:"default_parameters"`
+}
+
+// Per-project instructions injected into the system prompt of every chat in the project, for every user. A project without a row has no instructions.
+type ChatProjectInstruction struct {
+	ProjectID      uuid.UUID     `db:"project_id" json:"project_id"`
+	OrganizationID uuid.UUID     `db:"organization_id" json:"organization_id"`
+	Instructions   string        `db:"instructions" json:"instructions"`
+	UpdatedBy      uuid.NullUUID `db:"updated_by" json:"updated_by"`
+	CreatedAt      time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time     `db:"updated_at" json:"updated_at"`
+}
+
+// Organization-scoped durable memories for chat projects. Memories are immutable; changing one deletes it and creates its replacement.
+type ChatProjectMemory struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	ProjectID      uuid.UUID `db:"project_id" json:"project_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	Name           string    `db:"name" json:"name"`
+	Description    string    `db:"description" json:"description"`
+	Body           string    `db:"body" json:"body"`
+	CreatedBy      uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+}
+
+// Per-user pinned chat projects. Pins can outlive project access, so readers must check access.
+type ChatProjectPin struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProjectID uuid.UUID `db:"project_id" json:"project_id"`
+	PinOrder  int32     `db:"pin_order" json:"pin_order"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+// Templates attached to chat projects. An attachment never grants access to its template; every reader is checked against the template itself.
+type ChatProjectTemplate struct {
+	ProjectID  uuid.UUID `db:"project_id" json:"project_id"`
+	TemplateID uuid.UUID `db:"template_id" json:"template_id"`
+	CreatedBy  uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt  time.Time `db:"created_at" json:"created_at"`
 }
 
 type ChatQueuedMessage struct {
@@ -5312,6 +6218,10 @@ type ChatQueuedMessage struct {
 	CreatedBy     uuid.UUID       `db:"created_by" json:"created_by"`
 	// Stores the selected effort until the queued row is promoted.
 	ReasoningEffort NullChatReasoningEffort `db:"reasoning_effort" json:"reasoning_effort"`
+	// Set while the owner edits the row. A row under edit is not promoted into history until the edit ends.
+	EditingSince sql.NullTime `db:"editing_since" json:"editing_since"`
+	// queue: delivered at turn end. steer: delivered before the next model call.
+	BusyBehavior ChatBusyBehavior `db:"busy_behavior" json:"busy_behavior"`
 }
 
 type ChatTable struct {
@@ -5371,6 +6281,12 @@ type ChatTable struct {
 	SummaryGeneratedAt    sql.NullTime   `db:"summary_generated_at" json:"summary_generated_at"`
 	// Optional project that groups a root chat with related chats.
 	ProjectID uuid.NullUUID `db:"project_id" json:"project_id"`
+	// Rows from before this column existed are fallback regardless of who set their title.
+	TitleSource ChatTitleSource `db:"title_source" json:"title_source"`
+	// Orders title events, because title writes do not change updated_at. Rows from before this column existed have the migration time.
+	TitleUpdatedAt time.Time `db:"title_updated_at" json:"title_updated_at"`
+	// Chat automation whose run created this chat. Not a foreign key: it stays after the automation is deleted.
+	AutomationID uuid.NullUUID `db:"automation_id" json:"automation_id"`
 }
 
 type ChatUsageLimitConfig struct {
@@ -5394,23 +6310,24 @@ type ChatUserModelOverride struct {
 }
 
 type ConnectionLog struct {
-	ID               uuid.UUID      `db:"id" json:"id"`
-	ConnectTime      time.Time      `db:"connect_time" json:"connect_time"`
-	OrganizationID   uuid.UUID      `db:"organization_id" json:"organization_id"`
-	WorkspaceOwnerID uuid.UUID      `db:"workspace_owner_id" json:"workspace_owner_id"`
-	WorkspaceID      uuid.UUID      `db:"workspace_id" json:"workspace_id"`
-	WorkspaceName    string         `db:"workspace_name" json:"workspace_name"`
-	AgentName        string         `db:"agent_name" json:"agent_name"`
-	Type             ConnectionType `db:"type" json:"type"`
-	Ip               pqtype.Inet    `db:"ip" json:"ip"`
+	ID               uuid.UUID `db:"id" json:"id"`
+	ConnectTime      time.Time `db:"connect_time" json:"connect_time"`
+	OrganizationID   uuid.UUID `db:"organization_id" json:"organization_id"`
+	WorkspaceOwnerID uuid.UUID `db:"workspace_owner_id" json:"workspace_owner_id"`
+	WorkspaceID      uuid.UUID `db:"workspace_id" json:"workspace_id"`
+	WorkspaceName    string    `db:"workspace_name" json:"workspace_name"`
+	AgentName        string    `db:"agent_name" json:"agent_name"`
+	// How the connection was established.
+	ConnectionMethod ConnectionLogMethod `db:"connection_method" json:"connection_method"`
+	Ip               pqtype.Inet         `db:"ip" json:"ip"`
 	// Either the HTTP status code of the web request, or the exit code of an SSH connection. For non-web connections, this is Null until we receive a disconnect event for the same connection_id.
 	Code sql.NullInt32 `db:"code" json:"code"`
 	// Null for SSH events. For web connections, this is the User-Agent header from the request.
 	UserAgent sql.NullString `db:"user_agent" json:"user_agent"`
 	// Null for SSH events. For web connections, this is the ID of the user that made the request.
 	UserID uuid.NullUUID `db:"user_id" json:"user_id"`
-	// Null for SSH events. For web connections, this is the slug of the app or the port number being forwarded.
-	SlugOrPort sql.NullString `db:"slug_or_port" json:"slug_or_port"`
+	// Self-reported name of the connecting application for SSH and reconnecting PTY; destination slug or port for workspace apps and port forwarding. Null when absent.
+	AppNameOrPort sql.NullString `db:"app_name_or_port" json:"app_name_or_port"`
 	// The SSH connection ID. Used to correlate connections and disconnections. As it originates from the agent, it is not guaranteed to be unique.
 	ConnectionID uuid.NullUUID `db:"connection_id" json:"connection_id"`
 	// The time the connection was closed. Null for web connections. For other connections, this is null until we receive a disconnect event for the same connection_id.
@@ -5419,6 +6336,10 @@ type ConnectionLog struct {
 	DisconnectReason sql.NullString `db:"disconnect_reason" json:"disconnect_reason"`
 	// Tracks all connections over the lifetime of a single client (IDE or ssh) session. As it originates from the client, it is not guaranteed to be unique.
 	ClientSessionID sql.NullString `db:"client_session_id" json:"client_session_id"`
+	// Total bytes received by the agent on this connection. Null for web events and non-disconnect events.
+	RxBytes sql.NullInt64 `db:"rx_bytes" json:"rx_bytes"`
+	// Total bytes sent by the agent on this connection. Null for web events and non-disconnect events.
+	TxBytes sql.NullInt64 `db:"tx_bytes" json:"tx_bytes"`
 }
 
 type CryptoKey struct {
@@ -5464,6 +6385,37 @@ type DBCryptKey struct {
 	Test string `db:"test" json:"test"`
 }
 
+// One row per Coder start that applied database migrations. Written outside the migration transaction, so failed attempts are kept. An empty finished_at means the instance was stopped during the attempt.
+type DatabaseMigrationAttempt struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	CoderVersion string    `db:"coder_version" json:"coder_version"`
+	// Schema version before the attempt, 0 on an empty database.
+	InitialSchemaVersion int64 `db:"initial_schema_version" json:"initial_schema_version"`
+	TargetSchemaVersion  int64 `db:"target_schema_version" json:"target_schema_version"`
+	// Schema version saved in PostgreSQL after the attempt. NULL when unknown.
+	FinalSchemaVersion sql.NullInt64  `db:"final_schema_version" json:"final_schema_version"`
+	StartedAt          time.Time      `db:"started_at" json:"started_at"`
+	FinishedAt         sql.NullTime   `db:"finished_at" json:"finished_at"`
+	LockWaitMs         int64          `db:"lock_wait_ms" json:"lock_wait_ms"`
+	Applied            int32          `db:"applied" json:"applied"`
+	FailedVersion      sql.NullInt64  `db:"failed_version" json:"failed_version"`
+	FailedSqlstate     sql.NullString `db:"failed_sqlstate" json:"failed_sqlstate"`
+	// ID of the migration transaction, used to find out how an interrupted attempt ended.
+	TransactionID interface{} `db:"transaction_id" json:"transaction_id"`
+	// pg_xact_status of the migration transaction. NULL until known.
+	TransactionStatus sql.NullString `db:"transaction_status" json:"transaction_status"`
+	// pg_control_system().system_identifier of the server that ran the migration. transaction_id is only looked up on that server.
+	SystemIdentifier int64 `db:"system_identifier" json:"system_identifier"`
+}
+
+// Duration of each migration that a committed attempt applied.
+type DatabaseMigrationVersion struct {
+	AttemptID  uuid.UUID `db:"attempt_id" json:"attempt_id"`
+	Version    int64     `db:"version" json:"version"`
+	Name       string    `db:"name" json:"name"`
+	DurationMs int64     `db:"duration_ms" json:"duration_ms"`
+}
+
 type ExternalAuthLink struct {
 	ProviderID        string    `db:"provider_id" json:"provider_id"`
 	UserID            uuid.UUID `db:"user_id" json:"user_id"`
@@ -5481,6 +6433,8 @@ type ExternalAuthLink struct {
 	OauthRefreshFailureReason string `db:"oauth_refresh_failure_reason" json:"oauth_refresh_failure_reason"`
 	// Indicates a replica is refreshing the token; prevents concurrent refreshes.
 	RefreshLeaseExpiresAt sql.NullTime `db:"refresh_lease_expires_at" json:"refresh_lease_expires_at"`
+	// The ID of the key used to encrypt the OAuth extra data. If this is NULL, the extra data is not encrypted.
+	OAuthExtraKeyID sql.NullString `db:"oauth_extra_key_id" json:"oauth_extra_key_id"`
 }
 
 type File struct {
@@ -5583,42 +6537,44 @@ type License struct {
 }
 
 type MCPServerConfig struct {
-	ID                      uuid.UUID      `db:"id" json:"id"`
-	DisplayName             string         `db:"display_name" json:"display_name"`
-	Slug                    string         `db:"slug" json:"slug"`
-	Description             string         `db:"description" json:"description"`
-	IconURL                 string         `db:"icon_url" json:"icon_url"`
-	Transport               string         `db:"transport" json:"transport"`
-	Url                     string         `db:"url" json:"url"`
-	AuthType                string         `db:"auth_type" json:"auth_type"`
-	OAuth2ClientID          string         `db:"oauth2_client_id" json:"oauth2_client_id"`
-	OAuth2ClientSecret      string         `db:"oauth2_client_secret" json:"oauth2_client_secret"`
-	OAuth2ClientSecretKeyID sql.NullString `db:"oauth2_client_secret_key_id" json:"oauth2_client_secret_key_id"`
-	OAuth2AuthURL           string         `db:"oauth2_auth_url" json:"oauth2_auth_url"`
-	OAuth2TokenURL          string         `db:"oauth2_token_url" json:"oauth2_token_url"`
-	OAuth2Scopes            string         `db:"oauth2_scopes" json:"oauth2_scopes"`
-	APIKeyHeader            string         `db:"api_key_header" json:"api_key_header"`
-	APIKeyValue             string         `db:"api_key_value" json:"api_key_value"`
-	APIKeyValueKeyID        sql.NullString `db:"api_key_value_key_id" json:"api_key_value_key_id"`
-	CustomHeaders           string         `db:"custom_headers" json:"custom_headers"`
-	CustomHeadersKeyID      sql.NullString `db:"custom_headers_key_id" json:"custom_headers_key_id"`
-	ToolAllowList           []string       `db:"tool_allow_list" json:"tool_allow_list"`
-	ToolDenyList            []string       `db:"tool_deny_list" json:"tool_deny_list"`
-	Availability            string         `db:"availability" json:"availability"`
-	Enabled                 bool           `db:"enabled" json:"enabled"`
-	CreatedBy               uuid.NullUUID  `db:"created_by" json:"created_by"`
-	UpdatedBy               uuid.NullUUID  `db:"updated_by" json:"updated_by"`
-	CreatedAt               time.Time      `db:"created_at" json:"created_at"`
-	UpdatedAt               time.Time      `db:"updated_at" json:"updated_at"`
-	ModelIntent             bool           `db:"model_intent" json:"model_intent"`
-	AllowInPlanMode         bool           `db:"allow_in_plan_mode" json:"allow_in_plan_mode"`
-	ForwardCoderHeaders     bool           `db:"forward_coder_headers" json:"forward_coder_headers"`
-	OAuth2RevocationURL     string         `db:"oauth2_revocation_url" json:"oauth2_revocation_url"`
-	OrganizationID          uuid.UUID      `db:"organization_id" json:"organization_id"`
-	GroupACL                ChatACL        `db:"group_acl" json:"group_acl"`
-	UserACL                 ChatACL        `db:"user_acl" json:"user_acl"`
-	SigningSecret           string         `db:"signing_secret" json:"signing_secret"`
-	SigningSecretKeyID      sql.NullString `db:"signing_secret_key_id" json:"signing_secret_key_id"`
+	ID                       uuid.UUID      `db:"id" json:"id"`
+	DisplayName              string         `db:"display_name" json:"display_name"`
+	Slug                     string         `db:"slug" json:"slug"`
+	Description              string         `db:"description" json:"description"`
+	IconURL                  string         `db:"icon_url" json:"icon_url"`
+	Transport                string         `db:"transport" json:"transport"`
+	Url                      string         `db:"url" json:"url"`
+	AuthType                 string         `db:"auth_type" json:"auth_type"`
+	OAuth2ClientID           string         `db:"oauth2_client_id" json:"oauth2_client_id"`
+	OAuth2ClientSecret       string         `db:"oauth2_client_secret" json:"oauth2_client_secret"`
+	OAuth2ClientSecretKeyID  sql.NullString `db:"oauth2_client_secret_key_id" json:"oauth2_client_secret_key_id"`
+	OAuth2AuthURL            string         `db:"oauth2_auth_url" json:"oauth2_auth_url"`
+	OAuth2TokenURL           string         `db:"oauth2_token_url" json:"oauth2_token_url"`
+	OAuth2Scopes             string         `db:"oauth2_scopes" json:"oauth2_scopes"`
+	APIKeyHeader             string         `db:"api_key_header" json:"api_key_header"`
+	APIKeyValue              string         `db:"api_key_value" json:"api_key_value"`
+	APIKeyValueKeyID         sql.NullString `db:"api_key_value_key_id" json:"api_key_value_key_id"`
+	CustomHeaders            string         `db:"custom_headers" json:"custom_headers"`
+	CustomHeadersKeyID       sql.NullString `db:"custom_headers_key_id" json:"custom_headers_key_id"`
+	ToolAllowList            []string       `db:"tool_allow_list" json:"tool_allow_list"`
+	ToolDenyList             []string       `db:"tool_deny_list" json:"tool_deny_list"`
+	Availability             string         `db:"availability" json:"availability"`
+	Enabled                  bool           `db:"enabled" json:"enabled"`
+	CreatedBy                uuid.NullUUID  `db:"created_by" json:"created_by"`
+	UpdatedBy                uuid.NullUUID  `db:"updated_by" json:"updated_by"`
+	CreatedAt                time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt                time.Time      `db:"updated_at" json:"updated_at"`
+	ModelIntent              bool           `db:"model_intent" json:"model_intent"`
+	AllowInPlanMode          bool           `db:"allow_in_plan_mode" json:"allow_in_plan_mode"`
+	ForwardCoderHeaders      bool           `db:"forward_coder_headers" json:"forward_coder_headers"`
+	OAuth2RevocationURL      string         `db:"oauth2_revocation_url" json:"oauth2_revocation_url"`
+	OrganizationID           uuid.UUID      `db:"organization_id" json:"organization_id"`
+	GroupACL                 ChatACL        `db:"group_acl" json:"group_acl"`
+	UserACL                  ChatACL        `db:"user_acl" json:"user_acl"`
+	SigningSecret            string         `db:"signing_secret" json:"signing_secret"`
+	SigningSecretKeyID       sql.NullString `db:"signing_secret_key_id" json:"signing_secret_key_id"`
+	OAuth2Resource           string         `db:"oauth2_resource" json:"oauth2_resource"`
+	OAuth2ClientRegistration string         `db:"oauth2_client_registration" json:"oauth2_client_registration"`
 }
 
 type MCPServerUserToken struct {
@@ -5802,6 +6758,8 @@ type Organization struct {
 	ShareableWorkspaceOwners ShareableWorkspaceOwners `db:"shareable_workspace_owners" json:"shareable_workspace_owners"`
 	// Roles granted to every member of this organization at request time. The set is unioned into each member's effective roles when GetAuthorizationUserRoles runs, so changes propagate to all members on the next request. Deployments can use this column to revoke capabilities that would otherwise be considered normal organization member permissions.
 	DefaultOrgMemberRoles []string `db:"default_org_member_roles" json:"default_org_member_roles"`
+	// Whether organization members can turn off organization skills for their own chats. While false, member choices are kept but ignored.
+	MembersCanDisableSkills bool `db:"members_can_disable_skills" json:"members_can_disable_skills"`
 }
 
 type OrganizationMember struct {
@@ -5810,6 +6768,21 @@ type OrganizationMember struct {
 	CreatedAt      time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
 	Roles          []string  `db:"roles" json:"roles"`
+}
+
+// Organization skills that a member turned off for their own chats. Applied only while organizations.members_can_disable_skills is true.
+type OrganizationMemberDisabledSkill struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+	SkillID        uuid.UUID `db:"skill_id" json:"skill_id"`
+}
+
+// Per-member organization skill settings. Applied only while organizations.members_can_disable_skills is true.
+type OrganizationMemberSkillSetting struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+	// Whether the member turned off every organization skill, including skills added later. Per-skill choices in organization_member_disabled_skills are kept and apply again when this is false.
+	AllSkillsDisabled bool `db:"all_skills_disabled" json:"all_skills_disabled"`
 }
 
 type ParameterSchema struct {
@@ -5957,6 +6930,24 @@ type SiteConfig struct {
 	Value string `db:"value" json:"value"`
 }
 
+type Skill struct {
+	ID             uuid.UUID     `db:"id" json:"id"`
+	UserID         uuid.NullUUID `db:"user_id" json:"user_id"`
+	Name           string        `db:"name" json:"name"`
+	Description    string        `db:"description" json:"description"`
+	Content        string        `db:"content" json:"content"`
+	CreatedAt      time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time     `db:"updated_at" json:"updated_at"`
+	OrganizationID uuid.NullUUID `db:"organization_id" json:"organization_id"`
+	ProjectID      uuid.NullUUID `db:"project_id" json:"project_id"`
+	Enabled        bool          `db:"enabled" json:"enabled"`
+	GroupACL       ChatACL       `db:"group_acl" json:"group_acl"`
+	UserACL        ChatACL       `db:"user_acl" json:"user_acl"`
+	Action         bool          `db:"action" json:"action"`
+	ModelInvocable bool          `db:"model_invocable" json:"model_invocable"`
+	DisplayName    string        `db:"display_name" json:"display_name"`
+}
+
 // We keep this separate from replicas in case we need to break the coordinator out into its own service
 type TailnetCoordinator struct {
 	ID          uuid.UUID `db:"id" json:"id"`
@@ -6029,6 +7020,7 @@ type Template struct {
 	TimeTilAutostopNotify         int64           `db:"time_til_autostop_notify" json:"time_til_autostop_notify"`
 	AgentsAllowed                 bool            `db:"agents_allowed" json:"agents_allowed"`
 	AllowWorkspaceRenames         bool            `db:"allow_workspace_renames" json:"allow_workspace_renames"`
+	BrowserOnly                   bool            `db:"browser_only" json:"browser_only"`
 	CreatedByAvatarURL            string          `db:"created_by_avatar_url" json:"created_by_avatar_url"`
 	CreatedByUsername             string          `db:"created_by_username" json:"created_by_username"`
 	CreatedByName                 string          `db:"created_by_name" json:"created_by_name"`
@@ -6085,6 +7077,8 @@ type TemplateTable struct {
 	AgentsAllowed bool `db:"agents_allowed" json:"agents_allowed"`
 	// Whether workspaces built from this template may be renamed. Renaming can be destructive for templates whose Terraform references the workspace name.
 	AllowWorkspaceRenames bool `db:"allow_workspace_renames" json:"allow_workspace_renames"`
+	// Whether coderd refuses non-browser client connections, such as SSH, port forwarding and desktop IDEs, to workspaces built from this template. The deployment-wide browser_only setting applies on top of this.
+	BrowserOnly bool `db:"browser_only" json:"browser_only"`
 }
 
 // Records aggregated usage statistics for templates/users. All usage is rounded up to the nearest minute.
@@ -6118,23 +7112,25 @@ type TemplateUsageStatsSessionApp struct {
 
 // Joins in the username + avatar url of the created by user.
 type TemplateVersion struct {
-	ID                    uuid.UUID       `db:"id" json:"id"`
-	TemplateID            uuid.NullUUID   `db:"template_id" json:"template_id"`
-	OrganizationID        uuid.UUID       `db:"organization_id" json:"organization_id"`
-	CreatedAt             time.Time       `db:"created_at" json:"created_at"`
-	UpdatedAt             time.Time       `db:"updated_at" json:"updated_at"`
-	Name                  string          `db:"name" json:"name"`
-	Readme                string          `db:"readme" json:"readme"`
-	JobID                 uuid.UUID       `db:"job_id" json:"job_id"`
-	CreatedBy             uuid.UUID       `db:"created_by" json:"created_by"`
-	ExternalAuthProviders json.RawMessage `db:"external_auth_providers" json:"external_auth_providers"`
-	Message               string          `db:"message" json:"message"`
-	Archived              bool            `db:"archived" json:"archived"`
-	SourceExampleID       sql.NullString  `db:"source_example_id" json:"source_example_id"`
-	HasExternalAgent      sql.NullBool    `db:"has_external_agent" json:"has_external_agent"`
-	CreatedByAvatarURL    string          `db:"created_by_avatar_url" json:"created_by_avatar_url"`
-	CreatedByUsername     string          `db:"created_by_username" json:"created_by_username"`
-	CreatedByName         string          `db:"created_by_name" json:"created_by_name"`
+	ID                         uuid.UUID       `db:"id" json:"id"`
+	TemplateID                 uuid.NullUUID   `db:"template_id" json:"template_id"`
+	OrganizationID             uuid.UUID       `db:"organization_id" json:"organization_id"`
+	CreatedAt                  time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt                  time.Time       `db:"updated_at" json:"updated_at"`
+	Name                       string          `db:"name" json:"name"`
+	Readme                     string          `db:"readme" json:"readme"`
+	JobID                      uuid.UUID       `db:"job_id" json:"job_id"`
+	CreatedBy                  uuid.UUID       `db:"created_by" json:"created_by"`
+	ExternalAuthProviders      json.RawMessage `db:"external_auth_providers" json:"external_auth_providers"`
+	Message                    string          `db:"message" json:"message"`
+	Archived                   bool            `db:"archived" json:"archived"`
+	SourceExampleID            sql.NullString  `db:"source_example_id" json:"source_example_id"`
+	HasExternalAgent           sql.NullBool    `db:"has_external_agent" json:"has_external_agent"`
+	ScriptOrderDataSourceCount int32           `db:"script_order_data_source_count" json:"script_order_data_source_count"`
+	ScriptOrderRuleCount       int32           `db:"script_order_rule_count" json:"script_order_rule_count"`
+	CreatedByAvatarURL         string          `db:"created_by_avatar_url" json:"created_by_avatar_url"`
+	CreatedByUsername          string          `db:"created_by_username" json:"created_by_username"`
+	CreatedByName              string          `db:"created_by_name" json:"created_by_name"`
 }
 
 type TemplateVersionParameter struct {
@@ -6223,6 +7219,10 @@ type TemplateVersionTable struct {
 	Archived         bool           `db:"archived" json:"archived"`
 	SourceExampleID  sql.NullString `db:"source_example_id" json:"source_example_id"`
 	HasExternalAgent sql.NullBool   `db:"has_external_agent" json:"has_external_agent"`
+	// Number of coder_script_order data source declarations in the template configuration.
+	ScriptOrderDataSourceCount int32 `db:"script_order_data_source_count" json:"script_order_data_source_count"`
+	// Number of rule blocks across coder_script_order declarations in the template configuration.
+	ScriptOrderRuleCount int32 `db:"script_order_rule_count" json:"script_order_rule_count"`
 }
 
 type TemplateVersionTerraformValue struct {
@@ -6378,16 +7378,6 @@ type UserSecret struct {
 	Enabled     bool           `db:"enabled" json:"enabled"`
 }
 
-type UserSkill struct {
-	ID          uuid.UUID `db:"id" json:"id"`
-	UserID      uuid.UUID `db:"user_id" json:"user_id"`
-	Name        string    `db:"name" json:"name"`
-	Description string    `db:"description" json:"description"`
-	Content     string    `db:"content" json:"content"`
-	CreatedAt   time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt   time.Time `db:"updated_at" json:"updated_at"`
-}
-
 // Tracks the history of user status changes
 type UserStatusChange struct {
 	ID        uuid.UUID  `db:"id" json:"id"`
@@ -6424,7 +7414,7 @@ type Workspace struct {
 	Deleted                 bool                    `db:"deleted" json:"deleted"`
 	Name                    string                  `db:"name" json:"name"`
 	AutostartSchedule       sql.NullString          `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl                     sql.NullInt64           `db:"ttl" json:"ttl"`
+	TTL                     sql.NullInt64           `db:"ttl" json:"ttl"`
 	LastUsedAt              time.Time               `db:"last_used_at" json:"last_used_at"`
 	DormantAt               sql.NullTime            `db:"dormant_at" json:"dormant_at"`
 	DeletingAt              sql.NullTime            `db:"deleting_at" json:"deleting_at"`
@@ -6519,6 +7509,8 @@ type WorkspaceAgentContextResource struct {
 	SourcePath string    `db:"source_path" json:"source_path"`
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt  time.Time `db:"updated_at" json:"updated_at"`
+	// Agent Plugin name: the plugin's own name on an OK plugin row, the owning plugin's name on a skill or mcp_server row the plugin ships, and empty otherwise.
+	PluginName string `db:"plugin_name" json:"plugin_name"`
 }
 
 // Latest workspace agent context snapshot received via PushContextState. One row per workspace agent, overwritten in place.
@@ -6601,18 +7593,20 @@ type WorkspaceAgentPortShare struct {
 }
 
 type WorkspaceAgentScript struct {
-	WorkspaceAgentID uuid.UUID `db:"workspace_agent_id" json:"workspace_agent_id"`
-	LogSourceID      uuid.UUID `db:"log_source_id" json:"log_source_id"`
-	LogPath          string    `db:"log_path" json:"log_path"`
-	CreatedAt        time.Time `db:"created_at" json:"created_at"`
-	Script           string    `db:"script" json:"script"`
-	Cron             string    `db:"cron" json:"cron"`
-	StartBlocksLogin bool      `db:"start_blocks_login" json:"start_blocks_login"`
-	RunOnStart       bool      `db:"run_on_start" json:"run_on_start"`
-	RunOnStop        bool      `db:"run_on_stop" json:"run_on_stop"`
-	TimeoutSeconds   int32     `db:"timeout_seconds" json:"timeout_seconds"`
-	DisplayName      string    `db:"display_name" json:"display_name"`
-	ID               uuid.UUID `db:"id" json:"id"`
+	WorkspaceAgentID uuid.UUID       `db:"workspace_agent_id" json:"workspace_agent_id"`
+	LogSourceID      uuid.UUID       `db:"log_source_id" json:"log_source_id"`
+	LogPath          string          `db:"log_path" json:"log_path"`
+	CreatedAt        time.Time       `db:"created_at" json:"created_at"`
+	Script           string          `db:"script" json:"script"`
+	Cron             string          `db:"cron" json:"cron"`
+	StartBlocksLogin bool            `db:"start_blocks_login" json:"start_blocks_login"`
+	RunOnStart       bool            `db:"run_on_start" json:"run_on_start"`
+	RunOnStop        bool            `db:"run_on_stop" json:"run_on_stop"`
+	TimeoutSeconds   int32           `db:"timeout_seconds" json:"timeout_seconds"`
+	DisplayName      string          `db:"display_name" json:"display_name"`
+	ID               uuid.UUID       `db:"id" json:"id"`
+	ResourceAddress  string          `db:"resource_address" json:"resource_address"`
+	Dependencies     json.RawMessage `db:"dependencies" json:"dependencies"`
 }
 
 type WorkspaceAgentScriptTiming struct {
@@ -6878,6 +7872,14 @@ type WorkspaceProxy struct {
 	Version  string `db:"version" json:"version"`
 }
 
+// One row per owner and organization that orders concurrent workspace quota commits. Quota commits lock the row, and triggers on workspace_builds and workspaces bump it whenever a build cost or a workspace owner changes.
+type WorkspaceQuotaFence struct {
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	// Incremented on every update. Only the update itself matters; the value is informational.
+	Version int64 `db:"version" json:"version"`
+}
+
 type WorkspaceResource struct {
 	ID           uuid.UUID           `db:"id" json:"id"`
 	CreatedAt    time.Time           `db:"created_at" json:"created_at"`
@@ -6900,6 +7902,21 @@ type WorkspaceResourceMetadatum struct {
 	ID                  int64          `db:"id" json:"id"`
 }
 
+type WorkspaceSecret struct {
+	ID               uuid.UUID             `db:"id" json:"id"`
+	WorkspaceID      uuid.UUID             `db:"workspace_id" json:"workspace_id"`
+	WorkspaceBuildID uuid.UUID             `db:"workspace_build_id" json:"workspace_build_id"`
+	Name             string                `db:"name" json:"name"`
+	Value            sql.NullString        `db:"value" json:"value"`
+	ValueKeyID       sql.NullString        `db:"value_key_id" json:"value_key_id"`
+	EnvName          string                `db:"env_name" json:"env_name"`
+	FilePath         string                `db:"file_path" json:"file_path"`
+	Ephemeral        bool                  `db:"ephemeral" json:"ephemeral"`
+	Source           WorkspaceSecretSource `db:"source" json:"source"`
+	CreatedAt        time.Time             `db:"created_at" json:"created_at"`
+	ClearedAt        sql.NullTime          `db:"cleared_at" json:"cleared_at"`
+}
+
 type WorkspaceTable struct {
 	ID                uuid.UUID        `db:"id" json:"id"`
 	CreatedAt         time.Time        `db:"created_at" json:"created_at"`
@@ -6910,7 +7927,7 @@ type WorkspaceTable struct {
 	Deleted           bool             `db:"deleted" json:"deleted"`
 	Name              string           `db:"name" json:"name"`
 	AutostartSchedule sql.NullString   `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl               sql.NullInt64    `db:"ttl" json:"ttl"`
+	TTL               sql.NullInt64    `db:"ttl" json:"ttl"`
 	LastUsedAt        time.Time        `db:"last_used_at" json:"last_used_at"`
 	DormantAt         sql.NullTime     `db:"dormant_at" json:"dormant_at"`
 	DeletingAt        sql.NullTime     `db:"deleting_at" json:"deleting_at"`

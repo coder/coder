@@ -155,19 +155,37 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return typed.ID.String()[:8]
 	case database.ChatProject:
 		return typed.Name
+	case database.ChatProjectMemory:
+		return typed.Name
+	case database.AuditableChatProjectInstructions:
+		return typed.ProjectName
+	case database.AuditableChatProjectTemplates:
+		return typed.ProjectName
 	case database.ChatModelConfig:
 		return cmp.Or(typed.DisplayName, typed.ID.String())
+	case database.ChatOrganizationModelOverride:
+		return typed.Context
+	case database.AuditableChatUserModelOverride:
+		return fmt.Sprintf("%s/%s", typed.Username, typed.Context)
+	case database.ChatAutomation:
+		return typed.Name
 	case database.MCPServerConfig:
 		// Updates can persist an empty display name; fall back to the slug, or
 		// the ID if both are empty, so the audit entry stays identifiable.
 		return cmp.Or(typed.DisplayName, typed.Slug, typed.ID.String())
 	case database.UserSecret:
 		return typed.Name
-	case database.UserSkill:
+	case database.Skill:
+		return typed.Name
+	case database.AuditableOrganizationSkill:
+		return typed.Name
+	case database.AuditableChatProjectSkill:
 		return typed.Name
 	case database.ChatInstructionSettings:
 		return typed.Name
 	case database.ChatOperationalSettings:
+		return ""
+	case database.ChatOrganizationSystemPrompt:
 		return ""
 	case database.ExperimentRule:
 		return typed.Experiment
@@ -268,19 +286,38 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.ChatProject:
 		return typed.ID
+	case database.ChatProjectMemory:
+		return typed.ID
+	case database.AuditableChatProjectInstructions:
+		// One row per project, keyed by the project.
+		return typed.ProjectID
+	case database.AuditableChatProjectTemplates:
+		return typed.ProjectID
 	case database.ChatModelConfig:
+		return typed.ID
+	case database.ChatOrganizationModelOverride:
+		return typed.ID
+	case database.AuditableChatUserModelOverride:
+		return typed.ID
+	case database.ChatAutomation:
 		return typed.ID
 	case database.MCPServerConfig:
 		return typed.ID
 	case database.UserSecret:
 		return typed.ID
-	case database.UserSkill:
+	case database.Skill:
+		return typed.ID
+	case database.AuditableOrganizationSkill:
+		return typed.ID
+	case database.AuditableChatProjectSkill:
 		return typed.ID
 	case database.ChatInstructionSettings:
 		// Fixed ID per setting; see ChatInstructionSettings IDs.
 		return typed.ID
 	case database.ChatOperationalSettings:
 		return typed.ID
+	case database.ChatOrganizationSystemPrompt:
+		return typed.OrganizationID
 	case database.ExperimentRule:
 		// Derived from the experiment name by experiments.AuditRecord.
 		return typed.ID
@@ -355,18 +392,37 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeChat
 	case database.ChatProject:
 		return database.ResourceTypeChatProject
+	case database.ChatProjectMemory:
+		return database.ResourceTypeChatProjectMemory
+	case database.AuditableChatProjectInstructions:
+		return database.ResourceTypeChatProjectInstructions
+	case database.AuditableChatProjectTemplates:
+		// Attachments are part of the project, so they share its type.
+		return database.ResourceTypeChatProject
 	case database.ChatModelConfig:
 		return database.ResourceTypeChatModelConfig
+	case database.ChatOrganizationModelOverride:
+		return database.ResourceTypeChatOrganizationModelOverride
+	case database.AuditableChatUserModelOverride:
+		return database.ResourceTypeChatUserModelOverride
+	case database.ChatAutomation:
+		return database.ResourceTypeChatAutomation
 	case database.MCPServerConfig:
 		return database.ResourceTypeMCPServerConfig
 	case database.UserSecret:
 		return database.ResourceTypeUserSecret
-	case database.UserSkill:
+	case database.Skill:
 		return database.ResourceTypeUserSkill
+	case database.AuditableOrganizationSkill:
+		return database.ResourceTypeOrganizationSkill
+	case database.AuditableChatProjectSkill:
+		return database.ResourceTypeChatProjectSkill
 	case database.ChatInstructionSettings:
 		return database.ResourceTypeChatInstructionSettings
 	case database.ChatOperationalSettings:
 		return database.ResourceTypeChatOperationalSettings
+	case database.ChatOrganizationSystemPrompt:
+		return database.ResourceTypeChatOrganizationSystemPrompt
 	case database.ExperimentRule:
 		return database.ResourceTypeExperimentRule
 	default:
@@ -453,7 +509,15 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 		return true
 	case database.ChatProject:
 		return true
-	case database.ChatModelConfig:
+	case database.ChatProjectMemory:
+		return true
+	case database.AuditableChatProjectInstructions:
+		return true
+	case database.AuditableChatProjectTemplates:
+		return true
+	case database.ChatModelConfig, database.ChatOrganizationModelOverride, database.AuditableChatUserModelOverride:
+		return true
+	case database.ChatAutomation:
 		return true
 	case database.MCPServerConfig:
 		// MCP server configs always carry a non-null organization_id.
@@ -461,14 +525,20 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 	case database.UserSecret:
 		// User secrets are global to the user across organizations.
 		return false
-	case database.UserSkill:
+	case database.Skill:
 		// User skills are global to the user across organizations.
 		return false
+	case database.AuditableOrganizationSkill:
+		return true
+	case database.AuditableChatProjectSkill:
+		return true
 	case database.ChatInstructionSettings:
 		// Deployment settings, not scoped to any organization.
 		return false
 	case database.ChatOperationalSettings:
 		return false
+	case database.ChatOrganizationSystemPrompt:
+		return true
 	case database.ExperimentRule:
 		// Deployment settings, not scoped to any organization.
 		return false

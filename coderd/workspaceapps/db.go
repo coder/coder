@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
@@ -28,6 +29,8 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -47,6 +50,14 @@ type DBTokenProvider struct {
 	WorkspaceAgentInactiveTimeout   time.Duration
 	WorkspaceAppAuditSessionTimeout time.Duration
 	Keycache                        cryptokeys.SigningKeycache
+	Experiments                     codersdk.Experiments
+
+	// agentOfflineTotal counts requests that got the agent offline page. Unlike
+	// coderd_agents_connections, which samples agent status once a minute, it
+	// records every failed request, so it can alert on the offline page now
+	// that the page is a 404 and not a 502. Open tabs on workspaces with a
+	// disconnected agent produce a steady baseline, so alert on rate changes.
+	agentOfflineTotal *prometheus.CounterVec
 }
 
 var _ SignedTokenProvider = &DBTokenProvider{}
@@ -62,6 +73,8 @@ func NewDBTokenProvider(ctx context.Context,
 	workspaceAgentInactiveTimeout time.Duration,
 	workspaceAppAuditSessionTimeout time.Duration,
 	signer cryptokeys.SigningKeycache,
+	reg prometheus.Registerer,
+	experiments codersdk.Experiments,
 ) SignedTokenProvider {
 	if workspaceAgentInactiveTimeout == 0 {
 		workspaceAgentInactiveTimeout = 1 * time.Minute
@@ -69,6 +82,14 @@ func NewDBTokenProvider(ctx context.Context,
 	if workspaceAppAuditSessionTimeout == 0 {
 		workspaceAppAuditSessionTimeout = time.Hour
 	}
+
+	agentOfflineTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "coder",
+		Subsystem: "workspaceapps",
+		Name:      "agent_offline_total",
+		Help:      "Number of workspace app requests that got the offline page because the agent was not connected.",
+	}, []string{"status", "access_method"})
+	reg.MustRegister(agentOfflineTotal)
 
 	return &DBTokenProvider{
 		Logger:                          log,
@@ -82,6 +103,8 @@ func NewDBTokenProvider(ctx context.Context,
 		WorkspaceAgentInactiveTimeout:   workspaceAgentInactiveTimeout,
 		WorkspaceAppAuditSessionTimeout: workspaceAppAuditSessionTimeout,
 		Keycache:                        signer,
+		Experiments:                     experiments,
+		agentOfflineTotal:               agentOfflineTotal,
 	}
 }
 
@@ -132,6 +155,25 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 
 	aReq.apiKey = apiKey // Update audit request.
 
+	_, isPreview := appurl.ParsePreviewSlug(appReq.AppSlugOrPort)
+	if isPreview && (!p.Experiments.Enabled(codersdk.ExperimentOpenPreview) || appReq.AccessMethod != AccessMethodSubdomain) {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews require the open-preview experiment and a subdomain app URL")
+		return nil, "", false
+	}
+	// This also refuses workspace proxies' previews, whose tokens coderd
+	// issues here.
+	if err := previewhost.CheckCookieConfig(p.DeploymentValues.HTTPCookies); isPreview && err != nil {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, err.Error())
+		return nil, "", false
+	}
+	// A preview signs in only from the dashboard. The auth redirect below
+	// would set the cookie for the whole app wildcard, and the wrapper's
+	// frame-src blocks its cross-origin hop anyway.
+	if isPreview && apiKey == nil {
+		writePreviewSignedOut(rw, r, p.DashboardURL)
+		return nil, "", false
+	}
+
 	// Lookup workspace app details from DB.
 	dbReq, err := appReq.getDatabase(dangerousSystemCtx, p.Database)
 	switch {
@@ -147,6 +189,15 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	}
 
 	aReq.dbReq = dbReq // Update audit request.
+
+	// A preview runs code that the agent wrote. The code runs as the user
+	// who opens the preview. Only the workspace owner can open a preview.
+	// The owner sharing level also admits site owners and users the
+	// workspace is shared with. This check refuses them.
+	if isPreview && apiKey.UserID != dbReq.Workspace.OwnerID {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews open only for the workspace owner")
+		return nil, "", false
+	}
 
 	token.UserID = dbReq.UserID
 	token.WorkspaceID = dbReq.Workspace.ID
@@ -233,6 +284,7 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	// Check that the agent is online.
 	agentStatus := dbReq.Agent.Status(dbtime.Now(), p.WorkspaceAgentInactiveTimeout)
 	if agentStatus.Status != database.WorkspaceAgentStatusConnected {
+		p.agentOfflineTotal.WithLabelValues(string(agentStatus.Status), string(appReq.AccessMethod)).Inc()
 		WriteWorkspaceAppOffline(p.Logger, p.DashboardURL, rw, r, &appReq, fmt.Sprintf("Agent state is %q, not %q", agentStatus.Status, database.WorkspaceAgentStatusConnected))
 		return nil, "", false
 	}
@@ -400,6 +452,21 @@ type connLogRequest struct {
 	dbReq  *databaseRequest
 }
 
+// statusWriterOf returns the status writer under w. A preview host wraps it
+// in the preview policy writer.
+func statusWriterOf(w http.ResponseWriter) (*tracing.StatusWriter, bool) {
+	for {
+		if sw, ok := w.(*tracing.StatusWriter); ok {
+			return sw, true
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil, false
+		}
+		w = u.Unwrap()
+	}
+}
+
 // connLogInitRequest creates a new connection log session and connect log for the
 // given request, if one does not already exist. If a connection log session
 // already exists, it will be updated with the current timestamp. A session is used to
@@ -410,7 +477,7 @@ type connLogRequest struct {
 func (p *DBTokenProvider) connLogInitRequest(w http.ResponseWriter, r *http.Request) (aReq *connLogRequest, commit func()) {
 	// Get the status writer from the request context so we can figure
 	// out the HTTP status and autocommit the audit log.
-	sw, ok := w.(*tracing.StatusWriter)
+	sw, ok := statusWriterOf(w)
 	if !ok {
 		panic("dev error: http.ResponseWriter is not *tracing.StatusWriter")
 	}
@@ -452,18 +519,22 @@ func (p *DBTokenProvider) connLogInitRequest(w http.ResponseWriter, r *http.Requ
 		}
 
 		var (
-			connType   database.ConnectionType
+			method     database.ConnectionLogMethod
 			slugOrPort = aReq.dbReq.AppSlugOrPort
 		)
+		preview, _ := appurl.ParsePreviewSlug(slugOrPort)
 
 		switch {
 		case aReq.dbReq.AccessMethod == AccessMethodTerminal:
-			connType = database.ConnectionTypeWorkspaceApp
+			method = database.ConnectionLogMethodWorkspaceApp
 			slugOrPort = "terminal"
+		case preview.ID != "":
+			// A file preview has no app row, but it serves files, not a port.
+			method = database.ConnectionLogMethodWorkspaceApp
 		case aReq.dbReq.App.ID == uuid.Nil:
-			connType = database.ConnectionTypePortForwarding
+			method = database.ConnectionLogMethodPortForwarding
 		default:
-			connType = database.ConnectionTypeWorkspaceApp
+			method = database.ConnectionLogMethodWorkspaceApp
 		}
 
 		// An empty slug_or_port is reserved for tunnel sessions (see
@@ -542,7 +613,7 @@ func (p *DBTokenProvider) connLogInitRequest(w http.ResponseWriter, r *http.Requ
 			WorkspaceID:      aReq.dbReq.Workspace.ID,
 			WorkspaceName:    aReq.dbReq.Workspace.Name,
 			AgentName:        aReq.dbReq.Agent.Name,
-			Type:             connType,
+			ConnectionMethod: method,
 			Code: sql.NullInt32{
 				Int32: statusCode,
 				Valid: true,
@@ -553,13 +624,15 @@ func (p *DBTokenProvider) connLogInitRequest(w http.ResponseWriter, r *http.Requ
 				UUID:  userID,
 				Valid: userID != uuid.Nil,
 			},
-			SlugOrPort:       sql.NullString{Valid: slugOrPort != "", String: slugOrPort},
+			AppNameOrPort:    sql.NullString{Valid: slugOrPort != "", String: slugOrPort},
 			ConnectionStatus: database.ConnectionStatusConnected,
 
 			// N/A
 			ConnectionID:     uuid.NullUUID{},
 			DisconnectReason: sql.NullString{},
 			ClientSessionID:  sql.NullString{},
+			RxBytes:          sql.NullInt64{},
+			TxBytes:          sql.NullInt64{},
 		})
 		if err != nil {
 			logger.Error(ctx, "upsert connection log failed", slog.Error(err))

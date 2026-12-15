@@ -30,9 +30,11 @@ import (
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/websocket"
 )
 
 // Run runs the entire workspace app test suite against deployments minted
@@ -98,6 +100,43 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			unauthedAppClient := codersdk.New(appDetails.AppClient(t).URL)
 			testReconnectingPTY(ctx, t, unauthedAppClient, appDetails.Agent.ID, issueRes.SignedToken)
 			assertWorkspaceLastUsedAtUpdated(t, appDetails, testutil.WaitLong)
+		})
+
+		t.Run("Exited", func(t *testing.T) {
+			t.Parallel()
+			appDetails := setupProxyTest(t, nil)
+			ctx := testutil.Context(t, testutil.WaitLong)
+
+			client := appDetails.AppClient(t)
+			u, err := client.URL.Parse(fmt.Sprintf("/api/v2/workspaceagents/%s/pty", appDetails.Agent.ID))
+			require.NoError(t, err)
+			q := u.Query()
+			q.Set("reconnect", uuid.NewString())
+			q.Set("command", "exit 3")
+			// Only the buffered backend reports exit codes.
+			q.Set("backend_type", "buffered")
+			u.RawQuery = q.Encode()
+
+			//nolint:bodyclose // The websocket owns the response body.
+			conn, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+				HTTPClient: client.HTTPClient,
+				HTTPHeader: http.Header{
+					codersdk.SessionTokenHeader: []string{client.SessionToken()},
+				},
+			})
+			require.NoError(t, err)
+
+			// Reads fail, and close the connection, once coderd closes it.
+			for {
+				_, _, err = conn.Read(ctx)
+				if err != nil {
+					break
+				}
+			}
+			var closeErr websocket.CloseError
+			require.ErrorAs(t, err, &closeErr)
+			require.Equal(t, workspacesdk.ReconnectingPTYExitedCloseCode, closeErr.Code)
+			require.Equal(t, "3", closeErr.Reason)
 		})
 	})
 
@@ -362,6 +401,16 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			require.Equal(t, "1.1.1.1,127.0.0.1", resp.Header.Get("X-Forwarded-For"))
 			assertWorkspaceLastUsedAtUpdated(t, appDetails, testutil.WaitLong)
+		})
+
+		t.Run("StripsSessionTokens", func(t *testing.T) {
+			t.Parallel()
+
+			appDetails := setupProxyTest(t, &DeploymentOptions{
+				handler: echoAppAuthHandler,
+			})
+			assertSessionTokenStripped(t, appDetails.AppClient(t),
+				appDetails.PathAppURL(appDetails.Apps.Owner), appDetails.SDKClient.SessionToken())
 		})
 
 		t.Run("ProxyError", func(t *testing.T) {
@@ -951,7 +1000,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					require.Equal(t, u, *gotLocation)
 
 					// Verify the API key is set.
-					encryptedAPIKey := gotLocation.Query().Get(workspaceapps.SubdomainProxyAPIKeyParam)
+					encryptedAPIKey := gotLocation.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 					require.NotEmpty(t, encryptedAPIKey, "no API key was set in the query parameters")
 
 					// Decrypt the API key by following the request.
@@ -1037,7 +1086,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					})
 
 					u.RawQuery = (url.Values{
-						workspaceapps.SubdomainProxyAPIKeyParam: {badToken},
+						appurl.SubdomainProxyAPIKeyParam: {badToken},
 					}).Encode()
 
 					req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -1314,6 +1363,19 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			require.NoError(t, err)
 			require.Equal(t, appDetails.SubdomainAppURL(appDetails.Apps.Owner).RawQuery, loc.RawQuery)
 			assertWorkspaceLastUsedAtNotUpdated(t, appDetails, testutil.WaitLong)
+		})
+
+		// Another user's token must not reach the backend of a shared app,
+		// which runs in a workspace that user does not own.
+		t.Run("StripsSessionTokensFromOtherUser", func(t *testing.T) {
+			t.Parallel()
+
+			appDetails := setupProxyTest(t, &DeploymentOptions{
+				handler: echoAppAuthHandler,
+			})
+			userClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+			assertSessionTokenStripped(t, appDetails.AppClient(t),
+				appDetails.SubdomainAppURL(appDetails.Apps.Authenticated), userClient.SessionToken())
 		})
 
 		t.Run("Proxies", func(t *testing.T) {
@@ -1895,7 +1957,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			})
 
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-			t.Cleanup(cancel)
+			testutil.Cleanup(t, cancel)
 
 			// Create a template-admin user in the same org. We don't use an owner
 			// since they have access to everything.
@@ -2201,7 +2263,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				}()
 			}
 		}()
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			_ = ln.Close()
 		})
 		tcpAddr, ok := ln.Addr().(*net.TCPAddr)
@@ -2462,6 +2524,74 @@ func testReconnectingPTY(ctx context.Context, t *testing.T, client *codersdk.Cli
 // has already been partially consumed by a preceding HTTP request (e.g.
 // proxying to a fake unreachable app), which can leave too little time
 // for the Eventually loop below and cause flakes.
+// echoAppAuthHandler echoes the auth-related parts of the request it received
+// in response headers so tests can inspect what the proxy forwarded.
+var echoAppAuthHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Got-Session-Token-Header", r.Header.Get(codersdk.SessionTokenHeader))
+	w.Header().Set("X-Got-Raw-Query", r.URL.RawQuery)
+	w.Header().Set("X-Got-Authorization", r.Header.Get("Authorization"))
+	w.WriteHeader(http.StatusOK)
+})
+
+// assertSessionTokenStripped requests appURL authenticated with sessionToken,
+// once in the Coder-Session-Token header and once in the coder_session_token
+// query parameter, and asserts that the app served by echoAppAuthHandler
+// received neither while the rest of the request arrived unchanged.
+func assertSessionTokenStripped(t *testing.T, client *codersdk.Client, appURL *url.URL, sessionToken string) {
+	t.Helper()
+
+	// Only the token each case sets may authenticate the request.
+	client.SetSessionToken("")
+
+	// The app's own Authorization header must reach the backend.
+	const appAuthorization = "Bearer app-owned-token"
+	// Unsorted and with a literal comma, which url.Values.Encode would
+	// sort and escape, so any re-encoding is detected.
+	const appQuery = "query=true&foo=bar,baz&a=1"
+
+	cases := []struct {
+		name    string
+		setAuth func(r *http.Request)
+	}{
+		{
+			name: "Header",
+			setAuth: func(r *http.Request) {
+				r.Header.Set(codersdk.SessionTokenHeader, sessionToken)
+			},
+		},
+		{
+			name: "QueryParameter",
+			setAuth: func(r *http.Request) {
+				r.URL.RawQuery += "&" + codersdk.SessionTokenCookie + "=" + url.QueryEscape(sessionToken)
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+
+			u := *appURL
+			u.RawQuery = appQuery
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+			require.NoError(t, err)
+			req.Header.Set("Authorization", appAuthorization)
+			c.setAuth(req)
+
+			resp, err := doWithRetries(t, client, req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			assert.Empty(t, resp.Header.Get("X-Got-Session-Token-Header"))
+			assert.Equal(t, appQuery, resp.Header.Get("X-Got-Raw-Query"))
+			assert.Equal(t, appAuthorization, resp.Header.Get("X-Got-Authorization"))
+		})
+	}
+}
+
 func assertWorkspaceLastUsedAtUpdated(t testing.TB, details *Details, timeout time.Duration) {
 	t.Helper()
 

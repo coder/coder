@@ -63,7 +63,7 @@ export const WorkspaceBuildLogs: React.FC<WorkspaceBuildLogsProps> = ({
 	return (
 		<div
 			ref={ref}
-			className={cn("font-mono border border-border rounded-lg", className)}
+			className={cn("font-mono border rounded-lg", className)}
 			{...attrs}
 		>
 			{Object.entries(groupedLogsByStage).map(([stage, logs]) => {
@@ -82,7 +82,9 @@ export const WorkspaceBuildLogs: React.FC<WorkspaceBuildLogsProps> = ({
 						<LogsHeader
 							title={stage}
 							detail={
-								duration === undefined ? undefined : `${duration} seconds`
+								duration === undefined
+									? undefined
+									: `${duration} ${duration === 1 ? "second" : "seconds"}`
 							}
 						/>
 						{!isEmpty && (

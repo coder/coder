@@ -15,6 +15,8 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -104,14 +106,39 @@ func ConnectionLogs(ctx context.Context, db database.Store, query string, apiKey
 		OrganizationID:      parseOrganization(ctx, db, parser, values, "organization"),
 		WorkspaceOwner:      parser.String(values, "", "workspace_owner"),
 		WorkspaceOwnerEmail: parser.String(values, "", "workspace_owner_email"),
-		Type:                string(httpapi.ParseCustom(parser, values, "", "type", httpapi.ParseEnum[database.ConnectionType])),
 		Username:            parser.String(values, "", "username"),
 		UserEmail:           parser.String(values, "", "user_email"),
 		ConnectedAfter:      parser.Time3339Nano(values, time.Time{}, "connected_after"),
 		ConnectedBefore:     parser.Time3339Nano(values, time.Time{}, "connected_before"),
 		WorkspaceID:         parser.UUID(values, uuid.Nil, "workspace_id"),
 		ConnectionID:        parser.UUID(values, uuid.Nil, "connection_id"),
+		ClientSessionID:     parser.String(values, "", "client_session_id"),
 		Status:              string(httpapi.ParseCustom(parser, values, "", "status", httpapi.ParseEnum[codersdk.ConnectionLogStatus])),
+		ConnectionMethod:    string(httpapi.ParseCustom(parser, values, "", "method", httpapi.ParseEnum[codersdk.ConnectionLogMethod])),
+	}
+	if values.Has("client_session_id") && !tracing.ValidSessionID(filter.ClientSessionID) {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{
+			Field:  "client_session_id",
+			Detail: "client_session_id must be 32 hexadecimal characters",
+		})
+	}
+	apps := parser.Strings(values, nil, "app")
+	typ := httpapi.ParseCustom(parser, values, "", "type", httpapi.ParseEnum[codersdk.ConnectionType])
+	switch {
+	case typ != "" && (filter.ConnectionMethod != "" || len(apps) > 0):
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{
+			Field:  "type",
+			Detail: "type cannot be combined with method or app",
+		})
+	case typ != "":
+		applyConnectionTypeFilter(&filter, typ)
+	case len(apps) > 0:
+		// Repeated app terms match any of the apps.
+		for i, app := range apps {
+			apps[i] = codersdk.NormalizeAppName(app)
+		}
+		slices.Sort(apps)
+		filter.AppNames = slices.Compact(apps)
 	}
 
 	if filter.Username == "me" {
@@ -131,18 +158,50 @@ func ConnectionLogs(ctx context.Context, db database.Store, query string, apiKey
 		WorkspaceOwner:      filter.WorkspaceOwner,
 		WorkspaceOwnerID:    filter.WorkspaceOwnerID,
 		WorkspaceOwnerEmail: filter.WorkspaceOwnerEmail,
-		Type:                filter.Type,
-		UserID:              filter.UserID,
-		Username:            filter.Username,
-		UserEmail:           filter.UserEmail,
-		ConnectedAfter:      filter.ConnectedAfter,
-		ConnectedBefore:     filter.ConnectedBefore,
-		WorkspaceID:         filter.WorkspaceID,
-		ConnectionID:        filter.ConnectionID,
-		Status:              filter.Status,
+		ConnectionMethod:    filter.ConnectionMethod,
+		AppNames:            filter.AppNames,
+		ExcludedAppNames:    filter.ExcludedAppNames,
+
+		UserID:          filter.UserID,
+		Username:        filter.Username,
+		UserEmail:       filter.UserEmail,
+		ConnectedAfter:  filter.ConnectedAfter,
+		ConnectedBefore: filter.ConnectedBefore,
+		WorkspaceID:     filter.WorkspaceID,
+		ConnectionID:    filter.ConnectionID,
+		ClientSessionID: filter.ClientSessionID,
+		Status:          filter.Status,
 	}
 	parser.ErrorExcessParams(values)
 	return filter, countFilter, parser.Errors
+}
+
+// applyConnectionTypeFilter translates the legacy type filter. It mirrors
+// db2sdk.ConnectionLogType so a row matches the type it is returned with.
+// Remove it, ExcludedAppNames, and ConnectionLog.Type together.
+func applyConnectionTypeFilter(filter *database.GetConnectionLogsOffsetParams, typ codersdk.ConnectionType) {
+	switch typ {
+	case codersdk.ConnectionTypeVSCode, codersdk.ConnectionTypeJetBrains:
+		filter.ConnectionMethod = string(database.ConnectionLogMethodSSH)
+		filter.AppNames = appsInFamily(codersdk.AppFamilyName(typ))
+	case codersdk.ConnectionTypeSSH:
+		// Plain SSH also matches absent and unregistered apps.
+		filter.ConnectionMethod = string(database.ConnectionLogMethodSSH)
+		filter.ExcludedAppNames = slices.Concat(appsInFamily(codersdk.AppFamilyVSCode), appsInFamily(codersdk.AppFamilyJetBrains))
+	default:
+		filter.ConnectionMethod = string(typ)
+	}
+}
+
+func appsInFamily(family codersdk.AppFamilyName) []string {
+	var apps []string
+	for appName, appFamily := range codersdk.SessionCountAppFamilies() {
+		if appFamily == family {
+			apps = append(apps, appName)
+		}
+	}
+	slices.Sort(apps)
+	return apps
 }
 
 func Users(query string) (database.GetUsersParams, []codersdk.ValidationError) {
@@ -171,6 +230,7 @@ func Users(query string) (database.GetUsersParams, []codersdk.ValidationError) {
 		CreatedBefore:    parser.Time3339Nano(values, time.Time{}, "created_before"),
 		GithubComUserID:  parser.Int64(values, 0, "github_com_user_id"),
 		LoginType:        httpapi.ParseCustomList(parser, values, []database.LoginType{}, "login_type", httpapi.ParseEnum[database.LoginType]),
+		IncludeSystem:    parser.Boolean(values, false, "include_system"),
 	}
 	parser.ErrorExcessParams(values)
 	return filter, parser.Errors
@@ -280,10 +340,10 @@ func Workspaces(ctx context.Context, db database.Store, query string, page coder
 
 	parser := httpapi.NewQueryParamParser()
 	filter.WorkspaceIds = parser.UUIDs(values, []uuid.UUID{}, "id")
-	filter.OwnerUsername = parser.String(values, "", "owner")
-	filter.TemplateName = parser.String(values, "", "template")
+	filter.OwnerUsernames = parser.Strings(values, []string{}, "owner")
+	filter.TemplateNames = parser.Strings(values, []string{}, "template")
 	filter.Name = parser.String(values, "", "name")
-	filter.Status = string(httpapi.ParseCustom(parser, values, "", "status", httpapi.ParseEnum[database.WorkspaceStatus]))
+	filter.Statuses = slice.ToStrings(httpapi.ParseCustomList(parser, values, []database.WorkspaceStatus{}, "status", httpapi.ParseEnum[database.WorkspaceStatus]))
 	filter.HasAgentStatuses = parser.Strings(values, []string{}, "has-agent")
 	filter.Dormant = parser.Boolean(values, false, "dormant")
 	filter.LastUsedAfter = parser.Time3339Nano(values, time.Time{}, "last_used_after")
@@ -422,6 +482,7 @@ func AIBridgeSessions(ctx context.Context, db database.Store, query string, page
 	filter.Model = parser.String(values, "", "model")
 	filter.Client = parser.String(values, "", "client")
 	filter.SessionID = parser.String(values, "", "session_id")
+	filter.OrganizationID = parseOrganization(ctx, db, parser, values, "organization")
 
 	// Time must be between started_after and started_before.
 	filter.StartedAfter = parser.Time3339Nano(values, time.Time{}, "started_after")
@@ -503,7 +564,7 @@ func AIBridgeClients(query string, page codersdk.Pagination) (database.ListAIBri
 //     explicitly set)
 //   - has_unread: nullable boolean (filter by unread message status)
 //   - status: repeated or comma-separated chat_status enum value:
-//     waiting, running, error, requires_action, or interrupting
+//     waiting, running, error, requires_action, interrupting, or paused
 //   - pr_status: repeated or comma-separated list of draft, open,
 //     merged, closed, or none (no pull request)
 //   - diff_url: string (matches chats whose linked diff URL equals the

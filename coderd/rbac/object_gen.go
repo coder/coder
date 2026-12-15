@@ -25,6 +25,16 @@ var (
 		Type: "ai_gateway_key",
 	}
 
+	// ResourceAIModelConfig
+	// Valid Actions
+	//  - "ActionCreate" :: create an AI Governance model
+	//  - "ActionDelete" :: delete an AI Governance model
+	//  - "ActionRead" :: read AI Governance models and their configuration
+	//  - "ActionUpdate" :: update an AI Governance model and its configuration
+	ResourceAIModelConfig = Object{
+		Type: "ai_model_config",
+	}
+
 	// ResourceAiModelPrice
 	// Valid Actions
 	//  - "ActionRead" :: read AI model prices
@@ -37,7 +47,8 @@ var (
 	// Valid Actions
 	//  - "ActionCreate" :: create an AI provider
 	//  - "ActionDelete" :: delete an AI provider
-	//  - "ActionRead" :: read AI provider configuration
+	//  - "ActionRead" :: read AI provider metadata, never the configuration
+	//  - "ActionReadSecret" :: read AI provider configuration and keys
 	//  - "ActionUpdate" :: update an AI provider
 	ResourceAIProvider = Object{
 		Type: "ai_provider",
@@ -65,7 +76,7 @@ var (
 	//  - "ActionCreate" :: create an api key
 	//  - "ActionDelete" :: delete an api key
 	//  - "ActionRead" :: read api key details (secrets are not stored)
-	//  - "ActionUpdate" :: update an api key, eg expires
+	//  - "ActionUpdate" :: update an api key, for example its expiry
 	ResourceApiKey = Object{
 		Type: "api_key",
 	}
@@ -128,6 +139,17 @@ var (
 		Type: "chat",
 	}
 
+	// ResourceChatAutomation
+	// Valid Actions
+	//  - "ActionCreate" :: create a new chat automation
+	//  - "ActionDelete" :: delete a chat automation
+	//  - "ActionRead" :: read chat automations
+	//  - "ActionRun" :: run a chat automation now
+	//  - "ActionUpdate" :: update, enable or disable a chat automation
+	ResourceChatAutomation = Object{
+		Type: "chat_automation",
+	}
+
 	// ResourceChatModelConfig
 	// Valid Actions
 	//  - "ActionCreate" :: create a new chat model config
@@ -144,9 +166,19 @@ var (
 	//  - "ActionCreate" :: create a new chat project
 	//  - "ActionDelete" :: delete a chat project
 	//  - "ActionRead" :: read chat projects
+	//  - "ActionShare" :: share a chat project with other users or groups
 	//  - "ActionUpdate" :: update a chat project
 	ResourceChatProject = Object{
 		Type: "chat_project",
+	}
+
+	// ResourceChatProjectMemory
+	// Valid Actions
+	//  - "ActionCreate" :: create a chat project memory
+	//  - "ActionDelete" :: delete a chat project memory
+	//  - "ActionRead" :: read chat project memories
+	ResourceChatProjectMemory = Object{
+		Type: "chat_project_memory",
 	}
 
 	// ResourceConnectionLog
@@ -167,6 +199,14 @@ var (
 		Type: "crypto_key",
 	}
 
+	// ResourceDatabaseMigrationAttempt
+	// Valid Actions
+	//  - "ActionRead" :: read database migration attempts
+	//  - "ActionUpdate" :: upsert database migration attempts
+	ResourceDatabaseMigrationAttempt = Object{
+		Type: "database_migration_attempt",
+	}
+
 	// ResourceDebugInfo
 	// Valid Actions
 	//  - "ActionRead" :: access to debug routes
@@ -177,7 +217,7 @@ var (
 	// ResourceDeploymentConfig
 	// Valid Actions
 	//  - "ActionRead" :: read deployment config
-	//  - "ActionUpdate" :: updating health information
+	//  - "ActionUpdate" :: update deployment config
 	ResourceDeploymentConfig = Object{
 		Type: "deployment_config",
 	}
@@ -326,6 +366,17 @@ var (
 		Type: "organization_member",
 	}
 
+	// ResourceOrganizationSkill
+	// Valid Actions
+	//  - "ActionCreate" :: create an organization skill
+	//  - "ActionDelete" :: delete an organization skill
+	//  - "ActionRead" :: read organization skill metadata and content
+	//  - "ActionShare" :: share an organization skill with other users or groups
+	//  - "ActionUpdate" :: update an organization skill
+	ResourceOrganizationSkill = Object{
+		Type: "organization_skill",
+	}
+
 	// ResourcePrebuiltWorkspace
 	// Valid Actions
 	//  - "ActionDelete" :: delete prebuilt workspace
@@ -455,8 +506,8 @@ var (
 	//  - "ActionRead" :: read workspace data to view on the UI
 	//  - "ActionShare" :: share a workspace with other users or groups
 	//  - "ActionSSH" :: ssh into a given workspace
-	//  - "ActionWorkspaceStart" :: allows starting a workspace
-	//  - "ActionWorkspaceStop" :: allows stopping a workspace
+	//  - "ActionWorkspaceStart" :: start a workspace
+	//  - "ActionWorkspaceStop" :: stop a workspace
 	//  - "ActionUpdate" :: edit workspace settings (scheduling, permissions, parameters)
 	//  - "ActionUpdateAgent" :: update an existing workspace agent
 	ResourceWorkspace = Object{
@@ -499,8 +550,8 @@ var (
 	//  - "ActionRead" :: read workspace data to view on the UI
 	//  - "ActionShare" :: share a workspace with other users or groups
 	//  - "ActionSSH" :: ssh into a given workspace
-	//  - "ActionWorkspaceStart" :: allows starting a workspace
-	//  - "ActionWorkspaceStop" :: allows stopping a workspace
+	//  - "ActionWorkspaceStart" :: start a workspace
+	//  - "ActionWorkspaceStop" :: stop a workspace
 	//  - "ActionUpdate" :: edit workspace settings (scheduling, permissions, parameters)
 	//  - "ActionUpdateAgent" :: update an existing workspace agent
 	ResourceWorkspaceDormant = Object{
@@ -516,12 +567,24 @@ var (
 	ResourceWorkspaceProxy = Object{
 		Type: "workspace_proxy",
 	}
+
+	// ResourceWorkspaceSecret
+	// Valid Actions
+	//  - "ActionCreate" :: set a workspace secret on a workspace build
+	//  - "ActionRead" :: read workspace secret metadata, never the value
+	//  - "ActionReadSecret" :: read decrypted workspace secret values, granted only to the workspace secret manager actor
+	//  - "ActionUpdate" :: clear or re-encrypt workspace secret values
+	// Workspace secrets are write-only for users. No built-in user role is granted read_secret.
+	ResourceWorkspaceSecret = Object{
+		Type: "workspace_secret",
+	}
 )
 
 func AllResources() []Objecter {
 	return []Objecter{
 		ResourceWildcard,
 		ResourceAIGatewayKey,
+		ResourceAIModelConfig,
 		ResourceAiModelPrice,
 		ResourceAIProvider,
 		ResourceAiSeat,
@@ -533,10 +596,13 @@ func AllResources() []Objecter {
 		ResourceBoundaryLog,
 		ResourceBoundaryUsage,
 		ResourceChat,
+		ResourceChatAutomation,
 		ResourceChatModelConfig,
 		ResourceChatProject,
+		ResourceChatProjectMemory,
 		ResourceConnectionLog,
 		ResourceCryptoKey,
+		ResourceDatabaseMigrationAttempt,
 		ResourceDebugInfo,
 		ResourceDeploymentConfig,
 		ResourceDeploymentStats,
@@ -555,6 +621,7 @@ func AllResources() []Objecter {
 		ResourceOauth2AppSecret,
 		ResourceOrganization,
 		ResourceOrganizationMember,
+		ResourceOrganizationSkill,
 		ResourcePrebuiltWorkspace,
 		ResourceProvisionerDaemon,
 		ResourceProvisionerJobs,
@@ -573,6 +640,7 @@ func AllResources() []Objecter {
 		ResourceWorkspaceBuildOrchestration,
 		ResourceWorkspaceDormant,
 		ResourceWorkspaceProxy,
+		ResourceWorkspaceSecret,
 	}
 }
 
@@ -586,6 +654,8 @@ func AllActions() []policy.Action {
 		policy.ActionDeleteAgent,
 		policy.ActionRead,
 		policy.ActionReadPersonal,
+		policy.ActionReadSecret,
+		policy.ActionRun,
 		policy.ActionSSH,
 		policy.ActionShare,
 		policy.ActionUnassign,

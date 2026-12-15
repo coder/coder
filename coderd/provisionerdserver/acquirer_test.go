@@ -608,9 +608,11 @@ func TestAcquirer_MatchTags(t *testing.T) {
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ctx := testutil.Context(t, testutil.WaitShort)
 			// NOTE: explicitly not using fake store for this test.
 			db, ps := dbtestutil.NewDB(t)
+			// Creating the database can take longer than the deadline on a
+			// busy runner, so the deadline starts after it.
+			ctx := testutil.Context(t, testutil.WaitShort)
 			log := testutil.Logger(t)
 			org, err := db.InsertOrganization(ctx, database.InsertOrganizationParams{
 				ID:                    uuid.New(),
@@ -678,7 +680,7 @@ func TestAcquirer_MatchTags(t *testing.T) {
 
 	t.Run("GenTable", func(t *testing.T) {
 		t.Parallel()
-		// Generate a table that can be copy-pasted into docs/admin/provisioners/index.md
+		// Generate a table that can be copy-pasted into docs/install/operate/provisioners/index.md
 		lines := []string{
 			"\n",
 			"| Provisioner Tags | Job Tags | Same Org | Can Run Job? |",
@@ -707,7 +709,7 @@ func TestAcquirer_MatchTags(t *testing.T) {
 			s := fmt.Sprintf("| %s | %s | %s | %s |", kvs(tt.acquireJobTags), kvs(tt.provisionerJobTags), sameOrg, acquire)
 			lines = append(lines, s)
 		}
-		t.Log("You can paste this into docs/admin/provisioners/index.md")
+		t.Log("You can paste this into docs/install/operate/provisioners/index.md")
 		t.Log(strings.Join(lines, "\n"))
 	})
 }

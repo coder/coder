@@ -3,24 +3,37 @@ import {
 	type SupportedLanguages,
 } from "@pierre/diffs/react";
 import { cn } from "cn";
+import { createContext, useContext } from "react";
+import remarkBreaks from "remark-breaks";
 import {
 	type Components,
 	defaultRehypePlugins,
 	Streamdown,
 	type UrlTransform,
 } from "streamdown";
-import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
+import { CopyButton } from "#/components/CopyButton/CopyButton";
 import { useTheme } from "#/theme/context";
+import { chatRemarkPlugins } from "./chatMarkdown";
+import {
+	type InlineNode,
+	inlineNodeIndexProperty,
+	joinInlineNodes,
+	rehypeInlineNodes,
+	resolveInlineNodeText,
+} from "./inlineNodes";
 import { MarkdownImage } from "./MarkdownImage";
 import { MermaidDiagram } from "./MermaidDiagram";
 
 type ResponseProps = Omit<React.ComponentProps<"div">, "children"> & {
-	children: string;
+	/** Markdown text, or a list of text and chips to show inline. */
+	children: string | readonly (string | InlineNode)[];
 	urlTransform?: UrlTransform;
 	/** Enable streaming-mode Streamdown with incomplete-markdown
 	 * preprocessing (remend). Pass true only for live-streaming
 	 * output. */
 	streaming?: boolean;
+	/** Keep single line breaks, the way the user typed them. */
+	preserveLineBreaks?: boolean;
 };
 
 // Omit rehype-raw so HTML-like syntax in LLM output is rendered as
@@ -33,6 +46,45 @@ const chatRehypePlugins = [
 	defaultRehypePlugins.harden,
 ];
 
+// Only used when chips are passed in, so odd characters in agent replies
+// never turn into chips. The chip step must run after the safety cleanup
+// (which would strip the chip number we add) and before the link check (so
+// links it shortens still get checked).
+const inlineNodeRehypePlugins = [
+	defaultRehypePlugins.sanitize,
+	rehypeInlineNodes,
+	defaultRehypePlugins.harden,
+];
+
+const lineBreakRemarkPlugins = [...chatRemarkPlugins, remarkBreaks];
+
+// Spacing and list layout for every chat Markdown block. These are
+// descendant selectors rather than component overrides so Streamdown
+// keeps rendering the list elements and their props, such as an
+// ordered list's start value.
+const markdownRootClassName = cn(
+	// Use space-y-[0px] so Streamdown's tailwind-merge drops its default
+	// space-y-4 while bypassing our v3-compat @utility space-y-* rule (which
+	// only matches numeric steps and overrides heading and block margins).
+	"space-y-[0px] [&>*]:my-0 [&>*+*]:mt-4",
+	"[&>:where(h1)+*]:mt-3 [&>:where(h2)+*]:mt-2.5 [&>:where(h3)+*]:mt-2 [&>:where(h4,h5,h6)+*]:mt-1.5",
+	"[&>*+h1]:mt-7 [&>*+h2]:mt-6 [&>*+h3]:mt-5 [&>*+hr]:mt-6 [&>hr+*]:mt-6",
+	// Streamdown places list markers inside the text box, so wrapped lines
+	// start under the marker. Outside markers align them with the item text.
+	"[&_ol]:list-outside [&_ol]:pl-6 [&_ul]:list-outside [&_ul]:pl-6",
+	"[&_li>ol]:mt-1 [&_li>ul]:mt-1",
+	// The checkbox replaces the marker only on task items, so mixed lists
+	// keep their other bullets and nested task lists keep their indent.
+	"[&_.task-list-item]:list-none",
+	// Streamdown renders every paragraph in a list item inline, which joins
+	// the paragraphs of a multi-paragraph item into one line.
+	"[&_li]:py-0.5 [&_li>p]:my-0 [&_li>p]:block [&_li>p+p]:mt-2",
+	"[&_blockquote>p]:my-0 [&_blockquote>p+p]:mt-2",
+);
+
+const noInlineNodes: readonly InlineNode[] = [];
+const InlineNodesContext = createContext(noInlineNodes);
+
 type HastNode = {
 	type?: string;
 	value?: string;
@@ -40,6 +92,7 @@ type HastNode = {
 	tagName?: string;
 	properties?: {
 		className?: string[] | string;
+		[inlineNodeIndexProperty]?: number;
 	};
 };
 
@@ -53,6 +106,7 @@ type MarkdownComponentProps = {
 	checked?: boolean;
 	disabled?: boolean;
 	className?: string;
+	style?: React.CSSProperties;
 };
 
 /**
@@ -89,11 +143,11 @@ type FileViewerThemeType = keyof typeof fileViewerTheme;
 
 const markdownFileViewerCSS = [
 	":host { background-color: transparent !important; }",
-	"pre, [data-code], [data-line], [data-diffs-header] { background-color: transparent !important; }",
+	"pre, [data-code], [data-line], [data-diffs-header], [data-content] { background-color: transparent !important; }",
 	"[data-code] { padding-block: 8px !important; overflow: visible !important; }",
 	"[data-disable-line-numbers][data-file] { --diffs-grid-number-column-width: 0px !important; }",
 	"[data-disable-line-numbers] [data-column-number] { min-width: 0 !important; padding: 0 !important; }",
-	"[data-line] { min-height: 20px !important; padding-inline: 12px !important; }",
+	"[data-line] { min-height: 20px !important; padding-inline: 12px 40px !important; }",
 ].join(" ");
 
 const markdownFileViewerStyle = {
@@ -101,6 +155,19 @@ const markdownFileViewerStyle = {
 	"--diffs-header-font-family": '"Geist Variable", system-ui, sans-serif',
 	"--diffs-font-size": "12px",
 	"--diffs-line-height": "20px",
+};
+
+// Shows the chip for a marker span. Other spans render as normal.
+const InlineNodeSpan = ({
+	node,
+	...props
+}: React.ComponentProps<"span"> & { node?: HastNode }) => {
+	const inlineNodes = useContext(InlineNodesContext);
+	const index = node?.properties?.[inlineNodeIndexProperty];
+	if (index === undefined) {
+		return <span {...props} />;
+	}
+	return inlineNodes[index]?.element ?? null;
 };
 
 const createComponents = (
@@ -121,32 +188,22 @@ const createComponents = (
 		// Headings scaled for a 13px base using a tight,
 		// Apple-like progression.
 		h1: ({ children }: MarkdownComponentProps) => (
-			<h1 className="mb-3 mt-5 text-xl font-semibold leading-snug first:mt-0">
-				{children}
-			</h1>
+			<h1 className="text-xl font-semibold leading-snug">{children}</h1>
 		),
 		h2: ({ children }: MarkdownComponentProps) => (
-			<h2 className="mb-2 mt-4 text-base font-semibold leading-snug first:mt-0">
-				{children}
-			</h2>
+			<h2 className="text-base font-semibold leading-snug">{children}</h2>
 		),
 		h3: ({ children }: MarkdownComponentProps) => (
-			<h3 className="mb-1.5 mt-3 text-[15px] font-semibold leading-snug first:mt-0">
-				{children}
-			</h3>
+			<h3 className="text-[15px] font-semibold leading-snug">{children}</h3>
 		),
 		h4: ({ children }: MarkdownComponentProps) => (
-			<h4 className="mb-1 mt-3 text-sm font-semibold leading-snug first:mt-0">
-				{children}
-			</h4>
+			<h4 className="text-sm font-semibold leading-snug">{children}</h4>
 		),
 		h5: ({ children }: MarkdownComponentProps) => (
-			<h5 className="mb-1 mt-2 text-[13px] font-semibold leading-snug first:mt-0">
-				{children}
-			</h5>
+			<h5 className="text-[13px] font-semibold leading-snug">{children}</h5>
 		),
 		h6: ({ children }: MarkdownComponentProps) => (
-			<h6 className="mb-1 mt-2 text-xs font-semibold leading-snug text-content-secondary first:mt-0">
+			<h6 className="text-xs font-semibold leading-snug text-content-secondary">
 				{children}
 			</h6>
 		),
@@ -161,11 +218,11 @@ const createComponents = (
 					aria-hidden="true"
 					className={cn(
 						"mr-2 inline-flex size-4 shrink-0 items-center justify-center",
-						"rounded-sm border border-solid",
+						"rounded-sm border",
 						"align-middle relative -top-px",
 						checked
 							? "border-content-link bg-content-link text-white"
-							: "border-border-default bg-surface-primary",
+							: "bg-surface-primary",
 					)}
 				>
 					{checked && (
@@ -195,26 +252,40 @@ const createComponents = (
 		),
 		// Horizontal rule: render a clean 1px solid line using theme
 		// tokens instead of the default border.
-		hr: () => (
-			<hr className="my-6 border-0 border-t border-solid border-border-default" />
+		hr: () => <hr className="border-t" />,
+		// Streamdown's default blockquote uses unmapped shadcn classes
+		// (border-muted-foreground/30, text-muted-foreground) that render
+		// with no accent color under our theme tokens.
+		blockquote: ({ children }: MarkdownComponentProps) => (
+			<blockquote className="border-l-2 border-border-secondary pl-4 text-content-secondary">
+				{children}
+			</blockquote>
 		),
 		// Table cells: streamdown defaults to text-sm (14px).
 		// Drop the explicit size so cells inherit the 13px base.
-		th: ({ children }: MarkdownComponentProps) => (
-			<th className="whitespace-nowrap px-4 py-2 text-left font-semibold">
+		// The style carries the column alignment from the separator row.
+		th: ({ children, style }: MarkdownComponentProps) => (
+			<th
+				className="whitespace-nowrap px-4 py-2 text-left font-semibold leading-5"
+				style={style}
+			>
 				{children}
 			</th>
 		),
-		td: ({ children }: MarkdownComponentProps) => (
-			<td className="px-4 py-2">{children}</td>
+		td: ({ children, style }: MarkdownComponentProps) => (
+			<td className="px-4 py-2 leading-5" style={style}>
+				{children}
+			</td>
 		),
 		// Inline code only, fenced blocks are handled by the pre override.
 		code: ({ children }: MarkdownComponentProps) => (
-			<code className="rounded bg-surface-quaternary/25 px-1 py-0.5 font-mono text-content-primary">
+			<code className="rounded bg-surface-quaternary/25 px-1.5 py-0.5 font-mono text-xs font-normal leading-none text-content-primary">
 				{children}
 			</code>
 		),
-		pre: ({ node }: MarkdownComponentProps) => {
+		span: InlineNodeSpan,
+		pre: function MarkdownPre({ node }: MarkdownComponentProps) {
+			const inlineNodes = useContext(InlineNodesContext);
 			const codeChild = node?.children?.[0];
 			if (codeChild?.tagName === "code") {
 				const classes = getClassNames(codeChild.properties?.className);
@@ -222,7 +293,10 @@ const createComponents = (
 					c.startsWith("language-"),
 				);
 				const lang = langClass?.replace(/^language-/, "") ?? "text";
-				const content = getHastText(codeChild).trimEnd();
+				const content = resolveInlineNodeText(
+					getHastText(codeChild).trimEnd(),
+					inlineNodes,
+				);
 				if (content) {
 					const isMermaid = lang === "mermaid";
 					// Shiki has no Mermaid grammar and the viewer renders
@@ -231,31 +305,41 @@ const createComponents = (
 					const viewerLang: SupportedLanguages = isMermaid
 						? "text"
 						: (lang as SupportedLanguages);
+					// MermaidDiagram's error fallback strips the margin, border
+					// and rounding from its direct child, so the frame must stay
+					// on the outermost element rather than the scroll container.
 					const codeBlock = (
-						<ScrollArea
-							orientation="both"
-							className="my-4 rounded-md border border-solid border-border-default bg-surface-primary"
-							scrollBarClassName="w-1.5"
-							horizontalScrollBarClassName="h-1.5"
-						>
-							<FileViewer
-								file={{
-									name: `block.${viewerLang}`,
-									lang: viewerLang,
-									contents: content,
-									cacheKey: content,
-								}}
-								options={{
-									overflow: "scroll",
-									themeType: fileViewerThemeType,
-									disableFileHeader: true,
-									disableLineNumbers: true,
-									theme: viewerTheme,
-									unsafeCSS: markdownFileViewerCSS,
-								}}
-								style={markdownFileViewerStyle}
+						<div className="group/code-block relative my-4 overflow-hidden rounded-md border bg-surface-primary">
+							{/* Not ScrollArea: its per-instance <style> makes WebKit restyle the
+							    whole document each time a code block mounts or unmounts. */}
+							<div className="overflow-auto scrollbar-thin">
+								{/* Sizes the viewer to its longest line, so long lines scroll. */}
+								<div className="table min-w-full">
+									<FileViewer
+										file={{
+											name: `block.${viewerLang}`,
+											lang: viewerLang,
+											contents: content,
+											cacheKey: content,
+										}}
+										options={{
+											overflow: "scroll",
+											themeType: fileViewerThemeType,
+											disableFileHeader: true,
+											disableLineNumbers: true,
+											theme: viewerTheme,
+											unsafeCSS: markdownFileViewerCSS,
+										}}
+										style={markdownFileViewerStyle}
+									/>
+								</div>
+							</div>
+							<CopyButton
+								text={content}
+								label="Copy code"
+								className="absolute right-1.5 top-1.5 z-20 size-6 bg-surface-primary p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/code-block:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
 							/>
-						</ScrollArea>
+						</div>
 					);
 					if (isMermaid) {
 						return <MermaidDiagram source={content} fallback={codeBlock} />;
@@ -263,7 +347,11 @@ const createComponents = (
 					return codeBlock;
 				}
 			}
-			return <pre>{getHastText(node)}</pre>;
+			return (
+				<pre className="overflow-x-auto rounded-md border bg-surface-primary px-3 py-2 font-mono text-xs font-normal leading-5">
+					{getHastText(node)}
+				</pre>
+			);
 		},
 	};
 };
@@ -283,41 +371,52 @@ export const Response = ({
 	ref,
 	urlTransform,
 	streaming,
+	preserveLineBreaks,
 	...props
 }: ResponseProps) => {
 	const theme = useTheme();
 	const fileViewerThemeType: FileViewerThemeType =
-		theme.palette.mode === "dark" ? "dark" : "light";
+		theme.mode === "dark" ? "dark" : "light";
 	const components = componentsByTheme[fileViewerThemeType];
+	const { markdown, inlineNodes } =
+		typeof children === "string"
+			? { markdown: children, inlineNodes: undefined }
+			: joinInlineNodes(children);
 
 	return (
 		<div
 			ref={ref}
-			className={cn(
-				"text-[13px] leading-relaxed text-content-primary",
-				className,
-			)}
+			className={cn("text-[13px] leading-6 text-content-primary", className)}
 			{...props}
 		>
-			<Streamdown
-				controls={false}
-				components={components}
-				urlTransform={urlTransform}
-				rehypePlugins={chatRehypePlugins}
-				mode={streaming ? "streaming" : "static"}
-				parseIncompleteMarkdown={streaming}
-				// Streamdown only flags the trailing block as an
-				// incomplete code fence while isAnimating is set, which
-				// MermaidDiagram relies on to defer rendering.
-				isAnimating={streaming}
-				// Streamdown 2.6 caps table height at 300px by
-				// default, even with controls disabled. Chat tables
-				// should grow with their content instead of
-				// scrolling internally.
-				tableMaxHeight={0}
-			>
-				{children}
-			</Streamdown>
+			<InlineNodesContext value={inlineNodes ?? noInlineNodes}>
+				<Streamdown
+					// Streamdown merges this over its own space-y-4 root class.
+					className={markdownRootClassName}
+					controls={false}
+					components={components}
+					urlTransform={urlTransform}
+					remarkPlugins={
+						preserveLineBreaks ? lineBreakRemarkPlugins : chatRemarkPlugins
+					}
+					rehypePlugins={
+						inlineNodes ? inlineNodeRehypePlugins : chatRehypePlugins
+					}
+					mode={streaming ? "streaming" : "static"}
+					parseIncompleteMarkdown={streaming}
+					// Streamdown only flags the trailing block as an
+					// incomplete code fence while isAnimating is set, which
+					// MermaidDiagram relies on to defer rendering.
+					isAnimating={streaming}
+					// Streamdown 2.6 caps table height at 300px by
+					// default, even with controls disabled. Chat tables
+					// should grow with their content instead of
+					// scrolling internally.
+					tableMaxHeight={0}
+				>
+					{markdown}
+				</Streamdown>
+			</InlineNodesContext>
 		</div>
 	);
 };

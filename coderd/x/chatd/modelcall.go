@@ -2,8 +2,10 @@ package chatd
 
 import (
 	"context"
+	"sync/atomic"
 
 	"charm.land/fantasy"
+	fantasyopenai "charm.land/fantasy/providers/openai"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
@@ -11,6 +13,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
+	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/codersdk"
@@ -18,20 +21,11 @@ import (
 
 const defaultChatMaxOutputTokens = int64(32_000)
 
-// fixedModelCall selects a provider/model pair that has no config row of its
-// own (computer use).
-type fixedModelCall struct {
-	providerType string
-	modelName    string
-	callConfig   codersdk.ChatModelCallConfig
-}
-
 type modelCallSpec struct {
 	// purpose labels resolver logs only; it does not affect call behavior.
 	purpose        string
 	chat           database.Chat
 	explicitConfig *database.ChatModelConfig
-	fixedModel     *fixedModelCall
 	// requestedEffort overrides the config's default reasoning effort,
 	// clamped to the config's max.
 	requestedEffort *string
@@ -42,7 +36,10 @@ type modelCallSpec struct {
 	// override models must route for user-owned chats regardless of the
 	// caller's actor.
 	chatdScopedRoute bool
-	buildOptions     modelBuildOptions
+	// requireOpenAIResponses forces the Responses API when the route uses an
+	// OpenAI client, and fails if the config explicitly disables it.
+	requireOpenAIResponses bool
+	buildOptions           modelBuildOptions
 }
 
 func chatRequestedEffort(chat database.Chat) *string {
@@ -62,16 +59,26 @@ func (e modelCallConfigParseError) Error() string {
 
 func (e modelCallConfigParseError) Unwrap() error { return e.err }
 
+// modelCallSource is what a model call reads from the database. Calls of one
+// chat on the same model are built on one source.
+type modelCallSource struct {
+	dbConfig      database.ChatModelConfig
+	parsedOptions codersdk.ChatModelCallConfig
+	route         aiGatewayModelRoute
+	debugEnabled  bool
+}
+
 type resolvedModelCall struct {
+	modelCallSource
 	model            chatprovider.Model
-	dbConfig         database.ChatModelConfig
 	callConfig       codersdk.ChatModelCallConfig
 	providerOptions  fantasy.ProviderOptions
 	resolvedProvider string
 	resolvedModel    string
 	resolvedEffort   string
-	route            aiGatewayModelRoute
-	debugEnabled     bool
+	// reasoningRejected reports whether the provider rejected encrypted
+	// reasoning replayed into a call to model.
+	reasoningRejected *atomic.Bool
 }
 
 // stageModel uses the configured provider type rather than
@@ -92,42 +99,60 @@ func (r resolvedModelCall) stageModel() chatloop.StageModel {
 // resolveModelCall is the single pipeline from a spec to a ready model
 // client plus the call metadata flows need.
 func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (resolvedModelCall, error) {
-	out := resolvedModelCall{}
+	source, err := p.resolveModelCallSource(ctx, spec)
+	if err != nil {
+		return resolvedModelCall{}, err
+	}
+	return p.newModelCall(ctx, spec, source)
+}
 
-	var modelName string
-	var configOptions []byte
+func (p *Server) resolveModelCallSource(ctx context.Context, spec modelCallSpec) (modelCallSource, error) {
+	var source modelCallSource
 	switch {
-	case spec.fixedModel != nil:
-		modelName = spec.fixedModel.modelName
 	case spec.explicitConfig != nil:
-		out.dbConfig = *spec.explicitConfig
-		modelName = out.dbConfig.Model
-		configOptions = out.dbConfig.Options
+		source.dbConfig = *spec.explicitConfig
 	default:
 		dbConfig, err := p.resolveModelConfig(ctx, spec.chat)
 		if err != nil {
-			return resolvedModelCall{}, xerrors.Errorf("resolve model config: %w", err)
+			return modelCallSource{}, xerrors.Errorf("resolve model config: %w", err)
 		}
 		if !dbConfig.Enabled {
-			return resolvedModelCall{}, xerrors.Errorf("chat model config %s is disabled", dbConfig.ID)
+			return modelCallSource{}, xerrors.Errorf("chat model config %s is disabled", dbConfig.ID)
 		}
-		out.dbConfig = dbConfig
-		modelName = dbConfig.Model
-		configOptions = dbConfig.Options
+		source.dbConfig = dbConfig
 	}
 
-	// clientCallConfig drives client construction; out.callConfig drives
-	// per-call option derivation and comes from the chat model for computer
-	// use, whose fixed model has no config of its own.
-	clientCallConfig, err := parseModelConfigOptions(configOptions)
+	var err error
+	source.parsedOptions, err = parseModelConfigOptions(source.dbConfig.Options)
 	if err != nil {
-		return resolvedModelCall{}, modelCallConfigParseError{err: err}
+		return modelCallSource{}, modelCallConfigParseError{err: err}
 	}
-	if spec.fixedModel != nil {
-		out.callConfig = spec.fixedModel.callConfig
-	} else {
-		out.callConfig = clientCallConfig
+
+	routeCtx := ctx
+	if spec.chatdScopedRoute {
+		//nolint:gocritic // Chatd reads the chat owner's provider key.
+		routeCtx = dbauthz.AsChatd(ctx)
 	}
+	source.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, source.dbConfig)
+	if err != nil {
+		return modelCallSource{}, err
+	}
+
+	debugSvc := p.debugService()
+	source.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
+	return source, nil
+}
+
+// newModelCall builds the call that spec describes on a resolved source.
+func (p *Server) newModelCall(ctx context.Context, spec modelCallSpec, source modelCallSource) (resolvedModelCall, error) {
+	out := resolvedModelCall{modelCallSource: source}
+	modelName := source.dbConfig.Model
+
+	// clientCallConfig drives client construction; out.callConfig drives
+	// per-call option derivation.
+	clientCallConfig := chatprovider.MoveReasoningModelOverride(source.parsedOptions, source.route.Provider.Type, modelName)
+	clientCallConfig = chatprovider.DropReasoningSettingsWhenOff(clientCallConfig)
+	out.callConfig = clientCallConfig
 	switch {
 	case spec.maxOutputTokens != nil:
 		out.callConfig.MaxOutputTokens = spec.maxOutputTokens
@@ -135,18 +160,14 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 		out.callConfig.MaxOutputTokens = ptr.Ref(defaultChatMaxOutputTokens)
 	}
 
-	routeCtx := ctx
-	if spec.chatdScopedRoute {
-		//nolint:gocritic // Deployment-wide override models need chatd-scoped provider reads for user-owned chats.
-		routeCtx = dbauthz.AsChatd(ctx)
-	}
-	if spec.fixedModel != nil {
-		out.route, err = p.resolveModelRouteForProviderType(routeCtx, spec.chat.OwnerID, spec.fixedModel.providerType)
-	} else {
-		out.route, err = p.resolveModelRouteForConfig(routeCtx, spec.chat.OwnerID, out.dbConfig)
-	}
-	if err != nil {
-		return resolvedModelCall{}, err
+	var err error
+	if spec.requireOpenAIResponses &&
+		chatprovider.NormalizeProvider(string(out.route.Provider.Type)) == fantasyopenai.Name {
+		clientCallConfig.OpenAIConfig, err = requireResponsesAPI(clientCallConfig.OpenAIConfig, modelName)
+		if err != nil {
+			return resolvedModelCall{}, err
+		}
+		out.callConfig.OpenAIConfig = clientCallConfig.OpenAIConfig
 	}
 
 	// The resolved identity feeds metadata, logs, and debug labels. The
@@ -160,12 +181,10 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 		return resolvedModelCall{}, xerrors.Errorf("resolve model metadata: %w", err)
 	}
 
-	debugSvc := p.debugService()
-	out.debugEnabled = debugSvc != nil && debugSvc.IsEnabled(ctx, spec.chat.ID, spec.chat.OwnerID)
-
-	// Coder-scale effort, before provider mapping can change or drop it.
-	if effectiveEffort := chatprovider.ResolveReasoningEffort(spec.requestedEffort, out.callConfig.ReasoningEffort); effectiveEffort != nil {
-		out.resolvedEffort = *effectiveEffort
+	// The level the call sends, on Coder's scale.
+	efforts := chatprovider.ReasoningEffortsForModel(out.route.Provider.Type, modelName, out.callConfig)
+	if effort := efforts.Resolve(spec.requestedEffort); effort != nil {
+		out.resolvedEffort = *effort
 	}
 
 	buildOpts := spec.buildOptions
@@ -181,19 +200,32 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 	if err != nil {
 		return resolvedModelCall{}, xerrors.Errorf("create model: %w", err)
 	}
+	// Innermost, so each provider attempt of a fallback records its own span.
+	tracedModel := buildOpts.StageModel
+	tracedModel.Provider = model.Provider()
+	model = model.WithLanguageModel(p.stages.TraceModelCalls(model.LanguageModel(), chatloop.TracedModelOptions{
+		StageModel: tracedModel,
+		Identity:   chatIdentity(spec.chat),
+		// chatd builds every client with its default object mode, and only
+		// the native OpenAI client's default sends a JSON schema; the
+		// others force a tool call.
+		JSONObjects: model.Provider() == fantasyopenai.Name,
+	}))
 	model = p.withThinkingDropBlock(model, out.route.Provider.ID, clientCallConfig, spec.chat.ID)
+	model = p.withQuickgenParamFallback(model, out.route.Provider.ID)
+	out.reasoningRejected = &atomic.Bool{}
+	model = p.withEncryptedReasoningFallback(model, spec.chat.ID, out.reasoningRejected)
 
 	if out.debugEnabled {
-		model = model.WithLanguageModel(chatdebug.WrapModel(model.LanguageModel(), debugSvc, chatdebug.RecorderOptions{
+		model = model.WithLanguageModel(chatdebug.WrapModel(model.LanguageModel(), p.debugService(), chatdebug.RecorderOptions{
 			ChatID:  spec.chat.ID,
 			OwnerID: spec.chat.OwnerID,
 		}))
 	}
 	out.model = model
 
-	// Only the derived provider options see the coerced config: callConfig
-	// stays as configured so provider substitution (computer use rerouting
-	// to direct OpenAI) starts from the original value.
+	// Only the derived provider options see the coerced config; callConfig
+	// stays as configured.
 	out.providerOptions = chatprovider.ProviderOptionsForCall(
 		out.model,
 		coerceBedrockReasoningSummary(out.route.Provider.Type, modelName, out.callConfig),
@@ -209,6 +241,30 @@ func (p *Server) resolveModelCall(ctx context.Context, spec modelCallSpec) (reso
 		slog.F("debug_enabled", out.debugEnabled),
 	)
 	return out, nil
+}
+
+// requireResponsesAPI returns an OpenAI config that selects the Responses API.
+// It never mutates config.
+func requireResponsesAPI(
+	config *codersdk.ChatModelOpenAIConfig,
+	modelName string,
+) (*codersdk.ChatModelOpenAIConfig, error) {
+	var out codersdk.ChatModelOpenAIConfig
+	if config != nil {
+		if config.UseResponsesAPI != nil && !*config.UseResponsesAPI {
+			return nil, chaterror.WithClassification(
+				xerrors.Errorf("model %q disables the OpenAI Responses API, which computer use requires", modelName),
+				chaterror.ClassifiedError{
+					Kind:      codersdk.ChatErrorKindConfig,
+					Retryable: false,
+					Detail:    "Ask an administrator to enable the Responses API for this model or choose another computer use model.",
+				},
+			)
+		}
+		out = *config
+	}
+	out.UseResponsesAPI = ptr.Ref(true)
+	return &out, nil
 }
 
 func (r resolvedModelCall) newCall() fantasy.Call {
@@ -227,19 +283,13 @@ func (r resolvedModelCall) newCall() fantasy.Call {
 // must not call tools. Streaming avoids the Anthropic SDK's non-streaming
 // duration limit, while the explicit cap prevents adaptive thinking from
 // exhausting fantasy's smaller provider default before producing summary text.
-// The cap gets 50% headroom because the summary must fit reasoning plus
-// summary text in one response; a low configured chat cap could otherwise
-// truncate the summary that replaces pruned history. The headroom stays
-// modest because a cap configured at a provider's output ceiling overshoots
-// it; that residual overshoot is an accepted tradeoff. GenerateCompaction
-// bounds the increased cap by the remaining context window at trigger time.
+// The cap is not raised: the configured cap is the provider ceiling chatd
+// knows, and providers reject a larger one. GenerateCompaction can only
+// lower it, to the remaining context window.
 func compactionSummaryCall(resolved resolvedModelCall) fantasy.Call {
 	call := resolved.newCall()
 	toolChoiceNone := fantasy.ToolChoiceNone
 	call.ToolChoice = &toolChoiceNone
-	if call.MaxOutputTokens != nil {
-		call.MaxOutputTokens = ptr.Ref(*call.MaxOutputTokens * 3 / 2)
-	}
 	return call
 }
 

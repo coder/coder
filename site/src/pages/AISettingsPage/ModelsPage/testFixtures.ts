@@ -1,9 +1,17 @@
 import type {
+	AIProvider,
 	ChatModel,
 	ChatModelProviderDescriptor,
 } from "#/api/typesGenerated";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
 import { MockChatModelProviderDescriptor } from "#/testHelpers/chatModels";
+import {
+	MockAIProviderAnthropic,
+	MockAIProviderBedrock,
+	MockAIProviderOpenAI,
+	MockDefaultOrganization,
+	MockOrganization2,
+} from "#/testHelpers/entities";
 
 const now = "2026-02-18T12:00:00.000Z";
 
@@ -21,7 +29,7 @@ const MockAnthropicProviderDescriptor: ChatModelProviderDescriptor = {
 
 export const mockGPT5: ChatModel = {
 	id: "model-gpt5",
-	organization_id: "org-1",
+	organization_id: MockDefaultOrganization.id,
 	ai_provider_id: "prov-openai",
 	model: "gpt-5",
 	display_name: "GPT-5",
@@ -37,9 +45,17 @@ export const mockClaude: ChatModel = {
 	...mockGPT5,
 	id: "model-claude",
 	ai_provider_id: "prov-anthropic",
-	model: "claude-sonnet-4-5",
-	display_name: "Claude Sonnet 4.5",
+	model: "claude-sonnet-4-6",
+	display_name: "Claude Sonnet 4.6",
 	is_default: false,
+};
+
+export const mockSecondOrganizationClaude: ChatModel = {
+	...mockClaude,
+	id: "model-claude-org-2",
+	organization_id: MockOrganization2.id,
+	model: "claude-opus-4-1",
+	display_name: "Claude Opus 4.1",
 };
 
 export const mockDisabledModel: ChatModel = {
@@ -69,6 +85,11 @@ export const MockAnthropicProviderState: ProviderState = {
 	label: "Anthropic",
 	providerDescriptor: MockAnthropicProviderDescriptor,
 	models: [mockClaude],
+};
+
+export const MockAnthropicProviderStateInTwoOrganizations: ProviderState = {
+	...MockAnthropicProviderState,
+	models: [mockClaude, mockSecondOrganizationClaude],
 };
 
 const MockGoogleProviderDescriptor: ChatModelProviderDescriptor = {
@@ -125,6 +146,31 @@ export const MockAzureProviderState: ProviderState = {
 	models: [],
 };
 
+const MockOpenAICompatProviderDescriptor: ChatModelProviderDescriptor = {
+	...MockOpenAIProviderDescriptor,
+	id: "prov-openai-compat",
+	type: "openai-compat",
+	display_name: "Internal Gateway",
+};
+
+export const mockOpenAICompatModel: ChatModel = {
+	...mockGPT5,
+	id: "model-openai-compat",
+	ai_provider_id: "prov-openai-compat",
+	model: "llama-3.3-70b",
+	display_name: "Llama 3.3 70B",
+	is_default: false,
+};
+
+export const MockOpenAICompatProviderState: ProviderState = {
+	...MockOpenAIProviderState,
+	key: "prov-openai-compat",
+	provider: "openai-compat",
+	label: "Internal Gateway",
+	providerDescriptor: MockOpenAICompatProviderDescriptor,
+	models: [mockOpenAICompatModel],
+};
+
 const MockDisabledProviderDescriptor: ChatModelProviderDescriptor = {
 	...MockOpenAIProviderDescriptor,
 	id: "prov-openai-disabled",
@@ -173,3 +219,10 @@ export const mockOrphanedModel: ChatModel = {
 	is_default: false,
 	enabled: true,
 };
+
+/** Deployment AI providers whose IDs match the fixture models' providers. */
+export const MockModelAIProviders: AIProvider[] = [
+	{ ...MockAIProviderOpenAI, id: "prov-openai" },
+	{ ...MockAIProviderAnthropic, id: "prov-anthropic" },
+	{ ...MockAIProviderBedrock, id: "prov-bedrock" },
+];

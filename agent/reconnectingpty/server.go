@@ -16,22 +16,24 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentcontainers"
 	"github.com/coder/coder/v2/agent/agentssh"
+	"github.com/coder/coder/v2/agent/proto"
 	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
-type reportConnectionFunc func(id uuid.UUID, ip string) (disconnected func(code int, reason string))
-
 type Server struct {
-	logger           slog.Logger
-	connectionsTotal prometheus.Counter
-	errorsTotal      *prometheus.CounterVec
-	commandCreator   *agentssh.Server
-	reportConnection reportConnectionFunc
-	connCount        atomic.Int64
-	reconnectingPTYs sync.Map
-	timeout          time.Duration
+	logger             slog.Logger
+	connectionsTotal   prometheus.Counter
+	errorsTotal        *prometheus.CounterVec
+	commandCreator     *agentssh.Server
+	connectionReporter proto.ConnectionReporter
+	connCount          atomic.Int64
+	reconnectingPTYs   sync.Map
+	// sessions maps IDs to started reconnecting ptys so their status can be
+	// read without taking them from reconnectingPTYs.
+	sessions sync.Map
+	timeout  time.Duration
 	// Experimental: allow connecting to running containers via Docker exec.
 	// Note that this is different from the devcontainers feature, which uses
 	// subagents.
@@ -39,22 +41,24 @@ type Server struct {
 }
 
 // NewServer returns a new ReconnectingPTY server
-func NewServer(logger slog.Logger, commandCreator *agentssh.Server, reportConnection reportConnectionFunc,
+func NewServer(logger slog.Logger, commandCreator *agentssh.Server,
+	connectionReporter proto.ConnectionReporter,
 	connectionsTotal prometheus.Counter, errorsTotal *prometheus.CounterVec,
 	timeout time.Duration, opts ...func(*Server),
 ) *Server {
-	if reportConnection == nil {
-		reportConnection = func(uuid.UUID, string) func(int, string) {
-			return func(int, string) {}
-		}
+	if connectionReporter == nil {
+		connectionReporter = &proto.NoopConnectionReporter{}
+	}
+	if timeout == 0 {
+		timeout = defaultTimeout
 	}
 	s := &Server{
-		logger:           logger,
-		commandCreator:   commandCreator,
-		reportConnection: reportConnection,
-		connectionsTotal: connectionsTotal,
-		errorsTotal:      errorsTotal,
-		timeout:          timeout,
+		logger:             logger,
+		commandCreator:     commandCreator,
+		connectionReporter: connectionReporter,
+		connectionsTotal:   connectionsTotal,
+		errorsTotal:        errorsTotal,
+		timeout:            timeout,
 	}
 	for _, o := range opts {
 		o(s)
@@ -65,15 +69,18 @@ func NewServer(logger slog.Logger, commandCreator *agentssh.Server, reportConnec
 func (s *Server) Serve(ctx, hardCtx context.Context, l net.Listener) (retErr error) {
 	var wg sync.WaitGroup
 	for ctx.Err() == nil {
-		conn, err := l.Accept()
+		netConn, err := l.Accept()
 		if err != nil {
 			s.logger.Debug(ctx, "accept pty failed", slog.Error(err))
 			retErr = err
 			break
 		}
+		clientSessionID := agentssh.ClientSessionIDFromConn(netConn)
+		conn := &connTracker{Conn: netConn}
 		clog := s.logger.With(
 			slog.F("remote", conn.RemoteAddr()),
-			slog.F("local", conn.LocalAddr()))
+			slog.F("local", conn.LocalAddr()),
+			slog.F("client_session_id", clientSessionID))
 		clog.Info(ctx, "accepted conn")
 
 		// It's not safe to assume RemoteAddr() returns a non-nil value. slog.F usage is fine because it correctly
@@ -86,19 +93,35 @@ func (s *Server) Serve(ctx, hardCtx context.Context, l net.Listener) (retErr err
 		}
 
 		wg.Add(1)
-		disconnected := s.reportConnection(uuid.New(), remoteAddrString)
+		connReporter := s.connectionReporter.Connect(proto.ConnectEvent{
+			ID:              uuid.New(),
+			Method:          proto.Connection_METHOD_RECONNECTING_PTY,
+			IP:              remoteAddrString,
+			ClientSessionID: clientSessionID,
+		})
 		closed := make(chan struct{})
+		// The handler and the forced shutdown below can both finish a
+		// connection, so only the first one logs and reports its close.
+		var reportClose sync.Once
 		go func() {
 			defer wg.Done()
 			select {
 			case <-closed:
 			case <-hardCtx.Done():
-				clog.Info(hardCtx, "reconnecting pty closed",
-					codersdk.ConnectionDirectionAgentToClient.SlogField(),
-					codersdk.DisconnectReasonServerShutdown.SlogField(),
-					codersdk.DisconnectReasonServerShutdown.SlogExpectedField(),
-				)
-				disconnected(1, "server shut down")
+				reportClose.Do(func() {
+					clog.Info(hardCtx, "reconnecting pty closed",
+						codersdk.ConnectionDirectionAgentToClient.SlogField(),
+						codersdk.DisconnectReasonServerShutdown.SlogField(),
+						codersdk.DisconnectReasonServerShutdown.SlogExpectedField(),
+						codersdk.DisconnectInitiatorAgent.SlogField(),
+					)
+					connReporter.Disconnect(proto.DisconnectEvent{
+						Code:    1,
+						Reason:  string(codersdk.DisconnectReasonServerShutdown),
+						RxBytes: conn.RxBytes(),
+						TxBytes: conn.TxBytes(),
+					})
+				})
 				_ = conn.Close()
 			}
 		}()
@@ -110,10 +133,15 @@ func (s *Server) Serve(ctx, hardCtx context.Context, l net.Listener) (retErr err
 			var reason codersdk.DisconnectReason
 			var code int
 			var detail string
+			fields := []slog.Field{codersdk.ConnectionDirectionAgentToClient.SlogField()}
 			switch {
-			case err != nil && ctx.Err() != nil:
+			case ctx.Err() != nil:
+				// Canceling ctx closes the PTY, which closes its attached
+				// connections. The read loop treats that like any other
+				// closed connection, so the handler returns without an error.
 				reason = codersdk.DisconnectReasonServerShutdown
 				code = 1
+				fields = append(fields, codersdk.DisconnectInitiatorAgent.SlogField())
 			case err != nil:
 				reason = codersdk.DisconnectReasonNetworkError
 				detail = err.Error()
@@ -121,14 +149,20 @@ func (s *Server) Serve(ctx, hardCtx context.Context, l net.Listener) (retErr err
 			default:
 				reason = codersdk.DisconnectReasonGraceful
 			}
-			clog.Info(ctx, "reconnecting pty closed",
-				codersdk.ConnectionDirectionAgentToClient.SlogField(),
-				reason.SlogField(),
-				reason.SlogExpectedField(),
-				codersdk.SlogDisconnectDetail(detail),
-				slog.F("exit_code", code),
-			)
-			disconnected(code, string(reason))
+			reportClose.Do(func() {
+				clog.Info(ctx, "reconnecting pty closed", append(fields,
+					reason.SlogField(),
+					reason.SlogExpectedField(),
+					codersdk.SlogDisconnectDetail(detail),
+					slog.F("exit_code", code),
+				)...)
+				connReporter.Disconnect(proto.DisconnectEvent{
+					Code:    code,
+					Reason:  string(reason),
+					RxBytes: conn.RxBytes(),
+					TxBytes: conn.TxBytes(),
+				})
+			})
 		}()
 	}
 	wg.Wait()
@@ -137,6 +171,27 @@ func (s *Server) Serve(ctx, hardCtx context.Context, l net.Listener) (retErr err
 
 func (s *Server) ConnCount() int64 {
 	return s.connCount.Load()
+}
+
+// Status reports whether the session with the given ID has exited.  It returns
+// false if no such session exists, including one that is still starting.
+func (s *Server) Status(id uuid.UUID) (workspacesdk.ReconnectingPTYStatus, bool) {
+	entry, ok := s.sessions.Load(id)
+	if !ok {
+		return workspacesdk.ReconnectingPTYStatus{}, false
+	}
+	rpty, ok := entry.(ReconnectingPTY)
+	if !ok {
+		return workspacesdk.ReconnectingPTYStatus{}, false
+	}
+	exitErr := rpty.ExitError()
+	if exitErr == nil {
+		return workspacesdk.ReconnectingPTYStatus{}, true
+	}
+	return workspacesdk.ReconnectingPTYStatus{
+		Exited:   true,
+		ExitCode: exitErr.ExitCode,
+	}, true
 }
 
 func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Conn) (retErr error) {
@@ -241,6 +296,8 @@ func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Co
 			},
 		)
 
+		s.sessions.Store(msg.ID, rpty)
+
 		done := make(chan struct{})
 		go func() {
 			select {
@@ -251,12 +308,49 @@ func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Co
 		}()
 
 		go func() {
-			rpty.Wait()
+			err := rpty.Wait()
+			if isExitError(err) {
+				// Keep the finished session around temporarily so reconnecting to it
+				// does not start the command again.
+				connLogger.Debug(ctx, "reconnecting pty process exited", slog.Error(err))
+				time.AfterFunc(s.timeout, func() {
+					s.reconnectingPTYs.Delete(msg.ID)
+					s.sessions.Delete(msg.ID)
+				})
+				return
+			}
 			s.reconnectingPTYs.Delete(msg.ID)
+			s.sessions.Delete(msg.ID)
 		}()
 
 		connected = true
 		sendConnected <- rpty
 	}
 	return rpty.Attach(ctx, connectionID, conn, msg.Height, msg.Width, connLogger)
+}
+
+// connTracker is a wrapper around net.Conn that tracks the transferred bytes.
+type connTracker struct {
+	net.Conn
+	rxBytes atomic.Int64
+	txBytes atomic.Int64
+}
+
+func (s *connTracker) RxBytes() int64 { return s.rxBytes.Load() }
+func (s *connTracker) TxBytes() int64 { return s.txBytes.Load() }
+
+func (s *connTracker) Read(p []byte) (int, error) {
+	n, err := s.Conn.Read(p)
+	if n > 0 {
+		s.rxBytes.Add(int64(n))
+	}
+	return n, err
+}
+
+func (s *connTracker) Write(p []byte) (int, error) {
+	n, err := s.Conn.Write(p)
+	if n > 0 {
+		s.txBytes.Add(int64(n))
+	}
+	return n, err
 }

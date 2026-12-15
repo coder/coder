@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import MockServerSocket from "jest-websocket-mock";
 import { HttpResponse, http } from "msw";
+import { useSearchParams } from "react-router";
 import type { MockInstance } from "vitest";
 import * as apiModule from "#/api/api";
 import type { Workspace } from "#/api/typesGenerated";
@@ -22,9 +22,14 @@ import {
 	MockStartingWorkspace,
 	MockStoppedWorkspace,
 	MockTemplate,
+	MockTemplateVersion2,
+	MockUserMember,
 	MockWorkspace,
 	MockWorkspaceBuild,
 	MockWorkspaceBuildDelete,
+	MockWorkspaceResource,
+	MockWorkspaceVolumeResource,
+	mockApiError,
 } from "#/testHelpers/entities";
 import {
 	type RenderWithAuthOptions,
@@ -82,10 +87,6 @@ const testButton = async (
 	expect(actionMock).toHaveBeenCalled();
 };
 
-afterEach(() => {
-	MockServerSocket.clean();
-});
-
 describe("WorkspacePage", () => {
 	it("requests a delete job when the user presses Delete and confirms", async () => {
 		const user = userEvent.setup({ delay: 0 });
@@ -113,6 +114,36 @@ describe("WorkspacePage", () => {
 		});
 		await user.click(confirmButton);
 		expect(deleteWorkspaceMock).toBeCalled();
+	});
+
+	it("requires the owner-prefixed name to delete another user's workspace", async () => {
+		const user = userEvent.setup({ delay: 0 });
+		const deleteWorkspaceMock = vi
+			.spyOn(API, "deleteWorkspace")
+			.mockResolvedValueOnce(MockWorkspaceBuild);
+		const mockOtherUsersWorkspace: Workspace = {
+			...MockWorkspace,
+			owner_id: MockUserMember.id,
+			owner_name: MockUserMember.username,
+		};
+		await renderWorkspacePage(mockOtherUsersWorkspace);
+
+		await user.click(screen.getByRole("button", { name: "Workspace actions" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^Delete/ }));
+
+		const dialog = await screen.findByRole("dialog", {
+			name: "Delete workspace",
+		});
+		const textField = within(dialog).getByLabelText("Workspace name");
+		await user.type(textField, `${mockOtherUsersWorkspace.name}{Enter}`);
+		expect(deleteWorkspaceMock).not.toHaveBeenCalled();
+
+		await user.clear(textField);
+		await user.type(
+			textField,
+			`${MockUserMember.username}/${mockOtherUsersWorkspace.name}{Enter}`,
+		);
+		await waitFor(() => expect(deleteWorkspaceMock).toHaveBeenCalled());
 	});
 
 	it("orphans the workspace on delete if option is selected", async () => {
@@ -385,6 +416,132 @@ describe("WorkspacePage", () => {
 					log_level: "debug",
 				});
 			});
+		});
+
+		it("sends users who must use the active version to its parameters when a retry fails", async () => {
+			const workspace: Workspace = {
+				...MockFailedWorkspace,
+				outdated: true,
+				template_require_active_version: true,
+				template_active_version_id: MockTemplateVersion2.id,
+			};
+			server.use(
+				http.post("/api/v2/authcheck", () => {
+					const permissions: WorkspacePermissions = {
+						readWorkspace: true,
+						shareWorkspace: true,
+						updateWorkspace: true,
+						updateWorkspaceVersion: false,
+						deleteFailedWorkspace: false,
+					};
+					return HttpResponse.json(permissions);
+				}),
+			);
+			vi.spyOn(API, "retryWorkspace").mockRejectedValueOnce({
+				...mockApiError({ message: "cannot use non-active version" }),
+				code: "ERR_BAD_REQUEST",
+			});
+
+			const ParametersPage: React.FC = () => {
+				const [searchParams] = useSearchParams();
+				return (
+					<div>Parameters for {searchParams.get("templateVersionId")}</div>
+				);
+			};
+			await renderWorkspacePage(workspace, {
+				extraRoutes: [
+					{
+						path: "/:username/:workspace/settings/parameters",
+						element: <ParametersPage />,
+					},
+				],
+			});
+
+			const user = userEvent.setup();
+			const workspaceActions = screen.getByTestId("workspace-actions");
+			await user.click(
+				within(workspaceActions).getByRole("button", { name: retryButtonRe }),
+			);
+			await user.click(
+				await screen.findByRole("button", {
+					name: "Review workspace settings",
+				}),
+			);
+
+			expect(
+				await screen.findByText(`Parameters for ${MockTemplateVersion2.id}`),
+			).toBeInTheDocument();
+		});
+	});
+
+	describe("Current state", () => {
+		// Opening a sidebar re-renders the whole page, and each role query
+		// scans it, which can pass the 1s default on a loaded CI runner.
+		const pageRender = { timeout: 5_000 };
+
+		it("conveys which sidebar panel is open", async () => {
+			const user = userEvent.setup();
+			await renderWorkspacePage(MockWorkspace);
+
+			await user.click(
+				screen.getByRole("button", { name: "Resources", pressed: false }),
+			);
+			await screen.findByRole(
+				"button",
+				{ name: "Resources", pressed: true },
+				pageRender,
+			);
+			screen.getByRole("button", { name: "History", pressed: false });
+
+			await user.click(screen.getByRole("button", { name: "History" }));
+			await screen.findByRole(
+				"button",
+				{ name: "History", pressed: true },
+				pageRender,
+			);
+			screen.getByRole("button", { name: "Resources", pressed: false });
+		});
+
+		it("marks only the selected resource as current", async () => {
+			const user = userEvent.setup();
+			// Unit tests load no Tailwind CSS, so the stacked name and type spans
+			// stay inline and join without the space a browser shows.
+			const agentResourceName = new RegExp(`^${MockWorkspaceResource.name}`);
+			const volumeResourceName = new RegExp(
+				`^${MockWorkspaceVolumeResource.name}`,
+			);
+			await renderWorkspacePage({
+				...MockWorkspace,
+				latest_build: {
+					...MockWorkspace.latest_build,
+					resources: [MockWorkspaceResource, MockWorkspaceVolumeResource],
+				},
+			});
+			await user.click(screen.getByRole("button", { name: "Resources" }));
+			await screen.findByRole(
+				"button",
+				{ name: "Resources", pressed: true },
+				pageRender,
+			);
+
+			await user.click(screen.getByRole("button", { name: agentResourceName }));
+			await screen.findByRole(
+				"button",
+				{ name: agentResourceName, current: true },
+				pageRender,
+			);
+			await user.click(
+				screen.getByRole("button", {
+					name: volumeResourceName,
+					current: false,
+				}),
+			);
+			await screen.findByRole(
+				"button",
+				{ name: volumeResourceName, current: true },
+				pageRender,
+			);
+			screen.getByRole("button", { name: agentResourceName, current: false });
 		});
 	});
 

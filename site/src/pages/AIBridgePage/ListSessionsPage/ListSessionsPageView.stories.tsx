@@ -1,15 +1,21 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 import type { DateTimeRangeValue } from "#/components/DateTimeRangePicker/dateTimeRange";
-import {
-	getDefaultFilterProps,
-	MockMenu,
-} from "#/components/Filter/storyHelpers";
+import { getDefaultFilterProps } from "#/components/Filter/storyHelpers";
 import {
 	mockInitialRenderResult,
 	mockSuccessResult,
 } from "#/components/PaginationWidget/PaginationContainer.mocks";
-import { MockSession } from "#/testHelpers/entities";
+import {
+	MockPermissions,
+	MockSession,
+	MockUserOwner,
+	mockApiError,
+} from "#/testHelpers/entities";
+import {
+	withAuthProvider,
+	withDashboardProvider,
+} from "#/testHelpers/storybook";
 import { ListSessionsPageView } from "./ListSessionsPageView";
 
 type FilterProps = React.ComponentProps<
@@ -24,17 +30,8 @@ const timeRange: DateTimeRangeValue = {
 
 const defaultFilterProps: FilterProps = {
 	...getDefaultFilterProps<FilterProps>({
-		query: "owner:me",
-		values: {
-			username: undefined,
-			provider: undefined,
-		},
-		menus: {
-			user: MockMenu,
-			provider: MockMenu,
-			client: MockMenu,
-			model: MockMenu,
-		},
+		query: "user:me",
+		values: { user: "me" },
 	}),
 	timeRange,
 	onTimeRangeChange: fn(),
@@ -46,12 +43,18 @@ const meta: Meta<typeof ListSessionsPageView> = {
 	args: {
 		isLoading: false,
 		isFetching: false,
+		isPlaceholderData: false,
 		isAISessionsEntitled: true,
 		isAISessionsEnabled: true,
 		filterProps: defaultFilterProps,
 		sessionsQuery: mockSuccessResult,
 		onSessionRowClick: fn(),
 	},
+	parameters: {
+		user: MockUserOwner,
+		permissions: MockPermissions,
+	},
+	decorators: [withAuthProvider, withDashboardProvider],
 };
 
 export default meta;
@@ -98,6 +101,14 @@ export const Fetching: Story = {
 	},
 };
 
+export const ChangingPage: Story = {
+	args: {
+		isFetching: true,
+		isPlaceholderData: true,
+		sessions: [MockSession],
+	},
+};
+
 export const MultipleSessions: Story = {
 	args: {
 		sessions: Array.from({ length: 5 }, (_, i) => ({
@@ -107,7 +118,7 @@ export const MultipleSessions: Story = {
 			providers: i % 2 === 0 ? ["anthropic", "openai"] : ["anthropic"],
 			last_prompt: [
 				"But *can* I really fix it?",
-				"Can you refactor the entire authentication module to use JWT tokens instead of session cookies?",
+				"Can you refactor the entire authentication module to use JWT tokens instead of session cookies? Keep the existing middleware signatures, migrate the stored sessions, and add tests for token expiry and refresh.",
 				"What's the best way to handle errors in Go?",
 				"Help me write a Terraform module for a Kubernetes cluster.",
 				"Explain how the agentic loop works in this codebase.",
@@ -126,5 +137,15 @@ export const MultipleSessions: Story = {
 				{ total: 150, blocked: 0 },
 			][i],
 		})),
+	},
+};
+
+export const WithError: Story = {
+	args: {
+		sessions: undefined,
+		filterProps: {
+			...defaultFilterProps,
+			error: mockApiError({ message: "Failed to load sessions." }),
+		},
 	},
 };

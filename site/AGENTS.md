@@ -20,7 +20,7 @@ Read [Frontend Patterns](../.claude/docs/FRONTEND_PATTERNS.md) before changing `
 Use the TypeScript language server when available for definitions, references, type information, diagnostics, and renames.
 
 | Task             | Command                                                 |
-|------------------|---------------------------------------------------------|
+| ---------------- | ------------------------------------------------------- |
 | Develop          | `pnpm dev`                                              |
 | Storybook        | `pnpm storybook --no-open`                              |
 | Story tests      | `pnpm test:storybook`                                   |
@@ -28,7 +28,7 @@ Use the TypeScript language server when available for definitions, references, t
 | Unit tests       | `pnpm test`                                             |
 | One unit file    | `pnpm test path/to/file.test.ts`                        |
 | Typecheck        | `pnpm lint:types`                                       |
-| Biome check      | `pnpm check`                                            |
+| Code check       | `pnpm check`                                            |
 | Lint             | `pnpm lint`                                             |
 | Fix lint         | `pnpm lint:fix`                                         |
 | Format           | `pnpm format`                                           |
@@ -44,11 +44,12 @@ Some end-to-end tests require a license. The Storybook MCP at `http://localhost:
 - Keep business-specific components in feature modules. Create shared components only when reuse is established.
 - Changes to core components are cross-cutting. Coordinate visual or API expansion with design when needed.
 - Keep component files near 500 lines or less. Extract coherent sections when a file becomes difficult to navigate.
+- Compose multiline class lists with `cn(...)` and one quoted string per logical group. Use the same pattern for `cva` base classes and variants; avoid multiline template literals and multiline JSX class strings. Keep short, static class lists as plain strings.
 - Use semantic theme colors and existing Tailwind tokens. Do not use the `dark:` prefix.
 
 ## TypeScript and data flow
 
-- Use ES modules and Biome. Prefer `for...of` over `forEach`.
+- Use ES modules. Run Oxlint for JavaScript and TypeScript linting and Biome for formatting. Prefer `for...of` over `forEach`.
 - Access browser globals directly. This is a client-only SPA, so do not guard them with `typeof window` or similar checks.
 - Components must not call API functions directly. Use established React Query definitions and key hierarchies.
 - Use `mutate()` with callbacks when the result does not need to be awaited. Do not swallow mutation failures in empty catches.
@@ -90,3 +91,4 @@ Some end-to-end tests require a license. The Storybook MCP at `http://localhost:
 - Visually inspect affected component stories before handoff.
 - Before handoff, run `pnpm check`, `pnpm lint`, and `pnpm format`, plus affected tests.
 - For changes under `site/src/`, run the repository `frontend-review` skill at `.claude/skills/frontend-review/SKILL.md` and fix each applicable FE1 through FE10 failure.
+- For changes under `site/`, also run the `frontend-deep-review` skill at `.claude/skills/frontend-deep-review/SKILL.md` and fix every `blocking` and `should-fix` finding before handoff.

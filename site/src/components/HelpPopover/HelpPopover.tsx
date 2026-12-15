@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { CircleHelpIcon, ExternalLinkIcon } from "lucide-react";
+import { NewTabLabel } from "#/components/Link/Link";
 import {
 	Popover,
 	PopoverContent,
@@ -50,14 +51,15 @@ export const HelpPopoverIconTrigger: React.FC<HelpPopoverIconTriggerProps> = ({
 	return (
 		<HelpPopoverTrigger asChild>
 			<button
+				aria-label="More info"
 				{...buttonProps}
 				type="button"
-				aria-label="More info"
 				className={cn(
-					"flex items-center justify-center px-0 py-1",
-					"border-0 border-none bg-transparent cursor-pointer text-inherit",
+					"flex size-6 items-center justify-center p-0",
+					"border-none bg-transparent cursor-pointer text-inherit",
 					size === "small" ? "[&_svg]:size-3" : "[&_svg]:size-4",
-					hoverEffect && "opacity-50 hover:opacity-75",
+					hoverEffect &&
+						"text-content-secondary hover:text-content-primary transition-colors",
 					className,
 				)}
 			>
@@ -117,10 +119,11 @@ export const HelpPopoverLink: React.FC<HelpPopoverLinkProps> = ({
 			href={href}
 			target="_blank"
 			rel="noreferrer"
-			className="flex items-center text-sm text-content-link no-underline hover:underline"
+			className="flex w-fit items-center text-sm text-content-link no-underline hover:underline"
 		>
 			<ExternalLinkIcon className="size-3.5 mr-2" />
 			{children}
+			<NewTabLabel />
 		</a>
 	);
 };
@@ -142,7 +145,7 @@ export const HelpPopoverAction: React.FC<HelpPopoverActionProps> = ({
 		<button
 			type="button"
 			aria-label={ariaLabel ?? ""}
-			className="flex items-center bg-transparent border-0 border-none text-content-link p-0 cursor-pointer text-sm"
+			className="flex w-fit items-center bg-transparent border-none text-content-link p-0 cursor-pointer text-sm"
 			onClick={onClick}
 		>
 			<Icon className="size-3.5 mr-2" />

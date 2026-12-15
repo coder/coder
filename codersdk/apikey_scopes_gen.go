@@ -11,6 +11,11 @@ const (
 	APIKeyScopeAiGatewayKeyDelete                  APIKeyScope = "ai_gateway_key:delete"
 	APIKeyScopeAiGatewayKeyRead                    APIKeyScope = "ai_gateway_key:read"
 	APIKeyScopeAiGatewayKeyUpdate                  APIKeyScope = "ai_gateway_key:update"
+	APIKeyScopeAiModelConfigAll                    APIKeyScope = "ai_model_config:*"
+	APIKeyScopeAiModelConfigCreate                 APIKeyScope = "ai_model_config:create"
+	APIKeyScopeAiModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
+	APIKeyScopeAiModelConfigRead                   APIKeyScope = "ai_model_config:read"
+	APIKeyScopeAiModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
 	APIKeyScopeAiModelPriceAll                     APIKeyScope = "ai_model_price:*"
 	APIKeyScopeAiModelPriceRead                    APIKeyScope = "ai_model_price:read"
 	APIKeyScopeAiModelPriceUpdate                  APIKeyScope = "ai_model_price:update"
@@ -18,6 +23,7 @@ const (
 	APIKeyScopeAiProviderCreate                    APIKeyScope = "ai_provider:create"
 	APIKeyScopeAiProviderDelete                    APIKeyScope = "ai_provider:delete"
 	APIKeyScopeAiProviderRead                      APIKeyScope = "ai_provider:read"
+	APIKeyScopeAiProviderReadSecret                APIKeyScope = "ai_provider:read_secret"
 	APIKeyScopeAiProviderUpdate                    APIKeyScope = "ai_provider:update"
 	APIKeyScopeAiSeatAll                           APIKeyScope = "ai_seat:*"
 	APIKeyScopeAiSeatCreate                        APIKeyScope = "ai_seat:create"
@@ -59,6 +65,12 @@ const (
 	APIKeyScopeChatRead                            APIKeyScope = "chat:read"
 	APIKeyScopeChatShare                           APIKeyScope = "chat:share"
 	APIKeyScopeChatUpdate                          APIKeyScope = "chat:update"
+	APIKeyScopeChatAutomationAll                   APIKeyScope = "chat_automation:*"
+	APIKeyScopeChatAutomationCreate                APIKeyScope = "chat_automation:create"
+	APIKeyScopeChatAutomationDelete                APIKeyScope = "chat_automation:delete"
+	APIKeyScopeChatAutomationRead                  APIKeyScope = "chat_automation:read"
+	APIKeyScopeChatAutomationRun                   APIKeyScope = "chat_automation:run"
+	APIKeyScopeChatAutomationUpdate                APIKeyScope = "chat_automation:update"
 	APIKeyScopeChatModelConfigAll                  APIKeyScope = "chat_model_config:*"
 	APIKeyScopeChatModelConfigCreate               APIKeyScope = "chat_model_config:create"
 	APIKeyScopeChatModelConfigDelete               APIKeyScope = "chat_model_config:delete"
@@ -69,7 +81,12 @@ const (
 	APIKeyScopeChatProjectCreate                   APIKeyScope = "chat_project:create"
 	APIKeyScopeChatProjectDelete                   APIKeyScope = "chat_project:delete"
 	APIKeyScopeChatProjectRead                     APIKeyScope = "chat_project:read"
+	APIKeyScopeChatProjectShare                    APIKeyScope = "chat_project:share"
 	APIKeyScopeChatProjectUpdate                   APIKeyScope = "chat_project:update"
+	APIKeyScopeChatProjectMemoryAll                APIKeyScope = "chat_project_memory:*"
+	APIKeyScopeChatProjectMemoryCreate             APIKeyScope = "chat_project_memory:create"
+	APIKeyScopeChatProjectMemoryDelete             APIKeyScope = "chat_project_memory:delete"
+	APIKeyScopeChatProjectMemoryRead               APIKeyScope = "chat_project_memory:read"
 	APIKeyScopeCoderAll                            APIKeyScope = "coder:all"
 	APIKeyScopeCoderApikeysManageSelf              APIKeyScope = "coder:apikeys.manage_self"
 	APIKeyScopeCoderApplicationConnect             APIKeyScope = "coder:application_connect"
@@ -87,6 +104,9 @@ const (
 	APIKeyScopeCryptoKeyDelete                     APIKeyScope = "crypto_key:delete"
 	APIKeyScopeCryptoKeyRead                       APIKeyScope = "crypto_key:read"
 	APIKeyScopeCryptoKeyUpdate                     APIKeyScope = "crypto_key:update"
+	APIKeyScopeDatabaseMigrationAttemptAll         APIKeyScope = "database_migration_attempt:*"
+	APIKeyScopeDatabaseMigrationAttemptRead        APIKeyScope = "database_migration_attempt:read"
+	APIKeyScopeDatabaseMigrationAttemptUpdate      APIKeyScope = "database_migration_attempt:update"
 	APIKeyScopeDebugInfoAll                        APIKeyScope = "debug_info:*"
 	APIKeyScopeDebugInfoRead                       APIKeyScope = "debug_info:read"
 	APIKeyScopeDeploymentConfigAll                 APIKeyScope = "deployment_config:*"
@@ -156,6 +176,12 @@ const (
 	APIKeyScopeOrganizationMemberDelete            APIKeyScope = "organization_member:delete"
 	APIKeyScopeOrganizationMemberRead              APIKeyScope = "organization_member:read"
 	APIKeyScopeOrganizationMemberUpdate            APIKeyScope = "organization_member:update"
+	APIKeyScopeOrganizationSkillAll                APIKeyScope = "organization_skill:*"
+	APIKeyScopeOrganizationSkillCreate             APIKeyScope = "organization_skill:create"
+	APIKeyScopeOrganizationSkillDelete             APIKeyScope = "organization_skill:delete"
+	APIKeyScopeOrganizationSkillRead               APIKeyScope = "organization_skill:read"
+	APIKeyScopeOrganizationSkillShare              APIKeyScope = "organization_skill:share"
+	APIKeyScopeOrganizationSkillUpdate             APIKeyScope = "organization_skill:update"
 	APIKeyScopePrebuiltWorkspaceAll                APIKeyScope = "prebuilt_workspace:*"
 	APIKeyScopePrebuiltWorkspaceDelete             APIKeyScope = "prebuilt_workspace:delete"
 	APIKeyScopePrebuiltWorkspaceUpdate             APIKeyScope = "prebuilt_workspace:update"
@@ -254,17 +280,44 @@ const (
 	APIKeyScopeWorkspaceProxyDelete                APIKeyScope = "workspace_proxy:delete"
 	APIKeyScopeWorkspaceProxyRead                  APIKeyScope = "workspace_proxy:read"
 	APIKeyScopeWorkspaceProxyUpdate                APIKeyScope = "workspace_proxy:update"
+	APIKeyScopeWorkspaceSecretAll                  APIKeyScope = "workspace_secret:*"
+	APIKeyScopeWorkspaceSecretCreate               APIKeyScope = "workspace_secret:create"
+	APIKeyScopeWorkspaceSecretRead                 APIKeyScope = "workspace_secret:read"
+	APIKeyScopeWorkspaceSecretReadSecret           APIKeyScope = "workspace_secret:read_secret"
+	APIKeyScopeWorkspaceSecretUpdate               APIKeyScope = "workspace_secret:update"
 )
 
 // PublicAPIKeyScopes lists all public low-level API key scopes.
 var PublicAPIKeyScopes = []APIKeyScope{
+	APIKeyScopeAiModelConfigAll,
+	APIKeyScopeAiModelConfigCreate,
+	APIKeyScopeAiModelConfigDelete,
+	APIKeyScopeAiModelConfigRead,
+	APIKeyScopeAiModelConfigUpdate,
+	APIKeyScopeAiProviderAll,
+	APIKeyScopeAiProviderCreate,
+	APIKeyScopeAiProviderDelete,
+	APIKeyScopeAiProviderRead,
+	APIKeyScopeAiProviderReadSecret,
+	APIKeyScopeAiProviderUpdate,
 	APIKeyScopeApiKeyAll,
 	APIKeyScopeApiKeyCreate,
 	APIKeyScopeApiKeyDelete,
 	APIKeyScopeApiKeyRead,
 	APIKeyScopeApiKeyUpdate,
+	APIKeyScopeAssignRoleRead,
+	APIKeyScopeChatAll,
+	APIKeyScopeChatCreate,
+	APIKeyScopeChatDelete,
+	APIKeyScopeChatRead,
+	APIKeyScopeChatShare,
+	APIKeyScopeChatUpdate,
+	APIKeyScopeChatModelConfigAll,
+	APIKeyScopeChatModelConfigCreate,
+	APIKeyScopeChatModelConfigDelete,
 	APIKeyScopeChatModelConfigRead,
 	APIKeyScopeChatModelConfigShare,
+	APIKeyScopeChatModelConfigUpdate,
 	APIKeyScopeCoderAll,
 	APIKeyScopeCoderApikeysManageSelf,
 	APIKeyScopeCoderApplicationConnect,
@@ -274,13 +327,37 @@ var PublicAPIKeyScopes = []APIKeyScope{
 	APIKeyScopeCoderWorkspacesCreate,
 	APIKeyScopeCoderWorkspacesDelete,
 	APIKeyScopeCoderWorkspacesOperate,
+	APIKeyScopeDeploymentConfigAll,
+	APIKeyScopeDeploymentConfigRead,
+	APIKeyScopeDeploymentConfigUpdate,
 	APIKeyScopeFileAll,
 	APIKeyScopeFileCreate,
 	APIKeyScopeFileRead,
+	APIKeyScopeGroupAll,
+	APIKeyScopeGroupCreate,
+	APIKeyScopeGroupDelete,
+	APIKeyScopeGroupRead,
+	APIKeyScopeGroupUpdate,
+	APIKeyScopeGroupMemberRead,
+	APIKeyScopeInboxNotificationRead,
+	APIKeyScopeInboxNotificationUpdate,
+	APIKeyScopeMcpServerConfigAll,
+	APIKeyScopeMcpServerConfigCreate,
+	APIKeyScopeMcpServerConfigDelete,
+	APIKeyScopeMcpServerConfigRead,
+	APIKeyScopeMcpServerConfigShare,
+	APIKeyScopeMcpServerConfigUpdate,
 	APIKeyScopeOrganizationAll,
 	APIKeyScopeOrganizationDelete,
 	APIKeyScopeOrganizationRead,
 	APIKeyScopeOrganizationUpdate,
+	APIKeyScopeOrganizationMemberRead,
+	APIKeyScopeOrganizationSkillAll,
+	APIKeyScopeOrganizationSkillCreate,
+	APIKeyScopeOrganizationSkillDelete,
+	APIKeyScopeOrganizationSkillRead,
+	APIKeyScopeOrganizationSkillShare,
+	APIKeyScopeOrganizationSkillUpdate,
 	APIKeyScopeTemplateAll,
 	APIKeyScopeTemplateCreate,
 	APIKeyScopeTemplateDelete,

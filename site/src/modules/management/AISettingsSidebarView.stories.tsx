@@ -5,6 +5,7 @@ import {
 	type RouterRoute,
 	reactRouterParameters,
 } from "storybook-addon-remix-react-router";
+import { organizationChatModelsKey } from "#/api/queries/chats";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import {
 	MockDefaultOrganization,
@@ -45,6 +46,7 @@ const aiSettingsRoutes: [RouterRoute, ...RouterRoute[]] = [
 	{ path: "/ai/settings/mcp-servers/add", useStoryElement: true },
 	{ path: "/ai/settings/templates", useStoryElement: true },
 	{ path: "/ai/settings/instructions", useStoryElement: true },
+	{ path: "/ai/settings/skills", useStoryElement: true },
 	{ path: "/ai/settings/lifecycle", useStoryElement: true },
 ];
 
@@ -80,6 +82,7 @@ const meta: Meta<typeof AISettingsSidebarView> = {
 	],
 	args: {
 		permissions: MockPermissions,
+		canViewOrganizationInstructions: false,
 	},
 	parameters: {
 		reactRouter: atLocation("/ai/settings/coder-agents"),
@@ -234,6 +237,10 @@ export const OrganizationOnlyRoleCanAccessModels: Story = {
 				data: {
 					[MockDefaultOrganization.id]: MockOrganizationPermissions,
 				},
+			},
+			{
+				key: organizationChatModelsKey(MockDefaultOrganization.id),
+				data: { models: [], providers: [], unsupported_providers: [] },
 			},
 		],
 	},
@@ -396,6 +403,33 @@ export const MCPServersHiddenWithoutPermission: Story = {
 			canvas.queryByRole("link", { name: "MCP servers" }),
 		).not.toBeInTheDocument();
 	},
+};
+
+export const InstructionsForOrganizationAdmin: Story = {
+	args: {
+		permissions: MockNoPermissions,
+		canAccessOrganizationModels: true,
+		canViewOrganizationInstructions: true,
+	},
+	parameters: {
+		reactRouter: atLocation("/ai/settings/instructions"),
+	},
+};
+
+export const SkillsForOrganizationAuditor: Story = {
+	args: {
+		permissions: {
+			...MockNoPermissions,
+			viewAnyOrganizationSkills: true,
+		},
+	},
+	parameters: {
+		reactRouter: atLocation("/ai/settings/skills"),
+	},
+};
+
+export const Loading: Story = {
+	args: { isLoading: true },
 };
 
 export const NoPermissions: Story = {

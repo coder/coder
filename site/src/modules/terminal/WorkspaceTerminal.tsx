@@ -15,7 +15,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { toast } from "sonner";
 import {
 	ExponentialBackoff,
 	type Websocket,
@@ -28,7 +27,9 @@ import {
 	ContextMenuItem,
 	ContextMenuTrigger,
 } from "#/components/ContextMenu/ContextMenu";
+import { toast } from "#/components/Toaster/toast";
 import { useClipboard } from "#/hooks/useClipboard";
+import { DEFAULT_TERMINAL_FONT_SIZE } from "#/theme/constants";
 import { isMac } from "#/utils/platform";
 import { terminalWebsocketUrl } from "#/utils/terminal";
 import type { ConnectionStatus } from "./types";
@@ -48,6 +49,11 @@ type WorkspaceTerminalProps = {
 	containerName?: string;
 	containerUser?: string;
 	onStatusChange?: (status: ConnectionStatus) => void;
+	/**
+	 * Called when the session's process exits, just before the status changes
+	 * to `exited`. The exit code is undefined when the agent does not know it.
+	 */
+	onExit?: (exitCode: number | undefined) => void;
 	onError?: (error: Error) => void;
 	onContentReady?: () => void;
 	reconnectionToken: string;
@@ -59,6 +65,7 @@ type WorkspaceTerminalProps = {
 	sessionId: string;
 	baseUrl?: string;
 	terminalFontFamily?: string;
+	terminalFontSize?: number;
 	renderer?: string;
 	backgroundColor?: string;
 	onOpenLink?: (uri: string) => void;
@@ -69,12 +76,15 @@ type WorkspaceTerminalProps = {
 
 const DEFAULT_TERMINAL_FONT_FAMILY = "monospace";
 const ESCAPED_CARRIAGE_RETURN = "\x1b\r";
+// Matches workspacesdk.ReconnectingPTYExitedCloseCode. The close reason is the
+// decimal exit code, or empty when it is unknown.
+const PROCESS_EXITED_CLOSE_CODE = 4000;
 
 const encodeTerminalPayload = (payload: Record<string, number | string>) => {
 	return new TextEncoder().encode(JSON.stringify(payload));
 };
 
-export const WorkspaceTerminal = ({
+export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	ref,
 	agentId,
 	operatingSystem,
@@ -85,28 +95,38 @@ export const WorkspaceTerminal = ({
 	containerName,
 	containerUser,
 	onStatusChange,
+	onExit,
 	onError,
 	onContentReady,
 	reconnectionToken,
 	sessionId,
 	baseUrl,
 	terminalFontFamily = DEFAULT_TERMINAL_FONT_FAMILY,
+	terminalFontSize = DEFAULT_TERMINAL_FONT_SIZE,
 	renderer,
 	backgroundColor,
 	onOpenLink,
 	loading = false,
 	errorMessage,
 	testId,
-}: WorkspaceTerminalProps) => {
+}) => {
 	const scopeId = useId();
 	const terminalWrapperRef = useRef<HTMLDivElement>(null);
 	const fitAddonRef = useRef<FitAddon | undefined>(undefined);
 	const websocketRef = useRef<Websocket | undefined>(undefined);
 	const handleOpenLink = useEffectEvent((uri: string) => {
-		onOpenLink ? onOpenLink(uri) : window.open(uri, "_blank", "noopener");
+		if (onOpenLink) {
+			onOpenLink(uri);
+		} else {
+			window.open(uri, "_blank", "noopener");
+		}
 	});
 	const handleStatusChange = useEffectEvent((status: ConnectionStatus) => {
 		onStatusChange?.(status);
+	});
+	const handleExit = useEffectEvent((exitCode: number | undefined) => {
+		onExit?.(exitCode);
+		onStatusChange?.("exited");
 	});
 	const handleContentReady = useEffectEvent(() => {
 		onContentReady?.();
@@ -188,9 +208,8 @@ export const WorkspaceTerminal = ({
 		try {
 			fitAddon.fit();
 			fitAddon.fit();
-		} catch (error) {
-			// biome-ignore lint/suspicious/noConsole: Expected transient fit failure while xterm initializes.
-			console.debug("Terminal fit skipped: renderer not ready", error);
+		} catch {
+			// Expected transient fit failure while xterm initializes.
 		}
 	}, []);
 
@@ -224,7 +243,7 @@ export const WorkspaceTerminal = ({
 			customGlyphs: false,
 			disableStdin: false,
 			fontFamily: terminalFontFamily,
-			fontSize: 16,
+			fontSize: terminalFontSize,
 			...(backgroundColor ? { theme: { background: backgroundColor } } : {}),
 		});
 
@@ -279,6 +298,12 @@ export const WorkspaceTerminal = ({
 		// There is no way to remove this handler, so we must attach it once and
 		// rely on a ref to send it to the current socket.
 		nextTerminal.attachCustomKeyEventHandler((event) => {
+			// Without a live session, let Tab move focus out of the terminal so
+			// keyboard users can reach the notice's buttons.
+			if (event.key === "Tab" && nextTerminal.options.disableStdin) {
+				return false;
+			}
+
 			// Make shift+enter send ^[^M (escaped carriage return). Applications
 			// typically take this to mean to insert a literal newline.
 			if (event.shiftKey && event.key === "Enter") {
@@ -323,6 +348,13 @@ export const WorkspaceTerminal = ({
 		nextTerminal.open(mountNode);
 		refit();
 
+		// The canvas and WebGL renderers keep reusing the fallback glyph drawn
+		// before a lazily loaded font arrives, so rebuild their glyph cache.
+		const redrawWithLoadedFonts = () => {
+			nextTerminal.clearTextureAtlas();
+		};
+		document.fonts.addEventListener("loadingdone", redrawWithLoadedFonts);
+
 		window.addEventListener("resize", refit);
 
 		const resizeObserver = new ResizeObserver(() => {
@@ -330,9 +362,11 @@ export const WorkspaceTerminal = ({
 		});
 		resizeObserver.observe(mountNode);
 
+		// oxlint-disable-next-line react-you-might-not-need-an-effect/no-external-store-subscription -- This effect creates the xterm instance; setTerminal exposes it to the effects that drive it.
 		setTerminal(nextTerminal);
 
 		return () => {
+			document.fonts.removeEventListener("loadingdone", redrawWithLoadedFonts);
 			window.removeEventListener("resize", refit);
 			resizeObserver.disconnect();
 			fitAddonRef.current = undefined;
@@ -346,6 +380,7 @@ export const WorkspaceTerminal = ({
 		refit,
 		renderer,
 		terminalFontFamily,
+		terminalFontSize,
 		backgroundColor,
 	]);
 
@@ -517,24 +552,25 @@ export const WorkspaceTerminal = ({
 					terminal.options.disableStdin = true;
 					handleStatusChange("disconnected");
 				});
-				websocket.addEventListener(WebsocketEvent.close, () => {
+				websocket.addEventListener(WebsocketEvent.close, (ws, event) => {
 					if (disposed) {
 						return;
 					}
 					terminal.options.disableStdin = true;
+					if (event.code === PROCESS_EXITED_CLOSE_CODE) {
+						// Closing from the client side stops websocket-ts from retrying.
+						ws.close();
+						const exitCode = Number.parseInt(event.reason, 10);
+						handleExit(Number.isFinite(exitCode) ? exitCode : undefined);
+						return;
+					}
 					handleStatusChange("disconnected");
 				});
 				websocket.addEventListener(WebsocketEvent.message, (_, event) => {
 					if (disposed) {
 						return;
 					}
-					if (typeof event.data === "string") {
-						// This exclusively occurs when testing.
-						// "jest-websocket-mock" doesn't support ArrayBuffer.
-						terminal.write(event.data);
-					} else {
-						terminal.write(new Uint8Array(event.data));
-					}
+					terminal.write(new Uint8Array(event.data));
 				});
 				websocket.addEventListener(WebsocketEvent.reconnect, () => {
 					if (disposed || !websocket) {
@@ -620,14 +656,14 @@ export const WorkspaceTerminal = ({
 
 				${terminalScopeSelector} .xterm-viewport::-webkit-scrollbar-thumb {
 					min-height: 20px;
-					background-color: hsl(var(--surface-quaternary));
+					background-color: hsl(var(--surface-scrollbar));
 				}
 			`}</style>
 			<ContextMenu onOpenChange={handleContextMenuOpenChange}>
 				<ContextMenuTrigger asChild disabled={isMac()}>
 					<div
 						className={cn(
-							"workspace-terminal h-full w-full flex-1 min-h-0 overflow-hidden bg-surface-tertiary",
+							"workspace-terminal size-full flex-1 min-h-0 overflow-hidden bg-surface-tertiary",
 							className,
 						)}
 						ref={terminalWrapperRef}

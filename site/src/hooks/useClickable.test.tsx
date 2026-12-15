@@ -28,7 +28,7 @@ const NonNativeButton: React.FC<NonNativeButtonProps<HTMLElement>> = ({
 	return <Component {...clickableProps}>{children}</Component>;
 };
 
-describe(useClickable.name, () => {
+describe("useClickable", () => {
 	it("Always defaults to role 'button'", () => {
 		render(<NonNativeButton onInteraction={vi.fn()} />);
 		expect(() => screen.getByRole("button")).not.toThrow();

@@ -2,6 +2,7 @@ package chattool
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"charm.land/fantasy"
@@ -10,24 +11,18 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/dynamicparameters"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// StartWorkspaceFn starts a workspace by creating a new build with
-// the "start" transition.
-type StartWorkspaceFn func(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	workspaceID uuid.UUID,
-	req codersdk.CreateWorkspaceBuildRequest,
-) (codersdk.WorkspaceBuild, error)
+const activeVersionRetryInstructions = "The workspace needs the template's active version before it can start. Use read_template with this workspace's template_id to inspect the active version's required parameters, then retry start_workspace with a parameters object that supplies any missing or changed values. If the correct value for a parameter is not obvious from its description or defaults, ask the user rather than guessing."
 
 // StartWorkspaceOptions configures the start_workspace tool.
 type StartWorkspaceOptions struct {
 	OwnerID       uuid.UUID
-	StartFn       StartWorkspaceFn
+	BuildFn       BuildWorkspaceFn
 	AgentConnFn   AgentConnFunc
 	WorkspaceMu   *sync.Mutex
 	OnChatUpdated func(database.Chat)
@@ -52,7 +47,7 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 			"values (from read_template) only if necessary or "+
 			"explicitly requested by the user.",
 		func(ctx context.Context, args startWorkspaceArgs, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
-			if options.StartFn == nil {
+			if options.BuildFn == nil {
 				return fantasy.NewTextErrorResponse("workspace starter is not configured"), nil
 			}
 
@@ -95,7 +90,9 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 				database.ProvisionerJobStatusRunning:
 				// Publish the build ID to the frontend so it
 				// can start streaming logs immediately.
-				publishBuildBinding(ctx, db, options.Logger, chatID, ws.ID, build.ID, options.OnChatUpdated)
+				if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
+					return fantasy.NewTextErrorResponse(err.Error()), nil
+				}
 				if err := waitForBuild(ctx, db, build.ID); err != nil {
 					// newBuildError returns via toolResponse (IsError: false)
 					// rather than NewTextErrorResponse (IsError: true) so the
@@ -114,22 +111,38 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 						xerrors.Errorf("waiting for in-progress build: %w", err),
 					), nil
 				}
-				result := waitForAgentAndRespond(ctx, db, options.AgentConnFn, ws, build.ID)
+				result, err := waitForAgentAndRespond(ctx, db, options.AgentConnFn, ws, build.ID)
+				if err != nil {
+					return fantasy.NewTextErrorResponse(err.Error()), nil
+				}
 				// Re-fire after the agent is fully ready so
 				// callers can load instruction files (AGENTS.md).
 				// This must happen after waitForAgentAndRespond —
 				// firing earlier races with agent startup.
 				if options.OnChatUpdated != nil {
-					if latest, err := db.GetChatByID(ctx, chatID); err == nil {
-						options.OnChatUpdated(latest)
+					latest, err := db.GetChatByID(ctx, chatID)
+					if err != nil {
+						return fantasy.NewTextErrorResponse(
+							xerrors.Errorf("load chat: %w", err).Error(),
+						), nil
 					}
+					options.OnChatUpdated(latest)
 				}
 				return toolResponse(result), nil
 			case database.ProvisionerJobStatusSucceeded:
 				// If the latest successful build is a start
 				// transition, the workspace should be running.
 				if build.Transition == database.WorkspaceTransitionStart {
-					return toolResponse(waitForAgentAndRespond(ctx, db, options.AgentConnFn, ws, uuid.Nil)), nil
+					if chat.BuildID.UUID != build.ID {
+						if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
+							return fantasy.NewTextErrorResponse(err.Error()), nil
+						}
+					}
+					result, err := waitForAgentAndRespond(ctx, db, options.AgentConnFn, ws, uuid.Nil)
+					if err != nil {
+						return fantasy.NewTextErrorResponse(err.Error()), nil
+					}
+					return toolResponse(result), nil
 				}
 				// Otherwise it is stopped (or deleted) — proceed
 				// to start it below.
@@ -144,8 +157,17 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 				return fantasy.NewTextErrorResponse(ownerErr.Error()), nil
 			}
 
+			activeVersionID, err := requiredActiveVersion(ownerCtx, db, ws.TemplateID)
+			if err != nil {
+				return fantasy.NewTextErrorResponse(
+					xerrors.Errorf("start workspace: %w", err).Error(),
+				), nil
+			}
+			updating := activeVersionID != uuid.Nil && activeVersionID != build.TemplateVersionID
+
 			startReq := codersdk.CreateWorkspaceBuildRequest{
-				Transition: codersdk.WorkspaceTransitionStart,
+				Transition:        codersdk.WorkspaceTransitionStart,
+				TemplateVersionID: activeVersionID,
 			}
 			for k, v := range args.Parameters {
 				startReq.RichParameterValues = append(
@@ -154,12 +176,16 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 				)
 			}
 
-			startBuild, err := options.StartFn(ownerCtx, options.OwnerID, ws.ID, startReq)
+			startBuild, err := options.BuildFn(ownerCtx, options.OwnerID, ws.ID, startReq)
 			if err != nil {
 				if responseErr, ok := httperror.IsResponder(err); ok {
 					_, resp := responseErr.Response()
+					needsParameters := updating && isParameterError(err)
+					if needsParameters {
+						resp = withActiveVersionRetryInstructions(resp, err.Error())
+					}
 					result := responseErrorResult(resp)
-					if len(resp.Validations) > 0 && ws.TemplateID != uuid.Nil {
+					if needsParameters || len(resp.Validations) > 0 {
 						result["template_id"] = ws.TemplateID.String()
 					}
 					return toolResponse(result), nil
@@ -171,7 +197,9 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 
 			// Persist the build ID on the chat binding so the
 			// frontend can stream logs without polling.
-			publishBuildBinding(ctx, db, options.Logger, chatID, ws.ID, startBuild.ID, options.OnChatUpdated)
+			if err := publishBuildBinding(ctx, db, chatID, ws.ID, startBuild.ID, options.OnChatUpdated); err != nil {
+				return fantasy.NewTextErrorResponse(err.Error()), nil
+			}
 			if err := waitForBuild(ctx, db, startBuild.ID); err != nil {
 				return buildFailureToolResponse(
 					ctx,
@@ -185,14 +213,12 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 				), nil
 			}
 
-			result := waitForAgentAndRespond(ctx, db, options.AgentConnFn, ws, startBuild.ID)
+			result, err := waitForAgentAndRespond(ctx, db, options.AgentConnFn, ws, startBuild.ID)
+			if err != nil {
+				return fantasy.NewTextErrorResponse(err.Error()), nil
+			}
 
-			// If the template version changed, annotate the
-			// response so the model knows an auto-update
-			// occurred.
-			if startBuild.TemplateVersionID != uuid.Nil &&
-				build.TemplateVersionID != uuid.Nil &&
-				startBuild.TemplateVersionID != build.TemplateVersionID {
+			if updating {
 				result["updated_to_active_version"] = true
 				result["update_reason"] = "template requires active versions"
 				result["message"] = "Workspace started and was updated to the active template version because the template requires active versions."
@@ -203,12 +229,50 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 			// This must happen after waitForAgentAndRespond —
 			// firing earlier races with agent startup.
 			if options.OnChatUpdated != nil {
-				if latest, err := db.GetChatByID(ctx, chatID); err == nil {
-					options.OnChatUpdated(latest)
+				latest, err := db.GetChatByID(ctx, chatID)
+				if err != nil {
+					return fantasy.NewTextErrorResponse(
+						xerrors.Errorf("load chat: %w", err).Error(),
+					), nil
 				}
+				options.OnChatUpdated(latest)
 			}
 			return toolResponse(result), nil
 		})
+}
+
+// requiredActiveVersion returns the template's active version when the
+// template requires workspaces to use it, and uuid.Nil otherwise.
+func requiredActiveVersion(ctx context.Context, db database.Store, templateID uuid.UUID) (uuid.UUID, error) {
+	template, err := db.GetTemplateByID(ctx, templateID)
+	if err != nil {
+		return uuid.Nil, xerrors.Errorf("get template: %w", err)
+	}
+	if !template.RequireActiveVersion {
+		return uuid.Nil, nil
+	}
+	return template.ActiveVersionID, nil
+}
+
+func isParameterError(err error) bool {
+	var diagnosticErr *dynamicparameters.DiagnosticError
+	return errors.As(err, &diagnosticErr) ||
+		errors.Is(err, dynamicparameters.ErrParameterValidation)
+}
+
+func withActiveVersionRetryInstructions(resp codersdk.Response, fallbackDetail string) codersdk.Response {
+	originalMessage := resp.Message
+	resp.Message = activeVersionRetryInstructions
+	if len(resp.Validations) == 0 && originalMessage != "" {
+		if resp.Detail == "" {
+			resp.Detail = originalMessage
+		} else {
+			resp.Detail = originalMessage + ": " + resp.Detail
+		}
+	} else if resp.Detail == "" {
+		resp.Detail = fallbackDetail
+	}
+	return resp
 }
 
 // waitForAgentAndRespond selects the chat agent from the workspace's
@@ -228,9 +292,12 @@ func waitForAgentAndRespond(
 	agentConnFn AgentConnFunc,
 	ws database.Workspace,
 	buildID uuid.UUID,
-) map[string]any {
+) (map[string]any, error) {
 	agents, err := db.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, ws.ID)
-	if err != nil || len(agents) == 0 {
+	if err != nil {
+		return nil, xerrors.Errorf("get workspace agents: %w", err)
+	}
+	if len(agents) == 0 {
 		// Workspace started but no agent found - still report
 		// success so the model knows the workspace is up.
 		result := map[string]any{
@@ -240,7 +307,7 @@ func waitForAgentAndRespond(
 		}
 		setBuildID(result, buildID)
 		setNoBuild(result, buildID)
-		return result
+		return result, nil
 	}
 
 	selected, err := agentselect.FindChatAgent(agents)
@@ -253,7 +320,7 @@ func waitForAgentAndRespond(
 		}
 		setBuildID(result, buildID)
 		setNoBuild(result, buildID)
-		return result
+		return result, nil
 	}
 
 	result := map[string]any{
@@ -262,8 +329,12 @@ func waitForAgentAndRespond(
 	}
 	setBuildID(result, buildID)
 	setNoBuild(result, buildID)
-	for k, v := range waitForAgentReady(ctx, db, selected, agentConnFn) {
+	agentStatus, err := waitForAgentReady(ctx, db, selected, agentConnFn)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range agentStatus {
 		result[k] = v
 	}
-	return result
+	return result, nil
 }

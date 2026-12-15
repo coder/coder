@@ -32,8 +32,7 @@ type advisorOverrideStubStore struct {
 	advisorReasoningEffort        *string
 	getEnabledChatModelConfigByID func(context.Context, uuid.UUID) (database.ChatModelConfig, error)
 	getChatModelConfigByID        func(context.Context, uuid.UUID) (database.ChatModelConfig, error)
-	getAIProviderByID             func(context.Context, uuid.UUID) (database.AIProvider, error)
-	getAIProviderKeysByProviderID func(context.Context, uuid.UUID) ([]database.AIProviderKey, error)
+	getAIProviderSummaryByID      func(context.Context, uuid.UUID) (database.AIProviderSummary, error)
 }
 
 func (s *advisorOverrideStubStore) GetChatOrganizationModelOverride(
@@ -74,24 +73,14 @@ func (s *advisorOverrideStubStore) GetChatModelConfigByID(
 	return database.ChatModelConfig{}, xerrors.New("unexpected GetChatModelConfigByID call")
 }
 
-func (s *advisorOverrideStubStore) GetAIProviderByID(
+func (s *advisorOverrideStubStore) GetAIProviderSummaryByID(
 	ctx context.Context,
 	id uuid.UUID,
-) (database.AIProvider, error) {
-	if s.getAIProviderByID == nil {
-		return database.AIProvider{}, xerrors.New("unexpected GetAIProviderByID call")
+) (database.AIProviderSummary, error) {
+	if s.getAIProviderSummaryByID == nil {
+		return database.AIProviderSummary{}, xerrors.New("unexpected GetAIProviderSummaryByID call")
 	}
-	return s.getAIProviderByID(ctx, id)
-}
-
-func (s *advisorOverrideStubStore) GetAIProviderKeysByProviderID(
-	ctx context.Context,
-	providerID uuid.UUID,
-) ([]database.AIProviderKey, error) {
-	if s.getAIProviderKeysByProviderID == nil {
-		return nil, xerrors.New("unexpected GetAIProviderKeysByProviderID call")
-	}
-	return s.getAIProviderKeysByProviderID(ctx, providerID)
+	return s.getAIProviderSummaryByID(ctx, id)
 }
 
 // newAdvisorTestServer builds a Server literal instead of calling New because
@@ -156,8 +145,8 @@ func advisorChatModelFixture(t *testing.T, options json.RawMessage) (database.Ch
 				OrganizationID: organizationID,
 			}, nil
 		},
-		getAIProviderByID: func(context.Context, uuid.UUID) (database.AIProvider, error) {
-			return aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
+		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
+			return aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
 		},
 	}
 	return database.Chat{LastModelConfigID: configID, OrganizationID: organizationID}, store
@@ -194,11 +183,8 @@ func TestResolveAdvisorModelOverride(t *testing.T) {
 				AIProviderID:   uuid.NullUUID{UUID: providerID, Valid: true},
 			}, nil
 		},
-		getAIProviderByID: func(context.Context, uuid.UUID) (database.AIProvider, error) {
-			return aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
-		},
-		getAIProviderKeysByProviderID: func(context.Context, uuid.UUID) ([]database.AIProviderKey, error) {
-			return []database.AIProviderKey{{ProviderID: providerID, APIKey: "sk-selected"}}, nil
+		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
+			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
 		},
 	}
 	p := newAdvisorTestServer(ctx, t, store)
@@ -239,11 +225,8 @@ func TestResolveAdvisorModelOverride_InvalidOptionsUsesChatModel(t *testing.T) {
 				AIProviderID: uuid.NullUUID{UUID: providerID, Valid: true},
 			}, nil
 		},
-		getAIProviderByID: func(context.Context, uuid.UUID) (database.AIProvider, error) {
-			return aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil
-		},
-		getAIProviderKeysByProviderID: func(context.Context, uuid.UUID) ([]database.AIProviderKey, error) {
-			return []database.AIProviderKey{{ProviderID: providerID, APIKey: "sk-selected"}}, nil
+		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
+			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
 		},
 	}
 	p := newAdvisorTestServer(ctx, t, store)
@@ -279,11 +262,8 @@ func TestResolveAdvisorModelOverridePromotesAIBridgeErrors(t *testing.T) {
 				AIProviderID: uuid.NullUUID{UUID: providerID, Valid: true},
 			}, nil
 		},
-		getAIProviderByID: func(context.Context, uuid.UUID) (database.AIProvider, error) {
-			return database.AIProvider{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true}, nil
-		},
-		getAIProviderKeysByProviderID: func(context.Context, uuid.UUID) ([]database.AIProviderKey, error) {
-			return []database.AIProviderKey{{ProviderID: providerID, APIKey: "sk-selected"}}, nil
+		getAIProviderSummaryByID: func(context.Context, uuid.UUID) (database.AIProviderSummary, error) {
+			return database.AIProviderSummary{ID: providerID, Type: database.AIProviderTypeOpenai, Name: "primary-openai", Enabled: true, HasKey: true}, nil
 		},
 	}
 	p := newAdvisorTestServer(ctx, t, store)
@@ -407,16 +387,53 @@ func TestNewAdvisorRuntime(t *testing.T) {
 			withInternalTestServerTransportFactory(advisorTestTransportFactory()),
 		}, opts...)
 		p := newAdvisorTestServer(ctx, t, store, opts...)
+		chatModel, err := p.resolveModelCallSource(ctx, modelCallSpec{chat: chat})
+		require.NoError(t, err)
 
 		rt, err := p.newAdvisorRuntime(
 			ctx,
 			chat,
+			chatModel,
 			advisorCfg,
+			0,
 			modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
 			logger,
 		)
 		require.NoError(t, err)
 		return rt
+	}
+
+	// rejectRequests stores each provider request body in body and rejects
+	// the request, so an advisor call ends after one request.
+	rejectRequests := func(body *atomic.Pointer[[]byte]) internalTestServerOpt {
+		return withInternalTestServerTransportFactory(&aibridgeTestFactory{
+			rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				raw, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				body.Store(&raw)
+				return &http.Response{StatusCode: http.StatusBadRequest, Body: http.NoBody}, nil
+			}),
+		})
+	}
+
+	type advisorRequest struct {
+		MaxOutputTokens int64  `json:"max_output_tokens"`
+		User            string `json:"user"`
+		Reasoning       struct {
+			Effort string `json:"effort"`
+		} `json:"reasoning"`
+	}
+
+	sendAdvisorRequest := func(t *testing.T, rt *chatadvisor.Runtime, body *atomic.Pointer[[]byte]) advisorRequest {
+		t.Helper()
+		_, err := rt.RunAdvisor(testutil.Context(t, testutil.WaitMedium), "advice?", nil, nil)
+		require.NoError(t, err)
+		require.NotNil(t, body.Load(), "the advisor call must reach the provider")
+		var req advisorRequest
+		require.NoError(t, json.Unmarshal(*body.Load(), &req))
+		return req
 	}
 
 	t.Run("ZeroMaxUsesFollowsStepLimit", func(t *testing.T) {
@@ -435,7 +452,6 @@ func TestNewAdvisorRuntime(t *testing.T) {
 				t.Parallel()
 
 				rt := newChatModelRuntime(t, advisorRuntimeConfig{
-					Enabled:         true,
 					MaxUsesPerRun:   0,
 					MaxOutputTokens: 16384,
 				}, nil, withInternalTestServerLimits(tt.limits))
@@ -458,7 +474,6 @@ func TestNewAdvisorRuntime(t *testing.T) {
 			}, nil
 		})}
 		rt := newChatModelRuntime(t, advisorRuntimeConfig{
-			Enabled:         true,
 			MaxUsesPerRun:   1,
 			MaxOutputTokens: 16384,
 		}, nil,
@@ -485,11 +500,12 @@ func TestNewAdvisorRuntime(t *testing.T) {
 		rt, err := p.newAdvisorRuntime(
 			ctx,
 			database.Chat{},
+			modelCallSource{},
 			advisorRuntimeConfig{
-				Enabled:         true,
 				MaxUsesPerRun:   -1,
 				MaxOutputTokens: 16384,
 			},
+			0,
 			modelBuildOptions{},
 			logger,
 		)
@@ -500,41 +516,16 @@ func TestNewAdvisorRuntime(t *testing.T) {
 	t.Run("ZeroMaxOutputTokensDefaults", func(t *testing.T) {
 		t.Parallel()
 
+		var body atomic.Pointer[[]byte]
 		rt := newChatModelRuntime(t, advisorRuntimeConfig{
-			Enabled:         true,
 			MaxUsesPerRun:   3,
 			MaxOutputTokens: 0,
-		}, nil)
+		}, nil, rejectRequests(&body))
 		require.NotNil(t, rt,
 			"zero max output tokens must default to defaultAdvisorMaxOutputTokens, not disable the advisor")
 		require.Equal(t, 3, rt.RemainingUses())
-		require.Equal(t, int64(defaultAdvisorMaxOutputTokens), rt.MaxOutputTokens(),
+		require.EqualValues(t, defaultAdvisorMaxOutputTokens, sendAdvisorRequest(t, rt, &body).MaxOutputTokens,
 			"zero max output tokens must be replaced with defaultAdvisorMaxOutputTokens")
-	})
-
-	t.Run("ChatModelResolutionFailureSkipsAdvisor", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		store := &advisorOverrideStubStore{
-			getEnabledChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
-				return database.ChatModelConfig{}, xerrors.New("lookup failed")
-			},
-		}
-		p := newAdvisorTestServer(ctx, t, store)
-
-		rt, err := p.newAdvisorRuntime(
-			ctx,
-			database.Chat{LastModelConfigID: uuid.New()},
-			advisorRuntimeConfig{
-				Enabled:         true,
-				MaxUsesPerRun:   3,
-				MaxOutputTokens: 16384,
-			},
-			modelBuildOptions{},
-			logger,
-		)
-		require.NoError(t, err, "a failed chat-model resolution must skip the advisor, not fail the turn")
-		require.Nil(t, rt)
 	})
 
 	t.Run("AppliesChatModelEffortToProviderOptions", func(t *testing.T) {
@@ -553,13 +544,14 @@ func TestNewAdvisorRuntime(t *testing.T) {
 		})
 		require.NoError(t, err)
 
+		var body atomic.Pointer[[]byte]
 		rt := newChatModelRuntime(t, advisorRuntimeConfig{
-			Enabled:         true,
 			MaxUsesPerRun:   3,
 			MaxOutputTokens: 16384,
-		}, options)
+		}, options, rejectRequests(&body))
 		require.NotNil(t, rt)
-		requireOpenAIUserOption(t, rt.ProviderOptions(), "advisor-user")
-		requireOpenAIReasoningEffort(t, rt.ProviderOptions(), codersdk.ChatModelReasoningEffortHigh)
+		req := sendAdvisorRequest(t, rt, &body)
+		require.Equal(t, "advisor-user", req.User)
+		require.Equal(t, codersdk.ChatModelReasoningEffortHigh, req.Reasoning.Effort)
 	})
 }

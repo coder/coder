@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,9 +20,14 @@ import (
 )
 
 const (
-	// DiffStatusTTL is how long a successfully refreshed
-	// diff status remains fresh before becoming stale again.
+	// DiffStatusTTL is the TTL after a successful diff-status refresh,
+	// unless the PR is merged. It is also the ordinary error backoff.
 	DiffStatusTTL = 120 * time.Second
+
+	// MergedDiffStatusTTL is the TTL after a successful diff-status refresh
+	// of a merged PR. Merged PRs cannot reopen; periodic diff-status refreshes
+	// pick up metadata edits such as titles and reviews.
+	MergedDiffStatusTTL = time.Hour
 
 	// defaultConcurrency is the maximum number of HTTP calls
 	// made in parallel during a single Refresh batch.
@@ -32,15 +38,15 @@ const (
 // that handles it. Returns nil if no provider matches.
 type ProviderResolver func(ctx context.Context, origin string) gitprovider.Provider
 
-var ErrNoTokenAvailable error = errors.New("no token available")
+var ErrNoTokenAvailable = xerrors.New("no token available")
 
 // ErrStalePullRequest indicates the row's stored PR belongs to a
 // previous branch and the current branch has none.
-var ErrStalePullRequest error = errors.New("stale pull request")
+var ErrStalePullRequest = xerrors.New("stale pull request")
 
 // ErrRateLimitSkipped indicates that a row was skipped because
 // a prior request in the same group hit a rate limit.
-var ErrRateLimitSkipped error = errors.New("skipped due to rate limit")
+var ErrRateLimitSkipped = xerrors.New("skipped due to rate limit")
 
 // TokenResolver obtains the user's git access token for a given
 // remote origin. Should return nil if no token is available, in
@@ -192,27 +198,26 @@ func (r *Refresher) Refresh(
 		})
 	}
 
-	// Process all HTTP calls concurrently with a shared
-	// semaphore. Each group tracks rate-limit errors
-	// independently so that a limit hit on one provider
-	// doesn't stall requests to other providers.
 	sem := make(chan struct{}, r.concurrency)
 	var wg sync.WaitGroup
 
 	for _, grp := range resolved {
-		var rateLimitErr atomic.Pointer[gitprovider.RateLimitError]
+		// Track in-batch skips per owner/origin group so rate limits or
+		// rejected requests do not skip requests in other groups.
+		var skipErr atomic.Pointer[error]
 
 		for _, idx := range grp.indices {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 
-				// Best-effort rate-limit check before acquiring
-				// the semaphore to avoid unnecessary blocking.
-				if rl := rateLimitErr.Load(); rl != nil {
+				// Check the in-batch skip before
+				// acquiring the semaphore to avoid
+				// unnecessary blocking.
+				if skipped := skipErr.Load(); skipped != nil {
 					results[idx] = RefreshResult{
 						Request: requests[idx],
-						Error:   fmt.Errorf("%w: %w", ErrRateLimitSkipped, rl),
+						Error:   *skipped,
 					}
 					return
 				}
@@ -229,12 +234,12 @@ func (r *Refresher) Refresh(
 					return
 				}
 
-				// Best-effort rate-limit check after acquiring
-				// in case it was set while we waited.
-				if rl := rateLimitErr.Load(); rl != nil {
+				// Check the in-batch skip again in
+				// case it was set while we waited.
+				if skipped := skipErr.Load(); skipped != nil {
 					results[idx] = RefreshResult{
 						Request: requests[idx],
-						Error:   fmt.Errorf("%w: %w", ErrRateLimitSkipped, rl),
+						Error:   *skipped,
 					}
 					return
 				}
@@ -246,9 +251,8 @@ func (r *Refresher) Refresh(
 					Error:   err,
 				}
 
-				var rlErr *gitprovider.RateLimitError
-				if errors.As(err, &rlErr) {
-					rateLimitErr.Store(rlErr)
+				if skipped := groupSkipError(err); skipped != nil {
+					skipErr.Store(&skipped)
 				}
 			}()
 		}
@@ -256,6 +260,24 @@ func (r *Refresher) Refresh(
 
 	wg.Wait()
 	return results, nil
+}
+
+// groupSkipError returns the in-batch skip error for a rate-limited or
+// rejected request's owner/origin group, or nil for other errors.
+func groupSkipError(err error) error {
+	if rateLimit, ok := errors.AsType[*gitprovider.RateLimitError](err); ok {
+		return rateLimitSkippedError(rateLimit)
+	}
+	if rejected, ok := errors.AsType[gitprovider.RejectedError](err); ok {
+		return xerrors.Errorf("skipped due to rejected request: %w", rejected)
+	}
+	return nil
+}
+
+// rateLimitSkippedError keeps both ErrRateLimitSkipped and rl in the
+// in-batch skip error chain; xerrors can wrap only one error.
+func rateLimitSkippedError(rl *gitprovider.RateLimitError) error {
+	return fmt.Errorf("%w: %w", ErrRateLimitSkipped, rl) //nolint:gocritic // xerrors cannot wrap two errors.
 }
 
 // refreshOne processes a single row using an already-resolved
@@ -302,7 +324,7 @@ func (r *Refresher) refreshOne(
 		}
 		if resolved == nil {
 			// No PR exists yet for this branch.
-			return nil, nil
+			return nil, nil //nolint:nilnil // RefreshResult contract: nil Params and nil Error means no PR yet.
 		}
 		ref = *resolved
 		prURL = provider.BuildPullRequestURL(ref)
@@ -333,6 +355,15 @@ func (r *Refresher) refreshOne(
 		}
 	}
 
+	ttl := DiffStatusTTL
+	if status.State == gitprovider.PRStateMerged {
+		ttl = MergedDiffStatusTTL
+	}
+
+	if status.PRNumber < math.MinInt32 || status.PRNumber > math.MaxInt32 {
+		return nil, xerrors.Errorf("pull request number %d overflows int32", status.PRNumber)
+	}
+
 	now := r.clock.Now().UTC()
 	params := &database.UpsertChatDiffStatusParams{
 		ChatID:          row.ChatID,
@@ -358,7 +389,7 @@ func (r *Refresher) refreshOne(
 		Approved:         sql.NullBool{Bool: status.Approved, Valid: true},
 		ReviewerCount:    sql.NullInt32{Int32: status.ReviewerCount, Valid: true},
 		RefreshedAt:      now,
-		StaleAt:          now.Add(DiffStatusTTL),
+		StaleAt:          now.Add(ttl),
 	}
 
 	return params, nil

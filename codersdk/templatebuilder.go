@@ -24,9 +24,11 @@ type TemplateBuilderModuleVariable struct {
 	Name        string                      `json:"name"`
 	Type        TemplateBuilderVariableType `json:"type"`
 	Description string                      `json:"description"`
-	Default     json.RawMessage             `json:"default,omitempty"`
-	Required    bool                        `json:"required"`
-	Sensitive   bool                        `json:"sensitive"`
+	// Default is the variable's default as a JSON string, number, or boolean,
+	// matching the variable's type.
+	Default   json.RawMessage `json:"default,omitempty"`
+	Required  bool            `json:"required"`
+	Sensitive bool            `json:"sensitive"`
 }
 
 // TemplateBuilderModule is the API response type returned by
@@ -67,8 +69,7 @@ type TemplateBuilderBase struct {
 type TemplateBuilderBaseAgent struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
-	// Default reports whether modules attach to this agent when they do not
-	// name one.
+	// Whether modules attach to this agent when they do not name one.
 	Default bool `json:"default"`
 }
 
@@ -124,7 +125,7 @@ type TemplateBuilderComposeRequest struct {
 // values for the compose request.
 type TemplateBuilderComposeModule struct {
 	ID string `json:"id"`
-	// AgentName targets a base coder_agent by name. Empty uses the base default.
+	// Targets a base coder_agent by name. Empty uses the base default.
 	AgentName string            `json:"agent_name,omitempty"`
 	Variables map[string]string `json:"variables,omitempty"`
 }
@@ -152,12 +153,12 @@ type TemplateBuilderCreateTemplateRequest struct {
 	OrganizationID     uuid.UUID                      `json:"organization_id" format:"uuid" validate:"required"`
 	Name               string                         `json:"name" validate:"required,template_name"`
 	DisplayName        string                         `json:"display_name,omitempty" validate:"template_display_name"`
-	Description        string                         `json:"description,omitempty" validate:"lt=128"`
+	Description        string                         `json:"description,omitempty" validate:"lte=128"`
 	Icon               string                         `json:"icon,omitempty"`
 	ProvisionerTags    map[string]string              `json:"provisioner_tags,omitempty"`
-	// SessionID is the wizard session this request belongs to, as reported to
-	// POST /api/v2/templatebuilder/sessions. It is optional and used only to
-	// attribute a build failure to the session that produced it.
+	// The wizard session this request belongs to, as reported to POST
+	// /api/v2/templatebuilder/sessions. It is optional and used only to attribute
+	// a build failure to the session that produced it.
 	SessionID uuid.UUID `json:"session_id,omitempty" format:"uuid"`
 }
 

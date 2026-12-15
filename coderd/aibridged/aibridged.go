@@ -16,15 +16,22 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge"
 	"github.com/coder/coder/v2/aibridge/keypool"
+	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/x/proxy"
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/retry"
 )
 
-// mcpConfigTimeout bounds the startup MCP discovery call. The connect loop
-// retries on failure, so exceeding it only delays mode selection.
-const mcpConfigTimeout = 10 * time.Second
+const (
+	// mcpConfigTimeout bounds the startup MCP discovery call. The connect loop
+	// retries on failure, so exceeding it only delays mode selection.
+	mcpConfigTimeout = 10 * time.Second
+	// retiredBridgeRetries bounds how many replacements a request tries when
+	// the bridge it acquired is retired before admitting it. Each retry needs
+	// another retirement in between, such as back-to-back provider reloads.
+	retiredBridgeRetries = 3
+)
 
 var (
 	_ io.Closer = &Server{}
@@ -49,6 +56,10 @@ type Server struct {
 	// for completion or cancels their contexts when its deadline expires.
 	inflight *aibridge.InflightGate
 
+	// recorder is initialized once when proxy mode is selected and shared by
+	// all router snapshots. It remains nil in interception mode.
+	recorder recorder.Recorder
+
 	// reverseProxyExp is the experiment flag. Proxy mode also requires no MCP configs.
 	reverseProxyExp bool
 	metrics         *aibridge.Metrics
@@ -69,7 +80,8 @@ type Server struct {
 	// cancelFn closes the lifecycleCtx with the reason it closed.
 	cancelFn context.CancelCauseFunc
 
-	// poolOptions configures the interception pool created at startup.
+	// poolOptions configures the interception pool and recording in both
+	// interception (old) and proxy (new) modes.
 	poolOptions PoolOptions
 
 	shutdownOnce sync.Once
@@ -78,20 +90,19 @@ type Server struct {
 // ServerOption configures a [Server] at construction.
 type ServerOption func(*Server)
 
-// WithPoolOptions builds the server's interception pool with options instead of
-// [DefaultPoolOptions]. The deployment's record policy reaches the pool that
-// serves requests this way; see [PoolOptionsFromConfig].
+// WithPoolOptions overrides [DefaultPoolOptions] for the interception pool
+// and recording policy in both gateway modes. [PoolOptionsFromConfig]
+// derives these options from the deployment configuration.
 func WithPoolOptions(options PoolOptions) ServerOption {
 	return func(s *Server) { s.poolOptions = options }
 }
 
 // backend holds either an interception pool or a proxy router.
-// Its fields are fixed after publication. Both pool and proxyRouter are nil when
-// proxy mode is selected but providers are not yet loaded.
+// Its fields are fixed after publication. Both are nil when proxy mode is
+// selected but providers are not yet loaded.
 type backend struct {
-	pool        Pooler                 // RequestBridge pool.
-	proxyRouter http.Handler           // Proxy router for this snapshot.
-	keyPools    func() []*keypool.Pool // Current key pools for metric scrapes.
+	pool        Pooler
+	proxyRouter *proxy.Router
 }
 
 // New starts a gateway server. Creates a request pool only when interception
@@ -135,8 +146,9 @@ func New(ctx context.Context, rpcDialer Dialer, logger slog.Logger, tracer trace
 
 // Connect establishes a connection to coderd.
 func (s *Server) connect() {
-	defer s.logger.Debug(s.lifecycleCtx, "connect loop exited")
+	// Log before Done so nothing is logged after Shutdown observes loop exit.
 	defer s.wg.Done()
+	defer s.logger.Debug(s.lifecycleCtx, "connect loop exited")
 	defer func() {
 		if s.lifecycleCtx.Err() == nil {
 			s.cancelFn(xerrors.New("connect loop exited"))
@@ -262,8 +274,9 @@ func (s *Server) initializeBackend(ctx context.Context, client DRPCClient) error
 	}
 
 	// Otherwise, use proxy mode.
+	s.recorder = newRecorder(s.logger, s.tracer, s.poolOptions.StructuredLogging, s.poolOptions.DisableContentRecording, s.Client)
 	s.backend.Store(&backend{})
-	s.logger.Warn(ctx, "reverse proxy routing is not yet functional")
+	s.logger.Warn(ctx, "experimental proxy mode records request lifecycle only; model and token accounting are not yet supported")
 	return nil
 }
 
@@ -281,7 +294,7 @@ func (s *Server) initializeInterception() error {
 		_ = pool.Shutdown(context.Background())
 		return s.Err()
 	}
-	s.backend.Store(&backend{pool: pool, keyPools: pool.KeyPools})
+	s.backend.Store(&backend{pool: pool})
 	return nil
 }
 
@@ -325,11 +338,19 @@ func (s *Server) GetRequestHandler(ctx context.Context, req Request) (http.Handl
 		return http.HandlerFunc(notReadyHandler), nil
 	}
 	if current.pool != nil {
-		reqBridge, err := current.pool.Acquire(ctx, req, s.Client, NewMCPProxyFactory(s.logger, s.tracer, s.Client))
+		mcpProxyFactory := NewMCPProxyFactory(s.logger, s.tracer, s.Client)
+		reqBridge, err := current.pool.Acquire(ctx, req, s.Client, mcpProxyFactory)
 		if err != nil {
 			return nil, xerrors.Errorf("acquire request bridge: %w", err)
 		}
-		return reqBridge, nil
+		return &pooledHandler{
+			pool:            current.pool,
+			handler:         reqBridge,
+			req:             req,
+			clientFn:        s.Client,
+			mcpProxyFactory: mcpProxyFactory,
+			logger:          s.logger,
+		}, nil
 	}
 	// Proxy mode serves every request from one handler, which does not exist
 	// until the first provider snapshot arrives.
@@ -337,6 +358,45 @@ func (s *Server) GetRequestHandler(ctx context.Context, req Request) (http.Handl
 		return http.HandlerFunc(notReadyHandler), nil
 	}
 	return current.proxyRouter, nil
+}
+
+// tryServer is implemented by handlers that can refuse a request without
+// writing a response, such as a retired [*aibridge.RequestBridge].
+type tryServer interface {
+	TryServeHTTP(rw http.ResponseWriter, r *http.Request) bool
+}
+
+// pooledHandler serves a request on a handler acquired from a [Pooler]. The
+// pool may retire that handler between Acquire and ServeHTTP, for example on
+// a provider reload, so a refused request is served on its replacement.
+type pooledHandler struct {
+	pool            Pooler
+	handler         http.Handler
+	req             Request
+	clientFn        ClientFunc
+	mcpProxyFactory MCPProxyBuilder
+	logger          slog.Logger
+}
+
+func (h *pooledHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	handler := h.handler
+	for range retiredBridgeRetries {
+		ts, ok := handler.(tryServer)
+		if !ok {
+			break
+		}
+		if ts.TryServeHTTP(rw, r) {
+			return
+		}
+		next, err := h.pool.Acquire(r.Context(), h.req, h.clientFn, h.mcpProxyFactory)
+		if err != nil {
+			h.logger.Warn(r.Context(), "failed to replace retired request bridge", slog.Error(err))
+			break
+		}
+		handler = next
+	}
+	// A retired bridge rejects the request itself.
+	handler.ServeHTTP(rw, r)
 }
 
 // Ready reports whether the server currently has an active DRPC connection to coderd.
@@ -351,7 +411,7 @@ func (s *Server) Ready() bool {
 //
 // A replaced router is not drained: in-flight requests hold it by reference
 // and finish on the snapshot they started with. Shutdown drains them through
-// the server's in-flight tracking, whichever snapshot they run on.
+// the server's inflight gate, whichever snapshot they run on.
 func (s *Server) ReplaceProviders(ctx context.Context, providers []aibridge.Provider) error {
 	s.backendMu.Lock()
 	defer s.backendMu.Unlock()
@@ -372,12 +432,34 @@ func (s *Server) ReplaceProviders(ctx context.Context, providers []aibridge.Prov
 		current.pool.ReplaceProviders(providers)
 		return nil
 	}
-	router, err := proxy.NewRouter(providers, s.logger)
+	router, err := proxy.NewRouter(ctx, providers, s.logger, s.metrics, s.tracer, s.inflight, s.recorder)
 	if err != nil {
 		return xerrors.Errorf("create proxy router: %w", err)
 	}
-	s.backend.Store(&backend{proxyRouter: s.inflight.Middleware(router), keyPools: router.KeyPools})
+	s.backend.Store(&backend{proxyRouter: router})
 	return nil
+}
+
+// newRecorder builds a reusable recorder that reads identity from each call's
+// actor context and acquires the DRPC client with that call's context.
+//
+// revive:disable-next-line:flag-parameter // Constructor configuration flags.
+func newRecorder(logger slog.Logger, tracer trace.Tracer, structuredLogging bool, disableContentRecording bool, clientFn ClientFunc) recorder.Recorder {
+	var middleware []recorder.Middleware
+	if disableContentRecording {
+		middleware = append(middleware, recorder.WithoutRecords(recorder.DisabledRecords{
+			PromptUsage:  true,
+			ToolUsage:    true,
+			ModelThought: true,
+		}))
+	}
+	return aibridge.NewRecorder(
+		logger.Named("recorder"), tracer, structuredLogging,
+		recorder.NewDRPCRecorder(func(ctx context.Context) (proto.DRPCRecorderClient, error) {
+			return clientFn(ctx)
+		}),
+		middleware...,
+	)
 }
 
 // PoolOptions reports the options the published interception pool was built
@@ -402,10 +484,16 @@ func (s *Server) KeyPoolStateCollector() prometheus.Collector {
 
 func (s *Server) keyPools() []*keypool.Pool {
 	current := s.backend.Load()
-	if current == nil || current.keyPools == nil {
+	if current == nil {
 		return nil
 	}
-	return current.keyPools()
+	if current.pool != nil {
+		return current.pool.KeyPools()
+	}
+	if current.proxyRouter != nil {
+		return current.proxyRouter.KeyPools()
+	}
+	return nil
 }
 
 // isShutdown reports whether shutdown has begun or the connection lifecycle ended.
@@ -421,7 +509,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.shutdownOnce.Do(func() {
 		s.shuttingDown.Store(true)
 
-		// Safe to call in both modes. The proxy gate is idle in interception mode.
+		// Safe to call in both modes. The inflight gate is idle in
+		// interception mode.
 		err = s.inflight.Shutdown(ctx)
 		s.inflight.Close()
 		s.cancelFn(ErrShutdown)

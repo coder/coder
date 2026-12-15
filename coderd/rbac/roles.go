@@ -225,6 +225,21 @@ func DefaultOrgMemberRoles() []string {
 	return []string{orgWorkspaceAccess, agentsAccess}
 }
 
+// workspaceSecretUserActions is every workspace secret action except
+// read_secret. Decrypted values are readable only by the workspace secret
+// manager actor, so no built-in user role, including owner, may read them.
+func workspaceSecretUserActions() []policy.Action {
+	return slice.Omit(ResourceWorkspaceSecret.AvailableActions(), policy.ActionReadSecret)
+}
+
+// chatAutomationAdminActions are what owners and org admins hold on
+// automations they do not own. They get no create, because an automation runs
+// as its owner. The list is explicit so that a new action stays with the owner
+// until it is granted here.
+func chatAutomationAdminActions() []policy.Action {
+	return []policy.Action{policy.ActionRead, policy.ActionUpdate, policy.ActionDelete}
+}
+
 // orgWorkspaceAccessMemberPerms returns the member-scoped permissions
 // granted by the organization-workspace-access role: the ability to
 // create and operate your own workspaces in the organization. The
@@ -235,6 +250,10 @@ func DefaultOrgMemberRoles() []string {
 func orgWorkspaceAccessMemberPerms() []Permission {
 	return Permissions(map[string][]policy.Action{
 		ResourceWorkspace.Type: ResourceWorkspace.AvailableActions(),
+
+		// Members set secrets on their own workspace builds but can never
+		// read the values back.
+		ResourceWorkspaceSecret.Type: workspaceSecretUserActions(),
 
 		// Dormant workspaces share the workspace action set minus the
 		// build, ssh, and exec actions.
@@ -379,6 +398,10 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 			Negate:       true,
 			ResourceType: ResourceChat.Type,
 			Action:       policy.ActionShare,
+		}, Permission{
+			Negate:       true,
+			ResourceType: ResourceChatProject.Type,
+			Action:       policy.ActionShare,
 		})
 	}
 
@@ -404,10 +427,12 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 			// Workspace is specifically handled based on the opts.NoOwnerWorkspaceExec.
 			// Owners can inspect and delete personal skills for operability and
 			// abuse handling, but cannot create or edit user-authored instructions.
-			allPermsExcept(ResourceWorkspaceDormant, ResourcePrebuiltWorkspace, ResourceWorkspace, ResourceUserSecret, ResourceUserSkill, ResourceUsageEvent, ResourceBoundaryUsage, ResourceBoundaryLog, ResourceAiSeat, ResourceAIGatewayKey),
+			allPermsExcept(ResourceWorkspaceDormant, ResourcePrebuiltWorkspace, ResourceWorkspace, ResourceUserSecret, ResourceUserSkill, ResourceUsageEvent, ResourceDatabaseMigrationAttempt, ResourceBoundaryUsage, ResourceBoundaryLog, ResourceAiSeat, ResourceAIGatewayKey, ResourceWorkspaceSecret, ResourceChatAutomation),
 			// This adds back in the Workspace permissions.
 			Permissions(map[string][]policy.Action{
 				ResourceWorkspace.Type:        ownerWorkspaceActions,
+				ResourceWorkspaceSecret.Type:  workspaceSecretUserActions(),
+				ResourceChatAutomation.Type:   chatAutomationAdminActions(),
 				ResourceWorkspaceDormant.Type: {policy.ActionRead, policy.ActionDelete, policy.ActionCreate, policy.ActionUpdate, policy.ActionWorkspaceStop, policy.ActionCreateAgent, policy.ActionDeleteAgent, policy.ActionUpdateAgent},
 				ResourceUserSkill.Type:        {policy.ActionRead, policy.ActionDelete},
 				// Owners manage AI Gateway keys but cannot update them. The
@@ -436,11 +461,12 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 				// All users can see OAuth2 provider applications.
 				ResourceOauth2App.Type:      {policy.ActionRead},
 				ResourceWorkspaceProxy.Type: {policy.ActionRead},
+				ResourceAIProvider.Type:     {policy.ActionRead},
 			}),
 			denyPermissions...,
 		),
 		User: append(
-			allPermsExcept(ResourceWorkspaceDormant, ResourcePrebuiltWorkspace, ResourceWorkspace, ResourceUser, ResourceOrganizationMember, ResourceBoundaryUsage, ResourceBoundaryLog, ResourceAibridgeInterception, ResourceChat, ResourceAiSeat),
+			allPermsExcept(ResourceWorkspaceDormant, ResourcePrebuiltWorkspace, ResourceWorkspace, ResourceUser, ResourceOrganizationMember, ResourceBoundaryUsage, ResourceBoundaryLog, ResourceAibridgeInterception, ResourceChat, ResourceChatAutomation, ResourceAiSeat, ResourceWorkspaceSecret),
 			Permissions(map[string][]policy.Action{
 				// Users cannot do create/update/delete on themselves, but they
 				// can read their own details.
@@ -475,9 +501,11 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 			ResourceOrganization.Type:       {policy.ActionRead},
 			ResourceOrganizationMember.Type: {policy.ActionRead},
 			// Allow auditors to query deployment stats and insights.
-			ResourceDeploymentStats.Type:  {policy.ActionRead},
-			ResourceDeploymentConfig.Type: {policy.ActionRead},
-			ResourceChatModelConfig.Type:  {policy.ActionRead},
+			ResourceDeploymentStats.Type:   {policy.ActionRead},
+			ResourceDeploymentConfig.Type:  {policy.ActionRead},
+			ResourceChatModelConfig.Type:   {policy.ActionRead},
+			ResourceAIModelConfig.Type:     {policy.ActionRead},
+			ResourceOrganizationSkill.Type: {policy.ActionRead},
 			// Allow auditors to query AI Bridge interceptions.
 			ResourceAibridgeInterception.Type: {policy.ActionRead},
 			// Allow auditors to read boundary logs.
@@ -581,8 +609,10 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 					// Org admins should not have workspace exec perms.
 					organizationID.String(): {
 						Org: append(
-							allPermsExcept(ResourceWorkspace, ResourceWorkspaceDormant, ResourcePrebuiltWorkspace, ResourceAssignRole, ResourceUserSecret, ResourceBoundaryUsage, ResourceBoundaryLog, ResourceAiSeat, ResourceWorkspaceBuildOrchestration),
+							allPermsExcept(ResourceWorkspace, ResourceWorkspaceDormant, ResourcePrebuiltWorkspace, ResourceAssignRole, ResourceUserSecret, ResourceBoundaryUsage, ResourceBoundaryLog, ResourceAiSeat, ResourceWorkspaceBuildOrchestration, ResourceWorkspaceSecret, ResourceChatAutomation),
 							Permissions(map[string][]policy.Action{
+								ResourceWorkspaceSecret.Type:  workspaceSecretUserActions(),
+								ResourceChatAutomation.Type:   chatAutomationAdminActions(),
 								ResourceWorkspace.Type:        slice.Omit(ResourceWorkspace.AvailableActions(), policy.ActionApplicationConnect, policy.ActionSSH),
 								ResourceWorkspaceDormant.Type: {policy.ActionRead, policy.ActionDelete, policy.ActionCreate, policy.ActionUpdate, policy.ActionWorkspaceStop, policy.ActionCreateAgent, policy.ActionDeleteAgent, policy.ActionUpdateAgent},
 								// PrebuiltWorkspaces are a subset of Workspaces.
@@ -614,6 +644,8 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 							ResourceOrganization.Type:       {policy.ActionRead},
 							ResourceOrganizationMember.Type: {policy.ActionRead},
 							ResourceChatModelConfig.Type:    {policy.ActionRead},
+							ResourceAIModelConfig.Type:      {policy.ActionRead},
+							ResourceOrganizationSkill.Type:  {policy.ActionRead},
 						}),
 						Member: []Permission{},
 					},
@@ -748,10 +780,16 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 								policy.ActionShare,
 								policy.ActionUpdate,
 							},
-							// Projects group a member's own chats, so they follow chat
-							// access. ChatProject.RBACObject sets WithOwner(OwnerID),
-							// which keeps them private to their owner.
+							// ChatProject.RBACObject sets WithOwner(OwnerID), so this
+							// grant reaches only the member's own projects; others
+							// reach a project through its ACL.
 							ResourceChatProject.Type: ResourceChatProject.AvailableActions(),
+							// Memory objects carry the owning project's owner, so this
+							// grant reaches only the member's own projects.
+							ResourceChatProjectMemory.Type: ResourceChatProjectMemory.AvailableActions(),
+							// ChatAutomation.RBACObject sets WithOwner(OwnerID), so this
+							// grant reaches only the member's own automations.
+							ResourceChatAutomation.Type: ResourceChatAutomation.AvailableActions(),
 						}),
 					},
 				},
@@ -1030,6 +1068,7 @@ func OrganizationRoles(organizationID uuid.UUID) []Role {
 			roles = append(roles, role)
 		}
 	}
+	sortRolesByName(roles)
 	return roles
 }
 
@@ -1047,7 +1086,16 @@ func SiteBuiltInRoles() []Role {
 			roles = append(roles, role)
 		}
 	}
+	sortRolesByName(roles)
 	return roles
+}
+
+// sortRolesByName gives a stable order to roles collected from the
+// builtInRoles map, whose iteration order is random.
+func sortRolesByName(roles []Role) {
+	slices.SortFunc(roles, func(a, b Role) int {
+		return strings.Compare(a.Identifier.Name, b.Identifier.Name)
+	})
 }
 
 // ChangeRoleSet is a helper function that finds the difference of 2 sets of
@@ -1261,8 +1309,8 @@ func OrgServiceAccountPermissions(org OrgSettings) OrgRolePermissions {
 		})
 	}
 
-	// Chat and chat project permissions are intentionally omitted for service
-	// accounts, and GetAuthorizationUserRoles does not union agents-access from
+	// Chat, chat project, and chat project memory permissions are intentionally
+	// omitted for service accounts, and GetAuthorizationUserRoles does not union agents-access from
 	// the org defaults for them, so chat requires an explicit agents-access grant.
 	memberPerms := Permissions(map[string][]policy.Action{
 		// Read-self org-member record.

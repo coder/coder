@@ -1,6 +1,7 @@
 package rbac
 
 import (
+	"maps"
 	"sort"
 	"strings"
 
@@ -9,7 +10,7 @@ import (
 
 // externalLowLevel is the curated set of low-level scope names exposed to users.
 // Any valid resource:action pair not in this set is considered internal-only
-// and must not be user-requestable.
+// and must not be user-requestable. Move removed entries to retiredScopes.
 var externalLowLevel = map[ScopeName]struct{}{
 	// Workspaces
 	"workspace:read":                {},
@@ -37,14 +38,57 @@ var externalLowLevel = map[ScopeName]struct{}{
 	"api_key:delete": {},
 	"api_key:*":      {},
 
+	// Chats
+	"chat:read":   {},
+	"chat:create": {},
+	"chat:update": {},
+	"chat:delete": {},
+	"chat:share":  {},
+	"chat:*":      {},
+
 	// Chat model configs
-	"chat_model_config:read":  {},
-	"chat_model_config:share": {},
+	"chat_model_config:read":   {},
+	"chat_model_config:create": {},
+	"chat_model_config:update": {},
+	"chat_model_config:delete": {},
+	"chat_model_config:share":  {},
+	"chat_model_config:*":      {},
+
+	// AI providers
+	"ai_provider:read":        {},
+	"ai_provider:create":      {},
+	"ai_provider:update":      {},
+	"ai_provider:delete":      {},
+	"ai_provider:read_secret": {},
+	"ai_provider:*":           {},
+
+	"ai_model_config:read":   {},
+	"ai_model_config:create": {},
+	"ai_model_config:update": {},
+	"ai_model_config:delete": {},
+	"ai_model_config:*":      {},
+
+	// MCP server configs
+	"mcp_server_config:read":   {},
+	"mcp_server_config:create": {},
+	"mcp_server_config:update": {},
+	"mcp_server_config:delete": {},
+	"mcp_server_config:share":  {},
+	"mcp_server_config:*":      {},
+
+	// Deployment config
+	"deployment_config:read":   {},
+	"deployment_config:update": {},
+	"deployment_config:*":      {},
 
 	// Files
 	"file:read":   {},
 	"file:create": {},
 	"file:*":      {},
+
+	// Inbox notifications. No wildcard: it would grant create, which stays internal.
+	"inbox_notification:read":   {},
+	"inbox_notification:update": {},
 
 	// Users
 	"user:read":            {},
@@ -66,11 +110,35 @@ var externalLowLevel = map[ScopeName]struct{}{
 	"user_skill:delete": {},
 	"user_skill:*":      {},
 
+	// Organization skills
+	"organization_skill:read":   {},
+	"organization_skill:create": {},
+	"organization_skill:update": {},
+	"organization_skill:delete": {},
+	"organization_skill:share":  {},
+	"organization_skill:*":      {},
+
 	// Organizations
 	"organization:read":   {},
 	"organization:update": {},
 	"organization:delete": {},
 	"organization:*":      {},
+
+	// Organization members
+	"organization_member:read": {},
+
+	// Groups
+	"group:read":   {},
+	"group:create": {},
+	"group:update": {},
+	"group:delete": {},
+	"group:*":      {},
+
+	// Group members
+	"group_member:read": {},
+
+	// Assignable roles
+	"assign_role:read": {},
 }
 
 // Public composite coder:* scopes exposed to users.
@@ -96,6 +164,22 @@ var scopeAliases = map[ScopeName]ScopeName{
 	"application_connect": ScopeApplicationConnect,
 }
 
+// retiredScopes preserves compatibility with clients that still request removed
+// scopes alongside supported scopes.
+var retiredScopes = map[ScopeName]struct{}{
+	"task:create": {},
+	"task:read":   {},
+	"task:update": {},
+	"task:delete": {},
+	"task:*":      {},
+}
+
+// IsRetiredScope reports whether name was removed from the external catalog.
+func IsRetiredScope(name ScopeName) bool {
+	_, ok := retiredScopes[name]
+	return ok
+}
+
 // IsExternalScope returns true if the scope is public: the `all` and
 // `application_connect` aliases, the canonical `coder:all` and
 // `coder:application_connect`, a curated low-level resource:action scope, or a
@@ -116,6 +200,12 @@ func IsExternalScope(name ScopeName) bool {
 	}
 
 	return false
+}
+
+// ScopeAliases returns the backward-compatibility aliases and their canonical
+// scope names. The returned map is a copy and may be modified by the caller.
+func ScopeAliases() map[ScopeName]ScopeName {
+	return maps.Clone(scopeAliases)
 }
 
 // CanonicalScopeName maps the backward-compatibility aliases IsExternalScope

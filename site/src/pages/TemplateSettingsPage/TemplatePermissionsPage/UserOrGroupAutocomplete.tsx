@@ -16,11 +16,13 @@ type UserOrGroupAutocompleteProps = {
 	onChange: (value: UserOrGroupAutocompleteValue) => void;
 	templateID: string;
 	exclude: UserOrGroupAutocompleteValue[];
+	id: string;
+	triggerAriaLabelledBy: string;
 };
 
 export const UserOrGroupAutocomplete: React.FC<
 	UserOrGroupAutocompleteProps
-> = ({ value, onChange, templateID, exclude }) => {
+> = ({ value, onChange, templateID, exclude, id, triggerAriaLabelledBy }) => {
 	const [inputValue, setInputValue] = useState("");
 	const [open, setOpen] = useState(false);
 
@@ -85,8 +87,9 @@ export const UserOrGroupAutocomplete: React.FC<
 			loading={aclAvailableQuery.isFetching}
 			placeholder="Search for user or group"
 			noOptionsText="No users or groups found"
-			className="w-[300px]"
-			id="user-or-group-autocomplete"
+			className="w-75"
+			id={id}
+			triggerAriaLabelledBy={triggerAriaLabelledBy}
 		/>
 	);
 };

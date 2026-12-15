@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
+import { MockOrganization2 } from "#/testHelpers/entities";
 import { mockClaude, mockGPT5 } from "../testFixtures";
 import { ModelRow } from "./ModelRow";
 
@@ -41,6 +42,35 @@ export const WithProvider: Story = {
 		expect(canvas.queryByText("Disabled")).not.toBeInTheDocument();
 		expect(canvas.queryByText("Unavailable")).not.toBeInTheDocument();
 		await expect(canvas.queryByText("Unset")).not.toBeInTheDocument();
+	},
+};
+
+// An unmapped provider type falls back to the generic icon, so the icon's
+// tooltip is what tells it apart from other providers.
+export const UnmappedProviderType: Story = {
+	args: {
+		providerLabel: "Internal Gateway",
+		providerTypeByID: new Map([["prov-openai", "openai-compat"]]),
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.hover(
+			canvas.getByRole("img", { name: "Provider type: openai-compat" }),
+		);
+		await within(document.body).findByRole("tooltip");
+	},
+};
+
+export const ConfiguredProviderIcon: Story = {
+	args: {
+		providerLabel: "DeepSeek",
+		providerIcon: "/icon/widgets.svg",
+	},
+};
+
+export const WithOrganization: Story = {
+	args: {
+		organization: MockOrganization2,
 	},
 };
 
@@ -109,7 +139,7 @@ export const DisabledModelWithProvider: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("Anthropic")).toBeInTheDocument();
-		const nameCell = canvas.getByRole("cell", { name: /Claude Sonnet 4.5/ });
+		const nameCell = canvas.getByRole("cell", { name: /Claude Sonnet 4.6/ });
 		await expect(within(nameCell).getByText("Disabled")).toBeInTheDocument();
 		expect(canvas.queryByText("Unavailable")).not.toBeInTheDocument();
 		await expect(canvas.queryByText("Unset")).not.toBeInTheDocument();
