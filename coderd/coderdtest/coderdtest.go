@@ -101,6 +101,7 @@ import (
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/codersdk/drpcsdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
+	"github.com/coder/coder/v2/codersdk/wsrelated"
 	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/provisionerd"
@@ -1465,6 +1466,24 @@ func AgentsReady(agent codersdk.WorkspaceAgent) bool {
 // waiter's context is canceled.
 func (w WorkspaceAgentWaiter) WaitFor(criteria ...WaitForAgentFn) {
 	w.t.Helper()
+	w.waitForAgents(nil, criteria...)
+}
+
+// Wait waits for the agent(s) to connect and fails the test if they do not connect before the
+// waiter's context is canceled.
+func (w WorkspaceAgentWaiter) Wait() []codersdk.WorkspaceResource {
+	w.t.Helper()
+	return w.waitForAgents(w.resourcesMatcher, func(agent codersdk.WorkspaceAgent) bool {
+		if agent.Status != codersdk.WorkspaceAgentConnected {
+			w.t.Logf("agent %s not connected yet", agent.Name)
+			return false
+		}
+		return true
+	})
+}
+
+func (w WorkspaceAgentWaiter) waitForAgents(match func([]codersdk.WorkspaceResource) bool, criteria ...WaitForAgentFn) []codersdk.WorkspaceResource {
+	w.t.Helper()
 
 	agentNamesMap := make(map[string]struct{}, len(w.agentNames))
 	for _, name := range w.agentNames {
@@ -1476,17 +1495,9 @@ func (w WorkspaceAgentWaiter) WaitFor(criteria ...WaitForAgentFn) {
 		ctx = testutil.Context(w.t, testutil.WaitLong)
 	}
 
-	w.t.Logf("waiting for workspace agents (workspace %s)", w.workspaceID)
-	testutil.Eventually(ctx, w.t, func(ctx context.Context) bool {
-		var err error
-		workspace, err := w.client.Workspace(ctx, w.workspaceID)
-		if err != nil {
-			return false
-		}
-		if workspace.LatestBuild.Job.CompletedAt == nil {
-			return false
-		}
-		if workspace.LatestBuild.Job.CompletedAt.IsZero() {
+	var resources []codersdk.WorkspaceResource
+	matches := func(workspace codersdk.Workspace) bool {
+		if completed := workspace.LatestBuild.Job.CompletedAt; completed == nil || completed.IsZero() {
 			return false
 		}
 
@@ -1504,61 +1515,64 @@ func (w WorkspaceAgentWaiter) WaitFor(criteria ...WaitForAgentFn) {
 				}
 			}
 		}
-		return true
-	}, testutil.IntervalFast)
-}
-
-// Wait waits for the agent(s) to connect and fails the test if they do not connect before the
-// waiter's context is canceled.
-func (w WorkspaceAgentWaiter) Wait() []codersdk.WorkspaceResource {
-	w.t.Helper()
-
-	agentNamesMap := make(map[string]struct{}, len(w.agentNames))
-	for _, name := range w.agentNames {
-		agentNamesMap[name] = struct{}{}
-	}
-
-	ctx := w.ctx
-	if w.ctx == nil {
-		ctx = testutil.Context(w.t, testutil.WaitLong)
+		resources = workspace.LatestBuild.Resources
+		return match == nil || match(resources)
 	}
 
 	w.t.Logf("waiting for workspace agents (workspace %s)", w.workspaceID)
-	var resources []codersdk.WorkspaceResource
-	testutil.Eventually(ctx, w.t, func(ctx context.Context) bool {
-		var err error
-		workspace, err := w.client.Workspace(ctx, w.workspaceID)
-		if err != nil {
-			return false
-		}
-		if workspace.LatestBuild.Job.CompletedAt == nil {
-			return false
-		}
-		if workspace.LatestBuild.Job.CompletedAt.IsZero() {
-			return false
-		}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		panic("developer error: must set deadline or timeout on ctx")
+	}
 
-		for _, resource := range workspace.LatestBuild.Resources {
-			for _, agent := range resource.Agents {
-				if len(w.agentNames) > 0 {
-					if _, ok := agentNamesMap[agent.Name]; !ok {
-						continue
-					}
-				}
+	// Most agents are already connected. Skip template and queue lookups,
+	// but keep the complete resource tree for callers and custom matchers.
+	opts := codersdk.WorkspaceOptions{IncludeRelated: &wsrelated.Config{
+		LatestBuild: &wsrelated.LatestBuild{
+			Job:       &wsrelated.Job{},
+			Resources: wsrelated.AllLatestBuild().Resources,
+		},
+	}}
+	workspace, err := w.client.Workspace(ctx, w.workspaceID, opts)
+	if err == nil && ctx.Err() == nil && matches(workspace) {
+		w.t.Logf("got workspace agents (workspace %s)", w.workspaceID)
+		return resources
+	}
 
-				if agent.Status != codersdk.WorkspaceAgentConnected {
-					w.t.Logf("agent %s not connected yet", agent.Name)
-					return false
-				}
+	// The watch sends a fresh snapshot after subscribing, covering changes
+	// since the first read. Refresh independently for missed or silent updates.
+	updates, err := w.client.WatchWorkspace(ctx, w.workspaceID)
+	if err != nil {
+		w.t.Logf("watch workspace: %v", err)
+	}
+	interval := min(testutil.IntervalMedium, max(testutil.IntervalFast, time.Until(deadline)/2))
+	refresh := time.NewTicker(interval)
+	defer refresh.Stop()
+	for ctx.Err() == nil {
+		var open bool
+		select {
+		case <-ctx.Done():
+			continue
+		case workspace, open = <-updates:
+			if !open {
+				updates = nil
+			}
+		case <-refresh.C:
+		}
+		if !open {
+			workspace, err = w.client.Workspace(ctx, w.workspaceID, opts)
+			if err != nil {
+				continue
 			}
 		}
-		resources = workspace.LatestBuild.Resources
-		if w.resourcesMatcher == nil {
-			return true
+		if ctx.Err() == nil && matches(workspace) {
+			w.t.Logf("got workspace agents (workspace %s)", w.workspaceID)
+			return resources
 		}
-		return w.resourcesMatcher(resources)
-	}, testutil.IntervalFast)
-	w.t.Logf("got workspace agents (workspace %s)", w.workspaceID)
+	}
+	assert.NoError(w.t, ctx.Err(), "waiting for workspace agents in %s", w.workspaceID)
 	return resources
 }
 
