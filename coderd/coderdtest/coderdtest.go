@@ -78,6 +78,7 @@ import (
 	"github.com/coder/coder/v2/coderd/healthcheck/health"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/jobreaper"
+	"github.com/coder/coder/v2/coderd/metricscache"
 	natspubsub "github.com/coder/coder/v2/coderd/nats"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
@@ -164,6 +165,9 @@ type Options struct {
 
 	// IncludeProvisionerDaemon when true means to start an in-memory provisionerD
 	IncludeProvisionerDaemon bool
+	// Lightweight skips metrics refresh, automatic usage rollups and chat
+	// processing. Use only for API tests independent of these workers.
+	Lightweight bool
 	// ChatWorkerDisabled skips starting the chat daemon's background
 	// worker. Used in tests.
 	ChatWorkerDisabled          bool
@@ -631,6 +635,15 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		rps = testReportingPubsub{options.Pubsub}
 	}
 
+	var metricsCache *metricscache.Cache
+	rolluper := options.DatabaseRolluper
+	if options.Lightweight {
+		metricsCache = &metricscache.Cache{}
+		if rolluper == nil {
+			rolluper = &dbrollup.Rolluper{}
+		}
+	}
+
 	return func(h http.Handler) {
 			mutex.Lock()
 			defer mutex.Unlock()
@@ -641,7 +654,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			// agents are not marked as disconnected during slow tests.
 			AgentInactiveDisconnectTimeout: testutil.WaitShort,
 			MCPAllowedPrivateCIDRs:         options.MCPAllowedPrivateCIDRs,
-			ChatWorkerDisabled:             options.ChatWorkerDisabled,
+			ChatWorkerDisabled:             options.ChatWorkerDisabled || options.Lightweight,
 			AccessURL:                      accessURL,
 			SetupToken:                     options.SetupToken,
 			AppHostname:                    options.AppHostname,
@@ -695,7 +708,8 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			WorkspaceAppsStatsCollectorOptions: options.WorkspaceAppsStatsCollectorOptions,
 			AllowWorkspaceRenames:              options.AllowWorkspaceRenames,
 			NewTicker:                          options.NewTicker,
-			DatabaseRolluper:                   options.DatabaseRolluper,
+			DatabaseRolluper:                   rolluper,
+			MetricsCache:                       metricsCache,
 			WorkspaceUsageTracker:              wuTracker,
 			NotificationsEnqueuer:              options.NotificationsEnqueuer,
 			OneTimePasscodeValidityPeriod:      options.OneTimePasscodeValidityPeriod,

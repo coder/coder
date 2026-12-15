@@ -24,6 +24,7 @@ type Event struct {
 	TemplateUsageStats bool `json:"template_usage_stats"`
 }
 
+// Rolluper aggregates usage statistics. Its zero value is idle and safe to close.
 type Rolluper struct {
 	cancel   context.CancelFunc
 	closed   chan struct{}
@@ -176,6 +177,9 @@ func (r *Rolluper) start(ctx context.Context) {
 }
 
 func (r *Rolluper) Close() error {
+	if r.cancel == nil {
+		return nil
+	}
 	r.cancel()
 	<-r.closed
 	return nil

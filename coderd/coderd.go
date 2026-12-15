@@ -256,6 +256,8 @@ type Options struct {
 	LoginRateLimit int
 	FilesRateLimit int
 
+	// MetricsCache overrides the default cache. The API closes it on shutdown.
+	MetricsCache                *metricscache.Cache
 	MetricsCacheRefreshInterval time.Duration
 	AgentStatsRefreshInterval   time.Duration
 	DeploymentValues            *codersdk.DeploymentValues
@@ -540,16 +542,19 @@ func New(options *Options) *API {
 		siteCacheDir = filepath.Join(siteCacheDir, "site")
 	}
 
-	metricsCache := metricscache.New(
-		options.Database,
-		options.Logger.Named("metrics_cache"),
-		quartz.NewReal(),
-		metricscache.Intervals{
-			TemplateBuildTimes: options.MetricsCacheRefreshInterval,
-			DeploymentStats:    options.AgentStatsRefreshInterval,
-		},
-		experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
-	)
+	metricsCache := options.MetricsCache
+	if metricsCache == nil {
+		metricsCache = metricscache.New(
+			options.Database,
+			options.Logger.Named("metrics_cache"),
+			quartz.NewReal(),
+			metricscache.Intervals{
+				TemplateBuildTimes: options.MetricsCacheRefreshInterval,
+				DeploymentStats:    options.AgentStatsRefreshInterval,
+			},
+			experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
+		)
+	}
 
 	oauthConfigs := &httpmw.OAuth2Configs{
 		Github: options.GithubOAuth2Config,

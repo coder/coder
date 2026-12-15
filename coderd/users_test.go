@@ -2251,7 +2251,7 @@ func TestUserTerminalFont(t *testing.T) {
 
 	// Single instance shared across all sub-tests. Each sub-test
 	// creates its own non-admin user for isolation.
-	adminClient := coderdtest.New(t, nil)
+	adminClient := coderdtest.New(t, &coderdtest.Options{Lightweight: true})
 	firstUser := coderdtest.CreateFirstUser(t, adminClient)
 
 	t.Run("valid font", func(t *testing.T) {
@@ -2328,7 +2328,7 @@ func TestUserTerminalFont(t *testing.T) {
 func TestUserTerminalFontSize(t *testing.T) {
 	t.Parallel()
 
-	adminClient := coderdtest.New(t, nil)
+	adminClient := coderdtest.New(t, &coderdtest.Options{Lightweight: true})
 	firstUser := coderdtest.CreateFirstUser(t, adminClient)
 
 	t.Run("valid size", func(t *testing.T) {
@@ -2398,7 +2398,7 @@ func TestUserTerminalFontSize(t *testing.T) {
 func TestUserThemeMode(t *testing.T) {
 	t.Parallel()
 
-	adminClient := coderdtest.New(t, nil)
+	adminClient := coderdtest.New(t, &coderdtest.Options{Lightweight: true})
 	firstUser := coderdtest.CreateFirstUser(t, adminClient)
 
 	t.Run("defaults to empty", func(t *testing.T) {
@@ -2757,7 +2757,7 @@ func TestUserThemeMode(t *testing.T) {
 func TestUserCollapseAssistantSteps(t *testing.T) {
 	t.Parallel()
 
-	client := coderdtest.New(t, nil)
+	client := coderdtest.New(t, &coderdtest.Options{Lightweight: true})
 	coderdtest.CreateFirstUser(t, client)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -2787,7 +2787,7 @@ func TestUserCollapseAssistantSteps(t *testing.T) {
 func TestUserAgentChatOverviewOpen(t *testing.T) {
 	t.Parallel()
 
-	client := coderdtest.New(t, nil)
+	client := coderdtest.New(t, &coderdtest.Options{Lightweight: true})
 	coderdtest.CreateFirstUser(t, client)
 	ctx := testutil.Context(t, testutil.WaitShort)
 
@@ -2819,7 +2819,7 @@ func TestUserAgentChatOverviewOpen(t *testing.T) {
 func TestThinkingDisplayMode(t *testing.T) {
 	t.Parallel()
 
-	adminClient := coderdtest.New(t, nil)
+	adminClient := coderdtest.New(t, &coderdtest.Options{Lightweight: true})
 	firstUser := coderdtest.CreateFirstUser(t, adminClient)
 
 	t.Run("defaults to auto", func(t *testing.T) {
@@ -2894,7 +2894,7 @@ func TestThinkingDisplayMode(t *testing.T) {
 func TestAgentChatSendShortcutPreference(t *testing.T) {
 	t.Parallel()
 
-	adminClient := coderdtest.New(t, nil)
+	adminClient := coderdtest.New(t, &coderdtest.Options{Lightweight: true})
 	firstUser := coderdtest.CreateFirstUser(t, adminClient)
 
 	requireValidationField := func(t *testing.T, err error, field string) {
@@ -2979,7 +2979,7 @@ func TestAgentChatSendShortcutPreference(t *testing.T) {
 func TestChatOverviewSectionOrderPreference(t *testing.T) {
 	t.Parallel()
 
-	client, db := coderdtest.NewWithDatabase(t, nil)
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{Lightweight: true})
 	owner := coderdtest.CreateFirstUser(t, client)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -3053,7 +3053,7 @@ func TestChatOverviewSectionOrderPreference(t *testing.T) {
 func TestAgentDisplayModePreferences(t *testing.T) {
 	t.Parallel()
 
-	adminClient := coderdtest.New(t, nil)
+	adminClient := coderdtest.New(t, &coderdtest.Options{Lightweight: true})
 	firstUser := coderdtest.CreateFirstUser(t, adminClient)
 
 	requireValidationField := func(t *testing.T, err error, field string) {
