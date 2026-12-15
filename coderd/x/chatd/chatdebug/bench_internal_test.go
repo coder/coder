@@ -29,6 +29,13 @@ type noopStore struct {
 	database.Store
 }
 
+func (noopStore) GetChatDebugLoggingAdminOverrides(
+	context.Context,
+	database.GetChatDebugLoggingAdminOverridesParams,
+) (database.GetChatDebugLoggingAdminOverridesRow, error) {
+	return database.GetChatDebugLoggingAdminOverridesRow{}, nil
+}
+
 func (noopStore) GetChatDebugLoggingAllowUsers(context.Context) (bool, error) {
 	return true, nil
 }

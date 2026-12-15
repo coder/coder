@@ -1060,13 +1060,11 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().DeleteChatDebugLoggingOverride(gomock.Any(), chatID).Return(nil).AnyTimes()
 		check.Args(chatID).Asserts(rbac.ResourceDeploymentConfig, policy.ActionUpdate)
 	}))
-	s.Run("GetChatDebugLoggingAdminOverrides", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		chat := testutil.Fake(s.T(), faker, database.Chat{})
-		arg := database.GetChatDebugLoggingAdminOverridesParams{ChatID: chat.ID, OwnerID: chat.OwnerID}
+	s.Run("GetChatDebugLoggingAdminOverrides", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetChatDebugLoggingAdminOverridesParams{ChatID: uuid.New(), OwnerID: uuid.New()}
 		row := database.GetChatDebugLoggingAdminOverridesRow{ChatOverride: true}
-		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
 		dbm.EXPECT().GetChatDebugLoggingAdminOverrides(gomock.Any(), arg).Return(row, nil).AnyTimes()
-		check.Args(arg).Asserts(chat, policy.ActionRead).Returns(row)
+		check.Args(arg).Asserts(rbac.ResourceDeploymentConfig, policy.ActionRead).Returns(row)
 	}))
 	s.Run("GetChatAdvisorConfig", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().GetChatAdvisorConfig(gomock.Any()).Return("{}", nil).AnyTimes()
