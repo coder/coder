@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -114,10 +115,10 @@ func TestHandleSubdomain(t *testing.T) {
 		require.Zero(t, provider.issueCalls)
 	})
 
-	// After consuming a smuggled API key, the handler redirects to strip the key.
-	// A path that smuggles a separate host (e.g. "//evil.com") must redirect back
-	// to the current origin, not off-site. The full path-sanitization matrix lives
-	// in Test_originLocalURL.
+	// An app host never redeems a smuggled API key: it redirects to strip the
+	// key without setting a cookie. A path that smuggles a separate host (e.g.
+	// "//evil.com") must redirect back to the current origin, not off-site. The
+	// full path-sanitization matrix lives in Test_originLocalURL.
 	t.Run("APIKeySmugglingStaysOnOrigin", func(t *testing.T) {
 		t.Parallel()
 
@@ -183,9 +184,11 @@ func TestHandleSubdomain(t *testing.T) {
 		res := rec.Result()
 		defer res.Body.Close()
 
-		// The key is consumed and a redirect is issued instead of proxying.
+		// A redirect is issued instead of proxying, and the key is not
+		// redeemed on the app host.
 		require.Equal(t, http.StatusSeeOther, res.StatusCode)
 		require.False(t, nextCalled)
+		require.Empty(t, res.Cookies())
 
 		loc := res.Header.Get("Location")
 		require.NotEmpty(t, loc)
@@ -199,6 +202,194 @@ func TestHandleSubdomain(t *testing.T) {
 		// The smuggled key is stripped and unrelated query params survive.
 		require.Empty(t, parsed.Query().Get(appurl.SubdomainProxyAPIKeyParam))
 		require.Equal(t, "1", parsed.Query().Get("x"))
+	})
+}
+
+// Anyone can add the sign-in parameter to an app URL, and any user can get a
+// current path app key. An app host logs at Warn only for a key in the shape
+// an older coderd mints, with no host, so clients cannot fill the log.
+func TestHandleSubdomainStrippedKeyLogLevel(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	const hostnamePattern = "*--apps.test.coder.com"
+	hostnameRegex, err := appurl.CompileHostnamePattern(hostnamePattern)
+	require.NoError(t, err)
+	dashboardURL, err := url.Parse("https://dashboard.test.coder.com")
+	require.NoError(t, err)
+	keycache := jwtutils.StaticKey{ID: "test", Key: generateSecret(t, 32)}
+	encrypt := func(payload workspaceapps.EncryptedAPIKeyPayload) string {
+		payload.Fill(time.Now())
+		encrypted, err := jwtutils.Encrypt(ctx, keycache, payload)
+		require.NoError(t, err)
+		return encrypted
+	}
+	host := appurl.ApplicationURL{
+		AppSlugOrPort: "app",
+		WorkspaceName: "workspace",
+		Username:      "user",
+	}.String() + "--apps.test.coder.com"
+
+	for _, tc := range []struct {
+		name  string
+		value string
+		warns int
+	}{
+		{name: "Garbage", value: "garbage", warns: 0},
+		{name: "MintedWithoutHost", value: encrypt(workspaceapps.EncryptedAPIKeyPayload{APIKey: "fake-api-key"}), warns: 1},
+		{name: "MintedWithHost", value: encrypt(workspaceapps.EncryptedAPIKeyPayload{Host: "proxy.test.coder.com", APIKey: "fake-api-key"}), warns: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := testutil.NewFakeSink(t)
+			srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
+				Logger:                   sink.Logger(),
+				DashboardURL:             dashboardURL,
+				AccessURL:                dashboardURL,
+				Hostname:                 hostnamePattern,
+				HostnameRegex:            hostnameRegex,
+				RealIPConfig:             &httpmw.RealIPConfig{},
+				SignedTokenProvider:      &fakeSignedTokenProvider{},
+				APIKeyEncryptionKeycache: keycache,
+			})
+			req := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
+			req.URL.RawQuery = url.Values{appurl.SubdomainProxyAPIKeyParam: {tc.value}}.Encode()
+			rec := httptest.NewRecorder()
+			srv.HandleSubdomain()(http.NotFoundHandler()).ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusSeeOther, rec.Code)
+			warns := sink.Entries(func(e slog.SinkEntry) bool { return e.Level == slog.LevelWarn })
+			require.Len(t, warns, tc.warns)
+		})
+	}
+}
+
+// A workspace proxy redeems a path app's key in place. It refuses a key from
+// an older coderd (no host or ID), a key for another host, a request that is
+// not a navigation, and a replay. A refusal reloads without the key and sets
+// no cookie, and causes that repeat on every attempt are logged at Warn.
+func TestPathAppSignIn(t *testing.T) {
+	t.Parallel()
+
+	const (
+		proxyHost  = "proxy.test.coder.com"
+		connectKey = "fake-connect-key"
+		appPath    = "/@user/workspace/apps/app/"
+	)
+	dashboardURL, err := url.Parse("https://dashboard.test.coder.com")
+	require.NoError(t, err)
+	accessURL, err := url.Parse("https://" + proxyHost)
+	require.NoError(t, err)
+	keycache := jwtutils.StaticKey{ID: "test", Key: generateSecret(t, 32)}
+
+	newServer := func(t *testing.T) (chi.Router, *testutil.FakeSink) {
+		sink := testutil.NewFakeSink(t)
+		srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
+			Logger:                   sink.Logger(),
+			DashboardURL:             dashboardURL,
+			AccessURL:                accessURL,
+			RealIPConfig:             &httpmw.RealIPConfig{},
+			SignedTokenProvider:      &fakeSignedTokenProvider{},
+			APIKeyEncryptionKeycache: keycache,
+		})
+		router := chi.NewRouter()
+		srv.Attach(router)
+		return router, sink
+	}
+	mint := func(t *testing.T, host string, clearID bool) string {
+		payload := workspaceapps.EncryptedAPIKeyPayload{Host: host, APIKey: connectKey}
+		payload.Fill(time.Now())
+		if clearID {
+			payload.ID = ""
+		}
+		encrypted, err := jwtutils.Encrypt(testutil.Context(t, testutil.WaitShort), keycache, payload)
+		require.NoError(t, err)
+		return encrypted
+	}
+	redeem := func(router chi.Router, host, encrypted string, header http.Header) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "https://"+host+appPath, nil)
+		req.URL.RawQuery = url.Values{appurl.SubdomainProxyAPIKeyParam: {encrypted}}.Encode()
+		maps.Copy(req.Header, header)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	cookiesOf := func(rec *httptest.ResponseRecorder) []*http.Cookie {
+		return (&http.Response{Header: rec.Header()}).Cookies()
+	}
+	requireSignedIn := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusSeeOther, rec.Code)
+		cookies := cookiesOf(rec)
+		require.Len(t, cookies, 1)
+		require.Equal(t, codersdk.PathAppSessionTokenCookie, cookies[0].Name)
+		require.Equal(t, connectKey, cookies[0].Value)
+	}
+	requireRefused := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusSeeOther, rec.Code)
+		require.Empty(t, cookiesOf(rec))
+		loc, err := url.Parse(rec.Header().Get("Location"))
+		require.NoError(t, err)
+		require.Equal(t, appPath, loc.Path)
+		require.False(t, loc.Query().Has(appurl.SubdomainProxyAPIKeyParam))
+	}
+	warnings := func(sink *testutil.FakeSink) []string {
+		var messages []string
+		for _, e := range sink.Entries(func(e slog.SinkEntry) bool { return e.Level == slog.LevelWarn }) {
+			messages = append(messages, e.Message)
+		}
+		return messages
+	}
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		router, sink := newServer(t)
+		requireSignedIn(t, redeem(router, proxyHost, mint(t, proxyHost, false), nil))
+		require.Empty(t, warnings(sink))
+	})
+
+	for _, tc := range []struct {
+		name    string
+		host    string
+		clearID bool
+	}{
+		{name: "NoHost", host: ""},
+		{name: "NoID", host: proxyHost, clearID: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			router, sink := newServer(t)
+			requireRefused(t, redeem(router, proxyHost, mint(t, tc.host, tc.clearID), nil))
+			require.Len(t, warnings(sink), 1)
+			require.Contains(t, warnings(sink)[0], "upgrade coderd before workspace proxies")
+		})
+	}
+
+	t.Run("WrongHost", func(t *testing.T) {
+		t.Parallel()
+		router, sink := newServer(t)
+		requireRefused(t, redeem(router, "other.test.coder.com", mint(t, proxyHost, false), nil))
+		require.Len(t, warnings(sink), 1)
+		require.Contains(t, warnings(sink)[0], "preserves the Host header")
+	})
+
+	t.Run("NotNavigation", func(t *testing.T) {
+		t.Parallel()
+		router, _ := newServer(t)
+		encrypted := mint(t, proxyHost, false)
+		requireRefused(t, redeem(router, proxyHost, encrypted, http.Header{"Sec-Fetch-Mode": {"cors"}}))
+		// The refused request did not use up the key.
+		requireSignedIn(t, redeem(router, proxyHost, encrypted, http.Header{"Sec-Fetch-Mode": {"navigate"}}))
+	})
+
+	t.Run("Replay", func(t *testing.T) {
+		t.Parallel()
+		router, _ := newServer(t)
+		encrypted := mint(t, proxyHost, false)
+		requireSignedIn(t, redeem(router, proxyHost, encrypted, nil))
+		requireRefused(t, redeem(router, proxyHost, encrypted, nil))
 	})
 }
 

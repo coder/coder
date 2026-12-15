@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -47,6 +48,16 @@ import (
 func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 	setupProxyTest := func(t *testing.T, opts *DeploymentOptions) *Details {
 		return setupProxyTestWithFactory(t, factory, opts)
+	}
+	// signInHost returns the host that signs browsers in to the subdomain
+	// apps, with the port the dashboard links apps with: the primary's
+	// wildcard gets the access URL's port, a proxy's wildcard is used as is.
+	signInHost := func(d *Details) string {
+		wildcard := d.Options.AppHost
+		if appHostIsPrimary {
+			wildcard = appurl.SubdomainAppHost(wildcard, d.SDKClient.URL)
+		}
+		return appurl.SignInHost(wildcard)
 	}
 
 	t.Run("ReconnectingPTY", func(t *testing.T) {
@@ -912,6 +923,28 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 	t.Run("WorkspaceApplicationAuth", func(t *testing.T) {
 		t.Parallel()
 
+		// A browser keeps the cookie that the sign-in host sets and sends it
+		// to the app, also when the wildcard has a port or mixed case. The
+		// redirect URI keeps the wildcard's case, as AppBaseURL builds it.
+		for _, tc := range []struct {
+			name           string
+			appHost        string
+			primaryAppHost string
+		}{
+			{name: "BrowserWildcardPort", appHost: "*.test.coder.com:4444", primaryAppHost: "*.test.coder.com:4444"},
+			{name: "BrowserWildcardMixedCase", appHost: "*--Apps.Test.coder.com"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				appDetails := setupProxyTest(t, &DeploymentOptions{
+					AppHost:        tc.appHost,
+					PrimaryAppHost: tc.primaryAppHost,
+				})
+				browserSignIn(t, appDetails, signInHost(appDetails))
+			})
+		}
+
 		// The OK test checks the entire end-to-end flow of authentication.
 		t.Run("End-to-End", func(t *testing.T) {
 			t.Parallel()
@@ -995,22 +1028,96 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					gotLocation, err = resp.Location()
 					require.NoError(t, err)
 
-					// Copy the query parameters and then check equality.
-					u.RawQuery = gotLocation.RawQuery
-					require.Equal(t, u, *gotLocation)
-
 					// Verify the API key is set.
 					encryptedAPIKey := gotLocation.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 					require.NotEmpty(t, encryptedAPIKey, "no API key was set in the query parameters")
 
-					// Decrypt the API key by following the request.
-					t.Log("navigating to: ", gotLocation.String())
-					req, err = http.NewRequestWithContext(ctx, "GET", gotLocation.String(), nil)
-					require.NoError(t, err)
-					resp, err = doWithRetries(t, appClient, req)
-					require.NoError(t, err)
-					resp.Body.Close()
+					if c.name == "Subdomain" {
+						// Subdomain apps sign in on their wildcard's sign-in
+						// host, never on the app host, which serves content
+						// the workspace controls.
+						require.Equal(t, u.Scheme, gotLocation.Scheme)
+						require.Equal(t, signInHost(appDetails), gotLocation.Host)
+						require.Equal(t, "/", gotLocation.Path)
+					} else {
+						// Path apps on a proxy redeem the key in place.
+						want := u
+						want.RawQuery = gotLocation.RawQuery
+						require.Equal(t, want, *gotLocation)
+					}
+
+					signInURL := gotLocation.String()
+					redeem := func(header http.Header) *http.Response {
+						req, err := http.NewRequestWithContext(ctx, http.MethodGet, signInURL, nil)
+						require.NoError(t, err)
+						maps.Copy(req.Header, header)
+						resp, err := doWithRetries(t, appClient, req)
+						require.NoError(t, err)
+						return resp
+					}
+					requireRefused := func(resp *http.Response) {
+						t.Helper()
+						requireNoAppSessionCookie(t, resp.Cookies())
+						if c.name == "Subdomain" {
+							require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+							return
+						}
+						// Path apps refuse by reloading without the key, so no
+						// page at the key's URL can be read by a same-origin
+						// frame.
+						require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+						loc, err := resp.Location()
+						require.NoError(t, err)
+						require.False(t, loc.Query().Has(appurl.SubdomainProxyAPIKeyParam))
+					}
+
+					if c.name == "Path" {
+						// A key minted for this proxy's host does not sign in
+						// on another host. The app client reaches the proxy
+						// whatever the host.
+						otherHost := "localhost"
+						if gotLocation.Hostname() == otherHost {
+							otherHost = "127.0.0.1"
+						}
+						other := *gotLocation
+						other.Host = net.JoinHostPort(otherHost, gotLocation.Port())
+						req, err := http.NewRequestWithContext(ctx, http.MethodGet, other.String(), nil)
+						require.NoError(t, err)
+						resp, err := doWithRetries(t, appClient, req)
+						require.NoError(t, err)
+						resp.Body.Close()
+						requireRefused(resp)
+					}
+
+					// A fetch from a page is not a navigation, so it cannot
+					// sign in, and it does not use up the key.
+					fetchResp := redeem(http.Header{
+						"Sec-Fetch-Mode": {"cors"},
+						"Sec-Fetch-Dest": {"empty"},
+					})
+					defer fetchResp.Body.Close()
+					requireRefused(fetchResp)
+
+					// A navigation signs in, including one in a frame.
+					t.Log("navigating to: ", signInURL)
+					resp = redeem(http.Header{
+						"Sec-Fetch-Mode": {"navigate"},
+						"Sec-Fetch-Dest": {"iframe"},
+					})
+					defer resp.Body.Close()
 					require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+					gotLocation, err = resp.Location()
+					require.NoError(t, err)
+					// The browser ends up at the app with no key in the URL.
+					require.False(t, gotLocation.Query().Has(appurl.SubdomainProxyAPIKeyParam))
+					if c.name == "Subdomain" {
+						require.Equal(t, u.String(), gotLocation.String())
+					}
+
+					// The key signs in once.
+					replayResp := redeem(nil)
+					defer replayResp.Body.Close()
+					requireRefused(replayResp)
 
 					cookie := mustFindCookie(t, resp.Cookies(), c.sessionTokenCookieName)
 					apiKey := cookie.Value
@@ -1058,8 +1165,6 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					require.False(t, authRes[canReadUserMe])
 
 					// Load the application page with the API key set.
-					gotLocation, err = resp.Location()
-					require.NoError(t, err)
 					t.Log("navigating to: ", gotLocation.String())
 					req, err = http.NewRequestWithContext(ctx, "GET", gotLocation.String(), nil)
 					require.NoError(t, err)
@@ -1096,6 +1201,31 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					resp, err = doWithRetries(t, appClient, req)
 					require.NoError(t, err)
 					defer resp.Body.Close()
+					if c.name == "Subdomain" {
+						// App hosts never redeem a key. They reload without it
+						// and set no cookie.
+						require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+						requireNoAppSessionCookie(t, resp.Cookies())
+						loc, err := resp.Location()
+						require.NoError(t, err)
+						require.False(t, loc.Query().Has(appurl.SubdomainProxyAPIKeyParam))
+						require.Equal(t, u.Path, loc.Path)
+
+						// The sign-in host refuses a key it cannot decrypt.
+						u.Host = signInHost(appDetails)
+						u.Path = "/"
+						req, err = http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+						require.NoError(t, err)
+						resp, err = doWithRetries(t, appClient, req)
+						require.NoError(t, err)
+						defer resp.Body.Close()
+						requireNoAppSessionCookie(t, resp.Cookies())
+						require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+						body, err := io.ReadAll(resp.Body)
+						require.NoError(t, err)
+						require.Contains(t, string(body), "This app sign-in is invalid, expired or already used.")
+						return
+					}
 					require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 					body, err := io.ReadAll(resp.Body)
 					require.NoError(t, err)
@@ -2673,6 +2803,65 @@ func generateBadJWT(t *testing.T, claims interface{}) string {
 	compact, err := signed.CompactSerialize()
 	require.NoError(t, err)
 	return compact
+}
+
+// browserSignIn opens the owner's subdomain app the way a browser does,
+// keeping cookies in a jar and sending the session only to the dashboard,
+// and checks that it signs in through wantSignInHost.
+func browserSignIn(t *testing.T, appDetails *Details, wantSignInHost string) {
+	t.Helper()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	appClient := appDetails.AppClient(t)
+	appClient.SetSessionToken("")
+
+	next := appDetails.SubdomainAppURL(appDetails.Apps.Owner)
+	var visited []string
+	for range 10 {
+		// Browsers lowercase hostnames.
+		next.Host = strings.ToLower(next.Host)
+		visited = append(visited, next.Host)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, next.String(), nil)
+		require.NoError(t, err)
+		client := appClient
+		if next.Host == appDetails.SDKClient.URL.Host {
+			// Only the dashboard has the user's session.
+			client = appDetails.SDKClient
+			req.Header.Set(codersdk.SessionTokenHeader, client.SessionToken())
+		}
+		for _, cookie := range jar.Cookies(next) {
+			req.AddCookie(cookie)
+		}
+		resp, err := doWithRetries(t, client, req)
+		require.NoError(t, err)
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.NoError(t, err)
+		jar.SetCookies(next, resp.Cookies())
+
+		if resp.StatusCode != http.StatusSeeOther {
+			require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+			require.Equal(t, proxyTestAppBody, string(body))
+			// The app, auth-redirect, the sign-in host, the app.
+			require.Len(t, visited, 4)
+			require.Equal(t, wantSignInHost, visited[2])
+			return
+		}
+		next, err = next.Parse(resp.Header.Get("Location"))
+		require.NoError(t, err)
+	}
+	t.Fatalf("sign-in did not finish, visited %v", visited)
+}
+
+// requireNoAppSessionCookie fails if cookies set an app session token.
+func requireNoAppSessionCookie(t *testing.T, cookies []*http.Cookie) {
+	t.Helper()
+	for _, cookie := range cookies {
+		require.False(t, strings.HasPrefix(cookie.Name, codersdk.SubdomainAppSessionTokenCookie), "unexpected cookie %q", cookie.Name)
+		require.NotEqual(t, codersdk.PathAppSessionTokenCookie, cookie.Name)
+	}
 }
 
 func mustFindCookie(t *testing.T, cookies []*http.Cookie, prefix string) *http.Cookie {
