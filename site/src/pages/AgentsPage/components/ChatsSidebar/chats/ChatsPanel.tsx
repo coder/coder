@@ -10,22 +10,18 @@ import {
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
-	PanelLeftCloseIcon,
+	FoldersIcon,
 	SearchIcon,
 	SettingsIcon,
 	SquarePenIcon,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "react-query";
+import { useMutation, useQuery, useQueryClient } from "react-query";
 import { Link, type Location, NavLink } from "react-router";
 import { getErrorMessage } from "#/api/errors";
-import { reorderPinnedChat } from "#/api/queries/chats";
-import type {
-	Chat,
-	ChatModel,
-	ChatProject,
-	Organization,
-} from "#/api/typesGenerated";
+import type { ChatProjectWithSummary } from "#/api/queries/chatProjects";
+import { cachedChat, reorderPinnedChat } from "#/api/queries/chats";
+import type { Chat, ChatModel, Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { ProductLogo } from "#/components/Icons/ProductLogo";
@@ -46,11 +42,14 @@ import {
 	DEFAULT_AGENT_SIDEBAR_FILTERS,
 	getSidebarChatListInput,
 } from "../../../utils/agentSidebarFilters";
-import { getOwnPinnedChats } from "../../../utils/pinnedChats";
+import { focusFirstVisible } from "../../../utils/focus";
+import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
+import { refocusKeyboardSortableDrag } from "../../../utils/sortableDrag";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { canManageChat } from "../../ChatActionsMenuItems";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
 import { FilterPopover } from "../filters/FilterPopover";
+import { LeftSidebarToggle } from "../LeftSidebarToggle";
 import { normalizeLocationSearch } from "../locationSearch";
 import { SettingsNavItem } from "../settings/SettingsNavItem";
 import {
@@ -67,7 +66,6 @@ import {
 	ChatDragPreview,
 	DraggableChatTreeNode,
 } from "../tree/DraggableChatTreeNode";
-import { SortableChatTreeNode } from "../tree/SortableChatTreeNode";
 import { getChatStatusDisplay } from "../tree/statusConfig";
 import { ChatDragAnnouncer } from "./ChatDragAnnouncer";
 import { ChatDropArea } from "./ChatDropArea";
@@ -77,19 +75,18 @@ import {
 	PINNED_SECTION_KEY,
 } from "./ChatSectionHeader";
 import { LoadMoreSentinel } from "./LoadMoreSentinel";
+import { PinnedSection } from "./PinnedSection";
+import { type ProjectAction, projectLabelOf } from "./ProjectFolders";
 import {
-	type DeleteProject,
-	type OpenProjectDialog,
-	ProjectFolders,
-} from "./ProjectFolders";
-import {
+	applyLocalPinOrder,
 	movedChatOf,
 	moveKeyboardChatDrag,
+	movePinnedId,
+	pinnedProjectOf,
 	projectIdForDrop,
-	refocusKeyboardPinDrag,
 	SyncDragTargetOnScroll,
 } from "./projectDrag";
-import { groupChatsByProject } from "./projectGrouping";
+import { getOrganizationLabels, groupChatsByProject } from "./projectGrouping";
 import { SectionSwitcher } from "./SectionSwitcher";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { UserSidebarFooter } from "./UserSidebarFooter";
@@ -116,15 +113,16 @@ const dragSensors = [
 
 type ChatsPanelProps = {
 	readonly chatProjectsEnabled: boolean;
-	readonly projects: readonly ChatProject[];
+	/** The user's pinned projects, in pin order. */
+	readonly pinnedProjects: readonly ChatProjectWithSummary[];
+	/** Every project's summary, pinned or not. */
+	readonly projectSummaries: readonly ChatProjectWithSummary[];
 	readonly organizations: readonly Organization[];
-	readonly isProjectsLoading: boolean;
-	readonly projectsError: unknown;
-	/** True when the first projects load failed and no data is cached. */
-	readonly isProjectsLoadError: boolean;
-	readonly onRetryProjects: () => void;
-	readonly onOpenProjectDialog: OpenProjectDialog;
-	readonly onDeleteProject: DeleteProject;
+	readonly isPinnedProjectsLoading: boolean;
+	readonly pinnedProjectsError: unknown;
+	readonly onRetryPinnedProjects: () => void;
+	readonly onEditProject: ProjectAction;
+	readonly onDeleteProject: ProjectAction;
 	readonly chats: readonly Chat[];
 	readonly chatErrorReasons: Record<string, string>;
 	readonly modelConfigs: readonly ChatModel[];
@@ -148,19 +146,20 @@ type ChatsPanelProps = {
 	readonly viewedProjectId: string | undefined;
 	readonly isSettingsPanel: boolean;
 	readonly isChatsActive: boolean;
+	readonly isProjectsActive: boolean;
 	readonly location: Location;
 	readonly currentUserId: string;
 };
 
 export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	chatProjectsEnabled,
-	projects,
+	pinnedProjects,
+	projectSummaries,
 	organizations,
-	isProjectsLoading,
-	projectsError,
-	isProjectsLoadError,
-	onRetryProjects,
-	onOpenProjectDialog,
+	isPinnedProjectsLoading,
+	pinnedProjectsError,
+	onRetryPinnedProjects,
+	onEditProject,
 	onDeleteProject,
 	chats,
 	chatErrorReasons,
@@ -185,6 +184,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	viewedProjectId,
 	isSettingsPanel,
 	isChatsActive,
+	isProjectsActive,
 	location,
 	currentUserId,
 }) => {
@@ -213,22 +213,29 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	const visibleRootChats = visibleRootIDs
 		.map((id) => chatById.get(id))
 		.filter((chat): chat is Chat => chat !== undefined);
-	const ownedChats = visibleRootChats.filter((chat) =>
+	const pinnedChats = getOwnPinnedChats(visibleRootChats, currentUserId);
+	// Each chat outside Pinned shows once: in its pinned project's folder,
+	// or else in Chats or Shared with you.
+	const unpinnedChats = visibleRootChats.filter(
+		(chat) => !isOwnPinnedChat(chat, currentUserId),
+	);
+	const { chatsByProjectId, unfiledChats, folderProjectIds } =
+		groupChatsByProject(
+			unpinnedChats,
+			projectSummaries,
+			currentUserId,
+			isPinnedProjectsLoading,
+		);
+	const unfiledOwnedChats = unfiledChats.filter((chat) =>
 		canManageChat(chat, currentUserId),
 	);
-	const pinnedChats = getOwnPinnedChats(visibleRootChats, currentUserId);
-	const sharedWithYouChats = visibleRootChats.filter(
+	const sharedWithYouChats = unfiledChats.filter(
 		(chat) => !canManageChat(chat, currentUserId),
 	);
-	const unpinnedOwnedChats = ownedChats.filter((chat) => chat.pin_order === 0);
-	const {
-		chatsByProjectId,
-		unfiledChats: unfiledOwnedChats,
-		folderProjectIds,
-	} = groupChatsByProject(unpinnedOwnedChats, projects, isProjectsLoading);
 	const { chatsByProjectId: pinnedChatsByProjectId } = groupChatsByProject(
 		pinnedChats,
-		projects,
+		projectSummaries,
+		currentUserId,
 	);
 	const hasAppliedResultFilters =
 		sidebarFilters.prStatuses.length > 0 ||
@@ -263,23 +270,32 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		}
 	}, [chats]);
 
-	const sortedPinnedChats = localPinOrder
-		? localPinOrder
-				.map((id) => pinnedChats.find((c) => c.id === id))
-				.filter((c) => c !== undefined)
-		: pinnedChats;
-
+	const sortedPinnedChats = applyLocalPinOrder(
+		pinnedChats,
+		localPinOrder,
+		(chat) => chat.id,
+	);
 	const pinnedChatIds = sortedPinnedChats.map((chat) => chat.id);
+	const projects = projectSummaries.map((summary) => summary.project);
+	const organizationLabels = getOrganizationLabels(projects, organizations);
+	const projectLabelById = new Map(
+		projects.map((p) => [
+			p.id,
+			projectLabelOf(p, organizationLabels.get(p.id)),
+		]),
+	);
+
+	const projectsNavItemRef = useRef<HTMLElement | null>(null);
+	const filterTriggerRef = useRef<HTMLButtonElement | null>(null);
 	const dragInstructionsId = useId();
 	const moveMutation = useMoveChatToProject();
 
 	const movePinnedChat = (chatId: string, to: number) => {
-		const from = pinnedChatIds.indexOf(chatId);
-		if (from === -1 || from === to) {
-			return;
+		const order = movePinnedId(pinnedChatIds, chatId, to);
+		if (order) {
+			setLocalPinOrder(order);
+			reorderMutation.mutate({ chatId, pinOrder: to + 1 });
 		}
-		setLocalPinOrder(pinnedChatIds.toSpliced(from, 1).toSpliced(to, 0, chatId));
-		reorderMutation.mutate({ chatId, pinOrder: to + 1 });
 	};
 
 	const handleDragEnd = (event: DragEndEvent) => {
@@ -304,7 +320,11 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		// dnd-kit has already moved the dragged pin to source.index, so the drop
 		// target does not matter. The pins can change during a drag, so the old
 		// index comes from the chat ID.
-		if (disablePinnedReordering || !isSortable(source)) {
+		if (
+			disablePinnedReordering ||
+			!isSortable(source) ||
+			pinnedProjectOf(source)
+		) {
 			return;
 		}
 		movePinnedChat(String(source.id), source.index);
@@ -344,10 +364,14 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		}
 	}, [activeChatId]);
 
+	// The sidebar's list leaves out the user's own project chats, and the chat
+	// page loads the active chat, so its cached entity names the project.
+	const { data: activeChatEntity } = useQuery(cachedChat(activeChatId));
 	// Folders default open for the active chat's project or the project page.
 	const activeProjectId =
-		(activeChatId ? chatById.get(activeChatId)?.project_id : undefined) ??
-		viewedProjectId;
+		(activeChatId
+			? (chatById.get(activeChatId) ?? activeChatEntity)?.project_id
+			: undefined) ?? viewedProjectId;
 	const [seenActiveProjectId, setSeenActiveProjectId] =
 		useState(activeProjectId);
 	if (activeProjectId !== seenActiveProjectId) {
@@ -393,6 +417,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			[sectionKey]: !prev[sectionKey],
 		}));
 	};
+	const expandSection = (sectionKey: string) => {
+		setCollapsedSections((prev) => ({ ...prev, [sectionKey]: false }));
+	};
 
 	const chatTreeCtx: ChatTreeContextValue = {
 		chatTree,
@@ -410,6 +437,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		navigateAfterArchive,
 		onOpenRenameDialog,
 		dragInstructionsId,
+		projectLabelById,
 	};
 
 	const chatSections = (
@@ -434,12 +462,18 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	// chats are all filed is empty. While projects load, chats with a project
 	// are held back, so the section is not known to be empty yet.
 	const isWithholdingProjectChats =
-		isProjectsLoading && unpinnedOwnedChats.some((chat) => chat.project_id);
+		isPinnedProjectsLoading && unpinnedChats.some((chat) => chat.project_id);
 	const isShowingEmptyState =
 		!isWithholdingProjectChats &&
 		pinnedChats.length === 0 &&
 		sharedWithYouChats.length === 0 &&
 		chatSections.length === 0;
+	const isShowingPinnedSection =
+		pinnedChats.length > 0 ||
+		(chatProjectsEnabled &&
+			(pinnedProjects.length > 0 ||
+				isPinnedProjectsLoading ||
+				Boolean(pinnedProjectsError)));
 	const isViewingArchived = sidebarFilters.archiveStatus === "archived";
 	const chatsHeadingLabel = isViewingArchived ? "Archived chats" : "Chats";
 	const emptyStateMessage = hasAppliedResultFilters
@@ -447,8 +481,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		: isViewingArchived
 			? "No archived chats"
 			: "No chats yet";
-	// Without projects the header stays pinned above the scrolling list, as
-	// before; with projects it scrolls below the folders.
 	const chatsHeader = (
 		<SidebarSectionHeader
 			title={chatsHeadingLabel}
@@ -468,6 +500,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					<FilterPopover
 						filters={sidebarFilters}
 						onFiltersChange={onSidebarFiltersChange}
+						triggerRef={(element) => {
+							filterTriggerRef.current = element;
+						}}
 					/>
 				</>
 			}
@@ -484,6 +519,11 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		});
 	};
 
+	// The Projects nav item hides on a small screen, where the chat filters
+	// take focus instead.
+	const focusSidebarFallback = () =>
+		focusFirstVisible([projectsNavItemRef.current, filterTriggerRef.current]);
+
 	return (
 		<div
 			className={cn(
@@ -495,16 +535,16 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		>
 			<nav
 				aria-label="Sidebar"
-				className="hidden px-2 py-1.5 sm:flex sm:flex-col sm:gap-0.5"
+				className="hidden px-2 pt-1 pb-1.5 sm:flex sm:flex-col sm:gap-0.5"
 			>
-				<div className="flex items-center justify-between mb-2.5 ml-2.5">
+				<div className="flex items-center justify-between mb-2 ml-2.5">
 					<div className="flex items-center gap-2">
 						<NavLink to="/workspaces" className="inline-flex">
 							<ProductLogo className="size-6" />
 						</NavLink>
 						<SectionSwitcher />
 					</div>
-					<div className="flex items-center gap-0.5 -mr-1.5">
+					<div className="flex items-center gap-1">
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button
@@ -533,17 +573,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 								</KbdGroup>
 							</TooltipContent>
 						</Tooltip>
-						{onCollapse && (
-							<Button
-								variant="subtle"
-								size="icon"
-								onClick={onCollapse}
-								aria-label="Collapse sidebar"
-								className="size-7 min-w-0 text-content-secondary hover:text-content-primary"
-							>
-								<PanelLeftCloseIcon />
-							</Button>
-						)}
+						{onCollapse && <LeftSidebarToggle isOpen onToggle={onCollapse} />}
 					</div>
 				</div>
 				<SettingsNavItem
@@ -554,6 +584,17 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					onClick={onBeforeNewAgent}
 					disabled={isCreating}
 				/>
+				{chatProjectsEnabled && (
+					<SettingsNavItem
+						icon={FoldersIcon}
+						label="Projects"
+						active={isProjectsActive}
+						ref={(element) => {
+							projectsNavItemRef.current = element;
+						}}
+						to={{ pathname: "/agents/projects", search: locationSearch }}
+					/>
+				)}
 				{onOpenSearchDialog && (
 					<SettingsNavItem
 						icon={SearchIcon}
@@ -597,39 +638,12 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							SyncDragTargetOnScroll,
 						]}
 						modifiers={[RestrictToVerticalAxis]}
-						onDragOver={(_event, manager) => refocusKeyboardPinDrag(manager)}
+						onDragOver={(_event, manager) =>
+							refocusKeyboardSortableDrag(manager)
+						}
 						onDragMove={moveKeyboardChatDrag}
 						onDragEnd={handleDragEnd}
 					>
-						{/* Projects share the chat list's scroll area, so expanding a folder
-					    pushes the Chats section down instead of scrolling on its own. */}
-						{chatProjectsEnabled && (
-							<ChatTreeContext value={chatTreeCtx}>
-								<ProjectFolders
-									currentUserId={currentUserId}
-									projects={projects}
-									organizations={organizations}
-									chatsByProjectId={chatsByProjectId}
-									pinnedChatsByProjectId={pinnedChatsByProjectId}
-									chatListInput={getSidebarChatListInput(sidebarFilters)}
-									expandedProjectIds={Object.fromEntries(
-										projects.map((project) => [
-											project.id,
-											projectFolderOverrides[project.id] ??
-												project.id === activeProjectId,
-										]),
-									)}
-									onToggle={toggleProject}
-									onOpenProjectDialog={onOpenProjectDialog}
-									onDelete={onDeleteProject}
-									isLoading={isProjectsLoading}
-									error={projectsError}
-									isLoadError={isProjectsLoadError}
-									onRetry={onRetryProjects}
-									emptyMessage={emptyStateMessage}
-								/>
-							</ChatTreeContext>
-						)}
 						<ChatDropArea target={{ kind: "unfiled", folderProjectIds }}>
 							{chatProjectsEnabled && (
 								<div className="group-data-[drop=unavailable]/drop:opacity-50">
@@ -670,8 +684,49 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 								) : (
 									<ChatTreeContext value={chatTreeCtx}>
 										<div className="pb-2">
+											{isShowingPinnedSection && (
+												<PinnedSection
+													pinnedChats={sortedPinnedChats}
+													canReorderChats={!disablePinnedReordering}
+													onMovePinnedChat={movePinnedChat}
+													expanded={!collapsedSections[PINNED_SECTION_KEY]}
+													onToggle={() => toggleSection(PINNED_SECTION_KEY)}
+													onExpand={() => expandSection(PINNED_SECTION_KEY)}
+													focusFallback={focusSidebarFallback}
+													projectFolders={
+														chatProjectsEnabled
+															? {
+																	pinnedProjects,
+																	dragInstructionsId,
+																	organizations,
+																	chatsByProjectId,
+																	pinnedChatsByProjectId,
+																	chatListInput:
+																		getSidebarChatListInput(sidebarFilters),
+																	showUnreadCounts:
+																		!isViewingArchived &&
+																		!hasAppliedResultFilters,
+																	expandedProjectIds: Object.fromEntries(
+																		pinnedProjects.map(({ project }) => [
+																			project.id,
+																			projectFolderOverrides[project.id] ??
+																				project.id === activeProjectId,
+																		]),
+																	),
+																	onToggle: toggleProject,
+																	onEdit: onEditProject,
+																	onDelete: onDeleteProject,
+																	isLoading: isPinnedProjectsLoading,
+																	error: pinnedProjectsError,
+																	onRetry: onRetryPinnedProjects,
+																	emptyMessage: emptyStateMessage,
+																}
+															: undefined
+													}
+												/>
+											)}
 											{isShowingEmptyState ? (
-												<div className="rounded-lg border border-dashed bg-surface-primary p-4 text-center text-xs text-content-secondary">
+												<div className="not-first:mt-3 rounded-lg border border-dashed bg-surface-primary p-4 text-center text-xs text-content-secondary">
 													<p className="m-0">{emptyStateMessage}</p>
 													{hasAppliedResultFilters && (
 														<button
@@ -685,45 +740,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 												</div>
 											) : (
 												<>
-													{pinnedChats.length > 0 && (
-														<div className="not-first:mt-3">
-															<ChatSectionHeader
-																label={PINNED_SECTION_KEY}
-																count={pinnedChats.length}
-																expanded={
-																	!collapsedSections[PINNED_SECTION_KEY]
-																}
-																onToggle={() =>
-																	toggleSection(PINNED_SECTION_KEY)
-																}
-																testId={getSectionToggleTestId(
-																	PINNED_SECTION_KEY,
-																)}
-															/>
-															{!collapsedSections[PINNED_SECTION_KEY] &&
-																(disablePinnedReordering ? (
-																	<div className="flex flex-col gap-0.5">
-																		{sortedPinnedChats.map((chat) => (
-																			<ChatTreeNode key={chat.id} chat={chat} />
-																		))}
-																	</div>
-																) : (
-																	<div className="flex flex-col gap-0.5">
-																		{sortedPinnedChats.map((chat, index) => (
-																			<SortableChatTreeNode
-																				key={chat.id}
-																				chat={chat}
-																				index={index}
-																				pinCount={sortedPinnedChats.length}
-																				onMovePin={(to) =>
-																					movePinnedChat(chat.id, to)
-																				}
-																			/>
-																		))}
-																	</div>
-																))}
-														</div>
-													)}
 													{sharedWithYouChats.length > 0 && (
 														<div className="not-first:mt-3">
 															<ChatSectionHeader
@@ -807,7 +823,8 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						</DragOverlay>
 						<ChatDragAnnouncer
 							instructionsId={dragInstructionsId}
-							pinCount={pinnedChatIds.length}
+							chatPinCount={pinnedChatIds.length}
+							projectPinCount={pinnedProjects.length}
 						/>
 					</DragDropProvider>
 				</ScrollArea>

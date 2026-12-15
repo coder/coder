@@ -80,7 +80,7 @@ const OverflowPermissionPill: React.FC<OverflowPermissionPillProps> = ({
 			</TooltipTrigger>
 
 			<TooltipContent className="px-4 py-3 border-surface-quaternary">
-				<ul className="flex flex-col gap-2 list-none my-0 pl-0">
+				<ul className="flex flex-col gap-2 my-0 pl-0">
 					{resources.map((resource) => (
 						<li key={resource}>
 							<PermissionsPill resource={resource} permissions={permissions} />

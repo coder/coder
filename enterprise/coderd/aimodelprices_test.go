@@ -843,7 +843,7 @@ func TestOrganizationUnpricedAIModels(t *testing.T) {
 		}{
 			{name: "Owner", client: ownerClient},
 			{name: "OrgAdmin", client: orgAdminClient},
-			{name: "OrgAuditor", client: orgAuditorClient, wantStatus: http.StatusForbidden},
+			{name: "OrgAuditor", client: orgAuditorClient},
 			{name: "OrgUserAdmin", client: orgUserAdminClient, wantStatus: http.StatusForbidden},
 			{name: "Member", client: memberClient, wantStatus: http.StatusForbidden},
 			// An admin of another organization cannot see this one, so it is not found.

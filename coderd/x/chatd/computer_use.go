@@ -65,7 +65,8 @@ func (p *Server) resolveComputerUseModel(
 	if override.Set {
 		// resolveModelOverride returns only enabled models of enabled AI
 		// providers whose credentials the owner can use.
-		aiProvider, err := p.db.GetAIProviderByID(chatdCtx, override.Config.AIProviderID.UUID)
+		//nolint:gocritic // Provider summaries hold no secret.
+		aiProvider, err := p.db.GetAIProviderSummaryByID(dbauthz.AsAIProviderMetadataReader(ctx), override.Config.AIProviderID.UUID)
 		if err != nil {
 			return computerUseModel{}, "", xerrors.Errorf("get AI provider for model %s: %w", override.Config.ID, err)
 		}
@@ -105,7 +106,8 @@ func (p *Server) resolveComputerUseModel(
 	}
 
 	// The default lookup returns only enabled models of enabled AI providers.
-	aiProvider, err := p.db.GetAIProviderByID(chatdCtx, model.config.AIProviderID.UUID)
+	//nolint:gocritic // Provider summaries hold no secret.
+	aiProvider, err := p.db.GetAIProviderSummaryByID(dbauthz.AsAIProviderMetadataReader(ctx), model.config.AIProviderID.UUID)
 	if err != nil {
 		return computerUseModel{}, "", xerrors.Errorf("get AI provider for model %s: %w", model.config.ID, err)
 	}
@@ -118,12 +120,12 @@ func (p *Server) resolveComputerUseModel(
 		), nil
 	}
 
-	providerKeys, err := p.resolveUserProviderAPIKeys(chatdCtx, ownerID, aiProvider.ID)
+	usable, err := p.providerAuthAvailable(chatdCtx, ownerID, aiProvider)
 	if err != nil {
-		return computerUseModel{}, "", xerrors.Errorf("resolve provider API keys: %w", err)
+		return computerUseModel{}, "", xerrors.Errorf("check provider credentials: %w", err)
 	}
 
-	if !userCanUseProviderKeys(providerKeys, chatprovider.NormalizeProvider(string(aiProvider.Type))) {
+	if !usable {
 		return computerUseModel{}, fmt.Sprintf(
 			`type "computer_use" is unavailable because %s and credentials for AI provider %q, used by model %s, are not configured`,
 			overrideState, aiProvider.Name, label,

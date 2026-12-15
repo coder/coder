@@ -1,5 +1,6 @@
 ---
 title: Disaster recovery
+description: Plan database backups and restores, and learn what users experience during a control plane outage.
 ---
 
 This page is for Coder deployment administrators and database administrators who plan how a self-hosted deployment recovers from an outage or data loss.

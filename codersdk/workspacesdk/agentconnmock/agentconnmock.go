@@ -25,6 +25,7 @@ import (
 	speedtest "tailscale.com/net/speedtest"
 
 	slog "cdr.dev/slog/v3"
+	appurl "github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	codersdk "github.com/coder/coder/v2/codersdk"
 	healthsdk "github.com/coder/coder/v2/codersdk/healthsdk"
 	workspacesdk "github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -430,6 +431,21 @@ func (mr *MockAgentConnMockRecorder) Netcheck(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Netcheck", reflect.TypeOf((*MockAgentConn)(nil).Netcheck), ctx)
 }
 
+// OpenPreview mocks base method.
+func (m *MockAgentConn) OpenPreview(ctx context.Context, request workspacesdk.OpenPreviewRequest) (workspacesdk.OpenPreviewResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OpenPreview", ctx, request)
+	ret0, _ := ret[0].(workspacesdk.OpenPreviewResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// OpenPreview indicates an expected call of OpenPreview.
+func (mr *MockAgentConnMockRecorder) OpenPreview(ctx, request any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenPreview", reflect.TypeOf((*MockAgentConn)(nil).OpenPreview), ctx, request)
+}
+
 // Ping mocks base method.
 func (m *MockAgentConn) Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error) {
 	m.ctrl.T.Helper()
@@ -557,6 +573,21 @@ func (mr *MockAgentConnMockRecorder) ReconnectingPTY(ctx, id, height, width, com
 	mr.mock.ctrl.T.Helper()
 	varargs := append([]any{ctx, id, height, width, command}, initOpts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconnectingPTY", reflect.TypeOf((*MockAgentConn)(nil).ReconnectingPTY), varargs...)
+}
+
+// ReconnectingPTYStatus mocks base method.
+func (m *MockAgentConn) ReconnectingPTYStatus(ctx context.Context, id uuid.UUID) (workspacesdk.ReconnectingPTYStatus, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReconnectingPTYStatus", ctx, id)
+	ret0, _ := ret[0].(workspacesdk.ReconnectingPTYStatus)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReconnectingPTYStatus indicates an expected call of ReconnectingPTYStatus.
+func (mr *MockAgentConnMockRecorder) ReconnectingPTYStatus(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconnectingPTYStatus", reflect.TypeOf((*MockAgentConn)(nil).ReconnectingPTYStatus), ctx, id)
 }
 
 // RecreateDevcontainer mocks base method.
@@ -838,6 +869,22 @@ func (m *MockAgentConn) WatchGit(ctx context.Context, logger slog.Logger, chatID
 func (mr *MockAgentConnMockRecorder) WatchGit(ctx, logger, chatID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WatchGit", reflect.TypeOf((*MockAgentConn)(nil).WatchGit), ctx, logger, chatID)
+}
+
+// WatchPreview mocks base method.
+func (m *MockAgentConn) WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WatchPreview", ctx, logger, id)
+	ret0, _ := ret[0].(<-chan codersdk.AppPreviewWatchEvent)
+	ret1, _ := ret[1].(io.Closer)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// WatchPreview indicates an expected call of WatchPreview.
+func (mr *MockAgentConnMockRecorder) WatchPreview(ctx, logger, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WatchPreview", reflect.TypeOf((*MockAgentConn)(nil).WatchPreview), ctx, logger, id)
 }
 
 // WriteFile mocks base method.

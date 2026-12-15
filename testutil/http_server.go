@@ -20,6 +20,6 @@ func NewHTTPTestServer(t testing.TB, handler http.Handler, opts ...func(*httptes
 		opt(srv)
 	}
 	srv.Start()
-	t.Cleanup(srv.Close)
+	Cleanup(t, srv.Close)
 	return srv
 }

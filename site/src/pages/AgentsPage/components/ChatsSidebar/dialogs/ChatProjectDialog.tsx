@@ -92,6 +92,7 @@ type ChatProjectDialogProps = {
 	 * through `error`.
 	 */
 	readonly onSubmit: (values: ChatProjectFormValues) => unknown;
+	readonly onCloseAutoFocus?: (event: Event) => void;
 };
 
 export const ChatProjectDialog: React.FC<ChatProjectDialogProps> = ({
@@ -103,6 +104,7 @@ export const ChatProjectDialog: React.FC<ChatProjectDialogProps> = ({
 	isSubmitting,
 	error,
 	onSubmit,
+	onCloseAutoFocus,
 }) => {
 	// Covers the window between Save and the caller's isSubmitting update.
 	const [isSaving, setIsSaving] = useState(false);
@@ -121,7 +123,10 @@ export const ChatProjectDialog: React.FC<ChatProjectDialogProps> = ({
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogContent aria-describedby={undefined}>
+			<DialogContent
+				aria-describedby={undefined}
+				onCloseAutoFocus={onCloseAutoFocus}
+			>
 				<ChatProjectForm
 					project={project}
 					organizations={organizations}
@@ -235,7 +240,6 @@ const ChatProjectForm: React.FC<ChatProjectFormProps> = ({
 					label={project ? "Name" : "Project name"}
 					required
 					disabled={isSubmitting}
-					autoFocus
 				/>
 				<FormField
 					field={descriptionField}

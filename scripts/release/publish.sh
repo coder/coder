@@ -7,7 +7,7 @@
 # pipeline to do the final publish step. If you want to create a release use:
 #   git tag -a -m "$ver" "$ver" && git push origin "$ver"
 #
-# Usage: ./publish.sh [--version 1.2.3] [--dry-run] path/to/asset1 path/to/asset2 ...
+# Usage: ./publish.sh [--version 1.2.3] [--tag v1.2.3-rc.0] [--dry-run] path/to/asset1 path/to/asset2 ...
 #
 # The supplied images must already be pushed to the registry or this will fail.
 # Also, the source images cannot be in a different registry than the target
@@ -15,9 +15,11 @@
 # The supplied assets will be uploaded to the GitHub release as-is, as well as a
 # file containing checksums.
 #
-# If no version is specified, defaults to the version from ./version.sh. The
-# script will exit early if the branch is not tagged with the provided version
-# (plus the "v" prefix) unless run with --dry-run.
+# If no version is specified, defaults to the version from ./version.sh.
+#
+# The release is published to the git tag given with --tag, which defaults to
+# the version plus the "v" prefix. The script will exit early if that tag does
+# not point to the current commit unless run with --dry-run.
 #
 # If the --dry-run parameter is supplied, the release will not be published to
 # GitHub at all.
@@ -36,10 +38,11 @@ fi
 stable=0
 rc=0
 version=""
+tag=""
 release_notes_file=""
 dry_run=0
 
-args="$(getopt -o "" -l stable,rc,version:,release-notes-file:,dry-run -- "$@")"
+args="$(getopt -o "" -l stable,rc,version:,tag:,release-notes-file:,dry-run -- "$@")"
 eval set -- "$args"
 while true; do
 	case "$1" in
@@ -53,6 +56,10 @@ while true; do
 		;;
 	--version)
 		version="$2"
+		shift 2
+		;;
+	--tag)
+		tag="$2"
 		shift 2
 		;;
 	--release-notes-file)
@@ -110,13 +117,15 @@ fi
 cdroot
 
 # Verify that we're currently checked out on the supplied tag.
-new_tag="v$version"
-if [[ "$(git describe --always)" != "$new_tag" ]]; then
+new_tag="${tag:-v$version}"
+tag_commit="$(git rev-parse --verify --quiet "refs/tags/${new_tag}^{commit}" || true)"
+head_commit="$(git rev-parse HEAD)"
+if [[ "$tag_commit" != "$head_commit" ]]; then
 	if [[ "$dry_run" == 0 ]]; then
-		error "The provided version '$new_tag' does not match the current git describe output '$(git describe --always)'"
+		error "The tag '$new_tag' (${tag_commit:-not found}) does not point to the current commit ($head_commit)"
 	fi
 
-	log "The provided version does not match the current git tag, but --dry-run was supplied so continuing..."
+	log "The tag '$new_tag' does not point to the current commit, but --dry-run was supplied so continuing..."
 fi
 
 # Create temporary release folder so we can generate checksums. Both the

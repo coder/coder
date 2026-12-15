@@ -143,7 +143,10 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 									<div className="flex">
 										<SelectableTableSelectAll
 											aria-label="Select all workspaces"
-											className="my-0"
+											// The invisible ::after widens the hit area to 48px. It is
+											// 40px tall so it stays inside the shorter header row and
+											// does not overlap the first workspace row.
+											className="my-0 after:absolute after:-inset-x-4 after:-inset-y-3 after:content-['']"
 										/>
 									</div>
 								</TooltipTrigger>
@@ -197,6 +200,9 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 									<SelectableTableCheckbox
 										data-testid={`checkbox-${workspace.id}`}
 										aria-label={`Select workspace ${workspace.name}`}
+										// The invisible ::after makes a 48x48 hit area without
+										// changing the checkbox's size or the layout.
+										className="after:absolute after:-inset-4 after:content-['']"
 									/>
 								</div>
 							</TableCell>
@@ -486,6 +492,12 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 	const [isStopConfirmOpen, setIsStopConfirmOpen] = useState(false);
 	const [isRestartConfirmOpen, setIsRestartConfirmOpen] = useState(false);
 	const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
+	const [confirmReturnFocusElement, setConfirmReturnFocusElement] =
+		useState<HTMLElement | null>(null);
+	const returnFocusFromConfirm = (event: Event) => {
+		event.preventDefault();
+		confirmReturnFocusElement?.focus();
+	};
 
 	const isRetrying =
 		startWorkspaceMutation.isPending ||
@@ -585,7 +597,10 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 
 				{abilities.canCancel && (
 					<PrimaryAction
-						onClick={() => setIsCancelConfirmOpen(true)}
+						onClick={(event) => {
+							setConfirmReturnFocusElement(event.currentTarget);
+							setIsCancelConfirmOpen(true);
+						}}
 						isLoading={cancelBuildMutation.isPending}
 						label="Cancel build"
 					>
@@ -608,13 +623,19 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 					disabled={!abilities.canAcceptJobs}
 					onStop={
 						abilities.actions.includes("stop")
-							? () => setIsStopConfirmOpen(true)
+							? (returnFocusElement) => {
+									setConfirmReturnFocusElement(returnFocusElement);
+									setIsStopConfirmOpen(true);
+								}
 							: undefined
 					}
 					isStopping={stopWorkspaceMutation.isPending}
 					onRestart={
 						abilities.actions.includes("restart")
-							? () => setIsRestartConfirmOpen(true)
+							? (returnFocusElement) => {
+									setConfirmReturnFocusElement(returnFocusElement);
+									setIsRestartConfirmOpen(true);
+								}
 							: undefined
 					}
 					isRestarting={restartWorkspaceMutation.isPending}
@@ -628,6 +649,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 				description={`Are you sure you want to stop the workspace "${workspace.name}"? This will terminate all running processes and disconnect any active sessions.`}
 				confirmText="Stop"
 				onClose={() => setIsStopConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					stopWorkspaceMutation.mutate({});
 					setIsStopConfirmOpen(false);
@@ -642,6 +664,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 				description={`Are you sure you want to restart the workspace "${workspace.name}"? This will stop all running processes and delete non-persistent data.`}
 				confirmText="Restart"
 				onClose={() => setIsRestartConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					restartWorkspaceMutation.mutate({ workspace });
 					setIsRestartConfirmOpen(false);
@@ -652,6 +675,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 			<WorkspaceBuildCancelDialog
 				open={isCancelConfirmOpen}
 				onClose={() => setIsCancelConfirmOpen(false)}
+				onCloseAutoFocus={returnFocusFromConfirm}
 				onConfirm={() => {
 					cancelBuildMutation.mutate();
 					setIsCancelConfirmOpen(false);
@@ -665,7 +689,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 type PrimaryActionProps = React.PropsWithChildren<{
 	label: string;
 	isLoading?: boolean;
-	onClick: () => void;
+	onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }>;
 
 const PrimaryAction: React.FC<PrimaryActionProps> = ({

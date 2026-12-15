@@ -27,11 +27,27 @@ import (
 	"github.com/coder/websocket"
 )
 
+// lookGitPath searches PATH for git once for the whole test binary, so
+// that the tests do not repeat the search for each git command.
+var lookGitPath = sync.OnceValues(func() (string, error) {
+	return exec.LookPath("git")
+})
+
+// gitPath returns the path of the git binary and fails the test if git
+// is not installed.
+func gitPath(t *testing.T) string {
+	t.Helper()
+	path, err := lookGitPath()
+	require.NoError(t, err)
+	return path
+}
+
 // gitCmd runs a git command in the given directory and fails the test
 // on error.
 func gitCmd(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.Command("git", args...)
+	//nolint:gosec // The binary is git from PATH, and tests pass the arguments.
+	cmd := exec.Command(gitPath(t), args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
 		"GIT_AUTHOR_NAME=Test",
@@ -191,10 +207,12 @@ func TestWithExecerRunsGit(t *testing.T) {
 	require.Len(t, msg.Repositories, 1)
 	require.Contains(t, msg.Repositories[0].UnifiedDiff, "new.go")
 
+	// The handler resolves git from PATH and runs it by its path.
+	git := gitPath(t)
 	commands := execer.recorded()
-	require.Contains(t, commands, "git rev-parse --show-toplevel")
-	require.Contains(t, commands, "git -C "+repoDir+" diff HEAD")
-	require.Contains(t, commands, "git -C "+repoDir+" ls-files --others --exclude-standard")
+	require.Contains(t, commands, git+" rev-parse --show-toplevel")
+	require.Contains(t, commands, git+" -C "+repoDir+" diff HEAD")
+	require.Contains(t, commands, git+" -C "+repoDir+" ls-files --others --exclude-standard")
 }
 
 func TestScanRespectsGitignore(t *testing.T) {
