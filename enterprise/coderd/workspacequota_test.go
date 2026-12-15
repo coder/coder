@@ -956,7 +956,7 @@ func TestWorkspaceSerialization(t *testing.T) {
 		//  +------------------------------+------------------+
 		//  | CommitTx()                   |                  |
 		//  +------------------------------+------------------+
-		// pq: could not serialize access due to concurrent update
+		// pq: could not serialize access (40001)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		myWorkspace := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
@@ -1079,7 +1079,7 @@ func TestWorkspaceSerialization(t *testing.T) {
 		//  +---------------------+----------------------------------+
 		//  | CommitTx()          |                                  |
 		//  +---------------------+----------------------------------+
-		// pq: could not serialize access due to concurrent update
+		// pq: could not serialize access (40001)
 		ctx := testutil.Context(t, testutil.WaitShort)
 
 		myWorkspace := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
@@ -1330,17 +1330,16 @@ func TestWorkspaceSerialization(t *testing.T) {
 		//  +---------------------+---------------------+
 		//  | UpdateBuildCost(w1) |                     |
 		//  +---------------------+---------------------+
-		//  |                     | UpdateBuildCost(w2) |
-		//  +---------------------+---------------------+
 		//  |                     | GetQuota(w2)        |
 		//  +---------------------+---------------------+
 		//  |                     | GetAllowance(w2)    |
 		//  +---------------------+---------------------+
+		//  |                     | UpdateBuildCost(w2) |
+		//  |                     | (waits on fence)    |
+		//  +---------------------+---------------------+
 		//  | CommitTx()          |                     |
 		//  +---------------------+---------------------+
-		//  |                     | CommitTx()          |
-		//  +---------------------+---------------------+
-		// pq: could not serialize access due to read/write dependencies among transactions
+		// pq: could not serialize access (40001)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		myWorkspace := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
@@ -1364,11 +1363,22 @@ func TestWorkspaceSerialization(t *testing.T) {
 
 		two.GetQuota(ctx, t)
 		two.GetAllowance(ctx, t)
-		two.UpdateWorkspaceBuildCostByID(ctx, t, 10)
+
+		// Both cost updates bump the same workspace quota fence row, so the
+		// second update waits for the first transaction and fails once it
+		// commits.
+		updated := make(chan error, 1)
+		go func() {
+			updated <- two.DBTx.UpdateWorkspaceBuildCostByID(ctx, database.UpdateWorkspaceBuildCostByIDParams{
+				ID:        two.b.ID,
+				DailyCost: 10,
+			})
+		}()
 
 		// End commit
 		assert.NoError(t, one.Done())
-		assert.ErrorContains(t, two.Done(), "could not serialize access due to read/write dependencies among transactions")
+		assert.ErrorContains(t, testutil.RequireReceive(ctx, t, updated), "could not serialize access")
+		assert.Error(t, two.Done())
 	})
 }
 
