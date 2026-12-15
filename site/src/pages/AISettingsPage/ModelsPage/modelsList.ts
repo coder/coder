@@ -78,13 +78,13 @@ export const filterModels = (
 	});
 
 /**
- * Orders models by the organization label the Organization column shows, then
- * provider type, then model ID.
+ * Orders models by the labels their columns show: organization, then model
+ * name (the display name, or the model ID without one), then provider.
  */
 export const sortModels = (
 	models: readonly ChatModel[],
 	organizations: readonly Organization[],
-	providerTypeByID: ReadonlyMap<string, string>,
+	providerLabelByID: ReadonlyMap<string, string>,
 ): ChatModel[] => {
 	const organizationLabelByID = new Map(
 		organizations.map((org) => [org.id, org.display_name || org.name]),
@@ -92,12 +92,12 @@ export const sortModels = (
 	return models.toSorted((a, b) => {
 		const aOrganization = organizationLabelByID.get(a.organization_id) ?? "";
 		const bOrganization = organizationLabelByID.get(b.organization_id) ?? "";
-		const aProvider = providerTypeByID.get(a.ai_provider_id) ?? "";
-		const bProvider = providerTypeByID.get(b.ai_provider_id) ?? "";
+		const aProvider = providerLabelByID.get(a.ai_provider_id) ?? "";
+		const bProvider = providerLabelByID.get(b.ai_provider_id) ?? "";
 		return (
 			aOrganization.localeCompare(bOrganization) ||
-			aProvider.localeCompare(bProvider) ||
-			a.model.localeCompare(b.model)
+			(a.display_name || a.model).localeCompare(b.display_name || b.model) ||
+			aProvider.localeCompare(bProvider)
 		);
 	});
 };

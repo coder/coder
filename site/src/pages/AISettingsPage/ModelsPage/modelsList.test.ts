@@ -72,22 +72,36 @@ describe("sortModels", () => {
 		).toEqual([mockSecondOrganizationClaude.id, mockClaude.id]);
 	});
 
-	it("orders models in one organization by provider type, then model ID", () => {
-		const providerTypeByID = new Map([
-			["prov-openai", "openai"],
-			["prov-anthropic", "anthropic"],
+	it("orders models in one organization by the name the row shows, then provider label", () => {
+		const providerLabelByID = new Map([
+			["prov-openai", "OpenAI"],
+			["prov-anthropic", "Anthropic"],
 		]);
-		const mockGPT5Mini = {
+		// Its model ID sorts first, so ordering by model ID fails.
+		const named = {
 			...mockGPT5,
-			id: "model-gpt-5-mini",
-			model: "gpt-5-mini",
+			id: "model-named",
+			model: "aaa",
+			display_name: "Zulu",
+		};
+		const unnamedOpenAI = {
+			...mockGPT5,
+			id: "model-unnamed-openai",
+			model: "mike",
+			display_name: "",
+		};
+		const unnamedAnthropic = {
+			...mockClaude,
+			id: "model-unnamed-anthropic",
+			model: "mike",
+			display_name: "",
 		};
 		expect(
 			sortModels(
-				[mockGPT5Mini, mockGPT5, mockClaude],
+				[named, unnamedOpenAI, unnamedAnthropic],
 				[MockDefaultOrganization],
-				providerTypeByID,
+				providerLabelByID,
 			).map((model) => model.id),
-		).toEqual([mockClaude.id, mockGPT5.id, mockGPT5Mini.id]);
+		).toEqual([unnamedAnthropic.id, unnamedOpenAI.id, named.id]);
 	});
 });

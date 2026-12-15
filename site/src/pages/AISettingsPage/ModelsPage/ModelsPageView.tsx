@@ -153,7 +153,7 @@ const ModelsTableContent: React.FC<ModelsTableContentProps> = ({
 			/>
 		);
 	}
-	return <>{children}</>;
+	return children;
 };
 
 type ModelsPageViewProps = {

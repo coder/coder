@@ -19,6 +19,18 @@ import {
 	useOrganizationModels,
 } from "./organizationModels";
 
+/**
+ * The page waits for the providers request only when the provider filter is
+ * set, because only that filter needs provider names.
+ */
+const isModelsPageLoading = (
+	modelQueries: readonly { isLoading: boolean }[],
+	providersLoading: boolean,
+	query: string,
+): boolean =>
+	modelQueries.some((modelQuery) => modelQuery.isLoading) ||
+	(providersLoading && parseModelsFilter(query).provider !== undefined);
+
 const ModelsPage: React.FC = () => {
 	const {
 		organization,
@@ -72,12 +84,15 @@ const ModelsPage: React.FC = () => {
 	const providerTypeByID = new Map(
 		providers.map((provider) => [provider.id, provider.type]),
 	);
-	const models = sortModels(
-		modelQueries.flatMap((modelQuery) => modelQuery.data?.models ?? []),
-		selectedOrganizations,
-		providerTypeByID,
+	const unsortedModels = modelQueries.flatMap(
+		(modelQuery) => modelQuery.data?.models ?? [],
 	);
-	const providerStates = deriveProviderStates(models, providers);
+	const providerStates = deriveProviderStates(unsortedModels, providers);
+	const models = sortModels(
+		unsortedModels,
+		selectedOrganizations,
+		new Map(providerStates.map((state) => [state.key, state.label])),
+	);
 
 	// The layout reports failed organizations above the page, so the page only
 	// reports the providers request.
@@ -95,10 +110,11 @@ const ModelsPage: React.FC = () => {
 			<ModelsPageView
 				filter={filter}
 				showOrganizations={showOrganizations}
-				isLoading={
-					modelQueries.some((modelQuery) => modelQuery.isLoading) ||
-					providersQuery.isLoading
-				}
+				isLoading={isModelsPageLoading(
+					modelQueries,
+					providersQuery.isLoading,
+					filter.query,
+				)}
 				loadError={loadError}
 				modelsFailed={modelsFailed}
 				partialError={loadError ? null : providersQuery.error}
