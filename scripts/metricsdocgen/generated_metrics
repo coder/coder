@@ -646,3 +646,9 @@ coderd_workspace_last_used_timestamp_seconds{organization_name="",template_name=
 # HELP coderd_workspace_latest_build_status The current workspace statuses by template, transition, and owner for all non-deleted workspaces.
 # TYPE coderd_workspace_latest_build_status gauge
 coderd_workspace_latest_build_status{status="",template_name="",template_version="",workspace_owner="",workspace_transition=""} 0
+# HELP coderd_workspace_quota_lock_wait_seconds Time a workspace quota commit waited for the quota lock of its owner and organization, on this replica and in the database.
+# TYPE coderd_workspace_quota_lock_wait_seconds histogram
+coderd_workspace_quota_lock_wait_seconds 0
+# HELP coderd_workspace_quota_lock_wait_timeouts_total Workspace quota commits that failed because they waited too long for the quota lock.
+# TYPE coderd_workspace_quota_lock_wait_timeouts_total counter
+coderd_workspace_quota_lock_wait_timeouts_total 0

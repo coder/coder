@@ -162,6 +162,11 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 		return nil, xerrors.Errorf("create DERP mesh TLS config: %w", err)
 	}
 
+	quotaMetrics, err := newQuotaCommitMetrics(options.PrometheusRegistry)
+	if err != nil {
+		return nil, xerrors.Errorf("register workspace quota metrics: %w", err)
+	}
+
 	var replicaManagerPtr atomic.Pointer[replicasync.Manager]
 	var api *API
 	resolveReplicaAddress := func(
@@ -200,6 +205,8 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 		licenseMetricsCollector: &license.MetricsCollector{
 			Entitlements: options.Entitlements,
 		},
+		quotaLocks:   newQuotaLocks(),
+		quotaMetrics: quotaMetrics,
 	}
 	// This must happen before coderd initialization!
 	options.PostAuthAdditionalHeadersFunc = api.writeEntitlementWarningsHeader
@@ -952,6 +959,11 @@ type API struct {
 
 	aibridgeproxydHandler http.Handler
 	aiSeatTracker         *aiseats.SeatTracker
+
+	// quotaLocks and quotaMetrics are shared by every quota committer, which
+	// is rebuilt when entitlements change.
+	quotaLocks   *quotaLocks
+	quotaMetrics *quotaCommitMetrics
 }
 
 // writeEntitlementWarningsHeader writes the entitlement warnings to the response header
@@ -1074,12 +1086,7 @@ func (api *API) updateEntitlements(ctx context.Context) error {
 
 		if initial, changed, enabled := featureChanged(codersdk.FeatureTemplateRBAC); shouldUpdate(initial, changed, enabled) {
 			if enabled {
-				committer := committer{
-					Log:      api.Logger.Named("quota_committer"),
-					Database: api.Database,
-					Clock:    api.Clock,
-				}
-				qcPtr := proto.QuotaCommitter(&committer)
+				qcPtr := proto.QuotaCommitter(api.newQuotaCommitter())
 				api.AGPL.QuotaCommitter.Store(&qcPtr)
 			} else {
 				api.AGPL.QuotaCommitter.Store(nil)
