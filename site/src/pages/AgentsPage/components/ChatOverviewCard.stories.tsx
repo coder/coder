@@ -2,13 +2,19 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn, spyOn } from "storybook/test";
 import { API } from "#/api/api";
 import { chatCostTreeKey } from "#/api/queries/chats";
+import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import {
 	MockChat,
 	MockChatDiffStatus,
 	MockChatMessage,
 } from "#/testHelpers/chatEntities";
-import { mockApiError } from "#/testHelpers/entities";
+import {
+	MockUserPreferenceSettings,
+	MockWorkspace,
+	MockWorkspaceAgent,
+	mockApiError,
+} from "#/testHelpers/entities";
 import { withDashboardProvider } from "#/testHelpers/storybook";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { ChatOverviewCard } from "./ChatOverviewCard";
@@ -40,10 +46,20 @@ const meta: Meta<typeof ChatOverviewCard> = {
 	],
 	parameters: {
 		features: ["aibridge"] satisfies TypesGen.FeatureName[],
-		queries: [{ key: chatCostTreeKey(MockChat.id), data: mockCost }],
+		queries: [
+			{ key: chatCostTreeKey(MockChat.id), data: mockCost },
+			{ key: preferenceSettingsKey, data: MockUserPreferenceSettings },
+		],
 	},
 	args: {
 		chat: { ...MockChat, diff_statuses: [MockChatDiffStatus] },
+		// Without a deadline, the status does not depend on the current time.
+		workspace: {
+			...MockWorkspace,
+			latest_build: { ...MockWorkspace.latest_build, deadline: undefined },
+		},
+		workspaceAgent: MockWorkspaceAgent,
+		isWorkspaceUnavailable: false,
 		repositories: new Map([
 			[
 				"/home/coder/coder",
@@ -64,6 +80,22 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCard>;
 
 export const Default: Story = {};
+
+/** The user's saved order puts Pull requests above Repositories. */
+export const SavedSectionOrder: Story = {
+	parameters: {
+		queries: [
+			{ key: chatCostTreeKey(MockChat.id), data: mockCost },
+			{
+				key: preferenceSettingsKey,
+				data: {
+					...MockUserPreferenceSettings,
+					chat_overview_section_order: ["pull_requests", "repositories"],
+				},
+			},
+		],
+	},
+};
 
 /** The earlier attachments failed to load: Attachments shows the error and a retry. */
 export const EarlierAttachmentsError: Story = {

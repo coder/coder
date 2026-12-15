@@ -103,10 +103,9 @@ style.
 6. **Run `doc-check` on your branch.** Use the
    [`doc-check` skill](../doc-check/SKILL.md) in author self-check mode
    against your branch diff, including any code you changed. Fix every
-   blocking finding before you open or update the PR. Report the suggestions
-   you chose not to apply, with a reason, in the PR description.
+   blocking finding before you open or update the PR.
 7. **Open the PR.** Write the title and description per the
-   [Pull Request Description Style Guide](../../docs/PR_STYLE_GUIDE.md), which
+   [pull-requests skill](../../../.agents/skills/pull-requests/SKILL.md), which
    also covers when to open as a draft and when to mark it ready for review.
    Keep the diff reviewable (refer to [Keep PRs reviewable](#keep-prs-reviewable)).
 
@@ -231,8 +230,9 @@ the whole series as a single review.
 - [ ] The change is scoped for review: large or multi-page work is split into
       focused PRs (aim for under ~1,000 lines changed; one page per PR for a
       series).
-- [ ] PR title and description follow the PR description style guide (including
-      draft vs. ready-for-review).
+- [ ] PR title and description follow the
+      [pull-requests skill](../../../.agents/skills/pull-requests/SKILL.md)
+      (including draft vs. ready-for-review).
 - [ ] Identifiers on the page pass the
       [Evidence versus claim](#evidence-versus-claim) test for this page's
       task, and anything stripped under that rule is disclosed as the rule

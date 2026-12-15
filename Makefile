@@ -483,13 +483,7 @@ $(CODER_ALL_BINARIES): go.mod go.sum \
 		cp "$@" "./site/out/bin/coder-$$os-$$arch$$dot_ext"
 
 		if [[ "$${CODER_SIGN_GPG:-0}" == "1" ]]; then
-			cp "$@.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.asc"
-			# Cloud KMS signature, only present when CODER_GPG_KMS_KEY is set.
-			if [[ -f "$@.v2.asc" ]]; then
-				cp "$@.v2.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
-			else
-				rm -f "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
-			fi
+			cp "$@.v2.asc" "./site/out/bin/coder-$$os-$$arch$$dot_ext.v2.asc"
 		fi
 	fi
 
@@ -808,7 +802,7 @@ gen/docs-manifest: fmt/docs-manifest site/node_modules/.installed | _gen
 # GitHub Actions linters are run in a separate CI job (lint-actions) that only
 # triggers when workflow files change, so we skip them here when CI=true.
 LINT_ACTIONS_TARGETS := $(if $(CI),,lint/actions/actionlint)
-lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
+lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/ts/new-code lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
 .PHONY: lint
 
 # Lint subset for manual pre-commit-light runs. Some targets use mise-managed tools.
@@ -823,6 +817,18 @@ lint/ts: site/node_modules/.installed
 	cd site/
 	pnpm lint
 .PHONY: lint/ts
+
+# Revision whose merge base with HEAD bounds the files lint/ts/new-code checks.
+# Inherits GO_LINT_NEW_CODE_BASE so CI (ci.yaml) and dogfood test runs pass the
+# PR base revision without separate workflow wiring.
+TS_LINT_NEW_CODE_BASE ?= $(GO_LINT_NEW_CODE_BASE)
+
+# Fails on new dead code, complexity, or worsened complexity in changed site/
+# files. Findings already on the base revision do not fail.
+lint/ts/new-code: site/node_modules/.installed
+	cd site/
+	pnpm exec fallow audit --changed-since "$(TS_LINT_NEW_CODE_BASE)"
+.PHONY: lint/ts/new-code
 
 # Cap cold-cache golangci-lint on high-core hosts to stay below memory limits.
 GO_LINT_CONCURRENCY := $(shell n=$$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1); echo $$(( n < 8 ? n : 8 )))
