@@ -2,7 +2,9 @@ package nats
 
 import (
 	"testing"
+	"time"
 
+	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3"
@@ -67,4 +69,25 @@ func TestEmbeddedServerLogging(t *testing.T) {
 	require.Empty(t, sink.Entries(func(e slog.SinkEntry) bool {
 		return e.Message == "trace payload"
 	}), "protocol tracing must remain disabled")
+}
+
+// TestWaitForReadyTimeout covers the startup failure path that New cannot
+// reach quickly: a server whose listeners never open must be reported as not
+// ready once the timeout elapses.
+func TestWaitForReadyTimeout(t *testing.T) {
+	t.Parallel()
+
+	sopts, err := buildServerOptions(Options{})
+	require.NoError(t, err)
+	// Never started, so no listener ever opens.
+	ns, err := natsserver.NewServer(sopts)
+	require.NoError(t, err)
+	t.Cleanup(ns.Shutdown)
+
+	const timeout = 50 * time.Millisecond
+	start := time.Now()
+	require.False(t, waitForReady(ns, sopts.Cluster.Port, timeout))
+	elapsed := time.Since(start)
+	require.GreaterOrEqual(t, elapsed, timeout)
+	require.Less(t, elapsed, testutil.WaitShort)
 }

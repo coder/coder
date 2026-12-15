@@ -319,7 +319,7 @@ func TestSkillValidationAndConflicts(t *testing.T) {
 				},
 				{
 					name:            "NameTooLong",
-					content:         userSkillMarkdown(strings.Repeat("a", skills.MaxPersonalSkillNameBytes+1), "Invalid", "Body."),
+					content:         userSkillMarkdown(strings.Repeat("a", codersdk.MaxSkillNameBytes+1), "Invalid", "Body."),
 					expectedMessage: "Invalid skill name.",
 				},
 				{
@@ -329,7 +329,7 @@ func TestSkillValidationAndConflicts(t *testing.T) {
 				},
 				{
 					name:            "TooLarge",
-					content:         strings.Repeat("a", skills.MaxPersonalSkillSizeBytes+1),
+					content:         strings.Repeat("a", codersdk.MaxSkillContentBytes+1),
 					expectedMessage: "Skill content is too large.",
 				},
 				{
@@ -538,14 +538,14 @@ func TestUserSkillRequestAllowsEscapedMaxSizeContent(t *testing.T) {
 
 	prefix := "---\nname: escaped-limit-skill\ndescription: Escaped\n---\n\n"
 	suffix := "\n"
-	bodyLen := skills.MaxPersonalSkillSizeBytes - len(prefix) - len(suffix)
+	bodyLen := codersdk.MaxSkillContentBytes - len(prefix) - len(suffix)
 	require.Positive(t, bodyLen)
 	content := prefix + strings.Repeat(`"`, bodyLen) + suffix
-	require.Len(t, []byte(content), skills.MaxPersonalSkillSizeBytes)
+	require.Len(t, []byte(content), codersdk.MaxSkillContentBytes)
 
 	raw, err := json.Marshal(codersdk.CreateSkillRequest{Content: content})
 	require.NoError(t, err)
-	require.Greater(t, len(raw), skills.MaxPersonalSkillSizeBytes+1024)
+	require.Greater(t, len(raw), codersdk.MaxSkillContentBytes+1024)
 
 	created, err := owner.CreateUserSkill(ctx, codersdk.Me, codersdk.CreateSkillRequest{
 		Content: content,
@@ -695,7 +695,7 @@ func TestUserSkillDatabaseConstraints(t *testing.T) {
 			params: database.InsertUserSkillParams{
 				ID:          uuid.New(),
 				UserID:      ownerUser.ID,
-				Name:        strings.Repeat("a", skills.MaxPersonalSkillNameBytes+1),
+				Name:        strings.Repeat("a", codersdk.MaxSkillNameBytes+1),
 				Description: "Invalid",
 				Content:     userSkillMarkdown("too-long-name", "Invalid", "Body."),
 			},
@@ -708,7 +708,7 @@ func TestUserSkillDatabaseConstraints(t *testing.T) {
 				UserID:      ownerUser.ID,
 				Name:        "content-too-large",
 				Description: "Invalid",
-				Content:     strings.Repeat("a", skills.MaxPersonalSkillSizeBytes+1),
+				Content:     strings.Repeat("a", codersdk.MaxSkillContentBytes+1),
 			},
 			constraint: database.CheckSkillsContentSize,
 		},
@@ -740,9 +740,9 @@ func TestUserSkillSchemaConstants(t *testing.T) {
 	assert.Contains(t, triggerDef, fmt.Sprintf("skill_limit constant int := %d;", skills.MaxPersonalSkillsPerUser))
 
 	constraints := map[database.CheckConstraint]string{
-		database.CheckSkillsNameSize:          fmt.Sprintf("octet_length(name) <= %d", skills.MaxPersonalSkillNameBytes),
+		database.CheckSkillsNameSize:          fmt.Sprintf("octet_length(name) <= %d", codersdk.MaxSkillNameBytes),
 		database.CheckSkillsNameFormat:        "name ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text",
-		database.CheckSkillsContentSize:       fmt.Sprintf("octet_length(content) <= %d", skills.MaxPersonalSkillSizeBytes),
+		database.CheckSkillsContentSize:       fmt.Sprintf("octet_length(content) <= %d", codersdk.MaxSkillContentBytes),
 		database.CheckSkillsDisplayNameLength: fmt.Sprintf("char_length(display_name) <= %d", codersdk.MaxSkillDisplayNameLength),
 	}
 	for constraint, expected := range constraints {
