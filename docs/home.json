@@ -172,7 +172,7 @@
 					"logo": "jetbrains"
 				},
 				{
-					"name": "Cursor",
+					"name": "Grok Build",
 					"href": "/workspaces/workspace-access/cursor",
 					"logo": "cursor"
 				},
@@ -292,7 +292,7 @@
 					"logo": "opencode"
 				},
 				{
-					"name": "Cursor agents",
+					"name": "Grok Build agents",
 					"href": "/agent-relay/cursor",
 					"logo": "cursor"
 				}
