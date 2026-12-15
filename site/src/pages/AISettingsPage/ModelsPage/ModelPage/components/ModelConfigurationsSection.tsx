@@ -30,10 +30,14 @@ export const ModelConfigurationsSection: React.FC<
 								{configuration.display_name || configuration.model}
 							</span>
 							{configuration.is_default && (
-								<Badge variant="default">Default</Badge>
+								<Badge variant="default" className="shrink-0">
+									Default
+								</Badge>
 							)}
 							{!configuration.enabled && (
-								<Badge variant="default">Disabled</Badge>
+								<Badge variant="default" className="shrink-0">
+									Disabled
+								</Badge>
 							)}
 						</div>
 						<span className="shrink-0 text-sm text-content-secondary">

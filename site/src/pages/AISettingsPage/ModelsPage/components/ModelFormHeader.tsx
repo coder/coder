@@ -32,7 +32,7 @@ import { useOrganizationModelsPath } from "../organizationModels";
 export const ModelFormBackLink: React.FC = () => {
 	const modelsPath = useOrganizationModelsPath();
 	return (
-		<Button variant="subtle" asChild className="-ml-3">
+		<Button variant="subtle" asChild className="-ml-3 w-fit">
 			<Link to={modelsPath}>
 				<ArrowLeftIcon />
 				<span>Back to models</span>
