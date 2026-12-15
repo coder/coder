@@ -326,7 +326,8 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 // navigation and has not been redeemed on this server before. A true ok uses
 // up the payload ID. On a refusal, retry reports whether reloading without
 // the payload can still sign in. It logs why it refuses, at Warn only for a
-// payload that an older coderd minted, because clients can cause the others.
+// payload that an older coderd minted or a full replay cache, because clients
+// can cause the others.
 func (s *Server) redeemPathAppSignIn(r *http.Request, payload EncryptedAPIKeyPayload, now time.Time) (ok bool, retry bool) {
 	ctx := r.Context()
 	if !isNavigation(r) {
@@ -346,7 +347,8 @@ func (s *Server) redeemPathAppSignIn(r *http.Request, payload EncryptedAPIKeyPay
 	}
 	if err := s.useSignInPayload(ctx, payload.ID, payload.ReplayExpiry(), now); err != nil {
 		s.Logger.Debug(ctx, "refused workspace app API key", slog.Error(err))
-		return false, true
+		// A full cache refuses every new payload, so a reload would loop.
+		return false, !errors.Is(err, ErrReplayCacheFull)
 	}
 	return true, false
 }
