@@ -3,10 +3,37 @@ package chatd
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
+
+func TestWaitUntilIdleForTestLastCleanup(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		first, last := runnerKey{}, runnerKey{RunnerID: uuid.New()}
+		manager := &runnerManager{cleaning: map[runnerKey]*runnerRecord{first: nil, last: nil}}
+		server := &Server{chatWorker: &chatWorker{manager: manager}}
+		results := make(chan error, 2)
+		for range cap(results) {
+			go func() { results <- WaitUntilIdleForTest(t.Context(), server) }()
+		}
+		synctest.Wait()
+		manager.handleCleanupDone(first)
+		synctest.Wait()
+		require.Empty(t, results)
+
+		// Both waiters must return without advancing to the fallback tick.
+		manager.handleCleanupDone(last)
+		synctest.Wait()
+		require.Len(t, results, 2)
+		require.NoError(t, <-results)
+		require.NoError(t, <-results)
+	})
+}
 
 func TestWaitUntilIdleForTestTimeout(t *testing.T) {
 	t.Parallel()
