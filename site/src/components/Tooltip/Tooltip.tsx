@@ -31,7 +31,7 @@ const FOCUSABLE_ELEMENTS =
 	'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Whether `content` scrolls and has no focusable elements to scroll to. */
-const isScrollRegion = (content: HTMLElement) =>
+const needsOwnTabStop = (content: HTMLElement) =>
 	!content.querySelector(FOCUSABLE_ELEMENTS) &&
 	content.scrollHeight > content.clientHeight;
 
@@ -250,7 +250,7 @@ const InteractiveTooltipTrigger: React.FC<TooltipTriggerProps> = ({
 				// The content is portaled, so move focus into it explicitly.
 				const focusTarget =
 					content.querySelector<HTMLElement>(FOCUSABLE_ELEMENTS) ??
-					(isScrollRegion(content) ? content : null);
+					(needsOwnTabStop(content) ? content : null);
 				if (focusTarget) {
 					event.preventDefault();
 					focusTarget.focus();
@@ -261,10 +261,9 @@ const InteractiveTooltipTrigger: React.FC<TooltipTriggerProps> = ({
 };
 
 /**
- * Content can scroll when it is taller than the viewport. An open Dialog's
- * scroll lock cancels wheel and touch scrolling outside the dialog content,
- * including this portaled tooltip, so keep those events from reaching the
- * lock's document listener.
+ * An open Dialog's scroll lock cancels wheel and touch scrolling outside the
+ * dialog content, including this portaled tooltip, so keep those events from
+ * reaching the lock's document listener.
  */
 const stopScrollLockPropagation = (event: React.SyntheticEvent) =>
 	event.stopPropagation();
@@ -348,36 +347,33 @@ const InteractiveTooltipContent: React.FC<
 	const { content } = context;
 	// Content that scrolls and has no focusable elements is a Tab stop of its
 	// own, so keyboard users can scroll it with the arrow keys.
-	const [scrollRegion, setScrollRegion] = useState(false);
+	const [isOwnTabStop, setIsOwnTabStop] = useState(false);
 
 	useEffect(() => {
 		if (!content) {
 			return;
 		}
-		const update = () => setScrollRegion(isScrollRegion(content));
+		const update = () => setIsOwnTabStop(needsOwnTabStop(content));
 		update();
 		const observer = new ResizeObserver(update);
 		observer.observe(content);
+		// Once `max-h` caps the content, only its children change size. Children
+		// rendered after the content mounts are not observed.
 		for (const child of content.children) {
 			observer.observe(child);
 		}
 		return () => observer.disconnect();
 	}, [content]);
 
-	// Reopening while the content animates out reuses the node that leaving
-	// with Tab made inert.
-	useEffect(() => {
-		if (context.open && content) {
-			content.inert = false;
-		}
-	}, [context.open, content]);
-
 	return (
 		<PopoverPrimitive.Portal>
 			<PopoverPrimitive.Content
 				aria-labelledby={`${context.id}-trigger`}
 				collisionPadding={8}
-				tabIndex={scrollRegion ? 0 : -1}
+				tabIndex={isOwnTabStop ? 0 : -1}
+				// The portaled content comes after the trigger in the DOM and stays
+				// there while it animates out, so keep the default Tab out of it.
+				inert={context.open ? undefined : true}
 				{...props}
 				id={context.id}
 				ref={setContent}
@@ -421,10 +417,6 @@ const InteractiveTooltipContent: React.FC<
 						event.preventDefault();
 						return;
 					}
-					// The portaled content comes after the trigger in the DOM and stays
-					// there while it animates out, so make it inert to keep the
-					// default Tab from landing back in it.
-					event.currentTarget.inert = true;
 					context.close();
 				})}
 			/>
