@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -3911,6 +3912,194 @@ func TestAgent_Reconnect(t *testing.T) {
 	testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
 	require.Equal(t, reconnections+1, client.GetNumRefreshTokenCalls())
 	closer.Close()
+}
+
+// The reconnect tests restate the agent's backoff constants so that a change
+// to them has to be a deliberate change to the tests.
+const (
+	reconnectFloor  = 100 * time.Millisecond
+	reconnectCeil   = 10 * time.Second
+	reconnectJitter = time.Second
+	reconnectStable = 10 * time.Second
+)
+
+// growReconnectBackoff returns the backoff that follows d.
+func growReconnectBackoff(d time.Duration) time.Duration {
+	return min(max(time.Duration(float64(d)*math.Phi), reconnectFloor), reconnectCeil)
+}
+
+// startReconnectAgent runs an agent on a mock clock. The returned trap catches
+// the timer that the agent waits on before each redial.
+func startReconnectAgent(t *testing.T, client agent.Client) (*quartz.Mock, *quartz.Trap) {
+	t.Helper()
+	clock := quartz.NewMock(t)
+	trap := clock.Trap().NewTimer("agent", "reconnect")
+	closer := agent.New(agent.Options{
+		Client: client,
+		Logger: testutil.Logger(t).Named("agent"),
+		Clock:  clock,
+	})
+	t.Cleanup(func() { _ = closer.Close() })
+	// Registered last so it runs first, and does not block the agent from
+	// closing if a test fails while a timer is trapped.
+	t.Cleanup(trap.Close)
+	return clock, trap
+}
+
+func newReconnectTestClient(t *testing.T, fCoordinator tailnet.Coordinator) *agenttest.Client {
+	t.Helper()
+	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	client := agenttest.NewClient(t,
+		testutil.Logger(t),
+		uuid.New(),
+		agentsdk.Manifest{
+			DERPMap:   derpMap,
+			Directory: "/test/workspace",
+		},
+		make(chan *proto.Stats, 50),
+		fCoordinator,
+	)
+	t.Cleanup(client.Close)
+	return client
+}
+
+// advanceClock moves the mock clock forward by d. It stops at each timer and
+// ticker that the agent has scheduled on the way, because a mock clock cannot
+// advance past the next one.
+func advanceClock(ctx context.Context, t testing.TB, clock *quartz.Mock, d time.Duration) {
+	t.Helper()
+	for d > 0 {
+		step := d
+		if next, ok := clock.Peek(); ok && next < step {
+			step = next
+		}
+		require.NoError(t, clock.Advance(step).Wait(ctx))
+		d -= step
+	}
+}
+
+// requireReconnectWait receives the timer that the agent waits on before its
+// next redial. It checks that the agent has not redialed yet, and that the
+// wait is the backoff plus less than reconnectJitter. Then it lets the wait
+// run out. It returns the jitter.
+func requireReconnectWait(
+	ctx context.Context, t testing.TB, clock *quartz.Mock, trap *quartz.Trap,
+	client *agenttest.Client, dials int, backoff time.Duration,
+) time.Duration {
+	t.Helper()
+	call := trap.MustWait(ctx)
+	// Release the call before any assertion, so that a failure does not leave
+	// the agent blocked on the trap.
+	dialed := client.GetNumRefreshTokenCalls()
+	call.MustRelease(ctx)
+	require.Equal(t, dials, dialed, "agent redialed before it waited")
+	require.GreaterOrEqual(t, call.Duration, backoff)
+	require.Less(t, call.Duration, backoff+reconnectJitter)
+	advanceClock(ctx, t, clock, call.Duration)
+	return call.Duration - backoff
+}
+
+// A connection that fails after the manifest, here by ending coordination,
+// must not reset the backoff. The backoff grows to its ceiling and stays there.
+func TestAgent_ReconnectBackoffGrows(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	fCoordinator := tailnettest.NewFakeCoordinator()
+	client := newReconnectTestClient(t, fCoordinator)
+	clock, trap := startReconnectAgent(t, client)
+
+	var (
+		backoff time.Duration
+		jitters = make(map[time.Duration]struct{})
+	)
+	call := testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	for i := range 12 {
+		backoff = growReconnectBackoff(backoff)
+		close(call.Resps)
+		jitter := requireReconnectWait(ctx, t, clock, trap, client, i+1, backoff)
+		jitters[jitter] = struct{}{}
+		call = testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	}
+	require.Equal(t, reconnectCeil, backoff)
+	require.Greater(t, len(jitters), 1, "every redial waited the same jitter")
+}
+
+// A connection that lasted long enough starts a new backoff, and a connection
+// that was just short of that does not. The backoff is first grown above the
+// jitter, so that a reset cannot be mistaken for jitter on a growing backoff.
+func TestAgent_ReconnectBackoffResetsAfterStableConnection(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	fCoordinator := tailnettest.NewFakeCoordinator()
+	client := newReconnectTestClient(t, fCoordinator)
+	clock, trap := startReconnectAgent(t, client)
+
+	var (
+		backoff time.Duration
+		dials   int
+	)
+	call := testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	redial := func(lasted time.Duration, wantBackoff time.Duration) {
+		t.Helper()
+		dials++
+		advanceClock(ctx, t, clock, lasted)
+		close(call.Resps)
+		requireReconnectWait(ctx, t, clock, trap, client, dials, wantBackoff)
+		call = testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	}
+
+	for backoff <= reconnectJitter {
+		backoff = growReconnectBackoff(backoff)
+		redial(0, backoff)
+	}
+	backoff = growReconnectBackoff(backoff)
+	redial(reconnectStable-time.Millisecond, backoff)
+
+	// After a stable connection the redial is not delayed by a backoff, and
+	// the failure after that starts from the floor again.
+	redial(reconnectStable, 0)
+	redial(0, reconnectFloor)
+}
+
+// manifestFailingClient connects like the client it embeds, but the agent API
+// it returns fails GetManifest.
+type manifestFailingClient struct {
+	agent.Client
+}
+
+func (c manifestFailingClient) ConnectRPC217WithRole(ctx context.Context, role string) (
+	proto.DRPCAgentClient217, tailnetproto.DRPCTailnetClient28, error,
+) {
+	aAPI, tAPI, err := c.Client.ConnectRPC217WithRole(ctx, role)
+	if err != nil {
+		return nil, nil, err
+	}
+	return manifestFailingAgentAPI{aAPI}, tAPI, nil
+}
+
+type manifestFailingAgentAPI struct {
+	proto.DRPCAgentClient217
+}
+
+func (manifestFailingAgentAPI) GetManifest(context.Context, *proto.GetManifestRequest) (*proto.Manifest, error) {
+	return nil, xerrors.New("manifest unavailable")
+}
+
+// A connection that fails before the manifest must not reset the backoff.
+func TestAgent_ReconnectBackoffGrowsWhenManifestFails(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	client := newReconnectTestClient(t, tailnettest.NewFakeCoordinator())
+	clock, trap := startReconnectAgent(t, manifestFailingClient{Client: client})
+
+	var backoff time.Duration
+	for i := range 8 {
+		backoff = growReconnectBackoff(backoff)
+		requireReconnectWait(ctx, t, clock, trap, client, i+1, backoff)
+	}
 }
 
 func TestAgent_ReconnectNoLifecycleReemit(t *testing.T) {
