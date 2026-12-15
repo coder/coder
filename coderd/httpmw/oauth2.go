@@ -26,6 +26,59 @@ import (
 
 type oauth2StateKey struct{}
 
+// OAuth2MergeStatePrefix marks an OAuth2 state that converts a password
+// account to an OAuth2 login type. Generated states are alphanumeric, so they
+// never carry this prefix.
+const OAuth2MergeStatePrefix = "convert-"
+
+// ExtractOAuth2Option configures ExtractOAuth2.
+type ExtractOAuth2Option func(*extractOAuth2Options)
+
+type extractOAuth2Options struct {
+	allowMergeState bool
+	deviceFlow      bool
+}
+
+// WithOAuth2MergeState lets the oidc_merge_state query parameter supply the
+// OAuth2 state, which the login type conversion flow needs. Only values with
+// OAuth2MergeStatePrefix are accepted. Use it only on callbacks whose handler
+// verifies the signed conversion cookie for merge states.
+func WithOAuth2MergeState() ExtractOAuth2Option {
+	return func(o *extractOAuth2Options) {
+		o.allowMergeState = true
+	}
+}
+
+// WithOAuth2DeviceFlow marks a route whose config exchanges device codes. The
+// device login page reuses the state for every poll and, after a reload, for a
+// new code, so a failed exchange keeps the flow cookies.
+func WithOAuth2DeviceFlow() ExtractOAuth2Option {
+	return func(o *extractOAuth2Options) {
+		o.deviceFlow = true
+	}
+}
+
+// clearOAuth2FlowCookies expires the cookies of the current authorization
+// flow so its state cannot be used by a later callback.
+func clearOAuth2FlowCookies(rw http.ResponseWriter, cookieCfg codersdk.HTTPCookieConfig) {
+	for _, name := range codersdk.OAuth2FlowCookies() {
+		http.SetCookie(rw, cookieCfg.Apply(&http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+		}))
+	}
+}
+
+// isDeviceFlowPending reports whether err is an RFC 8628 section 3.5 device
+// access token error that asks the client to poll again.
+func isDeviceFlowPending(err error) bool {
+	detail := err.Error()
+	return detail == "authorization_pending" || detail == "slow_down"
+}
+
 type OAuth2State struct {
 	Token       *oauth2.Token
 	Redirect    string
@@ -67,7 +120,16 @@ func OAuth2(r *http.Request) OAuth2State {
 // rejects. Callers must always supply this when redirectAllowedHosts is
 // non-empty; an empty value would yield an invalid redirect_uri without
 // a scheme.
-func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg codersdk.HTTPCookieConfig, authURLOpts map[string]string, pkceMethods []promoauth.Oauth2PKCEChallengeMethod, redirectAllowedHosts []string, redirectDefaultScheme string) func(http.Handler) http.Handler {
+//
+// By default the middleware always generates the OAuth2 state and rejects
+// callbacks whose state carries OAuth2MergeStatePrefix. WithOAuth2MergeState
+// changes both.
+func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg codersdk.HTTPCookieConfig, authURLOpts map[string]string, pkceMethods []promoauth.Oauth2PKCEChallengeMethod, redirectAllowedHosts []string, redirectDefaultScheme string, extractOpts ...ExtractOAuth2Option) func(http.Handler) http.Handler {
+	var o extractOAuth2Options
+	for _, opt := range extractOpts {
+		opt(&o)
+	}
+
 	opts := make([]oauth2.AuthCodeOption, 0, len(authURLOpts)+1)
 	opts = append(opts, oauth2.AccessTypeOffline)
 	for k, v := range authURLOpts {
@@ -117,6 +179,8 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 					errorDescription = fmt.Sprintf("%s, error_uri: %s", errorDescription, errorURI)
 				}
 				errorMsg = fmt.Sprintf("Encountered error in oidc process: %s", errorMsg)
+				// The provider ended the flow.
+				clearOAuth2FlowCookies(rw, cookieCfg)
 				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 					Message: errorMsg,
 					// This message might be blank. This is ok.
@@ -166,12 +230,10 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 			if code == "" {
 				// If the code isn't provided, we'll redirect!
 				var state string
-				// If this url param is provided, then a user is trying to merge
-				// their account with an OIDC account. Their password would have
-				// been required to get to this point, so we do not need to verify
-				// their password again.
+				// oidc_merge_state carries the state that the convert-login
+				// endpoint returned.
 				oidcMergeState := r.URL.Query().Get("oidc_merge_state")
-				if oidcMergeState != "" {
+				if o.allowMergeState && strings.HasPrefix(oidcMergeState, OAuth2MergeStatePrefix) {
 					state = oidcMergeState
 				} else {
 					var err error
@@ -230,22 +292,37 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 				return
 			}
 
+			// Every callback outcome except a failed device code exchange
+			// ends the authorization flow and clears its cookies.
+			writeCallbackError := func(status int, resp codersdk.Response) {
+				clearOAuth2FlowCookies(rw, cookieCfg)
+				httpapi.Write(ctx, rw, status, resp)
+			}
+
 			if state == "" {
-				httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				writeCallbackError(http.StatusBadRequest, codersdk.Response{
 					Message: "State must be provided.",
+				})
+				return
+			}
+
+			// Every OAuth2 route shares the state cookie.
+			if !o.allowMergeState && strings.HasPrefix(state, OAuth2MergeStatePrefix) {
+				writeCallbackError(http.StatusUnauthorized, codersdk.Response{
+					Message: "State is not valid for this callback.",
 				})
 				return
 			}
 
 			stateCookie, err := r.Cookie(codersdk.OAuth2StateCookie)
 			if err != nil {
-				httpapi.Write(ctx, rw, http.StatusUnauthorized, codersdk.Response{
+				writeCallbackError(http.StatusUnauthorized, codersdk.Response{
 					Message: fmt.Sprintf("Cookie %q must be provided.", codersdk.OAuth2StateCookie),
 				})
 				return
 			}
 			if stateCookie.Value != state {
-				httpapi.Write(ctx, rw, http.StatusUnauthorized, codersdk.Response{
+				writeCallbackError(http.StatusUnauthorized, codersdk.Response{
 					Message: "State mismatched.",
 				})
 				return
@@ -260,7 +337,7 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 			if sha256PKCESupported {
 				pkceVerifier, err := r.Cookie(codersdk.OAuth2PKCEVerifier)
 				if err != nil {
-					httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+					writeCallbackError(http.StatusBadRequest, codersdk.Response{
 						Message: "PKCE challenge must be provided.",
 					})
 					return
@@ -290,7 +367,7 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 					if rlogger := loggermw.RequestLoggerFromContext(ctx); rlogger != nil {
 						rlogger.WithFields(slog.F("oidc_rejected_reason", "missing_redirect_uri_cookie"))
 					}
-					httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+					writeCallbackError(http.StatusBadRequest, codersdk.Response{
 						Message: fmt.Sprintf("Cookie %q must be provided for the OIDC callback when CODER_OIDC_REDIRECT_ALLOWED_HOSTS is configured.", codersdk.OAuth2RedirectURICookie),
 					})
 					return
@@ -304,7 +381,7 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 							slog.F("oidc_expected_redirect_uri", expectedRedirectURI),
 						)
 					}
-					httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+					writeCallbackError(http.StatusBadRequest, codersdk.Response{
 						Message: "OIDC redirect_uri cookie does not match the current request host.",
 					})
 					return
@@ -315,16 +392,18 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 			oauthToken, err := config.Exchange(ctx, code, exchangeOpts...)
 			if err != nil {
 				errorCode := http.StatusInternalServerError
-				detail := err.Error()
-				if detail == "authorization_pending" {
-					// In the device flow, the token may not be immediately
-					// available. This is expected, and the client will retry.
+				if isDeviceFlowPending(err) {
 					errorCode = http.StatusBadRequest
 				}
-				httpapi.Write(ctx, rw, errorCode, codersdk.Response{
+				resp := codersdk.Response{
 					Message: "Failed exchanging Oauth code.",
-					Detail:  detail,
-				})
+					Detail:  err.Error(),
+				}
+				if o.deviceFlow {
+					httpapi.Write(ctx, rw, errorCode, resp)
+					return
+				}
+				writeCallbackError(errorCode, resp)
 				return
 			}
 
@@ -333,6 +412,7 @@ func ExtractOAuth2(config promoauth.OAuth2Config, client *http.Client, cookieCfg
 				Redirect:    redirect,
 				StateString: state,
 			})
+			clearOAuth2FlowCookies(rw, cookieCfg)
 			next.ServeHTTP(rw, r.WithContext(ctx))
 		})
 	}

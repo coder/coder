@@ -9383,6 +9383,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "reconciliation_backoff_lookback": 0,
       "reconciliation_interval": 0
     },
+    "workspace_quota_serializable_commits": true,
     "write_config": true
   },
   "options": [
@@ -10024,6 +10025,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     "reconciliation_backoff_lookback": 0,
     "reconciliation_interval": 0
   },
+  "workspace_quota_serializable_commits": true,
   "write_config": true
 }
 ```
@@ -10111,6 +10113,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 | `wildcard_access_url`                          | string                                                                                               | false    |              |                                                                           |
 | `workspace_hostname_suffix`                    | string                                                                                               | false    |              |                                                                           |
 | `workspace_prebuilds`                          | [codersdk.PrebuildsConfig](#codersdkprebuildsconfig)                                                 | false    |              |                                                                           |
+| `workspace_quota_serializable_commits`         | boolean                                                                                              | false    |              |                                                                           |
 | `write_config`                                 | boolean                                                                                              | false    |              |                                                                           |
 
 ## codersdk.DiagnosticExtra

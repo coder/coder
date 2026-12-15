@@ -717,6 +717,10 @@ func createWorkspace(
 		provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow
 	)
 
+	// Claiming a prebuild and inserting the claim's build must stay in this one
+	// transaction. Workspace quota counts the latest build of each workspace,
+	// so an owner change committed on its own would move the prebuild's cost
+	// to the new owner without a quota commit. TestClaimPrebuild checks this.
 	err = api.Database.InTx(func(db database.Store) error {
 		var (
 			prebuildsClaimer = *api.PrebuildsClaimer.Load()
