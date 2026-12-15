@@ -318,16 +318,16 @@ describe("PreviewFrame", () => {
 });
 
 describe("WatchedPreviewFrame", () => {
-	it("blocks dialogs and downloads through sign-in until the preview is opened explicitly", async () => {
+	it("limits automatic previews to approved server permissions through sign-in", async () => {
 		const restricted = MockPreviewAddressResponse.sandbox;
-		const sandbox = `${restricted} allow-downloads allow-modals`;
+		const sandbox = `${restricted} allow-downloads allow-modals allow-popups`;
 		vi.spyOn(API.experimental, "getPreviewAddress").mockResolvedValue({
 			...MockPreviewAddressResponse,
 			sandbox,
 		});
 		vi.spyOn(API.experimental, "signInToPreview").mockResolvedValue({
 			...MockPreviewSignInResponse,
-			sandbox,
+			sandbox: "allow-scripts allow-popups allow-downloads allow-modals",
 		});
 		const { rerender } = renderWithProviders(
 			watchedFrame({ visible: false, restrictSandbox: true }),
@@ -341,7 +341,7 @@ describe("WatchedPreviewFrame", () => {
 			),
 		);
 		const signedIn = screen.getByTitle("Docs site");
-		expect(signedIn.getAttribute("sandbox")).toBe(restricted);
+		expect(signedIn.getAttribute("sandbox")).toBe("allow-scripts");
 
 		rerender(watchedFrame({ visible: false }));
 		const reopened = screen.getByTitle("Docs site");

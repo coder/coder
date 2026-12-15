@@ -428,13 +428,13 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		...validatedUserRightPanelTabs,
 	]);
 
-	const showRightPanel = () => {
+	const openPanelAndCancelPendingSelection = () => {
 		onSetShowSidebarPanel(true);
 		setPendingTabId(null);
 	};
 
 	const activateRightPanelTab = (tabId: string) => {
-		showRightPanel();
+		openPanelAndCancelPendingSelection();
 		setSidebarTabId(tabId);
 	};
 
@@ -614,7 +614,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 			const tab = { ...preview, id: createUserRightPanelTabId("preview") };
 			setPanelTabs((state) => openPreviewTab(state, tab, activate));
 			if (activate) {
-				showRightPanel();
+				openPanelAndCancelPendingSelection();
 				setAutoFocusBlockedTabId(undefined);
 			}
 		},
@@ -990,7 +990,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 										wildcardHostname={wildcardHostname}
 										isPending={pendingTabId === tab.id}
 										previewReloadCount={previewReloadCounts[tab.id] ?? 0}
-										onAllowDialogsAndDownloads={previewAccess?.getPermissionAction?.(
+										onAllowDialogsAndDownloads={previewAccess?.getAllowDialogsAndDownloads?.(
 											tab,
 										)}
 										canAutoFocus={autoFocusBlockedTabId !== tab.id}

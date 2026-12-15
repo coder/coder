@@ -60,6 +60,13 @@ export const AutomaticallyOpened: Story = {
 	args: { tab: mockAutomaticallyOpenedTab },
 };
 
+export const RestrictedWithoutPermissionAction: Story = {
+	args: {
+		tab: mockAutomaticallyOpenedTab,
+		onAllowDialogsAndDownloads: undefined,
+	},
+};
+
 export const Loading: Story = {
 	beforeEach: () => {
 		spyOn(API.experimental, "getPreviewAddress").mockReturnValue(

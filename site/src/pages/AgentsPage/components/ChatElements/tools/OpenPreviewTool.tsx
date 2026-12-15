@@ -65,6 +65,7 @@ function previewUnavailableReason(
 	agentName: string | undefined,
 	mcpServerConfigId: string | undefined,
 ) {
+	// Reject MCP results even if coderd stops prefixing MCP tool names.
 	if (mcpServerConfigId) {
 		return "Only the built-in preview tool can open a preview.";
 	}
@@ -111,10 +112,10 @@ export function getPreviewAccess({
 	};
 	return {
 		open,
-		getPermissionAction(tab: UserRightPanelTab) {
+		getAllowDialogsAndDownloads(tab: UserRightPanelTab) {
+			// Stored tabs don't retain MCP metadata.
 			if (
 				tab.kind === "preview" &&
-				tab.autoOpened &&
 				!previewUnavailableReason(tab, workspace.id, agent.name, undefined)
 			) {
 				return () => open(tab);
@@ -132,7 +133,7 @@ export function getPreviewAccess({
 			) {
 				return;
 			}
-			// Menus and their submenus render outside the panel in portals.
+			// Portaled menus move focus outside the panel, so check their triggers too.
 			const activate =
 				!panel.contains(document.activeElement) &&
 				!panel.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');

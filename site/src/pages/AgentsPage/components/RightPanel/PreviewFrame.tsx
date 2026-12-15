@@ -21,6 +21,13 @@ import { useProxy } from "#/contexts/ProxyContext";
 // coderd/workspaceapps/preview.go.
 const previewSignInNeeded = "coder-preview-sign-in-needed";
 
+// New server permissions must not automatically apply to agent-initiated loads.
+const automaticPreviewPermissions = new Set([
+	"allow-scripts",
+	"allow-same-origin",
+	"allow-forms",
+]);
+
 type PreviewFrameProps = {
 	workspaceId: string;
 	/** The preview to show, through the selected workspace proxy. */
@@ -63,23 +70,29 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 					</span>
 				)}
 				<div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-					{restrictSandbox && onAllowDialogsAndDownloads && address && (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<Button
-									size="xs"
-									variant="outline"
-									onClick={onAllowDialogsAndDownloads}
-								>
-									Allow dialogs and downloads
-								</Button>
-							</TooltipTrigger>
-							<TooltipContent>
-								Dialogs and downloads are blocked because this preview opened
-								automatically. Allowing them reloads the preview.
-							</TooltipContent>
-						</Tooltip>
-					)}
+					{restrictSandbox &&
+						address &&
+						(onAllowDialogsAndDownloads ? (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										size="xs"
+										variant="outline"
+										onClick={onAllowDialogsAndDownloads}
+									>
+										Allow dialogs and downloads
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>
+									Dialogs and downloads are blocked because this preview opened
+									automatically. Allowing them reloads the preview.
+								</TooltipContent>
+							</Tooltip>
+						) : (
+							<span className="text-content-secondary">
+								Dialogs and downloads are blocked for this preview.
+							</span>
+						))}
 					{toolbarActions}
 					<Button
 						size="icon"
@@ -98,7 +111,7 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 			</div>
 			{address ? (
 				<SignInOnRequestFrame
-					key={`${reloadCount}-${revision}-${restrictSandbox ? "auto" : "manual"}`}
+					key={`${reloadCount}-${revision}-${restrictSandbox ? "restricted" : "full"}`}
 					restrictSandbox={restrictSandbox}
 					address={address}
 					workspaceId={workspaceId}
@@ -169,8 +182,8 @@ const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 	// Automatically opened previews need explicit permission for dialogs and downloads.
 	const sandbox = restrictSandbox
 		? frame.sandbox
-				.split(/\s+/)
-				.filter((token) => !/^allow-(downloads|modals)$/i.test(token))
+				.split(/[ \t\n\f\r]+/)
+				.filter((token) => automaticPreviewPermissions.has(token.toLowerCase()))
 				.join(" ")
 		: frame.sandbox;
 	return (

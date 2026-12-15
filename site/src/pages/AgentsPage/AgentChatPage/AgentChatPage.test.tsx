@@ -37,6 +37,8 @@ import {
 	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceAgent,
+	MockWorkspaceAgentOutdated,
+	MockWorkspaceResourceMultipleAgents,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
@@ -1585,7 +1587,7 @@ describe("AgentChatPage", () => {
 			);
 		});
 
-		it("loads a restored preview on selection and lets the user allow dialogs and downloads without a transcript row", async () => {
+		const renderRestoredPreview = async (agentName: string) => {
 			localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
 			savePersistedRightPanelTabs(mockPreviewChat.id, [
 				{
@@ -1594,12 +1596,23 @@ describe("AgentChatPage", () => {
 					autoOpened: true,
 					label: "Docs site",
 					workspaceId: MockWorkspace.id,
-					agentName: MockWorkspaceAgent.name,
+					agentName,
 					slug: "preview--3000",
 					urlPath: "/docs",
 				},
 			]);
-			const page = renderPreviewChat({});
+			const mockMultiAgentWorkspace = {
+				...MockWorkspace,
+				latest_build: {
+					...MockWorkspace.latest_build,
+					resources: [MockWorkspaceResourceMultipleAgents],
+				},
+			};
+			const page = renderPreviewChat({ workspace: mockMultiAgentWorkspace });
+			page.getAddress.mockResolvedValue({
+				...MockPreviewAddressResponse,
+				sandbox: `${MockPreviewAddressResponse.sandbox} allow-downloads allow-modals`,
+			});
 			const previewTab = await screen.findByRole("tab", { name: "Docs site" });
 			expect(page.getAddress).not.toHaveBeenCalled();
 
@@ -1608,12 +1621,36 @@ describe("AgentChatPage", () => {
 			expect(page.getAddress).toHaveBeenCalledWith(
 				MockWorkspace.id,
 				expect.objectContaining({
-					agent_name: MockWorkspaceAgent.name,
+					agent_name: agentName,
 					preview_slug: "preview--3000",
 					url_path: "/docs",
 				}),
 			);
-			await page.user.click(
+			return { frame, user: page.user };
+		};
+
+		it("keeps a restored preview from another agent restricted", async () => {
+			const { user } = await renderRestoredPreview(
+				MockWorkspaceAgentOutdated.name,
+			);
+			for (const button of screen.queryAllByRole("button", {
+				name: "Allow dialogs and downloads",
+			})) {
+				await user.click(button);
+			}
+			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([
+				expect.objectContaining({ id: "preview-docs", autoOpened: true }),
+			]);
+			expect(previewFrame("Docs site").getAttribute("sandbox")).toBe(
+				MockPreviewAddressResponse.sandbox,
+			);
+		});
+
+		it("lets the user allow dialogs and downloads on a restored preview without a transcript row", async () => {
+			const { frame, user } = await renderRestoredPreview(
+				MockWorkspaceAgent.name,
+			);
+			await user.click(
 				screen.getByRole("button", { name: "Allow dialogs and downloads" }),
 			);
 			await waitFor(() => expect(previewFrame("Docs site")).not.toBe(frame));

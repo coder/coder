@@ -77,7 +77,10 @@ export type UserRightPanelTab =
 			agentName: string;
 			slug: string;
 			urlPath?: string;
-			/** Restrict dialogs and downloads until the user explicitly opens the preview. */
+			/**
+			 * Automatic opens restrict dialogs and downloads. Manual opens and
+			 * toolbar grants clear the restriction.
+			 */
 			autoOpened?: boolean;
 	  };
 
