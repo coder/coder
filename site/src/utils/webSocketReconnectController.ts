@@ -38,8 +38,6 @@ export type RetryPolicy = {
 type ReconnectOptions<TSocket extends ReconnectSocket> = RetryPolicy & {
 	/** Hand over the socket before open. The factory owns errors until handoff. */
 	connect: (signal: AbortSignal) => TSocket | Promise<TSocket>;
-	/** Attach subscriptions before open, only for the latest successful factory. */
-	onSocketCreated?: (socket: TSocket, signal: AbortSignal) => void;
 	onOpen?: (socket: TSocket) => void;
 };
 
@@ -158,7 +156,6 @@ export function createWebSocketReconnectController<
 		socket.addEventListener("close", (event) =>
 			failed(signal, { type: "close", event }),
 		);
-		options.onSocketCreated?.(socket, signal);
 	}
 
 	function disconnect() {

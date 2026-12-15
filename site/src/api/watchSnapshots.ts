@@ -1,7 +1,4 @@
-import {
-	type ParsedMessage,
-	parseWebSocketMessage,
-} from "../utils/parseWebSocketMessage";
+import type { ParsedMessage } from "../utils/oneWayMessages";
 import {
 	createWebSocketReconnectController,
 	type ReconnectSocket,
@@ -11,18 +8,25 @@ import type {
 	ServerSentEvent,
 	WorkspaceAgentListContainersResponse,
 } from "./typesGenerated";
+import type { WatchOptions } from "./webSocketApi";
 
-type SnapshotSocket<T> = ReconnectSocket & {
-	addEventListener(
-		event: "message",
-		handler: (frame: ParsedMessage<T> | { data: unknown }) => void,
-	): void;
-};
+type SnapshotSource<T> =
+	| {
+			/** Pass the options directly to a WebSocketApi watch, before any async handoff. */
+			subscribe: (
+				options: Required<WatchOptions<T>>,
+			) => ReconnectSocket | Promise<ReconnectSocket>;
+			connect?: never;
+	  }
+	| {
+			/** A synchronous one-way socket can be subscribed to in the same turn. */
+			connect: (signal: AbortSignal) => ReconnectSocket & {
+				subscribe(listener: (frame: ParsedMessage<T>) => void): () => void;
+			};
+			subscribe?: never;
+	  };
 
-type SnapshotWatchOptions<T> = {
-	connect: (
-		signal: AbortSignal,
-	) => SnapshotSocket<T> | Promise<SnapshotSocket<T>>;
+type SnapshotWatchOptions<T> = SnapshotSource<T> & {
 	onSnapshot: (value: T) => void;
 	onParseError: (error: Error) => void;
 	onServerError?: (error: unknown) => void;
@@ -36,29 +40,34 @@ type SnapshotWatchOptions<T> = {
 export function watchSnapshots<
 	T extends ServerSentEvent | WorkspaceAgentListContainersResponse,
 >(watch: SnapshotWatchOptions<T>) {
+	function deliver(message: ParsedMessage<T>) {
+		if (message.parseError) {
+			watch.onParseError(message.parseError);
+			return;
+		}
+		const snapshot = message.parsedMessage;
+		if (!snapshot || typeof snapshot !== "object") {
+			watch.onParseError(new Error("Expected a snapshot object"));
+			return;
+		}
+		if ("type" in snapshot) {
+			if (snapshot.type === "error") watch.onServerError?.(snapshot.data);
+			if (snapshot.type !== "data") return;
+		}
+		watch.onSnapshot(snapshot);
+	}
+
 	return createWebSocketReconnectController({
 		...watch.retryPolicy,
-		connect: watch.connect,
-		onSocketCreated(socket, signal) {
-			socket.addEventListener("message", (frame) => {
-				if (signal.aborted) return;
-				const message =
-					"data" in frame ? parseWebSocketMessage<T>(frame.data) : frame;
-				if (message.parseError) {
-					watch.onParseError(message.parseError);
-					return;
-				}
-				const snapshot = message.parsedMessage;
-				if (!snapshot || typeof snapshot !== "object") {
-					watch.onParseError(new Error("Expected a snapshot object"));
-					return;
-				}
-				if ("type" in snapshot) {
-					if (snapshot.type === "error") watch.onServerError?.(snapshot.data);
-					if (snapshot.type !== "data") return;
-				}
-				watch.onSnapshot(snapshot);
-			});
+		connect(signal) {
+			const onMessage = (frame: ParsedMessage<T>) => {
+				if (!signal.aborted) deliver(frame);
+			};
+			if (watch.subscribe) return watch.subscribe({ signal, onMessage });
+			const socket = watch.connect(signal);
+			const unsubscribe = socket.subscribe(onMessage);
+			signal.addEventListener("abort", unsubscribe, { once: true });
+			return socket;
 		},
 	});
 }

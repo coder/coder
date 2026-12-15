@@ -1,13 +1,19 @@
 import { MockWorkspaceBuildLogs } from "#/testHelpers/entities";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
-import { createMockWebSocket } from "#/testHelpers/websockets";
+import {
+	createMockOneWayWebSocket,
+	createMockWebSocket,
+} from "#/testHelpers/websockets";
 import {
 	API,
 	SessionTokenCookie,
 	watchBuildLogsByBuildId,
 	watchWorkspaceAgentLogs,
 } from "./api";
-import type { ServerSentEvent } from "./typesGenerated";
+import type {
+	ServerSentEvent,
+	WorkspaceAgentListContainersResponse,
+} from "./typesGenerated";
 import { watchSnapshots } from "./watchSnapshots";
 import { WebSocketApi, type WebSocketTransport } from "./webSocketApi";
 
@@ -20,15 +26,25 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	onTestFinished,
 }) => {
 	vi.useFakeTimers();
-	const [first, original] = createMockWebSocket("ws://watch");
-	const [second, retry] = createMockWebSocket("ws://watch");
-	const workspace = vi.fn(async () => second).mockResolvedValueOnce(first);
-	const api = new WebSocketApi(workspace);
+	const connections = [
+		createMockWebSocket("ws://watch"),
+		createMockWebSocket("ws://watch"),
+	];
+	const [[, original], [, retry]] = connections;
+	let attempt = 0;
+	const api = new WebSocketApi(async ({ onText }) => {
+		const [socket, server] = connections[attempt++];
+		socket.addEventListener("message", (event: MessageEvent<string>) =>
+			onText?.(event.data),
+		);
+		server.publishJson({ type: "data", data: attempt });
+		return socket;
+	});
 	const onSnapshot = vi.fn();
 	const onServerError = vi.fn();
 	const onParseError = vi.fn();
 	const { dispose } = watchSnapshots<ServerSentEvent>({
-		connect: (signal) => api.watchWorkspace("workspace", { signal }),
+		subscribe: (options) => api.watchWorkspace("workspace", options),
 		onSnapshot,
 		onServerError,
 		onParseError,
@@ -37,7 +53,7 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	await vi.advanceTimersByTimeAsync(0);
 	original.publishOpen(new Event("open"));
 	original.publishJson({ type: "ping" });
-	original.publishJson({ type: "data", data: "first" });
+	original.publishJson({ type: "data", data: "update" });
 	original.publishMessage(new MessageEvent("message", { data: "{" }));
 	original.publishJson({ type: "error", data: "unavailable" });
 	expect(onServerError).toHaveBeenCalledExactlyOnceWith("unavailable");
@@ -45,12 +61,30 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	original.publishClose(new CloseEvent("close", { code: 1001 }));
 	await vi.advanceTimersByTimeAsync(2000);
 	retry.publishOpen(new Event("open"));
-	retry.publishJson({ type: "data", data: "second" });
+	retry.publishJson({ type: "data", data: "latest" });
 	original.publishJson({ type: "data", data: "stale" });
 	expect(onSnapshot.mock.calls).toEqual([
-		[{ type: "data", data: "first" }],
-		[{ type: "data", data: "second" }],
+		[{ type: "data", data: 1 }],
+		[{ type: "data", data: "update" }],
+		[{ type: "data", data: 2 }],
+		[{ type: "data", data: "latest" }],
 	]);
+});
+
+it("delivers bare container snapshots immediately from a synchronous one-way socket", () => {
+	const [socket, server] =
+		createMockOneWayWebSocket<WorkspaceAgentListContainersResponse>();
+	const onSnapshot = vi.fn();
+	const watch = watchSnapshots({
+		connect: () => socket,
+		onSnapshot,
+		onParseError: vi.fn(),
+	});
+	const snapshot = { containers: [], devcontainers: [] };
+	server.publishJson(snapshot);
+	watch.dispose();
+	expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
+	expect(server.isConnectionOpen).toBe(false);
 });
 
 it("uses the current embedded token only for build logs and recovers from malformed frames", async ({

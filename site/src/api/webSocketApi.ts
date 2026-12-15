@@ -1,7 +1,4 @@
-import {
-	type ParsedMessage,
-	parseWebSocketMessage,
-} from "../utils/parseWebSocketMessage";
+import { OneWayMessages, type ParsedMessage } from "../utils/oneWayMessages";
 import type { ReconnectSocket } from "../utils/webSocketReconnectController";
 import { encodePathSegment } from "./encodePathSegment";
 import type {
@@ -56,15 +53,14 @@ export class WebSocketApi<
 		{ signal, onMessage }: WatchOptions<T> = {},
 		searchParams?: Record<string, string>,
 	) {
+		if (!onMessage) return this.open({ apiRoute, searchParams, signal });
+		const messages = new OneWayMessages<T>(signal);
+		messages.add(onMessage);
 		return this.open({
 			apiRoute,
 			searchParams,
 			signal,
-			onText: onMessage
-				? (text) => {
-						if (!signal?.aborted) onMessage(parseWebSocketMessage<T>(text));
-					}
-				: undefined,
+			onText: messages.receive,
 		});
 	}
 

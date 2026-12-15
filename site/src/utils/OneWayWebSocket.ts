@@ -1,15 +1,13 @@
-import {
-	type ParsedMessage,
-	parseWebSocketMessage,
-} from "./parseWebSocketMessage";
+import { type OneWayMessage, OneWayMessages } from "./oneWayMessages";
 
 /** Connection events and incoming messages available to a one-way subscriber. */
 export type WebSocketEventType = "close" | "error" | "message" | "open";
 
 /** The original browser event with its decoded JSON value or parse error. */
-export type OneWayMessageEvent<TData> = ParsedMessage<TData> & {
-	readonly sourceEvent: MessageEvent<string>;
-};
+export type OneWayMessageEvent<TData> = OneWayMessage<
+	TData,
+	MessageEvent<string>
+>;
 
 type OneWayEventPayloadMap<TData> = {
 	close: CloseEvent;
@@ -18,11 +16,13 @@ type OneWayEventPayloadMap<TData> = {
 	open: Event;
 };
 
-type WebSocketMessageCallback = (payload: MessageEvent<string>) => void;
-
 type OneWayEventCallback<TData, TEvent extends WebSocketEventType> = (
 	payload: OneWayEventPayloadMap<TData>[TEvent],
 ) => void;
+
+type ListenerArgs<T> = {
+	[K in WebSocketEventType]: [event: K, callback: OneWayEventCallback<T, K>];
+}[WebSocketEventType];
 
 /** A read-only JSON stream with removable listeners and explicit connection cleanup. */
 export type OneWayWebSocketApi<TData> = {
@@ -94,106 +94,62 @@ export class OneWayWebSocket<TData = unknown>
 {
 	readonly #socket: WebSocket;
 	readonly #errorListeners = new Set<(e: Event) => void>();
-	readonly #messageListenerWrappers = new Map<
-		OneWayEventCallback<TData, "message">,
-		WebSocketMessageCallback
-	>();
+	readonly #messages = new OneWayMessages<TData, MessageEvent<string>>();
 
 	constructor(init: BrowserWebSocketInit | WebSocket) {
 		this.#socket = "apiRoute" in init ? openBrowserWebSocket(init) : init;
+		this.#socket.addEventListener("message", (event: MessageEvent<string>) => {
+			this.#messages.receive(event.data, event);
+		});
 	}
 
 	get url(): string {
 		return this.#socket.url;
 	}
 
+	/** Subscribe to decoded messages without handling browser lifecycle events. */
+	subscribe(listener: (message: OneWayMessageEvent<TData>) => void) {
+		this.addEventListener("message", listener);
+		return () => this.removeEventListener("message", listener);
+	}
+
 	addEventListener<TEvent extends WebSocketEventType>(
 		event: TEvent,
 		callback: OneWayEventCallback<TData, TEvent>,
-	): void {
-		if (this.#socket.readyState === WebSocket.CLOSED) {
-			return;
+	): void;
+	addEventListener(...[event, callback]: ListenerArgs<TData>) {
+		if (this.#socket.readyState === WebSocket.CLOSED) return;
+		if (event === "message") {
+			this.#messages.add(callback);
+		} else if (event === "close") {
+			this.#socket.addEventListener(event, callback);
+		} else {
+			if (event === "error") this.#errorListeners.add(callback);
+			this.#socket.addEventListener(event, callback);
 		}
-
-		// Not happy about all the type assertions, but there are some nasty
-		// type contravariance issues if you try to resolve the function types
-		// properly. This is actually the lesser of two evils
-		const looseCallback = callback as OneWayEventCallback<
-			TData,
-			WebSocketEventType
-		>;
-
-		// WebSockets automatically handle de-duping callbacks, but we have to
-		// do a separate check for the wrappers
-		if (this.#messageListenerWrappers.has(looseCallback)) {
-			return;
-		}
-		if (event !== "message") {
-			this.#socket.addEventListener(event, looseCallback);
-			if (event === "error") {
-				this.#errorListeners.add(looseCallback);
-			}
-			return;
-		}
-
-		const wrapped = (event: MessageEvent<string>): void => {
-			const messageCallback = looseCallback as OneWayEventCallback<
-				TData,
-				"message"
-			>;
-
-			messageCallback({
-				sourceEvent: event,
-				...parseWebSocketMessage<TData>(event.data),
-			});
-		};
-
-		this.#socket.addEventListener(event as "message", wrapped);
-		this.#messageListenerWrappers.set(looseCallback, wrapped);
 	}
 
 	removeEventListener<TEvent extends WebSocketEventType>(
 		event: TEvent,
 		callback: OneWayEventCallback<TData, TEvent>,
-	): void {
-		const looseCallback = callback as OneWayEventCallback<
-			TData,
-			WebSocketEventType
-		>;
-
-		if (event !== "message") {
-			this.#socket.removeEventListener(event, looseCallback);
-			if (event === "error") {
-				this.#errorListeners.delete(looseCallback);
-			}
-			return;
+	): void;
+	removeEventListener(...[event, callback]: ListenerArgs<TData>) {
+		if (event === "message") {
+			this.#messages.remove(callback);
+		} else if (event === "close") {
+			this.#socket.removeEventListener(event, callback);
+		} else {
+			if (event === "error") this.#errorListeners.delete(callback);
+			this.#socket.removeEventListener(event, callback);
 		}
-		if (!this.#messageListenerWrappers.has(looseCallback)) {
-			return;
-		}
-
-		const wrapper = this.#messageListenerWrappers.get(looseCallback);
-		if (wrapper === undefined) {
-			throw new Error(
-				`Cannot unregister callback for event ${event}. This is likely an issue with the browser itself.`,
-			);
-		}
-
-		this.#socket.removeEventListener(event as "message", wrapper);
-		this.#messageListenerWrappers.delete(looseCallback);
 	}
 
 	close(closeCode?: number, reason?: string): void {
-		// Eject all error event listeners, mainly for ergonomics in React dev
-		// mode. React's StrictMode will create additional connections to ensure
-		// there aren't any render bugs, but manually closing a connection via a
-		// cleanup function sometimes causes error events to get dispatched for
-		// a connection that is no longer wired up to the UI
+		// Closing during the browser handshake can emit an error after unmount.
 		for (const cb of this.#errorListeners) {
 			this.#socket.removeEventListener("error", cb);
 			this.#errorListeners.delete(cb);
 		}
-
 		this.#socket.close(closeCode, reason);
 	}
 }
