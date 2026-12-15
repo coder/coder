@@ -624,4 +624,40 @@ func Test_storeBinding(t *testing.T) {
 		bnd3 := binding{bKey: key, node: node, kind: proto.CoordinateResponse_PeerUpdate_NODE}
 		assert.True(t, b.storeBinding(bnd3))
 	})
+
+	// The peer reconnected and the new connection (gen 2) sent its node before
+	// the old connection's (gen 1) late binding arrived.
+	for _, oldBnd := range []binding{
+		{node: &proto.Node{PreferredDerp: 2}, kind: proto.CoordinateResponse_PeerUpdate_NODE},
+		{kind: proto.CoordinateResponse_PeerUpdate_LOST},
+		{kind: proto.CoordinateResponse_PeerUpdate_DISCONNECTED},
+	} {
+		t.Run("IgnoresReplacedConnection"+oldBnd.kind.String(), func(t *testing.T) {
+			t.Parallel()
+
+			key := bKey(uuid.New())
+			b := &binder{
+				ctx:    testutil.Context(t, testutil.WaitShort),
+				logger: testutil.Logger(t),
+				latest: make(map[bKey]binding),
+			}
+
+			node := &proto.Node{PreferredDerp: 1}
+			assert.True(t, b.storeBinding(binding{bKey: key, gen: 1, node: node, kind: proto.CoordinateResponse_PeerUpdate_NODE}))
+			// An unchanged node from the new connection is stored, since it
+			// records the new connection.
+			newBnd := binding{
+				bKey: key,
+				gen:  2,
+				node: &proto.Node{PreferredDerp: 1, AsOf: timestamppb.Now()},
+				kind: proto.CoordinateResponse_PeerUpdate_NODE,
+			}
+			assert.True(t, b.storeBinding(newBnd))
+
+			oldBnd.bKey = key
+			oldBnd.gen = 1
+			assert.False(t, b.storeBinding(oldBnd))
+			assert.Equal(t, newBnd, b.retrieveBinding(key))
+		})
+	}
 }

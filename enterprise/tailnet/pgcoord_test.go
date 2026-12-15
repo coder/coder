@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"go.uber.org/mock/gomock"
 	"golang.org/x/xerrors"
 	gProto "google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
@@ -262,6 +264,137 @@ func TestPGCoordinatorSingle_AgentWithClient(t *testing.T) {
 	client.UngracefulDisconnect(ctx)
 	assertEventuallyLost(ctx, t, store, agent.ID)
 	assertEventuallyLost(ctx, t, store, client.ID)
+}
+
+// TestPGCoordinatorSingle_AgentReconnectOldConnectionLost covers an agent that
+// reconnects while the coordinator still holds its previous connection, for
+// example because a load balancer silently dropped it. The coordinator replaces
+// the old connection, which then reports LOST. Clients must still get the
+// agent's node whichever of that LOST and the new connection's node the coordinator
+// handles first.
+func TestPGCoordinatorSingle_AgentReconnectOldConnectionLost(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		newNodeFirst bool
+	}{
+		{name: "NewNodeThenOldLost", newNodeFirst: true},
+		{name: "OldLostThenNewNode", newNodeFirst: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, ps := dbtestutil.NewDB(t)
+			ctx := testutil.Context(t, testutil.WaitLong)
+			sink := testutil.NewFakeSink(t)
+			logger := slog.Make(sink).Leveled(slog.LevelDebug)
+			coordinator, err := tailnet.NewPGCoord(ctx, logger, ps, store)
+			require.NoError(t, err)
+			defer coordinator.Close()
+
+			agentID := uuid.New()
+			agentAuth := agpl.AgentCoordinateeAuth{ID: agentID}
+			// Every connection sends the same node; only AsOf differs.
+			updateSelf := func() *proto.CoordinateRequest {
+				return &proto.CoordinateRequest{UpdateSelf: &proto.CoordinateRequest_UpdateSelf{
+					Node: &proto.Node{PreferredDerp: 10, AsOf: timestamppb.Now()},
+				}}
+			}
+			agentStatus := func() (database.TailnetStatus, bool) {
+				peers, err := store.GetTailnetPeers(ctx, agentID)
+				if err != nil || len(peers) != 1 {
+					return "", false
+				}
+				return peers[0].Status, true
+			}
+			requireEventuallyAgentStatus := func(want database.TailnetStatus) {
+				t.Helper()
+				require.Eventually(t, func() bool {
+					status, ok := agentStatus()
+					return ok && status == want
+				}, testutil.WaitShort, testutil.IntervalFast)
+			}
+
+			// The old connection authorizes its first request and blocks on the
+			// next one until released. Its request loop cannot exit, and so
+			// cannot report LOST, until the test releases it.
+			oldBlocked := make(chan struct{})
+			releaseOld := make(chan struct{})
+			var oldCalls atomic.Int32
+			oldAuth := agpltest.CoordinateeAuthFunc(func(peerCtx context.Context, req *proto.CoordinateRequest) error {
+				if oldCalls.Add(1) == 1 {
+					return agentAuth.Authorize(peerCtx, req)
+				}
+				close(oldBlocked)
+				select {
+				case <-releaseOld:
+				case <-ctx.Done():
+				}
+				// Canceled when the new connection replaced this one.
+				return peerCtx.Err()
+			})
+			oldCtx, oldCancel := context.WithCancel(ctx)
+			defer oldCancel()
+			oldReqs, oldResps := coordinator.Coordinate(oldCtx, agentID, "agent", oldAuth)
+			testutil.RequireSend(ctx, t, oldReqs, updateSelf())
+			requireEventuallyAgentStatus(database.TailnetStatusOk)
+			testutil.RequireSend(ctx, t, oldReqs, updateSelf())
+			testutil.TryReceive(ctx, t, oldBlocked)
+
+			// The agent reconnects with the same ID. The coordinator replaces the
+			// old connection and closes its responses.
+			newAuthorized := make(chan struct{}, 2)
+			newAuth := agpltest.CoordinateeAuthFunc(func(peerCtx context.Context, req *proto.CoordinateRequest) error {
+				newAuthorized <- struct{}{}
+				return agentAuth.Authorize(peerCtx, req)
+			})
+			newCtx, newCancel := context.WithCancel(ctx)
+			defer newCancel()
+			newReqs, _ := coordinator.Coordinate(newCtx, agentID, "agent", newAuth)
+			for {
+				// nil once the responses are closed.
+				if testutil.TryReceive(ctx, t, oldResps) == nil {
+					break
+				}
+			}
+
+			if tc.newNodeFirst {
+				testutil.RequireSend(ctx, t, newReqs, updateSelf())
+				testutil.RequireSend(ctx, t, newReqs, updateSelf())
+				// connIO hands each request's binding to the binder over an
+				// unbuffered channel before it reads the next request, and the
+				// binder stores a binding before it receives the next one. Once
+				// the second request is authorized, the binder has stored the new
+				// connection's node, so it will handle the old connection's LOST
+				// after that node.
+				testutil.TryReceive(ctx, t, newAuthorized)
+				testutil.TryReceive(ctx, t, newAuthorized)
+				close(releaseOld)
+				// The binder either marks the agent lost, or logs that it ignored the LOST.
+				require.Eventually(t, func() bool {
+					if status, ok := agentStatus(); ok && status == database.TailnetStatusLost {
+						return true
+					}
+					return len(sink.Entries(func(e slog.SinkEntry) bool {
+						return e.Message == "ignoring binding from replaced connection"
+					})) > 0
+				}, testutil.WaitShort, testutil.IntervalFast)
+				status, ok := agentStatus()
+				require.True(t, ok)
+				require.Equal(t, database.TailnetStatusOk, status, "connected agent was marked lost")
+			} else {
+				close(releaseOld)
+				requireEventuallyAgentStatus(database.TailnetStatusLost)
+				testutil.RequireSend(ctx, t, newReqs, updateSelf())
+				requireEventuallyAgentStatus(database.TailnetStatusOk)
+			}
+
+			client := agpltest.NewClient(ctx, t, coordinator, "client", agentID)
+			defer client.Close(ctx)
+			client.AssertEventuallyHasDERP(agentID, 10)
+		})
+	}
 }
 
 func TestPGCoordinatorSingle_MissedHeartbeats(t *testing.T) {
