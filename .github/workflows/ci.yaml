@@ -1535,7 +1535,6 @@ jobs:
           CODER_SIGN_WINDOWS: "1"
           CODER_WINDOWS_RESOURCES: "1"
           CODER_SIGN_GPG: "1"
-          CODER_GPG_RELEASE_KEY_BASE64: ${{ secrets.GPG_RELEASE_KEY_BASE64 }}
           CODER_GPG_KMS_KEY: ${{ secrets.GPG_KMS_KEY }}
           CODER_GPG_KMS_CREDENTIALS_FILE: ${{ steps.gcloud_auth_gpg.outputs.credentials_file_path }}
           CODER_SIGN_DARWIN: "1"
