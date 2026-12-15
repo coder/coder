@@ -40,8 +40,8 @@ import type {
 } from "./typesGenerated";
 import * as TypesGen from "./typesGenerated";
 import {
-	type InboxWatchOptions,
-	type WatchOptions,
+	type InboxFilters,
+	type OpenOptions,
 	WebSocketApi,
 	type WebSocketRequest,
 } from "./webSocketApi";
@@ -77,19 +77,19 @@ const buildStreams = new WebSocketApi((request) =>
 );
 
 function oneWayWatch<T>(
-	watch: (id: string, options?: WatchOptions<T>) => WebSocket,
+	watch: (id: string, options?: OpenOptions<T>) => WebSocket,
 ) {
 	return (id: string) => new OneWayWebSocket<T>(watch(id));
 }
 
 /** Watch the current workspace and subsequent changes as full workspace snapshots. */
-export const watchWorkspace = oneWayWatch(streams.watchWorkspace);
+export const watchWorkspace = oneWayWatch(streams.openWorkspace);
 
 /** Each data event contains the agent's complete metadata list. */
-export const watchAgentMetadata = oneWayWatch(streams.watchAgentMetadata);
+export const watchAgentMetadata = oneWayWatch(streams.openAgentMetadata);
 
 /** Each frame contains the connected agent's complete container list. */
-export const watchAgentContainers = oneWayWatch(streams.watchAgentContainers);
+export const watchAgentContainers = oneWayWatch(streams.openAgentContainers);
 
 /** Follow batches of agent logs after the supplied log ID. */
 export const watchWorkspaceAgentLogs = (
@@ -97,7 +97,7 @@ export const watchWorkspaceAgentLogs = (
 	options?: { after?: number },
 ) =>
 	new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>(
-		streams.watchWorkspaceAgentLogs(agentId, {
+		streams.openWorkspaceAgentLogs(agentId, {
 			...options,
 			// Safari 16.5 can drop large compressed agent log batches.
 			noCompression:
@@ -262,7 +262,7 @@ export const watchBuildLogsByBuildId = (
 	buildId: string,
 	{ onMessage, onDone, onError, after }: WatchBuildLogsByBuildIdOptions,
 ) => {
-	const socket = buildStreams.watchWorkspaceBuildLogs(buildId, {
+	const socket = buildStreams.openWorkspaceBuildLogs(buildId, {
 		after,
 		onMessage(frame) {
 			if (frame.parseError) {
@@ -3185,10 +3185,10 @@ class ApiMethods {
 
 	/** Subscribe to new notifications matching the current inbox filter. */
 	watchInboxNotifications = (
-		filters?: Pick<InboxWatchOptions, "read_status">,
+		filters?: Pick<InboxFilters, "read_status">,
 	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> =>
 		new OneWayWebSocket<TypesGen.GetInboxNotificationResponse>(
-			streams.watchInboxNotifications(filters),
+			streams.openInboxNotifications(filters),
 		);
 
 	getInboxNotifications = async (startingBeforeId?: string) => {

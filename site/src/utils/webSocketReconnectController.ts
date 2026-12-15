@@ -7,6 +7,9 @@ export type ReconnectSocket = {
 	close(): void;
 };
 
+/** A socket handed off immediately or after asynchronous transport setup. */
+export type SocketResult = ReconnectSocket | Promise<ReconnectSocket>;
+
 /** Timing of the next retry. Attempts start at one and reset on open or manual reconnect. */
 export type ReconnectSchedule = {
 	attempt: number;
@@ -35,9 +38,32 @@ export type RetryPolicy = {
 	random?: () => number;
 };
 
+/** Retrying includes checking whether the stream is still needed after a drop. */
+type ConnectionState =
+	| "connecting"
+	| "open"
+	| "retrying"
+	| "disconnected"
+	| "disposed";
+
+/** A subscription can resume after a pause, but not after completion or disposal. */
+export type Subscription = {
+	readonly state: ConnectionState;
+	disconnect(): void;
+	reconnect(): void;
+	dispose(): void;
+};
+
+/** Each subscription owns its retry policy and reports transitions, starting with connecting. */
+export type SubscriptionOptions = {
+	retryPolicy?: RetryPolicy;
+	onStateChange?: (state: ConnectionState, failure?: ConnectionFailure) => void;
+};
+
 type ReconnectOptions<TSocket extends ReconnectSocket> = RetryPolicy & {
-	/** Hand over the socket before open. The factory owns errors until handoff. */
-	connect: (signal: AbortSignal) => TSocket | Promise<TSocket>;
+	onStateChange?: SubscriptionOptions["onStateChange"];
+	/** Hand over the socket before open, or resolve to null if recovery finished without one. */
+	connect: (signal: AbortSignal) => TSocket | Promise<TSocket | null>;
 	onOpen?: (socket: TSocket) => void;
 };
 
@@ -71,12 +97,18 @@ function retryDelay(
  */
 export function createWebSocketReconnectController<
 	TSocket extends ReconnectSocket,
->(options: ReconnectOptions<TSocket>) {
+>(options: ReconnectOptions<TSocket>): Subscription {
 	let active: TSocket | undefined;
 	let operation: AbortController | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let attempt = 0;
-	let disposed = false;
+	let state: ConnectionState = "disconnected";
+
+	function transition(next: ConnectionState, failure?: ConnectionFailure) {
+		if (state === next || state === "disposed") return;
+		state = next;
+		options.onStateChange?.(state, failure);
+	}
 
 	// Abort and close can synchronously call dispose or reconnect. Publish the
 	// replacement first so callbacks can cancel it without losing ownership.
@@ -106,36 +138,45 @@ export function createWebSocketReconnectController<
 		if (failure.type === "close") active = undefined;
 		const check = new AbortController();
 		replaceOperation(check);
+		if (check.signal.aborted) return;
+		transition("retrying", failure);
 		async function decide() {
 			if (check.signal.aborted) return;
+			let retry: boolean;
 			try {
-				if (
-					options.shouldRetry &&
-					!(await options.shouldRetry(failure, check.signal))
-				)
-					return;
+				retry = options.shouldRetry
+					? await options.shouldRetry(failure, check.signal)
+					: true;
 			} catch {
 				schedule(check.signal, decide);
 				return;
 			}
-			schedule(check.signal, connect);
+			if (check.signal.aborted) return;
+			if (retry) schedule(check.signal, connect);
+			else transition("disconnected");
 		}
 		void decide();
 	}
 
 	async function connect() {
-		if (disposed) return;
+		if (state === "disposed") return;
 		const connection = new AbortController();
 		const { signal } = connection;
 		replaceOperation(connection);
 		if (signal.aborted) return;
-		let socket: TSocket;
+		transition("connecting");
+		if (signal.aborted) return;
+		let socket: TSocket | null;
 		try {
 			const result = options.connect(signal);
 			// A synchronous factory must not yield before listeners are attached.
 			socket = "then" in result ? await result : result;
 		} catch (error) {
 			failed(signal, { type: "factory", error });
+			return;
+		}
+		if (socket === null) {
+			if (!signal.aborted) transition("disconnected");
 			return;
 		}
 		// Node ws emits an error when closed during the handshake, even for a stale result.
@@ -150,7 +191,8 @@ export function createWebSocketReconnectController<
 		socket.addEventListener("open", () => {
 			if (!signal.aborted) {
 				attempt = 0;
-				options.onOpen?.(socket);
+				transition("open");
+				if (!signal.aborted) options.onOpen?.(socket);
 			}
 		});
 		socket.addEventListener("close", (event) =>
@@ -161,18 +203,24 @@ export function createWebSocketReconnectController<
 	function disconnect() {
 		attempt = 0;
 		replaceOperation();
+		if (!operation) transition("disconnected");
 	}
 
 	void connect();
 	return {
+		get state() {
+			return state;
+		},
 		disconnect,
 		reconnect() {
 			attempt = 0;
 			void connect();
 		},
 		dispose() {
-			disposed = true;
-			disconnect();
+			if (state === "disposed") return;
+			state = "disposed";
+			replaceOperation();
+			options.onStateChange?.(state);
 		},
 	};
 }

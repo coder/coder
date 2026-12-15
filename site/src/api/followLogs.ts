@@ -1,29 +1,42 @@
-import { isAxiosError } from "axios";
 import {
 	createWebSocketReconnectController,
-	type ReconnectSocket,
-	type RetryPolicy,
+	type SocketResult,
+	type Subscription,
+	type SubscriptionOptions,
 } from "../utils/webSocketReconnectController";
 
-type FollowLogsOptions<T> = {
+/** Callbacks shared by build and agent subscriptions, regardless of the socket frame format. */
+export type LogSubscriptionOptions<T> = SubscriptionOptions & {
+	onLogs: (logs: T[]) => void;
+	onError: (error: unknown) => void;
+	/** Called only after the final read succeeds, not on a socket close. */
+	onDone?: () => void;
+};
+
+type FollowLogsOptions<T> = LogSubscriptionOptions<T> & {
 	initialAfter: number;
 	connect: (
 		after: number,
 		onBatch: (batch: readonly T[]) => void,
 		signal: AbortSignal,
-	) => ReconnectSocket | Promise<ReconnectSocket>;
+	) => SocketResult;
 	isActive: (signal: AbortSignal) => Promise<boolean>;
 	fetchFinalLogs: (signal: AbortSignal) => Promise<readonly T[]>;
-	onLogs: (logs: T[]) => void;
-	onError: (error: unknown) => void;
-	retryPolicy?: RetryPolicy;
 	/** Classify transport setup and REST failures in the client's HTTP stack. */
 	isPermanentError?: (error: unknown) => boolean;
 };
 
 function isPermanentHttpError(error: unknown) {
-	const status = isAxiosError(error) ? error.response?.status : undefined;
-	return status !== undefined && [400, 401, 403, 404, 410].includes(status);
+	if (!error || typeof error !== "object" || !("response" in error))
+		return false;
+	const { response } = error;
+	return (
+		typeof response === "object" &&
+		response !== null &&
+		"status" in response &&
+		typeof response.status === "number" &&
+		[400, 401, 403, 404, 410].includes(response.status)
+	);
 }
 
 /**
@@ -32,14 +45,14 @@ function isPermanentHttpError(error: unknown) {
  */
 export function followLogs<T extends { id: number }>(
 	stream: FollowLogsOptions<T>,
-) {
+): Subscription {
 	const {
 		initialAfter,
 		retryPolicy,
 		isPermanentError = isPermanentHttpError,
 	} = stream;
 	let after = initialAfter;
-	let finished = false;
+	let phase: "following" | "final" | "done" = "following";
 	const seen = new Set<number>();
 
 	function receive(batch: readonly T[]) {
@@ -52,9 +65,40 @@ export function followLogs<T extends { id: number }>(
 		if (fresh.length > 0) stream.onLogs(fresh);
 	}
 
+	// A pause can interrupt the final read or its backoff. Resume that work,
+	// never a socket for a resource we already know has finished.
+	async function readFinal(signal: AbortSignal) {
+		const final = await stream.fetchFinalLogs(signal);
+		if (signal.aborted) return null;
+		phase = "done";
+		receive(final);
+		if (!signal.aborted) stream.onDone?.();
+		return null;
+	}
+
+	function retryFinalRead(error: unknown, signal: AbortSignal) {
+		if (signal.aborted || phase === "done") return false;
+		if (!isPermanentError(error)) return true;
+		stream.onError(error);
+		return false;
+	}
+
+	async function checkActivity(signal: AbortSignal) {
+		try {
+			return await stream.isActive(signal);
+		} catch (error) {
+			// A transient status failure retries this decision, not the socket.
+			if (!isPermanentError(error)) throw error;
+			if (!signal.aborted) stream.onError(error);
+			return undefined;
+		}
+	}
+
 	const controller = createWebSocketReconnectController({
 		...retryPolicy,
+		onStateChange: stream.onStateChange,
 		connect(signal) {
+			if (phase === "final") return readFinal(signal);
 			return stream.connect(
 				after,
 				(batch) => {
@@ -64,36 +108,35 @@ export function followLogs<T extends { id: number }>(
 			);
 		},
 		async shouldRetry(failure, signal) {
+			if (phase !== "following" && failure.type === "factory") {
+				return retryFinalRead(failure.error, signal);
+			}
 			if (failure.type === "factory" && isPermanentError(failure.error)) {
 				stream.onError(failure.error);
 				return false;
 			}
-			// coderd can send the same normal close for shutdown and completion.
-			// Once complete, retry only the final read, never the subscription.
-			let final: readonly T[];
+			// coderd sends the same normal close for shutdown and completion.
+			const active = await checkActivity(signal);
+			if (signal.aborted || active === undefined) return false;
+			if (active) return retryPolicy?.shouldRetry?.(failure, signal) ?? true;
+			phase = "final";
 			try {
-				if (!finished && (await stream.isActive(signal))) {
-					if (signal.aborted) return false;
-					return retryPolicy?.shouldRetry?.(failure, signal) ?? true;
-				}
-				if (signal.aborted) return false;
-				finished = true;
-				final = await stream.fetchFinalLogs(signal);
+				await readFinal(signal);
 			} catch (error) {
-				if (signal.aborted) return false;
-				if (!isPermanentError(error)) throw error;
-				stream.onError(error);
-				return false;
+				return retryFinalRead(error, signal);
 			}
-			if (!signal.aborted) receive(final);
 			return false;
 		},
 	});
 
 	return {
-		...controller,
+		get state() {
+			return controller.state;
+		},
+		disconnect: controller.disconnect,
+		dispose: controller.dispose,
 		reconnect() {
-			if (!finished) controller.reconnect();
+			if (phase !== "done") controller.reconnect();
 		},
 	};
 }

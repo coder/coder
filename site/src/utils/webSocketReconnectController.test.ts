@@ -27,6 +27,7 @@ it("lets a client pause retries based on the server close event", async () => {
 		expect.any(AbortSignal),
 	);
 	expect(connect).toHaveBeenCalledOnce();
+	expect(controller.state).toBe("disconnected");
 	controller.dispose();
 });
 
@@ -104,9 +105,12 @@ it("does not resume a paused or disposed subscription when a retry decision reso
 	decision.resolve(true);
 	await vi.runAllTimersAsync();
 	expect(connect).toHaveBeenCalledTimes(1);
+	expect(controller.state).toBe("disconnected");
 	controller.reconnect();
+	expect(controller.state).toBe("connecting");
 	expect(connect).toHaveBeenCalledTimes(2);
 	controller.dispose();
 	controller.reconnect();
+	expect(controller.state).toBe("disposed");
 	expect(connect).toHaveBeenCalledTimes(2);
 });

@@ -1,3 +1,4 @@
+import { createDeferred } from "#/testHelpers/deferred";
 import { MockWorkspaceBuildLogs, mockAxiosError } from "#/testHelpers/entities";
 import { createMockWebSocket } from "#/testHelpers/websockets";
 import { followLogs } from "./followLogs";
@@ -21,6 +22,7 @@ function setup() {
 	const isActive = vi.fn(async () => true);
 	const fetchFinalLogs = vi.fn(async () => [first, second, third]);
 	const onError = vi.fn();
+	const onDone = vi.fn();
 	const received: typeof MockWorkspaceBuildLogs = [];
 	const connections: {
 		after: number;
@@ -46,6 +48,7 @@ function setup() {
 			isActive,
 			fetchFinalLogs,
 			onError,
+			onDone,
 			onLogs: (logs) => received.push(...logs),
 		});
 		dispose = subscription.dispose;
@@ -58,6 +61,7 @@ function setup() {
 		isActive,
 		fetchFinalLogs,
 		onError,
+		onDone,
 		received,
 		connections,
 	};
@@ -76,6 +80,35 @@ it("retries only the final read and excludes history before the initial cursor",
 	expect(isActive).toHaveBeenCalledOnce();
 	expect(connections).toHaveLength(1);
 });
+
+it.each(["in flight", "in backoff"])(
+	"resumes only the final read when paused %s",
+	async (phase) => {
+		const { start, isActive, fetchFinalLogs, received, connections, onDone } =
+			setup();
+		isActive.mockResolvedValue(false);
+		const pending = createDeferred<typeof MockWorkspaceBuildLogs>();
+		if (phase === "in flight")
+			fetchFinalLogs.mockReturnValueOnce(pending.promise);
+		else fetchFinalLogs.mockRejectedValueOnce(mockAxiosError({ status: 502 }));
+		const watch = await start();
+		connections[0].send([second]);
+		connections[0].close();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetchFinalLogs).toHaveBeenCalledOnce();
+		watch.disconnect();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(received).toEqual([second]);
+		watch.reconnect();
+		pending.resolve([...MockWorkspaceBuildLogs]);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(received).toEqual([second, third]);
+		expect(onDone).toHaveBeenCalledOnce();
+		expect(isActive).toHaveBeenCalledOnce();
+		expect(fetchFinalLogs).toHaveBeenCalledTimes(2);
+		expect(connections).toHaveLength(1);
+	},
+);
 
 it("reports a forbidden connection without retrying an active resource", async () => {
 	const { start, connect, onError } = setup();
