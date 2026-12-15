@@ -1005,6 +1005,11 @@
 							"description": "Encrypt sensitive values in the Coder database to protect tokens and secrets at rest.",
 							"path": "./admin/security/database-encryption.md",
 							"state": ["premium"]
+						},
+						{
+							"title": "Verify releases",
+							"description": "Verify Coder release artifacts with GPG-signed checksums, build provenance attestations, and the container image SBOM.",
+							"path": "./admin/security/verify-releases.md"
 						}
 					]
 				}
