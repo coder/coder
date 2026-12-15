@@ -165,7 +165,7 @@ func NewDB(t testing.TB, opts ...Option) (database.Store, pubsub.Pubsub) {
 	// Unit tests should not retry serial transaction failures. Transactions
 	// that set TxOptions.SerialMaxAttempts (for example, CommitQuota) bypass
 	// this setting.
-	db = database.New(sqlDB, database.WithSerialRetryCount(1))
+	db = database.New(sqlDB, database.WithSerialRetryCount(1), database.WithPreparedAuthReads())
 
 	startPubsub := func() (pubsub.Pubsub, error) {
 		return pubsub.New(context.Background(), o.logger, sqlDB, connectionURL, nil)

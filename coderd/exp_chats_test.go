@@ -203,6 +203,20 @@ func findUserMessage(t testing.TB, messages []database.ChatMessage) database.Cha
 	return messages[idx]
 }
 
+// findSDKUserMessageID returns the ID of the first user-role message in an
+// SDK message page, failing the test if none is found. GetChatMessages
+// returns messages newest first, and the chat worker may already have
+// appended an assistant reply, so tests must not assume Messages[0] is the
+// user prompt.
+func findSDKUserMessageID(t testing.TB, messages []codersdk.ChatMessage) int64 {
+	t.Helper()
+	idx := slices.IndexFunc(messages, func(m codersdk.ChatMessage) bool {
+		return m.Role == codersdk.ChatMessageRoleUser
+	})
+	require.NotEqual(t, -1, idx, "expected to find a user message")
+	return messages[idx].ID
+}
+
 // failNextChatSystemPromptStore lets a test force single chat system prompt
 // queries to fail. One-shot flags disarm when the forced failure fires, and
 // armed counters fail every matching read until the armed count reaches zero.
@@ -9603,7 +9617,7 @@ func TestPatchChatMessage(t *testing.T) {
 
 		messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
-		userMessageID := messagesResult.Messages[0].ID
+		userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 		edited, err := client.EditChatMessage(ctx, chat.ID, userMessageID, codersdk.EditChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -9651,7 +9665,7 @@ func TestPatchChatMessage(t *testing.T) {
 
 		messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
-		userMessageID := messagesResult.Messages[0].ID
+		userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 		unknownID := uuid.New()
 		_, err = client.EditChatMessage(ctx, chat.ID, userMessageID, codersdk.EditChatMessageRequest{
@@ -9687,7 +9701,7 @@ func TestPatchChatMessage(t *testing.T) {
 		require.NoError(t, err)
 		messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
-		userMessageID := messagesResult.Messages[0].ID
+		userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 		otherOrg := dbgen.Organization(t, db, database.Organization{IsDefault: false})
 		otherConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
@@ -9826,7 +9840,7 @@ func TestPatchChatMessage(t *testing.T) {
 
 				messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 				require.NoError(t, err)
-				userMessageID := messagesResult.Messages[0].ID
+				userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 				edited, err := client.EditChatMessage(ctx, chat.ID, userMessageID, codersdk.EditChatMessageRequest{
 					Content: []codersdk.ChatInputPart{{
@@ -9868,7 +9882,7 @@ func TestPatchChatMessage(t *testing.T) {
 
 		messagesResult, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
-		userMessageID := messagesResult.Messages[0].ID
+		userMessageID := findSDKUserMessageID(t, messagesResult.Messages)
 
 		_, err = client.EditChatMessage(ctx, chat.ID, userMessageID, codersdk.EditChatMessageRequest{
 			Content: []codersdk.ChatInputPart{{
@@ -10563,7 +10577,7 @@ func TestStreamChat(t *testing.T) {
 		page, err := client.GetChatMessages(ctx, chat.ID, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, page.Messages)
-		edited, err := client.EditChatMessage(ctx, chat.ID, page.Messages[0].ID, codersdk.EditChatMessageRequest{
+		edited, err := client.EditChatMessage(ctx, chat.ID, findSDKUserMessageID(t, page.Messages), codersdk.EditChatMessageRequest{
 			Content: []codersdk.ChatInputPart{
 				{Type: codersdk.ChatInputPartTypeText, Text: "after edit"},
 			},
