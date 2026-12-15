@@ -53,6 +53,52 @@ export const chipDisplay = (
 	return { key, value };
 };
 
+/**
+ * How an applied chip renders: its category, the scope toggle whose pill
+ * follows it, and its display text.
+ */
+export const describeChip = (
+	token: string,
+	{
+		categories,
+		showsOwnQueryKey,
+		scopePillCategoryKey,
+		optionsFor,
+	}: {
+		categories: readonly FilterCategory[];
+		/** The token displays under its own key instead of a category's. */
+		showsOwnQueryKey: boolean;
+		/** Key of the category whose scope pill follows the chip, if any. */
+		scopePillCategoryKey: string | undefined;
+		/** A category's listed options, which name label-only chips. */
+		optionsFor: (categoryKey: string) => readonly FilterOption[] | undefined;
+	},
+) => {
+	const display = chipDisplay(token, showsOwnQueryKey ? [] : categories);
+	const category = categories.find((entry) => entry.key === display.key);
+	const pillToggle =
+		category && scopePillCategoryKey === category.key
+			? category.scopeToggle
+			: undefined;
+	const labelOnly = category?.chipLabelOnly === true;
+	const labelOption =
+		labelOnly && category
+			? optionsFor(category.key)?.find(
+					(option) => optionToken(category.key, option) === token,
+				)
+			: undefined;
+	// Applied tokens read as query syntax, so they are always lowercase even
+	// when the menu shows a display label.
+	const prefix = (labelOnly ? "" : display.key).toLowerCase();
+	const value = (
+		labelOption?.appliedLabel ??
+		labelOption?.label ??
+		display.value
+	).toLowerCase();
+	const displayText = prefix ? chipToken(prefix, value) : value;
+	return { category, pillToggle, labelOnly, prefix, value, displayText };
+};
+
 // Collapses a stream of key/value pairs to one chip per key, keeping each key's
 // first-seen position and its last-seen value. Shared by `queryToChips` (pairs
 // from a query string) and `dedupeChips` (pairs from existing tokens).

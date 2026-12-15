@@ -33,7 +33,7 @@ import {
 	coarsePointerMediaQuery,
 	mobileViewportMediaQuery,
 } from "#/utils/mobile";
-import { chipDisplay, chipToken, optionToken } from "./filterQuery";
+import { describeChip } from "./filterQuery";
 import {
 	chipRowItemHeightClassName,
 	FilterComboboxChip,
@@ -481,35 +481,19 @@ export function FilterCombobox({
 					</InputGroupAddon>
 					<FilterComboboxChips>
 						{chipValues.map((token) => {
-							const display = chipDisplay(
-								token,
-								showsOwnQueryKey(token) ? [] : categories,
-							);
-							const category = categories.find(
-								(entry) => entry.key === display.key,
-							);
-							const pillToggle =
-								category && scopePillCategoryKey(token) === category.key
-									? category.scopeToggle
-									: undefined;
-							const labelOnly = category?.chipLabelOnly === true;
-							const labelOption =
-								labelOnly && category
-									? unfilteredOptionsByKey
-											.get(category.key)
-											?.find(
-												(option) => optionToken(category.key, option) === token,
-											)
-									: undefined;
-							// Applied tokens read as query syntax, so they are always
-							// lowercase even when the menu shows a display label.
-							const prefix = (labelOnly ? "" : display.key).toLowerCase();
-							const value = (
-								labelOption?.appliedLabel ??
-								labelOption?.label ??
-								display.value
-							).toLowerCase();
-							const displayText = prefix ? chipToken(prefix, value) : value;
+							const {
+								category,
+								pillToggle,
+								labelOnly,
+								prefix,
+								value,
+								displayText,
+							} = describeChip(token, {
+								categories,
+								showsOwnQueryKey: showsOwnQueryKey(token),
+								scopePillCategoryKey: scopePillCategoryKey(token),
+								optionsFor: (key) => unfilteredOptionsByKey.get(key),
+							});
 							return (
 								<span key={token} className="inline-flex min-w-0 max-w-full">
 									<FilterComboboxChip
