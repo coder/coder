@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, spyOn } from "storybook/test";
+import { spyOn } from "storybook/test";
 import { API } from "#/api/api";
 import { MockPreviewAddressResponse } from "#/testHelpers/chatEntities";
 import {
@@ -28,7 +28,6 @@ const meta = {
 		agent: MockWorkspaceAgent,
 		tab: mockPreviewTab,
 		reloadCount: 0,
-		onAllowDialogsAndDownloads: fn(),
 	},
 	parameters: {
 		layout: "centered",
@@ -54,18 +53,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Ready: Story = {};
-
-const mockAutomaticallyOpenedTab = { ...mockPreviewTab, autoOpened: true };
-export const AutomaticallyOpened: Story = {
-	args: { tab: mockAutomaticallyOpenedTab },
-};
-
-export const RestrictedWithoutAllowButton: Story = {
-	args: {
-		tab: mockAutomaticallyOpenedTab,
-		onAllowDialogsAndDownloads: undefined,
-	},
-};
 
 export const Loading: Story = {
 	beforeEach: () => {

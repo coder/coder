@@ -77,13 +77,13 @@ describe("openPreviewTab", () => {
 				sidebarTabId: "git",
 				previewReloadCounts: { [mockPreviewTab.id]: 1 },
 			},
-			{ ...mockPreviewTab, id: "new", label: "Updated", autoOpened: true },
+			{ ...mockPreviewTab, id: "new", label: "Updated" },
 			{ activate: false },
 		);
 
 		expect(state.sidebarTabId).toBe("git");
 		expect(state.userRightPanelTabs).toEqual([
-			{ ...mockPreviewTab, label: "Updated", autoOpened: true },
+			{ ...mockPreviewTab, label: "Updated" },
 		]);
 		expect(state.previewReloadCounts[mockPreviewTab.id]).toBe(2);
 	});

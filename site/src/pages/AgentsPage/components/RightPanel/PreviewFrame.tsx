@@ -10,33 +10,17 @@ import type {
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Spinner } from "#/components/Spinner/Spinner";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
 import { useProxy } from "#/contexts/ProxyContext";
 
 // The message a preview host's signed-out page posts to the dashboard, from
 // coderd/workspaceapps/preview.go.
 const previewSignInNeeded = "coder-preview-sign-in-needed";
 
-// New server permissions must not automatically apply to agent-initiated loads.
-// Keep the toolbar text in sync with the tokens this set excludes from
-// previewhost.strictSandbox.
-const restrictedSandboxTokens = new Set([
-	"allow-scripts",
-	"allow-same-origin",
-	"allow-forms",
-]);
-
 type PreviewFrameProps = {
 	workspaceId: string;
 	/** The preview to show, through the selected workspace proxy. */
 	preview: Omit<AppPreviewSignInRequest, "region_id">;
 	title: string;
-	restrictSandbox: boolean;
-	onAllowDialogsAndDownloads?: () => void;
 	/** Changing it reloads the frame. */
 	revision?: number;
 	/** Optional controls rendered in the toolbar next to Reload. */
@@ -52,8 +36,6 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 	workspaceId,
 	preview,
 	title,
-	restrictSandbox,
-	onAllowDialogsAndDownloads,
 	revision,
 	toolbarActions,
 }) => {
@@ -71,31 +53,7 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 						{new URL(address.origin).host}
 					</span>
 				)}
-				<div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-					{restrictSandbox &&
-						address &&
-						(onAllowDialogsAndDownloads ? (
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<Button
-										size="xs"
-										variant="outline"
-										onClick={onAllowDialogsAndDownloads}
-									>
-										Allow dialogs and downloads
-									</Button>
-								</TooltipTrigger>
-								<TooltipContent>
-									Dialogs and downloads are blocked because this preview opened
-									automatically. Allowing them reloads the preview.
-								</TooltipContent>
-							</Tooltip>
-						) : (
-							<span className="text-content-secondary">
-								Dialogs and downloads are blocked because this preview opened
-								automatically.
-							</span>
-						))}
+				<div className="ml-auto flex items-center gap-1">
 					{toolbarActions}
 					<Button
 						size="icon"
@@ -114,8 +72,7 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 			</div>
 			{address ? (
 				<SignInOnRequestFrame
-					key={`${reloadCount}-${revision}-${restrictSandbox ? "restricted" : "full"}`}
-					restrictSandbox={restrictSandbox}
+					key={`${reloadCount}-${revision}`}
 					address={address}
 					workspaceId={workspaceId}
 					request={request}
@@ -133,7 +90,6 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
 };
 
 type SignInOnRequestFrameProps = {
-	restrictSandbox: boolean;
 	address: AppPreviewSignInResponse;
 	workspaceId: string;
 	request: AppPreviewSignInRequest;
@@ -142,7 +98,6 @@ type SignInOnRequestFrameProps = {
 
 const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 	address,
-	restrictSandbox,
 	workspaceId,
 	request,
 	title,
@@ -182,19 +137,12 @@ const SignInOnRequestFrame: React.FC<SignInOnRequestFrameProps> = ({
 		return <PreviewLoading />;
 	}
 	const frame = signInMutation.data ?? address;
-	// Automatically opened previews need explicit permission for dialogs and downloads.
-	const sandbox = restrictSandbox
-		? frame.sandbox
-				.split(/[ \t\n\f\r]+/)
-				.filter((token) => restrictedSandboxTokens.has(token.toLowerCase()))
-				.join(" ")
-		: frame.sandbox;
 	return (
 		<iframe
 			ref={frameRef}
 			srcDoc={wrapperHTML(frame, title)}
 			title={title}
-			sandbox={sandbox}
+			sandbox={frame.sandbox}
 			className="min-h-0 w-full flex-1"
 		/>
 	);

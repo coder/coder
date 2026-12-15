@@ -77,11 +77,6 @@ export type UserRightPanelTab =
 			agentName: string;
 			slug: string;
 			urlPath?: string;
-			/**
-			 * Automatic opens restrict dialogs and downloads. Manual opens and
-			 * toolbar grants clear the restriction.
-			 */
-			autoOpened?: boolean;
 	  };
 
 /** A preview tab before it has an ID. */
@@ -142,10 +137,6 @@ type ValidateUserRightPanelTabsOptions = {
 	openPreviewEnabled: boolean;
 };
 
-function isOptionalString(value: unknown): boolean {
-	return value === undefined || typeof value === "string";
-}
-
 export function isUserRightPanelTab(
 	value: unknown,
 ): value is UserRightPanelTab {
@@ -160,9 +151,11 @@ export function isUserRightPanelTab(
 	if (record.kind === "terminal") {
 		return (
 			typeof record.reconnectionToken === "string" &&
-			isOptionalString(record.label) &&
-			isOptionalString(record.initialCommand) &&
-			isOptionalString(record.sourceAppId)
+			(record.label === undefined || typeof record.label === "string") &&
+			(record.initialCommand === undefined ||
+				typeof record.initialCommand === "string") &&
+			(record.sourceAppId === undefined ||
+				typeof record.sourceAppId === "string")
 		);
 	}
 
@@ -193,9 +186,7 @@ export function isUserRightPanelTab(
 			typeof record.agentName === "string" &&
 			record.agentName !== "" &&
 			typeof record.slug === "string" &&
-			isOptionalString(record.urlPath) &&
-			(record.autoOpened === undefined ||
-				typeof record.autoOpened === "boolean")
+			(record.urlPath === undefined || typeof record.urlPath === "string")
 		);
 	}
 

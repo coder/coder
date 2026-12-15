@@ -37,8 +37,6 @@ import {
 	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceAgent,
-	MockWorkspaceAgentOutdated,
-	MockWorkspaceResourceMultipleAgents,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
@@ -1247,35 +1245,6 @@ describe("AgentChatPage", () => {
 			expect(composer).toHaveFocus();
 		});
 
-		it("restores restrictions when the agent reopens a manually opened preview", async () => {
-			const { publish, user, getAddress } = await renderLiveChat();
-			const sandbox = `${MockPreviewAddressResponse.sandbox} allow-downloads allow-modals`;
-			getAddress.mockResolvedValue({ ...MockPreviewAddressResponse, sandbox });
-			await publish(previewEvents(12, "Live"));
-			const frame = await waitFor(() => previewFrame("Live"));
-			const [autoTab] = getPersistedRightPanelTabs(mockPreviewChat.id);
-			const [, liveButton] = screen.getAllByRole("button", {
-				name: "Open preview",
-			});
-			await user.click(liveButton);
-			await waitFor(() => expect(previewFrame("Live")).not.toBe(frame));
-			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
-			expect(autoTab).toMatchObject({ autoOpened: true });
-			expect(tabs.map((tab) => tab.id)).toEqual([autoTab.id]);
-			expect(tabs[0]).not.toMatchObject({ autoOpened: true });
-			expect(previewFrame("Live").getAttribute("sandbox")).toBe(sandbox);
-
-			screen.getByRole("textbox", { name: "Chat message" }).focus();
-			await publish(previewEvents(14, "Updated"));
-			const updated = await waitFor(() => previewFrame("Updated"));
-			expect(updated.getAttribute("sandbox")).toBe(
-				MockPreviewAddressResponse.sandbox,
-			);
-			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([
-				expect.objectContaining({ id: autoTab.id, autoOpened: true }),
-			]);
-		});
-
 		it("keeps the focused preview mounted when the same URL arrives again", async () => {
 			const { publish } = await renderLiveChat();
 			await publish(previewEvents(12, "Live"));
@@ -1587,78 +1556,33 @@ describe("AgentChatPage", () => {
 			);
 		});
 
-		const renderRestoredPreview = async (agentName: string) => {
+		it("loads a restored preview tab once it is shown", async () => {
 			localStorage.setItem(RIGHT_PANEL_OPEN_KEY, "true");
 			savePersistedRightPanelTabs(mockPreviewChat.id, [
 				{
 					id: "preview-docs",
 					kind: "preview",
-					autoOpened: true,
 					label: "Docs site",
 					workspaceId: MockWorkspace.id,
-					agentName,
+					agentName: MockWorkspaceAgent.name,
 					slug: "preview--3000",
 					urlPath: "/docs",
 				},
 			]);
-			const mockMultiAgentWorkspace = {
-				...MockWorkspace,
-				latest_build: {
-					...MockWorkspace.latest_build,
-					resources: [MockWorkspaceResourceMultipleAgents],
-				},
-			};
-			const page = renderPreviewChat({ workspace: mockMultiAgentWorkspace });
-			const sandbox = `${MockPreviewAddressResponse.sandbox} allow-downloads allow-modals`;
-			page.getAddress.mockResolvedValue({
-				...MockPreviewAddressResponse,
-				sandbox,
-			});
+			const page = renderPreviewChat({});
 			const previewTab = await screen.findByRole("tab", { name: "Docs site" });
 			expect(page.getAddress).not.toHaveBeenCalled();
 
 			await page.user.click(previewTab);
-			const frame = await waitFor(() => previewFrame("Docs site"));
+			await waitFor(() => previewFrame("Docs site"));
 			expect(page.getAddress).toHaveBeenCalledWith(
 				MockWorkspace.id,
 				expect.objectContaining({
-					agent_name: agentName,
+					agent_name: MockWorkspaceAgent.name,
 					preview_slug: "preview--3000",
 					url_path: "/docs",
 				}),
 			);
-			return { frame, user: page.user, sandbox };
-		};
-
-		it("keeps a restored preview from another agent restricted", async () => {
-			const { user } = await renderRestoredPreview(
-				MockWorkspaceAgentOutdated.name,
-			);
-			for (const button of screen.queryAllByRole("button", {
-				name: "Allow dialogs and downloads",
-			})) {
-				await user.click(button);
-			}
-			expect(getPersistedRightPanelTabs(mockPreviewChat.id)).toEqual([
-				expect.objectContaining({ id: "preview-docs", autoOpened: true }),
-			]);
-			expect(previewFrame("Docs site").getAttribute("sandbox")).toBe(
-				MockPreviewAddressResponse.sandbox,
-			);
-		});
-
-		it("lets the user allow dialogs and downloads on a restored preview without a transcript row", async () => {
-			const { frame, user, sandbox } = await renderRestoredPreview(
-				MockWorkspaceAgent.name,
-			);
-			await user.click(
-				screen.getByRole("button", { name: "Allow dialogs and downloads" }),
-			);
-			await waitFor(() => expect(previewFrame("Docs site")).not.toBe(frame));
-			expect(previewFrame("Docs site").getAttribute("sandbox")).toBe(sandbox);
-			const tabs = getPersistedRightPanelTabs(mockPreviewChat.id);
-			expect(tabs.map((tab) => tab.id)).toEqual(["preview-docs"]);
-			expect(tabs[0]).not.toMatchObject({ autoOpened: true });
 		});
 	});
 });

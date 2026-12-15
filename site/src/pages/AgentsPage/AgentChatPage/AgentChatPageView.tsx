@@ -990,9 +990,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 										wildcardHostname={wildcardHostname}
 										isPending={pendingTabId === tab.id}
 										previewReloadCount={previewReloadCounts[tab.id] ?? 0}
-										onAllowDialogsAndDownloads={previewAccess?.getAllowDialogsAndDownloads?.(
-											tab,
-										)}
 										canAutoFocus={autoFocusBlockedTabId !== tab.id}
 										onTerminalReady={handleTerminalTabReady}
 										onTerminalShellExit={handleTerminalShellExit}

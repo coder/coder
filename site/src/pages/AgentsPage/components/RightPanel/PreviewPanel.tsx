@@ -11,7 +11,6 @@ type PreviewPanelProps = {
 	tab: Extract<UserRightPanelTab, { kind: "preview" }>;
 	/** Changing it loads the preview again. */
 	reloadCount: number;
-	onAllowDialogsAndDownloads: (() => void) | undefined;
 };
 
 /** Shows a port or file preview that the agent opened with `open_preview`. */
@@ -20,7 +19,6 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 	agent,
 	tab,
 	reloadCount,
-	onAllowDialogsAndDownloads,
 }) => {
 	const { isActive, isPanelOpen } = useTabPanelState();
 	// Load the preview once the tab is first shown, so restored tabs do not
@@ -54,8 +52,6 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 				url_path: tab.urlPath,
 			}}
 			title={tab.label}
-			restrictSandbox={tab.autoOpened ?? false}
-			onAllowDialogsAndDownloads={onAllowDialogsAndDownloads}
 			visible={isActive && isPanelOpen}
 			reloadCount={reloadCount}
 		/>

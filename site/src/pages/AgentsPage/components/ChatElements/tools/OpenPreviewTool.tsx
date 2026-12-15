@@ -7,10 +7,7 @@ import type {
 import { Button } from "#/components/Button/Button";
 import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { useChatWorkspace } from "../../../context/ChatWorkspaceContext";
-import type {
-	NewPreviewTab,
-	UserRightPanelTab,
-} from "../../../utils/rightPanelTabs";
+import type { NewPreviewTab } from "../../../utils/rightPanelTabs";
 import { parseMessageContent } from "../../ChatConversation/messageParsing";
 import { ToolCall } from "./ToolCall";
 import { asRecord, asString, parseArgs, type ToolStatus } from "./utils";
@@ -106,21 +103,10 @@ export function getPreviewAccess({
 			unavailableReason: "Only the workspace owner can open this preview.",
 		};
 	}
-	const open = (preview: NewPreviewTab) => {
-		requestFocus();
-		openTab({ ...preview, autoOpened: false }, { activate: true });
-	};
 	return {
-		open,
-		getAllowDialogsAndDownloads(tab: UserRightPanelTab) {
-			// Live and transcript opens reject MCP results before creating tabs.
-			// Stored tabs retain only the workspace and agent for this check.
-			if (
-				tab.kind === "preview" &&
-				!previewUnavailableReason(tab, workspace.id, agent.name, undefined)
-			) {
-				return () => open(tab);
-			}
+		open(preview: NewPreviewTab) {
+			requestFocus();
+			openTab(preview, { activate: true });
 		},
 		openLivePreviews(
 			messages: readonly ChatMessage[],
@@ -144,7 +130,7 @@ export function getPreviewAccess({
 				workspace.id,
 				agent.name,
 			)) {
-				openTab({ ...preview, autoOpened: true }, { activate });
+				openTab(preview, { activate });
 			}
 		},
 	};
