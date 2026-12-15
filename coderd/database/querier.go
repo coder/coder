@@ -414,7 +414,8 @@ type sqlcQuerier interface {
 	// Each row also carries its provider, whether deleted, disabled or neither,
 	// and the site-wide price for the provider's type, preferring a custom price
 	// over the price book. site_wide_source is empty when there is no site-wide
-	// price.
+	// price. Models of deleted providers are skipped unless a live Coder Agents
+	// configuration still serves them.
 	// sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
 	// sqlc.narg('model') selects one provider and model. NULL skips a filter.
 	GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error)

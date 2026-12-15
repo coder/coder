@@ -121,7 +121,8 @@ WHERE organization_id = @organization_id::uuid
 -- Each row also carries its provider, whether deleted, disabled or neither,
 -- and the site-wide price for the provider's type, preferring a custom price
 -- over the price book. site_wide_source is empty when there is no site-wide
--- price.
+-- price. Models of deleted providers are skipped unless a live Coder Agents
+-- configuration still serves them.
 -- sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
 -- sqlc.narg('model') selects one provider and model. NULL skips a filter.
 SELECT
@@ -167,6 +168,15 @@ LEFT JOIN LATERAL (
 ) AS site_wide ON TRUE
 WHERE ai_models.organization_id = @organization_id::uuid
 	AND ai_models.state = ANY(@states::text[])
+	AND (
+		providers.deleted = FALSE
+		OR EXISTS (
+			SELECT 1
+			FROM chat_model_configs AS configs
+			WHERE configs.ai_model_id = ai_models.id
+				AND configs.deleted = FALSE
+		)
+	)
 	AND (sqlc.narg('id')::uuid IS NULL OR ai_models.id = sqlc.narg('id')::uuid)
 	AND (sqlc.narg('provider_id')::uuid IS NULL OR ai_models.provider_id = sqlc.narg('provider_id')::uuid)
 	AND (sqlc.narg('model')::text IS NULL OR ai_models.model = sqlc.narg('model')::text)

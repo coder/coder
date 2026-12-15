@@ -567,7 +567,8 @@ export interface AIModelProvider {
 	readonly display_name: string;
 	readonly type: AIProviderType;
 	/**
-	 * Deleted is true when the provider is deleted. Its models stay listed.
+	 * Deleted is true when the provider is deleted. Its models stay listed
+	 * only while a Coder Agents configuration serves them.
 	 */
 	readonly deleted: boolean;
 	/**

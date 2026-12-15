@@ -118,11 +118,17 @@ func TestListOrganizationAIModels(t *testing.T) {
 		Model:          "claude-agents",
 	})
 	s.insertSiteWidePrice(t, "claude-agents", database.AIModelPriceSourceDefault, 1_000_000)
-	// Models of deleted providers stay listed, with their recorded price but
-	// no price in effect.
+	// A model of a deleted provider stays listed while a Coder Agents
+	// configuration serves it, with its recorded price but no price in
+	// effect. Without one, it is not listed.
 	deletedProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-old", Type: database.AIProviderTypeAnthropic})
-	deletedModel := s.insertModel(t, s.orgID, deletedProvider.ID, "claude-none")
-	deletedPrice := s.insertOrgPrice(t, deletedModel.ID, price(4_000_000))
+	deletedServed := dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
+		OrganizationID: s.orgID,
+		AIProviderID:   uuid.NullUUID{UUID: deletedProvider.ID, Valid: true},
+		Model:          "claude-none",
+	})
+	deletedPrice := s.insertOrgPrice(t, deletedServed.AIModelID.UUID, price(4_000_000))
+	s.insertModel(t, s.orgID, deletedProvider.ID, "claude-unserved")
 	require.NoError(t, s.db.DeleteAIProviderByID(ctx, deletedProvider.ID))
 	// Models of disabled providers stay listed, marked by their provider.
 	disabledProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-off", Type: database.AIProviderTypeAnthropic})
@@ -182,6 +188,8 @@ func TestListOrganizationAIModels(t *testing.T) {
 	require.Equal(t, ptr.Ref[int64](4_000_000), got.OrgPrice.InputPrice)
 	require.Nil(t, got.SiteWidePrice)
 	require.True(t, got.Provider.Deleted)
+	require.Len(t, got.CoderAgentsConfigurations, 1)
+	require.NotContains(t, byModel, "claude-unserved")
 
 	require.False(t, byModel["claude-disabled"].Provider.Enabled)
 	require.True(t, byModel["claude-org"].Provider.Enabled)

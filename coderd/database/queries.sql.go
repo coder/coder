@@ -3323,6 +3323,15 @@ LEFT JOIN LATERAL (
 ) AS site_wide ON TRUE
 WHERE ai_models.organization_id = $1::uuid
 	AND ai_models.state = ANY($2::text[])
+	AND (
+		providers.deleted = FALSE
+		OR EXISTS (
+			SELECT 1
+			FROM chat_model_configs AS configs
+			WHERE configs.ai_model_id = ai_models.id
+				AND configs.deleted = FALSE
+		)
+	)
 	AND ($3::uuid IS NULL OR ai_models.id = $3::uuid)
 	AND ($4::uuid IS NULL OR ai_models.provider_id = $4::uuid)
 	AND ($5::text IS NULL OR ai_models.model = $5::text)
@@ -3366,7 +3375,8 @@ type GetAIModelsRow struct {
 // Each row also carries its provider, whether deleted, disabled or neither,
 // and the site-wide price for the provider's type, preferring a custom price
 // over the price book. site_wide_source is empty when there is no site-wide
-// price.
+// price. Models of deleted providers are skipped unless a live Coder Agents
+// configuration still serves them.
 // sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
 // sqlc.narg('model') selects one provider and model. NULL skips a filter.
 func (q *sqlQuerier) GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error) {

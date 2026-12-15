@@ -1656,14 +1656,14 @@ title: Schemas
 
 ### Properties
 
-| Name           | Type                                               | Required | Restrictions | Description                                                             |
-|----------------|----------------------------------------------------|----------|--------------|-------------------------------------------------------------------------|
-| `deleted`      | boolean                                            | false    |              | Deleted is true when the provider is deleted. Its models stay listed.   |
-| `display_name` | string                                             | false    |              | Display name is empty when the provider has none.                       |
-| `enabled`      | boolean                                            | false    |              | Enabled is false when the provider is disabled. Its models stay listed. |
-| `id`           | string                                             | false    |              |                                                                         |
-| `name`         | string                                             | false    |              | Name is unique among providers that are not deleted.                    |
-| `type`         | [codersdk.AIProviderType](#codersdkaiprovidertype) | false    |              |                                                                         |
+| Name           | Type                                               | Required | Restrictions | Description                                                                                                               |
+|----------------|----------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------|
+| `deleted`      | boolean                                            | false    |              | Deleted is true when the provider is deleted. Its models stay listed only while a Coder Agents configuration serves them. |
+| `display_name` | string                                             | false    |              | Display name is empty when the provider has none.                                                                         |
+| `enabled`      | boolean                                            | false    |              | Enabled is false when the provider is disabled. Its models stay listed.                                                   |
+| `id`           | string                                             | false    |              |                                                                                                                           |
+| `name`         | string                                             | false    |              | Name is unique among providers that are not deleted.                                                                      |
+| `type`         | [codersdk.AIProviderType](#codersdkaiprovidertype) | false    |              |                                                                                                                           |
 
 ## codersdk.AIModelState
 

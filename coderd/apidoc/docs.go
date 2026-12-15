@@ -21873,7 +21873,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "deleted": {
-                    "description": "Deleted is true when the provider is deleted. Its models stay listed.",
+                    "description": "Deleted is true when the provider is deleted. Its models stay listed\nonly while a Coder Agents configuration serves them.",
                     "type": "boolean"
                 },
                 "display_name": {

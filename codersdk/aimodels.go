@@ -65,7 +65,8 @@ type AIModelProvider struct {
 	// DisplayName is empty when the provider has none.
 	DisplayName string         `json:"display_name"`
 	Type        AIProviderType `json:"type"`
-	// Deleted is true when the provider is deleted. Its models stay listed.
+	// Deleted is true when the provider is deleted. Its models stay listed
+	// only while a Coder Agents configuration serves them.
 	Deleted bool `json:"deleted"`
 	// Enabled is false when the provider is disabled. Its models stay listed.
 	Enabled bool `json:"enabled"`
