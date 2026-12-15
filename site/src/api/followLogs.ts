@@ -4,7 +4,7 @@ import {
 	type Subscription,
 	type SubscriptionOptions,
 } from "../utils/webSocketReconnectController";
-import { isRecord } from "./workspaceSnapshots";
+import { isRecord } from "./streamValidation";
 
 /** Resource-specific reads used to distinguish server shutdown from log completion. */
 export type LogReader<T> = {
@@ -34,7 +34,7 @@ export function followLogs<T extends { id: number }>(
 	options: LogSubscriptionOptions<T>,
 	stream: {
 		id: string;
-		reader?: LogReader<T>;
+		reader: LogReader<T>;
 		initialAfter: number;
 		connect: (
 			signal: AbortSignal,
@@ -44,8 +44,6 @@ export function followLogs<T extends { id: number }>(
 	},
 ): Subscription {
 	const { id, reader, initialAfter, connect } = stream;
-	if (!reader)
-		throw new Error("Configure a log recovery reader before following logs");
 	const { isPermanentError = isPermanentHttpError } = reader;
 	const { retryPolicy, onStateChange, onLogs, onDone, onError } = options;
 	let after = initialAfter;

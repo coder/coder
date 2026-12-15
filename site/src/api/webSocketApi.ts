@@ -10,6 +10,11 @@ import {
 	type LogReader,
 	type LogSubscriptionOptions,
 } from "./followLogs";
+import {
+	isMetadataSnapshot,
+	isRecord,
+	isWorkspaceSnapshot,
+} from "./streamValidation";
 import type {
 	GetInboxNotificationResponse,
 	ProvisionerJobLog,
@@ -18,11 +23,6 @@ import type {
 	WorkspaceAgentLog,
 	WorkspaceAgentMetadata,
 } from "./typesGenerated";
-import {
-	isMetadataSnapshot,
-	isRecord,
-	isWorkspaceSnapshot,
-} from "./workspaceSnapshots";
 
 /** A relative stream request. Only the transport knows the host and credentials. */
 type WebSocketRequest = {
@@ -60,7 +60,7 @@ export function logRequest(
 	return { apiRoute, searchParams };
 }
 
-/** Relative requests shared with the dashboard's single-connection browser functions. */
+/** Build relative API paths and query parameters without opening a connection. */
 export const streamRequests = {
 	workspace: (id: string) => ({
 		apiRoute: `/api/v2/workspaces/${encodePathSegment(id)}/watch-ws`,
@@ -86,6 +86,13 @@ export const streamRequests = {
 };
 
 type Route = Pick<WebSocketRequest, "apiRoute" | "searchParams">;
+
+function requireReader<T>(reader: LogReader<T> | undefined) {
+	if (!reader)
+		throw new Error("Configure a log recovery reader before following logs");
+	return reader;
+}
+
 type LogReaders = {
 	buildLogs?: LogReader<ProvisionerJobLog>;
 	agentLogs?: LogReader<WorkspaceAgentLog>;
@@ -193,7 +200,7 @@ export class WebSocketApi {
 		const path = streamRequests.agentLogPath(id);
 		return followLogs(options, {
 			id,
-			reader: this.readers.agentLogs,
+			reader: requireReader(this.readers.agentLogs),
 			initialAfter: options.after ?? 0,
 			connect: (signal, after, receive) =>
 				this.connect(
@@ -213,7 +220,7 @@ export class WebSocketApi {
 		const path = streamRequests.buildLogPath(id);
 		return followLogs(options, {
 			id,
-			reader: this.readers.buildLogs,
+			reader: requireReader(this.readers.buildLogs),
 			initialAfter: options.after ?? -1,
 			connect: (signal, after, receive) =>
 				this.connect<ProvisionerJobLog>(

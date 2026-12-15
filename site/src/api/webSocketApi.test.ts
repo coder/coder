@@ -13,7 +13,6 @@ import {
 	watchBuildLogsByBuildId,
 	watchWorkspaceAgentLogs,
 } from "./api";
-import type { WorkspaceAgentListContainersResponse } from "./typesGenerated";
 import { WebSocketApi } from "./webSocketApi";
 
 afterEach(() => {
@@ -75,11 +74,6 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	]);
 });
 
-const mockEmptyContainerList: WorkspaceAgentListContainersResponse = {
-	containers: [],
-	devcontainers: [],
-};
-
 it("unwraps agent metadata events but keeps bare container lists intact", ({
 	onTestFinished,
 }) => {
@@ -107,7 +101,10 @@ it("unwraps agent metadata events but keeps bare container lists intact", ({
 	expect(onMetadata).toHaveBeenCalledTimes(2);
 	expect(onMetadata).toHaveBeenNthCalledWith(1, [MockWorkspaceAgentMetadata]);
 	expect(onMetadata).toHaveBeenNthCalledWith(2, []);
-	expect(onContainers).toHaveBeenCalledExactlyOnceWith(mockEmptyContainerList);
+	expect(onContainers).toHaveBeenCalledExactlyOnceWith({
+		containers: [],
+		devcontainers: [],
+	});
 	expect(onError).toHaveBeenCalledTimes(2);
 });
 
