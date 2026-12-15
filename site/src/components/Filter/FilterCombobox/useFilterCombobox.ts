@@ -364,6 +364,18 @@ export const useFilterCombobox = ({
 		() => categories.flatMap(categoryChipKeys),
 		[categories],
 	);
+	const multiValueKeys = useMemo(
+		() =>
+			categories
+				.filter(
+					(category) =>
+						category.multiSelect &&
+						!category.singleSelect &&
+						!category.scopeToggle,
+				)
+				.flatMap(categoryChipKeys),
+		[categories],
+	);
 
 	const [state, dispatch] = useReducer(reducer, chipKeys, (keys): State => {
 		const freeText = extractFreeText(value, keys);
@@ -431,7 +443,7 @@ export const useFilterCombobox = ({
 	// highlighted.
 	const emitQueryKeepingLookup = (query: string) => {
 		highlightCategoryListRow(
-			queryToChips(query, chipKeys),
+			queryToChips(query, chipKeys, multiValueKeys),
 			getHighlightedValue(),
 		);
 		lastEmittedRef.current = query;
@@ -469,11 +481,12 @@ export const useFilterCombobox = ({
 		(category) => category.key === activeCategoryKey,
 	);
 	const chipValues = useMemo(
-		() => queryToChips(value, chipKeys),
-		[chipKeys, value],
+		() => queryToChips(value, chipKeys, multiValueKeys),
+		[chipKeys, multiValueKeys, value],
 	);
 	// Handlers build on the last sent query, which `value` can lag.
-	const lastEmittedChips = () => queryToChips(lastEmittedRef.current, chipKeys);
+	const lastEmittedChips = () =>
+		queryToChips(lastEmittedRef.current, chipKeys, multiValueKeys);
 	const isOptionSelected = (option: FilterOption, token: string) =>
 		option.query !== undefined
 			? value.trim() === option.query.trim()
@@ -952,7 +965,7 @@ export const useFilterCombobox = ({
 
 	const updateFromChips = (tokens: string[], freeText: string) => {
 		dispatch({ type: "setTypedFreeText", value: freeText });
-		emitQuery(composeFilterQuery(tokens, chipKeys, freeText));
+		emitQuery(composeFilterQuery(tokens, chipKeys, freeText, multiValueKeys));
 	};
 
 	// Adding an option from an exclusive category replaces that category's
@@ -973,7 +986,14 @@ export const useFilterCombobox = ({
 			return;
 		}
 		const freeText = browseAll ? typedFreeText : "";
-		emitQuery(composeFilterQuery(lastEmittedChips(), chipKeys, freeText));
+		emitQuery(
+			composeFilterQuery(
+				lastEmittedChips(),
+				chipKeys,
+				freeText,
+				multiValueKeys,
+			),
+		);
 		dispatch({
 			type: "enterCategory",
 			categoryKey,
@@ -1040,7 +1060,12 @@ export const useFilterCombobox = ({
 			dispatch({ type: "typeFreeText", value: freeText });
 		} else if (rewritten.some((token, index) => token !== chips[index])) {
 			emitQueryKeepingLookup(
-				composeFilterQuery(rewritten, chipKeys, appliedFreeText()),
+				composeFilterQuery(
+					rewritten,
+					chipKeys,
+					appliedFreeText(),
+					multiValueKeys,
+				),
 			);
 		}
 	};
@@ -1305,6 +1330,7 @@ export const useFilterCombobox = ({
 			lastEmittedChips(),
 			chipKeys,
 			couldBeFilter ? "" : text,
+			multiValueKeys,
 		);
 		if (query !== lastEmittedRef.current) {
 			emitQuery(query);
@@ -1318,9 +1344,10 @@ export const useFilterCombobox = ({
 	const composeTypedQuery = (text: string) => {
 		const freeText = extractFreeText(text, chipKeys);
 		const query = composeFilterQuery(
-			[...lastEmittedChips(), ...queryToChips(text, chipKeys)],
+			[...lastEmittedChips(), ...queryToChips(text, chipKeys, multiValueKeys)],
 			chipKeys,
 			freeText,
+			multiValueKeys,
 		);
 		return { query, freeText };
 	};
@@ -1340,7 +1367,7 @@ export const useFilterCombobox = ({
 		if (query !== lastEmittedRef.current) {
 			emitQuery(query);
 		}
-		if (queryToChips(typedFreeText, chipKeys).length > 0) {
+		if (queryToChips(typedFreeText, chipKeys, multiValueKeys).length > 0) {
 			dispatch({ type: "typeFreeText", value: freeText });
 		}
 	};
@@ -1436,9 +1463,10 @@ export const useFilterCombobox = ({
 		const fragments = nextValue.split(/\s+/).filter(Boolean);
 		const inProgress = endsWithSpace ? "" : (fragments.pop() ?? "");
 		const settledText = fragments.join(" ");
-		const settledChips = queryToChips(settledText, chipKeys);
+		const settledChips = queryToChips(settledText, chipKeys, multiValueKeys);
 		const inProgressIsPartialChip =
-			inProgress.length > 0 && queryToChips(inProgress, chipKeys).length > 0;
+			inProgress.length > 0 &&
+			queryToChips(inProgress, chipKeys, multiValueKeys).length > 0;
 
 		if (settledChips.length > 0 || inProgressIsPartialChip) {
 			const settledFreeText = commitTypedText(settledText);
@@ -1486,6 +1514,7 @@ export const useFilterCombobox = ({
 				lastEmittedChips().filter((entry) => entry !== token),
 				chipKeys,
 				extractFreeText(lastEmittedRef.current, chipKeys),
+				multiValueKeys,
 			),
 		);
 	};

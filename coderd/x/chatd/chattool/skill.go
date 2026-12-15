@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	maxSkillMetaBytes = workspacesdk.MaxSkillMetaBytes
+	maxSkillMetaBytes = codersdk.MaxSkillContentBytes
 	maxSkillFileBytes = 512 * 1024
 
 	// AvailableSkillsOpenTag is the XML start tag for the skill index block.
@@ -58,7 +58,7 @@ type SkillMeta struct {
 // when a person invokes it. A skill without a pinned meta file stays
 // model-invocable.
 func (s SkillMeta) ModelInvocable() bool {
-	return !workspacesdk.SkillDisablesModelInvocation(s.pinnedMeta())
+	return !codersdk.SkillDisablesModelInvocation(s.pinnedMeta())
 }
 
 func (s SkillMeta) pinnedMeta() string {
@@ -229,7 +229,7 @@ func loadPinnedWorkspaceSkillContent(
 // PinnedWorkspaceSkillBody parses the body of a workspace skill from the
 // SKILL.md pinned in the workspace context snapshot.
 func PinnedWorkspaceSkillBody(skill SkillMeta) (string, error) {
-	_, _, body, err := workspacesdk.ParseSkillFrontmatter(skill.pinnedMeta())
+	_, _, body, err := codersdk.ParseSkillFrontmatter(skill.pinnedMeta())
 	if err != nil {
 		return "", xerrors.Errorf("parse skill frontmatter: %w", err)
 	}
@@ -351,7 +351,7 @@ type ReadSkillOptions struct {
 	// organization, or project skill. It returns skillspkg.ErrSkillNotFound
 	// when the skill is gone, disabled, or no longer readable by the chat
 	// owner.
-	LoadStoredSkillBody func(context.Context, skillspkg.Skill) (skillspkg.ParsedSkill, error)
+	LoadStoredSkillBody func(context.Context, skillspkg.Skill) (string, error)
 }
 
 // ReadSkillArgs are the parameters accepted by read_skill.
@@ -393,7 +393,7 @@ func ReadSkill(options ReadSkillOptions) fantasy.AgentTool {
 						"stored skill loader is not configured",
 					), nil
 				}
-				content, err := options.LoadStoredSkillBody(ctx, resolved.Skill)
+				body, err := options.LoadStoredSkillBody(ctx, resolved.Skill)
 				if err != nil {
 					if xerrors.Is(err, skillspkg.ErrSkillNotFound) {
 						return skillNotFoundResponse(args.Name), nil
@@ -404,7 +404,7 @@ func ReadSkill(options ReadSkillOptions) fantasy.AgentTool {
 				}
 				return toolResponse(map[string]any{
 					"name":  args.Name,
-					"body":  content.Body,
+					"body":  body,
 					"files": []string{},
 				}), nil
 			case skillspkg.SourceWorkspace:

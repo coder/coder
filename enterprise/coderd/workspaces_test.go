@@ -1753,7 +1753,18 @@ func TestWorkspaceAutobuild(t *testing.T) {
 		for range 7 {
 			next = sched.Next(next)
 
+			// Server-side WebSockets opened by the previous iteration's
+			// build helpers register WSWatcher tickers on this clock and
+			// stop them asynchronously after the client disconnects. The
+			// mock clock refuses to Set past a pending ticker, so wait for
+			// them to stop before jumping ahead.
+			ctx := testutil.Context(t, testutil.WaitShort)
+			testutil.Eventually(ctx, t, func(context.Context) bool {
+				_, pending := clock.Peek()
+				return !pending
+			}, testutil.IntervalFast, "WSWatcher tickers were not stopped")
 			clock.Set(next)
+			require.Equal(t, next, clock.Now())
 			p, err := coderdtest.GetProvisionerForTags(db, time.Now(), ws.OrganizationID, nil)
 			require.NoError(t, err)
 			coderdtest.UpdateProvisionerLastSeenAt(t, db, p.ID, next)

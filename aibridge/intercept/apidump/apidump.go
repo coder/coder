@@ -302,7 +302,9 @@ func prettyPrintJSON(body []byte) []byte {
 
 	result := body
 	if json.Valid(body) {
-		result = pretty.Pretty(body)
+		// Width 0 puts every element on its own line. pretty v1.3.0 started
+		// joining short objects onto one line at its default width of 80.
+		result = pretty.PrettyOptions(body, &pretty.Options{Indent: "  "})
 	}
 
 	return result

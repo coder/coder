@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func Test_sshConfigSplitOnCoderSection(t *testing.T) {
@@ -554,6 +556,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 		opts    sshConfigOptions
 		want    []string // substrings that must appear
 		notWant []string // substrings that must not appear
+		error   string   // expected error, if any
 	}{
 		{
 			name: "wildcard suffix",
@@ -703,6 +706,23 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 			},
 			notWant: []string{"Host coder.*", "Host *.testy"},
 		},
+		{
+			name: "no-wildcard with invalid host",
+			opts: sshConfigOptions{
+				coderBinaryPath:  "/usr/bin/coder",
+				globalConfigPath: "/tmp/coder",
+				userHostPrefix:   "coder.",
+				hostnameSuffix:   "coder",
+				noWildcard:       true,
+				hostNames: []string{
+					"workspace1",
+					"d\n\tProxyCommand pwned'\nHost x",
+					"workspace2",
+				},
+				waitEnum: "auto",
+			},
+			error: "must be alphanumeric",
+		},
 	}
 
 	for _, tt := range tests {
@@ -711,14 +731,17 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 
 			var buf bytes.Buffer
 			err := tt.opts.writeToBuffer(&buf)
-			require.NoError(t, err)
-
-			got := buf.String()
-			for _, w := range tt.want {
-				assert.Contains(t, got, w, "expected substring not found")
-			}
-			for _, nw := range tt.notWant {
-				assert.NotContains(t, got, nw, "unexpected substring found")
+			if tt.error != "" {
+				require.ErrorContains(t, err, tt.error)
+			} else {
+				require.NoError(t, err)
+				got := buf.String()
+				for _, w := range tt.want {
+					assert.Contains(t, got, w, "expected substring not found")
+				}
+				for _, nw := range tt.notWant {
+					assert.NotContains(t, got, nw, "unexpected substring found")
+				}
 			}
 		})
 	}
@@ -734,11 +757,11 @@ func Test_noWildcardHostNames(t *testing.T) {
 		}
 		return r
 	}
-	workspace := func(name string, workspaceID uuid.UUID, resources ...codersdk.WorkspaceResource) codersdk.Workspace {
+	workspace := func(name, ownerName string, workspaceID uuid.UUID, resources ...codersdk.WorkspaceResource) codersdk.Workspace {
 		return codersdk.Workspace{
 			ID:        workspaceID,
 			Name:      name,
-			OwnerName: "alice",
+			OwnerName: ownerName,
 			LatestBuild: codersdk.WorkspaceBuild{
 				TemplateVersionID: uuid.New(),
 				Resources:         resources,
@@ -755,30 +778,57 @@ func Test_noWildcardHostNames(t *testing.T) {
 		},
 	}
 
-	got := noWildcardHostNames([]codersdk.Workspace{
+	workspaces := []codersdk.Workspace{
 		// Agents of a running workspace come from its latest build, sorted,
 		// skipping names that are unsafe to interpolate into SSH config.
-		workspace("running", fetched, resource(codersdk.WorkspaceTransitionStart, "web", "dev", "dev_box", "bad name", "bad\nname", "bad*", "bad.name", "bad;name", "-bad", "bad--name")),
+		workspace("running", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "web", "dev", "dev_box", "bad name", "bad\nname", "bad*", "bad.name", "bad;name", "-bad", "bad--name", "__dev__")),
 		// A stopped workspace uses its last successful start resources.
-		workspace("stopped", fetched, resource(codersdk.WorkspaceTransitionStop)),
+		workspace("stopped", "alice", fetched, resource(codersdk.WorkspaceTransitionStop)),
 		// If previous start resources could not be fetched, only the workspace
 		// itself gets an entry.
-		workspace("unknown", missing),
+		workspace("unknown", "alice", missing),
 		// So does a workspace whose name is not a valid name, such as one
 		// created before underscores were rejected.
-		workspace("legacy_name", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
-	}, workspaceResources)
+		workspace("legacy_name", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		// Invalid workspace and owner names are ignored.
+		workspace("d\n\tProxyCommand pwned'\nHost x", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("foo", "a\n\tProxyCommand pwnd'\nHost x", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("bar", "alice_bob", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+	}
 
-	require.Equal(t, []string{
-		"running",
-		"dev.running.alice",
-		"dev_box.running.alice",
-		"web.running.alice",
-		"stopped",
-		"main.stopped.alice",
-		"unknown",
-		"legacy_name",
-	}, got)
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		got := noWildcardHostNames(io.Discard, workspaces, workspaceResources)
+		require.Equal(t, []string{
+			"running",
+			"__dev__.running.alice",
+			"dev.running.alice",
+			"dev_box.running.alice",
+			"web.running.alice",
+			"stopped",
+			"main.stopped.alice",
+			"unknown",
+			"legacy_name",
+		}, got)
+	})
+
+	// Ensure that what noWildcardHostNames returns, writeToBuffer accepts.
+	// Essentially a sanity check that writeToBuffer's validation is a superset of
+	// the workspace, owner, and agent name validations.
+	t.Run("writeToBuffer", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		opts := sshConfigOptions{
+			coderBinaryPath:  "/usr/bin/coder",
+			globalConfigPath: "/tmp/coder",
+			hostnameSuffix:   "coder",
+			noWildcard:       true,
+			hostNames:        noWildcardHostNames(io.Discard, workspaces, workspaceResources),
+			waitEnum:         "auto",
+		}
+		err := opts.writeToBuffer(&buf)
+		require.NoError(t, err)
+	})
 }
 
 func Test_previousStartResources(t *testing.T) {
@@ -864,6 +914,50 @@ func Test_previousStartResources(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestLegacyNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := legacyNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
+func TestAgentNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Terraform:   true,
+		Length:      true,
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := agentNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
+func TestHostnameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Terraform:   true,
+		Length:      true,
+		Periods:     true,
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := hostnameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
 		})
 	}
 }

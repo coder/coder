@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
-import type { ChatModel } from "#/api/typesGenerated";
+import type { ChatModel, Organization } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { Badge } from "#/components/Badge/Badge";
 import { TableCell, TableRow } from "#/components/Table/Table";
@@ -11,9 +11,12 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
+import { OrganizationCell } from "./ModelRowCells";
 
 type ModelRowProps = {
 	model: ChatModel;
+	/** Renders the Organization column when set. */
+	organization?: Organization;
 	providerLabel: string;
 	providerTypeByID: ReadonlyMap<string, string>;
 	/** Icon configured on the model's provider, if any. */
@@ -23,15 +26,9 @@ type ModelRowProps = {
 	onClick: () => void;
 };
 
-const formatContextLimit = (contextLimit: number): string => {
-	if (!Number.isFinite(contextLimit)) {
-		return "N/A";
-	}
-	return `${contextLimit.toLocaleString("en-US")} tokens`;
-};
-
 export const ModelRow: React.FC<ModelRowProps> = ({
 	model,
+	organization,
 	providerLabel,
 	providerTypeByID,
 	providerIcon,
@@ -128,6 +125,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 					</div>
 				</div>
 			</TableCell>
+			<OrganizationCell organization={organization} />
 			<TableCell className="min-w-0">
 				{hasProvider ? (
 					<span
@@ -146,16 +144,6 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 						Unset
 					</span>
 				)}
-			</TableCell>
-			<TableCell className="min-w-0">
-				<span
-					className={cn(
-						"block truncate text-sm font-medium leading-6",
-						model.enabled ? "text-content-secondary" : "text-content-disabled",
-					)}
-				>
-					{formatContextLimit(model.context_limit)}
-				</span>
 			</TableCell>
 			<TableCell className="w-10 text-center">
 				<div className="flex justify-end items-center gap-8 pr-4">

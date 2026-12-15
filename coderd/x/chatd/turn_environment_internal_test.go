@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"charm.land/fantasy"
@@ -778,6 +779,70 @@ func TestBuildTurnEnvironmentSubagentUsesOwnerSyntheticAPIKey(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, gatewayKey.ID, prepared.ModelBuildOptions.ActiveAPIKeyID)
+}
+
+type buildReadCountStore struct {
+	database.Store
+
+	ownerRoles atomic.Int64
+	providers  atomic.Int64
+	ownerKeys  atomic.Int64
+}
+
+func (s *buildReadCountStore) GetAuthorizationUserRoles(ctx context.Context, userID uuid.UUID) (database.GetAuthorizationUserRolesRow, error) {
+	s.ownerRoles.Add(1)
+	return s.Store.GetAuthorizationUserRoles(ctx, userID)
+}
+
+func (s *buildReadCountStore) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	s.providers.Add(1)
+	return s.Store.GetAIProviderSummaryByID(ctx, id)
+}
+
+func (s *buildReadCountStore) GetUserAIProviderKeyByProviderID(ctx context.Context, arg database.GetUserAIProviderKeyByProviderIDParams) (database.UserAIProviderKey, error) {
+	s.ownerKeys.Add(1)
+	return s.Store.GetUserAIProviderKeyByProviderID(ctx, arg)
+}
+
+func TestBuildTurnEnvironmentReadsOwnerAndModelOnce(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	ctx := chatdTestContext(t)
+	user := dbgen.User(t, db, database.User{})
+	org := dbgen.Organization(t, db, database.Organization{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+	provider := dbgen.AIProviderWithOptionalKey(t, db, database.AIProvider{Type: database.AIProviderTypeOpenai}, "test-key")
+	modelConfig := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		Model:          "gpt-4o-mini",
+		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
+		OrganizationID: org.ID,
+	}, func(p *database.InsertChatModelConfigParams) {
+		p.Enabled = true
+	})
+	chat := dbgen.Chat(t, db, database.Chat{
+		OrganizationID:    org.ID,
+		OwnerID:           user.ID,
+		LastModelConfigID: modelConfig.ID,
+	})
+	dbgen.ChatMessage(t, db, database.ChatMessage{
+		ChatID:        chat.ID,
+		Role:          database.ChatMessageRoleAssistant,
+		Content:       mustMarshalText(t, "answered"),
+		ModelConfigID: uuid.NullUUID{UUID: modelConfig.ID, Valid: true},
+	})
+
+	store := &buildReadCountStore{Store: db}
+	server := newInternalTestServer(t, store, ps,
+		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
+	)
+	env, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: chat})
+	require.NoError(t, err)
+	t.Cleanup(env.Close)
+
+	require.EqualValues(t, 1, store.ownerRoles.Load(), "owner roles")
+	require.EqualValues(t, 1, store.providers.Load(), "AI provider")
+	require.EqualValues(t, 1, store.ownerKeys.Load(), "owner provider key")
 }
 
 // TestBuildTurnEnvironmentToolPolicy checks the tools and system overlays each

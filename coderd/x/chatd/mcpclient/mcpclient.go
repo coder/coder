@@ -1614,6 +1614,12 @@ func oauth2Token(tok database.MCPServerUserToken) *oauth2.Token {
 	return t
 }
 
+// UserTokenExpired reports whether tok's expiry has passed or falls inside
+// oauth2's 10 s expiry delta, which is when RefreshUserToken refreshes it.
+func UserTokenExpired(tok database.MCPServerUserToken) bool {
+	return tok.Expiry.Valid && !oauth2Token(tok).Valid()
+}
+
 // RefreshOAuth2Token checks whether the given MCP user token is
 // expired (or within 10 seconds of expiry) and refreshes it using
 // the OAuth2 credentials from the server config, sending the config's

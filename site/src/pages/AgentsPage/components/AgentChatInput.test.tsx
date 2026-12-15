@@ -530,6 +530,38 @@ describe("AgentChatInput", () => {
 		).toHaveFocus();
 	});
 
+	it("marks only the attached workspace as current in the workspace picker", async () => {
+		const user = userEvent.setup();
+		stubViewport(true, belowMdViewportMediaQuery);
+		const mockOtherWorkspace = {
+			...MockWorkspace,
+			id: "other-workspace-id",
+			name: "other-workspace",
+		};
+		renderInput(
+			<AgentChatInput
+				{...inputProps}
+				workspaceOptions={[MockWorkspace, mockOtherWorkspace]}
+				selectedWorkspaceId={mockOtherWorkspace.id}
+				onWorkspaceChange={vi.fn()}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "More options" }));
+		await user.click(
+			await screen.findByRole("button", { name: "Attach workspace" }),
+		);
+
+		const chosen = await screen.findByRole("option", {
+			name: mockOtherWorkspace.name,
+		});
+		expect(chosen).toHaveAttribute("aria-selected", "true");
+		expect(chosen).toHaveAttribute("aria-current", "true");
+		const other = screen.getByRole("option", { name: MockWorkspace.name });
+		expect(other).toHaveAttribute("aria-selected", "false");
+		expect(other).toHaveAttribute("aria-current", "false");
+	});
+
 	it("enables an unselected MCP server from the MCP servers submenu", async () => {
 		const user = userEvent.setup();
 		const onMCPSelectionChange = vi.fn();
