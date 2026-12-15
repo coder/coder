@@ -85,21 +85,19 @@ const CSPBlockedContent: React.FC<CSPBlockedProps> = ({
 						<NewTabLabel />
 					</a>
 				</Button>
-				{!block.byCoderPolicy && (
-					<Button size="sm" variant="outline" asChild>
-						<a
-							href={docs(
-								"/admin/networking/wildcard-access-url#apps-in-the-dashboard",
-							)}
-							target="_blank"
-							rel="noreferrer"
-						>
-							<SquareArrowOutUpRightIcon />
-							Learn more about blocked apps
-							<NewTabLabel />
-						</a>
-					</Button>
-				)}
+				<Button size="sm" variant="outline" asChild>
+					<a
+						href={docs(
+							"/admin/networking/wildcard-access-url#apps-in-the-dashboard",
+						)}
+						target="_blank"
+						rel="noreferrer"
+					>
+						<SquareArrowOutUpRightIcon />
+						Learn more about blocked apps
+						<NewTabLabel />
+					</a>
+				</Button>
 			</div>
 		</BlockedLayout>
 	);
@@ -116,8 +114,9 @@ const CSPBlockedMessage: React.FC<CSPBlockedProps> = ({
 	if (block.byCoderPolicy) {
 		return (
 			<>
-				Coder's security policy did not allow {origin} when this page loaded.
-				Reload the page to get the current policy.
+				Coder's security policy blocked {origin} or a page that it redirects to.
+				Reload the page to get the current policy. If the app is still blocked,
+				open it in a new tab.
 			</>
 		);
 	}
