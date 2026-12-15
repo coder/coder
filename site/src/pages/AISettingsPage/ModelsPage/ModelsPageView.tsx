@@ -1,6 +1,11 @@
 import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
+import type {
+	AIModel,
+	AIModelState,
+	ChatModel,
+	Organization,
+} from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { DropdownMenuItem } from "#/components/DropdownMenu/DropdownMenu";
 import type { UseFilterResult } from "#/components/Filter/Filter";
@@ -43,6 +48,12 @@ const MODELS_PAGE_SIZE = 10;
 /** Search param holding the current page of the models table. */
 export const MODELS_PAGE_PARAM = "page";
 
+/** Reads the page search param. A missing, invalid, or non-positive page is page 1. */
+const parsePageParam = (value: string | null): number => {
+	const page = Number.parseInt(value ?? "1", 10);
+	return Number.isNaN(page) || page <= 0 ? 1 : page;
+};
+
 /** Pages the filtered models of the listed kind and renders the page's rows. */
 function listModelRows<T>(
 	filteredModels: readonly T[],
@@ -61,6 +72,70 @@ function listModelRows<T>(
 		hasNextPage,
 	};
 }
+
+/** The organization a model belongs to, or the fallback when it isn't accessible. */
+const organizationOf = (
+	organizationByID: ReadonlyMap<string, Organization>,
+	fallback: Organization,
+	organizationID: string,
+): Organization => organizationByID.get(organizationID) ?? fallback;
+
+type ModelsTableHeaderProps = {
+	showOrganizations: boolean;
+	/** Shows the AI Governance columns instead of the open-model column. */
+	isAdminView: boolean;
+};
+
+const ModelsTableHeader: React.FC<ModelsTableHeaderProps> = ({
+	showOrganizations,
+	isAdminView,
+}) => (
+	<TableHeader>
+		<TableRow>
+			<TableHead>Name</TableHead>
+			{showOrganizations && (
+				<TableHead className="w-1/4">Organization</TableHead>
+			)}
+			<TableHead className="w-1/4">Provider</TableHead>
+			{isAdminView ? (
+				<>
+					<TableHead className="w-36">AI Gateway</TableHead>
+					<TableHead className="w-32">Coder Agents</TableHead>
+				</>
+			) : (
+				<TableHead className="w-12">
+					<span className="sr-only">Open model</span>
+				</TableHead>
+			)}
+		</TableRow>
+	</TableHeader>
+);
+
+/**
+ * Lists the page of AI Governance model rows, with an organization when the
+ * Organization column shows.
+ */
+const listAIModelRows = (
+	aiModels: readonly AIModel[],
+	filter: { provider: string | undefined; search: string },
+	page: number,
+	organizationFor: (organizationID: string) => Organization,
+	showOrganizations: boolean,
+) =>
+	listModelRows(
+		filterAIModels(aiModels, filter),
+		aiModels.length,
+		page,
+		(model) => (
+			<AIModelRow
+				key={model.id}
+				model={model}
+				organization={
+					showOrganizations ? organizationFor(model.organization_id) : undefined
+				}
+			/>
+		),
+	);
 
 const getProviderIconByModelId = (
 	providerStates: readonly ProviderState[],
@@ -121,6 +196,30 @@ const AddModelDropdown: React.FC<AddModelDropdownProps> = ({
 	);
 };
 
+type EmptyState = {
+	message: string;
+	description: string;
+	/** Whether the empty state offers the Add model action. */
+	offersAddModel: boolean;
+};
+
+const EMPTY_STATES: Record<AIModelState, EmptyState> = {
+	active: {
+		message: "No models configured",
+		description: "Configured models will appear here.",
+		offersAddModel: true,
+	},
+	retired: {
+		message: "No retired models",
+		description: "Models you retire will appear here.",
+		offersAddModel: false,
+	},
+};
+
+/** The empty state for the listed state. Only the admin view lists retired models. */
+const emptyStateFor = (isAdminView: boolean, state: AIModelState): EmptyState =>
+	EMPTY_STATES[isAdminView ? state : "active"];
+
 type ModelsTableContentProps = {
 	isLoading: boolean;
 	/** The list failed to load. The error is shown above the table. */
@@ -130,9 +229,9 @@ type ModelsTableContentProps = {
 	/** Models are configured, but none match the filter. */
 	noMatches: boolean;
 	showOrganizations: boolean;
-	/** The list shows retired AI Governance models, so the empty state names them. */
-	isRetiredView: boolean;
-	/** Action offered when no models are configured. */
+	/** What the table shows when the listed state has no models. */
+	emptyState: EmptyState;
+	/** Action offered when no models are configured, if emptyState offers it. */
 	emptyCta: React.ReactNode;
 	/** The rows of the current page. */
 	children: React.ReactNode;
@@ -145,7 +244,7 @@ const ModelsTableContent: React.FC<ModelsTableContentProps> = ({
 	isEmpty,
 	noMatches,
 	showOrganizations,
-	isRetiredView,
+	emptyState,
 	emptyCta,
 	children,
 }) => {
@@ -158,13 +257,9 @@ const ModelsTableContent: React.FC<ModelsTableContentProps> = ({
 	if (isEmpty) {
 		return (
 			<TableEmpty
-				message={isRetiredView ? "No retired models" : "No models configured"}
-				description={
-					isRetiredView
-						? "Models you retire will appear here."
-						: "Configured models will appear here."
-				}
-				cta={emptyCta}
+				message={emptyState.message}
+				description={emptyState.description}
+				cta={emptyState.offersAddModel ? emptyCta : undefined}
 			/>
 		);
 	}
@@ -181,6 +276,50 @@ const ModelsTableContent: React.FC<ModelsTableContentProps> = ({
 		);
 	}
 	return children;
+};
+
+type ModelsPaginationProps = {
+	listing: ReturnType<typeof listModelRows>;
+	/** Adds the unfiltered total to the count. */
+	hasFilters: boolean;
+	onPageChange: (page: number) => void;
+};
+
+/** The page controls and model count under the table. Nothing renders without matches. */
+const ModelsPagination: React.FC<ModelsPaginationProps> = ({
+	listing,
+	hasFilters,
+	onPageChange,
+}) => {
+	if (listing.filteredCount === 0) {
+		return null;
+	}
+	return (
+		<div className="flex items-center justify-between pt-4">
+			<div className="flex-1">
+				<PaginationWidgetBase
+					currentPage={listing.clampedPage}
+					pageSize={MODELS_PAGE_SIZE}
+					totalRecords={listing.filteredCount}
+					onPageChange={onPageChange}
+					hasPreviousPage={listing.hasPreviousPage}
+					hasNextPage={listing.hasNextPage}
+				/>
+			</div>
+			<span className="text-xs text-content-secondary">
+				Showing <strong className="font-medium">{listing.rows.length}</strong>{" "}
+				of <strong className="font-medium">{listing.filteredCount}</strong>{" "}
+				models
+				{hasFilters && (
+					<>
+						{" "}
+						(filtered from{" "}
+						<strong className="font-medium">{listing.totalCount}</strong>)
+					</>
+				)}
+			</span>
+		</div>
+	);
 };
 
 type ModelsPageViewProps = {
@@ -232,11 +371,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		search: searchQuery,
 		state,
 	} = parseModelsFilter(filter.query);
-	const rawPage = Number.parseInt(
-		searchParams.get(MODELS_PAGE_PARAM) ?? "1",
-		10,
-	);
-	const page = Number.isNaN(rawPage) || rawPage <= 0 ? 1 : rawPage;
+	const page = parsePageParam(searchParams.get(MODELS_PAGE_PARAM));
 
 	const updateSearchParams = useUpdateSearchParams();
 
@@ -276,25 +411,37 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		return map;
 	}, [providerStates]);
 
+	const renderModelRow = (model: ChatModel) => {
+		const modelOrganization = organizationOf(
+			organizationByID,
+			organization,
+			model.organization_id,
+		);
+		return (
+			<ModelRow
+				key={model.id}
+				model={model}
+				organization={showOrganizations ? modelOrganization : undefined}
+				providerLabel={providerLabelByModelId.get(model.id) ?? ""}
+				providerTypeByID={providerTypeByID}
+				providerIcon={providerIconByModelId.get(model.id)}
+				hasProvider={hasProviderByModelId.get(model.id) ?? false}
+				providerEnabled={providerEnabledByModelId.get(model.id) ?? false}
+				onClick={() =>
+					void navigate(
+						organizationModelPath(modelOrganization, model.id, searchParams),
+					)
+				}
+			/>
+		);
+	};
 	const listing = isAdminView
-		? listModelRows(
-				filterAIModels(aiModels, {
-					provider: providerFilter,
-					search: searchQuery,
-				}),
-				aiModels.length,
+		? listAIModelRows(
+				aiModels,
+				{ provider: providerFilter, search: searchQuery },
 				page,
-				(model) => (
-					<AIModelRow
-						key={model.id}
-						model={model}
-						organization={
-							showOrganizations
-								? (organizationByID.get(model.organization_id) ?? organization)
-								: undefined
-						}
-					/>
-				),
+				(id) => organizationOf(organizationByID, organization, id),
+				showOrganizations,
 			)
 		: listModelRows(
 				filterModels(
@@ -305,33 +452,8 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 				),
 				models.length,
 				page,
-				(model) => {
-					const modelOrganization =
-						organizationByID.get(model.organization_id) ?? organization;
-					return (
-						<ModelRow
-							key={model.id}
-							model={model}
-							organization={showOrganizations ? modelOrganization : undefined}
-							providerLabel={providerLabelByModelId.get(model.id) ?? ""}
-							providerTypeByID={providerTypeByID}
-							providerIcon={providerIconByModelId.get(model.id)}
-							hasProvider={hasProviderByModelId.get(model.id) ?? false}
-							providerEnabled={providerEnabledByModelId.get(model.id) ?? false}
-							onClick={() =>
-								void navigate(
-									organizationModelPath(
-										modelOrganization,
-										model.id,
-										searchParams,
-									),
-								)
-							}
-						/>
-					);
-				},
+				renderModelRow,
 			);
-	const isRetiredView = isAdminView && state === "retired";
 	const hasFilters = searchQuery.length > 0 || providerFilter !== undefined;
 
 	const handlePageChange = (newPage: number) => {
@@ -372,25 +494,10 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 				isAdminView={isAdminView}
 			/>
 			<Table className="table-fixed" aria-label="Models">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Name</TableHead>
-						{showOrganizations && (
-							<TableHead className="w-1/4">Organization</TableHead>
-						)}
-						<TableHead className="w-1/4">Provider</TableHead>
-						{isAdminView ? (
-							<>
-								<TableHead className="w-36">AI Gateway</TableHead>
-								<TableHead className="w-32">Coder Agents</TableHead>
-							</>
-						) : (
-							<TableHead className="w-12">
-								<span className="sr-only">Open model</span>
-							</TableHead>
-						)}
-					</TableRow>
-				</TableHeader>
+				<ModelsTableHeader
+					showOrganizations={showOrganizations}
+					isAdminView={isAdminView}
+				/>
 				<TableBody size="lg">
 					<ModelsTableContent
 						isLoading={isLoading}
@@ -398,9 +505,9 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 						isEmpty={listing.totalCount === 0 && !organizationFilterMatchesNone}
 						noMatches={listing.filteredCount === 0}
 						showOrganizations={showOrganizations}
-						isRetiredView={isRetiredView}
+						emptyState={emptyStateFor(isAdminView, state)}
 						emptyCta={
-							!isRetiredView && addModelOrganization ? (
+							addModelOrganization ? (
 								<AddModelDropdown
 									organization={addModelOrganization}
 									providerStates={providerStates}
@@ -413,33 +520,11 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 					</ModelsTableContent>
 				</TableBody>
 			</Table>
-			{listing.filteredCount > 0 && (
-				<div className="flex items-center justify-between pt-4">
-					<div className="flex-1">
-						<PaginationWidgetBase
-							currentPage={listing.clampedPage}
-							pageSize={MODELS_PAGE_SIZE}
-							totalRecords={listing.filteredCount}
-							onPageChange={handlePageChange}
-							hasPreviousPage={listing.hasPreviousPage}
-							hasNextPage={listing.hasNextPage}
-						/>
-					</div>
-					<span className="text-xs text-content-secondary">
-						Showing{" "}
-						<strong className="font-medium">{listing.rows.length}</strong> of{" "}
-						<strong className="font-medium">{listing.filteredCount}</strong>{" "}
-						models
-						{hasFilters && (
-							<>
-								{" "}
-								(filtered from{" "}
-								<strong className="font-medium">{listing.totalCount}</strong>)
-							</>
-						)}
-					</span>
-				</div>
-			)}
+			<ModelsPagination
+				listing={listing}
+				hasFilters={hasFilters}
+				onPageChange={handlePageChange}
+			/>
 		</div>
 	);
 };

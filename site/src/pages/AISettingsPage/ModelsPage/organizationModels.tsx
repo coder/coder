@@ -198,3 +198,22 @@ export const useOrganizationModelsPath = (): string => {
 	const [searchParams] = useSearchParams();
 	return organizationModelsPath(organization, searchParams);
 };
+
+/**
+ * Whether the page lists AI Governance models instead of Coder Agents models.
+ * It needs the AI Governance license, whose endpoints refuse requests without
+ * it, and AI Governance read access in every listed organization, so one
+ * table never mixes the two kinds of rows.
+ */
+export const canUseAdminView = (
+	aiGovernanceLicensed: boolean,
+	listedOrganizations: readonly Organization[],
+	permissionsByOrganization?: Readonly<
+		Record<string, OrganizationPermissions | undefined>
+	>,
+): boolean =>
+	aiGovernanceLicensed &&
+	listedOrganizations.length > 0 &&
+	listedOrganizations.every(
+		(org) => permissionsByOrganization?.[org.id]?.viewAIModelConfigs === true,
+	);

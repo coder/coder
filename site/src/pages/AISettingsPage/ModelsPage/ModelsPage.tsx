@@ -21,6 +21,7 @@ import {
 } from "./modelsList";
 import {
 	addModelOrganizationFor,
+	canUseAdminView,
 	useOrganizationModels,
 } from "./organizationModels";
 
@@ -35,6 +36,28 @@ const isModelsPageLoading = (
 ): boolean =>
 	listQueries.some((query) => query.isLoading) ||
 	(providersLoading && providerFilter !== undefined);
+
+type ListQuery = { data?: unknown; error: unknown };
+
+/**
+ * The errors the page reports. The layout reports organizations whose Coder
+ * Agents models failed to load, so the page reports the providers request
+ * and, in the admin view, the AI Governance models requests.
+ */
+const listLoadState = (
+	listQueries: readonly ListQuery[],
+	aiModelQueries: readonly ListQuery[],
+	providersError: unknown,
+) => {
+	const hasData = listQueries.some((query) => query.data !== undefined);
+	const error =
+		aiModelQueries.find((query) => query.error)?.error ?? providersError;
+	return {
+		loadError: hasData ? null : error,
+		modelsFailed: !hasData && listQueries.some((query) => query.error),
+		partialError: hasData ? error : null,
+	};
+};
 
 const ModelsPage: React.FC = () => {
 	const {
@@ -63,15 +86,11 @@ const ModelsPage: React.FC = () => {
 		organizationFilter,
 		accessibleOrganizations,
 	);
-	// The admin view needs the AI Governance license, whose endpoints refuse
-	// requests without it, and AI Governance read access in every listed
-	// organization, so one table never mixes the two kinds of rows.
-	const isAdminView =
-		entitlements.features.aibridge.enabled &&
-		selectedOrganizations.length > 0 &&
-		selectedOrganizations.every(
-			(org) => permissionsByOrganization?.[org.id]?.viewAIModelConfigs,
-		);
+	const isAdminView = canUseAdminView(
+		entitlements.features.aibridge.enabled,
+		selectedOrganizations,
+		permissionsByOrganization,
+	);
 	const addModelOrganization = addModelOrganizationFor(
 		organization,
 		permissions,
@@ -116,14 +135,12 @@ const ModelsPage: React.FC = () => {
 		selectedOrganizations,
 	);
 
-	// The layout reports organizations whose Coder Agents models failed to
-	// load, so the page reports the providers request and, in the admin view,
-	// the AI Governance models requests.
 	const listQueries = isAdminView ? aiModelQueries : modelQueries;
-	const hasData = listQueries.some((query) => query.data !== undefined);
-	const aiModelsError = aiModelQueries.find((query) => query.error)?.error;
-	const loadError = hasData ? null : (aiModelsError ?? providersQuery.error);
-	const modelsFailed = !hasData && listQueries.some((query) => query.error);
+	const { loadError, modelsFailed, partialError } = listLoadState(
+		listQueries,
+		aiModelQueries,
+		providersQuery.error,
+	);
 
 	return (
 		<>
@@ -139,9 +156,7 @@ const ModelsPage: React.FC = () => {
 				)}
 				loadError={loadError}
 				modelsFailed={modelsFailed}
-				partialError={
-					loadError ? null : (aiModelsError ?? providersQuery.error)
-				}
+				partialError={partialError}
 				models={models}
 				isAdminView={isAdminView}
 				aiModels={aiModelList}
