@@ -25,21 +25,10 @@ type ListenerArgs<T> = {
 }[WebSocketEventType];
 
 /** A read-only JSON stream with removable listeners and explicit connection cleanup. */
-export type OneWayWebSocketApi<TData> = {
-	get url(): string;
-
-	addEventListener: <TEvent extends WebSocketEventType>(
-		eventType: TEvent,
-		callback: OneWayEventCallback<TData, TEvent>,
-	) => void;
-
-	removeEventListener: <TEvent extends WebSocketEventType>(
-		eventType: TEvent,
-		callback: OneWayEventCallback<TData, TEvent>,
-	) => void;
-
-	close: (closeCode?: number, reason?: string) => void;
-};
+export type OneWayWebSocketApi<TData> = Pick<
+	OneWayWebSocket<TData>,
+	"url" | "addEventListener" | "removeEventListener" | "close"
+>;
 
 type BrowserWebSocketInit = Readonly<{
 	apiRoute: string;
@@ -89,9 +78,7 @@ export function openBrowserWebSocket({
 }
 
 /** Receive JSON messages from a browser WebSocket without exposing a send method. */
-export class OneWayWebSocket<TData = unknown>
-	implements OneWayWebSocketApi<TData>
-{
+export class OneWayWebSocket<TData = unknown> {
 	readonly #socket: WebSocket;
 	readonly #errorListeners = new Set<(e: Event) => void>();
 	readonly #messages = new OneWayMessages<TData, MessageEvent<string>>();
@@ -105,12 +92,6 @@ export class OneWayWebSocket<TData = unknown>
 
 	get url(): string {
 		return this.#socket.url;
-	}
-
-	/** Subscribe to decoded messages without handling browser lifecycle events. */
-	subscribe(listener: (message: OneWayMessageEvent<TData>) => void) {
-		this.addEventListener("message", listener);
-		return () => this.removeEventListener("message", listener);
 	}
 
 	addEventListener<TEvent extends WebSocketEventType>(

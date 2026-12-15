@@ -79,14 +79,14 @@ it("preserves the browser event and does not mistake listener exceptions for par
 	const valid = new MessageEvent("message", { data: '{"value":5}' });
 	const listenerError = new Error("listener failed");
 	const other = vi.fn();
-	const unsubscribe = socket.subscribe(other);
+	socket.addEventListener("message", other);
 	onMessage.mockImplementationOnce(() => {
 		throw listenerError;
 	});
 	expect(() => server.publishMessage(valid)).toThrow(listenerError);
 	expect(onMessage).toHaveBeenCalledTimes(2);
 	expect(other).toHaveBeenCalledOnce();
-	unsubscribe();
+	socket.removeEventListener("message", other);
 	server.publishMessage(valid);
 	expect(other).toHaveBeenCalledOnce();
 	expect(onMessage).toHaveBeenLastCalledWith({

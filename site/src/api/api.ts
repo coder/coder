@@ -39,12 +39,7 @@ import type {
 	UsersRequest,
 } from "./typesGenerated";
 import * as TypesGen from "./typesGenerated";
-import {
-	type InboxFilters,
-	type OpenOptions,
-	WebSocketApi,
-	type WebSocketRequest,
-} from "./webSocketApi";
+import { type InboxFilters, logRequest, streamRequests } from "./webSocketApi";
 
 export { encodePathSegment };
 
@@ -54,42 +49,19 @@ export { encodePathSegment };
  */
 export const SessionTokenCookie = "coder_session_token";
 
-function openBrowserStream(
-	{ apiRoute, searchParams, onText }: WebSocketRequest,
-	token?: string,
-) {
-	const socket = createWebSocket(
-		apiRoute,
-		token,
-		new URLSearchParams(searchParams),
-	);
-	if (onText) {
-		socket.addEventListener("message", (event: MessageEvent<string>) =>
-			onText(event.data),
-		);
-	}
-	return socket;
-}
-
-const streams = new WebSocketApi(openBrowserStream);
-const buildStreams = new WebSocketApi((request) =>
-	openBrowserStream(request, API.getSessionToken()),
-);
-
-function oneWayWatch<T>(
-	watch: (id: string, options?: OpenOptions<T>) => WebSocket,
-) {
-	return (id: string) => new OneWayWebSocket<T>(watch(id));
-}
-
 /** Watch the current workspace and subsequent changes as full workspace snapshots. */
-export const watchWorkspace = oneWayWatch(streams.openWorkspace);
+export const watchWorkspace = (id: string) =>
+	new OneWayWebSocket<TypesGen.ServerSentEvent>(streamRequests.workspace(id));
 
 /** Each data event contains the agent's complete metadata list. */
-export const watchAgentMetadata = oneWayWatch(streams.openAgentMetadata);
+export const watchAgentMetadata = (id: string) =>
+	new OneWayWebSocket<TypesGen.ServerSentEvent>(streamRequests.metadata(id));
 
 /** Each frame contains the connected agent's complete container list. */
-export const watchAgentContainers = oneWayWatch(streams.openAgentContainers);
+export const watchAgentContainers = (id: string) =>
+	new OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse>(
+		streamRequests.containers(id),
+	);
 
 /** Follow batches of agent logs after the supplied log ID. */
 export const watchWorkspaceAgentLogs = (
@@ -97,12 +69,12 @@ export const watchWorkspaceAgentLogs = (
 	options?: { after?: number },
 ) =>
 	new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>(
-		streams.openWorkspaceAgentLogs(agentId, {
-			...options,
-			// Safari 16.5 can drop large compressed agent log batches.
-			noCompression:
-				userAgentParser(navigator.userAgent).browser.name === "Safari",
-		}),
+		// Safari 16.5 can drop large compressed agent log batches.
+		logRequest(
+			streamRequests.agentLogPath(agentId),
+			options?.after,
+			userAgentParser(navigator.userAgent).browser.name === "Safari",
+		),
 	);
 
 export const watchChat = (
@@ -262,19 +234,20 @@ export const watchBuildLogsByBuildId = (
 	buildId: string,
 	{ onMessage, onDone, onError, after }: WatchBuildLogsByBuildIdOptions,
 ) => {
-	const socket = buildStreams.openWorkspaceBuildLogs(buildId, {
+	const { apiRoute, searchParams } = logRequest(
+		streamRequests.buildLogPath(buildId),
 		after,
-		onMessage(frame) {
-			if (frame.parseError) {
-				if (onError) {
-					onError(frame.parseError);
-				} else {
-					console.warn("Unable to parse a build log message.");
-				}
-				return;
-			}
-			onMessage(frame.parsedMessage);
-		},
+	);
+	const socket = createWebSocket(
+		apiRoute,
+		API.getSessionToken(),
+		new URLSearchParams(searchParams),
+	);
+	const logs = new OneWayWebSocket<TypesGen.ProvisionerJobLog>(socket);
+	logs.addEventListener("message", (frame) => {
+		if (!frame.parseError) onMessage(frame.parsedMessage);
+		else if (onError) onError(frame.parseError);
+		else console.warn("Unable to parse a build log message.");
 	});
 
 	socket.addEventListener("error", () => {
@@ -3188,7 +3161,7 @@ class ApiMethods {
 		filters?: Pick<InboxFilters, "read_status">,
 	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> =>
 		new OneWayWebSocket<TypesGen.GetInboxNotificationResponse>(
-			streams.openInboxNotifications(filters),
+			streamRequests.inbox(filters),
 		);
 
 	getInboxNotifications = async (startingBeforeId?: string) => {

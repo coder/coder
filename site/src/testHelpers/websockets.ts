@@ -1,5 +1,6 @@
 import type { Mock } from "vitest";
 import { API } from "#/api/api";
+import type { WebSocketTransport } from "#/api/webSocketApi";
 import {
 	OneWayWebSocket,
 	type WebSocketEventType,
@@ -173,6 +174,22 @@ export function createMockWebSocket(
 	};
 
 	return [mockSocket, publisher] as const;
+}
+
+/** Expose each connection for tests that send frames across retries. */
+export function mockTransport() {
+	const servers: MockWebSocketServer[] = [];
+	const open = vi.fn<WebSocketTransport>(({ apiRoute, onText }) => {
+		const [socket, server] = createMockWebSocket(
+			`wss://example.test${apiRoute}`,
+		);
+		servers.push(server);
+		socket.addEventListener("message", (event: MessageEvent<string>) =>
+			onText(event.data),
+		);
+		return socket;
+	});
+	return { open, servers };
 }
 
 /** Pair the real one-way message parser with a controllable server. */

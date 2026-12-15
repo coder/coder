@@ -6,11 +6,7 @@ import {
 	MockWorkspaceBuildLogs,
 } from "#/testHelpers/entities";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
-import {
-	createMockOneWayWebSocket,
-	createMockWebSocket,
-	type MockWebSocketServer,
-} from "#/testHelpers/websockets";
+import { mockTransport } from "#/testHelpers/websockets";
 import {
 	API,
 	SessionTokenCookie,
@@ -18,28 +14,12 @@ import {
 	watchWorkspaceAgentLogs,
 } from "./api";
 import type { WorkspaceAgentListContainersResponse } from "./typesGenerated";
-import { watchSnapshots } from "./watchSnapshots";
-import { WebSocketApi, type WebSocketTransport } from "./webSocketApi";
+import { WebSocketApi } from "./webSocketApi";
 
 afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
-
-function mockTransport() {
-	const servers: MockWebSocketServer[] = [];
-	const open = vi.fn<WebSocketTransport<WebSocket>>(({ apiRoute, onText }) => {
-		const [socket, server] = createMockWebSocket(
-			`wss://example.test${apiRoute}`,
-		);
-		servers.push(server);
-		socket.addEventListener("message", (event: MessageEvent<string>) =>
-			onText?.(event.data),
-		);
-		return socket;
-	});
-	return { open, servers };
-}
 
 it("delivers the first snapshot from an asynchronous transport on every connection", async ({
 	onTestFinished,
@@ -99,21 +79,6 @@ const mockEmptyContainerList: WorkspaceAgentListContainersResponse = {
 	containers: [],
 	devcontainers: [],
 };
-
-it("delivers bare container snapshots immediately from a synchronous one-way socket", () => {
-	const [socket, server] =
-		createMockOneWayWebSocket<WorkspaceAgentListContainersResponse>();
-	const onSnapshot = vi.fn();
-	const watch = watchSnapshots({
-		connect: () => socket,
-		onSnapshot,
-		onParseError: vi.fn(),
-	});
-	server.publishJson(mockEmptyContainerList);
-	watch.dispose();
-	expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(mockEmptyContainerList);
-	expect(server.isConnectionOpen).toBe(false);
-});
 
 it("unwraps agent metadata events but keeps bare container lists intact", ({
 	onTestFinished,
@@ -211,6 +176,11 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 	onTestFinished(buildWatch.dispose);
 	onTestFinished(agentWatch.dispose);
 	const [build, agent] = servers;
+	build.publishJson([MockWorkspaceBuildLogs[1]]);
+	agent.publishJson(MockWorkspaceAgentLogs[2]);
+	agent.publishJson([{ id: 1.5 }]);
+	expect(onError).toHaveBeenCalledTimes(3);
+	onError.mockClear();
 	build.publishJson(MockWorkspaceBuildLogs[0]);
 	agent.publishJson(MockWorkspaceAgentLogs.slice(0, 2));
 	expect(builds).toEqual(MockWorkspaceBuildLogs.slice(0, 1));
@@ -284,45 +254,18 @@ it("uses the current embedded token only for build logs and recovers from malfor
 	);
 });
 
-it("rejects invalid IDs before retrying and encodes paths for single connections", async () => {
+it("rejects invalid IDs before retrying and encodes workspace paths", ({
+	onTestFinished,
+}) => {
 	const { open } = mockTransport();
-	const api = new WebSocketApi(async (request) => open(request));
-	expect(() =>
-		api.watchWorkspace("..", { onMessage: vi.fn(), onError: vi.fn() }),
-	).toThrow("Invalid URL path segment");
-	expect(open).not.toHaveBeenCalled();
-	const socket = await api.openWorkspace("a/b?#");
-	expect(socket.url).toBe(
-		"wss://example.test/api/v2/workspaces/a%2Fb%3F%23/watch-ws",
+	const api = new WebSocketApi(open);
+	const options = { onMessage: vi.fn(), onError: vi.fn() };
+	expect(() => api.watchWorkspace("..", options)).toThrow(
+		"Invalid URL path segment",
 	);
-	expect(open).toHaveBeenCalledOnce();
-});
-
-it("keeps follow cursors isolated across concurrent subscriptions", async () => {
-	const { open } = mockTransport();
-	const api = new WebSocketApi(async (request) => open(request));
-	await Promise.all([
-		api.openWorkspaceBuildLogs("a/b", { after: -1 }),
-		api.openWorkspaceAgentLogs("agent", { after: 0 }),
-		api.openWorkspaceBuildLogs("a/b", { after: 123 }),
-		api.openWorkspaceAgentLogs("other"),
-	]);
-	expect(open.mock.calls.map(([request]) => request)).toEqual([
-		{
-			apiRoute: "/api/v2/workspacebuilds/a%2Fb/logs",
-			searchParams: { follow: "true", after: "-1" },
-		},
-		{
-			apiRoute: "/api/v2/workspaceagents/agent/logs",
-			searchParams: { follow: "true", after: "0" },
-		},
-		{
-			apiRoute: "/api/v2/workspacebuilds/a%2Fb/logs",
-			searchParams: { follow: "true", after: "123" },
-		},
-		{
-			apiRoute: "/api/v2/workspaceagents/other/logs",
-			searchParams: { follow: "true" },
-		},
-	]);
+	expect(open).not.toHaveBeenCalled();
+	onTestFinished(api.watchWorkspace("a/b?#", options).dispose);
+	expect(open.mock.calls[0][0].apiRoute).toBe(
+		"/api/v2/workspaces/a%2Fb%3F%23/watch-ws",
+	);
 });

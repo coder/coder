@@ -1,6 +1,7 @@
 import type { Workspace, WorkspaceAgentMetadata } from "./typesGenerated";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** Recognize a JSON object, excluding null and arrays. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

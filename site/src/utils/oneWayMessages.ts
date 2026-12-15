@@ -1,5 +1,5 @@
 /** The decoded JSON value of a WebSocket frame or the error that prevented decoding. */
-export type ParsedMessage<T> = Readonly<
+type ParsedMessage<T> = Readonly<
 	| { parsedMessage: T; parseError: undefined }
 	| { parsedMessage: undefined; parseError: Error }
 >;
