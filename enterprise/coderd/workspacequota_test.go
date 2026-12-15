@@ -733,8 +733,27 @@ func TestWorkspaceQuota(t *testing.T) {
 
 		require.Zero(t, consumed(user.ID, org.ID), "no workspaces")
 
-		// Only the latest build counts, whatever earlier builds cost.
-		first := withBuilds(database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID}, 100, 50, 3)
+		// Only the latest build counts, whatever earlier builds cost. Build 3
+		// has the earliest created_at and the lowest id, so only ordering by
+		// build_number finds it.
+		first := withBuilds(database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID}, 100, 50)
+		prev, err := db.GetLatestWorkspaceBuildByWorkspaceID(ctx, first.ID)
+		require.NoError(t, err)
+		job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+			OrganizationID: org.ID,
+			InitiatorID:    user.ID,
+		})
+		dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+			// Generated ids are random version 4 UUIDs, which sort after this one.
+			ID:                uuid.UUID{15: 1},
+			CreatedAt:         prev.CreatedAt.Add(-time.Hour),
+			WorkspaceID:       first.ID,
+			TemplateVersionID: prev.TemplateVersionID,
+			BuildNumber:       3,
+			InitiatorID:       user.ID,
+			JobID:             job.ID,
+			DailyCost:         3,
+		})
 		withBuilds(database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID}, 7)
 		require.EqualValues(t, 10, consumed(user.ID, org.ID))
 
@@ -749,7 +768,7 @@ func TestWorkspaceQuota(t *testing.T) {
 		// Deleted workspaces do not count.
 		deleted := withBuilds(database.WorkspaceTable{OwnerID: user.ID, OrganizationID: org.ID}, 20)
 		require.EqualValues(t, 30, consumed(user.ID, org.ID))
-		err := db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{
+		err = db.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{
 			ID:      deleted.ID,
 			Deleted: true,
 		})

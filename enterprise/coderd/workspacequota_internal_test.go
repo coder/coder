@@ -617,7 +617,7 @@ func TestQuotaLockIdleTimeout(t *testing.T) {
 		db, _ := dbtestutil.NewDB(t)
 		lockID := quotaLockID(uuid.New(), uuid.New())
 
-		held, resume := make(chan struct{}), make(chan struct{})
+		held, checked, resume := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		release := sync.OnceFunc(func() { close(resume) })
 		defer release()
 		holderErr := make(chan error, 1)
@@ -629,6 +629,14 @@ func TestQuotaLockIdleTimeout(t *testing.T) {
 				}
 				if !locked {
 					return xerrors.New("holder did not get the lock")
+				}
+				// Start the idle timer only after the test has seen the
+				// lock held, so a slow runner cannot end the session first.
+				held <- struct{}{}
+				select {
+				case <-checked:
+				case <-resume:
+					return nil
 				}
 				if err := tx.SetTransactionIdleTimeout(ctx, 500); err != nil {
 					return err
@@ -650,6 +658,9 @@ func TestQuotaLockIdleTimeout(t *testing.T) {
 			return assert.NoError(t, err) && locked
 		}
 		require.False(t, tryLock(ctx), "holder must hold the lock")
+		close(checked)
+		// The holder has lowered its timeout and is idling.
+		testutil.RequireReceive(ctx, t, held)
 		testutil.Eventually(ctx, t, tryLock, testutil.IntervalMedium)
 
 		// The holder's session was ended, so its commit fails.
