@@ -118,14 +118,30 @@ WHERE organization_id = @organization_id::uuid
 -- Lists the organization's models in the given states, each with its latest
 -- organization price. The price columns are NULL when the model has no price
 -- row, and org_price_id tells that apart from a row that clears the price.
+-- Each row also carries its provider, soft-deleted or not, and the site-wide
+-- price for the provider's type, preferring a custom price over the price
+-- book. site_wide_source is empty when there is no site-wide price.
+-- sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
+-- sqlc.narg('model') selects one provider and model. NULL skips a filter.
 SELECT
 	sqlc.embed(ai_models),
 	org_price.id AS org_price_id,
 	org_price.input_price,
 	org_price.output_price,
 	org_price.cache_read_price,
-	org_price.cache_write_price
+	org_price.cache_write_price,
+	providers.name AS provider_name,
+	providers.display_name AS provider_display_name,
+	providers.type AS provider_type,
+	providers.deleted AS provider_deleted,
+	COALESCE(site_wide.source::text, '')::text AS site_wide_source,
+	site_wide.input_price AS site_wide_input_price,
+	site_wide.output_price AS site_wide_output_price,
+	site_wide.cache_read_price AS site_wide_cache_read_price,
+	site_wide.cache_write_price AS site_wide_cache_write_price
 FROM ai_models
+JOIN ai_providers AS providers
+	ON providers.id = ai_models.provider_id
 LEFT JOIN ai_model_org_prices AS org_price
 	ON org_price.id = (
 		SELECT latest.id
@@ -134,8 +150,24 @@ LEFT JOIN ai_model_org_prices AS org_price
 		ORDER BY latest.created_at DESC, latest.id DESC
 		LIMIT 1
 	)
+LEFT JOIN LATERAL (
+	SELECT
+		prices.source,
+		prices.input_price,
+		prices.output_price,
+		prices.cache_read_price,
+		prices.cache_write_price
+	FROM ai_model_prices AS prices
+	WHERE prices.provider = providers.type::text
+		AND prices.model = ai_models.model
+	ORDER BY CASE WHEN prices.source = 'custom' THEN 0 ELSE 1 END ASC
+	LIMIT 1
+) AS site_wide ON TRUE
 WHERE ai_models.organization_id = @organization_id::uuid
 	AND ai_models.state = ANY(@states::text[])
+	AND (sqlc.narg('id')::uuid IS NULL OR ai_models.id = sqlc.narg('id')::uuid)
+	AND (sqlc.narg('provider_id')::uuid IS NULL OR ai_models.provider_id = sqlc.narg('provider_id')::uuid)
+	AND (sqlc.narg('model')::text IS NULL OR ai_models.model = sqlc.narg('model')::text)
 ORDER BY
 	ai_models.model ASC,
 	ai_models.provider_id ASC,
