@@ -14,7 +14,7 @@ import (
 )
 
 type stepTime struct {
-	migrationRef
+	Migration
 	duration time.Duration
 }
 
@@ -90,13 +90,13 @@ func (r *reporter) attemptEnd(res runResult) database.UpsertDatabaseMigrationAtt
 	// Only the migrations of a committed attempt are saved.
 	if res.xactStatus == xactCommitted {
 		for _, s := range r.steps {
-			end.Versions = append(end.Versions, int64(s.version))
-			end.Names = append(end.Names, s.name)
+			end.Versions = append(end.Versions, int64(s.Version))
+			end.Names = append(end.Names, s.Name)
 			end.DurationsMs = append(end.DurationsMs, s.duration.Milliseconds())
 		}
 	}
 	if r.failed != nil {
-		end.FailedVersion = sql.NullInt64{Int64: int64(r.failed.version), Valid: true}
+		end.FailedVersion = sql.NullInt64{Int64: int64(r.failed.Version), Valid: true}
 		if pgErr := r.failed.pgError(); pgErr != nil {
 			end.FailedSqlstate = sql.NullString{String: string(pgErr.Code), Valid: true}
 		}

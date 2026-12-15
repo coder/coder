@@ -156,7 +156,7 @@ func TestFinish(t *testing.T) {
 			name: "unknown",
 			run: func(t *testing.T, logger slog.Logger) error {
 				r := newOutcomeReporter(t, logger, &outcomeObserver{status: "in progress", version: int64(1)})
-				r.failed = &failedMigration{migrationRef: migrationRef{version: 3, name: "step_3"}, err: io.ErrUnexpectedEOF}
+				r.failed = &failedMigration{Migration: Migration{Version: 3, Name: "step_3"}, err: io.ErrUnexpectedEOF}
 				return r.finish(stmtErr)
 			},
 			wantErr: "up: migration 3 (step_3): migration failed: unexpected EOF",

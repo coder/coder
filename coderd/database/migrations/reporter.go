@@ -57,9 +57,10 @@ const (
 	msgOutcomeFailedBeforeStart      = "database migration failed before it started"
 )
 
-type migrationRef struct {
-	version int
-	name    string
+// Migration identifies a migration by its version and name.
+type Migration struct {
+	Version int
+	Name    string
 }
 
 // reporter logs the progress of one migration run. Its own queries run on a
@@ -212,14 +213,14 @@ func (r *reporter) versionRead(version int) {
 	pending := pendingFrom(r.source, version)
 	names := make(map[int]string, len(pending))
 	for _, m := range pending {
-		names[m.version] = m.name
+		names[m.Version] = m.Name
 	}
 
 	r.started = true
 	r.fromVersion = version
 	r.targetVersion = version
 	if len(pending) > 0 {
-		r.targetVersion = pending[len(pending)-1].version
+		r.targetVersion = pending[len(pending)-1].Version
 	}
 	r.names = names
 	r.total = len(pending)
@@ -234,7 +235,7 @@ func (r *reporter) versionRead(version int) {
 	r.recordAttemptStart()
 	fields := versionField("from_version", version)
 	fields = append(fields,
-		slog.F("target_version", pending[len(pending)-1].version),
+		slog.F("target_version", pending[len(pending)-1].Version),
 		slog.F("pending", len(pending)))
 	r.logger.Info(r.runCtx, msgRequired, fields...)
 }
@@ -260,8 +261,8 @@ func (r *reporter) stepApplied(version int) {
 	}
 	duration := r.stopHeartbeat()
 	r.steps = append(r.steps, stepTime{
-		migrationRef: migrationRef{version: version, name: r.names[version]},
-		duration:     duration,
+		Migration: Migration{Version: version, Name: r.names[version]},
+		duration:  duration,
 	})
 
 	fields := append(r.stepFields(version), slog.F("duration_ms", duration.Milliseconds()))
@@ -276,9 +277,9 @@ func (r *reporter) statementFailed(err error) {
 		duration = r.clock.Since(r.hb.since)
 	}
 	r.failed = &failedMigration{
-		migrationRef: migrationRef{version: r.stepVersion, name: r.names[r.stepVersion]},
-		duration:     duration,
-		err:          err,
+		Migration: Migration{Version: r.stepVersion, Name: r.names[r.stepVersion]},
+		duration:  duration,
+		err:       err,
 	}
 }
 
@@ -409,7 +410,7 @@ func backendActivity(ctx context.Context, db *sql.DB, pid int) ([]slog.Field, er
 }
 
 // pendingFrom lists the migrations in src after version, in order.
-func pendingFrom(src source.Driver, version int) []migrationRef {
+func pendingFrom(src source.Driver, version int) []Migration {
 	var (
 		next uint
 		err  error
@@ -420,11 +421,11 @@ func pendingFrom(src source.Driver, version int) []migrationRef {
 		//nolint:gosec // Guarded by version >= 0 above.
 		next, err = src.Next(uint(version))
 	}
-	var pending []migrationRef
+	var pending []Migration
 	for err == nil {
 		v := int(next) //nolint:gosec // Migration versions are small sequential numbers.
 		name, _ := migrationName(src, v)
-		pending = append(pending, migrationRef{version: v, name: name})
+		pending = append(pending, Migration{Version: v, Name: name})
 		next, err = src.Next(next)
 	}
 	return pending

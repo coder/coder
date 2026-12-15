@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -28,8 +26,14 @@ type PreflightCheck struct {
 	// FromVersion is the database's schema version, or -1 when no
 	// migration has run. It isn't read when the migration lock is held.
 	FromVersion int
-	// Pending are the migrations Up would apply, in order.
-	Pending []PendingMigration
+	// TargetVersion is the version of the last pending migration, or
+	// FromVersion when nothing is pending.
+	TargetVersion int
+	// PendingCount is the number of migrations Up would apply, including
+	// those that change no table.
+	PendingCount int
+	// Changes are the table changes of the pending migrations, in order.
+	Changes []TableChange
 }
 
 // Conditions are states of the database that can affect an upgrade.
@@ -40,15 +44,10 @@ type Conditions struct {
 	ConnectedVersions []string
 }
 
-// PendingMigration is a migration Up would apply.
-type PendingMigration struct {
-	Version int
-	Name    string
-	Changes []TableChange
-}
-
-// TableChange is a change with the size of its table before the upgrade.
+// TableChange is a change of a pending migration with the size of its table
+// before the upgrade.
 type TableChange struct {
+	Migration
 	Change
 	// Size is the total size of the table in bytes, including indexes and
 	// TOAST. It is -1 when the table can't be looked up.
@@ -117,18 +116,23 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCh
 	if err != nil {
 		return check, err
 	}
-	history := newTableHistory(changes)
+	pending := pendingFrom(src, version)
+	check.PendingCount = len(pending)
+	check.TargetVersion = version
+	if len(pending) > 0 {
+		check.TargetVersion = pending[len(pending)-1].Version
+	}
+	names := tableNames{}
 	type tableStats struct{ size, rows int64 }
 	stats := map[string]tableStats{}
-	for _, m := range pendingFrom(src, version) {
+	for _, m := range pending {
 		// Stop instead of logging a failed lookup for every remaining table.
 		if err := ctx.Err(); err != nil {
 			return check, err
 		}
-		pending := PendingMigration{Version: m.version, Name: m.name}
-		for i, c := range changes[m.version] {
-			change := TableChange{Change: c, Size: -1, Rows: -1}
-			if name := history.preUpgradeName(m.version, i, version); name != "" {
+		for _, c := range changes[m.Version] {
+			change := TableChange{Migration: m, Change: c, Size: -1, Rows: -1}
+			if name := names.preUpgradeName(c); name != "" {
 				s, ok := stats[name]
 				if !ok {
 					s.size, s.rows = tableSize(ctx, logger, conn, name)
@@ -136,9 +140,8 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCh
 				}
 				change.Size, change.Rows = s.size, s.rows
 			}
-			pending.Changes = append(pending.Changes, change)
+			check.Changes = append(check.Changes, change)
 		}
-		check.Pending = append(check.Pending, pending)
 	}
 
 	check.Conditions.ConnectedVersions, err = connectedVersions(ctx, conn)
@@ -146,15 +149,6 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCh
 		return check, xerrors.Errorf("read connected versions: %w", err)
 	}
 	return check, nil
-}
-
-// TargetVersion is the version of the last pending migration, or FromVersion
-// when nothing is pending.
-func (r PreflightCheck) TargetVersion() int {
-	if len(r.Pending) == 0 {
-		return r.FromVersion
-	}
-	return r.Pending[len(r.Pending)-1].Version
 }
 
 // Render writes the check as text for administrators.
@@ -165,41 +159,39 @@ func (r PreflightCheck) Render(w io.Writer) error {
 		_, _ = b.WriteString("Migration lock: held. Another migration may be in progress.\n")
 	case r.Dirty:
 		_, _ = fmt.Fprintf(&b, "Cannot run preflight check: database schema is dirty at version %d. Contact Coder support.\n", r.FromVersion)
-	case len(r.Pending) == 0:
+	case r.PendingCount == 0:
 		_, _ = b.WriteString("No pending migrations.\n")
 	default:
 		from := "-"
 		if r.FromVersion != database.NilVersion {
 			from = strconv.Itoa(r.FromVersion)
 		}
-		_, _ = fmt.Fprintf(&b, "Schema: %s -> %d\n", from, r.TargetVersion())
-		_, _ = fmt.Fprintf(&b, "Pending migrations: %d\n\n", len(r.Pending))
+		_, _ = fmt.Fprintf(&b, "Schema: %s -> %d\n", from, r.TargetVersion)
+		_, _ = fmt.Fprintf(&b, "Pending migrations: %d\n\n", r.PendingCount)
 
 		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 		_, _ = fmt.Fprintln(tw, "VERSION\tMIGRATION\tTABLE\tCOLUMN\tCHANGE\tTABLE SIZE\tTABLE ROWS")
-		for _, m := range r.Pending {
-			for _, c := range m.Changes {
-				table := c.Table
-				if c.NewTable != "" {
-					table = c.Table + " -> " + c.NewTable
-				}
-				column := c.Column
-				if column == "" {
-					column = "-"
-				}
-				size := "-"
-				if c.Size >= 0 {
-					size = humanize.IBytes(uint64(c.Size)) //nolint:gosec // Guarded by c.Size >= 0.
-				}
-				rows := "-"
-				switch {
-				case c.Rows == 0:
-					rows = "0"
-				case c.Rows > 0:
-					rows = "~" + strconv.FormatInt(c.Rows, 10)
-				}
-				_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", m.Version, m.Name, table, column, c.Kind, size, rows)
+		for _, c := range r.Changes {
+			table := c.Table
+			if c.NewTable != "" {
+				table = c.Table + " -> " + c.NewTable
 			}
+			column := c.Column
+			if column == "" {
+				column = "-"
+			}
+			size := "-"
+			if c.Size >= 0 {
+				size = humanize.IBytes(uint64(c.Size)) //nolint:gosec // Guarded by c.Size >= 0.
+			}
+			rows := "-"
+			switch {
+			case c.Rows == 0:
+				rows = "0"
+			case c.Rows > 0:
+				rows = "~" + strconv.FormatInt(c.Rows, 10)
+			}
+			_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", c.Version, c.Name, table, column, c.Kind, size, rows)
 		}
 		_ = tw.Flush()
 
@@ -278,61 +270,25 @@ func connectedVersions(ctx context.Context, conn *sql.Conn) ([]string, error) {
 	return versions, rows.Err()
 }
 
-// tableHistory is the table of each change in changes.json, by version. nil
-// means the table is unknown. Changes after a table rename use the new name,
-// but the database before the upgrade still has an older one.
-type tableHistory map[int][]*table
+// tableNames maps the name of a table during the upgrade to its name before
+// the upgrade. A table that no pending migration renames or creates keeps its
+// name.
+type tableNames map[string]string
 
-// table is the names of one table in migration order. An empty name means the
-// table was dropped.
-type table struct{ names []versionedName }
-
-type versionedName struct {
-	version int
-	name    string
-}
-
-func newTableHistory(changes map[int][]Change) tableHistory {
-	h := tableHistory{}
-	active := map[string]*table{}
-	for _, v := range slices.Sorted(maps.Keys(changes)) {
-		for _, c := range changes[v] {
-			t := active[c.Table]
-			switch c.Kind {
-			case "CREATE TABLE":
-				t = &table{names: []versionedName{{v, c.Table}}}
-				active[c.Table] = t
-			case "RENAME TABLE":
-				delete(active, c.Table)
-				if t != nil {
-					active[c.NewTable] = t
-					t.names = append(t.names, versionedName{v, c.NewTable})
-				}
-			case "DROP TABLE":
-				delete(active, c.Table)
-				if t != nil {
-					t.names = append(t.names, versionedName{v, ""})
-				}
-			}
-			h[v] = append(h[v], t)
-		}
+// preUpgradeName returns the name that the table of c has before the upgrade,
+// or "" when a pending migration creates it. It records renames and creates,
+// so call it for every pending change, in order.
+func (n tableNames) preUpgradeName(c Change) string {
+	name, ok := n[c.Table]
+	if !ok {
+		name = c.Table
 	}
-	return h
-}
-
-// preUpgradeName returns the name that the table of change i of migration
-// version had at dbVersion, or "" when the table is unknown or didn't exist at dbVersion.
-func (h tableHistory) preUpgradeName(version, i, dbVersion int) string {
-	t := h[version][i]
-	if t == nil {
+	switch c.Kind {
+	case "CREATE TABLE":
+		n[c.Table] = ""
 		return ""
-	}
-	var name string
-	for _, n := range t.names {
-		if n.version > dbVersion {
-			break
-		}
-		name = n.name
+	case "RENAME TABLE":
+		n[c.NewTable] = name
 	}
 	return name
 }

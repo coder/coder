@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/dustin/go-humanize"
@@ -18,79 +19,77 @@ import (
 func TestPreflightRender(t *testing.T) {
 	t.Parallel()
 
-	change := func(kind, table, column string, size, rows int64) migrations.TableChange {
+	change := func(m migrations.Migration, kind, table, column string, size, rows int64) migrations.TableChange {
 		return migrations.TableChange{
-			Change: migrations.Change{Kind: kind, Table: table, Column: column},
-			Size:   size,
-			Rows:   rows,
+			Migration: m,
+			Change:    migrations.Change{Kind: kind, Table: table, Column: column},
+			Size:      size,
+			Rows:      rows,
 		}
 	}
 	apiKeys := func(kind, column string) migrations.TableChange {
-		return change(kind, "api_keys", column, 101*humanize.MiByte, 500000)
+		m := migrations.Migration{Version: 371, Name: "api_key_scopes_array_allow_list"}
+		return change(m, kind, "api_keys", column, 101*humanize.MiByte, 500000)
 	}
 	agentStats := func(kind, column string) migrations.TableChange {
-		return change(kind, "workspace_agent_stats", column, 46*humanize.MiByte, 200000)
+		m := migrations.Migration{Version: 101, Name: "workspace_agent_stats_tableify"}
+		return change(m, kind, "workspace_agent_stats", column, 46*humanize.MiByte, 200000)
 	}
 	rename := agentStats("RENAME TABLE", "")
 	rename.Table, rename.NewTable = "agent_stats", "workspace_agent_stats"
+	m547 := migrations.Migration{Version: 547, Name: "mcp_server_oauth2_revocation_url"}
+	m548 := migrations.Migration{Version: 548, Name: "drop_chat_gateway_key_columns"}
 
 	for _, tc := range []struct {
 		name  string
 		check migrations.PreflightCheck
 	}{
 		{name: "pending", check: migrations.PreflightCheck{
-			FromVersion: 370,
-			Pending: []migrations.PendingMigration{{
-				Version: 371,
-				Name:    "api_key_scopes_array_allow_list",
-				Changes: []migrations.TableChange{
-					apiKeys("ALTER TABLE", ""), apiKeys("ALTER TABLE", ""),
-					apiKeys("UPDATE", ""), apiKeys("UPDATE", ""),
-					apiKeys("ALTER TABLE", ""), apiKeys("SCAN", ""),
-					apiKeys("ALTER TABLE", ""), apiKeys("SCAN", ""),
-					apiKeys("DROP COLUMN", "scope"), apiKeys("ALTER TABLE", ""),
-				},
-			}},
+			FromVersion:   370,
+			TargetVersion: 371,
+			PendingCount:  1,
+			Changes: []migrations.TableChange{
+				apiKeys("ALTER TABLE", ""), apiKeys("ALTER TABLE", ""),
+				apiKeys("UPDATE", ""), apiKeys("UPDATE", ""),
+				apiKeys("ALTER TABLE", ""), apiKeys("SCAN", ""),
+				apiKeys("ALTER TABLE", ""), apiKeys("SCAN", ""),
+				apiKeys("DROP COLUMN", "scope"), apiKeys("ALTER TABLE", ""),
+			},
 		}},
 		{name: "rename", check: migrations.PreflightCheck{
-			FromVersion: 100,
-			Pending: []migrations.PendingMigration{{
-				Version: 101,
-				Name:    "workspace_agent_stats_tableify",
-				Changes: []migrations.TableChange{
-					rename,
-					agentStats("ALTER TABLE", ""), agentStats("ALTER TABLE", ""),
-					agentStats("ALTER TABLE", ""), agentStats("ALTER TABLE", ""),
-					agentStats("ALTER TABLE", ""), agentStats("ALTER TABLE", ""),
-					agentStats("ALTER TABLE", ""), agentStats("UPDATE", ""),
-					agentStats("DROP COLUMN", "payload"), agentStats("ALTER TABLE", ""),
-				},
-			}},
+			FromVersion:   100,
+			TargetVersion: 101,
+			PendingCount:  1,
+			Changes: []migrations.TableChange{
+				rename,
+				agentStats("ALTER TABLE", ""), agentStats("ALTER TABLE", ""),
+				agentStats("ALTER TABLE", ""), agentStats("ALTER TABLE", ""),
+				agentStats("ALTER TABLE", ""), agentStats("ALTER TABLE", ""),
+				agentStats("ALTER TABLE", ""), agentStats("UPDATE", ""),
+				agentStats("DROP COLUMN", "payload"), agentStats("ALTER TABLE", ""),
+			},
 		}},
 		// An empty table shows 0 and a table without an estimate shows -.
 		{name: "version_mismatch", check: migrations.PreflightCheck{
-			Conditions:  migrations.Conditions{ConnectedVersions: []string{"v2.28.0", "v2.29.0"}},
-			FromVersion: 546,
-			Pending: []migrations.PendingMigration{
-				{Version: 547, Name: "mcp_server_oauth2_revocation_url", Changes: []migrations.TableChange{
-					change("ALTER TABLE", "mcp_server_configs", "", 40*humanize.KiByte, -1),
-				}},
-				{Version: 548, Name: "drop_chat_gateway_key_columns", Changes: []migrations.TableChange{
-					change("DROP COLUMN", "chat_messages", "api_key_id", 88*humanize.KiByte, 100),
-					change("ALTER TABLE", "chat_messages", "", 88*humanize.KiByte, 100),
-					change("DROP COLUMN", "chat_queued_messages", "api_key_id", 24*humanize.KiByte, 0),
-					change("ALTER TABLE", "chat_queued_messages", "", 24*humanize.KiByte, 0),
-				}},
+			Conditions:    migrations.Conditions{ConnectedVersions: []string{"v2.28.0", "v2.29.0"}},
+			FromVersion:   546,
+			TargetVersion: 548,
+			PendingCount:  2,
+			Changes: []migrations.TableChange{
+				change(m547, "ALTER TABLE", "mcp_server_configs", "", 40*humanize.KiByte, -1),
+				change(m548, "DROP COLUMN", "chat_messages", "api_key_id", 88*humanize.KiByte, 100),
+				change(m548, "ALTER TABLE", "chat_messages", "", 88*humanize.KiByte, 100),
+				change(m548, "DROP COLUMN", "chat_queued_messages", "api_key_id", 24*humanize.KiByte, 0),
+				change(m548, "ALTER TABLE", "chat_queued_messages", "", 24*humanize.KiByte, 0),
 			},
 		}},
 		// A migration that changes no table counts as pending but has no rows.
 		{name: "empty_db", check: migrations.PreflightCheck{
-			FromVersion: -1,
-			Pending: []migrations.PendingMigration{
-				{Version: 1, Name: "initial", Changes: []migrations.TableChange{
-					change("CREATE TABLE", "users", "", -1, -1),
-				}},
-				{Version: 2, Name: "add_enum_value"},
+			FromVersion:   -1,
+			TargetVersion: 2,
+			PendingCount:  2,
+			Changes: []migrations.TableChange{
+				change(migrations.Migration{Version: 1, Name: "initial"}, "CREATE TABLE", "users", "", -1, -1),
 			},
 		}},
 		{name: "lock_held", check: migrations.PreflightCheck{
@@ -122,17 +121,18 @@ func TestPreflight(t *testing.T) {
 		// is found under its name at 100.
 		require.Empty(t, sink.Entries())
 		require.Equal(t, 100, check.FromVersion)
-		m := check.Pending[0]
-		require.Equal(t, 101, m.Version)
-		require.Equal(t, "workspace_agent_stats_tableify", m.Name)
-		require.Equal(t, "agent_stats", m.Changes[0].Table)
-		require.Equal(t, "workspace_agent_stats", m.Changes[0].NewTable)
+		rename := check.Changes[0]
+		require.Equal(t, migrations.Migration{Version: 101, Name: "workspace_agent_stats_tableify"}, rename.Migration)
+		require.Equal(t, "agent_stats", rename.Table)
+		require.Equal(t, "workspace_agent_stats", rename.NewTable)
 		// Migration 101 renames agent_stats, so every change is looked up
 		// under that name.
 		var size int64
 		require.NoError(t, db.QueryRowContext(ctx, `SELECT pg_total_relation_size('agent_stats')`).Scan(&size))
-		for _, c := range m.Changes {
-			require.Equal(t, size, c.Size, c.Kind)
+		for _, c := range check.Changes {
+			if c.Version == 101 {
+				require.Equal(t, size, c.Size, c.Kind)
+			}
 		}
 
 		// A lock held by a running migration makes the lookup time out, and
@@ -145,7 +145,7 @@ func TestPreflight(t *testing.T) {
 		sink = testutil.NewFakeSink(t)
 		check, err = migrations.Preflight(ctx, sink.Logger(), db)
 		require.NoError(t, err)
-		require.Equal(t, int64(-1), check.Pending[0].Changes[0].Size)
+		require.Equal(t, int64(-1), check.Changes[0].Size)
 		warnings := sink.Entries()
 		require.Len(t, warnings, 1)
 		require.Equal(t, slog.LevelWarn, warnings[0].Level)
@@ -162,11 +162,13 @@ func TestPreflight(t *testing.T) {
 		require.Equal(t, -1, check.FromVersion)
 		ups, err := filepath.Glob("*.up.sql")
 		require.NoError(t, err)
-		require.Len(t, check.Pending, len(ups))
-		for _, m := range check.Pending {
-			for _, c := range m.Changes {
-				require.Equal(t, int64(-1), c.Size, "%d %s %s", m.Version, c.Kind, c.Table)
-			}
+		require.Equal(t, len(ups), check.PendingCount)
+		// Glob sorts the files, so the last one is the latest migration.
+		latest, err := strconv.Atoi(filepath.Base(ups[len(ups)-1])[:6])
+		require.NoError(t, err)
+		require.Equal(t, latest, check.TargetVersion)
+		for _, c := range check.Changes {
+			require.Equal(t, int64(-1), c.Size, "%d %s %s", c.Version, c.Kind, c.Table)
 		}
 		require.Empty(t, check.Conditions.ConnectedVersions)
 		// Unlike a migration, the check doesn't create schema_migrations.
@@ -227,7 +229,8 @@ func TestPreflight(t *testing.T) {
 
 		check, err := migrations.Preflight(ctx, testutil.Logger(t), db)
 		require.NoError(t, err)
-		require.Empty(t, check.Pending)
+		require.Zero(t, check.PendingCount)
+		require.Equal(t, check.FromVersion, check.TargetVersion)
 		require.Equal(t, []string{"v2.29.0", "v2.30.0"}, check.Conditions.ConnectedVersions)
 	})
 }
