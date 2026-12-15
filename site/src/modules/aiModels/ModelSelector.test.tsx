@@ -43,7 +43,7 @@ describe("ModelSelector", () => {
 
 	it("marks only the chosen option as current", async () => {
 		const user = userEvent.setup();
-		const otherOption = {
+		const mockOtherModelOption = {
 			...MockModelSelectorOption,
 			id: "gpt-4o-mini",
 			model: "gpt-4o-mini",
@@ -51,8 +51,8 @@ describe("ModelSelector", () => {
 		};
 		renderComponent(
 			<ModelSelector
-				options={[MockModelSelectorOption, otherOption]}
-				value={otherOption.id}
+				options={[MockModelSelectorOption, mockOtherModelOption]}
+				value={mockOtherModelOption.id}
 				onValueChange={vi.fn()}
 				unsetLabel="Use default"
 			/>,

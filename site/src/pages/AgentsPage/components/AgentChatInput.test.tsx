@@ -533,7 +533,7 @@ describe("AgentChatInput", () => {
 	it("marks only the attached workspace as current in the workspace picker", async () => {
 		const user = userEvent.setup();
 		stubViewport(true, belowMdViewportMediaQuery);
-		const otherWorkspace = {
+		const mockOtherWorkspace = {
 			...MockWorkspace,
 			id: "other-workspace-id",
 			name: "other-workspace",
@@ -541,8 +541,8 @@ describe("AgentChatInput", () => {
 		renderInput(
 			<AgentChatInput
 				{...inputProps}
-				workspaceOptions={[MockWorkspace, otherWorkspace]}
-				selectedWorkspaceId={otherWorkspace.id}
+				workspaceOptions={[MockWorkspace, mockOtherWorkspace]}
+				selectedWorkspaceId={mockOtherWorkspace.id}
 				onWorkspaceChange={vi.fn()}
 			/>,
 		);
@@ -553,7 +553,7 @@ describe("AgentChatInput", () => {
 		);
 
 		const chosen = await screen.findByRole("option", {
-			name: otherWorkspace.name,
+			name: mockOtherWorkspace.name,
 		});
 		expect(chosen).toHaveAttribute("aria-selected", "true");
 		expect(chosen).toHaveAttribute("aria-current", "true");
