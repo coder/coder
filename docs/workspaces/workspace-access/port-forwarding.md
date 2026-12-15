@@ -110,7 +110,7 @@ Coder will also detect if apps inside the workspace are listening on ports, and 
 You can share ports as URLs, either with other authenticated coder users or publicly.
 Using the open ports interface, you can assign a sharing level to a port.
 
-- `owner` (Default): The implicit sharing level for all listening ports, accessible by the workspace owner, users the workspace is shared with, and users with the Owner role.
+- `owner` (Default): The implicit sharing level for all listening ports, accessible by the workspace owner, users the workspace is shared with, and users with the Owner role unless the deployment sets `CODER_DISABLE_OWNER_WORKSPACE_ACCESS`.
 - `organization`: Accessible by authenticated users in the same organization as the workspace.
 - `authenticated`: Accessible by other authenticated Coder users on the same deployment.
 - `public`: Accessible by any user with the associated URL.
