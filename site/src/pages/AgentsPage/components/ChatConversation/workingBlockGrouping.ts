@@ -56,8 +56,8 @@ export type WorkingBlock = {
 	/** The work ordinal of the block's slice of the live row. */
 	liveWorkOrdinal?: number;
 	/**
-	 * Model calls with output in the block: assistant messages, one per call,
-	 * and the live stream once its output joins the block.
+	 * Assistant messages with model output in the block (normally one per
+	 * model call), plus the live stream once its output joins the block.
 	 */
 	stepCount: number;
 	isLive: boolean;
@@ -564,7 +564,14 @@ export const rowMessageIds = (row: TimelineRow): readonly number[] =>
  * chatd persists a tool batch's attachments as an assistant message of their
  * own, so a file is not model output.
  */
-const isModelOutput = (part: { type: string }) => part.type !== "file";
+const isModelOutput = (block: RenderBlock) => block.type !== "file";
+
+const rowSteps = (row: TimelineRow): readonly (number | "live")[] =>
+	row.type === "live" ? ["live"] : rowMessageIds(row);
+
+const isProviderExecutedPart = (part: TypesGen.ChatMessagePart): boolean =>
+	(part.type === "tool-call" || part.type === "tool-result") &&
+	Boolean(part.provider_executed);
 
 /** Citations count as a search: some providers cite without one. */
 const isToolCallOrCitation = (block: RenderBlock) =>
@@ -678,11 +685,10 @@ export const groupWorkingBlocks = (
 		}
 		const row = rows[rowIndex];
 		open.containsLiveRow ||= row.type === "live";
-		if (
-			row.type === "live" &&
-			rowPieces[rowIndex]?.pieces[pieceIndex].blocks.some(isModelOutput)
-		) {
-			open.steps.add("live");
+		if (rowPieces[rowIndex]?.pieces[pieceIndex].blocks.some(isModelOutput)) {
+			for (const step of rowSteps(row)) {
+				open.steps.add(step);
+			}
 		}
 		pieceDrafts[rowIndex][pieceIndex] = open;
 		return open;
@@ -835,7 +841,8 @@ export const groupWorkingBlocks = (
 			if (!draft) {
 				continue;
 			}
-			if (entry.message.role === "assistant" && isModelOutput(part)) {
+			// Provider-executed parts can render no piece, so their message counts here.
+			if (entry.message.role === "assistant" && isProviderExecutedPart(part)) {
 				draft.steps.add(entry.message.id);
 			}
 			draft.times.push(...getPartTimestamps(part));

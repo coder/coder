@@ -508,6 +508,22 @@ describe("groupWorkingBlocks", () => {
 	});
 
 	it.each([
+		["reasoning", reasoning("", at(3), at(4))],
+		["text", text("")],
+	])(
+		"does not count an answer with leading blank %s as a step of the block before it",
+		(_name, blank) => {
+			const prompt = user("Go");
+			const steps = step("a", 1, 2);
+			const answer = message("assistant", [blank, text("Done.")]);
+
+			expect(group([prompt, ...steps, answer]).blocks).toMatchObject([
+				{ stepCount: 1 },
+			]);
+		},
+	);
+
+	it.each([
 		{ name: "no answer", answers: [], stepCount: 2 },
 		{
 			name: "a cited answer",
