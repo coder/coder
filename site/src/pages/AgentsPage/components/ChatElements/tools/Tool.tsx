@@ -1195,9 +1195,10 @@ export const Tool = memo(
 					isShellTool || name === "propose_plan" || name === "advisor"
 						? "w-full"
 						: undefined,
-					// With the parent's 8px gap, a plan gets the same 32px section
-					// space as an h1 or h2.
-					name === "propose_plan" && "not-first:mt-6",
+					// Plans get the same 32px section space as an h1 or h2, on top of
+					// the 8px block gap or, after a working block, the 12px item gap.
+					name === "propose_plan" &&
+						"not-first:mt-6 in-[[data-working-block]+*]:first:mt-5",
 					className,
 				)}
 				{...props}
