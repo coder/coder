@@ -40,4 +40,55 @@ describe("ModelSelector", () => {
 			popup.getAttribute("role"),
 		);
 	});
+
+	it("marks only the chosen option as current", async () => {
+		const user = userEvent.setup();
+		const otherOption = {
+			...MockModelSelectorOption,
+			id: "gpt-4o-mini",
+			model: "gpt-4o-mini",
+			displayName: "gpt-4o-mini",
+		};
+		renderComponent(
+			<ModelSelector
+				options={[MockModelSelectorOption, otherOption]}
+				value={otherOption.id}
+				onValueChange={vi.fn()}
+				unsetLabel="Use default"
+			/>,
+		);
+
+		await user.click(screen.getByRole("combobox", { name: "gpt-4o-mini" }));
+
+		const chosen = await screen.findByRole("option", { name: "gpt-4o-mini" });
+		expect(chosen).toHaveAttribute("aria-selected", "true");
+		expect(chosen).toHaveAttribute("aria-current", "true");
+		for (const name of ["gpt-4o", "Use default"]) {
+			const option = screen.getByRole("option", { name });
+			expect(option).toHaveAttribute("aria-selected", "false");
+			expect(option).not.toHaveAttribute("aria-current");
+		}
+	});
+
+	it("marks the unset option as current when no model is chosen", async () => {
+		const user = userEvent.setup();
+		renderComponent(
+			<ModelSelector
+				options={[MockModelSelectorOption]}
+				value=""
+				onValueChange={vi.fn()}
+				placeholder="Select model"
+				unsetLabel="Use default"
+			/>,
+		);
+
+		await user.click(screen.getByRole("combobox", { name: "Select model" }));
+
+		expect(
+			await screen.findByRole("option", { name: "Use default" }),
+		).toHaveAttribute("aria-current", "true");
+		expect(screen.getByRole("option", { name: "gpt-4o" })).not.toHaveAttribute(
+			"aria-current",
+		);
+	});
 });
