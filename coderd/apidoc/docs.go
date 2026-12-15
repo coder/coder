@@ -21750,7 +21750,7 @@ const docTemplate = `{
                     ]
                 },
                 "org_price_id": {
-                    "description": "OrgPriceID identifies the organization price in effect. It is nil when\nthe organization never set a price for the model.",
+                    "description": "OrgPriceID identifies the organization's latest price row. It is nil\nwhen the organization never set a price for the model, and it stays set\nafter the price is cleared, so read PriceSource to tell whether the\norganization price applies.",
                     "type": "string",
                     "format": "uuid"
                 },
@@ -21879,6 +21879,10 @@ const docTemplate = `{
                 "display_name": {
                     "description": "DisplayName is empty when the provider has none.",
                     "type": "string"
+                },
+                "enabled": {
+                    "description": "Enabled is false when the provider is disabled. Its models stay listed.",
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "string",

@@ -1525,6 +1525,7 @@ title: Schemas
   "provider": {
     "deleted": true,
     "display_name": "string",
+    "enabled": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "name": "string",
     "type": "openai"
@@ -1550,7 +1551,7 @@ title: Schemas
 | `id`                          | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
 | `model`                       | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
 | `org_price`                   | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices)                   | false    |              | Org price is the organization's price. When every price is nil, the site-wide price applies.                                                                                                                                                   |
-| `org_price_id`                | string                                                                       | false    |              | Org price ID identifies the organization price in effect. It is nil when the organization never set a price for the model.                                                                                                                     |
+| `org_price_id`                | string                                                                       | false    |              | Org price ID identifies the organization's latest price row. It is nil when the organization never set a price for the model, and it stays set after the price is cleared, so read PriceSource to tell whether the organization price applies. |
 | `organization_id`             | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
 | `price_source`                | [codersdk.AIModelEffectivePriceSource](#codersdkaimodeleffectivepricesource) | false    |              | Price source is where the price in effect for the model comes from. It is none when the provider is deleted, whatever prices are recorded. A retired model's organization price does not apply, so its source is the site-wide price, or none. |
 | `provider`                    | [codersdk.AIModelProvider](#codersdkaimodelprovider)                         | false    |              |                                                                                                                                                                                                                                                |
@@ -1646,6 +1647,7 @@ title: Schemas
 {
   "deleted": true,
   "display_name": "string",
+  "enabled": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "name": "string",
   "type": "openai"
@@ -1654,13 +1656,14 @@ title: Schemas
 
 ### Properties
 
-| Name           | Type                                               | Required | Restrictions | Description                                                           |
-|----------------|----------------------------------------------------|----------|--------------|-----------------------------------------------------------------------|
-| `deleted`      | boolean                                            | false    |              | Deleted is true when the provider is deleted. Its models stay listed. |
-| `display_name` | string                                             | false    |              | Display name is empty when the provider has none.                     |
-| `id`           | string                                             | false    |              |                                                                       |
-| `name`         | string                                             | false    |              | Name is unique among providers that are not deleted.                  |
-| `type`         | [codersdk.AIProviderType](#codersdkaiprovidertype) | false    |              |                                                                       |
+| Name           | Type                                               | Required | Restrictions | Description                                                             |
+|----------------|----------------------------------------------------|----------|--------------|-------------------------------------------------------------------------|
+| `deleted`      | boolean                                            | false    |              | Deleted is true when the provider is deleted. Its models stay listed.   |
+| `display_name` | string                                             | false    |              | Display name is empty when the provider has none.                       |
+| `enabled`      | boolean                                            | false    |              | Enabled is false when the provider is disabled. Its models stay listed. |
+| `id`           | string                                             | false    |              |                                                                         |
+| `name`         | string                                             | false    |              | Name is unique among providers that are not deleted.                    |
+| `type`         | [codersdk.AIProviderType](#codersdkaiprovidertype) | false    |              |                                                                         |
 
 ## codersdk.AIModelState
 
