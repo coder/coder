@@ -82,6 +82,9 @@ func sumUsage(ref responses.ResponseUsage, in responses.ResponseUsage) responses
 // newResponsesService builds the SDK service used for upstream calls.
 func (i *responsesInterceptionBase) newResponsesService(ctx context.Context) responses.ResponseService {
 	var opts []option.RequestOption
+	if i.cfg.HTTPClient != nil {
+		opts = append(opts, option.WithHTTPClient(i.cfg.HTTPClient))
+	}
 	if i.bedrockMantle != nil {
 		base, err := awssig.BaseURLForModel(i.bedrockMantle.BaseURL, i.Model())
 		if err != nil {

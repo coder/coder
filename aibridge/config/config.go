@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/http"
 	"time"
 
 	"golang.org/x/xerrors"
@@ -74,6 +75,10 @@ type Anthropic struct {
 	// ActorHeaderNames maps actor attributes to upstream header names.
 	// Nil turns forwarding off; an empty map enables cleanup without injection.
 	ActorHeaderNames map[string]string
+	// HTTPClient sends intercepted upstream requests. Nil uses the SDK default.
+	// Claude Platform wraps the client's transport (or http.DefaultTransport)
+	// for request signing.
+	HTTPClient *http.Client
 }
 
 // BedrockProtocol selects which AWS Bedrock wire protocol a provider targets.
@@ -188,6 +193,8 @@ type OpenAI struct {
 	// ActorHeaderNames maps actor attributes to upstream header names.
 	// Nil turns forwarding off; an empty map enables cleanup without injection.
 	ActorHeaderNames map[string]string
+	// HTTPClient sends intercepted upstream requests. Nil uses the SDK default.
+	HTTPClient *http.Client
 }
 
 type Copilot struct {
@@ -196,6 +203,8 @@ type Copilot struct {
 	BaseURL        string
 	APIDumpDir     string
 	CircuitBreaker *CircuitBreaker
+	// HTTPClient sends intercepted upstream requests. Nil uses the SDK default.
+	HTTPClient *http.Client
 }
 
 // CircuitBreaker holds configuration for circuit breakers.
