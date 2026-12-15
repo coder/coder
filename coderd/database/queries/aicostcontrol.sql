@@ -224,6 +224,8 @@ RETURNING *;
 -- Sets a model's organization price by inserting a new row, which becomes the
 -- latest. A NULL price is unknown, and a row with every price NULL clears the
 -- organization price.
+-- It doesn't check the model or its provider, so request paths must use
+-- InsertActiveAIModelOrgPrice.
 INSERT INTO ai_model_org_prices (
 	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
 ) VALUES (
@@ -241,7 +243,9 @@ RETURNING *;
 -- provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
 -- otherwise. The model and provider rows are locked so that a concurrent
 -- retirement or provider deletion either waits for this insert or is seen by
--- it.
+-- it. The two rows are locked in no fixed order, so a transaction that writes
+-- both must lock ai_models before ai_providers, or it can deadlock with this
+-- insert.
 INSERT INTO ai_model_org_prices (
 	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
 )

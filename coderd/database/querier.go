@@ -1343,6 +1343,8 @@ type sqlcQuerier interface {
 	// Sets a model's organization price by inserting a new row, which becomes the
 	// latest. A NULL price is unknown, and a row with every price NULL clears the
 	// organization price.
+	// It doesn't check the model or its provider, so request paths must use
+	// InsertActiveAIModelOrgPrice.
 	InsertAIModelOrgPrice(ctx context.Context, arg InsertAIModelOrgPriceParams) (AIModelOrgPrice, error)
 	InsertAIProvider(ctx context.Context, arg InsertAIProviderParams) (AIProvider, error)
 	InsertAIProviderKey(ctx context.Context, arg InsertAIProviderKeyParams) (AIProviderKey, error)
@@ -1351,7 +1353,9 @@ type sqlcQuerier interface {
 	// provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
 	// otherwise. The model and provider rows are locked so that a concurrent
 	// retirement or provider deletion either waits for this insert or is seen by
-	// it.
+	// it. The two rows are locked in no fixed order, so a transaction that writes
+	// both must lock ai_models before ai_providers, or it can deadlock with this
+	// insert.
 	InsertActiveAIModelOrgPrice(ctx context.Context, arg InsertActiveAIModelOrgPriceParams) (AIModelOrgPrice, error)
 	// Copies an agent's current context resources onto a single chat. Pair
 	// with DeleteChatContextResourcesByChatID (clear-then-copy, in a
