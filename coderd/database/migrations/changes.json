@@ -3046,5 +3046,64 @@
   "000650": [
     {"kind":"ALTER TABLE","table":"mcp_server_configs"},
     {"kind":"SCAN","table":"mcp_server_configs"}
+  ],
+  "000651": [
+    {"kind":"CREATE TABLE","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"ALTER TABLE","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE INDEX","table":"chat_automations"},
+    {"kind":"CREATE TRIGGER","table":"chat_automations"}
+  ],
+  "000652": [
+    {"kind":"ALTER TABLE","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chat_messages"},
+    {"kind":"CREATE INDEX","table":"chats"},
+    {"kind":"SCAN","table":"chats"},
+    {"kind":"ALTER TABLE","table":"chat_automations"}
+  ],
+  "000653": [
+    {"kind":"CREATE TABLE","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"CREATE INDEX","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"ALTER TABLE","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"CREATE INDEX","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"CREATE INDEX","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"CREATE INDEX","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"CREATE TABLE","table":"chat_automation_event_inbox"},
+    {"kind":"CREATE INDEX","table":"chat_automation_event_inbox"},
+    {"kind":"ALTER TABLE","table":"chat_automation_event_inbox"},
+    {"kind":"CREATE INDEX","table":"chat_automation_event_inbox"},
+    {"kind":"CREATE INDEX","table":"chat_automation_event_inbox"},
+    {"kind":"CREATE INDEX","table":"chat_automation_event_inbox"}
+  ],
+  "000654": [
+    {"kind":"ALTER TABLE","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"SCAN","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"ALTER TABLE","table":"chat_automation_event_inbox"},
+    {"kind":"CREATE INDEX","table":"chat_automation_event_inbox"},
+    {"kind":"SCAN","table":"chat_automation_event_inbox"},
+    {"kind":"CREATE INDEX","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"SCAN","table":"chat_automation_mcp_subscriptions"},
+    {"kind":"CREATE TABLE","table":"chat_automation_webhook_secrets"},
+    {"kind":"CREATE INDEX","table":"chat_automation_webhook_secrets"},
+    {"kind":"ALTER TABLE","table":"chat_automation_webhook_secrets"}
+  ],
+  "000655": [
+    {"kind":"ALTER TABLE","table":"ai_providers"},
+    {"kind":"UPDATE","table":"ai_providers"}
+  ],
+  "000656": [
+    {"kind":"UPDATE","table":"custom_roles"}
+  ],
+  "000658": [
+    {"kind":"CREATE TABLE","table":"database_migration_attempts"},
+    {"kind":"CREATE INDEX","table":"database_migration_attempts"},
+    {"kind":"CREATE TABLE","table":"database_migration_versions"},
+    {"kind":"CREATE INDEX","table":"database_migration_versions"},
+    {"kind":"ALTER TABLE","table":"database_migration_versions"}
   ]
 }
