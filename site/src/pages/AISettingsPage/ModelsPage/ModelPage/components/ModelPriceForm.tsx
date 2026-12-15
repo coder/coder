@@ -12,7 +12,7 @@ import {
 } from "#/components/InputGroup/InputGroup";
 import { Label } from "#/components/Label/Label";
 import { Spinner } from "#/components/Spinner/Spinner";
-import { MICROS_PER_DOLLAR } from "#/utils/currency";
+import { dollarsToMicros, MICROS_PER_DOLLAR } from "#/utils/currency";
 import { priceFields } from "../modelPricing";
 
 type PriceFormValues = Record<keyof AIModelTokenPrices, string>;
@@ -21,14 +21,23 @@ type PriceFormValues = Record<keyof AIModelTokenPrices, string>;
 // can be. Exponents and signs are rejected rather than parsed.
 const dollarAmount = /^\d+(\.\d{1,6})?$/;
 
+// Larger prices lose precision as micro-dollars in a JavaScript number.
+const maxPriceDollars = Math.floor(Number.MAX_SAFE_INTEGER / MICROS_PER_DOLLAR);
+
 const validationSchema = Yup.object(
 	Object.fromEntries(
 		priceFields.map(([label, key]) => [
 			key,
-			Yup.string().matches(
-				dollarAmount,
-				`${label} price must be a dollar amount of zero or more, with up to six decimals.`,
-			),
+			Yup.string()
+				.matches(dollarAmount, {
+					message: `${label} price must be a dollar amount of zero or more, with up to six decimals.`,
+					excludeEmptyString: true,
+				})
+				.test(
+					"max",
+					`${label} price must be at most $${maxPriceDollars.toLocaleString("en-US")}.`,
+					(value) => !value || Number(value) <= maxPriceDollars,
+				),
 		]),
 	),
 );
@@ -47,9 +56,14 @@ const toFormValues = (price: AIModelTokenPrices | null): PriceFormValues => {
 };
 
 const toMicros = (dollars: string): number | null =>
-	dollars.trim() === ""
-		? null
-		: Math.round(Number(dollars) * MICROS_PER_DOLLAR);
+	dollars.trim() === "" ? null : dollarsToMicros(dollars);
+
+const toPrice = (values: PriceFormValues): AIModelTokenPrices => ({
+	input_price: toMicros(values.input_price),
+	output_price: toMicros(values.output_price),
+	cache_read_price: toMicros(values.cache_read_price),
+	cache_write_price: toMicros(values.cache_write_price),
+});
 
 const samePrice = (
 	a: AIModelTokenPrices | null,
@@ -84,17 +98,18 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	const firstInputRef = useRef<HTMLInputElement>(null);
 	// The price the form was last reset to, so a refetch mid-edit keeps the draft.
 	const [baselinePrice, setBaselinePrice] = useState(orgPrice);
+	// What this form last asked to store: a price, or null for a removal.
+	const [requestedPrice, setRequestedPrice] = useState<
+		AIModelTokenPrices | null | undefined
+	>();
 	const form = useFormik<PriceFormValues>({
 		initialValues: toFormValues(baselinePrice),
 		enableReinitialize: true,
 		validationSchema,
 		onSubmit: (values) => {
-			onSave({
-				input_price: toMicros(values.input_price),
-				output_price: toMicros(values.output_price),
-				cache_read_price: toMicros(values.cache_read_price),
-				cache_write_price: toMicros(values.cache_write_price),
-			});
+			const price = toPrice(values);
+			setRequestedPrice(price);
+			onSave(price);
 		},
 	});
 
@@ -103,13 +118,27 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 	).length;
 	const allBlank = blankCount === priceFields.length;
 	const isBusy = isSaving || isRemoving;
-	// While busy, the new price is this form's own save or removal.
-	if (!samePrice(orgPrice, baselinePrice) && (!form.dirty || isBusy)) {
+	// Compared as prices, so retyping "3" as "3.00" isn't an edit.
+	const hasEdits =
+		form.dirty &&
+		!(
+			priceFields.every(
+				([, key]) =>
+					form.values[key] === "" || dollarAmount.test(form.values[key]),
+			) && samePrice(toPrice(form.values), baselinePrice)
+		);
+	// Another admin's price replaces the form only when it has no edits.
+	// While busy, the form takes only the price it asked to store.
+	const ownChange =
+		isBusy &&
+		requestedPrice !== undefined &&
+		samePrice(orgPrice, requestedPrice);
+	if (!samePrice(orgPrice, baselinePrice) && (!hasEdits || ownChange)) {
 		setBaselinePrice(orgPrice);
 	}
 	// A successful save reseeds the form with the saved price, so dirty can turn
 	// false before isSaving does. Keep the buttons until the save settles.
-	const showEditActions = form.dirty || isSaving;
+	const showEditActions = hasEdits || isSaving;
 
 	return (
 		<form onSubmit={form.handleSubmit} className="flex flex-col gap-4">
@@ -194,7 +223,10 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 						type="button"
 						variant="outline"
 						disabled={isBusy}
-						onClick={onRemove}
+						onClick={() => {
+							setRequestedPrice(null);
+							onRemove();
+						}}
 					>
 						{isRemoving && <Spinner loading className="size-4" />}
 						Remove organization price

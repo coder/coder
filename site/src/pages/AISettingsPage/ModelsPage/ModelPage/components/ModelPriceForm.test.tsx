@@ -130,11 +130,57 @@ describe("ModelPriceForm", () => {
 
 		await user.clear(screen.getByLabelText("Input"));
 		await user.type(screen.getByLabelText("Input"), "2");
+		await user.click(screen.getByRole("button", { name: "Save price" }));
 		rerenderForm({ isSaving: true, orgPrice: mockSavedPrice });
 		rerenderForm({ isSaving: false, orgPrice: mockSavedPrice });
 		// With no edits left, a later change elsewhere is taken as well.
 		rerenderForm({ orgPrice: { ...mockSavedPrice, output_price: 5_000_000 } });
 
 		expect(screen.getByLabelText("Output")).toHaveValue("5");
+	});
+
+	it("keeps an edit when a save fails after another price arrived", async () => {
+		const user = userEvent.setup();
+		const { rerenderForm } = renderForm({ orgPrice: mockAIModelOrgPrice });
+		const mockOtherAdminPrice = {
+			...mockAIModelOrgPrice,
+			output_price: 6_000_000,
+		};
+
+		await user.clear(screen.getByLabelText("Input"));
+		await user.type(screen.getByLabelText("Input"), "99");
+		rerenderForm({ orgPrice: mockOtherAdminPrice });
+		await user.click(screen.getByRole("button", { name: "Save price" }));
+		rerenderForm({ isSaving: true, orgPrice: mockOtherAdminPrice });
+		rerenderForm({
+			orgPrice: mockOtherAdminPrice,
+			error: new Error("Failed to save the price."),
+		});
+
+		expect(screen.getByLabelText("Input")).toHaveValue("99");
+		expect(screen.getByLabelText("Output")).toHaveValue("8");
+	});
+
+	it("takes a price changed elsewhere after an edit that keeps the price", async () => {
+		const user = userEvent.setup();
+		const { rerenderForm } = renderForm({ orgPrice: mockAIModelOrgPrice });
+
+		await user.clear(screen.getByLabelText("Input"));
+		await user.type(screen.getByLabelText("Input"), "1.00");
+		rerenderForm({
+			orgPrice: { ...mockAIModelOrgPrice, input_price: 3_000_000 },
+		});
+
+		expect(screen.getByLabelText("Input")).toHaveValue("3");
+	});
+
+	it("doesn't save a price too large to store", async () => {
+		const user = userEvent.setup();
+		const { onSave } = renderForm();
+
+		await user.type(screen.getByLabelText("Input"), "9007199255");
+		await user.click(screen.getByRole("button", { name: "Save price" }));
+
+		expect(onSave).not.toHaveBeenCalled();
 	});
 });
