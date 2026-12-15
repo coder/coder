@@ -320,14 +320,14 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	subagents,
 	...sectionProps
 }) => {
-	const nonIdleCount = subagents.filter(({ status }) => !isIdle(status)).length;
+	const activeCount = subagents.filter(({ status }) => !isIdle(status)).length;
 	const mostUrgentFirst = subagents.toSorted(
 		(a, b) => getSubagentRank(a.status) - getSubagentRank(b.status),
 	);
 	return (
 		<ChatOverviewCardSection
 			{...sectionProps}
-			detail={`${nonIdleCount} of ${subagents.length} not idle`}
+			detail={getSubagentsDetail(activeCount, subagents.length)}
 		>
 			{mostUrgentFirst.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
@@ -344,6 +344,17 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 			})}
 		</ChatOverviewCardSection>
 	);
+};
+
+/**
+ * Counts the active (not idle) subagents, or says that all of them are idle,
+ * so the heading never reads as a double negative like "0 of 4 not idle".
+ */
+const getSubagentsDetail = (activeCount: number, total: number): string => {
+	if (activeCount > 0) {
+		return `${activeCount} of ${total} active`;
+	}
+	return total === 1 ? "Idle" : `All ${total} idle`;
 };
 
 const isIdle = (status: ChatStatus): boolean => status === "waiting";
