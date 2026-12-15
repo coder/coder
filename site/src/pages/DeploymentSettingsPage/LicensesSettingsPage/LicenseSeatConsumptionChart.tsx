@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { Button } from "#/components/Button/Button";
 import {
+	ChartActivePoint,
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
@@ -230,17 +231,15 @@ export const LicenseSeatConsumptionChart: React.FC<
 										fillOpacity={0.4}
 										stroke="var(--color-users)"
 										stackId="a"
-										// Screen readers in browse mode reach the highlighted point
-										// directly, so it carries the same text as the tooltip.
 										activeDot={({
 											payload,
 											...props
 										}: DotProps & { payload: SeatDay }) => (
-											<Dot
-												{...props}
-												role="img"
-												aria-label={`${payload.users} seats, ${formatDay(payload.date)}`}
-											/>
+											<ChartActivePoint
+												label={`${payload.users} seats, ${formatDay(payload.date)}`}
+											>
+												<Dot {...props} />
+											</ChartActivePoint>
 										)}
 									/>
 									{limit && (

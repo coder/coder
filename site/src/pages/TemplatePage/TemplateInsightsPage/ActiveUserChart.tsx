@@ -8,6 +8,7 @@ import {
 	YAxis,
 } from "recharts";
 import {
+	ChartActivePoint,
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
@@ -118,17 +119,15 @@ export const ActiveUserChart: React.FC<ActiveUserChartProps> = ({ data }) => {
 					fillOpacity={0.4}
 					stroke="var(--color-amount)"
 					stackId="a"
-					// Screen readers in browse mode reach the highlighted point
-					// directly, so it carries the same text as the tooltip.
 					activeDot={({
 						payload,
 						...props
 					}: DotProps & { payload: ActiveUserDay }) => (
-						<Dot
-							{...props}
-							role="img"
-							aria-label={`${payload.amount} active users, ${formatDay(payload.date)}`}
-						/>
+						<ChartActivePoint
+							label={`${payload.amount} active users, ${formatDay(payload.date)}`}
+						>
+							<Dot {...props} />
+						</ChartActivePoint>
 					)}
 				/>
 			</AreaChart>
