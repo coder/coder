@@ -1361,7 +1361,11 @@ func awaitProvisionerJobCompleted(ctx context.Context, t testing.TB, client *cod
 		t.Logf("failed to follow job logs at %s, polling instead: %v", logsPath, err)
 		interval = testutil.IntervalFast
 	} else {
-		defer closeStream()
+		defer func() {
+			if err := closeStream(); err != nil && !errors.Is(err, net.ErrClosed) {
+				t.Logf("closing job log stream at %s: %v", logsPath, err)
+			}
+		}()
 	}
 	for {
 		timer := time.NewTimer(interval)
@@ -1388,7 +1392,7 @@ func awaitProvisionerJobCompleted(ctx context.Context, t testing.TB, client *cod
 // a channel that is closed when the stream ends. The logs themselves are
 // discarded. The returned function closes the stream without a close handshake,
 // because the server never reads from the stream and would not answer one.
-func followProvisionerJobLogs(ctx context.Context, client *codersdk.Client, path string) (<-chan struct{}, func(), error) {
+func followProvisionerJobLogs(ctx context.Context, client *codersdk.Client, path string) (<-chan struct{}, func() error, error) {
 	conn, err := client.Dial(ctx, path+"?follow", &websocket.DialOptions{
 		CompressionMode: websocket.CompressionDisabled,
 	})
@@ -1404,9 +1408,10 @@ func followProvisionerJobLogs(ctx context.Context, client *codersdk.Client, path
 			}
 		}
 	}()
-	return done, func() {
-		_ = conn.CloseNow()
+	return done, func() error {
+		err := conn.CloseNow()
 		<-done
+		return err
 	}, nil
 }
 
