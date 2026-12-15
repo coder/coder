@@ -1225,7 +1225,7 @@
 					"title": "Agent Relay",
 					"description": "Connect supported cloud-hosted AI agents to self-hosted Coder workspaces with Agent Relay.",
 					"path": "./ai-coder/agent-relay/index.md",
-					"state": ["premium", "beta"],
+					"state": ["premium"],
 					"children": [
 						{
 							"title": "Set up",
@@ -1266,7 +1266,7 @@
 						},
 						{
 							"title": "Configuration reference",
-							"description": "Every Agent Relay option, pool field, and Helm chart value for the beta.",
+							"description": "Every Agent Relay option, pool field, and Helm chart value.",
 							"path": "./ai-coder/agent-relay/configuration.md"
 						}
 					]
