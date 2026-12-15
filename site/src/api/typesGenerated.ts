@@ -919,6 +919,9 @@ export type APIKeyScope =
 	| "crypto_key:delete"
 	| "crypto_key:read"
 	| "crypto_key:update"
+	| "database_migration_attempt:*"
+	| "database_migration_attempt:read"
+	| "database_migration_attempt:update"
 	| "debug_info:*"
 	| "debug_info:read"
 	| "deployment_config:*"
@@ -1199,6 +1202,9 @@ export const APIKeyScopes: APIKeyScope[] = [
 	"crypto_key:delete",
 	"crypto_key:read",
 	"crypto_key:update",
+	"database_migration_attempt:*",
+	"database_migration_attempt:read",
+	"database_migration_attempt:update",
 	"debug_info:*",
 	"debug_info:read",
 	"deployment_config:*",
@@ -1952,6 +1958,24 @@ export interface AppPreviewSignInResponse {
 	 * Sandbox is the iframe sandbox to frame the preview with.
 	 */
 	readonly sandbox: string;
+}
+
+// From codersdk/apppreviews.go
+/**
+ * AppPreviewWatchEvent is sent over the preview watch WebSocket on connect
+ * and after filesystem changes that may affect the preview.
+ */
+export interface AppPreviewWatchEvent {
+	/**
+	 * Compare revisions only for equality. A new watcher starts with a fresh
+	 * revision even if the files have not changed.
+	 */
+	readonly revision: string;
+	/**
+	 * Some served paths may not trigger updates because of exclusions,
+	 * symlinks, directory limits, or watch errors.
+	 */
+	readonly truncated?: boolean;
 }
 
 // From codersdk/deployment.go
@@ -7703,6 +7727,21 @@ export const MaxInlineMCPServersBytes = 24576;
  */
 export const MaxSecretsFileBytes = 1048576; // 1 MiB
 
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillContentBytes is the maximum size of a SKILL.md file. Larger
+ * content is rejected for a skill that Coder stores, and a larger
+ * workspace skill file is read only up to this size.
+ */
+export const MaxSkillContentBytes = 65536;
+
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillDescriptionBytes is the maximum frontmatter description size of
+ * a skill that Coder stores.
+ */
+export const MaxSkillDescriptionBytes = 4096;
+
 // From codersdk/skills.go
 /**
  * MaxSkillDisplayNameLength is the maximum length of a skill display name,
@@ -7710,6 +7749,13 @@ export const MaxSecretsFileBytes = 1048576; // 1 MiB
  * in bytes or UTF-16 units.
  */
 export const MaxSkillDisplayNameLength = 64;
+
+// From codersdk/skillcontent.go
+/**
+ * MaxSkillNameBytes is the maximum name length of a skill that Coder
+ * stores. Skill names are also used in URL paths.
+ */
+export const MaxSkillNameBytes = 256;
 
 // From codersdk/usersecretvalidation.go
 /**
@@ -9566,6 +9612,15 @@ export interface PreviewParameterValidation {
  */
 export const PreviewSessionTokenCookie = "coder_preview_session_token";
 
+// From codersdk/apppreviews.go
+/**
+ * PreviewWatchUnavailableCloseCode is the WebSocket close status code sent by
+ * coderd when a preview cannot be watched: it is not a published file
+ * preview, or the workspace agent does not support watching. Clients should
+ * not reconnect after receiving this code.
+ */
+export const PreviewWatchUnavailableCloseCode = 4004;
+
 // From codersdk/deployment.go
 export interface PrometheusConfig {
 	readonly enable: boolean;
@@ -9990,6 +10045,7 @@ export type RBACResource =
 	| "chat_project_memory"
 	| "connection_log"
 	| "crypto_key"
+	| "database_migration_attempt"
 	| "debug_info"
 	| "deployment_config"
 	| "deployment_stats"
@@ -10050,6 +10106,7 @@ export const RBACResources: RBACResource[] = [
 	"chat_project_memory",
 	"connection_log",
 	"crypto_key",
+	"database_migration_attempt",
 	"debug_info",
 	"deployment_config",
 	"deployment_stats",
@@ -10218,11 +10275,13 @@ export type ResourceType =
 	| "chat_instruction_settings"
 	| "chat_model_config"
 	| "chat_operational_settings"
+	| "chat_organization_model_override"
 	| "chat_organization_system_prompt"
 	| "chat_project"
 	| "chat_project_instructions"
 	| "chat_project_memory"
 	| "chat_project_skill"
+	| "chat_user_model_override"
 	| "convert_login"
 	| "custom_role"
 	| "experiment_rule"
@@ -10268,11 +10327,13 @@ export const ResourceTypes: ResourceType[] = [
 	"chat_instruction_settings",
 	"chat_model_config",
 	"chat_operational_settings",
+	"chat_organization_model_override",
 	"chat_organization_system_prompt",
 	"chat_project",
 	"chat_project_instructions",
 	"chat_project_memory",
 	"chat_project_skill",
+	"chat_user_model_override",
 	"convert_login",
 	"custom_role",
 	"experiment_rule",
@@ -10865,6 +10926,12 @@ export interface SkillMetadata {
 	readonly created_at: string;
 	readonly updated_at: string;
 }
+
+// From codersdk/skillcontent.go
+/**
+ * SkillNameRegex is the regular expression used to validate kebab-case skill names.
+ */
+export const SkillNameRegex = "^[a-z0-9]+(-[a-z0-9]+)*$";
 
 // From codersdk/roles.go
 /**

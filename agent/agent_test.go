@@ -2263,6 +2263,13 @@ func TestAgent_OrderedStartupScripts(t *testing.T) {
 func TestAgent_Lifecycle(t *testing.T) {
 	t.Parallel()
 
+	requireLifecyclePrefix := func(t *testing.T, client *agenttest.Client, want []codersdk.WorkspaceAgentLifecycle) {
+		t.Helper()
+		got := client.WaitForLifecycle(want[len(want)-1])
+		require.GreaterOrEqual(t, len(got), len(want))
+		require.Equal(t, want, got[:len(want)])
+	}
+
 	t.Run("StartTimeout", func(t *testing.T) {
 		t.Parallel()
 
@@ -2279,13 +2286,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleStartTimeout,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("StartError", func(t *testing.T) {
@@ -2304,13 +2305,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleStartError,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("Ready", func(t *testing.T) {
@@ -2329,12 +2324,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleReady,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return len(got) > 0 && got[len(got)-1] == want[len(want)-1]
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
+		got := client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 		require.Equal(t, want, got)
 	})
 
@@ -2349,9 +2339,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2370,13 +2358,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShuttingDown,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownTimeout", func(t *testing.T) {
@@ -2390,9 +2372,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2412,13 +2392,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShutdownTimeout,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownError", func(t *testing.T) {
@@ -2432,9 +2406,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2454,13 +2426,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShutdownError,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownScriptOnce", func(t *testing.T) {

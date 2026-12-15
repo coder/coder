@@ -1387,6 +1387,7 @@ func New(options *Options) *API {
 			r.Use(apiKeyMiddleware, httpmw.ExtractWorkspaceParam(options.Database))
 			r.Post("/address", api.postAppPreviewAddress)
 			r.Post("/sign-in", api.postAppPreviewSignIn)
+			r.Get("/watch", api.watchAppPreview)
 		})
 
 		// NOTE(DanielleMaywood):

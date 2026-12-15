@@ -1,11 +1,9 @@
 import { RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers";
-import { Accessibility, PointerActivationConstraints } from "@dnd-kit/dom";
+import { Accessibility } from "@dnd-kit/dom";
 import {
 	DragDropProvider,
 	type DragEndEvent,
 	DragOverlay,
-	KeyboardSensor,
-	PointerSensor,
 } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
@@ -45,7 +43,10 @@ import {
 } from "../../../utils/agentSidebarFilters";
 import { focusFirstVisible } from "../../../utils/focus";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
-import { refocusKeyboardSortableDrag } from "../../../utils/sortableDrag";
+import {
+	clickableHandleDragSensors,
+	refocusKeyboardSortableDrag,
+} from "../../../utils/sortableDrag";
 import { canManageChat } from "../../ChatActionsMenuItems";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
 import { FilterPopover } from "../filters/FilterPopover";
@@ -96,24 +97,6 @@ import { getOrganizationLabels, groupChatsByProject } from "./projectGrouping";
 import { SectionSwitcher } from "./SectionSwitcher";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { UserSidebarFooter } from "./UserSidebarFooter";
-
-// The chat link is the drag handle, so a click and Enter must still open the
-// chat: a mouse drag starts after 5 pixels, and only Space starts a keyboard
-// drag.
-const dragSensors = [
-	PointerSensor.configure({
-		activationConstraints: (event) =>
-			event.pointerType === "touch"
-				? [new PointerActivationConstraints.Delay({ value: 200, tolerance: 5 })]
-				: [new PointerActivationConstraints.Distance({ value: 5 })],
-	}),
-	KeyboardSensor.configure({
-		keyboardCodes: {
-			...KeyboardSensor.defaults.keyboardCodes,
-			start: ["Space"],
-		},
-	}),
-];
 
 type ChatsPanelProps = {
 	readonly chatProjectsEnabled: boolean;
@@ -656,7 +639,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					)}
 				>
 					<DragDropProvider
-						sensors={dragSensors}
+						// The chat link is the drag handle, so a click and Enter must
+						// still open the chat.
+						sensors={clickableHandleDragSensors}
 						// The Accessibility plugin gives each drag handle role="button",
 						// aria-pressed, and aria-disabled, which would turn the chat links
 						// into buttons, so the panel announces drags itself.

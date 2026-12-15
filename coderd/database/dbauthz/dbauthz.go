@@ -789,6 +789,8 @@ var (
 					rbac.ResourceChat.Type: {policy.ActionRead, policy.ActionUpdate},
 					// Purge old boundary logs past the retention period.
 					rbac.ResourceBoundaryLog.Type: {policy.ActionDelete},
+					// Set the transaction status of interrupted migration attempts.
+					rbac.ResourceDatabaseMigrationAttempt.Type: {policy.ActionUpdate},
 				}),
 				User:    []rbac.Permission{},
 				ByOrgID: map[string]rbac.OrgPermissions{},
@@ -2496,9 +2498,9 @@ func (q *querier) DeleteChatModelConfigByID(ctx context.Context, id uuid.UUID) (
 	return q.db.DeleteChatModelConfigByID(ctx, id)
 }
 
-func (q *querier) DeleteChatOrganizationModelOverride(ctx context.Context, arg database.DeleteChatOrganizationModelOverrideParams) error {
+func (q *querier) DeleteChatOrganizationModelOverride(ctx context.Context, arg database.DeleteChatOrganizationModelOverrideParams) (database.ChatOrganizationModelOverride, error) {
 	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatModelConfig.InOrg(arg.OrganizationID)); err != nil {
-		return err
+		return database.ChatOrganizationModelOverride{}, err
 	}
 	return q.db.DeleteChatOrganizationModelOverride(ctx, arg)
 }
@@ -4315,6 +4317,20 @@ func (q *querier) GetDERPMeshKey(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return q.db.GetDERPMeshKey(ctx)
+}
+
+func (q *querier) GetDatabaseMigrationAttempts(ctx context.Context) ([]database.DatabaseMigrationAttempt, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return nil, err
+	}
+	return q.db.GetDatabaseMigrationAttempts(ctx)
+}
+
+func (q *querier) GetDatabaseMigrationVersions(ctx context.Context) ([]database.DatabaseMigrationVersion, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return nil, err
+	}
+	return q.db.GetDatabaseMigrationVersions(ctx)
 }
 
 func (q *querier) GetDatabaseNow(ctx context.Context) (time.Time, error) {
@@ -8787,6 +8803,13 @@ func (q *querier) UpdateInboxNotificationReadStatus(ctx context.Context, args da
 	return update(q.log, q.auth, fetchFunc, q.db.UpdateInboxNotificationReadStatus)(ctx, args)
 }
 
+func (q *querier) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return err
+	}
+	return q.db.UpdateInterruptedDatabaseMigrationAttempts(ctx)
+}
+
 func (q *querier) UpdateMCPServerConfig(ctx context.Context, arg database.UpdateMCPServerConfigParams) (database.MCPServerConfig, error) {
 	config, err := q.db.GetMCPServerConfigByID(ctx, arg.ID)
 	if err != nil {
@@ -10131,9 +10154,9 @@ func (q *querier) UpsertChatMCPServer(ctx context.Context, arg database.UpsertCh
 	return q.db.UpsertChatMCPServer(ctx, arg)
 }
 
-func (q *querier) UpsertChatOrganizationModelOverride(ctx context.Context, arg database.UpsertChatOrganizationModelOverrideParams) error {
+func (q *querier) UpsertChatOrganizationModelOverride(ctx context.Context, arg database.UpsertChatOrganizationModelOverrideParams) (database.ChatOrganizationModelOverride, error) {
 	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceChatModelConfig.InOrg(arg.OrganizationID)); err != nil {
-		return err
+		return database.ChatOrganizationModelOverride{}, err
 	}
 	return q.db.UpsertChatOrganizationModelOverride(ctx, arg)
 }
@@ -10180,13 +10203,13 @@ func (q *querier) UpsertChatSystemPrompt(ctx context.Context, value string) erro
 	return q.db.UpsertChatSystemPrompt(ctx, value)
 }
 
-func (q *querier) UpsertChatUserModelOverride(ctx context.Context, arg database.UpsertChatUserModelOverrideParams) error {
+func (q *querier) UpsertChatUserModelOverride(ctx context.Context, arg database.UpsertChatUserModelOverrideParams) (database.ChatUserModelOverride, error) {
 	u, err := q.db.GetUserByID(ctx, arg.UserID)
 	if err != nil {
-		return err
+		return database.ChatUserModelOverride{}, err
 	}
 	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, u); err != nil {
-		return err
+		return database.ChatUserModelOverride{}, err
 	}
 	return q.db.UpsertChatUserModelOverride(ctx, arg)
 }
@@ -10204,6 +10227,13 @@ func (q *querier) UpsertCodernautsEnabled(ctx context.Context, enabled bool) err
 		return err
 	}
 	return q.db.UpsertCodernautsEnabled(ctx, enabled)
+}
+
+func (q *querier) UpsertDatabaseMigrationAttempt(ctx context.Context, arg database.UpsertDatabaseMigrationAttemptParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDatabaseMigrationAttempt); err != nil {
+		return err
+	}
+	return q.db.UpsertDatabaseMigrationAttempt(ctx, arg)
 }
 
 func (q *querier) UpsertDefaultProxy(ctx context.Context, arg database.UpsertDefaultProxyParams) error {

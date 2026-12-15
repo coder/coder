@@ -163,6 +163,10 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return typed.ProjectName
 	case database.ChatModelConfig:
 		return cmp.Or(typed.DisplayName, typed.ID.String())
+	case database.ChatOrganizationModelOverride:
+		return typed.Context
+	case database.AuditableChatUserModelOverride:
+		return fmt.Sprintf("%s/%s", typed.Username, typed.Context)
 	case database.ChatAutomation:
 		return typed.Name
 	case database.MCPServerConfig:
@@ -291,6 +295,10 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ProjectID
 	case database.ChatModelConfig:
 		return typed.ID
+	case database.ChatOrganizationModelOverride:
+		return typed.ID
+	case database.AuditableChatUserModelOverride:
+		return typed.ID
 	case database.ChatAutomation:
 		return typed.ID
 	case database.MCPServerConfig:
@@ -393,6 +401,10 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeChatProject
 	case database.ChatModelConfig:
 		return database.ResourceTypeChatModelConfig
+	case database.ChatOrganizationModelOverride:
+		return database.ResourceTypeChatOrganizationModelOverride
+	case database.AuditableChatUserModelOverride:
+		return database.ResourceTypeChatUserModelOverride
 	case database.ChatAutomation:
 		return database.ResourceTypeChatAutomation
 	case database.MCPServerConfig:
@@ -503,7 +515,7 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 		return true
 	case database.AuditableChatProjectTemplates:
 		return true
-	case database.ChatModelConfig:
+	case database.ChatModelConfig, database.ChatOrganizationModelOverride, database.AuditableChatUserModelOverride:
 		return true
 	case database.ChatAutomation:
 		return true
