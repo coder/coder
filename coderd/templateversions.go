@@ -1526,7 +1526,14 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 			})
 			return
 		}
+		if !api.Authorize(r, policy.ActionCreate, tpl) {
+			httpapi.Forbidden(rw)
+			return
+		}
 		dynamicTemplate = !tpl.UseClassicParameterFlow
+	} else if !api.Authorize(r, policy.ActionCreate, rbac.ResourceTemplate.InOrg(organization.ID)) {
+		httpapi.Forbidden(rw)
+		return
 	}
 
 	if req.ExampleID != "" && req.FileID != uuid.Nil {
