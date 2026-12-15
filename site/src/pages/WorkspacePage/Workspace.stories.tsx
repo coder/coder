@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { action } from "storybook/actions";
 import { userEvent, within } from "storybook/test";
 import type { ProvisionerJobLog } from "#/api/typesGenerated";
@@ -386,6 +387,39 @@ export const Stopped: Story = {
 	args: {
 		...Running.args,
 		workspace: Mocks.MockStoppedWorkspace,
+	},
+};
+
+export const StartSubmitting: Story = {
+	args: {
+		...Stopped.args,
+		buildLogs: Mocks.MockWorkspaceBuildLogs.slice(0, 3).map((log) => ({
+			...log,
+			stage: "Stopping workspace",
+		})),
+	},
+	render: function StartSubmittingStory(args) {
+		const [started, setStarted] = useState(false);
+		return (
+			<Workspace
+				{...args}
+				startFeedback={started ? {} : undefined}
+				handleStart={() => setStarted(true)}
+			/>
+		);
+	},
+	play: async ({ canvasElement, viewMode }) => {
+		if (viewMode === "docs") return;
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Start" }),
+		);
+	},
+};
+
+export const StartRejected: Story = {
+	args: {
+		...StartSubmitting.args,
+		startFeedback: { error: "The start request timed out. Try again." },
 	},
 };
 

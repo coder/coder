@@ -47,6 +47,7 @@ const BREADCRUMB_TEXT_CLASS = "overflow-x-hidden text-ellipsis";
 type WorkspaceTopbarProps = {
 	isUpdating: boolean;
 	isRestarting: boolean;
+	isStarting?: boolean;
 	workspace: TypesGen.Workspace;
 	template: TypesGen.Template;
 	permissions: WorkspacePermissions;
@@ -69,6 +70,7 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
 	permissions,
 	isUpdating,
 	isRestarting,
+	isStarting,
 	handleStart,
 	handleStop,
 	handleRestart,
@@ -240,6 +242,7 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
 						permissions={permissions}
 						isUpdating={isUpdating}
 						isRestarting={isRestarting}
+						isStarting={isStarting}
 						handleStart={handleStart}
 						handleStop={handleStop}
 						handleRestart={handleRestart}

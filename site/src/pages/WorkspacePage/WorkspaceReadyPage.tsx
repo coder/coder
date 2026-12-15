@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { API } from "#/api/api";
 import {
@@ -24,7 +24,7 @@ import {
 } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import { toast } from "#/components/Toaster/toast";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
-import { useWorkspaceBuildLogs } from "#/hooks/useWorkspaceBuildLogs";
+import { useWorkspaceBuildLogStream } from "#/hooks/useWorkspaceBuildLogs";
 import { EphemeralParametersDialog } from "#/modules/workspaces/EphemeralParametersDialog/EphemeralParametersDialog";
 import { WorkspaceErrorDialog } from "#/modules/workspaces/ErrorDialog/WorkspaceErrorDialog";
 import type { WorkspacePermissions } from "#/modules/workspaces/permissions";
@@ -51,7 +51,7 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 
 	// Build logs
 	const shouldStreamBuildLogs = workspace.latest_build.status !== "running";
-	const buildLogs = useWorkspaceBuildLogs(
+	const logStream = useWorkspaceBuildLogStream(
 		workspace.latest_build.id,
 		shouldStreamBuildLogs,
 	);
@@ -154,13 +154,47 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 		},
 	});
 
-	// Start workspace
+	const startInFlight = useRef(false);
+	const [startAttempt, setStartAttempt] = useState<{
+		buildId: string;
+		error?: string;
+	}>();
+	const startFeedback =
+		startAttempt?.buildId === workspace.latest_build.id
+			? startAttempt
+			: undefined;
 	const startWorkspaceMutation = useMutation({
 		...startWorkspace(workspace, queryClient),
 		onError: (error: unknown) => {
-			handleError(error);
+			const message = getErrorMessage(error, "The start request failed.");
+			setStartAttempt((attempt) =>
+				attempt
+					? { ...attempt, error: getErrorDetail(error) || message }
+					: undefined,
+			);
+			// Legacy templates return a parameter-specific 400 without field validations.
+			if (
+				isApiError(error) &&
+				error.response.status === 400 &&
+				(error.response.data.validations?.length ||
+					error.response.data.message.startsWith(
+						"Unable to validate parameter ",
+					))
+			) {
+				setWorkspaceErrorDialog({ open: true, error });
+			}
+		},
+		onSettled: (build) => {
+			startInFlight.current = false;
+			if (build) setStartAttempt(undefined);
 		},
 	});
+	const beginStart = () => {
+		if (startInFlight.current) return false;
+		startInFlight.current = true;
+		setStartAttempt({ buildId: workspace.latest_build.id });
+		return true;
+	};
 
 	// Retry workspace (stop-before-start for failed workspaces)
 	const retryWorkspaceMutation = useMutation({
@@ -289,15 +323,20 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 				permissions={permissions}
 				isUpdating={workspaceUpdate.isUpdating}
 				isRestarting={isRestarting}
+				startFeedback={startFeedback}
 				workspace={workspace}
 				latestVersion={latestVersion}
 				template={template}
-				buildLogs={buildLogs}
+				buildLogs={logStream?.logs}
+				buildLogStreamStatus={logStream?.status}
 				timings={timingsQuery.data}
 				handleStart={async (buildParameters) => {
+					if (!beginStart()) return;
 					const { hasEphemeral, ephemeralParameters } =
 						await checkEphemeralParameters(buildParameters);
 					if (hasEphemeral) {
+						startInFlight.current = false;
+						setStartAttempt(undefined);
 						setEphemeralParametersDialog({
 							open: true,
 							action: "start",
@@ -389,6 +428,7 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 				}
 				onContinue={() => {
 					if (ephemeralParametersDialog.action === "start") {
+						if (!beginStart()) return;
 						startWorkspaceMutation.mutate({
 							buildParameters: ephemeralParametersDialog.buildParameters,
 						});
