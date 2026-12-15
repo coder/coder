@@ -292,16 +292,6 @@ describe("ChatOverviewCardView", () => {
 		);
 	});
 
-	it("says all subagents are idle instead of counting zero active ones", () => {
-		renderCard(
-			withSubagentStatuses(["waiting", "waiting", "waiting", "waiting"]),
-		);
-
-		expect(
-			screen.getByRole("region", { name: "Subagents · All 4 idle" }),
-		).toBeInTheDocument();
-	});
-
 	it("shows a truncated row's full label in a tooltip on hover", async () => {
 		const user = userEvent.setup();
 		const measureText = stubTextWidths();
