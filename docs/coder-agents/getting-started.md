@@ -151,7 +151,7 @@ If you terminate TLS at a reverse proxy, make sure the [access URL](../admin/set
 ### Plan for apps in the right panel
 
 The right panel of the Agents page shows workspace apps and port previews in a frame.
-Apps with `subdomain = true` and port previews need a [wildcard access URL](../admin/networking/wildcard-access-url.md).
+Port previews and apps that have `subdomain = true` need a [wildcard access URL](../admin/networking/wildcard-access-url.md).
 A reverse proxy, load balancer, or ingress that adds its own `Content-Security-Policy` header can block these frames.
 To find the hosts that this header must allow, refer to [Apps in the dashboard](../admin/networking/wildcard-access-url.md#apps-in-the-dashboard).
 
