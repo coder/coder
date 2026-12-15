@@ -130,6 +130,14 @@ describe("ModelPageView", () => {
 			},
 		},
 		{
+			name: "retyping the same price",
+			editAndCancel: async (user: ReturnType<typeof userEvent.setup>) => {
+				const input = await screen.findByLabelText("Input");
+				await user.clear(input);
+				await user.type(input, "1.00");
+			},
+		},
+		{
 			name: "a removed new configuration",
 			editAndCancel: async (user: ReturnType<typeof userEvent.setup>) => {
 				await user.click(
