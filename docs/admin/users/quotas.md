@@ -125,9 +125,10 @@ Each replica exports these [Prometheus metrics](../integrations/prometheus.md):
 
 ### Upgrades
 
-During a rolling upgrade, replicas that run an earlier version can check quota while replicas of this version do.
+If replicas of an earlier version and this version run at the same time, for example during a rolling update, both versions can check quota.
 The database makes the quota checks of the earlier version retry instead of admitting builds over a user's budget.
-Those retries can still fail builds when many start at once, so upgrade outside the times your schedules autostart workspaces.
+Those retries can still fail builds when many start at once, so avoid running both versions while your schedules autostart workspaces.
+Before you upgrade a deployment with more than one replica, refer to [Upgrade best practices](../../install/operate/upgrade/best-practices.md#pre-upgrade-strategy-for-kubernetes-ha-deployments).
 
 ### Force serializable quota checks
 
