@@ -27,6 +27,10 @@ type SignedToken struct {
 	AgentID      uuid.UUID             `json:"agent_id"`
 	AppURL       string                `json:"app_url"`
 	CORSBehavior codersdk.CORSBehavior `json:"cors_behavior"`
+	// SharingLevel is the sharing level the app was authorized with. Tokens
+	// issued before this field existed leave it empty, which callers must
+	// treat as shared beyond the owner.
+	SharingLevel codersdk.WorkspaceAppSharingLevel `json:"sharing_level,omitempty"`
 }
 
 // MatchesRequest returns true if the token matches the request. Any token that

@@ -93,6 +93,11 @@ resource "coder_app" "code-server" {
 }
 ```
 
+With `subdomain = false`, code-server runs on a path of the access URL, which it shares with other path-based apps.
+Coder removes the `Service-Worker-Allowed` header from path-based apps, so code-server can't register the service worker that lets you install code-server as an app.
+Webviews aren't affected.
+Set `subdomain = true` if you need to install code-server as an app.
+
 ![code-server in a workspace](../../images/code-server-ide.png)
 
 ## VS Code Web

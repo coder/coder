@@ -117,6 +117,10 @@ Using the open ports interface, you can assign a sharing level to a port.
 
 Once a port is shared at either `authenticated` or `public` levels, it will stay pinned in the open ports UI for better visibility regardless of whether or not it is still accessible.
 
+Apps and ports shared at the `organization`, `authenticated`, or `public` level can't register a service worker, because a service worker could read the responses of every user who opens the shared URL.
+Coder answers the browser's request for the service worker script with `403 Forbidden`.
+Apps and ports at the `owner` level aren't affected.
+
 ![Annotated port controls in the UI](../../images/networking/annotatedports.png)
 
 > [!NOTE]

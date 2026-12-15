@@ -176,6 +176,39 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			assertWorkspaceLastUsedAtNotUpdated(t, appDetails, testutil.WaitLong)
 		})
 
+		// Path apps share one origin, so a path app shared beyond its owner
+		// may not register a service worker, and no path app may widen a
+		// worker's scope beyond its path.
+		t.Run("ServiceWorker", func(t *testing.T) {
+			t.Parallel()
+
+			for _, pathAppSharing := range []bool{false, true} {
+				t.Run(fmt.Sprintf("PathAppSharing=%t", pathAppSharing), func(t *testing.T) {
+					t.Parallel()
+
+					appDetails := setupProxyTest(t, &DeploymentOptions{
+						DangerousAllowPathAppSharing: pathAppSharing,
+						headers:                      http.Header{"Service-Worker-Allowed": {"/"}},
+					})
+					ctx := testutil.Context(t, testutil.WaitLong)
+					client := appDetails.AppClient(t)
+
+					status, header := serviceWorkerScriptStatus(ctx, t, client, appDetails.PathAppURL(appDetails.Apps.Owner).String())
+					require.Equal(t, http.StatusOK, status)
+					require.Empty(t, header.Get("Service-Worker-Allowed"))
+
+					// Without path app sharing, a public path app is used at
+					// the owner level.
+					want := http.StatusOK
+					if pathAppSharing {
+						want = http.StatusForbidden
+					}
+					status, _ = serviceWorkerScriptStatus(ctx, t, client, appDetails.PathAppURL(appDetails.Apps.Public).String())
+					require.Equal(t, want, status)
+				})
+			}
+		})
+
 		t.Run("LoginWithoutAuthOnPrimary", func(t *testing.T) {
 			t.Parallel()
 
@@ -1508,6 +1541,29 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				appDetails.SubdomainAppURL(appDetails.Apps.Authenticated), userClient.SessionToken())
 		})
 
+		// A service worker can read every later response on its host, so only
+		// apps that are not shared beyond their owner may register one.
+		t.Run("ServiceWorker", func(t *testing.T) {
+			t.Parallel()
+
+			appDetails := setupProxyTest(t, &DeploymentOptions{
+				headers: http.Header{"Service-Worker-Allowed": {"/"}},
+			})
+			ctx := testutil.Context(t, testutil.WaitLong)
+			client := appDetails.AppClient(t)
+
+			// An owner-level app may register one, with any scope on its own
+			// origin.
+			status, header := serviceWorkerScriptStatus(ctx, t, client, appDetails.SubdomainAppURL(appDetails.Apps.Owner).String())
+			require.Equal(t, http.StatusOK, status)
+			require.Equal(t, "/", header.Get("Service-Worker-Allowed"))
+
+			// A public app may not, even for its owner. The PublicOK port
+			// test covers a cached token.
+			status, _ = serviceWorkerScriptStatus(ctx, t, client, appDetails.SubdomainAppURL(appDetails.Apps.Public).String())
+			require.Equal(t, http.StatusForbidden, status)
+		})
+
 		t.Run("Proxies", func(t *testing.T) {
 			t.Parallel()
 
@@ -1892,6 +1948,14 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			defer resp.Body.Close()
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			assertWorkspaceLastUsedAtUpdated(t, appDetails, testutil.WaitLong)
+
+			// A shared port may not register a service worker, whether the
+			// token is issued or cached.
+			status, _ := serviceWorkerScriptStatus(ctx, t, publicAppClient, appDetails.SubdomainAppURL(appDetails.Apps.Port).String())
+			require.Equal(t, http.StatusForbidden, status)
+			tokenCookie := mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
+			status, _ = serviceWorkerScriptStatus(ctx, t, publicAppClient, appDetails.SubdomainAppURL(appDetails.Apps.Port).String(), tokenCookie)
+			require.Equal(t, http.StatusForbidden, status)
 		})
 
 		t.Run("HTTPS", func(t *testing.T) {
@@ -2853,6 +2917,26 @@ func browserSignIn(t *testing.T, appDetails *Details, wantSignInHost string) {
 		require.NoError(t, err)
 	}
 	t.Fatalf("sign-in did not finish, visited %v", visited)
+}
+
+// serviceWorkerScriptStatus requests u the way a browser fetches a service
+// worker script and returns the response's status and headers.
+func serviceWorkerScriptStatus(ctx context.Context, t *testing.T, client *codersdk.Client, u string, cookies ...*http.Cookie) (int, http.Header) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	require.NoError(t, err)
+	req.Header.Set("Service-Worker", "script")
+	req.Header.Set("Sec-Fetch-Dest", "serviceworker")
+	if token := client.SessionToken(); token != "" {
+		req.Header.Set(codersdk.SessionTokenHeader, token)
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	resp, err := doWithRetries(t, client, req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	return resp.StatusCode, resp.Header
 }
 
 // requireNoAppSessionCookie fails if cookies set an app session token.

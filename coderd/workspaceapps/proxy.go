@@ -517,6 +517,33 @@ func (s *Server) setAppSessionCookie(rw http.ResponseWriter, r *http.Request, ac
 	return true
 }
 
+// refuseSharedServiceWorker refuses a request for a service worker script
+// when the app is shared beyond its owner, and reports whether it did. A
+// service worker keeps running on its host and can read every later response
+// there, so an app shared with other users must not register one. Tokens
+// with no sharing level are refused too.
+func (s *Server) refuseSharedServiceWorker(rw http.ResponseWriter, r *http.Request, token SignedToken) bool {
+	// Browsers send these headers only when fetching a service worker
+	// script.
+	isServiceWorker := r.Header.Get("Service-Worker") != "" ||
+		strings.EqualFold(r.Header.Get("Sec-Fetch-Dest"), "serviceworker")
+	if !isServiceWorker || token.SharingLevel == codersdk.WorkspaceAppSharingLevelOwner {
+		return false
+	}
+	site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
+		Status:      http.StatusForbidden,
+		Title:       "Forbidden",
+		Description: "Shared workspace apps cannot register service workers.",
+		Actions: []site.Action{
+			{
+				URL:  s.DashboardURL.String(),
+				Text: "Back to site",
+			},
+		},
+	})
+	return true
+}
+
 // workspaceAppsProxyPath proxies requests to a workspace application
 // through a relative URL path.
 func (s *Server) workspaceAppsProxyPath(rw http.ResponseWriter, r *http.Request) {
@@ -597,6 +624,10 @@ func (s *Server) workspaceAppsProxyPath(rw http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	if s.refuseSharedServiceWorker(rw, r, *token) {
+		return
+	}
+
 	s.proxyWorkspaceApp(rw, r, *token, chiPath, appurl.ApplicationURL{})
 }
 
@@ -754,6 +785,9 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 				AppQuery: r.URL.RawQuery,
 			})
 			if !ok {
+				return
+			}
+			if s.refuseSharedServiceWorker(rw, r, *token) {
 				return
 			}
 
@@ -934,6 +968,14 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 	proxy := s.AgentProvider.ReverseProxy(appURL, s.DashboardURL, appToken.AgentID, app, s.Hostname)
 
 	proxy.ModifyResponse = func(r *http.Response) error {
+		// A path app shares its origin with the other path apps, and on the
+		// primary access URL with the dashboard, so it may not widen a
+		// service worker's scope beyond the script's path. A subdomain app
+		// may: the scope cannot leave the app's own origin.
+		if appToken.AccessMethod != AccessMethodSubdomain {
+			r.Header.Del("Service-Worker-Allowed")
+		}
+
 		// If passthru behavior is set, disable our CORS header stripping.
 		if cors.HasBehavior(r.Request.Context(), codersdk.CORSBehaviorPassthru) {
 			return nil
