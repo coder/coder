@@ -52,8 +52,8 @@ To send every cloud agent to self-hosted workers, also turn on **Require self-ho
 
 ### Step 2: Create a Grok Build service account API key
 
-1. Open the [Grok Build API key dashboard](https://cursor.com/dashboard/api).
-1. Go to **API & SSH Keys**.
+1. Open the [Grok Dashboard](https://grok.com/dashboard).
+1. Go to **Settings** > **API Keys** > **Service Accounts**.
 1. Select **New Service Account**.
 1. Enter a name and description.
 1. Select **Create** and copy the key.
