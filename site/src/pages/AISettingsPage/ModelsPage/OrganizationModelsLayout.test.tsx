@@ -84,7 +84,7 @@ describe("OrganizationModelsLayout", () => {
 		// for the loader and refetched. Settled means one fetch from the
 		// layout and one when the page mounts, with the row still mounted.
 		await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-		expect(row).toBeInTheDocument();
+		expect(row.isConnected).toBe(true);
 		expect(
 			getChatModels.mock.calls.filter(
 				([organizationId]) => organizationId === MockOrganization2.id,
