@@ -1558,10 +1558,21 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			require.Equal(t, http.StatusOK, status)
 			require.Equal(t, "/", header.Get("Service-Worker-Allowed"))
 
-			// A public app may not, even for its owner. The PublicOK port
-			// test covers a cached token.
+			// A public app may not, even for its owner.
 			status, _ = serviceWorkerScriptStatus(ctx, t, client, appDetails.SubdomainAppURL(appDetails.Apps.Public).String())
 			require.Equal(t, http.StatusForbidden, status)
+
+			// The app's signed token cookie alone, with no session, still
+			// allows a worker on an owner-level app.
+			ownerURL := appDetails.SubdomainAppURL(appDetails.Apps.Owner).String()
+			resp, err := requestWithRetries(ctx, t, client, http.MethodGet, ownerURL, nil)
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			tokenCookie := mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
+			anonClient := appDetails.AppClient(t)
+			anonClient.SetSessionToken("")
+			status, _ = serviceWorkerScriptStatus(ctx, t, anonClient, ownerURL, tokenCookie)
+			require.Equal(t, http.StatusOK, status)
 		})
 
 		t.Run("Proxies", func(t *testing.T) {
@@ -1949,12 +1960,8 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			assertWorkspaceLastUsedAtUpdated(t, appDetails, testutil.WaitLong)
 
-			// A shared port may not register a service worker, whether the
-			// token is issued or cached.
+			// A shared port may not register a service worker.
 			status, _ := serviceWorkerScriptStatus(ctx, t, publicAppClient, appDetails.SubdomainAppURL(appDetails.Apps.Port).String())
-			require.Equal(t, http.StatusForbidden, status)
-			tokenCookie := mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
-			status, _ = serviceWorkerScriptStatus(ctx, t, publicAppClient, appDetails.SubdomainAppURL(appDetails.Apps.Port).String(), tokenCookie)
 			require.Equal(t, http.StatusForbidden, status)
 		})
 

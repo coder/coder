@@ -981,6 +981,12 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 		if appToken.AccessMethod != AccessMethodSubdomain {
 			r.Header.Del("Service-Worker-Allowed")
 		}
+		// A browser may take a service worker script from its HTTP cache
+		// without sending the request here, so a response for an app that
+		// may not register one must not be reused as one.
+		if appToken.SharingLevel != codersdk.WorkspaceAppSharingLevelOwner {
+			r.Header.Add("Vary", "Service-Worker")
+		}
 
 		// If passthru behavior is set, disable our CORS header stripping.
 		if cors.HasBehavior(r.Request.Context(), codersdk.CORSBehaviorPassthru) {

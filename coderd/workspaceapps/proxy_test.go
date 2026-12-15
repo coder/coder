@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -447,7 +448,8 @@ func TestPathAppSignIn(t *testing.T) {
 
 // A service worker can read every later response on its host, so apps
 // shared beyond their owner refuse to serve one, including from a cached
-// token. Tokens without a sharing level predate it and are refused too.
+// token. Tokens without a sharing level, such as those from an older coderd,
+// are refused too.
 func TestHandleSubdomainServiceWorker(t *testing.T) {
 	t.Parallel()
 
@@ -526,6 +528,9 @@ func TestHandleSubdomainServiceWorker(t *testing.T) {
 				// A subdomain app may widen a service worker's scope: it
 				// cannot leave the app's own origin.
 				require.Equal(t, "/", res.Header.Get("Service-Worker-Allowed"))
+				// A shared app's response can't be taken from the HTTP cache
+				// as a worker script.
+				require.Equal(t, tc.level != codersdk.WorkspaceAppSharingLevelOwner, slices.Contains(res.Header.Values("Vary"), "Service-Worker"))
 			}
 		})
 	}
