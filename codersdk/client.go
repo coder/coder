@@ -50,6 +50,9 @@ const (
 	// used for both the authorization request and the token exchange (RFC 6749
 	// section 4.1.3).
 	OAuth2RedirectURICookie = "oauth_redirect_uri"
+	// OAuthConvertCookie is the name of the cookie that stores the signed
+	// JWT for converting a user's login type to OAuth2.
+	OAuthConvertCookie = "coder_oauth_convert_jwt"
 
 	// PathAppSessionTokenCookie is the name of the cookie that stores an
 	// application-scoped API token on workspace proxy path app domains.
@@ -115,6 +118,17 @@ const (
 	// EntitlementsWarnings contains active warnings for the user's entitlements.
 	EntitlementsWarningHeader = "X-Coder-Entitlements-Warning"
 )
+
+// OAuth2FlowCookies returns the names of the cookies that hold the state of
+// one OAuth2 authorization flow, from the redirect to the callback.
+func OAuth2FlowCookies() []string {
+	return []string{
+		OAuth2StateCookie,
+		OAuth2RedirectCookie,
+		OAuth2PKCEVerifier,
+		OAuth2RedirectURICookie,
+	}
+}
 
 // loggableMimeTypes is a list of MIME types that are safe to log
 // the output of. This is useful for debugging or testing.

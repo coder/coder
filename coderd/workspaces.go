@@ -804,7 +804,7 @@ func createWorkspace(
 				Name:              req.Name,
 				AutostartSchedule: dbAutostartSchedule,
 				NextStartAt:       nextStartAt,
-				Ttl:               dbTTL,
+				TTL:               dbTTL,
 				// The workspaces page will sort by last used at, and it's useful to
 				// have the newly created workspace at the top of the list!
 				LastUsedAt:       now,
@@ -1499,7 +1499,7 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.UpdateWorkspaceTTL(ctx, database.UpdateWorkspaceTTLParams{
 			ID:  workspace.ID,
-			Ttl: dbTTL,
+			TTL: dbTTL,
 		}); err != nil {
 			return xerrors.Errorf("update workspace time until shutdown: %w", err)
 		}
@@ -1560,7 +1560,7 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	newWorkspace := workspace
-	newWorkspace.Ttl = dbTTL
+	newWorkspace.TTL = dbTTL
 	aReq.New = newWorkspace.WorkspaceTable()
 
 	rw.WriteHeader(http.StatusNoContent)
@@ -3091,7 +3091,7 @@ func convertWorkspace(
 		}
 	}
 
-	ttlMillis := convertWorkspaceTTLMillis(workspace.Ttl)
+	ttlMillis := convertWorkspaceTTLMillis(workspace.TTL)
 	// If the template doesn't allow a workspace-configured value, then report the
 	// template value instead.
 	if !template.AllowUserAutostop {

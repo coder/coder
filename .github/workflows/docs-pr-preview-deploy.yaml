@@ -1,6 +1,7 @@
-# Builds a pull request's docs/ tree with docs-engine's offline export and
-# publishes it as its own site on the preview-only domain in the repository
-# variable DOCS_PREVIEW_DOMAIN (docs.cdr-preview.dev, so PR 123's head is
+# Builds a pull request's docs/ tree and coderd/apidoc/swagger.json with
+# docs-engine's offline export and publishes it as its own site on the
+# preview-only domain in the repository variable DOCS_PREVIEW_DOMAIN
+# (docs.cdr-preview.dev, so PR 123's head is
 # https://pr-123.docs.cdr-preview.dev):
 #
 #   pr-<number>.<domain>             the PR head, re-aliased per build
@@ -19,7 +20,8 @@
 # shares a job with a secret:
 #   engine  checks out the public docs-engine without a token and packs the
 #           engine source; never sees PR content.
-#   build   no secrets. Builds the export from the engine and the PR's docs/.
+#   build   no secrets. Builds the export from the engine, the PR's docs/,
+#           and its coderd/apidoc/swagger.json.
 #   deploy  holds the Vercel token. Takes only the static files from build,
 #           lays them out with the engine's own script (checked against the
 #           engine job's digest), adds noindex, and deploys them prebuilt.
@@ -37,6 +39,7 @@ on:
     paths:
       - "docs/**"
       - "!docs/.style/**"
+      - "coderd/apidoc/swagger.json"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -157,12 +160,15 @@ jobs:
           mkdir engine
           tar -C engine -xzf "${ARTIFACT_DIR}/engine.tgz"
 
-      - name: Check out the pull request's docs/ tree
+      # The engine builds the API reference from coderd/apidoc/swagger.json.
+      - name: Check out the pull request's docs/ and coderd/apidoc/ trees
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: content
-          sparse-checkout: docs
+          sparse-checkout: |
+            docs
+            coderd/apidoc
           persist-credentials: false
 
       - name: Install pnpm
@@ -180,17 +186,28 @@ jobs:
         working-directory: engine
         run: pnpm install --frozen-lockfile
 
-      # docs/ holds no symbolic links. One added by a PR could pull files
-      # from elsewhere on this runner into a public preview, whatever the
-      # pinned engine does with it.
+      # docs/ and coderd/ hold no symbolic links. One added by a PR could pull
+      # files from elsewhere on this runner into a public preview, whatever
+      # the pinned engine does with it. Without DOCS_PUBLISH the engine keeps
+      # the Markdown API reference when it finds no Swagger document; with it,
+      # the build fails instead. At the pinned engine, the offline export reads
+      # DOCS_PUBLISH for nothing else, so recheck that when moving
+      # docs/.engine-ref.
       - name: Build the static export
         working-directory: engine
         env:
           DOCS_ROOT: ${{ github.workspace }}/content/docs
+          DOCS_PUBLISH: "1"
         run: |
           set -euo pipefail
           if [ -L "$DOCS_ROOT" ] || [ ! -d "$DOCS_ROOT" ] || [ -n "$(find "$DOCS_ROOT" -type l -print -quit)" ]; then
             echo "::error::docs/ must be a directory with no symbolic links in it." >&2
+            exit 1
+          fi
+          # The engine reads coderd/ from the directory above DOCS_ROOT.
+          coderd_root="$(dirname "$DOCS_ROOT")/coderd"
+          if [ -L "$coderd_root" ] || [ ! -d "$coderd_root" ] || [ -n "$(find "$coderd_root" -type l -print -quit)" ]; then
+            echo "::error::coderd/ must be a directory with no symbolic links in it." >&2
             exit 1
           fi
           pnpm turbo run build --filter=@coder/offlinedocs

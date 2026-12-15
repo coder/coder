@@ -37,3 +37,11 @@ func (AIProviderClaudePlatformAWSSettings) settingsType() string {
 func (AIProviderClaudePlatformAWSSettings) settingsVersion() int {
 	return AIProviderClaudePlatformAWSSettingsVersion
 }
+
+func (AIProviderClaudePlatformAWSSettings) keylessAuth() bool {
+	return true
+}
+
+func (AIProviderClaudePlatformAWSSettings) providerType() AIProviderType {
+	return AIProviderTypeAnthropic
+}
