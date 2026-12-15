@@ -1,4 +1,27 @@
-// Run the PG suite, splitting the slowest Go test packages.
+// Command pg-test-shards runs the Go test suite in PostgreSQL CI.
+// Go runs packages in parallel, but a few large packages can keep the job
+// running long after the rest finish. This command queues slow packages
+// first and splits the largest ones into groups of tests called shards.
+//
+// Most packages run together in one go test invocation. For each sharded
+// package, the runner builds one test binary and reuses it across concurrent
+// go test invocations, one per shard. Each invocation uses -run or -skip
+// with a regular expression to include or exclude tests by name. Go can
+// cache each shard's result independently.
+//
+// For example, the "AV" shard in coderd uses -run=^Test[AV] to run only
+// top-level tests whose names start with TestA or TestV. We group initials
+// by measured run time so the shards finish at roughly the same time.
+// The final shard uses -skip to exclude all initials covered by the other
+// shards and run everything else, including examples and fuzz seeds.
+// New tests run without changes to the groups.
+//
+// In enterprise/wsproxy, the runner isolates one test by its full name
+// so the two slow proxy tests can run concurrently.
+//
+// The runner combines JSON events into one stream for gotestsum. It holds
+// package pass and skip events until all shards succeed so a later result
+// cannot hide a failure in another shard.
 package main
 
 import (
