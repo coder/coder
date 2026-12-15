@@ -2,7 +2,6 @@ import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
 import type { ChatModel, Organization } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
-import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
 import { TableCell, TableRow } from "#/components/Table/Table";
 import {
@@ -12,6 +11,7 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
+import { OrganizationCell } from "./ModelRowCells";
 
 type ModelRowProps = {
 	model: ChatModel;
@@ -38,9 +38,6 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 }) => {
 	const clickableProps = useClickableTableRow({ onClick });
 	const displayName = model.display_name || model.model;
-	const organizationName = organization
-		? organization.display_name || organization.name
-		: "";
 	const providerType = providerTypeByID.get(model.ai_provider_id) ?? "";
 	// Models whose provider is missing or disabled cannot be used, so the
 	// status cell surfaces that regardless of the persisted enabled flag.
@@ -128,21 +125,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 					</div>
 				</div>
 			</TableCell>
-			{organization && (
-				<TableCell className="min-w-0">
-					<AvatarData
-						truncate
-						title={<span title={organizationName}>{organizationName}</span>}
-						avatar={
-							<Avatar
-								variant="icon"
-								src={organization.icon}
-								fallback={organizationName}
-							/>
-						}
-					/>
-				</TableCell>
-			)}
+			<OrganizationCell organization={organization} />
 			<TableCell className="min-w-0">
 				{hasProvider ? (
 					<span

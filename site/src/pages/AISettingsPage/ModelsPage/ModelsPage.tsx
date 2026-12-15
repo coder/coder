@@ -2,7 +2,6 @@ import { useQueries, useQuery } from "react-query";
 import { useSearchParams } from "react-router";
 import { aiProvidersIncludingDeleted } from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
-import type { ChatModelProviderDescriptor } from "#/api/typesGenerated";
 import { useFilter } from "#/components/Filter/Filter";
 import { stringifyFilter } from "#/components/Filter/filterQuery";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
@@ -10,9 +9,13 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import { ORGANIZATION_FILTER_KEY } from "./components/ModelsFilter";
 import ModelsPageView, { MODELS_PAGE_PARAM } from "./ModelsPageView";
-import { parseModelsFilter, sortModels } from "./modelsList";
 import {
-	creatableModelOrganizations,
+	listedOrganizations,
+	parseModelsFilter,
+	sortModels,
+} from "./modelsList";
+import {
+	addModelOrganizationFor,
 	useOrganizationModels,
 } from "./organizationModels";
 
@@ -38,22 +41,16 @@ const ModelsPage: React.FC = () => {
 	const organizationFilter = showOrganizations
 		? parseModelsFilter(filter.query).organizations
 		: [];
-	const selectedOrganizations =
-		organizationFilter.length === 0
-			? accessibleOrganizations
-			: accessibleOrganizations.filter((org) =>
-					organizationFilter.includes(org.name.toLowerCase()),
-				);
-	// Add model targets a listed organization: the active one when it is
-	// listed and allows it, otherwise the first listed one that does.
-	const addModelOrganization =
-		permissions?.createChatModelConfigs &&
-		selectedOrganizations.some((org) => org.id === organization.id)
-			? organization
-			: creatableModelOrganizations(
-					selectedOrganizations,
-					permissionsByOrganization,
-				)[0];
+	const selectedOrganizations = listedOrganizations(
+		organizationFilter,
+		accessibleOrganizations,
+	);
+	const addModelOrganization = addModelOrganizationFor(
+		organization,
+		permissions,
+		selectedOrganizations,
+		permissionsByOrganization,
+	);
 	const modelQueries = useQueries({
 		queries: selectedOrganizations.map((org) => chatModels(org.id)),
 	});
@@ -65,13 +62,13 @@ const ModelsPage: React.FC = () => {
 	);
 
 	// AI providers are deployment-wide, so each organization lists the same ones.
-	const providersByID = new Map<string, ChatModelProviderDescriptor>();
-	for (const modelQuery of modelQueries) {
-		for (const provider of modelQuery.data?.providers ?? []) {
-			providersByID.set(provider.id, provider);
-		}
-	}
-	const providers = [...providersByID.values()];
+	const providers = [
+		...new Map(
+			modelQueries
+				.flatMap((modelQuery) => modelQuery.data?.providers ?? [])
+				.map((provider) => [provider.id, provider]),
+		).values(),
+	];
 	const providerTypeByID = new Map(
 		providers.map((provider) => [provider.id, provider.type]),
 	);
