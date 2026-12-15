@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useOutletContext, useParams } from "react-router";
 import type { UrlTransform } from "streamdown";
-import { getErrorMessage, getErrorStatus, isApiError } from "#/api/errors";
+import { getErrorMessage, getErrorStatus } from "#/api/errors";
 import { chatProviderConfigs } from "#/api/queries/aiProviders";
 import {
 	chatProjectSkills,
@@ -53,10 +53,8 @@ import { MessageScroller } from "#/vendor/message-scroller";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import type { ChatMessageInputRef } from "../components/AgentChatInput";
 import {
-	type ChatDetailError,
+	getChatRequestError,
 	getPersistedDetailError,
-	isChatHookDeniedResponse,
-	isChatHookDispatchFailedResponse,
 } from "../components/ChatConversation/chatError";
 import { getWorkspaceAgent } from "../components/ChatConversation/chatHelpers";
 import {
@@ -527,26 +525,18 @@ const AgentChatPage: React.FC = () => {
 	};
 
 	const handleRequestError = (error: unknown): void => {
-		const data = isApiError(error) ? error.response.data : undefined;
-		// The request may have invoked a project skill removed elsewhere.
-		if (data && chatProjectId) {
+		const reason = getChatRequestError(error);
+		store.setClientError(reason);
+		// The request may have succeeded. Only server rejections belong in
+		// the chat error cache or warrant checking for removed project skills.
+		if (reason.kind === "unconfirmed") {
+			return;
+		}
+		setChatErrorReason(agentId, reason);
+		if (chatProjectId) {
 			void queryClient.invalidateQueries({
 				queryKey: chatProjectSkillsKey(chatProjectId),
 			});
-		}
-		const detail = data?.detail?.trim();
-		const kind =
-			isChatHookDeniedResponse(data) || isChatHookDispatchFailedResponse(data)
-				? data.kind
-				: "generic";
-		const reason: ChatDetailError = {
-			kind,
-			message: getErrorMessage(error, "An unexpected error occurred."),
-			...(detail ? { detail } : {}),
-		};
-		store.setClientError(reason);
-		if (data) {
-			setChatErrorReason(agentId, reason);
 		}
 	};
 

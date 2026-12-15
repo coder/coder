@@ -23,6 +23,7 @@ import { createDeferred } from "#/testHelpers/deferred";
 import { MockPngBase64 } from "#/testHelpers/files";
 import {
 	flushLayout,
+	latestPromptJump,
 	scrollByWheel,
 	setupMessageScrollerLayout,
 	VisibleRows,
@@ -1038,10 +1039,7 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		rerenderStage({ messages: [...mockScrollHistory, mockPendingPrompt] });
 		await flushLayout();
 		const pinned = viewport().scrollTop;
-		const previous = screen.getAllByRole("button", {
-			name: "Jump to previous user message",
-		});
-		await user.click(previous[previous.length - 1]);
+		await user.click(latestPromptJump("previous"));
 		expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
 		return { rerenderStage, pinned, jumped: viewport().scrollTop };
 	};
@@ -1073,12 +1071,31 @@ describe("ConversationTimeline in a MessageScroller", () => {
 		expect(viewport().scrollTop).toBe(pinned);
 	});
 
-	it("stays on the previous prompt if the pending send fails after a jump", async () => {
-		const { rerenderStage, jumped } = await jumpBackDuringSend();
-		rerenderStage({ messages: mockScrollHistory });
-		await flushLayout();
-		expect(viewport().scrollTop).toBe(jumped);
-	});
+	it.each([
+		["in loaded history", false],
+		["after a failed send", true],
+	] as const)(
+		"releases space for the previous jump %s",
+		async (_, failedSend) => {
+			const user = userEvent.setup({ skipHover: true });
+			if (failedSend) {
+				const { rerenderStage, jumped } = await jumpBackDuringSend();
+				rerenderStage({ messages: mockScrollHistory });
+				await flushLayout();
+				expect(viewport().scrollTop).toBe(jumped);
+			} else {
+				renderTimeline({ messages: mockScrollHistory }, () => <VisibleRows />);
+				await flushLayout();
+				await user.click(latestPromptJump("next"));
+				expect((await visibleRowsAfterLayout())[0]).toBe("message:7");
+			}
+
+			await user.click(latestPromptJump("previous"));
+			await flushLayout();
+			scrollByWheel(800);
+			expect((await visibleRowsAfterLayout())[0]).toBe("message:5");
+		},
+	);
 
 	it("keeps the reader's place just above a pinned prompt as the reply grows", async () => {
 		const { rerenderStage } = renderTimeline(

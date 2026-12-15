@@ -90,6 +90,7 @@ const DEFAULT_LIVE_STATUS_PARAMS: DeriveLiveStatusParams = {
 	retryState: null,
 	reconnectState: null,
 	streamError: null,
+	clientError: null,
 	persistedError: null,
 	isAwaitingFirstStreamChunk: false,
 	chatStatus: null,

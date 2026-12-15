@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import {
@@ -70,24 +70,25 @@ export const VisibleRows: React.FC = () => {
 
 export const currentVisibleRows = () => visibleRows;
 
-// Same Provider props as AgentChatPage.
-const Transcript: React.FC<{
-	children: React.ReactNode;
-	contentKey: string;
-}> = ({ children, contentKey }) => (
-	<MessageScroller.Provider autoScroll defaultScrollPosition="end">
-		<VisibleRows />
-		<MessageScroller.Root>
-			<MessageScroller.Viewport>
-				<MessageScroller.Content key={contentKey}>
-					{children}
-				</MessageScroller.Content>
-			</MessageScroller.Viewport>
-		</MessageScroller.Root>
-	</MessageScroller.Provider>
-);
+type TranscriptOptions = Pick<
+	React.ComponentProps<typeof MessageScroller.Provider>,
+	"autoScroll" | "scrollMargin"
+>;
 
 export const viewport = () => screen.getByRole("region", { name: "Messages" });
+
+/** The last enabled jump in each direction connects the two newest prompts. */
+export const latestPromptJump = (direction: "previous" | "next") => {
+	const button = within(viewport())
+		.getAllByRole<HTMLButtonElement>("button", {
+			name: `Jump to ${direction} user message`,
+		})
+		.findLast((button) => !button.disabled);
+	if (!button) {
+		throw new Error(`No enabled jump to the ${direction} user message`);
+	}
+	return button;
+};
 
 /** Simulates a wheel gesture and the resulting scroll, which jsdom omits. */
 export const scrollByWheel = (deltaY: number) => {
@@ -99,14 +100,32 @@ export const scrollByWheel = (deltaY: number) => {
 
 // The scroller sees row changes through a MutationObserver, which runs as a
 // microtask after React commits.
-export const renderTranscript = (children: React.ReactNode) => {
-	const { rerender } = render(
-		<Transcript contentKey="content">{children}</Transcript>,
+export const renderTranscript = (
+	children: React.ReactNode,
+	options?: TranscriptOptions,
+) => {
+	const transcript = (rows: React.ReactNode, contentKey = "content") => (
+		<MessageScroller.Provider
+			autoScroll
+			defaultScrollPosition="end"
+			{...options}
+		>
+			<VisibleRows />
+			<MessageScroller.Root>
+				<MessageScroller.Viewport>
+					<MessageScroller.Content key={contentKey}>
+						{rows}
+					</MessageScroller.Content>
+				</MessageScroller.Viewport>
+				<MessageScroller.Button behavior="auto">
+					Scroll to bottom
+				</MessageScroller.Button>
+			</MessageScroller.Root>
+		</MessageScroller.Provider>
 	);
-	return (next: React.ReactNode, contentKey = "content") =>
-		act(async () =>
-			rerender(<Transcript contentKey={contentKey}>{next}</Transcript>),
-		);
+	const { rerender } = render(transcript(children));
+	return (next: React.ReactNode, contentKey?: string) =>
+		act(async () => rerender(transcript(next, contentKey)));
 };
 
 // A browser reports layout changes to the scroller's ResizeObservers, and the

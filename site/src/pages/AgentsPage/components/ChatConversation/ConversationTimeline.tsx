@@ -408,12 +408,13 @@ type ConversationTimelineProps = {
 
 const NO_MESSAGE_ID = -1;
 
+// Only pending prompts and new prompts received after mount can pin.
+// Truncation and failed edits can expose older prompts, which must not pin again.
+// Pending IDs exceed all server IDs, so they never raise the cutoff.
 function useNewPrompt(
 	prompt: TimelineMessageRow | undefined,
 	parsedMessages: readonly ParsedMessageEntry[],
 ) {
-	// A failed edit remounts the prompts it hid. Only a higher durable ID
-	// can confirm the edit, even if the restored prompt arrived this visit.
 	const [latest, setLatest] = useState(() => ({
 		id:
 			parsedMessages.findLast(({ message }) => !isPendingRowID(message.id))
@@ -486,9 +487,8 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const displayMessages = buildDisplayMessages(parsedMessages);
 		const evictedFileIds = deriveEvictedFileIds(parsedMessages, chatFiles);
 		const hasLiveAssistant = shouldRenderLiveAssistant(liveStatus);
-		// requires_action counts, since the submitted tool result resumes the
-		// turn. The status can also settle before the streamed answer
-		// persists, so the live row keeps the turn open.
+		// The status can settle before the streamed answer persists, so the
+		// live row keeps the turn open.
 		const isChatActive = isActiveChatStatus(chatStatus) || hasLiveAssistant;
 		const renderRows = assignTimelineRows(displayMessages, hasLiveAssistant);
 

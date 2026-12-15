@@ -3209,6 +3209,7 @@ export const SendToErroredChatWithQueue: Story = {
 	},
 };
 
+/** A follow-up sent while reading history appears at the top of the viewport. */
 export const SendingFromHistory: Story = {
 	parameters: {
 		queries: buildQueries(
@@ -3255,8 +3256,7 @@ export const SendingFromHistory: Story = {
 		await scrolled;
 		await userEvent.keyboard("{Enter}");
 
-		const timeline = within(await canvas.findByTestId("conversation-timeline"));
-		await timeline.findByText("Follow-up question.");
+		await within(viewport).findByText("Follow-up question.");
 	},
 };
 

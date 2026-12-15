@@ -1,4 +1,4 @@
-import type * as TypesGen from "#/api/typesGenerated";
+import type { ChatDetailError } from "./chatError";
 
 const PROVIDER_STATUS_URLS: Record<string, string> = {
 	anthropic: "https://status.anthropic.com",
@@ -24,10 +24,12 @@ const normalizeProvider = (provider?: string): string | undefined => {
 };
 
 export const getErrorTitle = (
-	kind: TypesGen.ChatErrorKind,
+	kind: ChatDetailError["kind"],
 	mode: "retry" | "error",
 ): string => {
 	switch (kind) {
+		case "unconfirmed":
+			return "Request status unknown";
 		case "overloaded":
 			return "Service overloaded";
 		case "rate_limit":
@@ -58,7 +60,7 @@ export const getErrorTitle = (
 };
 
 export const getProviderStatusURL = (
-	kind: TypesGen.ChatErrorKind,
+	kind: ChatDetailError["kind"],
 	provider?: string,
 ): string | undefined => {
 	if (kind !== "overloaded") {

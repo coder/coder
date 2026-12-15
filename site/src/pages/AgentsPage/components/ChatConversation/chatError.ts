@@ -1,9 +1,10 @@
+import { getErrorMessage, isApiError } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 
 export type ChatDetailError = {
 	message: string;
 	detail?: string;
-	kind: TypesGen.ChatErrorKind;
+	kind: TypesGen.ChatErrorKind | "unconfirmed";
 	provider?: string;
 	retryable?: boolean;
 	statusCode?: number;
@@ -50,6 +51,30 @@ export function isChatHookDeniedResponse(
 		value.kind === "hook_denied"
 	);
 }
+
+/** Distinguishes server rejections from requests whose outcome is unknown. */
+export const getChatRequestError = (error: unknown): ChatDetailError => {
+	if (!isApiError(error)) {
+		const detail = getErrorMessage(error, "").trim();
+		return {
+			kind: "unconfirmed",
+			message:
+				"We couldn't confirm the request. Check the conversation before trying again.",
+			...(detail ? { detail } : {}),
+		};
+	}
+
+	const { data } = error.response;
+	const detail = data.detail?.trim();
+	return {
+		kind:
+			isChatHookDeniedResponse(data) || isChatHookDispatchFailedResponse(data)
+				? data.kind
+				: "generic",
+		message: getErrorMessage(error, "An unexpected error occurred."),
+		...(detail ? { detail } : {}),
+	};
+};
 
 export const normalizeChatErrorPayload = (
 	error: TypesGen.ChatError | undefined,

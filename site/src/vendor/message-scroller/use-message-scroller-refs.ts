@@ -21,6 +21,9 @@ import type {
 /** LOCAL CHANGE: A row and top margin the spacer must keep reachable. */
 type SpacerTarget = { element: HTMLElement; scrollMargin: number }
 
+// LOCAL CHANGE: a pin survives jumps into history. A jump survives a failed send.
+type SpacerTargets = { pin?: SpacerTarget; jump?: SpacerTarget }
+
 // LOCAL CHANGE
 type RevealedItem = {
   element: HTMLElement
@@ -37,7 +40,7 @@ type MessageScrollerRefs = {
   autoScrollRef: React.RefObject<boolean>
   autoscrollingRef: React.RefObject<boolean>
   autoscrollingTimeoutRef: React.RefObject<number | null>
-  spacerTargetsRef: React.RefObject<SpacerTarget[]> // LOCAL CHANGE
+  spacerTargetsRef: React.RefObject<SpacerTargets> // LOCAL CHANGE
   contentRef: React.RefObject<HTMLDivElement | null>
   defaultScrollPositionAppliedRef: React.RefObject<boolean>
   firstItemRef: React.RefObject<HTMLElement | null>
@@ -116,9 +119,7 @@ function useMessageScrollerRefs({
     element: HTMLElement
     viewportTop: number
   } | null>(null)
-  // LOCAL CHANGE: the latest row first, then the reader's jump to an earlier
-  // row, if any. Either can need more space as the transcript changes.
-  const spacerTargetsRef = React.useRef<SpacerTarget[]>([])
+  const spacerTargetsRef = React.useRef<SpacerTargets>({}) // LOCAL CHANGE
   const scrollPreviousItemPeekRef = React.useRef(scrollPreviousItemPeek)
   const preserveScrollOnPrependRef = React.useRef(true)
   const rootRef = React.useRef<HTMLDivElement | null>(null)

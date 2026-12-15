@@ -137,7 +137,7 @@ function useMessageScrollerCommands({
 
   // LOCAL CHANGE
   const clearTailSpacer = React.useCallback(() => {
-    spacerTargetsRef.current = []
+    spacerTargetsRef.current = {}
     setTailSpacerHeight(0)
   }, [setTailSpacerHeight])
 
@@ -158,8 +158,9 @@ function useMessageScrollerCommands({
     [clearTailSpacer, scheduleVisibilitySync, scrollToPosition]
   )
 
-  // LOCAL CHANGE: reserve enough space to reach every target, even when
-  // the reader is moving to a nearer row.
+  // LOCAL CHANGE: reserve and return the largest offset for the pin, jump or
+  // explicit destination. Return null without resizing if none exist or a row
+  // detached. Restore a clamped scrollTop only when no destination is given.
   const resizeTailSpacer = React.useCallback(
     (destination?: { target: SpacerTarget; scrollTop: number }) => {
       const viewport = viewportRef.current
@@ -170,12 +171,13 @@ function useMessageScrollerCommands({
 
       const spacer = spacerRef.current
       let requiredScrollTop = destination?.scrollTop ?? null
-      for (const target of spacerTargetsRef.current) {
-        if (target === destination?.target) {
+      const { pin, jump } = spacerTargetsRef.current
+      for (const target of [pin, jump]) {
+        if (!target || target === destination?.target) {
           continue
         }
-        // A layout effect can run before handleContentChange replaces a
-        // pending row. Sizing for only the earlier jump would pull us back.
+        // Sizing for the jump alone could shrink the spacer and clamp scrollTop
+        // before handleContentChange transfers the pin to the confirmed row.
         if (!content.contains(target.element)) {
           return null
         }
@@ -225,7 +227,8 @@ function useMessageScrollerCommands({
       followSuppressedRef.current = false // LOCAL CHANGE
       // LOCAL CHANGE: a collapse can restore space below a short reply
       // even after the reply has filled the viewport.
-      if (spacerTargetsRef.current.length > 0) {
+      const { pin, jump } = spacerTargetsRef.current
+      if (pin || jump) {
         resizeTailSpacer()
       } else {
         setTailSpacerHeight(0)
@@ -283,22 +286,26 @@ function useMessageScrollerCommands({
         viewport,
       })
 
-      // LOCAL CHANGE: a jump back must leave the latest prompt reachable,
-      // and the jump must survive if that prompt disappears on a failed send.
+      // LOCAL CHANGE: returning to a pending prompt resumes the hold so
+      // confirmation stays in place and a failed edit follows restored history.
+      const hold =
+        keepPreviousPeek ||
+        (align === "start" && element.dataset.anchorKind === "pending")
       if (!keepSpacerTarget) {
-        const [latestTarget] = spacerTargetsRef.current
+        const { pin } = spacerTargetsRef.current
         if (align !== "start") {
-          spacerTargetsRef.current = []
+          spacerTargetsRef.current = {}
+        } else if (hold || pin?.element === element) {
+          spacerTargetsRef.current = { pin: target }
         } else if (
-          !keepPreviousPeek &&
-          latestTarget &&
-          content.contains(latestTarget.element) &&
-          element.compareDocumentPosition(latestTarget.element) &
+          pin &&
+          content.contains(pin.element) &&
+          element.compareDocumentPosition(pin.element) &
             Node.DOCUMENT_POSITION_FOLLOWING
         ) {
-          spacerTargetsRef.current = [latestTarget, target]
+          spacerTargetsRef.current = { pin, jump: target }
         } else {
-          spacerTargetsRef.current = [target]
+          spacerTargetsRef.current = { jump: target }
         }
       }
       resizeTailSpacer({ target, scrollTop })
@@ -312,13 +319,8 @@ function useMessageScrollerCommands({
         viewportTop: getElementViewportTop(element, viewport),
       }
 
-      // LOCAL CHANGE: A jump to a pending anchor holds it in place without
-      // adding the previous-item peek.
-      modeRef.current =
-        keepPreviousPeek ||
-        (align === "start" && element.dataset.anchorKind === "pending")
-          ? "anchored-to-message"
-          : "settling-jump"
+      // LOCAL CHANGE
+      modeRef.current = hold ? "anchored-to-message" : "settling-jump"
 
       scrollToPosition(scrollTop, { behavior })
       scheduleVisibilitySync()

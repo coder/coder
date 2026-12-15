@@ -897,6 +897,14 @@ const buildStoreWithMessages = (
 	return store;
 };
 
+const scrollToHistory: Story["play"] = async ({ canvasElement }) => {
+	const viewport = getViewport(within(canvasElement));
+	await settleScroller();
+	fireEvent.wheel(viewport, { deltaY: -500 });
+	scrollTo(viewport, 0);
+	await settleScroller();
+};
+
 const embeddedViewportStore = buildStoreWithMessages(
 	buildLongConversation(AGENT_ID, 40),
 );
@@ -911,6 +919,7 @@ export const EmbeddedViewport: Story = {
 		),
 	],
 	render: () => <StoryAgentChatPageView store={embeddedViewportStore} />,
+	play: scrollToHistory,
 };
 
 const overviewCardStore = buildStoreWithMessages(
@@ -1446,13 +1455,7 @@ export const ErrorBelowViewport: Story = {
 			persistedError={{ kind: "generic", message: "Message rejected." }}
 		/>
 	),
-	play: async ({ canvasElement }) => {
-		const viewport = getViewport(within(canvasElement));
-		await settleScroller();
-		fireEvent.wheel(viewport, { deltaY: -500 });
-		scrollTo(viewport, 0);
-		await settleScroller();
-	},
+	play: scrollToHistory,
 };
 
 const startEdgeStore = buildStoreWithMessages(

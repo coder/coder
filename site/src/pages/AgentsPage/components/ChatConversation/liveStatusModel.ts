@@ -35,11 +35,12 @@ export type LiveStatusModel =
 	| ({
 			phase: "failed";
 			title: string;
-			kind: TypesGen.ChatErrorKind;
+			kind: ChatDetailError["kind"];
 			message: string;
 			detail?: string;
 			provider?: string;
 			statusCode?: number;
+			unconfirmedRequest?: ChatDetailError;
 	  } & LiveStatusBase);
 
 export const shouldRenderLiveAssistant = (
@@ -57,6 +58,7 @@ export type DeriveLiveStatusParams = {
 	retryState: RetryState | null;
 	reconnectState: ReconnectState | null;
 	streamError: ChatDetailError | null;
+	clientError: ChatDetailError | null;
 	persistedError: ChatDetailError | null;
 	isAwaitingFirstStreamChunk: boolean;
 	chatStatus: TypesGen.ChatStatus | null;
@@ -109,6 +111,7 @@ export const deriveLiveStatus = ({
 	retryState,
 	reconnectState,
 	streamError,
+	clientError,
 	persistedError,
 	isAwaitingFirstStreamChunk,
 	chatStatus,
@@ -123,10 +126,17 @@ export const deriveLiveStatus = ({
 		});
 	}
 
-	if (streamError) {
-		return toFailedLiveStatus(streamError, {
-			hasAccumulatedOutput: showOutput,
-		});
+	// A turn failure cannot confirm whether a separate request reached the queue.
+	if (streamError && clientError?.kind === "unconfirmed") {
+		return {
+			...toFailedLiveStatus(streamError, { hasAccumulatedOutput: showOutput }),
+			unconfirmedRequest: clientError,
+		};
+	}
+
+	const error = clientError ?? streamError;
+	if (error) {
+		return toFailedLiveStatus(error, { hasAccumulatedOutput: showOutput });
 	}
 
 	if (reconnectState) {

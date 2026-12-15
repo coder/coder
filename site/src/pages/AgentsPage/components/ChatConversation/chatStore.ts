@@ -879,8 +879,12 @@ export const selectStreamState = (state: ChatStoreState) =>
 export const selectHasStreamState = (state: ChatStoreState) =>
 	state.view.streamState !== null;
 export const selectChatStatus = (state: ChatStoreState) => state.chatStatus;
+/** A local failure does not imply the agent's turn failed. */
+export const selectClientError = (state: ChatStoreState) => state.clientError;
+/** The server's last turn failure, independent of any requests in flight. */
+export const selectTurnError = (state: ChatStoreState) => state.turnError;
 export const selectShownError = (state: ChatStoreState) =>
-	state.clientError ?? state.turnError;
+	selectClientError(state) ?? selectTurnError(state);
 export const selectQueuedMessages = (state: ChatStoreState) =>
 	state.view.queuedMessages;
 export const selectSubagentStatusOverrides = (state: ChatStoreState) =>

@@ -161,6 +161,29 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(["history-9", "block"]);
 	});
 
+	it("drops the reveal margin when jumping to the bottom without a pinned prompt", async () => {
+		const user = userEvent.setup();
+		renderTranscript(
+			[
+				history,
+				<BlockRow key="block" expandedHeight={200} />,
+				row("answer", 40),
+			],
+			{ scrollMargin: 80 },
+		);
+		await user.click(summaryButton());
+		await flushLayout();
+		scrollByWheel(-400);
+		await flushLayout();
+
+		await user.click(screen.getByRole("button", { name: "Scroll to bottom" }));
+		expect(await visibleRowsAfterLayout()).toEqual([
+			"history-9",
+			"block",
+			"answer",
+		]);
+	});
+
 	it("scrolls a block taller than the view only until its summary reaches the top", async () => {
 		const user = userEvent.setup();
 		const update = renderTranscript(<RevealTranscript expandedHeight={600} />);
@@ -450,14 +473,23 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		expect(viewport().scrollTop).toBe(reading);
 	});
 
-	it("keeps an earlier block in view when a reply arrives below the pinned prompt", async () => {
+	it("keeps an earlier block in view after returning to the pinned prompt", async () => {
 		const user = userEvent.setup();
-		const block = <BlockRow key="block" expandedHeight={300} />;
+		const block = <BlockRow key="block" expandedHeight={200} />;
+		const jump = <JumpRow key="jump" messageId="history-9" />;
 		const update = renderTranscript([history, block]);
-		await update([history, block, prompt]);
+		await update([history, block, prompt, jump]);
+		await flushLayout();
+		await user.click(screen.getByRole("button", { name: "Jump to history-9" }));
+		await flushLayout();
+		scrollByWheel(1000);
+		await flushLayout();
+		const reading = viewport().scrollTop;
+
 		await user.click(summaryButton());
 		await flushLayout();
-		await update([history, block, prompt, nextRow]);
+		expect(viewport().scrollTop).toBe(reading);
+		await update([history, block, prompt, nextRow, jump]);
 		expect((await visibleRowsAfterLayout())[0]).toBe("block");
 	});
 

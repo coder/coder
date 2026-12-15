@@ -219,8 +219,9 @@ function useMessageScrollerController({
         modeRef.current !== "settling-jump" &&
         modeRef.current !== "anchored-to-message"
       ) {
+        const { pin, jump } = spacerTargetsRef.current
         modeRef.current =
-          hasSpacer && spacerTargetsRef.current.length > 0
+          hasSpacer && (pin || jump)
             ? "anchored-to-message"
             : "following-bottom"
       } else if (
@@ -476,25 +477,29 @@ function useMessageScrollerController({
       }
     }
 
-    const targets = spacerTargetsRef.current
-    if (targets.some(({ element }) => !content.contains(element))) {
-      const pendingTarget = targets.find(({ element }) => element === pending)
-      if (pendingTarget && replacement) {
-        pendingTarget.element = replacement
-      } else if (
-        pendingTarget &&
-        modeRef.current === "anchored-to-message" &&
-        autoScrollRef.current &&
-        !followSuppressedRef.current
-      ) {
+    const { pin, jump } = spacerTargetsRef.current
+    const lostPin = pin && !content.contains(pin.element)
+    const lostJump = jump && !content.contains(jump.element)
+    if (lostPin || lostJump) {
+      if (lostPin && pin.element === pending && replacement) {
+        pin.element = replacement
+      } else if (lostPin) {
+        spacerTargetsRef.current.pin = undefined
         // LOCAL CHANGE: follow restored history only if the reader was
         // still on the pending turn, not on a previous jump.
-        modeRef.current = "following-bottom"
+        if (
+          pin.element === pending &&
+          modeRef.current === "anchored-to-message" &&
+          autoScrollRef.current &&
+          !followSuppressedRef.current
+        ) {
+          modeRef.current = "following-bottom"
+        }
       }
-      spacerTargetsRef.current = targets.filter(({ element }) =>
-        content.contains(element)
-      )
-      if (spacerTargetsRef.current.length > 0) {
+      if (lostJump) {
+        spacerTargetsRef.current.jump = undefined
+      }
+      if (spacerTargetsRef.current.pin || spacerTargetsRef.current.jump) {
         resizeTailSpacer()
       } else {
         clearTailSpacer()
@@ -551,7 +556,6 @@ function useMessageScrollerController({
       }
 
       if (anchor) { // LOCAL CHANGE
-        // Keep following a batch of turns rather than jumping to its first one.
         if (
           autoScrollRef.current &&
           modeRef.current === "following-bottom" &&
@@ -897,7 +901,8 @@ function useMessageScrollerController({
 
       // A toggle above the anchored turn moves the turn, so holding it would
       // scroll the toggled row away.
-      const anchor = spacerTargetsRef.current[0]?.element
+      const { pin, jump } = spacerTargetsRef.current
+      const anchor = (pin ?? jump)?.element
 
       if (
         modeRef.current === "anchored-to-message" &&

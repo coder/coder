@@ -125,15 +125,9 @@ const JumpOnCommit: React.FC<JumpOnCommitProps> = ({ messageId }) => {
 describe("following new messages", () => {
 	setupMessageScrollerLayout();
 
-	it("keeps a jump made in the same commit that removes the previous destination", async () => {
-		const last = row("last", 500);
-		const update = renderTranscript([history, nextRow, last]);
-		await update([
-			history,
-			nextRow,
-			last,
-			<JumpOnCommit key="jump" messageId="last" />,
-		]);
+	it("keeps a jump made in the same commit that removes the pinned prompt", async () => {
+		const update = renderTranscript([history, nextRow]);
+		await update([history, nextRow, row("last", 500, true)]);
 		expect(await visibleRowsAfterLayout()).toEqual(["last"]);
 		scrollByWheel(-600);
 		await flushLayout();
@@ -146,13 +140,34 @@ describe("following new messages", () => {
 		expect(await visibleRowsAfterLayout()).toEqual(["next"]);
 	});
 
-	it("pins a new prompt inserted above the last jump destination", async () => {
-		const update = renderTranscript([history, nextRow]);
+	it("starts an explicit jump from the browser's clamped position after a resize", async () => {
+		const update = renderTranscript([history, row("next", 500)]);
+		await flushLayout();
+		await update([history, nextRow]);
+		// Commit the browser's clamp before the resize observer runs.
+		const messages = viewport();
+		messages.scrollTop = messages.scrollHeight;
+		const start = messages.scrollTop;
+		const scrollTo = vi.mocked(Element.prototype.scrollTo).mockClear();
+		scrollTo.mockImplementationOnce(() => {});
+
 		await update([
 			history,
 			nextRow,
 			<JumpOnCommit key="jump" messageId="next" />,
 		]);
+
+		expect(scrollTo).toHaveBeenLastCalledWith(
+			expect.objectContaining({ top: 1000 }),
+		);
+		expect(messages.scrollTop).toBe(start);
+	});
+
+	it("pins a new prompt inserted above the last jump destination", async () => {
+		const update = renderTranscript([history]);
+		const last = row("next", 100, true);
+		await update([history, last]);
+		await update([history, last, <JumpOnCommit key="jump" messageId="next" />]);
 		expect(await visibleRowsAfterLayout()).toEqual(["next"]);
 
 		await update([history, prompt, nextRow]);
@@ -172,21 +187,24 @@ describe("following new messages", () => {
 	it("returns to the pinned prompt and short reply when scrolling to the bottom", async () => {
 		const user = userEvent.setup();
 		const update = renderTranscript([history]);
-		await update([
-			history,
-			prompt,
-			nextRow,
-			<MessageScroller.Item key="controls">
-				<MessageScroller.Button behavior="auto">
-					Scroll to bottom
-				</MessageScroller.Button>
-			</MessageScroller.Item>,
-		]);
+		await update([history, prompt, nextRow]);
 		await flushLayout();
 		scrollByWheel(-500);
 		await flushLayout();
 		await user.click(screen.getByRole("button", { name: "Scroll to bottom" }));
 		expect(await visibleRowsAfterLayout()).toEqual(["prompt", "next"]);
+	});
+
+	it("lets the reader reach restored history after a failed edit with auto-scroll off", async () => {
+		const user = userEvent.setup();
+		const update = renderTranscript([history], { autoScroll: false });
+		await update([history, row("pending", 40, "pending")]);
+		await flushLayout();
+		await update([history, row("answer", 700), nextRow]);
+		expect(await visibleRowsAfterLayout()).not.toContain("next");
+
+		await user.click(screen.getByRole("button", { name: "Scroll to bottom" }));
+		expect(await visibleRowsAfterLayout()).toContain("next");
 	});
 
 	it("stays at the latest reply when several prompts arrive together", async () => {

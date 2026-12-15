@@ -47,15 +47,16 @@ import { getLatestContextUsage } from "./ChatConversation/chatHelpers";
 import {
 	isActiveChatStatus,
 	selectChatStatus,
+	selectClientError,
 	selectHasStreamState,
 	selectIsAwaitingFirstStreamChunk,
 	selectMessagesByID,
 	selectQueuedMessages,
 	selectReconnectState,
 	selectRetryState,
-	selectShownError,
 	selectStreamState,
 	selectSubagentStatusOverrides,
+	selectTurnError,
 	useChatMessages,
 	useChatSelector,
 	type useChatStore,
@@ -165,7 +166,8 @@ export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 		selectIsAwaitingFirstStreamChunk,
 	);
 	const streamState = useChatSelector(store, selectStreamState);
-	const shownError = useChatSelector(store, selectShownError);
+	const turnError = useChatSelector(store, selectTurnError);
+	const clientError = useChatSelector(store, selectClientError);
 	const retryState = useChatSelector(store, selectRetryState);
 	const reconnectState = useChatSelector(store, selectReconnectState);
 	const subagentStatusOverrides = useChatSelector(
@@ -180,7 +182,8 @@ export const ChatPageTimeline: React.FC<ChatPageTimelineProps> = ({
 		streamState: liveStreamState,
 		retryState,
 		reconnectState,
-		streamError: shownError,
+		streamError: turnError,
+		clientError,
 		persistedError: persistedError ?? null,
 		isAwaitingFirstStreamChunk,
 		chatStatus,
