@@ -130,7 +130,9 @@ const WorkspaceCell: React.FC<WorkspaceCellProps> = ({ workspace }) => {
 	return (
 		<section
 			aria-labelledby={labelId}
-			className="flex min-w-0 flex-auto flex-col px-3 py-2"
+			// The right padding keeps the link at least 12px from the middle of
+			// the card's scrollbar, as the sections keep their controls.
+			className="flex min-w-0 flex-auto flex-col py-2 pl-3 pr-4"
 		>
 			<CellLabel id={labelId}>Workspace</CellLabel>
 			{workspace === "unavailable" ? (

@@ -171,7 +171,11 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 				className={cn(
 					// Its own background keeps the section opaque while it is
 					// dragged over its siblings.
-					"group/section flex flex-col bg-surface-secondary px-1.5 py-2",
+					"group/section flex flex-col bg-surface-secondary py-2",
+					// The right padding keeps the controls at least 12px from the
+					// middle of the card's scrollbar, the spacing WCAG 2.5.8 asks
+					// around a target under 24px wide.
+					"pl-1.5 pr-4",
 					isDragging && "opacity-50",
 				)}
 			>
