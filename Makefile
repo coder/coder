@@ -839,8 +839,7 @@ GO_LINT_MEMLIMIT ?= 8GiB
 lint/go:
 	./scripts/check_golangci_exclusions.sh
 	GOMEMLIMIT="$${GOMEMLIMIT:-$(GO_LINT_MEMLIMIT)}" golangci-lint run --allow-serial-runners --concurrency="$(GO_LINT_CONCURRENCY)"
-	paralleltestctx -custom-funcs="testutil.Context,chatdTestContext" ./...
-	go run ./scripts/intxcheck ./...
+	go run ./scripts/goanalyzers ./...
 .PHONY: lint/go
 
 # `helm dependency update` in lint/helm briefly creates and deletes
