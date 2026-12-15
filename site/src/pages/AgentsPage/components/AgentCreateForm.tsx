@@ -1097,7 +1097,7 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 					onMCPSelectionChange={(ids) => {
 						setUserMCPServerIds(ids);
 						if (!isLocked) {
-							saveMCPSelection(organizationId, ids);
+							saveMCPSelection(organizationId, ids, mcpServers);
 						}
 					}}
 					workspaceOptions={filteredWorkspaces}
