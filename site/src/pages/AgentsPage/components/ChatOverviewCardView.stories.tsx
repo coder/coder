@@ -52,11 +52,12 @@ const mockChatOverview: ChatOverview = {
 			number: "4821",
 			status: {
 				...MockChatDiffStatus,
+				pr_number: 4821,
+				url: "https://github.com/coder/coder/pull/4821",
 				pull_request_title: "ci: queue only the jobs a change needs",
 				additions: 120,
 				deletions: 41,
 			},
-			isSelectable: true,
 		},
 	],
 	subagents: [
@@ -116,6 +117,14 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+export const PullRequestMenu: Story = {
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: /#4821/ }),
+		);
+	},
+};
 
 export const CollapsedSections: Story = {
 	args: { collapsedSections: overviewSectionIds },

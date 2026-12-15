@@ -23,7 +23,6 @@ import {
 	ChatOverviewCardView,
 	type OverviewTarget,
 } from "./ChatOverviewCardView";
-import { viewIdFor } from "./GitPanel/gitViews";
 
 const mockChatOverview: ChatOverview = {
 	cost: { total_cost_micros: 1_250_000, unpriced_request_count: 0 },
@@ -41,7 +40,6 @@ const mockChatOverview: ChatOverview = {
 		{
 			number: "123",
 			status: { ...MockChatDiffStatus, pull_request_title: "Queue jobs" },
-			isSelectable: true,
 		},
 	],
 	subagents: [{ id: "child-1", title: "Find the flake", status: "running" }],
@@ -161,19 +159,30 @@ describe("ChatOverviewCardView live section order", () => {
 });
 
 describe("ChatOverviewCardView", () => {
+	it.each(["Meta", "Control"])(
+		"opens the PR directly on %s-click",
+		async (key) => {
+			const user = userEvent.setup();
+			const open = vi.spyOn(window, "open").mockReturnValue(null);
+			const { onOpenTarget } = renderCard();
+			await user.keyboard(`{${key}>}`);
+			await user.click(screen.getByRole("button", { name: /#123 Queue jobs/ }));
+			expect(open).toHaveBeenCalledExactlyOnceWith(
+				MockChatDiffStatus.url,
+				"_blank",
+				"noopener,noreferrer",
+			);
+			expect(onOpenTarget).not.toHaveBeenCalled();
+			screen.getByRole("button", { name: /#123 Queue jobs/, expanded: false });
+		},
+	);
+
 	it.each<{ name: RegExp; target: OverviewTarget }>([
 		{
 			name: /^coder/,
 			target: {
 				tabId: "git",
 				view: { type: "local", repoRoot: "/home/coder/coder" },
-			},
-		},
-		{
-			name: /#123 Queue jobs/,
-			target: {
-				tabId: "git",
-				view: { type: "remote", refId: viewIdFor(MockChatDiffStatus) },
 			},
 		},
 		{ name: /plan\.html/, target: { tabId: "summary" } },

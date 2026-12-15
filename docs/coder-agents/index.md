@@ -193,8 +193,11 @@ Where the card appears depends on the room the chat has:
   To hide the card again, select **Toggle overview**, press <kbd>Esc</kbd>, or select anywhere outside the card.
   Coder doesn't save this choice.
 
-Select a row to open the matching tab in the right panel, or select a sub-agent to open its chat.
-A pull request row opens that pull request's diff in the **Git** tab, and a repository row with uncommitted changes opens those changes.
+Select an attachment to open the **Summary** tab in the right panel.
+Select a repository with uncommitted changes to open those changes in the **Git** tab.
+Select a sub-agent to open its chat.
+For a linked GitHub pull request, select its row to open a menu with **Open on GitHub** and **Copy link**.
+To open the pull request in a new tab, hold <kbd>Cmd</kbd> on macOS or <kbd>Ctrl</kbd> on other systems and select the row.
 What the card does when a row opens the right panel depends on where the card is:
 
 - A card beside the conversation stays if the chat still has room for it.
