@@ -1,19 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { MockUserOwner } from "#/testHelpers/entities";
 import { withAuthProvider } from "#/testHelpers/storybook";
-import type { FrameBlock } from "./useFrameBlock";
 import { WorkspaceAppBlocked } from "./WorkspaceAppBlocked";
-
-const mockCoderPolicyBlock: FrameBlock = {
-	src: "https://code-server--main--workspace--alice.apps.example.com:8443/",
-	origin: "https://code-server--main--workspace--alice.apps.example.com:8443",
-	byCoderPolicy: true,
-};
-
-const mockProxyPolicyBlock: FrameBlock = {
-	...mockCoderPolicyBlock,
-	byCoderPolicy: false,
-};
 
 const meta: Meta<typeof WorkspaceAppBlocked> = {
 	title: "modules/apps/WorkspaceAppBlocked",
@@ -41,21 +29,15 @@ export const MissingWildcardAdmin: Story = {
 	},
 };
 
-export const CoderPolicy: Story = {
-	args: {
-		reason: { kind: "csp", ...mockCoderPolicyBlock },
-	},
-};
-
-export const ProxyPolicy: Story = {
-	args: {
-		reason: { kind: "csp", ...mockProxyPolicyBlock },
-	},
-};
-
 export const ProxyPolicyAdmin: Story = {
 	args: {
-		reason: { kind: "csp", ...mockProxyPolicyBlock },
+		reason: {
+			kind: "csp",
+			src: "https://code-server--main--workspace--alice.apps.example.com:8443/",
+			origin:
+				"https://code-server--main--workspace--alice.apps.example.com:8443",
+			byCoderPolicy: false,
+		},
 	},
 	parameters: {
 		permissions: {
