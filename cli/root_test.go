@@ -361,7 +361,9 @@ func TestRoot(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
+				var called atomic.Int64
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					called.Add(1)
 					assert.Equal(t, []string{headerValue}, r.Header.Values(headerName))
 					w.WriteHeader(http.StatusGone)
 				}))
@@ -370,7 +372,8 @@ func TestRoot(t *testing.T) {
 				args := append([]string{"--no-feature-warning", "--no-version-warning", "--url", srv.URL, "--token", "x"}, tc.args...)
 				inv, _ := clitest.New(t, args...)
 				err := inv.Run()
-				require.Error(t, err)
+				require.ErrorContains(t, err, "unexpected status code")
+				require.EqualValues(t, 1, called.Load(), "called exactly once")
 			})
 		}
 	})
