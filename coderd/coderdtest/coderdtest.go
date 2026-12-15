@@ -34,7 +34,8 @@ import (
 
 	"cloud.google.com/go/compute/metadata"
 	"github.com/go-chi/chi/v5"
-	"github.com/golang-jwt/jwt/v4"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/prometheus/client_golang/prometheus"
@@ -118,7 +119,10 @@ type Options struct {
 	// AccessURL denotes a custom access URL. By default we use the httptest
 	// server's URL. Setting this may result in unexpected behavior (especially
 	// with running agents).
-	AccessURL            *url.URL
+	AccessURL *url.URL
+	// SetupToken makes the server require this token to create the
+	// first user, as it does on a tunnel.
+	SetupToken           string
 	AppHostname          string
 	AWSCertificates      awsidentity.Certificates
 	Authorizer           rbac.Authorizer
@@ -261,7 +265,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	}
 	if options.GoogleTokenValidator == nil {
 		ctx, cancelFunc := context.WithCancel(context.Background())
-		t.Cleanup(cancelFunc)
+		testutil.Cleanup(t, cancelFunc)
 		var err error
 		options.GoogleTokenValidator, err = idtoken.NewValidator(ctx, option.WithoutAuthentication())
 		require.NoError(t, err)
@@ -269,10 +273,10 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	if options.AutobuildTicker == nil {
 		ticker := make(chan time.Time)
 		options.AutobuildTicker = ticker
-		t.Cleanup(func() { close(ticker) })
+		testutil.Cleanup(t, func() { close(ticker) })
 	}
 	if options.AutobuildStats != nil {
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			close(options.AutobuildStats)
 		})
 	}
@@ -295,11 +299,9 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		usageInserter.Store(&options.UsageInserter)
 	}
 	if options.Database == nil {
-		var ps pubsub.Pubsub
-		options.Database, ps = dbtestutil.NewDB(t)
-		var ok bool
-		options.ReplicaSyncPubsub, ok = ps.(*pubsub.PGPubsub)
-		require.True(t, ok)
+		// Only enterprise coderd uses ReplicaSyncPubsub, so its PostgreSQL
+		// connection starts when something first subscribes or publishes.
+		options.Database, options.ReplicaSyncPubsub = dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
 	}
 	if options.ReplicaSyncPubsub == nil {
 		// To get here, the database must have been passed in, but not the ReplicSyncPubsub. We can't create a PGPubsub
@@ -310,10 +312,10 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	}
 	if options.Pubsub == nil {
 		natsCtx, natsCancel := context.WithCancel(context.Background())
-		t.Cleanup(natsCancel)
+		testutil.Cleanup(t, natsCancel)
 		natPS, err := natspubsub.New(natsCtx, *options.Logger, natspubsub.Options{ClusterPort: server.RANDOM_PORT})
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = natPS.Close() })
+		testutil.Cleanup(t, func() { _ = natPS.Close() })
 		options.Pubsub = natPS
 	}
 
@@ -389,7 +391,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	}
 	if options.StatsBatcher == nil {
 		ctx, cancel := context.WithCancel(context.Background())
-		t.Cleanup(cancel)
+		testutil.Cleanup(t, cancel)
 		batcher, closeBatcher, err := workspacestats.NewBatcher(ctx,
 			workspacestats.BatcherWithStore(options.Database),
 			// Avoid cluttering up test output.
@@ -397,7 +399,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		)
 		require.NoError(t, err, "create stats batcher")
 		options.StatsBatcher = batcher
-		t.Cleanup(closeBatcher)
+		testutil.Cleanup(t, closeBatcher)
 	}
 	if options.NotificationsEnqueuer == nil {
 		options.NotificationsEnqueuer = &notificationstest.FakeEnqueuer{}
@@ -454,7 +456,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	defer jobReaperTicker.Stop()
 	jobReaper := jobreaper.New(ctx, options.Database, options.Pubsub, options.Logger.Named("reaper.detector"), jobReaperTicker.C)
 	jobReaper.Start()
-	t.Cleanup(jobReaper.Close)
+	testutil.Cleanup(t, jobReaper.Close)
 
 	if options.TelemetryReporter == nil {
 		options.TelemetryReporter = telemetry.NewNoop()
@@ -520,7 +522,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		srv.Start()
 	}
 	t.Logf("coderdtest server started on %s", srv.URL)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		t.Logf("closing coderdtest server on %s", srv.Listener.Addr().String())
 		srv.Close()
 		t.Logf("closed coderdtest server on %s", srv.Listener.Addr().String())
@@ -550,7 +552,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 	if len(dvStunAddresses) == 0 || dvStunAddresses[0] == "stun.l.google.com:19302" {
 		stunAddr, stunCleanup := stuntest.ServeWithPacketListener(t, nettype.Std{})
 		stunAddr.IP = net.ParseIP("127.0.0.1")
-		t.Cleanup(stunCleanup)
+		testutil.Cleanup(t, stunCleanup)
 		stunAddresses = []string{stunAddr.String()}
 		options.DeploymentValues.DERP.Server.STUNAddresses = stunAddresses
 	} else if dvStunAddresses[0] != tailnet.DisableSTUN {
@@ -639,6 +641,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			MCPAllowedPrivateCIDRs:         options.MCPAllowedPrivateCIDRs,
 			ChatWorkerDisabled:             options.ChatWorkerDisabled,
 			AccessURL:                      accessURL,
+			SetupToken:                     options.SetupToken,
 			AppHostname:                    options.AppHostname,
 			AppHostnameRegex:               appHostnameRegex,
 			Logger:                         *options.Logger,
@@ -727,7 +730,7 @@ func NewWithAPI(t testing.TB, options *Options) (*codersdk.Client, io.Closer, *c
 		provisionerCloser = NewTaggedProvisionerDaemon(t, coderAPI, defaultTestDaemonName, options.ProvisionerDaemonTags, coderd.MemoryProvisionerWithVersionOverride(options.ProvisionerDaemonVersion))
 	}
 	client := codersdk.New(serverURL, codersdk.WithHTTPClient(NewIsolatedHTTPClient(serverURL)))
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		cancelFunc()
 		_ = provisionerCloser.Close()
 		_ = coderAPI.Close()
@@ -822,7 +825,7 @@ func NewTaggedProvisionerDaemon(t testing.TB, coderAPI *coderd.API, name string,
 
 	echoClient, echoServer := drpcsdk.MemTransportPipe()
 	ctx, cancelFunc := context.WithCancel(context.Background())
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = echoClient.Close()
 		_ = echoServer.Close()
 		cancelFunc()
@@ -854,7 +857,7 @@ func NewTaggedProvisionerDaemon(t testing.TB, coderAPI *coderd.API, name string,
 	// and ready to use when that may not strictly be the case.
 	<-connectedCh
 	closer := NewProvisionerDaemonCloser(daemon)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = closer.Close()
 	})
 	return closer
@@ -1607,7 +1610,7 @@ func RequestExternalAuthCallback(t testing.TB, providerID string, client *coders
 	}
 	res, err := client.HTTPClient.Do(req)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = res.Body.Close()
 	})
 	return res
@@ -1619,7 +1622,7 @@ func RequestExternalAuthCallback(t testing.TB, providerID string, client *coders
 func NewGoogleInstanceIdentity(t testing.TB, instanceID string, expired bool, audience string) (*idtoken.Validator, *metadata.Client) {
 	keyID, err := cryptorand.String(12)
 	require.NoError(t, err)
-	claims := jwt.MapClaims{
+	claims := map[string]any{
 		"aud": audience,
 		"google": map[string]interface{}{
 			"compute_engine": map[string]string{
@@ -1630,11 +1633,14 @@ func NewGoogleInstanceIdentity(t testing.TB, instanceID string, expired bool, au
 	if !expired {
 		claims["exp"] = time.Now().AddDate(1, 0, 0).Unix()
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	token.Header["kid"] = keyID
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	signedKey, err := token.SignedString(privateKey)
+	signer, err := jose.NewSigner(jose.SigningKey{
+		Algorithm: jose.RS256,
+		Key:       privateKey,
+	}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", keyID))
+	require.NoError(t, err)
+	signedKey, err := jwt.Signed(signer).Claims(claims).Serialize()
 	require.NoError(t, err)
 
 	// Taken from: https://github.com/googleapis/google-api-go-client/blob/4bb729045d611fa77bdbeb971f6a1204ba23161d/idtoken/validate.go#L57-L75

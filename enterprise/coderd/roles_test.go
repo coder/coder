@@ -168,7 +168,9 @@ func TestCustomOrganizationRole(t *testing.T) {
 			StorageMethod: codersdk.ProvisionerStorageMethodFile,
 			Provisioner:   codersdk.ProvisionerTypeEcho,
 		})
-		require.ErrorContains(t, err, "forbidden")
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
 	})
 
 	t.Run("InvalidName", func(t *testing.T) {

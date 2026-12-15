@@ -62,14 +62,16 @@ func WithLogging(logger slog.Logger, structured bool) Middleware {
 
 // logStructured emits one record in the format described by
 // [InterceptionLogMarker], when the deployment has asked for it.
+// The record is logged without the context, omitting any fields
+// attached to it.
 //
 // It runs before the record is delegated, so that a record dropped lower in the
 // chain is still reported.
-func (r *LogRecorder) logStructured(ctx context.Context, recordType string, fields ...slog.Field) {
+func (r *LogRecorder) logStructured(recordType string, fields ...slog.Field) {
 	if !r.structured {
 		return
 	}
-	r.logger.Info(ctx, InterceptionLogMarker, append([]slog.Field{slog.F("record_type", recordType)}, fields...)...)
+	r.logger.Info(context.Background(), InterceptionLogMarker, append([]slog.Field{slog.F("record_type", recordType)}, fields...)...)
 }
 
 // metadataWithUserAgent copies metadata rather than writing through: the
@@ -107,7 +109,7 @@ func (r *LogRecorder) RecordInterception(ctx context.Context, req *InterceptionR
 	// resolved from recorded tool usages by a database lookup which only
 	// coderd can perform. An absent key fails a consumer loudly; a nil UUID
 	// would assert, wrongly, that the interception has no parent.
-	r.logStructured(ctx, RecordTypeInterceptionStart,
+	r.logStructured(RecordTypeInterceptionStart,
 		slog.F("interception_id", req.ID),
 		slog.F("initiator_id", req.InitiatorID),
 		slog.F("api_key_id", apiKeyID),
@@ -143,11 +145,11 @@ func (r *LogRecorder) RecordInterception(ctx context.Context, req *InterceptionR
 			slog.F("metadata", req.Metadata),
 		},
 	}
-	return r.logResult(ctx, interceptionLogs, req, err)
+	return r.logResult(ctx, interceptionLogs, err)
 }
 
 func (r *LogRecorder) RecordInterceptionEnded(ctx context.Context, req *InterceptionRecordEnded) error {
-	r.logStructured(ctx, RecordTypeInterceptionEnd,
+	r.logStructured(RecordTypeInterceptionEnd,
 		slog.F("interception_id", req.ID),
 		slog.F("ended_at", req.EndedAt),
 	)
@@ -169,11 +171,11 @@ func (r *LogRecorder) RecordInterceptionEnded(ctx context.Context, req *Intercep
 		},
 	}
 
-	return r.logResult(ctx, interceptionEndedLogs, req, err)
+	return r.logResult(ctx, interceptionEndedLogs, err)
 }
 
 func (r *LogRecorder) RecordPromptUsage(ctx context.Context, req *PromptUsageRecord) error {
-	r.logStructured(ctx, RecordTypePromptUsage,
+	r.logStructured(RecordTypePromptUsage,
 		slog.F("interception_id", req.InterceptionID),
 		slog.F("msg_id", req.MsgID),
 		slog.F("prompt", req.Prompt),
@@ -193,16 +195,16 @@ func (r *LogRecorder) RecordPromptUsage(ctx context.Context, req *PromptUsageRec
 		fields: []slog.Field{
 			slog.F("interception_id", req.InterceptionID),
 			slog.F("msg_id", req.MsgID),
-			slog.F("prompt", req.Prompt),
+			slog.F("prompt_bytes", len(req.Prompt)),
 			slog.F("metadata", req.Metadata),
 		},
 	}
 
-	return r.logResult(ctx, promptUsageLogs, req, err)
+	return r.logResult(ctx, promptUsageLogs, err)
 }
 
 func (r *LogRecorder) RecordTokenUsage(ctx context.Context, req *TokenUsageRecord) error {
-	r.logStructured(ctx, RecordTypeTokenUsage,
+	r.logStructured(RecordTypeTokenUsage,
 		slog.F("interception_id", req.InterceptionID),
 		slog.F("msg_id", req.MsgID),
 		slog.F("input_tokens", req.Input),
@@ -235,7 +237,7 @@ func (r *LogRecorder) RecordTokenUsage(ctx context.Context, req *TokenUsageRecor
 		},
 	}
 
-	return r.logResult(ctx, tokenUsageLogs, req, err)
+	return r.logResult(ctx, tokenUsageLogs, err)
 }
 
 func (r *LogRecorder) RecordToolUsage(ctx context.Context, req *ToolUsageRecord) error {
@@ -243,13 +245,16 @@ func (r *LogRecorder) RecordToolUsage(ctx context.Context, req *ToolUsageRecord)
 	if req.InvocationError != nil {
 		structuredInvocationErr = req.InvocationError.Error()
 	}
-	r.logStructured(ctx, RecordTypeToolUsage,
+	// Marshal once: the structured record carries the arguments, while the
+	// result log below reports only their size.
+	input := r.marshalToolArgs(ctx, req.Args)
+	r.logStructured(RecordTypeToolUsage,
 		slog.F("interception_id", req.InterceptionID),
 		slog.F("msg_id", req.MsgID),
 		slog.F("tool_call_id", req.ToolCallID),
 		slog.F("item_id", req.ItemID),
 		slog.F("tool", req.Tool),
-		slog.F("input", r.marshalToolArgs(ctx, req.Args)),
+		slog.F("input", input),
 		slog.F("server_url", ptr.NilToEmpty(req.ServerURL)),
 		slog.F("injected", req.Injected),
 		slog.F("invocation_error", structuredInvocationErr),
@@ -277,17 +282,17 @@ func (r *LogRecorder) RecordToolUsage(ctx context.Context, req *ToolUsageRecord)
 			slog.F("tool_call_id", req.ToolCallID),
 			slog.F("item_id", req.ItemID),
 			slog.F("server_url", ptr.NilToEmpty(req.ServerURL)),
-			slog.F("args", req.Args),
+			slog.F("args_bytes", len(input)),
 			slog.F("injected", req.Injected),
 			slog.F("invocation_error", invocationErr),
 			slog.F("metadata", req.Metadata),
 		},
 	}
-	return r.logResult(ctx, toolUsageLogs, req, err)
+	return r.logResult(ctx, toolUsageLogs, err)
 }
 
 func (r *LogRecorder) RecordModelThought(ctx context.Context, req *ModelThoughtRecord) error {
-	r.logStructured(ctx, RecordTypeModelThought,
+	r.logStructured(RecordTypeModelThought,
 		slog.F("interception_id", req.InterceptionID),
 		slog.F("content", req.Content),
 		slog.F("created_at", req.CreatedAt),
@@ -305,12 +310,12 @@ func (r *LogRecorder) RecordModelThought(ctx context.Context, req *ModelThoughtR
 		typ:           "model_thought",
 		fields: []slog.Field{
 			slog.F("interception_id", req.InterceptionID),
-			slog.F("content", req.Content),
+			slog.F("content_bytes", len(req.Content)),
 			slog.F("metadata", req.Metadata),
 		},
 	}
 
-	return r.logResult(ctx, modelThoughtLogs, req, err)
+	return r.logResult(ctx, modelThoughtLogs, err)
 }
 
 // logEntry defines a standard format for the messages logged for each
@@ -329,7 +334,13 @@ type logEntry struct {
 // lines for every call. This duplicate logging is suboptimal, but also load bearing.
 // It cannot be easily deduplicated, because customers have had the opportunity to
 // build observability and alerting based on it.
-func (r *LogRecorder) logResult(ctx context.Context, logs logEntry, payload any, err error) error {
+//
+// Neither line may carry prompt, tool argument or model thought content: these
+// lines are emitted whether or not structured logging is enabled (the success
+// line at debug level, the failure lines always), so content would reach any
+// log pipeline. The fields report sizes instead, and the failure line reuses
+// the same content-free fields rather than the whole record.
+func (r *LogRecorder) logResult(ctx context.Context, logs logEntry, err error) error {
 	if err == nil {
 		r.logger.Debug(ctx, logs.success, logs.fields...)
 		return nil
@@ -337,7 +348,8 @@ func (r *LogRecorder) logResult(ctx context.Context, logs logEntry, payload any,
 
 	r.logger.Warn(ctx, logs.failureDetail, slog.Error(err))
 	if logs.failure != "" {
-		r.logger.Warn(ctx, logs.failure, slog.F("type", logs.typ), slog.Error(err), slog.F("payload", payload))
+		fields := append([]slog.Field{slog.F("type", logs.typ), slog.Error(err)}, logs.fields...)
+		r.logger.Warn(ctx, logs.failure, fields...)
 	}
 	return err
 }

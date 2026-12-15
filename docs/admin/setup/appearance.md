@@ -1,5 +1,7 @@
 ---
 title: Appearance
+description: Customize your Coder deployment's appearance, including the logo, service banner, and application name.
+state: [premium]
 ---
 
 > [!NOTE]
@@ -39,7 +41,7 @@ Example: Adhere to government network classification requirements and notify use
 
 ## OIDC Login Button Customization
 
-[Use environment variables to customize](../users/oidc-auth/index.md#oidc-login-customization) the text and icon on the OpenID Connect (OIDC) button on the Sign In page.
+[Use environment variables to customize](../users/oidc-auth/index.md#oidc-login-customization) the text and icon on the OpenID Connect (OIDC) button on the sign in page.
 
 ## Support Links
 

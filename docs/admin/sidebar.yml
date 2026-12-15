@@ -1,0 +1,11 @@
+title: Administration
+path: ./index.md
+children:
+  - folder: setup
+  - folder: users
+  - title: External authentication
+    path: ./external-auth.md
+  - folder: integrations
+  - folder: networking
+  - folder: monitoring
+  - folder: security

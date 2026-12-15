@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { EllipsisVerticalIcon } from "lucide-react";
+import type { ChatProject } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { MockChatProject } from "#/testHelpers/entities";
 import { ProjectPageHeader } from "./ProjectPageHeader";
@@ -9,6 +10,11 @@ const actions = (
 		<EllipsisVerticalIcon />
 	</Button>
 );
+
+const mockProjectWithLongName: ChatProject = {
+	...MockChatProject,
+	name: "N".repeat(64),
+};
 
 const meta: Meta<typeof ProjectPageHeader> = {
 	title: "pages/AgentsPage/ProjectPage/ProjectPageHeader",
@@ -31,18 +37,8 @@ type Story = StoryObj<typeof ProjectPageHeader>;
 
 export const Default: Story = {};
 
-export const WithoutDescription: Story = {
+export const LongName: Story = {
 	args: {
-		project: { ...MockChatProject, description: "" },
-	},
-};
-
-export const LongNameAndDescription: Story = {
-	args: {
-		project: {
-			...MockChatProject,
-			name: "N".repeat(64),
-			description: "d".repeat(1024),
-		},
+		project: mockProjectWithLongName,
 	},
 };

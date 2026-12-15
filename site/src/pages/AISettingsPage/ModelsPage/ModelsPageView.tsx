@@ -18,11 +18,10 @@ import {
 import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import { PaginationWidgetBase } from "#/components/PaginationWidget/PaginationWidgetBase";
 import {
+	LabeledSelectTrigger,
 	Select,
 	SelectContent,
 	SelectItem,
-	SelectTrigger,
-	SelectValue,
 } from "#/components/Select/Select";
 import {
 	SettingsHeader,
@@ -39,6 +38,7 @@ import {
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
+import { useUpdateSearchParams } from "#/hooks/useUpdateSearchParams";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import {
 	canManageProviderModels,
@@ -141,26 +141,18 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	canCreateModel,
 }) => {
 	const navigate = useNavigate();
-	const [searchParams, setSearchParams] = useSearchParams();
+	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
 	// Keep filter state in the URL so it persists across navigation.
 	const providerFilter =
 		searchParams.get(PROVIDER_PARAM) ?? ALL_PROVIDERS_VALUE;
+	const isProviderFiltered = providerFilter !== ALL_PROVIDERS_VALUE;
 	const searchQuery = searchParams.get(SEARCH_PARAM) ?? "";
 	const rawPage = Number.parseInt(searchParams.get(PAGE_PARAM) ?? "1", 10);
 	const page = Number.isNaN(rawPage) || rawPage <= 0 ? 1 : rawPage;
 
-	const updateSearchParams = (mutate: (params: URLSearchParams) => void) => {
-		setSearchParams(
-			(prev) => {
-				const next = new URLSearchParams(prev);
-				mutate(next);
-				return next;
-			},
-			{ replace: true },
-		);
-	};
+	const updateSearchParams = useUpdateSearchParams();
 
 	const providerKeyByModelId = useMemo(() => {
 		const map = new Map<string, string>();
@@ -237,8 +229,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
 
 	const hasModels = models.length > 0;
-	const hasFilters =
-		searchQuery.trim().length > 0 || providerFilter !== ALL_PROVIDERS_VALUE;
+	const hasFilters = searchQuery.trim().length > 0 || isProviderFiltered;
 
 	const handleSearchChange = (value: string) => {
 		updateSearchParams((params) => {
@@ -272,6 +263,8 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		});
 	};
 
+	const alertError = loadError ?? refetchError;
+
 	return (
 		<div>
 			<SettingsHeader
@@ -288,9 +281,9 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 					<SettingsHeaderDocsLink href={docs("/coder-agents/models#models")} />
 				</SettingsHeaderDescription>
 			</SettingsHeader>
-			{(loadError ?? refetchError) != null && (
+			{Boolean(alertError) && (
 				<div className="mb-4">
-					<ErrorAlert error={loadError ?? refetchError} />
+					<ErrorAlert error={alertError} />
 				</div>
 			)}
 			<div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -313,9 +306,9 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 						id="models-organization"
 						organization={organization}
 						organizations={accessibleOrganizations}
-						showLabel={false}
-						className="w-full sm:w-60"
-						triggerClassName="w-full sm:w-60"
+						labelPosition="inline"
+						className="w-full sm:w-72"
+						triggerClassName="w-full sm:w-72"
 						optionsTabbable
 						onChange={(nextOrganization) => {
 							void navigate(
@@ -329,14 +322,13 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 					/>
 				)}
 				<Select value={providerFilter} onValueChange={handleProviderChange}>
-					<SelectTrigger
+					<LabeledSelectTrigger
+						label="Provider"
+						showValue={isProviderFiltered}
 						className="w-full shadow-none sm:w-60"
-						aria-label="Filter by provider"
-					>
-						<SelectValue placeholder="All providers" />
-					</SelectTrigger>
+					/>
 					<SelectContent>
-						<SelectItem value={ALL_PROVIDERS_VALUE}>All providers</SelectItem>
+						<SelectItem value={ALL_PROVIDERS_VALUE}>All</SelectItem>
 						{providerStates.map((providerState) => (
 							<SelectItem key={providerState.key} value={providerState.key}>
 								<span className="flex items-center gap-2">
@@ -365,7 +357,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 				<TableBody size="lg">
 					{isLoading ? (
 						<TableLoader />
-					) : loadError != null ? null : !hasModels ? (
+					) : loadError ? null : !hasModels ? (
 						<TableEmpty
 							message="No models configured"
 							description="Configured models will appear here."

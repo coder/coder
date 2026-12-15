@@ -3331,6 +3331,8 @@ func TestWorkspaceProvisionerdServerMetrics(t *testing.T) {
 // This is testing that dynamic params defers input validation to terraform.
 // It does not try to do this in coder/coder.
 func TestWorkspaceTemplateParamsChange(t *testing.T) {
+	t.Parallel()
+
 	indicatorFile := filepath.ToSlash(filepath.Join(t.TempDir(), "workspace_indicator.txt"))
 	mainTfTemplate := fmt.Sprintf(`
 		terraform {
@@ -3383,7 +3385,6 @@ func TestWorkspaceTemplateParamsChange(t *testing.T) {
 			}
 		}
 	`)
-	t.Setenv("TF_CLI_CONFIG_FILE", tfCliConfigPath)
 
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: false})
 	dv := coderdtest.DeploymentValues(t)
@@ -3404,7 +3405,7 @@ func TestWorkspaceTemplateParamsChange(t *testing.T) {
 	templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 	member, memberUser := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
-	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, nil)
+	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, nil, tfCliConfigPath)
 
 	// This can take a while, so set a long timeout that outlasts the three
 	// build awaits below.
@@ -3508,10 +3509,11 @@ type testWorkspaceTagsTerraformCase struct {
 // real Terraform provisioner and validate that the workspace is created
 // successfully. The workspace itself does not specify any resources, and
 // this is fine.
-// To improve speed, we pre-download the providers and set a custom Terraform
-// config file so that we only reference those
-// nolint:paralleltest // t.Setenv
+// To improve speed, we pre-download the providers and give each provisioner
+// a custom Terraform config file so that we only reference those.
 func TestWorkspaceTagsTerraform(t *testing.T) {
+	t.Parallel()
+
 	coderProviderTemplate := `
 		terraform {
 			required_providers {
@@ -3522,7 +3524,6 @@ func TestWorkspaceTagsTerraform(t *testing.T) {
 		}
 	`
 	tfCliConfigPath := downloadProviders(t, coderProviderTemplate)
-	t.Setenv("TF_CLI_CONFIG_FILE", tfCliConfigPath)
 
 	for _, tc := range []testWorkspaceTagsTerraformCase{
 		{
@@ -3657,20 +3658,24 @@ func TestWorkspaceTagsTerraform(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			t.Run("dynamic", func(t *testing.T) {
-				workspaceTagsTerraform(t, tc, true)
+				t.Parallel()
+				workspaceTagsTerraform(t, tc, true, tfCliConfigPath)
 			})
 
 			// classic uses tfparse for tags. This sub test can be
 			// removed when tf parse is removed.
 			t.Run("classic", func(t *testing.T) {
-				workspaceTagsTerraform(t, tc, false)
+				t.Parallel()
+				workspaceTagsTerraform(t, tc, false, tfCliConfigPath)
 			})
 		})
 	}
 }
 
-func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dynamic bool) {
+func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dynamic bool, tfCliConfigPath string) {
 	mainTfTemplate := `
 		terraform {
 			required_providers {
@@ -3728,7 +3733,7 @@ func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dyn
 	})
 
 	// The provisioner for the next template version
-	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, tc.provisionerTags)
+	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, owner.OrganizationID, tc.provisionerTags, tfCliConfigPath)
 
 	// Creating a template as a template admin must succeed
 	templateFiles := map[string]string{"main.tf": fmt.Sprintf(mainTfTemplate, tc.tfWorkspaceTags)}
@@ -3772,8 +3777,8 @@ func workspaceTagsTerraform(t *testing.T, tc testWorkspaceTagsTerraformCase, dyn
 // downloadProviders is a test helper that caches Terraform providers and returns
 // the path to a Terraform CLI config file that uses the cached providers.
 // This uses the shared testutil caching infrastructure to avoid re-downloading
-// providers on every test run. It is the responsibility of the caller to set
-// TF_CLI_CONFIG_FILE.
+// providers on every test run. The caller passes the path to
+// coderdenttest.NewExternalProvisionerDaemonTerraform.
 // On Windows, provider caching is not supported and an empty string is returned.
 func downloadProviders(t *testing.T, providersTf string) string {
 	t.Helper()
@@ -3784,7 +3789,7 @@ func downloadProviders(t *testing.T, providersTf string) string {
 
 	cliConfigPath := testutil.CacheTFProviders(t, cacheRootDir, testName, templateFiles)
 	if cliConfigPath != "" {
-		t.Logf("Set TF_CLI_CONFIG_FILE=%s", cliConfigPath)
+		t.Logf("Terraform CLI config file: %s", cliConfigPath)
 	}
 	return cliConfigPath
 }

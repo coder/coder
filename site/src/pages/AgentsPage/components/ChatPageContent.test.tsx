@@ -1,12 +1,17 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import { authorizationKey, getAuthorizationKey } from "#/api/queries/authCheck";
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
-import { MockChat, MockChatQueuedMessage } from "#/testHelpers/chatEntities";
+import {
+	MockChat,
+	MockChatQueuedMessage,
+	MockMCPServerConfig,
+} from "#/testHelpers/chatEntities";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockUserChatCompactionThresholds,
 	MockUserPreferenceSettings,
@@ -15,9 +20,19 @@ import {
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { MockSkill } from "#/testHelpers/skills";
+import { MessageScroller } from "#/vendor/message-scroller";
 import type { ChatMessageInputRef } from "./AgentChatInput";
 import { createChatStore } from "./ChatConversation/chatStore";
-import { ChatPageInput, workspaceSkillsFromChat } from "./ChatPageContent";
+import {
+	MockCollapsedStepsPreferences,
+	MockWorkingMessages,
+} from "./ChatConversation/storyFixtures";
+import type { EditingTarget } from "./ChatConversation/types";
+import {
+	ChatPageInput,
+	ChatPageTimeline,
+	workspaceSkillsFromChat,
+} from "./ChatPageContent";
 
 const skillResource = (
 	name: string,
@@ -112,53 +127,77 @@ describe("workspaceSkillsFromChat", () => {
 
 const renderChatPageInput = (
 	store: ReturnType<typeof createChatStore>,
-	overrides: Partial<React.ComponentProps<typeof ChatPageInput>> = {},
-) =>
-	renderWithAuth(
-		<ChatPageInput
-			chat={{ ...MockChat, id: "", organization_id: "" }}
-			store={store}
-			modelCatalog={undefined}
-			onSend={vi.fn()}
-			onDeleteQueuedMessage={vi.fn()}
-			onPromoteQueuedMessage={vi.fn()}
-			onInterrupt={vi.fn()}
-			isInputDisabled={false}
-			isSendPending={false}
-			isInterruptPending={false}
-			hasModelOptions
-			selectedModel="model-config-1"
-			onModelChange={vi.fn()}
-			modelOptions={[
-				{
-					id: "model-config-1",
-					provider: "openai",
-					model: "gpt-4o",
-					displayName: "GPT-4o",
-				},
-			]}
-			modelSelectorPlaceholder="Select model"
-			canConfigureAgentSetup={false}
-			editingTarget={null}
-			onCancelEdit={vi.fn()}
-			isReadOnly={false}
-			onReasoningEffortChange={vi.fn()}
-			unsupportedProviderNames={[]}
-			onPlanModeToggle={vi.fn()}
-			isModelCatalogLoading={false}
-			inputRef={{ current: null }}
-			initialValue=""
-			remountKey={0}
-			onContentChange={vi.fn()}
-			editingFileBlocks={[]}
-			mcpServers={[]}
-			selectedMCPServerIds={[]}
-			onMCPSelectionChange={vi.fn()}
-			isWorkspaceLoading={false}
-			queuedMessageUnderEditID={null}
-			{...overrides}
-		/>,
-	);
+	initialOverrides: Partial<React.ComponentProps<typeof ChatPageInput>> = {},
+) => {
+	let setOverrides: React.Dispatch<
+		React.SetStateAction<Partial<React.ComponentProps<typeof ChatPageInput>>>
+	> = () => {};
+	const inputRef = { current: null };
+
+	const Harness: React.FC = () => {
+		const [overrides, setState] = useState(initialOverrides);
+		setOverrides = setState;
+
+		return (
+			<ChatPageInput
+				chat={{ ...MockChat, id: "", organization_id: "" }}
+				store={store}
+				modelCatalog={undefined}
+				onSend={vi.fn()}
+				onDeleteQueuedMessage={vi.fn()}
+				onPromoteQueuedMessage={vi.fn()}
+				onInterrupt={vi.fn()}
+				isInputDisabled={false}
+				isSendPending={false}
+				isInterruptPending={false}
+				hasModelOptions
+				selectedModel="model-config-1"
+				onModelChange={vi.fn()}
+				modelOptions={[
+					{
+						id: "model-config-1",
+						provider: "openai",
+						model: "gpt-4o",
+						displayName: "GPT-4o",
+					},
+				]}
+				modelSelectorPlaceholder="Select model"
+				canConfigureAgentSetup={false}
+				editingTarget={null}
+				onCancelEdit={vi.fn()}
+				isReadOnly={false}
+				onReasoningEffortChange={vi.fn()}
+				unsupportedProviderNames={[]}
+				onPlanModeToggle={vi.fn()}
+				isModelCatalogLoading={false}
+				inputRef={inputRef}
+				initialValue=""
+				remountKey={0}
+				onContentChange={vi.fn()}
+				editingFileBlocks={[]}
+				mcpServers={[]}
+				selectedMCPServerIds={[]}
+				onMCPSelectionChange={vi.fn()}
+				isWorkspaceLoading={false}
+				queuedMessageUnderEditID={null}
+				{...overrides}
+			/>
+		);
+	};
+
+	const result = renderWithAuth(<Harness />);
+
+	return {
+		...result,
+		update: async (
+			next: Partial<React.ComponentProps<typeof ChatPageInput>>,
+		) => {
+			await act(async () => {
+				setOverrides((current) => ({ ...current, ...next }));
+			});
+		},
+	};
+};
 
 const workspaceFileReference = (
 	name: string,
@@ -190,6 +229,9 @@ const mockSkillRequests = () => {
 };
 
 beforeEach(() => {
+	// Every test uses the same chat ID, so a draft one test saves would
+	// otherwise be restored in the next.
+	localStorage.clear();
 	// jsdom lacks Range geometry, which the slash menu reads to anchor.
 	// The method does not exist to spy on, so add it per test and remove
 	// it afterwards.
@@ -201,7 +243,59 @@ afterEach(() => {
 	Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
 });
 
+describe("ChatPageTimeline", () => {
+	it("renders the chat record's status until the stream reports one", async () => {
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockCollapsedStepsPreferences,
+		);
+		const store = createChatStore();
+		store.seed({
+			messages: MockWorkingMessages.slice(0, 5),
+			queued_messages: [],
+			has_more: false,
+			snapshot_version: 1,
+		});
+		renderWithAuth(
+			<MessageScroller.Provider autoScroll defaultScrollPosition="end">
+				<ChatPageTimeline
+					organizationId="organization-id"
+					store={store}
+					recordStatus="running"
+					persistedError={undefined}
+					hasMoreMessages={false}
+					isFetchingMoreMessages={false}
+					hasFetchMoreError={false}
+					onFetchMoreMessages={vi.fn()}
+					urlTransform={(url) => url}
+					mcpServers={[]}
+				/>
+			</MessageScroller.Provider>,
+		);
+		expect(
+			await screen.findByRole("button", { name: /^Working for/ }),
+		).toBeInTheDocument();
+
+		act(() => store.applyServerChatStatus("waiting"));
+		expect(
+			screen.getByRole("button", { name: /^Worked for/ }),
+		).toBeInTheDocument();
+	});
+});
+
 describe("ChatPageInput", () => {
+	it("uses the chat record's status until the stream reports one", async () => {
+		const store = createChatStore();
+		renderChatPageInput(store, {
+			chat: { ...MockChat, id: "", organization_id: "", status: "running" },
+		});
+		expect(
+			await screen.findByRole("button", { name: "Stop" }),
+		).toBeInTheDocument();
+
+		act(() => store.applyServerChatStatus("waiting"));
+		expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+	});
+
 	describe.each([
 		{
 			viewer: "read-only viewer",
@@ -404,12 +498,32 @@ describe("ChatPageInput", () => {
 		const user = userEvent.setup();
 		const onInterrupt = vi.fn();
 		const store = createChatStore();
-		store.setChatStatus("requires_action");
+		store.applyServerChatStatus("requires_action");
 
 		renderChatPageInput(store, { onInterrupt });
 
 		await user.click(await screen.findByRole("button", { name: "Stop" }));
 		expect(onInterrupt).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not interrupt a read-only chat when Escape closes the MCP menu", async () => {
+		const user = userEvent.setup();
+		const onInterrupt = vi.fn();
+		const store = createChatStore();
+		store.applyServerChatStatus("running");
+
+		renderChatPageInput(store, {
+			isReadOnly: true,
+			isInputDisabled: true,
+			mcpServers: [MockMCPServerConfig],
+			selectedMCPServerIds: [MockMCPServerConfig.id],
+			onInterrupt,
+		});
+
+		await user.click(await screen.findByRole("button", { name: "1 MCP" }));
+		await user.keyboard("{Escape}{Escape}");
+
+		expect(onInterrupt).not.toHaveBeenCalled();
 	});
 
 	describe("workspace upload drafts", () => {
@@ -509,6 +623,37 @@ describe("ChatPageInput", () => {
 			},
 		);
 
+		it("drops edit uploads when editing a different message", async () => {
+			const user = userEvent.setup();
+			const onSend = vi.fn().mockResolvedValue(undefined);
+			const { update } = renderChatPageInput(createChatStore(), {
+				...draftProps,
+				onSend,
+				editingTarget: { kind: "history", id: 1 },
+				editingFileBlocks: [],
+			});
+
+			await user.upload(
+				await screen.findByTestId("chat-attachment-file-input"),
+				new File([new Uint8Array(16)], "archive.tar", {
+					type: "application/x-tar",
+				}),
+			);
+			await screen.findByRole("button", { name: "Remove archive.tar" });
+
+			await update({
+				editingTarget: { kind: "history", id: 2 },
+				editingFileBlocks: [],
+			});
+
+			await user.click(
+				await screen.findByRole("button", { name: "Save edit" }),
+			);
+
+			await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+			expect(onSend.mock.calls[0][0].workspaceUploads).toBeUndefined();
+		});
+
 		it("keeps compose uploads out of message edits without clearing the draft", async () => {
 			const user = userEvent.setup();
 			const onSend = vi
@@ -532,7 +677,7 @@ describe("ChatPageInput", () => {
 				editingTarget: { kind: "history", id: 1 },
 			});
 			await user.click(
-				await screen.findByRole("button", { name: "Save Edit" }),
+				await screen.findByRole("button", { name: "Save edit" }),
 			);
 			await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
 			expect(onSend.mock.calls[1][0].workspaceUploads).toBeUndefined();
@@ -696,7 +841,7 @@ describe("ChatPageInput", () => {
 			],
 		});
 
-		await user.click(await screen.findByRole("button", { name: "Save Edit" }));
+		await user.click(await screen.findByRole("button", { name: "Save edit" }));
 
 		await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
 		expect(onSend.mock.calls[0][0].workspaceUploads).toEqual([
@@ -708,5 +853,153 @@ describe("ChatPageInput", () => {
 				workspaceId: "ws-1",
 			},
 		]);
+	});
+
+	it("restores removed workspace file references when the edit is reopened", async () => {
+		const user = userEvent.setup();
+		const onSend = vi
+			.fn<React.ComponentProps<typeof ChatPageInput>["onSend"]>()
+			.mockResolvedValue(undefined);
+		const editing: EditingTarget = { kind: "history", id: 1 };
+		const editingFileBlocks = [
+			workspaceFileReference("first.csv", "ws-1"),
+			workspaceFileReference("second.csv", "ws-1"),
+		];
+		const { update } = renderChatPageInput(createChatStore(), {
+			chat: { ...MockChat, id: "", organization_id: "", workspace_id: "ws-1" },
+			onSend,
+			editingTarget: editing,
+			initialValue: "edited",
+			editingFileBlocks,
+		});
+
+		await user.click(
+			await screen.findByRole("button", { name: "Remove first.csv" }),
+		);
+
+		await update({ editingTarget: null });
+		await update({
+			editingTarget: editing,
+			editingFileBlocks: [...editingFileBlocks],
+		});
+
+		await user.click(await screen.findByRole("button", { name: "Save edit" }));
+
+		await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+		expect(
+			onSend.mock.calls[0][0].workspaceUploads?.map((upload) => upload.name),
+		).toEqual(["first.csv", "second.csv"]);
+	});
+
+	it("sends the attachments of a failed send again", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API.experimental, "uploadChatFile").mockResolvedValue({
+			id: "file-1",
+		});
+		const firstSend = createDeferred<undefined>();
+		const onSend = vi
+			.fn()
+			.mockReturnValueOnce(firstSend.promise)
+			.mockResolvedValue(undefined);
+
+		renderChatPageInput(createChatStore(), { onSend });
+		await user.upload(
+			await screen.findByTestId("chat-attachment-file-input"),
+			new File(["png"], "shot.png", { type: "image/png" }),
+		);
+		const send = screen.getByRole("button", { name: "Send" });
+		await waitFor(() => expect(send).toBeEnabled());
+		await user.click(send);
+
+		const sent = { fileId: "file-1", mediaType: "image/png" };
+		expect(onSend).toHaveBeenLastCalledWith(
+			expect.objectContaining({ attachments: [sent] }),
+		);
+
+		firstSend.reject(new Error("send failed"));
+		await screen.findByRole("button", { name: "Remove shot.png" });
+		await user.click(send);
+		expect(onSend).toHaveBeenCalledTimes(2);
+		expect(onSend).toHaveBeenLastCalledWith(
+			expect.objectContaining({ attachments: [sent] }),
+		);
+	});
+
+	it("keeps an attachment added while a send is pending", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API.experimental, "uploadChatFile")
+			.mockResolvedValueOnce({ id: "file-1" })
+			.mockResolvedValueOnce({ id: "file-2" });
+		const firstSend = createDeferred<undefined>();
+		const onSend = vi
+			.fn()
+			.mockReturnValueOnce(firstSend.promise)
+			.mockResolvedValue(undefined);
+
+		renderChatPageInput(createChatStore(), { onSend });
+		const fileInput = await screen.findByTestId("chat-attachment-file-input");
+		await user.upload(
+			fileInput,
+			new File(["png"], "first.png", { type: "image/png" }),
+		);
+		const send = await screen.findByRole("button", { name: "Send" });
+		await waitFor(() => expect(send).toBeEnabled());
+		await user.click(send);
+		await user.upload(
+			fileInput,
+			new File(["png"], "second.png", { type: "image/png" }),
+		);
+		await screen.findByRole("button", { name: "Remove second.png" });
+
+		await act(async () => {
+			firstSend.resolve(undefined);
+		});
+		await waitFor(() => expect(send).toBeEnabled());
+		await user.click(send);
+
+		expect(onSend).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				attachments: [{ fileId: "file-2", mediaType: "image/png" }],
+			}),
+		);
+	});
+
+	it("offers no queue actions on a row a pending send shows", async () => {
+		const user = userEvent.setup();
+		const onPromoteQueuedMessage = vi.fn();
+		const onDeleteQueuedMessage = vi.fn();
+		vi.spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
+			Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+		);
+		const store = createChatStore();
+		store.seed({
+			messages: [],
+			queued_messages: [],
+			has_more: false,
+			snapshot_version: 1,
+		});
+		store.applyServerChatStatus("running");
+		void store.runPendingAction(
+			{
+				kind: "send",
+				busyBehavior: "queue",
+				chatID: "",
+				content: [{ type: "text", text: "not stored yet" }],
+			},
+			() => new Promise(() => {}),
+		);
+
+		renderChatPageInput(store, {
+			onPromoteQueuedMessage,
+			onDeleteQueuedMessage,
+		});
+		await screen.findByText("not stored yet");
+		await user.click(await screen.findByRole("button", { name: "Send now" }));
+		await user.click(screen.getByRole("button", { name: "Remove from queue" }));
+		await user.click(screen.getByRole("textbox", { name: "Chat message" }));
+		await user.keyboard("{Enter}");
+
+		expect(onPromoteQueuedMessage).not.toHaveBeenCalled();
+		expect(onDeleteQueuedMessage).not.toHaveBeenCalled();
 	});
 });

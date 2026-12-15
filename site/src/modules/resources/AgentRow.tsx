@@ -7,9 +7,8 @@ import {
 	PlayIcon,
 	TriangleAlertIcon,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import AutoSizer from "react-virtualized-auto-sizer";
-import type { VariableSizeList as List, ListOnScrollProps } from "react-window";
 import type {
 	AgentScriptTiming,
 	Template,
@@ -27,6 +26,7 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "#/components/Collapsible/Collapsible";
+import { CopiedStatus } from "#/components/CopyButton/CopyButton";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -63,7 +63,6 @@ import { AgentApps, organizeAgentApps } from "./AgentApps/AgentApps";
 import { AgentDevcontainerCard } from "./AgentDevcontainerCard";
 import { AgentExternal } from "./AgentExternal";
 import { AgentLatency } from "./AgentLatency";
-import { AGENT_LOG_LINE_HEIGHT } from "./AgentLogs/AgentLogLine";
 import { AgentLogs } from "./AgentLogs/AgentLogs";
 import { AgentMetadata } from "./AgentMetadata";
 import { AgentStatus } from "./AgentStatus";
@@ -127,6 +126,8 @@ const getAgentBorderClass = (
 	);
 };
 
+// Matches the log source display name that coderd assigns to startup scripts.
+// sentence-case-expect: this is an API value, not UI text.
 const STARTUP_SCRIPT_DISPLAY_NAME = "Startup Script";
 
 // A script is considered failed if it exited with a non-zero code, or if its
@@ -144,7 +145,9 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	onUpdateAgent,
 	initialMetadata,
 }) => {
-	const { browser_only, workspace_external_agent } = useFeatureVisibility();
+	const features = useFeatureVisibility();
+	const { workspace_external_agent } = features;
+	const browser_only = features.browser_only || template.browser_only;
 	const appSections = organizeAgentApps(agent.apps);
 	const hasAppsToDisplay =
 		!browser_only || appSections.some((it) => it.apps.length > 0);
@@ -173,62 +176,18 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	);
 	const hasScriptIssues = getAgentScriptIssues(agent).length > 0;
 	const { proxy } = useProxy();
-	const [showLogs, setShowLogs] = useState(
-		(agent.lifecycle_state !== "ready" ||
-			hasConnectivityIssues ||
-			hasScriptIssues) &&
-			hasStartupFeatures,
-	);
+
+	const hasIssues =
+		agent.lifecycle_state !== "ready" ||
+		hasConnectivityIssues ||
+		hasScriptIssues;
+	const defaultShowLogs = hasIssues && hasStartupFeatures;
+
+	// The logs follow the agent's state until the user opens or closes them.
+	const [userShowLogs, setUserShowLogs] = useState<boolean>();
+	const showLogs = userShowLogs ?? defaultShowLogs;
+
 	const agentLogs = useAgentLogs({ agentId: agent.id, enabled: showLogs });
-	const logListRef = useRef<List>(null);
-	const logListDivRef = useRef<HTMLDivElement>(null);
-	const [bottomOfLogs, setBottomOfLogs] = useState(true);
-
-	useEffect(() => {
-		setShowLogs(
-			(agent.lifecycle_state !== "ready" ||
-				hasConnectivityIssues ||
-				hasScriptIssues) &&
-				hasStartupFeatures,
-		);
-	}, [
-		agent.lifecycle_state,
-		hasConnectivityIssues,
-		hasScriptIssues,
-		hasStartupFeatures,
-	]);
-
-	// This is a layout effect to remove flicker when we're scrolling to the bottom.
-	useLayoutEffect(() => {
-		// If we're currently watching the bottom, we always want to stay at the bottom.
-		if (bottomOfLogs && logListRef.current) {
-			logListRef.current.scrollToItem(agentLogs.length - 1, "end");
-		}
-	}, [showLogs, agentLogs, bottomOfLogs]);
-
-	// This is a bit of a hack on the react-window API to get the scroll position.
-	// If we're scrolled to the bottom, we want to keep the list scrolled to the bottom.
-	// This makes it feel similar to a terminal that auto-scrolls downwards!
-	const handleLogScroll = (props: ListOnScrollProps) => {
-		if (
-			props.scrollOffset === 0 ||
-			props.scrollUpdateWasRequested ||
-			!logListDivRef.current
-		) {
-			return;
-		}
-		// The parent holds the height of the list!
-		const parent = logListDivRef.current.parentElement;
-		if (!parent) {
-			return;
-		}
-		// Use the parent's scrollHeight (not the inner div's) so that
-		// any padding on the scroll container is included in the
-		// calculation and doesn't inflate the "at bottom" zone.
-		const distanceFromBottom =
-			parent.scrollHeight - (props.scrollOffset + parent.clientHeight);
-		setBottomOfLogs(distanceFromBottom < AGENT_LOG_LINE_HEIGHT);
-	};
 
 	const devcontainers = useAgentContainers(agent);
 
@@ -258,34 +217,23 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 		agent,
 		Boolean(hasDevcontainerErrors || shouldShowWildcardWarning),
 	);
-	const [selectedLogTab, setSelectedLogTab] = useState("all");
-	const hasAutoSelectedLogTabRef = useRef(false);
-	// Auto-select the first log tab whose script failed and has rendered output.
-	useEffect(() => {
-		if (hasAutoSelectedLogTabRef.current) {
-			return;
+
+	// Undefined until the user picks a tab.
+	const [chosenLogTab, setChosenLogTab] = useState<string>();
+
+	// Until then, show the first log tab whose script failed and has rendered output.
+	const failedSourceWithLogs = agent.log_sources.find((logSource) => {
+		const script = agent.scripts.find((s) => s.log_source_id === logSource.id);
+		if (!isScriptFailed(script)) {
+			return false;
 		}
-		const failedSourceWithLogs = agent.log_sources.find((logSource) => {
-			const script = agent.scripts.find(
-				(s) => s.log_source_id === logSource.id,
-			);
-			if (!isScriptFailed(script)) {
-				return false;
-			}
-			return agentLogs.some(
-				(log) =>
-					log.source_id === logSource.id && (log.output?.length ?? 0) > 0,
-			);
-		});
-		if (failedSourceWithLogs) {
-			hasAutoSelectedLogTabRef.current = true;
-			setSelectedLogTab(failedSourceWithLogs.id);
-		}
-	}, [agent.log_sources, agent.scripts, agentLogs]);
-	const handleSelectedLogTabChange = (value: string) => {
-		hasAutoSelectedLogTabRef.current = true;
-		setSelectedLogTab(value);
-	};
+		return agentLogs.some(
+			(log) => log.source_id === logSource.id && (log.output?.length ?? 0) > 0,
+		);
+	});
+
+	const selectedLogTab = chosenLogTab ?? failedSourceWithLogs?.id ?? "all";
+
 	const sortedSourceLogTabs = agent.log_sources
 		.filter((logSource) => {
 			// Remove the logSources that have no entries.
@@ -338,7 +286,7 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 		error: boolean;
 	}[] = [
 		{
-			title: "All Logs",
+			title: "All logs",
 			value: "all",
 			startIcon: <PackageIcon className="size-icon-xs shrink-0" />,
 			error: false,
@@ -534,7 +482,7 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 			</div>
 
 			<section className="border-t">
-				<Collapsible open={shouldExpandLogs} onOpenChange={setShowLogs}>
+				<Collapsible open={shouldExpandLogs} onOpenChange={setUserShowLogs}>
 					<div className="px-4 py-2 relative">
 						<CollapsibleTrigger asChild>
 							<Button
@@ -608,7 +556,7 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 									<Tabs
 										className="-mx-px -mt-px"
 										value={selectedLogTab}
-										onValueChange={handleSelectedLogTabChange}
+										onValueChange={setChosenLogTab}
 									>
 										<div className="flex items-stretch">
 											<div className="min-w-0 flex-1 overflow-hidden">
@@ -665,11 +613,11 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 															</DropdownMenuTrigger>
 															<DropdownMenuContent
 																align="end"
-																className="max-h-56 overflow-y-auto"
+																className="max-h-[min(14rem,var(--radix-popper-available-height))]"
 															>
 																<DropdownMenuRadioGroup
 																	value={selectedLogTab}
-																	onValueChange={handleSelectedLogTabChange}
+																	onValueChange={setChosenLogTab}
 																>
 																	{overflowLogTabs.map((tab) => (
 																		<DropdownMenuRadioItem
@@ -721,9 +669,7 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 														{showCopiedSuccess ? "Copied!" : copyLogsLabel}
 													</TooltipContent>
 												</Tooltip>
-												<span role="status" className="sr-only">
-													{showCopiedSuccess && "Copied"}
-												</span>
+												<CopiedStatus show={showCopiedSuccess} />
 
 												<DownloadSelectedAgentLogsButton
 													agentName={agent.name}
@@ -742,11 +688,9 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 											<AutoSizer disableHeight>
 												{({ width }) => (
 													<AgentLogs
-														ref={logListRef}
-														innerRef={logListDivRef}
 														height={256}
 														width={width}
-														onScroll={handleLogScroll}
+														follow
 														logs={selectedLogLines}
 														sources={agent.log_sources}
 														overflowed={agent.logs_overflowed}

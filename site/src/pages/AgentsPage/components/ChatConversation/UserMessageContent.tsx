@@ -38,10 +38,7 @@ const renderUserChip = (
 	block: Exclude<UserInlineRenderBlock, { type: "response" }>,
 	index: number,
 ): InlineNode => {
-	// Middle alignment sits a chip low in a body line it nearly fills and grows
-	// the line. Headings keep middle alignment to center the chip on their text.
 	const chipClassName = cn(
-		"align-top in-[h1,h2,h3,h4,h5,h6]:align-middle",
 		hasInlineContentBefore(inlineParts, index) && "ml-1",
 		hasInlineContentAfter(inlineParts, index) && "mr-1",
 	);
@@ -77,10 +74,11 @@ const renderUserChip = (
 };
 
 // At the bubble's top or bottom edge, the padding stands in for the
-// half-leading of the 13px leading-relaxed message text, so files sit as far
-// from the edge as text does.
+// half-leading of the message text so files sit as far from the edge as text.
 const FileRow: React.FC<React.PropsWithChildren> = ({ children }) => (
-	<div className="flex flex-wrap gap-2 first:pt-1 last:pb-1">{children}</div>
+	<div className="flex flex-wrap gap-2 first:pt-1.5 last:pb-1.5">
+		{children}
+	</div>
 );
 
 const getUserMessageParts = (blocks: readonly UserInlineRenderBlock[]) => {
@@ -116,7 +114,7 @@ export const UserMessageContent: React.FC<{
 				className={cn(
 					"rounded-lg border bg-surface-secondary px-3 py-2 font-sans shadow-xs transition-shadow",
 					isEditing &&
-						"border-surface-secondary shadow-[0_0_0_2px_hsla(var(--border-warning),0.6)]",
+						"border-surface-secondary shadow-(--shadow-border-warning)",
 				)}
 			>
 				<div className="flex flex-col gap-2">

@@ -14,14 +14,14 @@ const AIBridgeSessionsLayout: React.FC<React.PropsWithChildren> = () => {
 			<PageHeader>
 				<PageHeaderTitle>
 					<div className="flex items-center gap-2">
-						<span>AI Sessions</span>
+						<span>AI sessions</span>
 					</div>
 				</PageHeaderTitle>
 				<PageHeaderSubtitle>
 					Review and audit AI activity, token usage, and prompt history across
 					sessions.{" "}
 					<SettingsHeaderDocsLink
-						href={docs("/ai-governance/ai-gateway/audit")}
+						href={docs("/ai-governance/capture/ai-sessions")}
 					/>
 				</PageHeaderSubtitle>
 			</PageHeader>

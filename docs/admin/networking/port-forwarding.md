@@ -1,5 +1,6 @@
 ---
 title: Port forwarding
+description: Learn how port forwarding works in Coder and how to expose workspace ports to users.
 ---
 
 Port forwarding lets developers securely access processes on their Coder workspace from a local machine.
@@ -197,7 +198,7 @@ Credentials are allowed and the allowed methods and headers will echo whatever t
 
 #### Configuration
 
-Template admins set the **CORS Behavior** in the template's **Settings** page.
+Template admins set the **CORS behavior** in the template's **Settings** page.
 The setting applies to every app and port in the template's workspaces.
 It has two values:
 

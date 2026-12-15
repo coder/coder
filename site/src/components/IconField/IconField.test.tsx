@@ -45,15 +45,24 @@ describe("IconField", () => {
 		expect(screen.getByRole("img")).toHaveAccessibleName("");
 	});
 
-	it("picks a custom icon found by search", async () => {
+	it.each([
+		["docker", "Docker", "/icon/docker.svg"],
+		["Kubernetes", "Kubernetes", "/icon/k8s.svg"],
+		["k8s", "Kubernetes", "/icon/k8s.svg"],
+		["Fly.io", "Fly.io", "/icon/fly.io.svg"],
+		["xum", "Xum", "/icon/xum.svg"],
+		["aws-dark", "AWS dark", "/icon/aws-dark.svg"],
+		["aws light", "AWS light", "/icon/aws-light.svg"],
+		["gemini-monochrome", "Gemini monochrome", "/icon/gemini-monochrome.svg"],
+	])("picks a custom icon found by %s", async (query, label, value) => {
 		const onPickEmoji = vi.fn();
 		renderComponent(<IconField onPickEmoji={onPickEmoji} />);
 		const { user, search } = await openPicker();
 
-		await user.type(search, "docker");
-		await user.click(await screen.findByRole("gridcell", { name: "docker" }));
+		await user.type(search, query);
+		await user.click(await screen.findByRole("gridcell", { name: label }));
 
-		expect(onPickEmoji).toHaveBeenCalledWith("/icon/docker.svg");
+		expect(onPickEmoji).toHaveBeenCalledWith(value);
 	});
 
 	it("picks a Unicode emoji as its Apple image path", async () => {
@@ -77,7 +86,7 @@ describe("IconField", () => {
 		const { user, search } = await openPicker();
 
 		await user.type(search, "docker");
-		await screen.findByRole("gridcell", { name: "docker" });
+		await screen.findByRole("gridcell", { name: "Docker" });
 		await user.keyboard("{ArrowDown}{Enter}");
 
 		expect(onPickEmoji).toHaveBeenCalledWith("/icon/docker.svg");
@@ -103,15 +112,31 @@ describe("IconField", () => {
 		expect(iconsCategory).toHaveAttribute("aria-current", "true");
 	});
 
-	// ARIA grid indexes start at 1; upstream Frimousse 0.4.0 emits 0-based ones.
-	it("numbers grid rows and cells from 1", async () => {
+	// ARIA grid indexes start at 1 and count category header rows; upstream
+	// Frimousse 0.4.0 does neither, but @coder/frimousse does.
+	it("numbers grid rows, including category headings, from 1", async () => {
 		renderComponent(<IconField onPickEmoji={vi.fn()} />);
 		const { user, search } = await openPicker();
 
-		await user.type(search, "docker");
-		const cell = await screen.findByRole("gridcell", { name: "docker" });
+		// One emoji row each in "Animals & nature" and "Food & drink".
+		await user.type(search, "cherr");
+		const cell = await screen.findByRole("gridcell", {
+			name: "cherry blossom",
+		});
+
+		const [animalsRow, emojiRow, foodRow] = screen.getAllByRole("row");
 
 		expect(cell).toHaveAttribute("aria-colindex", "1");
-		expect(screen.getByRole("row")).toHaveAttribute("aria-rowindex", "1");
+		expect(animalsRow).toHaveAttribute("aria-rowindex", "1");
+		expect(animalsRow).toContainElement(
+			screen.getByRole("heading", { level: 2, name: "Animals & nature" }),
+		);
+		expect(emojiRow).toHaveAttribute("aria-rowindex", "2");
+		expect(emojiRow).toContainElement(cell);
+		expect(foodRow).toHaveAttribute("aria-rowindex", "3");
+		expect(foodRow).toContainElement(
+			screen.getByRole("heading", { level: 2, name: "Food & drink" }),
+		);
+		expect(screen.getByRole("grid")).toHaveAttribute("aria-rowcount", "4");
 	});
 });

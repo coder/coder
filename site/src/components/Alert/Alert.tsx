@@ -50,7 +50,8 @@ const alertVariants = cva("relative w-full rounded-lg border p-4 text-left", {
 	},
 });
 
-const severityIcons = {
+/** The icon, icon color, and screen reader label for each alert severity. */
+export const severityIcons = {
 	info: { icon: InfoIcon, className: "text-highlight-sky", label: "Info" },
 	success: {
 		icon: CircleCheckIcon,
@@ -59,7 +60,7 @@ const severityIcons = {
 	},
 	warning: {
 		icon: TriangleAlertIcon,
-		className: "text-content-warning",
+		className: "text-border-warning",
 		label: "Warning",
 	},
 	error: {
