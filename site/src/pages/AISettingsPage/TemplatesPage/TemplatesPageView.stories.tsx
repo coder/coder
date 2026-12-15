@@ -131,7 +131,9 @@ export const Loading: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(await canvas.findByRole("status")).toBeVisible();
+		expect(
+			await canvas.findByRole("status", { name: "Loading" }),
+		).toBeVisible();
 	},
 };
 
@@ -186,7 +188,9 @@ export const ValidationError: Story = {
 			await canvas.findByText("The template filter is invalid."),
 		).toBeVisible();
 		expect(canvas.queryByRole("table")).not.toBeInTheDocument();
-		expect(canvas.queryByRole("status")).not.toBeInTheDocument();
+		expect(
+			canvas.queryByRole("status", { name: "Loading" }),
+		).not.toBeInTheDocument();
 	},
 };
 
