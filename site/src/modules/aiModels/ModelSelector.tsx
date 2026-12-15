@@ -240,7 +240,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 									<CommandItem
 										value="__unset__"
 										aria-selected={!value}
-										aria-current={!value ? "true" : undefined}
+										aria-current={!value}
 										onSelect={() => {
 											onValueChange("");
 											handleOpenChange(false);
@@ -413,7 +413,7 @@ const ModelOptionItem: React.FC<ModelOptionItemProps> = ({
 		<CommandItem
 			value={option.id}
 			aria-selected={isSelected}
-			aria-current={isSelected ? "true" : undefined}
+			aria-current={isSelected}
 			onSelect={onSelect}
 			className={cn(
 				"gap-2 px-2 py-1 font-medium text-content-secondary data-[selected=true]:bg-surface-tertiary",

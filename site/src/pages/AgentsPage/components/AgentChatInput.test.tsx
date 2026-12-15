@@ -559,7 +559,7 @@ describe("AgentChatInput", () => {
 		expect(chosen).toHaveAttribute("aria-current", "true");
 		const other = screen.getByRole("option", { name: MockWorkspace.name });
 		expect(other).toHaveAttribute("aria-selected", "false");
-		expect(other).not.toHaveAttribute("aria-current");
+		expect(other).toHaveAttribute("aria-current", "false");
 	});
 
 	it("enables an unselected MCP server from the MCP servers submenu", async () => {

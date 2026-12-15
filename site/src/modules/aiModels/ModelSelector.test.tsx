@@ -66,7 +66,7 @@ describe("ModelSelector", () => {
 		for (const name of ["gpt-4o", "Use default"]) {
 			const option = screen.getByRole("option", { name });
 			expect(option).toHaveAttribute("aria-selected", "false");
-			expect(option).not.toHaveAttribute("aria-current");
+			expect(option).toHaveAttribute("aria-current", "false");
 		}
 	});
 
@@ -87,8 +87,9 @@ describe("ModelSelector", () => {
 		expect(
 			await screen.findByRole("option", { name: "Use default" }),
 		).toHaveAttribute("aria-current", "true");
-		expect(screen.getByRole("option", { name: "gpt-4o" })).not.toHaveAttribute(
+		expect(screen.getByRole("option", { name: "gpt-4o" })).toHaveAttribute(
 			"aria-current",
+			"false",
 		);
 	});
 });
