@@ -61,6 +61,8 @@ var (
 	ErrWorkspaceAttribution      = xerrors.New("invalid workspace attribution")
 	ErrUnknownWorkspace          = xerrors.New("unknown workspace")
 	ErrUnknownOrganizationMember = xerrors.New("user is not a member of the workspace organization")
+	ErrKeyScopeNotAllowed        = xerrors.New("key scope not allowed")
+	ErrInvalidTokenAudience      = xerrors.New("invalid token audience")
 
 	ErrNoExternalAuthLinkFound = xerrors.New("no external auth link found")
 )
@@ -95,6 +97,7 @@ type store interface {
 
 	// Authorizer-related queries.
 	GetAPIKeyByID(ctx context.Context, id string) (database.APIKey, error)
+	GetOAuth2ProviderAppTokenByAPIKeyID(ctx context.Context, apiKeyID string) (database.OAuth2ProviderAppToken, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (database.User, error)
 	GetWorkspaceByID(ctx context.Context, id uuid.UUID) (database.Workspace, error)
 	GetOrganizationsByUserID(ctx context.Context, arg database.GetOrganizationsByUserIDParams) ([]database.Organization, error)
@@ -115,6 +118,8 @@ type Server struct {
 	pubsub              pubsub.Pubsub
 	logger              slog.Logger
 	externalAuthConfigs map[string]*externalauth.Config
+	// accessURL is the OAuth2 audience expected on provider app tokens.
+	accessURL string
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -176,6 +181,7 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 		pubsub:              opts.Pubsub,
 		logger:              opts.Logger,
 		externalAuthConfigs: eac,
+		accessURL:           opts.AccessURL,
 		structuredLogging:   opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
 		aiSeatTracker:       opts.AISeatTracker,
 		experiments:         opts.Experiments,
@@ -851,6 +857,21 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 	// Key secret matches (skipped for delegated callers).
 	if !delegated && !apikey.ValidateHash(key.HashedSecret, keySecret) {
 		return nil, ErrInvalidKey
+	}
+
+	// Key is allowed at AI Gateway. Run after the secret check.
+	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+		return nil, ErrKeyScopeNotAllowed
+	}
+	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
+		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
+		switch {
+		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch), errors.Is(err, sql.ErrNoRows):
+			return nil, ErrInvalidTokenAudience
+		case err != nil:
+			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
+			return nil, xerrors.Errorf("validate OAuth2 token audience for key %s: %w", keyID, err)
+		}
 	}
 
 	// User exists.
