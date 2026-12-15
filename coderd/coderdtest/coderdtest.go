@@ -1466,14 +1466,14 @@ func AgentsReady(agent codersdk.WorkspaceAgent) bool {
 // waiter's context is canceled.
 func (w WorkspaceAgentWaiter) WaitFor(criteria ...WaitForAgentFn) {
 	w.t.Helper()
-	w.wait(nil, criteria...)
+	w.waitForAgents(nil, criteria...)
 }
 
 // Wait waits for the agent(s) to connect and fails the test if they do not connect before the
 // waiter's context is canceled.
 func (w WorkspaceAgentWaiter) Wait() []codersdk.WorkspaceResource {
 	w.t.Helper()
-	return w.wait(w.resourcesMatcher, func(agent codersdk.WorkspaceAgent) bool {
+	return w.waitForAgents(w.resourcesMatcher, func(agent codersdk.WorkspaceAgent) bool {
 		if agent.Status != codersdk.WorkspaceAgentConnected {
 			w.t.Logf("agent %s not connected yet", agent.Name)
 			return false
@@ -1482,7 +1482,7 @@ func (w WorkspaceAgentWaiter) Wait() []codersdk.WorkspaceResource {
 	})
 }
 
-func (w WorkspaceAgentWaiter) wait(match func([]codersdk.WorkspaceResource) bool, criteria ...WaitForAgentFn) []codersdk.WorkspaceResource {
+func (w WorkspaceAgentWaiter) waitForAgents(match func([]codersdk.WorkspaceResource) bool, criteria ...WaitForAgentFn) []codersdk.WorkspaceResource {
 	w.t.Helper()
 
 	agentNamesMap := make(map[string]struct{}, len(w.agentNames))
