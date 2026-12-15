@@ -115,9 +115,13 @@ const ScheduleSelect: React.FC<ScheduleSelectProps> = ({
 			<Select {...selectProps}>
 				<SelectTrigger id={id} className={cn("justify-start gap-2", className)}>
 					{Icon && <Icon className="size-4 shrink-0" />}
-					<SelectValue className="flex-1 truncate text-left">
-						{selectProps.value && formatValue(selectProps.value)}
-					</SelectValue>
+					{/* SelectValue drops className, so a wrapper stretches the value
+					    and pushes the chevron to the trigger's right edge. */}
+					<span className="min-w-0 flex-1 truncate text-left">
+						<SelectValue>
+							{selectProps.value && formatValue(selectProps.value)}
+						</SelectValue>
+					</span>
 				</SelectTrigger>
 				<SelectContent>
 					{options.map((option) => (
