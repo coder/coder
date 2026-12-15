@@ -1195,6 +1195,9 @@ export const Tool = memo(
 					isShellTool || name === "propose_plan" || name === "advisor"
 						? "w-full"
 						: undefined,
+					// With the parent's 8px gap, a plan gets the same 32px section
+					// space as an h1 or h2.
+					name === "propose_plan" && "not-first:mt-6",
 					className,
 				)}
 				{...props}
