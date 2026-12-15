@@ -773,9 +773,10 @@ func TestWorkspaceQuota(t *testing.T) {
 	// This does not prove that unrelated owners' commits never conflict.
 	// Postgres promotes tuple locks to a page lock above
 	// max_pred_locks_per_page (2 by default) locked rows on one page, and
-	// latest builds created together share heap pages. It promotes them to a
-	// relation lock on the index above max_pred_locks_per_relation (32 by
-	// default), so the owner here stays well below 32 workspaces.
+	// latest builds created together share heap pages. It promotes them to
+	// relation locks on the table and the index above
+	// max_pred_locks_per_relation (32 by default), so the owner here stays
+	// well below 32 workspaces.
 	//
 	// The lock granularity follows the query plan, so this test depends on
 	// the planner. It seeds enough history, interleaved across workspaces and
