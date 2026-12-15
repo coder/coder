@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AIModel } from "#/api/typesGenerated";
 import {
+	MockAIProviderOpenAI,
 	MockDefaultOrganization,
 	MockOrganization2,
 } from "#/testHelpers/entities";
@@ -8,6 +9,7 @@ import {
 	filterAIModels,
 	filterModels,
 	parseModelsFilter,
+	providerFilterNamesByID,
 	sortAIModels,
 	sortModels,
 } from "./modelsList";
@@ -91,6 +93,22 @@ describe("filterAIModels", () => {
 		expect(filterIDs("anthropic", [unlabelledProviderModel])).toEqual([
 			mockAIModelClaude.id,
 		]);
+	});
+});
+
+describe("providerFilterNamesByID", () => {
+	it("gives a reused name only to the live provider", () => {
+		const live = { ...MockAIProviderOpenAI, id: "prov-live" };
+		const replaced = { ...live, id: "prov-replaced", deleted: true };
+		const deleted = {
+			...live,
+			id: "prov-deleted",
+			name: "openai-old",
+			deleted: true,
+		};
+		expect(
+			Object.fromEntries(providerFilterNamesByID([replaced, live, deleted])),
+		).toEqual({ "prov-live": live.name, "prov-deleted": "openai-old" });
 	});
 });
 
