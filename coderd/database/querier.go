@@ -936,10 +936,10 @@ type sqlcQuerier interface {
 	// SERIALIZABLE isolation, where a sequential scan of workspace_builds takes a
 	// relation-level SIRead lock that makes every concurrent quota commit
 	// conflict. The index reads can still be promoted: to a page lock when more
-	// than max_pred_locks_per_page rows on one page are locked, and to a lock on
-	// the whole index for owners with about 32 or more workspaces, such as the
-	// prebuilds system user. In those cases commits for unrelated owners can
-	// still conflict.
+	// than max_pred_locks_per_page rows on one page are locked, and to locks on
+	// the whole table and the whole index for owners with about 32 or more
+	// workspaces, such as the prebuilds system user. In those cases commits for
+	// unrelated owners can still conflict.
 	GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error)
 	// Count regular workspaces: only those whose first successful 'start' build
 	// was not initiated by the prebuild system user.
