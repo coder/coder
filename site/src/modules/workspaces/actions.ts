@@ -48,22 +48,10 @@ type WorkspaceAbilities = {
 	canAcceptJobs: boolean;
 };
 
-// fallow-ignore-next-line complexity -- returns no abilities without template access
 export const abilitiesByWorkspaceStatus = (
 	workspace: Workspace,
 	permissions: ActionPermissions,
 ): WorkspaceAbilities => {
-	// No action is usable without template read: builds read the template as
-	// the requester, activation returns 403 even when applied, and only
-	// pending jobs could be canceled.
-	if (!workspace.template_loaded) {
-		return {
-			actions: [],
-			canCancel: false,
-			canAcceptJobs: false,
-		};
-	}
-
 	const hasPermissionToCancel =
 		workspace.template_allow_user_cancel_workspace_jobs || permissions.isOwner;
 

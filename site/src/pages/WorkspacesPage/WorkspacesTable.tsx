@@ -184,7 +184,6 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 						</TableCell>
 					</TableRow>
 				)}
-				{/* fallow-ignore-next-line complexity -- hides the sharing link without template access */}
 				{workspaces?.map((workspace) => {
 					const activeOrg = dashboard.organizations.find(
 						(o) => o.id === workspace.organization_id,
@@ -235,25 +234,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 											)}
 										</div>
 									}
-									subtitle={
-										<div className="flex items-center gap-1">
-											<span className="sr-only">Owner: </span>
-											<div className="flex gap-2">
-												{workspace.owner_name}
-												{workspace.shared_with &&
-													workspace.shared_with.length > 0 && (
-														<WorkspaceSharingIndicator
-															sharedWith={workspace.shared_with}
-															settingsPath={
-																workspace.template_loaded
-																	? `/@${workspace.owner_name}/${workspace.name}/settings/sharing`
-																	: undefined
-															}
-														/>
-													)}
-											</div>
-										</div>
-									}
+									subtitle={<WorkspaceOwnerSubtitle workspace={workspace} />}
 									avatar={
 										<Avatar
 											src={workspace.owner_avatar_url}
@@ -294,7 +275,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 								<WorkspaceStatus workspace={workspace} />
 							</TableCell>
 
-							<WorkspaceActionsCell
+							<WorkspaceRowActions
 								workspace={workspace}
 								onActionSuccess={onActionSuccess}
 								onActionError={onActionError}
@@ -400,6 +381,34 @@ const WorkspaceName: React.FC<WorkspaceNameProps> = ({
 	);
 };
 
+type WorkspaceOwnerSubtitleProps = {
+	workspace: Workspace;
+};
+
+const WorkspaceOwnerSubtitle: React.FC<WorkspaceOwnerSubtitleProps> = ({
+	workspace,
+}) => {
+	return (
+		<div className="flex items-center gap-1">
+			<span className="sr-only">Owner: </span>
+			<div className="flex gap-2">
+				{workspace.owner_name}
+				{workspace.shared_with && workspace.shared_with.length > 0 && (
+					<WorkspaceSharingIndicator
+						sharedWith={workspace.shared_with}
+						// The sharing settings page requires read access to the template.
+						settingsPath={
+							workspace.template_loaded
+								? `/@${workspace.owner_name}/${workspace.name}/settings/sharing`
+								: undefined
+						}
+					/>
+				)}
+			</div>
+		</div>
+	);
+};
+
 const TableLoader: React.FC = () => {
 	return (
 		<TableLoaderSkeleton>
@@ -438,13 +447,22 @@ const cantBeChecked = (workspace: Workspace) => {
 	);
 };
 
+// Without the template, no action or app link works: builds read the template
+// as the requester, the terminal and IDE links can't load the workspace, and
+// whether other apps open depends on each app.
+const WorkspaceRowActions: React.FC<WorkspaceActionsCellProps> = (props) => {
+	if (!props.workspace.template_loaded) {
+		return <TableCell />;
+	}
+	return <WorkspaceActionsCell {...props} />;
+};
+
 type WorkspaceActionsCellProps = {
 	workspace: Workspace;
 	onActionSuccess: () => Promise<void>;
 	onActionError: (error: unknown) => void;
 };
 
-// fallow-ignore-next-line complexity -- hides app links without template access
 const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 	workspace,
 	onActionSuccess,
@@ -574,11 +592,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 			}}
 		>
 			<div className="flex gap-1 justify-end">
-				{/* Without template read, the terminal and IDE links can't load
-				the workspace, and whether other apps open depends on each app,
-				so these rows show no app links. */}
-				{workspace.template_loaded &&
-					workspace.latest_build.status === "running" &&
+				{workspace.latest_build.status === "running" &&
 					(workspace.latest_app_status ? (
 						<WorkspaceAppStatusLinks workspace={workspace} />
 					) : (

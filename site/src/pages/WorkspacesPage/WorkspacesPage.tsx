@@ -6,6 +6,7 @@ import { chatsByWorkspace } from "#/api/queries/chats";
 import { workspacePermissionsByOrganization } from "#/api/queries/organizations";
 import { templates, templateVersionRoot } from "#/api/queries/templates";
 import { workspaces } from "#/api/queries/workspaces";
+import type { Workspace } from "#/api/typesGenerated";
 import { useFilter } from "#/components/Filter/Filter";
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -44,7 +45,12 @@ function useSafeSearchParams() {
 
 type BatchAction = "delete" | "stop" | "update";
 
-// fallow-ignore-next-line complexity -- batch actions skip rows without template access
+// Selected IDs persist across refetches, so a row stays selected even if a
+// refetch shows it lost template access. Batch actions would fail on it, so
+// leave it out.
+const isBatchTarget = (workspace: Workspace, checkedIds: ReadonlySet<string>) =>
+	checkedIds.has(workspace.id) && workspace.template_loaded;
+
 const WorkspacesPage: React.FC = () => {
 	const queryClient = useQueryClient();
 	// We have to be careful with how we use useSearchParams or any other
@@ -152,13 +158,8 @@ const WorkspacesPage: React.FC = () => {
 		},
 	});
 
-	// Selected IDs persist across refetches. A row selected earlier stays in
-	// checkedWorkspaceIds even if a refetch shows it lost template access, so
-	// leave it out of batch actions, which would fail on it.
 	const checkedWorkspaces =
-		data?.workspaces.filter(
-			(w) => checkedWorkspaceIds.has(w.id) && w.template_loaded,
-		) ?? [];
+		data?.workspaces.filter((w) => isBatchTarget(w, checkedWorkspaceIds)) ?? [];
 
 	// Bulk stop only affects running workspaces, so the confirmation dialog and
 	// the mutation should both operate on that subset to avoid over-reporting
