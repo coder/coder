@@ -203,6 +203,54 @@ func TestHandleSubdomain(t *testing.T) {
 		require.Empty(t, parsed.Query().Get(appurl.SubdomainProxyAPIKeyParam))
 		require.Equal(t, "1", parsed.Query().Get("x"))
 	})
+
+	// A browser that kept a host-only app cookie from before the wildcard
+	// cookie had a Domain sends both, the stale one first.
+	t.Run("ExpiresHostOnlyAppCookie", func(t *testing.T) {
+		t.Parallel()
+
+		hostnamePattern := "*--apps.test.coder.com:8443"
+		hostnameRegex, err := appurl.CompileHostnamePattern(hostnamePattern)
+		require.NoError(t, err)
+		dashboardURL, err := url.Parse("https://dashboard.test.coder.com")
+		require.NoError(t, err)
+
+		srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
+			Logger:              testutil.Logger(t),
+			DashboardURL:        dashboardURL,
+			AccessURL:           dashboardURL,
+			Hostname:            hostnamePattern,
+			HostnameRegex:       hostnameRegex,
+			RealIPConfig:        &httpmw.RealIPConfig{},
+			SignedTokenProvider: &fakeSignedTokenProvider{},
+		})
+		host := appurl.ApplicationURL{
+			AppSlugOrPort: "app",
+			WorkspaceName: "workspace",
+			Username:      "user",
+		}.String() + "--apps.test.coder.com:8443"
+		cookieName := workspaceapps.SubdomainAppSessionTokenCookie(hostnamePattern)
+
+		expired := func(values ...string) bool {
+			req := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
+			for _, value := range values {
+				req.AddCookie(&http.Cookie{Name: cookieName, Value: value})
+			}
+			rec := httptest.NewRecorder()
+			srv.HandleSubdomain()(http.NotFoundHandler()).ServeHTTP(rec, req)
+			res := rec.Result()
+			defer res.Body.Close()
+			for _, cookie := range res.Cookies() {
+				if cookie.Name == cookieName && cookie.MaxAge < 0 {
+					require.Empty(t, cookie.Domain)
+					return true
+				}
+			}
+			return false
+		}
+		require.True(t, expired("stale-key", "fresh-key"))
+		require.False(t, expired("fresh-key"))
+	})
 }
 
 // Anyone can add the sign-in parameter to an app URL, and any user can get a
