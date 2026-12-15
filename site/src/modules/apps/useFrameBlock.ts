@@ -28,17 +28,20 @@ export const useFrameBlock = (
 		if (src === undefined) {
 			return;
 		}
-		const origin = parseURL(src, location.href)?.origin;
-		if (origin === undefined) {
+		const url = parseURL(src, location.href);
+		if (url === undefined) {
 			return;
 		}
+		url.hash = "";
 		const onViolation = (event: SecurityPolicyViolationEvent) => {
-			// blockedURI is a full URL or an origin. Parse it without a base,
-			// so values such as "inline" never match.
+			// Browsers report a blocked cross-origin frame as its origin, and a
+			// same-origin frame as its URL without the fragment. Matching a URL
+			// by its origin would also block the other frames on that origin.
 			if (
 				event.effectiveDirective !== "frame-src" ||
 				event.disposition !== "enforce" ||
-				parseURL(event.blockedURI)?.origin !== origin
+				(event.blockedURI !== url.origin &&
+					parseURL(event.blockedURI)?.href !== url.href)
 			) {
 				return;
 			}
@@ -51,7 +54,7 @@ export const useFrameBlock = (
 			// proxy's block, because a reload cannot fix it.
 			setBlock((prev) => ({
 				src,
-				origin,
+				origin: url.origin,
 				byCoderPolicy:
 					byCoderPolicy && (prev?.src !== src || prev.byCoderPolicy),
 			}));

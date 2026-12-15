@@ -153,8 +153,8 @@ type WorkspaceIframeProps = React.ComponentProps<"iframe"> & {
 };
 
 /**
- * Frames a workspace app. When the page's CSP blocks the app's origin, it
- * explains the block instead.
+ * Frames a workspace app. When the page's CSP blocks the frame, it explains
+ * the block instead.
  */
 export const WorkspaceIframe: React.FC<WorkspaceIframeProps> = ({
 	className,
