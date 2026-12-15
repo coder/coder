@@ -63,7 +63,6 @@ export type ProjectFoldersProps = {
 	/** The Pinned section lists these, so folders only count them. */
 	readonly pinnedChatsByProjectId: ReadonlyMap<string, readonly Chat[]>;
 	readonly chatListInput: ChatListInput;
-	readonly isOrderFrozen: boolean;
 	/**
 	 * Summaries count all of the user's active chats, so folders hide the
 	 * count in views that list only some of them.
@@ -108,7 +107,6 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 	chatsByProjectId,
 	pinnedChatsByProjectId,
 	chatListInput,
-	isOrderFrozen,
 	showUnreadCounts,
 	expandedProjectIds,
 	onToggle,
@@ -199,7 +197,6 @@ export const ProjectFolders: React.FC<ProjectFoldersProps> = ({
 					chats={chatsByProjectId.get(project.id) ?? []}
 					pinnedChats={pinnedChatsByProjectId.get(project.id) ?? []}
 					chatListInput={chatListInput}
-					isOrderFrozen={isOrderFrozen}
 					expanded={Boolean(expandedProjectIds[project.id])}
 					locationSearch={location.search}
 					onToggle={() => onToggle(project.id)}
@@ -247,7 +244,6 @@ type ProjectFolderProps = {
 	readonly chats: readonly Chat[];
 	readonly pinnedChats: readonly Chat[];
 	readonly chatListInput: ChatListInput;
-	readonly isOrderFrozen: boolean;
 	readonly expanded: boolean;
 	readonly locationSearch: string;
 	readonly onToggle: () => void;
@@ -303,7 +299,6 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 	chats,
 	pinnedChats,
 	chatListInput,
-	isOrderFrozen,
 	expanded,
 	locationSearch,
 	onToggle,
@@ -495,7 +490,6 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 						filedChats={chats}
 						filedPinnedChats={pinnedChats}
 						chatListInput={chatListInput}
-						isOrderFrozen={isOrderFrozen}
 						emptyMessage={emptyMessage}
 						onRetryFocusLost={() => toggleRef.current?.focus()}
 					/>

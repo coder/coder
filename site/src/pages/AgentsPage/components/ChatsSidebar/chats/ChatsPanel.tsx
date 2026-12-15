@@ -33,8 +33,6 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { getOSKey, isMac } from "#/utils/platform";
-import { useListInteraction } from "../../../hooks/useListInteraction";
-import { useStableOrder } from "../../../hooks/useStableOrder";
 import {
 	AGENT_CHAT_STATUS_ORDER,
 	type AgentSidebarFilters,
@@ -74,13 +72,7 @@ import {
 	getSectionToggleTestId,
 	PINNED_SECTION_KEY,
 } from "./ChatSectionHeader";
-import {
-	chatSectionIndex,
-	chatsInSection,
-	SHARED_WITH_YOU_SECTION_KEY,
-	toChatSections,
-	toSectionedChatIds,
-} from "./chatSections";
+import { SHARED_WITH_YOU_SECTION_KEY } from "./chatSections";
 import { LoadMoreSentinel } from "./LoadMoreSentinel";
 import { PinnedSection } from "./PinnedSection";
 import { type ProjectAction, projectLabelOf } from "./ProjectFolders";
@@ -97,6 +89,7 @@ import { getOrganizationLabels, groupChatsByProject } from "./projectGrouping";
 import { SectionSwitcher } from "./SectionSwitcher";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { UserSidebarFooter } from "./UserSidebarFooter";
+import { useStableChatSections } from "./useStableChatSections";
 
 type ChatsPanelProps = {
 	readonly chatProjectsEnabled: boolean;
@@ -185,15 +178,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	const [projectFolderOverrides, setProjectFolderOverrides] = useState<
 		Record<string, boolean>
 	>({});
-	// Rows keep their order and section while the user points at, keyboard
-	// navigates, or drags in the list, so a watch event or refetch cannot move
-	// a row out from under the cursor. The list reorders once they leave.
-	const {
-		isInteracting: isInteractingWithList,
-		listProps: listInteractionProps,
-	} = useListInteraction();
-	const [isDraggingChat, setIsDraggingChat] = useState(false);
-	const isOrderFrozen = isInteractingWithList || isDraggingChat;
 
 	const chatTree = buildChatTree(chats);
 	const chatById = chatTree.chatById;
@@ -228,6 +212,20 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	const sharedWithYouChats = unfiledChats.filter(
 		(chat) => !canManageChat(chat, currentUserId),
 	);
+	const {
+		chatSections,
+		sharedWithYouChats: stableSharedWithYouChats,
+		isOrderFrozen,
+		listProps: listInteractionProps,
+		onDragStart: startChatDrag,
+		onDragEnd: endChatDrag,
+	} = useStableChatSections({
+		ownChats: unfiledOwnedChats,
+		sharedChats: sharedWithYouChats,
+		sidebarFilters,
+		chatById,
+		activeChatId,
+	});
 	const { chatsByProjectId: pinnedChatsByProjectId } = groupChatsByProject(
 		pinnedChats,
 		projectSummaries,
@@ -295,7 +293,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	};
 
 	const handleDragEnd = (event: DragEndEvent) => {
-		setIsDraggingChat(false);
+		endChatDrag();
 		const { source, target } = event.operation;
 		if (event.canceled) {
 			return;
@@ -435,37 +433,8 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		onOpenRenameDialog,
 		dragInstructionsId,
 		projectLabelById,
+		isOrderFrozen,
 	};
-
-	const sectionedChatIds = useStableOrder(
-		toSectionedChatIds(
-			unfiledOwnedChats,
-			sharedWithYouChats,
-			sidebarFilters.groupBy,
-		),
-		{
-			getId: (entry) => entry.id,
-			frozen: isOrderFrozen,
-			keep: (frozenEntry, entry) => ({
-				...entry,
-				sectionKey: frozenEntry.sectionKey,
-			}),
-			showsWhileFrozen: (entry) => entry.id === activeChatId,
-			sectionIndexOf: (entry) =>
-				chatSectionIndex(entry.sectionKey, sidebarFilters.groupBy),
-			resetKey: JSON.stringify(sidebarFilters),
-		},
-	);
-	const chatSections = toChatSections(
-		sectionedChatIds,
-		sidebarFilters.groupBy,
-		chatById,
-	);
-	const stableSharedWithYouChats = chatsInSection(
-		sectionedChatIds,
-		SHARED_WITH_YOU_SECTION_KEY,
-		chatById,
-	);
 
 	// Project chats live only in their folders, so a Chats section whose
 	// chats are all filed is empty. While projects load, chats with a project
@@ -650,7 +619,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							SyncDragTargetOnScroll,
 						]}
 						modifiers={[RestrictToVerticalAxis]}
-						onDragStart={() => setIsDraggingChat(true)}
+						onDragStart={startChatDrag}
 						onDragOver={(_event, manager) =>
 							refocusKeyboardSortableDrag(manager)
 						}
@@ -714,7 +683,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 																	organizations,
 																	chatsByProjectId,
 																	pinnedChatsByProjectId,
-																	isOrderFrozen,
 																	chatListInput:
 																		getSidebarChatListInput(sidebarFilters),
 																	showUnreadCounts:

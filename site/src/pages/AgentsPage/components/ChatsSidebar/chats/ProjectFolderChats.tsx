@@ -25,7 +25,6 @@ type ProjectFolderChatsProps = {
 	readonly filedChats: readonly Chat[];
 	readonly filedPinnedChats: readonly Chat[];
 	readonly chatListInput: ChatListInput;
-	readonly isOrderFrozen: boolean;
 	readonly emptyMessage: string;
 	/** Called when the focused Retry button goes away, as after a successful retry. */
 	readonly onRetryFocusLost: () => void;
@@ -38,7 +37,6 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 	filedChats,
 	filedPinnedChats,
 	chatListInput,
-	isOrderFrozen,
 	emptyMessage,
 	onRetryFocusLost,
 }) => {
@@ -59,7 +57,7 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 		}),
 		{
 			getId: (chat) => chat.id,
-			frozen: isOrderFrozen,
+			frozen: chatTreeContext.isOrderFrozen,
 			showsWhileFrozen: (chat) => chat.id === chatTreeContext.activeChatId,
 			resetKey: JSON.stringify(chatListInput),
 		},
