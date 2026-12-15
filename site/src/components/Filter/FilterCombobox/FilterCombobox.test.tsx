@@ -3221,6 +3221,20 @@ describe("FilterCombobox", () => {
 		await expectStatus("Removed status:running.");
 	});
 
+	it("announces a chip removed by click until the menu is toggled", async () => {
+		const { user, filtersButton } = setup([ownerCategory, statusCategory], {
+			initialValue: "owner:alice status:running",
+		});
+
+		await user.click(
+			screen.getByRole("button", { name: "Remove owner:alice" }),
+		);
+		await expectStatus("Removed owner:alice.");
+		await user.click(filtersButton);
+
+		expect(screen.getByRole("status")).not.toHaveTextContent("Removed");
+	});
+
 	it.each<[string, (harness: ReturnType<typeof setup>) => Promise<void>]>([
 		[
 			"ArrowRight past the last chip",

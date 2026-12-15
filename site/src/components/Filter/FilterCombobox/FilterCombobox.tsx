@@ -282,8 +282,7 @@ export function FilterCombobox({
 		setFlyoutCategoryKey(categoryKey);
 		actions.toggleScope(categoryKey, { clearCategorySearch: true });
 	};
-	// How each chip renders, which the chip status also reads.
-	const describe = (token: string) =>
+	const describeAppliedChip = (token: string) =>
 		describeChip(token, {
 			categories,
 			showsOwnQueryKey: showsOwnQueryKey(token),
@@ -485,7 +484,7 @@ export function FilterCombobox({
 					</InputGroupAddon>
 					<FilterComboboxChips>
 						{chipValues.map((token) => {
-							const { category, ...chip } = describe(token);
+							const { category, ...chip } = describeAppliedChip(token);
 							return (
 								<span key={token} className="inline-flex min-w-0 max-w-full">
 									<FilterComboboxChip
@@ -610,7 +609,7 @@ export function FilterCombobox({
 				<FilterComboboxChipStatus
 					descriptionId={descriptionId}
 					selection={chipSelection}
-					describe={describe}
+					describeChip={describeAppliedChip}
 					menuOpen={open}
 					menuMessages={[flyoutOptions?.statusMessage, statusMessage]}
 				/>

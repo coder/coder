@@ -57,6 +57,8 @@ export const chipDisplay = (
  * How an applied chip renders: its category, the scope toggle whose pill
  * follows it, and its display text.
  */
+export type ChipDescription = ReturnType<typeof describeChip>;
+
 export const describeChip = (
 	token: string,
 	{

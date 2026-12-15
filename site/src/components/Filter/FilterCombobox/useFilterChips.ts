@@ -42,6 +42,7 @@ type ChipActions = {
 	clearAll: () => void;
 	removeChip: (token: string) => void;
 	removeScopePill: (categoryKey: string) => void;
+	/** Wrapped so that toggling the menu drops the last removal. */
 	toggleMenu: () => void;
 };
 
@@ -174,7 +175,6 @@ export const useFilterChips = ({
 	const wasHighlightKeyHandled = (
 		event: React.KeyboardEvent<HTMLInputElement>,
 		highlight: ChipHighlight,
-		/** Chips as last emitted, which a pending typed-text lookup may lead. */
 		chips: string[],
 	) => {
 		if (isRemovalKey(event.key)) {
@@ -225,9 +225,9 @@ export const useFilterChips = ({
 	return {
 		chipValues,
 		inCategory,
-		highlight: currentHighlight,
+		currentHighlight,
 		removal,
-		/** Focus returns from elsewhere, or a click moves the caret. */
+		/** Drops the highlight and the last removal. */
 		reset: () => {
 			setHighlight(null);
 			setRemoval(null);

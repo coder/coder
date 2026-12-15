@@ -1,10 +1,12 @@
 import { isMac } from "#/utils/platform";
-import type { describeChip } from "./filterQuery";
+import type { ChipDescription } from "./filterQuery";
 import { FilterComboboxStatus } from "./primitives";
 import type { useFilterChips } from "./useFilterChips";
 
-type ChipDescription = ReturnType<typeof describeChip>;
-type ChipSelection = ReturnType<typeof useFilterChips>;
+type ChipSelection = Pick<
+	ReturnType<typeof useFilterChips>,
+	"chipValues" | "inCategory" | "currentHighlight" | "removal"
+>;
 
 // A removed pill's chip no longer widens, so its label comes from the
 // category rather than `pillToggle`.
@@ -19,7 +21,7 @@ const highlightAnnouncement = (
 	selection: ChipSelection,
 	partText: (token: string, pill: boolean) => string,
 ) => {
-	const highlight = selection.highlight();
+	const highlight = selection.currentHighlight();
 	const count = selection.chipValues.length;
 	if (highlight?.kind === "part") {
 		// sentence-case-expect: Backspace is a key name.
@@ -47,11 +49,11 @@ const removalAnnouncement = (
 
 const inputDescription = (
 	selection: ChipSelection,
-	describe: (token: string) => ChipDescription,
+	describeChip: (token: string) => ChipDescription,
 ) => {
 	// Chips and their scope pills, as the arrow keys step through them.
 	const appliedFilters = selection.chipValues.flatMap((token) => {
-		const chip = describe(token);
+		const chip = describeChip(token);
 		return chip.pillToggle
 			? [chipPartText(chip, false), chipPartText(chip, true)]
 			: [chipPartText(chip, false)];
@@ -71,7 +73,7 @@ type FilterComboboxChipStatusProps = {
 	/** Id the input's `aria-describedby` references. */
 	descriptionId: string;
 	selection: ChipSelection;
-	describe: (token: string) => ChipDescription;
+	describeChip: (token: string) => ChipDescription;
 	/** Menu states are announced only while it is open. */
 	menuOpen: boolean;
 	menuMessages: readonly (string | undefined)[];
@@ -84,12 +86,12 @@ type FilterComboboxChipStatusProps = {
 export function FilterComboboxChipStatus({
 	descriptionId,
 	selection,
-	describe,
+	describeChip,
 	menuOpen,
 	menuMessages,
 }: FilterComboboxChipStatusProps) {
 	const partText = (token: string, pill: boolean) =>
-		chipPartText(describe(token), pill);
+		chipPartText(describeChip(token), pill);
 	const message = [
 		highlightAnnouncement(selection, partText),
 		removalAnnouncement(selection, partText),
@@ -102,7 +104,7 @@ export function FilterComboboxChipStatus({
 			{/* Outside the popup, so chip changes after Escape are announced. */}
 			<FilterComboboxStatus>{message}</FilterComboboxStatus>
 			<span id={descriptionId} hidden>
-				{inputDescription(selection, describe)}
+				{inputDescription(selection, describeChip)}
 			</span>
 		</>
 	);
