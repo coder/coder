@@ -37,6 +37,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/prebuilds"
 	"github.com/coder/coder/v2/coderd/promoauth"
@@ -1442,6 +1443,12 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 		}
 
 		s.notifyWorkspaceBuildFailed(ctx, workspace, build)
+
+		if s.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+			if err := producerevents.RecordWorkspaceBuildFailed(ctx, s.Database, workspace.WorkspaceTable(), build, job.ErrorCode.String); err != nil {
+				s.Logger.Warn(ctx, "record workspace build failed event", slog.F("build_id", build.ID), slog.Error(err))
+			}
+		}
 
 		// Wake the orchestrator before the workspace event publish
 		// below, which returns on error, so a failed UI event cannot
