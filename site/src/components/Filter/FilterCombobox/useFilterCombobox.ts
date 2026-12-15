@@ -5,11 +5,9 @@ import {
 	useMemo,
 	useReducer,
 	useRef,
-	useState,
 } from "react";
 import { useQueries, useQuery, useQueryClient } from "react-query";
 import { useDebouncedFunction, useDebouncedValue } from "#/hooks/debounce";
-import { isMac, MODIFIER_KEYS } from "#/utils/platform";
 import {
 	chipToken,
 	collectValueSuggestions,
@@ -26,31 +24,7 @@ import type { FilterComboboxHighlight } from "./primitives";
 import { filterComboboxOptions, SEARCH_DEBOUNCE_MS } from "./queries";
 import type { FilterCategory, FilterOption } from "./types";
 import { categoryChipKeys } from "./types";
-
-/**
- * Chips selected from the input for removal: every chip after Cmd+A (Ctrl+A
- * off macOS) once the input's text, if any, is all selected, or one chip or
- * scope pill after Backspace in the empty input.
- */
-type ChipHighlight =
-	| { kind: "all" }
-	| { kind: "part"; token: string; pill: boolean };
-
-/** One chip, or the scope pill on it when `pill` is set. */
-type ChipPart = Extract<ChipHighlight, { kind: "part" }>;
-
-const isSameChipPart = (
-	part: Pick<ChipPart, "token" | "pill">,
-	other: Pick<ChipPart, "token" | "pill">,
-) => part.token === other.token && part.pill === other.pill;
-
-/**
- * The last chip removal, kept for the live region until the next key, focus,
- * or menu toggle, so it is not read again when a menu status joins it.
- */
-type ChipRemoval =
-	| { kind: "removed"; token: string; pill: boolean }
-	| { kind: "cleared" };
+import { useFilterChips } from "./useFilterChips";
 
 // Shorter prefixes would list the category for ordinary searches such as `sh`.
 const SCOPE_MATCH_MIN_QUERY_LENGTH = 3;
@@ -411,9 +385,6 @@ export const useFilterCombobox = ({
 		typedFreeText,
 		typedScopeWidened,
 	} = state;
-	const [chipHighlightState, setChipHighlight] = useState<ChipHighlight | null>(
-		null,
-	);
 	const open = mode !== "closed";
 	const isBrowsing = mode === "browsing";
 
@@ -436,7 +407,6 @@ export const useFilterCombobox = ({
 		dispatch({ type: "close" });
 	};
 	const inputRef = useRef<HTMLInputElement | null>(null);
-	const [chipRemoval, setChipRemoval] = useState<ChipRemoval | null>(null);
 
 	const queryClient = useQueryClient();
 	// cancelTypedTextLookup bumps this, so a typed-text lookup that resolves
@@ -499,10 +469,21 @@ export const useFilterCombobox = ({
 	const activeCategory = categories.find(
 		(category) => category.key === activeCategoryKey,
 	);
-	const chipValues = useMemo(
-		() => queryToChips(value, chipKeys),
-		[chipKeys, value],
-	);
+	const chipSelection = useFilterChips({
+		value,
+		chipKeys,
+		inCategory: mode === "category",
+		// Wrapped because it is declared below; the hook calls it only from
+		// handlers and after this hook returns.
+		scopePillCategoryKey: (token, chips) => scopePillCategoryKey(token, chips),
+		actions: () => ({
+			clearAll,
+			removeChip: handleRemoveChip,
+			removeScopePill,
+			toggleMenu: toggleFilterMenu,
+		}),
+	});
+	const { chipValues } = chipSelection;
 	// Handlers build on the last sent query, which `value` can lag.
 	const lastEmittedChips = () => queryToChips(lastEmittedRef.current, chipKeys);
 	const isOptionSelected = (option: FilterOption, token: string) =>
@@ -1052,10 +1033,6 @@ export const useFilterCombobox = ({
 		) {
 			return;
 		}
-		const [scopeChip] = scopeChipsOf(category, lastEmittedChips());
-		if (scopeChip !== undefined) {
-			setChipRemoval({ kind: "removed", token: scopeChip, pill: true });
-		}
 		rewriteScopeKey(toggle.widenedKey, category.key);
 	};
 
@@ -1400,7 +1377,6 @@ export const useFilterCombobox = ({
 	// than closing, so an accidental click can be corrected without reopening the menu.
 	// With typed text narrowing the menu, it shows all filters instead of closing.
 	const toggleFilterMenu = () => {
-		setChipRemoval(null);
 		if (mode === "category") {
 			focusAndLeaveCategory();
 			return;
@@ -1419,8 +1395,7 @@ export const useFilterCombobox = ({
 	const handleInputFocus = () => {
 		// Focus returns from elsewhere, or a click moves the caret, so Backspace
 		// must edit text again.
-		setChipHighlight(null);
-		setChipRemoval(null);
+		chipSelection.reset();
 		if (mode === "category") {
 			return;
 		}
@@ -1516,13 +1491,11 @@ export const useFilterCombobox = ({
 		}
 		dispatch({ type: "clear" });
 		emitQuery("");
-		setChipRemoval({ kind: "cleared" });
 	};
 
 	// Chip removal leaves the popup, the input, and a pending typed-text lookup
 	// untouched.
 	const handleRemoveChip = (token: string) => {
-		setChipRemoval({ kind: "removed", token, pill: false });
 		emitQueryKeepingLookup(
 			composeFilterQuery(
 				lastEmittedChips().filter((entry) => entry !== token),
@@ -1538,99 +1511,12 @@ export const useFilterCombobox = ({
 	// the first match stays highlighted.
 	const typingFreeText = hasTypeaheadQuery && typedInlinePrefix === null;
 
-	// Chips and scope pills in the order they render, which Backspace and the
-	// arrow keys step through.
-	const chipParts = (chips: string[]): ChipPart[] =>
-		chips.flatMap((token) => {
-			const chip: ChipPart = { kind: "part", token, pill: false };
-			return scopePillCategoryKey(token, chips)
-				? [chip, { ...chip, pill: true }]
-				: [chip];
-		});
-	// A highlight whose chip is gone, such as after a click removes it, lapses,
-	// as does a single chip's once a category opens.
-	const chipHighlightLive =
-		chipHighlightState?.kind === "part"
-			? mode !== "category" &&
-				chipParts(chipValues).some((part) =>
-					isSameChipPart(part, chipHighlightState),
-				)
-			: chipValues.length > 0;
-	const chipHighlight = chipHighlightLive ? chipHighlightState : null;
-
-	// Handles a key that selects, moves between, or removes highlighted chips,
-	// and returns whether it did. Modifier keys keep the highlight; other
-	// unhandled keys drop it.
-	const wasChipSelectionKeyHandled = (
-		event: React.KeyboardEvent<HTMLInputElement>,
-	) => {
-		const chips = lastEmittedChips();
-		const input = event.currentTarget;
-		const selectsAll =
-			event.key.toLowerCase() === "a" &&
-			(isMac() ? event.metaKey : event.ctrlKey) &&
-			!event.altKey &&
-			!event.shiftKey;
-		if (
-			selectsAll &&
-			chips.length > 0 &&
-			chipHighlight?.kind !== "all" &&
-			input.selectionStart === 0 &&
-			input.selectionEnd === input.value.length
-		) {
-			event.preventDefault();
-			setChipRemoval(null);
-			setChipHighlight({ kind: "all" });
-			return true;
-		}
-		if (chipHighlight === null || MODIFIER_KEYS.has(event.key)) {
-			return false;
-		}
-		if (event.key === "Backspace" || event.key === "Delete") {
-			event.preventDefault();
-			setChipHighlight(null);
-			if (chipHighlight.kind === "all") {
-				clearAll();
-				return true;
-			}
-			const pillCategoryKey = chipHighlight.pill
-				? scopePillCategoryKey(chipHighlight.token, chips)
-				: undefined;
-			if (pillCategoryKey) {
-				removeScopePill(pillCategoryKey);
-			} else {
-				handleRemoveChip(chipHighlight.token);
-			}
-			return true;
-		}
-		if (
-			chipHighlight.kind === "part" &&
-			(event.key === "ArrowLeft" || event.key === "ArrowRight")
-		) {
-			event.preventDefault();
-			const parts = chipParts(chips);
-			const index = parts.findIndex((part) =>
-				isSameChipPart(part, chipHighlight),
-			);
-			// Left stops at the first chip; Right past the last returns to the
-			// input.
-			setChipHighlight(
-				event.key === "ArrowLeft"
-					? (parts[Math.max(0, index - 1)] ?? null)
-					: (parts[index + 1] ?? null),
-			);
-			return true;
-		}
-		setChipHighlight(null);
-		return false;
-	};
-
 	const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
 		const isBackspaceOrDelete =
 			event.key === "Backspace" || event.key === "Delete";
-		setChipRemoval(null);
+		const chips = lastEmittedChips();
 
-		if (wasChipSelectionKeyHandled(event)) {
+		if (chipSelection.wasKeyHandled(event, chips)) {
 			return;
 		}
 
@@ -1648,21 +1534,6 @@ export const useFilterCombobox = ({
 		if (isBackspaceOrDelete && inputValue === "" && mode === "category") {
 			event.preventDefault();
 			focusAndLeaveCategory();
-			return;
-		}
-
-		const chips = lastEmittedChips();
-		// The first Backspace highlights the last chip or scope pill, and the
-		// next one removes it.
-		if (
-			isBackspaceOrDelete &&
-			inputValue === "" &&
-			mode !== "category" &&
-			chips.length > 0
-		) {
-			event.preventDefault();
-			setChipRemoval(null);
-			setChipHighlight(chipParts(chips).at(-1) ?? null);
 			return;
 		}
 
@@ -1831,12 +1702,7 @@ export const useFilterCombobox = ({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
-		chipHighlight,
-		chipRemoval,
-		isChipHighlighted: (token: string, pill: boolean) =>
-			chipHighlight?.kind === "all" ||
-			(chipHighlight?.kind === "part" &&
-				isSameChipPart(chipHighlight, { token, pill })),
+		chipSelection,
 		isOptionSelected,
 		highlightRef,
 		scopeState: (categoryKey: string) => {
@@ -1876,11 +1742,9 @@ export const useFilterCombobox = ({
 				inputRef.current = node;
 			},
 			focusInput: () => inputRef.current?.focus(),
-			toggleMenu: toggleFilterMenu,
+			...chipSelection.actions,
 			showAllFilters,
 			dismiss: handleDismiss,
-			removeChip: handleRemoveChip,
-			clearAll,
 			retryActiveOptions,
 			retryTypeahead,
 			retryUnfilteredOptions: unfilteredOptions.refetch,
@@ -1888,7 +1752,6 @@ export const useFilterCombobox = ({
 			toggleCategoryOption,
 			toggleInlineOption,
 			toggleScope,
-			removeScopePill,
 			toggleValueSuggestion,
 			onInputFocus: handleInputFocus,
 			onInputKeyDown: handleInputKeyDown,

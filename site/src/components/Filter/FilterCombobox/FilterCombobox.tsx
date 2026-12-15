@@ -33,8 +33,8 @@ import {
 	coarsePointerMediaQuery,
 	mobileViewportMediaQuery,
 } from "#/utils/mobile";
-import { isMac } from "#/utils/platform";
-import { chipDisplay, chipToken, optionToken } from "./filterQuery";
+import { FilterComboboxChipStatus } from "./FilterComboboxChipStatus";
+import { describeChip } from "./filterQuery";
 import {
 	chipRowItemHeightClassName,
 	FilterComboboxChip,
@@ -49,7 +49,6 @@ import {
 	FilterComboboxLabel,
 	FilterComboboxList,
 	FilterComboboxRoot,
-	FilterComboboxStatus,
 	isListNavigationKey,
 } from "./primitives";
 import { filterComboboxOptions, SEARCH_DEBOUNCE_MS } from "./queries";
@@ -136,9 +135,7 @@ export function FilterCombobox({
 		valueSuggestions,
 		inlineSections,
 		chipValues,
-		chipHighlight,
-		chipRemoval,
-		isChipHighlighted,
+		chipSelection,
 		isOptionSelected,
 		highlightRef,
 		scopeState,
@@ -155,7 +152,7 @@ export function FilterCombobox({
 	const { setInputRef } = actions;
 
 	const errorId = useId();
-	const descriptionId = useId();
+	const descriptionId = `${errorId}-chips`;
 	const invalid = errorMessage !== undefined;
 	const isCoarsePointer = useMediaQuery(coarsePointerMediaQuery);
 	const isMobile = useMediaQuery(mobileViewportMediaQuery);
@@ -285,91 +282,14 @@ export function FilterCombobox({
 		setFlyoutCategoryKey(categoryKey);
 		actions.toggleScope(categoryKey, { clearCategorySearch: true });
 	};
-	// How a chip renders: its category, scope pill, and display text.
-	const describeChip = (token: string) => {
-		const display = chipDisplay(
-			token,
-			showsOwnQueryKey(token) ? [] : categories,
-		);
-		const category = categories.find((entry) => entry.key === display.key);
-		const pillToggle =
-			category && scopePillCategoryKey(token) === category.key
-				? category.scopeToggle
-				: undefined;
-		const labelOnly = category?.chipLabelOnly === true;
-		const labelOption =
-			labelOnly && category
-				? unfilteredOptionsByKey
-						.get(category.key)
-						?.find((option) => optionToken(category.key, option) === token)
-				: undefined;
-		// Applied tokens read as query syntax, so they are always lowercase even
-		// when the menu shows a display label.
-		const prefix = (labelOnly ? "" : display.key).toLowerCase();
-		const value = (
-			labelOption?.appliedLabel ??
-			labelOption?.label ??
-			display.value
-		).toLowerCase();
-		const displayText = prefix ? chipToken(prefix, value) : value;
-		return { category, pillToggle, labelOnly, prefix, value, displayText };
-	};
-	// A removed pill's chip no longer widens, so its label comes from the
-	// category rather than `pillToggle`.
-	const chipPartText = (token: string, pill: boolean) => {
-		const { category, displayText } = describeChip(token);
-		const pillLabel = category?.scopeToggle?.pillLabel;
-		return pill && pillLabel ? `${pillLabel} on ${displayText}` : displayText;
-	};
-	const chipAnnouncement = () => {
-		if (chipHighlight?.kind === "all") {
-			return chipValues.length === 1
-				? // sentence-case-expect: Backspace is a key name.
-					"1 filter selected. Press Backspace to remove it."
-				: // sentence-case-expect: Backspace is a key name.
-					`All ${chipValues.length} filters selected. Press Backspace to clear them.`;
-		}
-		if (chipHighlight?.kind === "part") {
-			// sentence-case-expect: Backspace is a key name.
-			return `${chipPartText(chipHighlight.token, chipHighlight.pill)} selected. Press Backspace to remove it.`;
-		}
-		if (chipRemoval?.kind === "cleared") {
-			return "All filters cleared.";
-		}
-		if (chipRemoval?.kind === "removed") {
-			return `Removed ${chipPartText(chipRemoval.token, chipRemoval.pill)}.`;
-		}
-		return "";
-	};
-	// Chips and their scope pills, as the arrow keys step through them.
-	const appliedFilters = chipValues.flatMap((token) =>
-		describeChip(token).pillToggle
-			? [chipPartText(token, false), chipPartText(token, true)]
-			: [chipPartText(token, false)],
-	);
-	const selectAllKey = isMac() ? "Command" : "Control";
-	// Inside a category Backspace leaves it, so the keys are not described.
-	const keyHint = activeCategory
-		? undefined
-		: `With the search empty, press Backspace to select the last filter, then Backspace again to remove it. Press ${selectAllKey} A, then Backspace, to clear all filters.`;
-	// Chips are out of the Tab order, so the input's description lists them
-	// (#29962).
-	const inputDescription =
-		appliedFilters.length === 0
-			? undefined
-			: [`Filters applied: ${appliedFilters.join(", ")}.`, keyHint]
-					.filter(Boolean)
-					.join(" ");
-	// The hook announces its own states; the flyout is view state, so its
-	// state joins the announcement here. Menu states are announced only while
-	// it is open.
-	const liveRegionMessage = [
-		chipAnnouncement(),
-		open && flyoutOptions?.statusMessage,
-		open && statusMessage,
-	]
-		.filter(Boolean)
-		.join(" ");
+	// How each chip renders, which the chip status also reads.
+	const describe = (token: string) =>
+		describeChip(token, {
+			categories,
+			showsOwnQueryKey: showsOwnQueryKey(token),
+			scopePillCategoryKey: scopePillCategoryKey(token),
+			optionsFor: (key) => unfilteredOptionsByKey.get(key),
+		});
 	const selectFlyoutOption = (token: string) => {
 		actions.toggleCategoryOption(token);
 		updateFlyoutCategory(null);
@@ -565,31 +485,24 @@ export function FilterCombobox({
 					</InputGroupAddon>
 					<FilterComboboxChips>
 						{chipValues.map((token) => {
-							const {
-								category,
-								pillToggle,
-								labelOnly,
-								prefix,
-								value,
-								displayText,
-							} = describeChip(token);
+							const { category, ...chip } = describe(token);
 							return (
 								<span key={token} className="inline-flex min-w-0 max-w-full">
 									<FilterComboboxChip
 										value={token}
-										removeLabel={`Remove ${displayText}`}
-										highlighted={isChipHighlighted(token, false)}
+										removeLabel={`Remove ${chip.displayText}`}
+										highlighted={chipSelection.isHighlighted(token, false)}
 										className={cn(
-											labelOnly && labelOnlyChipClassName,
-											pillToggle && "rounded-r-none",
+											chip.labelOnly && labelOnlyChipClassName,
+											chip.pillToggle && "rounded-r-none",
 										)}
 									>
-										<ChipLabel prefix={prefix} value={value} />
+										<ChipLabel prefix={chip.prefix} value={chip.value} />
 									</FilterComboboxChip>
-									{category && pillToggle && (
+									{category && chip.pillToggle && (
 										<FilterComboboxChip
-											removeLabel={pillToggle.pillRemoveLabel(value)}
-											highlighted={isChipHighlighted(token, true)}
+											removeLabel={chip.pillToggle.pillRemoveLabel(chip.value)}
+											highlighted={chipSelection.isHighlighted(token, true)}
 											onRemove={(event) => {
 												// Assistive-technology activation unmounts the focused
 												// pill, so focus moves to the search input.
@@ -604,7 +517,7 @@ export function FilterCombobox({
 											<Tooltip>
 												<TooltipTrigger asChild>
 													<span className="min-w-0 truncate">
-														{pillToggle.pillLabel}
+														{chip.pillToggle.pillLabel}
 													</span>
 												</TooltipTrigger>
 												<TooltipContent>
@@ -645,7 +558,7 @@ export function FilterCombobox({
 							aria-label={placeholder}
 							aria-invalid={invalid || undefined}
 							aria-errormessage={invalid ? errorId : undefined}
-							aria-describedby={inputDescription ? descriptionId : undefined}
+							aria-describedby={descriptionId}
 							placeholder={
 								open || chipValues.length > 0 || activeCategory
 									? ""
@@ -681,8 +594,7 @@ export function FilterCombobox({
 										// the input would open the keyboard.
 										const hadFocus =
 											document.activeElement === event.currentTarget;
-										// Focus first: focusing the input drops chip
-										// announcements, and this one must survive.
+										// Focus first, since focusing the input drops chip announcements.
 										if (hadFocus || (activeCategoryKey !== null && !isMobile)) {
 											actions.focusInput();
 										}
@@ -695,13 +607,13 @@ export function FilterCombobox({
 						)}
 					</FilterComboboxChips>
 				</FilterComboboxInputGroup>
-				{/* Outside the popup, so chip changes after Escape are announced. */}
-				<FilterComboboxStatus>{liveRegionMessage}</FilterComboboxStatus>
-				{inputDescription && (
-					<span id={descriptionId} hidden>
-						{inputDescription}
-					</span>
-				)}
+				<FilterComboboxChipStatus
+					descriptionId={descriptionId}
+					selection={chipSelection}
+					describe={describe}
+					menuOpen={open}
+					menuMessages={[flyoutOptions?.statusMessage, statusMessage]}
+				/>
 				<FilterComboboxContent
 					align="start"
 					side="bottom"

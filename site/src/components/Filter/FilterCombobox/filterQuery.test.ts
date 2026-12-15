@@ -4,12 +4,14 @@ import {
 	collectValueSuggestions,
 	composeFilterQuery,
 	dedupeChips,
+	describeChip,
 	extractFreeText,
 	matchCategories,
 	parseChipToken,
 	parseTypedCategoryPrefix,
 	queryToChips,
 } from "./filterQuery";
+import type { FilterCategory } from "./types";
 
 const CHIP_KEYS = ["owner", "status", "template"] as const;
 
@@ -331,5 +333,65 @@ describe("chipDisplay", () => {
 			key: "",
 			value: "plain",
 		});
+	});
+});
+
+describe("describeChip", () => {
+	const category = (fields: Partial<FilterCategory> & { key: string }) => ({
+		optionsKey: fields.key,
+		label: fields.key,
+		getOptions: async () => [],
+		...fields,
+	});
+	const owner = category({
+		key: "owner",
+		chipKeys: ["owner", "user"],
+		scopeToggle: {
+			label: () => "Include shared",
+			widenedKey: "user",
+			pillLabel: "include shared",
+			pillRemoveLabel: (value) => `Hide workspaces shared with ${value}`,
+			searchPhrase: "shared with owner",
+		},
+	});
+	const template = category({ key: "template", chipLabelOnly: true });
+	const context = {
+		categories: [owner, template],
+		showsOwnQueryKey: false,
+		scopePillCategoryKey: undefined,
+		optionsFor: () => undefined,
+	};
+
+	it("gives a widened chip its category's scope pill", () => {
+		const chip = describeChip("user:Alice", {
+			...context,
+			scopePillCategoryKey: "owner",
+		});
+		expect(chip.category).toBe(owner);
+		expect(chip.pillToggle).toBe(owner.scopeToggle);
+		expect(chip.displayText).toBe("owner:alice");
+	});
+
+	it("names a label-only chip by its option's applied label", () => {
+		const chip = describeChip("template:abc123", {
+			...context,
+			optionsFor: () => [
+				{ label: "Docker", appliedLabel: "Docker (dev)", value: "abc123" },
+			],
+		});
+		expect(chip).toMatchObject({
+			labelOnly: true,
+			prefix: "",
+			displayText: "docker (dev)",
+		});
+	});
+
+	it("keeps the token's own key when the chip shows it", () => {
+		const chip = describeChip("user:alice", {
+			...context,
+			showsOwnQueryKey: true,
+		});
+		expect(chip.category).toBeUndefined();
+		expect(chip.displayText).toBe("user:alice");
 	});
 });
