@@ -2743,23 +2743,18 @@ func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, d
 	if err != nil {
 		return nil, err
 	}
-	dbNeedsClosing := true
-	defer func() {
-		if dbNeedsClosing {
-			_ = sqlDB.Close()
-			logger.Debug(ctx, "closed db before returning from ConnectToPostgres")
-		}
-	}()
 
 	if migrate != nil {
 		err = migrate(sqlDB, migrations.WithLogger(logger.Named("migrations")))
 		if err != nil {
+			_ = sqlDB.Close()
 			return nil, xerrors.Errorf("migrate up: %w", err)
 		}
 	}
 
 	err = migrations.EnsureClean(sqlDB)
 	if err != nil {
+		_ = sqlDB.Close()
 		return nil, xerrors.Errorf("migrations in database: %w", err)
 	}
 	// The default is 0 but the request will fail with a 500 if the DB
@@ -2773,7 +2768,6 @@ func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, d
 	// connection establishment overhead when load fluctuates.
 	sqlDB.SetMaxIdleConns(options.MaxIdleConns)
 
-	dbNeedsClosing = false
 	return sqlDB, nil
 }
 
