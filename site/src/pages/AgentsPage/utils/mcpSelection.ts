@@ -14,8 +14,7 @@ export const isForcedOn = (server: TypesGen.MCPServerConfig) =>
 const isDefaultOn = (server: TypesGen.MCPServerConfig) =>
 	server.enabled &&
 	server.acl_granted &&
-	(server.availability === "force_on" ||
-		server.availability === "default_on");
+	(server.availability === "force_on" || server.availability === "default_on");
 
 /**
  * Compute the default selection based on server availability policies.

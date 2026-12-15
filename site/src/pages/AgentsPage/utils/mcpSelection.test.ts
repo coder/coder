@@ -65,10 +65,11 @@ describe("MCP selection persistence", () => {
 				availability: "force_on",
 				acl_granted: false,
 			});
-			saveMCPSelection(organizationId, ["s1", "s2", "s4"], [
-				...servers,
-				unshared,
-			]);
+			saveMCPSelection(
+				organizationId,
+				["s1", "s2", "s4"],
+				[...servers, unshared],
+			);
 			expect(stored()).toEqual(overrides(["s4"], []));
 		});
 
@@ -122,7 +123,7 @@ describe("MCP selection persistence", () => {
 		it("filters out servers that no longer exist or are disabled", () => {
 			saveMCPSelection(
 				organizationId,
-				["s3", "s4"],
+				["s1", "s2", "s3", "s4"],
 				[...servers, buildServer({ id: "s4", availability: "default_off" })],
 			);
 			expect(
