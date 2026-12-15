@@ -21934,52 +21934,77 @@ func TestInsertActiveAIModelOrgPrice(t *testing.T) {
 // A provider deletion that is in flight when the guarded insert runs is seen by
 // the insert once it commits, rather than the insert pricing the model of a
 // provider that has just been deleted.
-func TestInsertActiveAIModelOrgPriceConcurrentProviderDeletion(t *testing.T) {
+// An insert waits for a pending retirement or provider deletion, then sees it,
+// so each half of the row lock is covered.
+func TestInsertActiveAIModelOrgPriceConcurrentChange(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitMedium)
-	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-	org := dbgen.Organization(t, db, database.Organization{})
-	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
-	model := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a"})
-
-	deleted := make(chan struct{})
-	release := make(chan struct{})
-	releaseDelete := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseDelete)
-	deleteErr := make(chan error, 1)
-	go func() {
-		deleteErr <- db.InTx(func(tx database.Store) error {
-			if err := tx.DeleteAIProviderByID(ctx, provider.ID); err != nil {
+	for _, tc := range []struct {
+		name   string
+		change func(ctx context.Context, tx database.Store, model database.AIModel) error
+	}{
+		{
+			name: "RetireAIModel",
+			change: func(ctx context.Context, tx database.Store, model database.AIModel) error {
+				_, err := tx.RetireAIModel(ctx, model.ID)
 				return err
-			}
-			close(deleted)
-			<-release
-			return nil
-		}, nil)
-	}()
-	testutil.TryReceive(ctx, t, deleted)
+			},
+		},
+		{
+			name: "DeleteAIProviderByID",
+			change: func(ctx context.Context, tx database.Store, model database.AIModel) error {
+				return tx.DeleteAIProviderByID(ctx, model.ProviderID)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	insertErr := make(chan error, 1)
-	go func() {
-		_, err := db.InsertActiveAIModelOrgPrice(ctx, database.InsertActiveAIModelOrgPriceParams{
-			AIModelID:      model.ID,
-			OrganizationID: org.ID,
-			InputPrice:     sql.NullInt64{Int64: 3, Valid: true},
+			ctx := testutil.Context(t, testutil.WaitMedium)
+			db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+			org := dbgen.Organization(t, db, database.Organization{})
+			provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+			model := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a"})
+
+			changed := make(chan struct{})
+			release := make(chan struct{})
+			releaseChange := sync.OnceFunc(func() { close(release) })
+			t.Cleanup(releaseChange)
+			changeErr := make(chan error, 1)
+			go func() {
+				changeErr <- db.InTx(func(tx database.Store) error {
+					if err := tc.change(ctx, tx, model); err != nil {
+						return err
+					}
+					close(changed)
+					<-release
+					return nil
+				}, nil)
+			}()
+			testutil.TryReceive(ctx, t, changed)
+
+			insertErr := make(chan error, 1)
+			go func() {
+				_, err := db.InsertActiveAIModelOrgPrice(ctx, database.InsertActiveAIModelOrgPriceParams{
+					AIModelID:      model.ID,
+					OrganizationID: org.ID,
+					InputPrice:     sql.NullInt64{Int64: 3, Valid: true},
+				})
+				insertErr <- err
+			}()
+			testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+				var waiting int
+				err := sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock'
+					AND query LIKE '%name: InsertActiveAIModelOrgPrice%'`).Scan(&waiting)
+				return err == nil && waiting == 1
+			}, testutil.IntervalFast, "the insert waits for the pending change")
+
+			releaseChange()
+			require.NoError(t, testutil.TryReceive(ctx, t, changeErr))
+			require.ErrorIs(t, testutil.TryReceive(ctx, t, insertErr), sql.ErrNoRows)
 		})
-		insertErr <- err
-	}()
-	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
-		var waiting int
-		err := sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'
-			AND query LIKE '%name: InsertActiveAIModelOrgPrice%'`).Scan(&waiting)
-		return err == nil && waiting == 1
-	}, testutil.IntervalFast, "the insert waits for the provider deletion")
-
-	releaseDelete()
-	require.NoError(t, testutil.TryReceive(ctx, t, deleteErr))
-	require.ErrorIs(t, testutil.TryReceive(ctx, t, insertErr), sql.ErrNoRows)
+	}
 }
 
 func TestGetAIModels(t *testing.T) {
