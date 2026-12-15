@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -1276,7 +1277,7 @@ func AwaitTemplateVersionJobCompleted(t testing.TB, client *codersdk.Client, ver
 }
 
 // AwaitTemplateVersionJobCompletedWithTimeout waits up to timeout for the template
-// version build job to complete, polling at testutil.IntervalFast. Transient API errors
+// version build job to complete. Transient API errors
 // are logged and retried. Fails the test if the job does not complete in time.
 func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.Client, version uuid.UUID, timeout time.Duration) codersdk.TemplateVersion {
 	t.Helper()
@@ -1285,7 +1286,7 @@ func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.
 
 	t.Logf("waiting for template version %s build job to complete", version)
 	var templateVersion codersdk.TemplateVersion
-	completed := testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+	awaitJobCompleted(ctx, t, version, client.TemplateVersionLogsAfter, func(ctx context.Context) bool {
 		var err error
 		templateVersion, err = client.TemplateVersion(ctx, version)
 		if err != nil {
@@ -1294,10 +1295,7 @@ func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.
 		}
 		t.Logf("template version job status: %s", templateVersion.Job.Status)
 		return templateVersion.Job.CompletedAt != nil
-	}, testutil.IntervalFast, "make sure you set `IncludeProvisionerDaemon`!")
-	if !completed {
-		t.FailNow()
-	}
+	}, "make sure you set `IncludeProvisionerDaemon`!")
 	t.Logf("template version %s job has completed", version)
 	return templateVersion
 }
@@ -1311,7 +1309,7 @@ func AwaitWorkspaceBuildJobCompleted(t testing.TB, client *codersdk.Client, buil
 }
 
 // AwaitWorkspaceBuildJobCompletedWithTimeout waits up to timeout for a workspace
-// provision job to reach completed status, polling at testutil.IntervalFast. Transient
+// provision job to reach completed status. Transient
 // API errors are logged and retried. Fails the test if the job does not complete in time.
 func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.Client, build uuid.UUID, timeout time.Duration) codersdk.WorkspaceBuild {
 	t.Helper()
@@ -1320,7 +1318,7 @@ func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.C
 
 	t.Logf("waiting for workspace build job %s", build)
 	var workspaceBuild codersdk.WorkspaceBuild
-	completed := testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+	awaitJobCompleted(ctx, t, build, client.WorkspaceBuildLogsAfter, func(ctx context.Context) bool {
 		var err error
 		workspaceBuild, err = client.WorkspaceBuild(ctx, build)
 		if err != nil {
@@ -1332,12 +1330,49 @@ func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.C
 			return false
 		}
 		return true
-	}, testutil.IntervalFast, "workspace build %s did not complete", build)
-	if !completed {
-		t.FailNow()
-	}
+	}, "workspace build %s did not complete", build)
 	t.Logf("got workspace build job %s (status: %s)", build, workspaceBuild.Job.Status)
 	return workspaceBuild
+}
+
+func awaitJobCompleted(ctx context.Context, t testing.TB, id uuid.UUID,
+	follow func(context.Context, uuid.UUID, int64) (<-chan codersdk.ProvisionerJobLog, io.Closer, error),
+	completed func(context.Context) bool, msgAndArgs ...any,
+) {
+	t.Helper()
+	require.NoError(t, ctx.Err(), msgAndArgs...)
+	if completed(ctx) {
+		return
+	}
+
+	// The log follower subscribes then rechecks completion, covering jobs
+	// that finished during setup. Skip log payloads: only EndOfLogs matters.
+	// Don't let a stalled handshake delay the next API check.
+	ticker := time.NewTicker(testutil.IntervalFast)
+	defer ticker.Stop()
+	dialCtx, cancel := context.WithTimeout(ctx, testutil.IntervalFast)
+	logs, closer, err := follow(dialCtx, id, math.MaxInt64)
+	cancel()
+	if err != nil {
+		t.Logf("cannot follow job logs for %s, polling instead: %v", id, err)
+	} else {
+		defer closer.Close()
+	}
+
+	// A stream can close early or miss completion (e.g. cancellation).
+	// Only the API can confirm completion and supply the final state.
+	for {
+		select {
+		case <-ctx.Done():
+		case <-logs:
+			logs = nil
+		case <-ticker.C:
+		}
+		require.NoError(t, ctx.Err(), msgAndArgs...)
+		if completed(ctx) {
+			return
+		}
+	}
 }
 
 // AwaitWorkspaceAgents waits for all resources with agents to be connected. If
