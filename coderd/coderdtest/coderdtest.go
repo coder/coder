@@ -109,6 +109,7 @@ import (
 	"github.com/coder/coder/v2/tailnet"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
+	"github.com/coder/websocket"
 )
 
 const DefaultDERPMeshKey = "test-key"
@@ -1276,8 +1277,9 @@ func AwaitTemplateVersionJobCompleted(t testing.TB, client *codersdk.Client, ver
 }
 
 // AwaitTemplateVersionJobCompletedWithTimeout waits up to timeout for the template
-// version build job to complete, polling at testutil.IntervalFast. Transient API errors
-// are logged and retried. Fails the test if the job does not complete in time.
+// version build job to complete. It wakes when the server ends the job's log
+// stream and polls as a fallback. Transient API errors are logged and retried.
+// Fails the test if the job does not complete in time.
 func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.Client, version uuid.UUID, timeout time.Duration) codersdk.TemplateVersion {
 	t.Helper()
 
@@ -1285,7 +1287,7 @@ func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.
 
 	t.Logf("waiting for template version %s build job to complete", version)
 	var templateVersion codersdk.TemplateVersion
-	completed := testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+	completed := awaitProvisionerJobCompleted(ctx, t, client, fmt.Sprintf("/api/v2/templateversions/%s/logs", version), func(ctx context.Context) bool {
 		var err error
 		templateVersion, err = client.TemplateVersion(ctx, version)
 		if err != nil {
@@ -1294,8 +1296,9 @@ func AwaitTemplateVersionJobCompletedWithTimeout(t testing.TB, client *codersdk.
 		}
 		t.Logf("template version job status: %s", templateVersion.Job.Status)
 		return templateVersion.Job.CompletedAt != nil
-	}, testutil.IntervalFast, "make sure you set `IncludeProvisionerDaemon`!")
+	})
 	if !completed {
+		assert.NoError(t, ctx.Err(), "make sure you set `IncludeProvisionerDaemon`!")
 		t.FailNow()
 	}
 	t.Logf("template version %s job has completed", version)
@@ -1311,8 +1314,9 @@ func AwaitWorkspaceBuildJobCompleted(t testing.TB, client *codersdk.Client, buil
 }
 
 // AwaitWorkspaceBuildJobCompletedWithTimeout waits up to timeout for a workspace
-// provision job to reach completed status, polling at testutil.IntervalFast. Transient
-// API errors are logged and retried. Fails the test if the job does not complete in time.
+// provision job to reach completed status. It wakes when the server ends the
+// job's log stream and polls as a fallback. Transient API errors are logged and
+// retried. Fails the test if the job does not complete in time.
 func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.Client, build uuid.UUID, timeout time.Duration) codersdk.WorkspaceBuild {
 	t.Helper()
 
@@ -1320,7 +1324,7 @@ func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.C
 
 	t.Logf("waiting for workspace build job %s", build)
 	var workspaceBuild codersdk.WorkspaceBuild
-	completed := testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+	completed := awaitProvisionerJobCompleted(ctx, t, client, fmt.Sprintf("/api/v2/workspacebuilds/%s/logs", build), func(ctx context.Context) bool {
 		var err error
 		workspaceBuild, err = client.WorkspaceBuild(ctx, build)
 		if err != nil {
@@ -1332,12 +1336,78 @@ func AwaitWorkspaceBuildJobCompletedWithTimeout(t testing.TB, client *codersdk.C
 			return false
 		}
 		return true
-	}, testutil.IntervalFast, "workspace build %s did not complete", build)
+	})
 	if !completed {
+		assert.NoError(t, ctx.Err(), "workspace build %s did not complete", build)
 		t.FailNow()
 	}
 	t.Logf("got workspace build job %s (status: %s)", build, workspaceBuild.Job.Status)
 	return workspaceBuild
+}
+
+// awaitProvisionerJobCompleted waits until completed reports true or ctx
+// expires. It follows the job logs at logsPath, which the server closes once
+// the job completes, and calls completed when the stream ends. Some
+// completions do not end the stream, such as canceling a pending job, so it
+// also calls completed every testutil.IntervalMedium while the stream is open.
+// If the stream cannot be opened or ends before the job completes, it polls
+// every testutil.IntervalFast instead.
+func awaitProvisionerJobCompleted(ctx context.Context, t testing.TB, client *codersdk.Client, logsPath string, completed func(context.Context) bool) bool {
+	t.Helper()
+
+	interval := testutil.IntervalMedium
+	streamDone, closeStream, err := followProvisionerJobLogs(ctx, client, logsPath)
+	if err != nil {
+		t.Logf("failed to follow job logs at %s, polling instead: %v", logsPath, err)
+		interval = testutil.IntervalFast
+	} else {
+		defer closeStream()
+	}
+	for {
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+		case <-streamDone:
+			// The job should be complete now. If it is not, the stream
+			// ended for another reason, so fall back to fast polling.
+			streamDone = nil
+			interval = testutil.IntervalFast
+		}
+		timer.Stop()
+		if ctx.Err() != nil {
+			return false
+		}
+		if completed(ctx) {
+			return true
+		}
+	}
+}
+
+// followProvisionerJobLogs follows the provisioner job logs at path and returns
+// a channel that is closed when the stream ends. The logs themselves are
+// discarded. The returned function closes the stream without a close handshake,
+// because the server never reads from the stream and would not answer one.
+func followProvisionerJobLogs(ctx context.Context, client *codersdk.Client, path string) (<-chan struct{}, func(), error) {
+	conn, err := client.Dial(ctx, path+"?follow", &websocket.DialOptions{
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			if _, _, err := conn.Read(ctx); err != nil {
+				return
+			}
+		}
+	}()
+	return done, func() {
+		_ = conn.CloseNow()
+		<-done
+	}, nil
 }
 
 // AwaitWorkspaceAgents waits for all resources with agents to be connected. If

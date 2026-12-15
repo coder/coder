@@ -1,14 +1,17 @@
 package coderdtest_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"unicode"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -30,6 +33,34 @@ func TestNew(t *testing.T) {
 	coderdtest.AwaitWorkspaceAgents(t, client, workspace.ID)
 	_, _ = coderdtest.NewGoogleInstanceIdentity(t, "example", false, "coder")
 	_, _ = coderdtest.NewAWSInstanceIdentity(t, "an-instance")
+}
+
+func TestAwaitTemplateVersionJobCompletedWithoutLogStreamEnd(t *testing.T) {
+	t.Parallel()
+
+	// Without a provisioner daemon, the job stays pending until canceled.
+	client := coderdtest.New(t, nil)
+	user := coderdtest.CreateFirstUser(t, client)
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+	versionID := version.ID
+
+	// Canceling a pending job completes it without ending its log stream.
+	// Cancel it once the waiter follows the stream, so only polling can
+	// observe the completion.
+	cancelOnFollow := testutil.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		res, err := client.HTTPClient.Transport.RoundTrip(req)
+		if err == nil && strings.HasSuffix(req.URL.Path, "/logs") {
+			assert.NoError(t, client.CancelTemplateVersion(req.Context(), versionID))
+		}
+		return res, err
+	})
+	waitClient := codersdk.New(client.URL,
+		codersdk.WithSessionToken(client.SessionToken()),
+		codersdk.WithHTTPClient(&http.Client{Transport: cancelOnFollow}),
+	)
+
+	version = coderdtest.AwaitTemplateVersionJobCompletedWithTimeout(t, waitClient, versionID, testutil.WaitShort)
+	require.Equal(t, codersdk.ProvisionerJobCanceled, version.Job.Status)
 }
 
 func TestRandomName(t *testing.T) {
